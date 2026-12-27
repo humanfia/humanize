@@ -12,7 +12,7 @@ from __future__ import annotations
 import ast
 import itertools
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -85,7 +85,7 @@ GRAMMAR = frozenset(
 )
 
 #: What starts a command it is given, and is read by nothing here.
-UNREAD = frozenset(["xargs", "nice", "nohup", "timeout", "setsid", "sudo"])
+UNREAD = frozenset(["nice", "nohup", "timeout", "setsid", "sudo"])
 
 #: The names of a shell, which starts what the script after its `-c` does.
 SHELLS = frozenset(("sh", "bash", "/bin/sh", "/bin/bash", "${SHELL:-/bin/sh}"))
@@ -94,10 +94,13 @@ SHELLS = frozenset(("sh", "bash", "/bin/sh", "/bin/bash", "${SHELL:-/bin/sh}"))
 class _Shell:
     """Reads one script for the words that stand where a command does."""
 
-    def __init__(self, text: str, functions: set[str]) -> None:
+    def __init__(
+        self, text: str, functions: set[str], runs: dict[str, int] | None = None
+    ) -> None:
         self.text = text.replace("\\\n", "")
         self.at = 0
         self.functions = functions
+        self.runs = runs or {}
         self.found: set[str] = set()
 
     def _past(self, pattern: str) -> str | None:
@@ -162,7 +165,7 @@ class _Shell:
     def _scripts(self, words: list[str]) -> None:
         """What words that are scripts of their own start."""
         for one in words:
-            self.found |= _Shell(one, self.functions).reads()
+            self.found |= _Shell(one, self.functions, self.runs).reads()
 
     def _runs(self, words: list[str]) -> None:
         """What one command is, and what it starts where it starts another."""
@@ -178,11 +181,24 @@ class _Shell:
         elif name in BUILTINS:
             # What is written into a file for a shell to read.
             self._scripts([one for one in rest if one.startswith("exec ")])
-        elif name not in self.functions:
+        elif name in self.functions:
+            given = rest[self.runs[name] :] if name in self.runs else []
+            if given and re.search(r"\s", given[0]):
+                self._scripts(given[:1])
+            else:
+                self._runs(given)
+        else:
             assert name not in UNREAD, f"what `{name}` starts is read by nothing here"
-            assert name != "find" or not {"-exec", "-execdir", "-ok"} & set(rest)
             self.found.add(name)
-            if name == "env":
+            if name == "find":
+                for at, one in enumerate(rest):
+                    if one in ("-exec", "-execdir", "-ok", "-okdir"):
+                        self._runs(["exec", *rest[at + 1 :]])
+            elif name == "xargs":
+                while rest and rest[0].startswith("-"):
+                    rest = rest[2 if re.fullmatch("-[InLPsE]", rest[0]) else 1 :]
+                self._runs(["exec", *rest])
+            elif name == "env":
                 while rest and (rest[0].startswith("-") or "=" in rest[0]):
                     rest = rest[2 if rest[0] == "-u" else 1 :]
                 if rest[:1] == ["pwd"]:
@@ -233,7 +249,7 @@ class _Shell:
                 self._pattern()
             elif word == "for":
                 assert self._past(r"\s+\w+(\s+in\b)?")
-                words = [":"]
+                words = [] if self._past(r"\s+do\b") else [":"]
             elif word == "esac":
                 cases -= 1
             elif word not in GRAMMAR:
@@ -304,9 +320,15 @@ _RUST = re.compile(
 _ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "0": "\0"}
 
 
+def _shell(path: Path) -> Iterator[Literal]:
+    """A script in a file of its own."""
+    yield Literal(str(path.relative_to(ROOT)), "", path.read_text("utf-8"))
+
+
 def _rust(path: Path) -> Iterator[Literal]:
     """Every text of a Rust file but those of its tests, each with where it is."""
-    source = path.read_text("utf-8").split("#[cfg(test)]\nmod ")[0]
+    source = path.read_text("utf-8")
+    source = re.split(r"#\[cfg\(test\)\]\n(?:pub )?mod \w+ \{", source)[0]
     for found in _RUST.finditer(source):
         text = found["raw"]
         if text is None:
@@ -319,24 +341,29 @@ def _rust(path: Path) -> Iterator[Literal]:
                 text,
                 flags=re.DOTALL,
             )
+        # As `format!` writes them, which nothing else has twice.
+        text = text.replace("{{", "{").replace("}}", "}")
         line = source.count("\n", 0, found.start()) + 1
         yield Literal(f"{path.relative_to(ROOT)}:{line}", "", text)
 
 
 @cache
 def _literals(path: Path) -> tuple[Literal, ...]:
-    return tuple((_rust if path.suffix == ".rs" else _python)(path))
+    reads = {".rs": _rust, ".sh": _shell, ".py": _python}[path.suffix]
+    return tuple(reads(path))
 
 
 #: What a text holds that is a script, or a part of one.
 _SCRIPT = re.compile(
     r"\$\(|\"\$|&& |\|\| |; (?:do|then|fi|done|exit|exec|command)\b"
-    r"|^(?:exec|env) |^#!/bin/sh|\bif \["
+    r"|^exec |^env -|^#!/bin/sh|\bif \["
 )
 
 
 def _starts_a_shell(path: Path) -> bool:
-    """Whether a file names a shell and gives it a script, or writes a script to a file."""
+    """Whether a file names a shell and gives it a script, or is or writes one."""
+    if path.suffix == ".sh":
+        return True
     literals = [one.text for one in _literals(path)]
     return any(
         (one in SHELLS and any(re.fullmatch("-[a-z]*c", next_) for next_ in after))
@@ -360,6 +387,9 @@ class Unit:
     stands: dict[str, str]
     """What a word stands for that only who runs the script knows, or nothing for a script
     that is read by itself."""
+    runs: dict[str, dict[str, int]] = field(default_factory=dict[str, dict[str, int]])
+    """Of a file, the functions that run what they are given, a command or a script, and after
+    how many words it comes."""
     anothers: tuple[str, ...] = ()
     """The functions of these files whose scripts are another unit's."""
 
@@ -371,6 +401,8 @@ _REACH = {
     '$(printf %b "$0")': "",
 }
 _COGANCHOR = "packages/hmz-coganchor/src/hmz/coganchor"
+_ENVS = "packages/hmz-daemon/src/envs"
+_DESK = "packages/hmz-daemon/src/desk"
 _DRIVERS = "packages/hmz-drivers/src/hmz"
 
 #: The units whose `effects.yaml` names what their scripts start.
@@ -383,6 +415,27 @@ UNITS = {
     ),
     "tui": Unit("INV-TUI-002", ("packages/hmz-tui/src/**/*.py",), _REACH),
     "web": Unit("INV-WEB-003", ("packages/hmz-web/src/**/*.py",), _REACH),
+    "sdk": Unit("INV-SDK-001", ("packages/hmz-sdk-python/src/**/*.py",), _REACH),
+    "daemon": Unit(
+        "INV-DAEMON-001",
+        ("packages/hmz-daemon/src/**/*.sh", "packages/hmz-daemon/src/**/*.rs"),
+        {
+            "$git": "git",
+            "$sees": "git",
+            # What a sign-in, a driver or a search is told to run, which its caller names.
+            "$@": "",
+            # What `each_of` is told to run, which is read where it is told.
+            "$1": "",
+            "$making/venv/bin/python": "python3",
+            # The name of a directory by itself.
+            "$root/{beside}": "",
+        },
+        runs={
+            f"{_ENVS}/looking.sh": {"keeps": 1},
+            f"{_ENVS}/rewind.sh": {"keeps": 1, "each_of": 0},
+            f"{_DESK}/search.sh": {"some": 0},
+        },
+    ),
     "desktop": Unit(
         "INV-DESKTOP-002",
         ("packages/hmz-desktop/src-tauri/src/**/*.rs",),
@@ -419,6 +472,13 @@ UNITS = {
     ),
 }
 
+#: What a script starts and no manifest names, which is a fault of one of the two: whoever
+#: mends it takes it out of here, as the test fails until then.
+UNDECLARED = {
+    # When a lock or a file was last changed, in `locking.sh` and `rewind.sh`.
+    "daemon": {"stat"},
+}
+
 #: The files that start a shell in the packages of the drivers, and are of no driver.
 OTHERS = {
     # What signs an account in, whose shell pipes a key to the program it was given.
@@ -429,36 +489,46 @@ OTHERS = {
 }
 
 
-def programs(script: str, functions: set[str] | None = None) -> set[str]:
+def programs(
+    script: str, functions: set[str] | None = None, runs: dict[str, int] | None = None
+) -> set[str]:
     """Every program a script may start, each as the script says it.
 
     Args:
       script: The script, or a part of one.
       functions: What is a function there, to which those it makes are added.
+      runs: Those of them that run what they are given, and after how many words it comes.
     """
-    return _Shell(script, set() if functions is None else functions).reads()
+    return _Shell(script, set() if functions is None else functions, runs).reads()
 
 
 def _started(unit: Unit) -> dict[str, set[str]]:
     """Every program the scripts of a unit may start, each with where it is written."""
+    literals = [
+        one
+        for path in sorted({path for glob in unit.files for path in ROOT.glob(glob)})
+        if not re.search(
+            r"\btests?\b|_tests\b|testing", f"{path.parent.name}/{path.name}"
+        )
+        and _starts_a_shell(path)
+        for one in _literals(path)
+        if one.within not in unit.anothers
+    ]
+    scripts = [
+        one for one in literals if one.at.endswith(".sh") or _SCRIPT.search(one.text)
+    ]
+    functions: set[str] = set()
+    for one in scripts:
+        # Part of a script is put before another, whose functions the other calls.
+        programs(one.text, functions, unit.runs.get(one.at))
     found: dict[str, set[str]] = {}
-    for path in sorted({path for glob in unit.files for path in ROOT.glob(glob)}):
-        if not _starts_a_shell(path):
-            continue
-        literals = [one for one in _literals(path) if one.within not in unit.anothers]
-        functions: set[str] = set()
-        scripts = [one for one in literals if _SCRIPT.search(one.text)]
-        for one in scripts:
-            programs(
-                one.text, functions
-            )  # for the functions a part of it leaves to others
-        for one in scripts:
-            for name in programs(one.text, functions):
-                if name := unit.stands.get(name, name):
-                    found.setdefault(name, set()).add(one.at)
-        for one in literals:
-            if one.text in SHELLS:
-                found.setdefault(one.text, set()).add(one.at)
+    for one in scripts:
+        for name in programs(one.text, functions, unit.runs.get(one.at)):
+            if name := unit.stands.get(name, name):
+                found.setdefault(name, set()).add(one.at)
+    for one in literals:
+        if one.text in SHELLS:
+            found.setdefault(one.text, set()).add(one.at)
     return found
 
 
@@ -484,24 +554,31 @@ def _declared(name: str) -> tuple[set[str], set[str]]:
 
 @pytest.mark.parametrize("name", UNITS)
 def test_a_script_starts_no_program_that_its_unit_does_not_declare(name: str) -> None:
-    """INV-CLI-005, INV-DESKTOP-002, INV-ENVDRV-005, INV-HRNDRV-005, INV-TUI-002, INV-WEB-003."""
+    """INV-CLI-005, INV-DESKTOP-002, INV-ENVDRV-005, INV-HRNDRV-005, INV-TUI-002, INV-WEB-003.
+
+    And INV-DAEMON-001 and INV-SDK-001, of the scripts of these.
+    """
     unit = UNITS[name]
     started = _started(unit)
     declared, _ = _declared(name)
-
-    assert started, f"{unit.invariant}: no script of {name} was found"
-    assert {
+    undeclared = {
         program: places
         for program, places in started.items()
         if program not in declared
-    } == {}, unit.invariant
+    }
+
+    assert started, f"{unit.invariant}: no script of {name} was found"
+    for known in UNDECLARED.get(name, ()):
+        assert undeclared.pop(known, None), f"{known} is declared now, or not started"
+    assert undeclared == {}, unit.invariant
 
 
 @pytest.mark.parametrize("name", UNITS)
 def test_what_is_declared_for_scripts_is_started_by_one(name: str) -> None:
     """INV-CLI-005, INV-DESKTOP-002, INV-ENVDRV-005, INV-HRNDRV-005, INV-TUI-002, INV-WEB-003.
 
-    It shows as well that the scripts are found, and read to their ends.
+    And INV-DAEMON-001 and INV-SDK-001. It shows as well that the scripts are found, and read
+    to their ends.
     """
     _, scripts = _declared(name)
 
@@ -553,6 +630,9 @@ def test_every_file_of_the_drivers_that_starts_a_shell_is_of_a_unit() -> None:
         ('exec "${SHELL:-/bin/sh}" -ilc a; "$x" b', {"${SHELL:-/bin/sh}", "a", "$x"}),
         ("a \\\n  b; [ -n c ] && . d", {"a"}),
         (" && { a || { b; }; }", {"a", "b"}),
+        ("for one do a; done", {"a"}),
+        ("find . -exec a {} + -o -exec b \\;", {"find", "a", "b"}),
+        ("a | xargs -0 -n 9 sh -c 'b \"$@\"' sh", {"a", "xargs", "sh", "b"}),
     ],
 )
 def test_a_script_is_read_as_a_shell_reads_it(script: str, started: set[str]) -> None:
@@ -560,7 +640,7 @@ def test_a_script_is_read_as_a_shell_reads_it(script: str, started: set[str]) ->
 
 
 @pytest.mark.parametrize(
-    "script", ["a `b`", "a <<X\nb\nX", "x | xargs a", "find . -exec a {} +"]
+    "script", ["a `b`", "a <<X\nb\nX", "nohup a", "a | timeout 3 b"]
 )
 def test_a_script_that_is_not_read_whole_is_no_script_that_passes(script: str) -> None:
     with pytest.raises(AssertionError):
