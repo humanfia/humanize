@@ -94,6 +94,7 @@ class _Hosts(_Prompt):
         afar: tuple[str, str] | None,
         start: dict[str, Any] | None = None,
         ai: dict[str, Any] | None = None,
+        lost: Callable[[str], None] | None = None,
     ) -> None:
         """Moves this interface onto a host of this workspace, or of one on another daemon.
 
@@ -108,6 +109,8 @@ class _Hosts(_Prompt):
           start: What to start there once it is reached, as `epic.start` takes it, or None.
           ai: The Ai-chan conversation whose host it is, as `aichan.list` answers one, or None
             for a host that is no conversation's -- which is leaving the one followed.
+          lost: What to do on the screen where it is not reached, given why and unless this has
+            moved on again; or None to say why.
         """
         self._hearing = None
         self._forgets()
@@ -116,7 +119,7 @@ class _Hosts(_Prompt):
         self._ai, self._ai_new = ai, None
         # Of the workspace of the conversation's host, which for the scope `daemon` is none of
         # this machine's projects.
-        self._requests.put(lambda: self._reattaches(slot, afar, start, ai))
+        self._requests.put(lambda: self._reattaches(slot, afar, start, ai, lost))
 
     def _opens_here(self) -> bool:
         """Whether the chat of the host attached to is asked to start and not answered yet."""
@@ -128,6 +131,7 @@ class _Hosts(_Prompt):
         afar: tuple[str, str] | None,
         start: dict[str, Any] | None,
         ai: dict[str, Any] | None = None,
+        lost: Callable[[str], None] | None = None,
     ) -> None:
         """Lets go of the host attached to for another, on the thread that asks the runs.
 
@@ -136,6 +140,7 @@ class _Hosts(_Prompt):
           afar: The daemon of another machine and its workspace, or None for this one's.
           start: What to start there once it is reached, or None.
           ai: The Ai-chan conversation whose host it is, or None.
+          lost: What to do on the screen where it is not reached, or None to say why.
         """
         was = self._linked
         # Of the workspace of the conversation's host, which for the scope `daemon` is none of
@@ -152,7 +157,10 @@ class _Hosts(_Prompt):
                 if slot.startswith("chat:"):
                     # Whatever becomes of that, it is not starting on the one it is back on.
                     self._on_screen(self._not_started)
-            self._on_screen(self.show, f"hmz: {why}", "red")
+                if lost is not None:
+                    self._on_screen(lost, str(why))
+            if lost is None:
+                self._on_screen(self.show, f"hmz: {why}", "red")
             return
         (left, off), self._linked_to = self._linked_to, (slot, afar)
         self._linked_ai = ai
