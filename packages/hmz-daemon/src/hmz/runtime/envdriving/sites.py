@@ -20,6 +20,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -27,6 +28,7 @@ import sys
 import uuid
 from typing import TYPE_CHECKING
 
+from hmz.daemon._internal.model.verses import plain
 from hmz.daemon._internal.places import cache
 
 from .finding import DIRECTORIES, Driver
@@ -81,7 +83,7 @@ def _names_no_variable(said: EnvDriver | HarnessDriver) -> None:
     for one in said.dependencies:
         if "${" in (Requirement(one).url or ""):
             raise OSError(
-                f"{said.id} depends on what cannot be installed: {one!r} may name no "
+                f"{said.id} depends on what cannot be installed: {plain(one)!r} may name no "
                 "variable of the environment"
             )
 
@@ -92,12 +94,16 @@ def _around(said: EnvDriver | HarnessDriver) -> tuple[dict[str, str], str]:
     A driver's author names that, not the user, so the git `uv` starts for a `git+` URL is told
     what any is of a repository somebody else named (:func:`hmz.runtime.flowing.signing.told`).
     One `uv` fetches them all, so a token of GitHub's is there only where GitHub has each.
+    Where none has a URL no git is started, and all come from an index the user's settings name:
+    `uv` is started as this process was.
     """
     from packaging.requirements import Requirement
 
     from hmz.runtime.flowing.signing import is_github, narrowed, unsigned
 
-    urls = [Requirement(one).url or "" for one in said.dependencies]
+    urls = [url for one in said.dependencies if (url := Requirement(one).url)]
+    if not urls:
+        return dict(os.environ), ""
     of_git = [url.removeprefix("git+") for url in urls if url.startswith("git+")]
     github = bool(of_git) and all(is_github(one) for one in of_git)
     # In place of `-c core.askPass=`, which is nothing `uv` could be given for its git.
@@ -131,7 +137,7 @@ def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
     uv = shutil.which("uv")
     if uv is None:
         raise OSError(
-            f"{said.id} depends on {', '.join(said.dependencies)}, and installing them "
+            f"{said.id} depends on {', '.join(map(plain, said.dependencies))}, and installing them "
             "takes uv, which is not on PATH"
         )
     around, unsigned = _around(said)

@@ -221,7 +221,9 @@ as shadowed. Within one place, the first entry of an id is taken and a later one
 
 ### Dependencies
 
-For both driver types, install only trusted code. Installation skips `.venv`, `.git`
+For both driver types, install only trusted code. That includes the packages a driver
+depends on: their code runs as you, and installing them can tell the hosts they come from what
+the daemon's environment variables hold. Installation skips `.venv`, `.git`
 and `__pycache__`. The copy must contain no symbolic links or local dependency
 references. The data directory itself may be a symlink. Reinstall after editing
 the source and restart processes that already loaded the old copy.

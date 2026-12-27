@@ -411,10 +411,13 @@ def test_no_uv_is_said(
         return None
 
     monkeypatch.setattr(installing.shutil, "which", which)
-    source = _package(tmp_path / "toy", dependencies=("six",))
+    signed = "dep @ git+https://me:hunter2@h.example/dep"
+    source = _package(tmp_path / "toy", dependencies=("six", signed))
 
-    with pytest.raises(OSError, match="takes uv, which is not on PATH"):
+    with pytest.raises(OSError, match="takes uv, which is not on PATH") as why:
         install(str(source))
+    assert "dep @ git+https://***@h.example/dep" in str(why.value)
+    assert "hunter2" not in str(why.value)
 
 
 def test_an_archive_and_a_ref_are_installed_too(home: Path, tmp_path: Path) -> None:

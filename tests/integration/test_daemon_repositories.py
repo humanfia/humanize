@@ -320,6 +320,12 @@ def _skills(at: Path) -> Path:
     return at
 
 
+def _env(at: Path) -> dict[str, str]:
+    """What `env` wrote of an environment."""
+    lines = (line.partition("=") for line in at.read_text().splitlines())
+    return {name: value for name, _, value in lines}
+
+
 def _program(at: Path, *lines: str) -> str:
     at.write_text("\n".join(("#!/bin/sh", *lines, "")))
     at.chmod(0o755)
@@ -619,6 +625,45 @@ def test_req_daemon_053_a_private_skill_on_github_is_fetched_by_its_token(
     assert bool(home.signs()) is fetched
 
 
+def test_req_daemon_053_the_files_of_a_skill_on_github_are_asked_of_github(
+    home: Home,
+) -> None:
+    helper = _program(
+        home.at / "helper", "echo username=x", 'echo "password=$GITHUB_TOKEN"'
+    )
+    # As Git LFS does: where its settings say, before what the repository says.
+    lfs = _program(
+        home.at / "lfs",
+        "url=$(git config lfs.url || git config --blob HEAD:.lfsconfig lfs.url)",
+        'git ls-remote "$url" >&2',
+        "exec cat",
+    )
+    home.configures(
+        f"[credential]\n\thelper = {helper}\n"
+        f'[filter "lfs"]\n\tsmudge = {lfs}\n\tclean = cat\n',
+        github=True,
+    )
+    home.given(GITHUB_TOKEN="token")
+    skills = _skills(home.other.root / "me" / "private")
+    (skills / ".gitattributes").write_text("*.bin filter=lfs\n")
+    (skills / ".lfsconfig").write_text("[lfs]\n\turl = https://team.example/lfs\n")
+    (skills / "a.bin").write_text("1")
+    committed(skills)
+    mine = _verse(home.at / "mine")
+    _flow(mine / "works", skill="https://github.com/me/private#one")
+    home.does("flowverses.add", url=str(mine), name="mine")
+
+    # Of a repository that is not here yet, and of one that is.
+    for more in ("2", "3"):
+        home.does("flowverses.install", flow="@mine/works")
+        assert home.team.heard() == ([], [])
+        signs, asked = home.other.heard()
+        assert signs
+        assert any(one.startswith("/me/private.git/info/lfs/") for one in asked), asked
+        (skills / "a.bin").write_text(more)
+        git(skills, "commit", "--quiet", "-am", "y")
+
+
 def _team(home: Home) -> None:
     """A flowverse of `team.example` whose refs name flows and drivers of the other host.
 
@@ -833,27 +878,26 @@ def test_req_daemon_070_a_private_dependency_is_installed_by_a_saved_sign_in(
 
 
 @pytest.mark.parametrize(
-    ("hosts", "github"),
+    ("urls", "github"),
     [
-        (("github.com",), True),
-        (("github.com", "acme.ghe.com"), True),
-        (("github.com", "elsewhere.example"), False),
-        (("github.com.example",), False),
-        ((), False),
+        (("git+https://github.com/a",), True),
+        (("git+https://github.com/a", "git+https://acme.ghe.com/a"), True),
+        (("git+https://github.com/a", "git+https://elsewhere.example/a"), False),
+        (("git+https://github.com.example/a",), False),
+        (("https://github.com/a.zip",), False),
     ],
 )
 def test_req_daemon_070_what_installs_dependencies_is_told_by_their_hosts(
-    home: Home, hosts: tuple[str, ...], *, github: bool
+    home: Home, urls: tuple[str, ...], *, github: bool
 ) -> None:
     listens = Listens(home)
     _program(home.at / "programs" / "uv", f"env > '{home.at}/uv'", "exit 1")
-    depends = [f"dep{n} @ git+https://{one}/dep" for n, one in enumerate(hosts)]
+    depends = [f"dep{n} @ {one}" for n, one in enumerate(urls)]
     toy = _driver(home.at / "toy", "env-driver", "plain>=1", *depends)
 
     home.refuses("envdrivers.install", source=str(toy))
 
-    lines = (line.partition("=") for line in (home.at / "uv").read_text().splitlines())
-    told = {name: value for name, _, value in lines}
+    told = _env(home.at / "uv")
     every = {*EVERY, "GIT_SSH_COMMAND", "GIT_CONFIG_COUNT"}
     assert listens.is_told(told) == (every | set(GITHUB) if github else every)
     said = {name: one for name, one in told.items() if name.startswith("GIT_CONFIG_")}
@@ -866,6 +910,19 @@ def test_req_daemon_070_what_installs_dependencies_is_told_by_their_hosts(
     }
 
 
+def test_req_daemon_070_what_installs_from_an_index_alone_is_told_everything(
+    home: Home,
+) -> None:
+    listens = Listens(home)
+    _program(home.at / "programs" / "uv", f"env > '{home.at}/uv'", "exit 1")
+    toy = _driver(home.at / "toy", "env-driver", "plain>=1", "other")
+
+    why = home.refuses("envdrivers.install", source=str(toy))
+
+    assert listens.is_told(_env(home.at / "uv")) == set(listens.given)
+    assert "git was not given" not in why
+
+
 @pytest.mark.parametrize("family", ["envdrivers", "harnessdrivers"])
 def test_req_daemon_071_a_driver_whose_dependency_names_a_variable_is_refused(
     home: Home, proof: tuple[Path, Path], family: str
@@ -875,15 +932,19 @@ def test_req_daemon_071_a_driver_whose_dependency_names_a_variable_is_refused(
     home.given(SSL_CERT_FILE=str(proof[0]), TOLD_TO_NOBODY="secret")
     kind = {"envdrivers": "env-driver", "harnessdrivers": "harness-driver"}[family]
     committed(_package(home.other.root / "other"))
-    host = f"https://127.0.0.1:{home.other.server_port}"
-    names = f"dep @ {host}/${{TOLD_TO_NOBODY}}/dep-1-py3-none-any.whl"
-    depends = ("other @ git+https://elsewhere.example/other", names)
+    host = f"127.0.0.1:{home.other.server_port}"
+    names = f"{host}/${{TOLD_TO_NOBODY}}/dep-1-py3-none-any.whl"
+    depends = (
+        "other @ git+https://elsewhere.example/other",
+        f"dep @ https://me:hunter2@{names}",
+    )
     toy = _driver(home.at / "toy", kind, *depends)
 
     why = home.refuses(f"{family}.install", source=str(toy))
 
     assert home.other.heard() == ([], [])
-    assert names in why
+    assert f"dep @ https://***@{names}" in why
+    assert "hunter2" not in why
     assert "may name no variable of the environment" in why
     assert not (data() / family / "toy").exists()
 
@@ -926,21 +987,39 @@ def test_req_daemon_070_a_flowverse_that_a_project_and_the_user_name_is_the_user
 
 # ------------------------------------------------------------------ what git is told
 
-#: Where a repository of this machine is said to be, and whether that is on GitHub.
+#: Where a repository of this machine is said to be, and whether GitHub has it over https,
+#: which is where a token of GitHub's goes.
 HOSTS = {
-    "elsewhere": ("ssh://git@host.example", False),
-    "github": ("ssh://git@github.com", True),
-    "port": ("ssh://git@github.com:22", True),
-    "upper": ("ssh://git@GitHub.COM", True),
-    "short": ("git@GitHub.com:", True),
-    "company": ("ssh://git@acme.ghe.com:22", True),
-    "ghe": ("ssh://git@notghe.com", False),
-    "bare": ("ssh://git@ghe.com", False),
-    "like": ("ssh://git@github.com.example", False),
-    "login": ("ssh://github.com@host.example", False),
-    "bylogin": ("github.com@host.example:", False),
+    "elsewhere": ("https://host.example", False),
+    "github": ("https://github.com", True),
+    "port": ("https://github.com:443", True),
+    "upper": ("https://GitHub.COM", True),
+    "company": ("https://acme.ghe.com:443", True),
+    "me": ("https://me@github.com", True),
+    "ghe": ("https://notghe.com", False),
+    "bare": ("https://ghe.com", False),
+    "like": ("https://github.com.example", False),
+    "login": ("https://github.com@host.example", False),
+    "twice": ("https://x@github.com:y@host.example", False),
     "file": ("file://", False),
+    "ssh": ("ssh://git@host.example", False),
+    "gitssh": ("ssh://git@github.com:22", False),
+    "short": ("git@github.com:", False),
+    "bylogin": ("github.com@host.example:", False),
 }
+
+
+def _here() -> str:
+    """The configuration that has git find on this machine what each host is to have."""
+    hosts = [one for one, _ in HOSTS.values() if one.startswith("https://")]
+    return "".join(f'[url "file://"]\n\tinsteadOf = {one}\n' for one in hosts)
+
+
+def _told_as(asked: str, url: str, *, github: bool) -> None:
+    """Holds a git to what it is to be told before its command."""
+    assert asked.startswith("-c core.askPass= "), asked
+    of_lfs = f" -c lfs.url={url}.git/info/lfs "
+    assert (of_lfs in asked) if github else ("lfs.url" not in asked), asked
 
 
 class Listens:
@@ -982,6 +1061,7 @@ class Listens:
 def test_req_daemon_053_a_git_for_a_skill_is_told_by_its_host(home: Home) -> None:
     listens = Listens(home)
     every = {*EVERY, "GIT_SSH_COMMAND"}
+    home.configures(_here())
     mine = _verse(home.at / "mine")
     for name, (host, _) in HOSTS.items():
         at = committed(_skills(home.at / "srv" / f"skills-{name}"))
@@ -990,7 +1070,7 @@ def test_req_daemon_053_a_git_for_a_skill_is_told_by_its_host(home: Home) -> Non
 
     # Of a repository that is not here yet, and of one that is.
     for asks in (("clone",), ("fetch", "reset")):
-        for name, (_, github) in HOSTS.items():
+        for name, (host, github) in HOSTS.items():
             listens.heard("")
             home.does("flowverses.install", flow=f"@mine/{name}", version="")
             heard = listens.heard(f"skills-{name}")
@@ -999,7 +1079,8 @@ def test_req_daemon_053_a_git_for_a_skill_is_told_by_its_host(home: Home) -> Non
             for asked, told in heard:
                 if "rev-parse" in asked:
                     continue
-                assert asked.startswith("-c core.askPass= "), asked
+                url = f"{host}{home.at}/srv/skills-{name}"
+                _told_as(asked, url, github=github)
                 may = every | set(GITHUB) if github else every
                 assert listens.is_told(told) == may, asked
 
@@ -1009,6 +1090,7 @@ def test_req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host(
 ) -> None:
     listens = Listens(home)
     every = {*EVERY, "GIT_SSH_COMMAND"}
+    home.configures(_here())
     # Those a flow's `git+` URL may be written as.
     hosts = {name: said for name, said in HOSTS.items() if "//" in said[0]}
     verse = _verse(home.at / "srv" / "verse")
@@ -1031,12 +1113,12 @@ def test_req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host(
     for name in hosts:
         home.does("flowverses.install", flow=f"@team/x_{name}")
     heard = listens.heard("/srv/x_", "/pinned/")
-    for name, (_, github) in hosts.items():
+    for name, (host, github) in hosts.items():
         of_it = [one for one in heard if f"/srv/x_{name} " in f"{one[0]} "]
         for ask in ("ls-remote --tags", "clone"):
             assert any(ask in asked for asked, _ in of_it), (name, ask)
         for asked, told in of_it:
-            assert asked.startswith("-c core.askPass= "), asked
+            _told_as(asked, f"{host}{home.at}/srv/x_{name}", github=github)
             may = every | set(GITHUB) if github else every
             assert listens.is_told(told) == may, asked
     for asked, told in heard:

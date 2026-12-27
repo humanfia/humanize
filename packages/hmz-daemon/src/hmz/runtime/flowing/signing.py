@@ -45,8 +45,8 @@ def told(theirs: str = "") -> tuple[list[str], dict[str, str]]:
 
     For a repository the user named, everything there is. For one somebody else named,
     whatever answers any host that asks is left out, and a token of GitHub's is there only
-    where GitHub has the repository. What is kept for one host -- a credential helper, an
-    ssh key -- is there for either.
+    where GitHub has the repository, at an `https` URL. What is kept for one host -- a
+    credential helper, an ssh key -- is there for either.
 
     Args:
       theirs: The URL somebody else than the user named the repository by, or "" for one the
@@ -55,7 +55,13 @@ def told(theirs: str = "") -> tuple[list[str], dict[str, str]]:
     if not theirs:
         return ["git"], {**os.environ, **QUIET}
     # A program to ask that the user's settings name answers any host as well.
-    return ["git", "-c", "core.askPass="], narrowed(github=is_github(theirs))
+    git = ["git", "-c", "core.askPass="]
+    files = _files(theirs)
+    if files:
+        # Git LFS signs in where the repository's own `.lfsconfig` says, unless git's settings
+        # say where: beside the repository, which is what the token is there for.
+        git += ["-c", f"lfs.url={files}"]
+    return git, narrowed(github=bool(files))
 
 
 def narrowed(*, github: bool) -> dict[str, str]:
@@ -103,7 +109,18 @@ def failed(said: str, theirs: str) -> OSError:
       said: Why, as git says it.
       theirs: The URL somebody else than the user named the repository by, or "".
     """
-    return OSError(said + (unsigned(github=is_github(theirs)) if theirs else ""))
+    return OSError(said + (unsigned(github=bool(_files(theirs))) if theirs else ""))
+
+
+def _files(url: str) -> str:
+    """Where Git LFS has the files of a repository GitHub has, "" for one it is not told of.
+
+    Only at an `https` URL: git signs in to no other with a token, and where LFS does is then
+    not known from the URL.
+    """
+    if not is_github(url) or not url.lower().startswith("https://"):
+        return ""
+    return f"{url.rstrip('/').removesuffix('.git')}.git/info/lfs"
 
 
 def _host(url: str) -> str:
@@ -115,8 +132,8 @@ def _host(url: str) -> str:
         said, colon, _ = url.partition(":")
         if not colon or "://" in url or "/" in said:
             return ""
-    _, at, host = said.partition("@")
-    return (host if at else said).partition(":")[0].lower()
+    # What signs in ends at the last `@`: a password may hold one.
+    return said.rpartition("@")[2].partition(":")[0].lower()
 
 
 def is_github(url: str) -> bool:
