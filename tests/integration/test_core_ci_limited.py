@@ -80,10 +80,29 @@ def _looked_at(
 
 def test_looking_at_what_hangs_has_a_bound_of_its_own(tmp_path: Path) -> None:
     """A Mac tells what each process was at, a second or more for each of however many."""
-    many = "for n in 1 2 3 4 5 6 7 8 9; do sleep 60 & done; wait"
+    many = "for n in $(seq 40); do sleep 60 & done; wait"
+    began = time.monotonic()
     ran = _looked_at(tmp_path, 'echo "looked at $1"; sleep 1', many, within=2)
-    assert 1 <= ran.stdout.count("looked at ") <= 3
-    assert "of its processes were not looked at" in ran.stdout
+    assert time.monotonic() - began < 15
+    # Of 41, those that several looks at a time come to in two seconds.
+    looked = ran.stdout.count("looked at ")
+    assert 1 <= looked <= 12
+    assert f"\n{41 - looked} of its processes were not looked at\n" in ran.stdout
+    assert ran.stdout.endswith(
+        "sh did not end within 1 seconds. It had said nothing.\n"
+    )
+
+
+def test_several_processes_are_looked_at_at_a_time(tmp_path: Path) -> None:
+    """Whoever waits for the report waits for all of them."""
+    meets = f"""\
+touch "{tmp_path}/looks.$1"
+for n in $(seq 100); do
+  set -- "{tmp_path}"/looks.*; [ $# -lt 3 ] || {{ echo "beside others"; exit; }}; sleep 0.1
+done
+echo alone"""
+    ran = _looked_at(tmp_path, meets, "sleep 60 & sleep 60 & wait")
+    assert ran.stdout.count("beside others\n") == 3, ran.stdout
 
 
 #: What `sample` prints of one process: much, most of it which libraries are loaded.
