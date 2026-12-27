@@ -5,8 +5,9 @@ Read from the text, by what names one there. Not seen, and so to be looked at by
 - in Rust, a name put together as it runs (`format!`), handed on by an argument but the first,
   looked for among all the variables by how it begins, in an array that is neither a constant nor
   gone over where it stands, or given to `envs` other than written out there; `$PWD` in a script
-  that is no constant; and that one named by a constant or in an array is set, and not only asked
-  for;
+  that is no constant; one in small letters, for which a manifest has no form; one asked of a map
+  but by `.get` with the name written out; and that one named by a constant or in an array is set,
+  and not only asked for;
 - in Python, one looked for among all the variables, one handed on in keywords (`**more`), one
   asked of an environment that a function is handed under a name no copy has, one in small letters
   in a shell's script, and a script of one line that is no word of a command beginning a shell;
@@ -64,7 +65,11 @@ _OVER = (
     r"\[([^\[\]]*)\]\s*\."
     r"(?:map\(\s*(?:{askers})\b|(?:map|iter|into_iter)\([^;]*?\b(?:env\.|(?:{askers})\())"
 )
-_PAIRS = re.compile(r"\benvs\(\s*&?\[(.*?)\]\s*\)", re.DOTALL)
+_PAIRS = re.compile(
+    r"\benvs\(\s*&?(?:(?:\w+::)*\w+::from\(\s*)?\[(.*?)\]\s*,?\s*\)", re.DOTALL
+)
+#: One asked of a map, by the look of it.
+_GOT = re.compile(r"\.get\(\s*\"([A-Z][A-Z0-9_]*[A-Z0-9])\"\s*\)")
 #: A name within one of those. One that ends in `_` is the beginning of several.
 _ITEM = re.compile(r"\"([A-Z][A-Z0-9_]*[A-Z0-9])\"")
 #: What takes the name of a variable first: a function, or a closure under a name of its own.
@@ -77,8 +82,11 @@ _CLOSURE = re.compile(
     r"^([ \t]*)let (\w+) = (?:move )?\|(\w+)[^|]*\|(.*?);$", re.MULTILINE | re.DOTALL
 )
 #: The environment, or what an agent of a harness adds to it, which a driver lays its own over.
-_ENVIRON = re.compile(r"(?:os\.)?environ|(?:super\(\)|self)\._?environment\(\)")
+_ENVIRON = re.compile(r"(?:os\.)?environb?|(?:super\(\)|self)\._?environment\(\)")
 _BUILDS = {"environment", "_environment"}
+#: The functions of `os` that take the name of a variable, and those of them that change it.
+_PUTS = {"putenv", "unsetenv"}
+_ASKS = {"getenv", "getenvb", *_PUTS}
 #: What a source calls its copies of the environment, each with the function that makes it.
 type Copies = set[tuple[str, ast.AST]]
 
@@ -218,6 +226,7 @@ def named_in_rust(source: str, known: Collection[str] = ()) -> Named:
     used = {*_USED.findall(said)} - SHELL - GONE
     asked = {
         *re.findall(rf"\b(?:{askers})\(\s*&?\"([A-Z][A-Z0-9_]*)\"", said),
+        *_GOT.findall(said),
         *_NAMED.findall(said),
         *implied,
     }
@@ -345,6 +354,17 @@ def _keys(source: Source, node: ast.expr) -> set[str]:
     return {name for key in node.keys if key for name in _told(source, key)}
 
 
+def _called(source: Source) -> dict[str, str]:
+    """What a source calls what it takes of `os`, where that is another name."""
+    return {
+        one.asname: one.name
+        for node in source.nodes
+        if isinstance(node, ast.ImportFrom) and node.module == "os"
+        for one in node.names
+        if one.asname
+    }
+
+
 def _is_environ(source: Source, node: ast.expr, copies: Copies) -> bool:
     """Whether it is the environment or a copy of it.
 
@@ -425,6 +445,10 @@ def _copies(source: Source) -> Copies:
             case _:
                 pass
     copies: Copies = {
+        (called, source.tree)
+        for called, of in _called(source).items()
+        if of in ("environ", "environb")
+    } | {
         (node.value.id, scope)
         for node in source.nodes
         if isinstance(node, ast.Return) and isinstance(node.value, ast.Name)
@@ -482,7 +506,7 @@ def named_in_python(source: Source, handed: Collection[str] = ()) -> Named:
     """
     changed: set[str] = set()
     found: set[str] = _in_scripts(source)
-    copies = _copies(source)
+    copies, called = _copies(source), _called(source)
     for node in source.nodes:
         if handed and {*handed} & {
             getattr(scope, "name", None) for scope in source.within(node)
@@ -490,6 +514,8 @@ def named_in_python(source: Source, handed: Collection[str] = ()) -> Named:
             continue
         if isinstance(node, ast.expr):
             changed |= _given(source, node, copies) or set()
+        if isinstance(node, ast.keyword) and node.arg == "env":
+            changed |= _keys(source, node.value)
         match node:
             case ast.Return(value=ast.expr() as of) if _builds(source.within(node)[0]):
                 changed |= _keys(source, of)
@@ -511,11 +537,13 @@ def named_in_python(source: Source, handed: Collection[str] = ()) -> Named:
                 if _is_environ(source, of, copies):
                     changed |= _keys(source, given)
                 continue
-            case ast.Call(func=ast.Name("getenv"), args=[key, *_]):
-                asked = True
+            case ast.Call(func=ast.Name(name), args=[key, *_]) if (
+                called.get(name, name) in _ASKS
+            ):
+                asked, sets = True, called.get(name, name) in _PUTS
             case ast.Call(func=ast.Attribute() as func, args=[key, *_]):
-                sets = func.attr in ("pop", "setdefault")
-                asked = func.attr == "getenv" or (
+                sets = func.attr in ("pop", "setdefault", *_PUTS)
+                asked = func.attr in _ASKS or (
                     (sets or func.attr == "get")
                     and _is_environ(source, func.value, copies)
                 )
