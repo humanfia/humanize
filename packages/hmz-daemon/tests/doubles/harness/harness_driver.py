@@ -320,8 +320,9 @@ def described() -> dict:
         "logs": [],
         "efforts": efforts,
         "sessions": ["sessions"],
-        # It writes them where it is told to, on a machine that supervises none as well.
-        "told": True,
+        # A Mac supervises none, and its sessions are then where it is told to write them. Elsewhere
+        # it is supervised, as most harnesses are.
+        "told": sys.platform == "darwin",
         "forks": host.forks(),
     }
     profile |= said_besides()
