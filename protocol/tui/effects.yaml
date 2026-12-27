@@ -64,10 +64,13 @@ filesystem:
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
     - ${SSLKEYLOGFILE}
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # what settings.toml is written as first, then renamed over it
   delete:
     - ${XDG_CACHE_HOME}/hmz/edits/hmz.*/  # that copy, with its directory, once the editor has closed
     - ${TMPDIR}/hmz.*/**
     - ${XDG_DATA_HOME}/hmz/flowverses/**  # a flowverse or a flow removed
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # where writing it fails
   tmpdir: true
 
 network:

@@ -58,6 +58,20 @@ WHEN a route of kind `p2p` is dialled, the TUI SHALL leave finding the daemon an
 - **WHEN** `hmz tui` shows the epics of that daemon
 - **THEN** the daemon answers, and every connection that leads off this machine is one of `hmz-connector`'s
 
+### Requirement: REQ-TUI-005 One writer of the settings at a time
+
+WHEN it writes `settings.toml`, the TUI SHALL hold an exclusive lock on `.settings.toml.lock` beside it, for which it waits at most 30 seconds, from reading the file to replacing it as a whole.
+
+#### Scenario: Two programs write at once
+- **GIVEN** another program that holds the lock and is about to write a key of its own
+- **WHEN** the user keeps a daemon in the settings of the interface
+- **THEN** `settings.toml` holds both changes once both are done
+
+#### Scenario: A home nothing was written in yet
+- **GIVEN** no `settings.toml` and no `.settings.toml.lock`
+- **WHEN** the user keeps a daemon in the settings of the interface
+- **THEN** `settings.toml` and an empty `.settings.toml.lock` are there, each of mode 0600, and nothing else is left beside them
+
 ## Invariants
 
 ### Invariant: INV-TUI-001 Exit code contract compliance
