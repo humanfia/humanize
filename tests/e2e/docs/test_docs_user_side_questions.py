@@ -61,7 +61,7 @@ def test_an_aside_is_asked_of_one_session_of_a_running_epic(world: World) -> Non
     try:
         with world.page(desktop=True) as page:
             go(page, f"/epics/{name}")
-            expect(page.get_by_role("button", name="Stop")).to_be_visible()
+            expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
             graph = page.locator("[data-hmz=graph]")
             expect(graph.get_by_text("working").first).to_be_visible()
             tab = page.locator("[data-hmz=bar] [data-hmz=pane-aside]")

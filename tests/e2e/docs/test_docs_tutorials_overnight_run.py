@@ -280,7 +280,7 @@ def test_a_person_says_they_are_away_in_the_app(world: World) -> None:
     name = _going(world, "@local/sign_off", _TASK, {"coder": AGENT})
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         # The agent's box counts the seconds it has worked: a frame taken as it ticks is not
         # its screenshot, and the reel is taken again from where it began.
         for left in (2, 1, 0):

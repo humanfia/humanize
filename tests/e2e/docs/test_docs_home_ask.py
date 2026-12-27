@@ -254,7 +254,7 @@ def _answered(
     expect(opened).to_be_visible(timeout=60_000)
     expect(log.get_by_text("Worked for")).to_have_count(2)
     reel.web(page, hold=2.2, pointer=_beside(opened))
-    expect(page.get_by_role("button", name="Stop")).to_be_visible()
+    expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
     reel.save()
 
 
