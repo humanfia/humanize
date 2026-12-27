@@ -74,9 +74,10 @@ The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds 
 
 | Variable | Effect |
 | --- | --- |
-| `HOME` | Your home directory, used for every `~` on this page. |
+| `HOME` | Your home directory, used for every `~` on this page. Where it is unset or empty, the daemon takes the home `/etc/passwd` has for you. On Linux, it asks `getent` for a user who is not in that file, as with LDAP or another directory service, and waits up to 5 seconds. Everything the daemon starts gets the home it found. Without a home, the daemon starts only if the XDG variables name all its directories. `hmz-connector` takes the home in `/etc/passwd` only where `HOME` is unset, and `/` where there is none. |
 | `PATH` | Where Humanize finds harnesses. The daemon, its flow runners and `coganchor` drop the empty and relative entries of their `PATH`, which name the working directory or a directory relative to it, as they start, so no program that inherits their `PATH` gets them. A `PATH` that is unset, or left with no entry, becomes the system's standard search path. |
-| `SHELL` | The login shell a daemon started with no terminal queries for its environment. Default: your account's shell, else `/bin/sh`. |
+| `SHELL` | The login shell a daemon started with no terminal queries for its environment. Default: your account's shell, found as for `HOME`, else `/bin/sh`. |
+| `LOGNAME`, `USER` | The name others see you by where [the setting `name`](settings.md) is empty. `LOGNAME` takes precedence. Default: your account's name, found as for `HOME`. |
 | `UV_TOOL_BIN_DIR` | Added to the `PATH` of a daemon started with no terminal, along with `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin`. |
 | `TMPDIR` | Where `XDG_RUNTIME_DIR` is unusable, the daemon socket and lock live in the caller's effective temporary directory. A headless daemon and its children keep that directory as `TMPDIR`. The installed service records the same fallback at installation. |
 | `XDG_CONFIG_HOME` | Default `~/.config`. Where Humanize looks for harness configuration and credentials. |

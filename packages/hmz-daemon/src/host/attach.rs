@@ -36,6 +36,11 @@ impl Host {
         replay: bool,
         since: Option<Since>,
     ) -> Option<String> {
+        // Before the lock is taken: the system may take seconds to say who this is.
+        let wanted = match name {
+            "" => format!("{}@{kind}", self.places.user()),
+            name => name.to_owned(),
+        };
         let mut state = lock(&self.state);
         if state.closed {
             return None;
@@ -43,10 +48,6 @@ impl Host {
         state.clients += 1;
         let id = state.clients;
         let client = format!("c{id}");
-        let wanted = match name {
-            "" => format!("{}@{kind}", self.places.user()),
-            name => name.to_owned(),
-        };
         let taken = |name: &str| state.frontends.values().any(|one| one.name == name);
         let named = (1..)
             .map(|count| match count {
