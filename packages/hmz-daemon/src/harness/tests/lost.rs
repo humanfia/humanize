@@ -234,6 +234,48 @@ async fn req_daemon_043_a_turn_goes_on_where_its_conversation_is_lost() {
     }
 }
 
+/// REQ-HRNDRV-028, REQ-DAEMON-043: a conversation is lost with its process where the harness says of
+/// itself that it goes on with none, whatever it refuses it as: the turn goes on at the next route,
+/// and a route the turns come back to begins anew.
+#[tokio::test]
+async fn req_daemon_043_a_harness_that_goes_on_with_none_begins_anew() {
+    let steps = [take(PLAIN), take(PLAIN), take("other/n:low")];
+    let bench = bench(PLAIN, &steps, "profile.json");
+    for id in ["plain", "other"] {
+        let said = json!({"resumes": false}).to_string();
+        std::fs::write(bench.package(id).join("profile.json"), said).unwrap();
+    }
+    let agent = bench.agent(PLAIN).await;
+    let session = agent.open(bench.opening()).await.unwrap();
+    assert_eq!(bench.turn(&session, "echo a").await, text("a"));
+    let had = session.id();
+    let said = || {
+        let said = bench.said("notice").into_iter();
+        said.filter(|one| one.contains("beginning anew"))
+            .collect::<Vec<_>>()
+    };
+    let anew = |harness| {
+        format!(
+            "what was said to {harness} before could not be carried on ({harness} cannot go on \
+             with a session); beginning anew there"
+        )
+    };
+    let dies = does(json!({"plain": [{"die": 1}], "other": [{"say": "there"}]}));
+    assert_eq!(bench.turn(&session, &dies).await, text("there"));
+    let there = session.id();
+    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
+    assert_eq!(said(), [anew("plain")]);
+    assert_eq!(session.runs_at(), ("m".into(), "high".into()));
+    assert!(session.id() != had && session.id() != there);
+
+    // So does the other, whose process goes while the turns are had at the first.
+    kills(&bench, "other").await;
+    let away = does(json!({"plain": [failing("refused")], "other": [{"say": "anew"}]}));
+    assert_eq!(bench.turn(&session, &away).await, text("anew"));
+    assert_eq!(said(), [anew("plain"), anew("other")]);
+    assert_ne!(session.id(), there);
+}
+
 /// REQ-DAEMON-043: a route that begins anew within a turn is the one the turn is at already, which
 /// is said to go on there once, as it comes to it.
 #[tokio::test]

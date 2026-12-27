@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use hmz_wire::Fault;
 use hmz_wire::harness::{
     self, Charge, ErrorKind, Event, GivenSkill, HarnessAt, HarnessRan, HookInvokeParams, Kept,
-    Nothing, SessionCloseParams, SessionMoveParams, SessionMoveResult, SessionOpenParams,
+    Nothing, Profile, SessionCloseParams, SessionMoveParams, SessionMoveResult, SessionOpenParams,
     SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnProcess, TurnResult,
     TurnStartParams, Verdict, method,
 };
@@ -152,14 +152,6 @@ impl Drop for Seat {
 
 pub(super) fn session_error(why: impl Into<String>) -> Failure {
     Failure::new(ErrorKind::SessionError.as_str(), why)
-}
-
-/// Whether a driver turned down a conversation it was to carry on, rather than failed at it. One it
-/// `regains` is there all the same where its harness cannot be used so, as with a hook hung since
-/// that would gate its tools on another machine.
-fn refuses(why: &Failure, regains: bool) -> bool {
-    why.kind == ErrorKind::SessionError.as_str()
-        || !regains && why.kind == ErrorKind::UnsupportedOperation.as_str()
 }
 
 /// What a turn its driver sent nobody failed with, where that is for the conversation its session
@@ -566,7 +558,7 @@ impl Seat {
         if let Err(why) = opened {
             driving.unroutes(&live.id);
             let mut why = by_role(talk, why);
-            if asked.carry_on.is_some() && refuses(&why, live.regains) {
+            if asked.carry_on.is_some() && self.loses(who, &why, live.regains).await {
                 why.lost = Some(Box::new(Lost {
                     why: why.message.clone(),
                     ..Lost::default()
@@ -585,6 +577,18 @@ impl Seat {
             return Err(closed());
         }
         Ok(live)
+    }
+
+    /// Whether a driver turned down the conversation it was to carry on, rather than failed at it.
+    /// One it `regains` is there all the same where its harness cannot be used so, as with a hook
+    /// hung since that would gate its tools on another machine: unless the harness says of itself
+    /// that it goes on with none.
+    async fn loses(&self, who: &Who, why: &Failure, regains: bool) -> bool {
+        if why.kind != ErrorKind::UnsupportedOperation.as_str() {
+            return why.kind == ErrorKind::SessionError.as_str();
+        }
+        let resumes = |one: Profile| one.resumes != Some(false);
+        !regains || !who.profile(&self.plan).await.is_none_or(resumes)
     }
 
     /// Sends one attempt of a turn, until it lands, fails or is cut off, which it is answered by

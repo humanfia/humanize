@@ -231,43 +231,40 @@ async fn req_hrndrv_028_a_harness_goes_on_where_it_was_said_to_run() {
     }
 }
 
-/// Lets every tool be used.
-fn lets(moment: Moment) -> Result<Verdict, Failure> {
-    let Moment::PreToolUse { .. } = moment else {
-        panic!("not asked of: {moment:?}");
-    };
-    Ok(Verdict::PreToolUse {
-        block: false,
-        reason: String::new(),
-    })
+/// A hook that is hung, and asked nothing.
+fn unasked(moment: Moment) -> Result<Verdict, Failure> {
+    panic!("asked of: {moment:?}")
 }
 
 /// REQ-HRNDRV-028: a harness that runs on another machine is refused a hook that gates its tools,
 /// which says nothing of the conversation it had: that is kept, and gone on with once it can be.
 #[tokio::test]
 async fn req_hrndrv_028_a_conversation_is_not_lost_to_a_hook_hung_since() {
-    let bench = Bench::new();
-    std::fs::write(bench.package("double").join("ran"), "env").unwrap();
-    let (_agent, session) = had_afar(&bench).await;
-    let had = session.id();
-    bench.hangs(HookKind::PreToolUse, lets);
-    kills(&bench).await;
-    for _ in 0..2 {
-        let refused = bench.turn(&session, "echo b").await.unwrap_err();
-        assert_eq!(
-            (&*refused.kind, refused.lost),
-            ("UnsupportedOperation", None)
-        );
+    for kind in [HookKind::PreToolUse, HookKind::PermissionRequest] {
+        let bench = Bench::new();
+        bench.serving("double", r#"["permission-request-hook"]"#);
+        std::fs::write(bench.package("double").join("ran"), "env").unwrap();
+        let (_agent, session) = had_afar(&bench).await;
+        let had = session.id();
+        bench.hangs(kind, unasked);
+        kills(&bench).await;
+        for _ in 0..2 {
+            let refused = bench.turn(&session, "echo b").await.unwrap_err();
+            assert_eq!(
+                (&*refused.kind, refused.lost),
+                ("UnsupportedOperation", None)
+            );
+            assert_eq!(session.id(), had);
+        }
+        bench.hooks.set(kind, None);
+        assert_eq!(bench.turn(&session, "echo b").await, text("b"));
         assert_eq!(session.id(), had);
+        let again = ("/work".to_owned(), had, true);
+        assert_eq!(
+            opened(&bench, "double")[1..],
+            [again.clone(), again.clone(), again]
+        );
     }
-    bench.hooks.set(HookKind::PreToolUse, None);
-    assert_eq!(bench.turn(&session, "echo b").await, text("b"));
-    assert_eq!(session.id(), had);
-    let again = ("/work".to_owned(), had, true);
-    assert_eq!(
-        opened(&bench, "double")[1..],
-        [again.clone(), again.clone(), again]
-    );
 }
 
 /// REQ-DAEMON-043, REQ-HRNDRV-028: nor is one had at a route the turns have come back from, which is
@@ -298,7 +295,7 @@ async fn req_hrndrv_028_nor_is_one_at_another_route() {
             .await
             .is_err()
     );
-    bench.hangs(HookKind::PreToolUse, lets);
+    bench.hangs(HookKind::PreToolUse, unasked);
     let refused = bench.turn(&session, &there).await.unwrap_err();
     assert_eq!(refused.lost, None);
     bench.hooks.set(HookKind::PreToolUse, None);

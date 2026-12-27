@@ -333,6 +333,8 @@ def place(params: dict) -> list:
 def regained(params: dict) -> str:
     """The conversation a session goes on with in its place, where it is there."""
     kept = params["carry_on"]
+    if said_besides().get("resumes") is False:
+        raise unsupported(f"{kept['harness']} cannot go on with a session")
     had = Path(__file__).with_name("had.jsonl")
     lines = had.read_text().splitlines() if had.exists() else []
     places = dict(json.loads(one) for one in lines)
