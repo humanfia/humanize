@@ -16,7 +16,7 @@ use super::failing::failure;
 use super::mixins;
 use super::remote::Far;
 use crate::places::Places;
-use crate::plugins::{Kind, PluginManifest, find_plugin, is_of_a_machine};
+use crate::plugins::{Kind, PluginManifest, Serves, find_plugin, is_of_a_machine};
 use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
 use crate::seam::flow::Flows;
@@ -36,6 +36,8 @@ pub struct Installed {
     /// Where each flow's directory there is on this one.
     homes: Mutex<HashMap<String, PathBuf>>,
     resolved: Mutex<HashMap<(String, Option<String>), Resolved>>,
+    /// What of a machine each env driver serves, read once; None for one that is not there.
+    serves: Mutex<HashMap<String, Option<Arc<Serves>>>>,
 }
 
 impl Installed {
@@ -47,6 +49,7 @@ impl Installed {
             far: OnceLock::new(),
             homes: Mutex::default(),
             resolved: Mutex::default(),
+            serves: Mutex::default(),
         }
     }
 
@@ -83,6 +86,20 @@ impl Installed {
         let at = far.puts(home).await?;
         lock(&self.homes).insert(at.clone(), home.to_owned());
         Ok(at)
+    }
+
+    /// What of a machine an env driver serves, as its package said when it was first asked after:
+    /// None for one that is not there.
+    pub async fn serves(&self, driver: &str) -> Option<Arc<Serves>> {
+        if let Some(kept) = lock(&self.serves).get(driver) {
+            return kept.clone();
+        }
+        let (places, id) = (self.places.clone(), driver.to_owned());
+        let found = move || find_plugin(&places, Kind::Env, &id);
+        let found = tokio::task::spawn_blocking(found).await.ok()?;
+        let found = found.map(|one| Arc::new(one.manifest.serves()));
+        lock(&self.serves).insert(driver.to_owned(), found.clone());
+        found
     }
 
     pub async fn driver(&self, said: &DriverGetParams) -> Result<DriverGetResult, Failure> {
