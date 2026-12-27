@@ -238,3 +238,9 @@ The CLI SHALL accept the exact same set of `SPEC` strings after `--flow-env` as 
 - **Verification:** `contract`
 
 The CLI SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/cli/effects.yaml`.
+
+### Invariant: INV-CLI-006 An installation nobody may write to
+- **Category:** `security`
+- **Verification:** `contract`
+
+IF the user may not write where a module is installed, THEN the CLI SHALL run as it does elsewhere, leave no compiled module and say nothing of it.
