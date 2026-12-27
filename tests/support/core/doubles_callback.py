@@ -53,6 +53,15 @@ AGENT_MIXINS = [
 ]
 
 
+#: What the machine of every environment here has.
+MACHINE = {
+    "cpu_count": 64,
+    "memory": 137438953472,
+    "gpu_count": 2,
+    "gpu_memory": 25769803776,
+}
+
+
 class Refused(Exception):  # noqa: N818 -- an answer, not a fault of the test
     """What a method of the model refuses a call with."""
 
@@ -901,6 +910,9 @@ class Model:
     def env_status(self, said: dict[str, Any]) -> Any:
         del said
         return {"available": True}
+
+    def env_amount(self, said: dict[str, Any]) -> Any:
+        return {"amount": MACHINE[said["of"]]}
 
     def env_exec(self, said: dict[str, Any]) -> Any:
         return {"returncode": 0, "stdout": json.dumps(said.get("argv")), "stderr": ""}

@@ -565,6 +565,8 @@ Temporary clones and scratch directories are deleted when the flow call that cre
 
 Set these class attributes on a role. A machine with fewer CPUs, GPUs or less memory than declared raises `ResourceUnmet`.
 
+Read on an environment a flow is given, derives or acquires, `cpu_count`, `memory`, `gpu_count` and `gpu_memory` are what its machine has, whether or not the role declares them: what the driver says the machine was given, or else what was measured there. An amount that is not known is `1` for `cpu_count` and `0` for the others. `gpu_memory` is that of the smallest GPU.
+
 | Mixin | Attribute | Default | Meaning |
 | --- | --- | --- | --- |
 | `CPUEnvMixin` | `cpu_count` | `1` | Minimum logical CPUs. |

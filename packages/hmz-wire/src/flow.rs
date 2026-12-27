@@ -55,6 +55,7 @@ pub mod method {
     pub const AGENT_RUN: &str = "agent.run";
     pub const AGENT_STEER: &str = "agent.steer";
     pub const ENV_STATUS: &str = "env.status";
+    pub const ENV_AMOUNT: &str = "env.amount";
     pub const ENV_EXEC: &str = "env.exec";
     pub const ENV_SETENV: &str = "env.setenv";
     pub const ENV_READ: &str = "env.read";
@@ -123,7 +124,7 @@ macro_rules! read_unless {
 }
 
 read_unless!(is_object: ErrorKind Mode Preset Access Hook DriverType EnvMixin);
-read_unless!(is_object: Pool Destroyed NotFinite Version Cause);
+read_unless!(is_object: Pool Destroyed Amount NotFinite Version Cause);
 read_unless!(is_array: ErrorData Refused Nothing Blob BlobName Permission);
 read_unless!(is_array: Grant Budget Graceful Usage Amounts Tool AgentRole);
 read_unless!(is_array: EnvRole PoolRole FlowSpec AgentHandle OutworlderHandle);
@@ -142,6 +143,7 @@ read_unless!(is_array: SessionOpenResult SessionCloseParams);
 read_unless!(is_array: SessionStatusParams SessionStatusResult);
 read_unless!(is_array: SessionKeepParams AgentRunParams AgentRunResult);
 read_unless!(is_array: AgentSteerParams EnvStatusParams EnvStatusResult);
+read_unless!(is_array: EnvAmountParams EnvAmountResult);
 read_unless!(is_array: EnvExecParams EnvSetenvParams EnvReadParams);
 read_unless!(is_array: EnvReadResult EnvWriteParams EnvDeriveParams Derivation);
 read_unless!(is_array: EnvDestroyParams EnvReleaseParams EnvSnapshotParams);
@@ -1540,6 +1542,32 @@ pub struct EnvStatusParams {
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct EnvStatusResult {
     pub available: bool,
+}
+
+/// One thing a machine has so much of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", rename_all = "snake_case")]
+pub enum Amount {
+    CpuCount,
+    /// In bytes.
+    Memory,
+    GpuCount,
+    /// Of the smallest GPU, in bytes.
+    GpuMemory,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct EnvAmountParams {
+    pub env: Id,
+    pub of: Amount,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct EnvAmountResult {
+    #[serde(deserialize_with = "whole")]
+    pub amount: u64,
 }
 
 /// Exactly one of `argv` and `script` is to be there.
