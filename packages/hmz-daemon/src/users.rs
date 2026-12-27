@@ -130,8 +130,9 @@ mod system {
     }
 
     /// The first entry that `is` theirs, of those the system has and else of those `getent` says;
-    /// or, where a user has `other_names`, the one entry it says: a service may pass over capitals,
-    /// or have a domain in the name.
+    /// or, where a user has `other_names`, the one entry it says. What it gives for a name is, for
+    /// the service, the entry of that name, whichever name is in it: a service may pass over
+    /// capitals, or have a domain in the name.
     fn found(who: &str, other_names: bool, is: impl Fn(&Entry) -> bool) -> Option<User> {
         let held = std::fs::read("/etc/passwd").unwrap_or_default();
         let first = |said: &[u8]| {
