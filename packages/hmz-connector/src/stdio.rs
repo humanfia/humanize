@@ -38,6 +38,8 @@ const LAST_WORDS: Duration = Duration::from_secs(3);
 /// How long a client that leaves may say nothing, its standard input still open, before what it said
 /// is taken for all.
 const SILENCE: Duration = Duration::from_millis(500);
+/// How long what it said before that is given to be read, where this process was itself held up.
+const READING: Duration = Duration::from_millis(20);
 /// `hmz` gives the daemon 10 seconds of its own, and says so where it took longer.
 const DAEMON_START_TIMEOUT: Duration = Duration::from_secs(30);
 /// What a line on standard error that says why begins with, `hmz`'s own too.
@@ -228,14 +230,20 @@ impl Client {
     async fn falls_silent(&self) {
         let left = self.left.get().unwrap_or_else(Instant::now);
         self.left.set(Some(left));
+        // Whether nothing more was there to be read when it was last looked at.
+        let mut is_read = false;
         loop {
             let now = Instant::now();
             let since = self.silent.get().map_or(now, |since| since.max(left));
-            let until = (since + SILENCE).min(left + LAST_WORDS);
-            if until <= now {
+            let until = since + SILENCE;
+            if left + LAST_WORDS <= now || until <= now && is_read {
                 return;
             }
-            tokio::time::sleep_until(until).await;
+            // Silent by the clock alone: held up itself, this process has not read all it said.
+            let is_over = until <= now;
+            is_read = is_over && !says_more();
+            let looks = if is_over { now + READING } else { until };
+            tokio::time::sleep_until(looks.min(left + LAST_WORDS)).await;
         }
     }
 
@@ -256,6 +264,18 @@ impl Client {
         let left = self.left.get().unwrap_or_else(Instant::now);
         let _ = tokio::time::timeout_at(left + LEAVING, closes).await;
     }
+}
+
+/// Whether something of the client is on the standard input, and not read yet.
+fn says_more() -> bool {
+    use nix::libc::{POLLIN, STDIN_FILENO, poll, pollfd};
+    let mut stdin = pollfd {
+        fd: STDIN_FILENO,
+        events: POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one structure of this frame, and a call that waits for nothing.
+    unsafe { poll(&raw mut stdin, 1, 0) == 1 && stdin.revents & POLLIN != 0 }
 }
 
 /// Carries the session over `stream`, and lets the other side hear and say the last of it.
