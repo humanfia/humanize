@@ -29,7 +29,7 @@ from hmz.daemon._internal.reach import local
 from hmz.daemon._internal.rpc import PROTOCOL, Lines, encode
 from tests.support.doubles_core import hmz_run, write_flow
 from tests.support.doubles_daemon import hosting, project, until
-from tests.support.homes import setting
+from tests.support.homes import THEIRS, setting
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -206,6 +206,8 @@ SETTINGS = {
     "GIT_CONFIG_KEY_0": "http.extraheader",
     "GIT_CONFIG_VALUE_0": "X-Token: token",
 }
+#: And those that a git hands on to what it starts, as this process may have been.
+HANDED_ON = {"GIT_CONFIG_PARAMETERS": "'http.extraheader'='X-Token: token'"}
 #: What is for GitHub's own hosts.
 GITHUB = ("GH_TOKEN", "GITHUB_TOKEN")
 #: What git is told whoever named the repository.
@@ -238,6 +240,24 @@ async def {id}(task, *, agents, envs, params, ctx):
     {body}
 """
 
+#: How a package of one module is built into a wheel.
+BUILDS = """
+import pathlib
+import zipfile
+
+
+def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
+    name, info = "{name}-1-py3-none-any.whl", "{name}-1.dist-info"
+    with zipfile.ZipFile(pathlib.Path(wheel_directory) / name, "w") as made:
+        made.writestr("{name}.py", "")
+        about = "Metadata-Version: 2.1", "Name: {name}", "Version: 1", ""
+        made.writestr(f"{{info}}/METADATA", "\\n".join(about))
+        wheel = "Wheel-Version: 1.0", "Root-Is-Purelib: true", "Tag: py3-none-any", ""
+        made.writestr(f"{{info}}/WHEEL", "\\n".join(wheel))
+        made.writestr(f"{{info}}/RECORD", "")
+    return name
+"""
+
 
 def _flow(at: Path, *, body: str = "return 'said'", skill: str = "") -> Path:
     source = SAYS.format(id=at.name, body=body)
@@ -255,13 +275,25 @@ def _marks(home: Home) -> str:
     return f"open({str(home.at / 'ran')!r}, 'x').close()"
 
 
-def _driver(at: Path, kind: str) -> Path:
+def _driver(at: Path, kind: str, *depends: str) -> Path:
     at.mkdir(parents=True)
     (at / "hmz.toml").write_text(
-        f'format = "0"\ntype = "{kind}"\nid = "{at.name}"\nname = "Toy"\n\n'
+        f'format = "0"\ntype = "{kind}"\nid = "{at.name}"\nname = "Toy"\n'
+        f"dependencies = {json.dumps(depends)}\n\n"
         '[driver]\nobject = "toy:Toy"\n'
     )
     (at / "toy.py").write_text("class Toy:\n    pass\n")
+    return at
+
+
+def _package(at: Path) -> Path:
+    """A package that builds itself, so that nothing is asked of any index."""
+    at.mkdir(parents=True)
+    (at / "pyproject.toml").write_text(
+        '[build-system]\nrequires = []\nbuild-backend = "builds"\nbackend-path = ["."]\n'
+        f'[project]\nname = "{at.name}"\nversion = "1"\n'
+    )
+    (at / "builds.py").write_text(BUILDS.format(name=at.name))
     return at
 
 
@@ -306,7 +338,7 @@ class Home:
         self.project = project(at, monkeypatch)
         self._sets = monkeypatch.setenv
         self._ids = itertools.count(1)
-        for name in (*ANSWERS, *GITHUB, *SETTINGS):
+        for name in (*ANSWERS, *GITHUB, *SETTINGS, *HANDED_ON):
             monkeypatch.delenv(name, raising=False)
         self._sets("GIT_CONFIG_SYSTEM", os.devnull)
         self._sets("GIT_CONFIG_GLOBAL", str(at / "gitconfig"))
@@ -328,6 +360,16 @@ class Home:
     def answers_all(self) -> None:
         """Names a program that answers any question with a token."""
         self.given(GIT_ASKPASS=_program(self.at / "says", "echo token"))
+
+    def asks_no_index(self) -> None:
+        """Has `uv` on the `PATH`, finding no index of packages wherever it would look."""
+        uv = shutil.which("uv", path=THEIRS["PATH"])
+        assert uv is not None, "the suite runs by uv"
+        programs = self.at / "programs"
+        programs.mkdir()
+        (programs / "uv").symlink_to(uv)
+        self.given(PATH=f"{programs}{os.pathsep}{os.environ['PATH']}")
+        self.given(UV_DEFAULT_INDEX="https://127.0.0.1:9/simple", UV_NO_CONFIG="1")
 
     def keeps_a_sign_in(self) -> None:
         """Sets up a credential helper that has a sign-in for `elsewhere.example`."""
@@ -490,7 +532,9 @@ def test_req_daemon_052_the_refs_of_a_directory_the_user_added_are_the_users(
 # ----------------------------------------------------------- what somebody else named
 
 
-@pytest.mark.parametrize("by", ["askpass", "configured", "variables", "tokens"])
+@pytest.mark.parametrize(
+    "by", ["askpass", "configured", "variables", "handed on", "tokens"]
+)
 def test_req_daemon_053_a_server_that_asks_for_a_password_gets_no_token_for_a_skill(
     home: Home, by: str
 ) -> None:
@@ -501,6 +545,8 @@ def test_req_daemon_053_a_server_that_asks_for_a_password_gets_no_token_for_a_sk
         home.configures(f"[core]\n\taskPass = {says}\n")
     elif by == "variables":
         home.given(**SETTINGS)
+    elif by == "handed on":
+        home.given(**HANDED_ON)
     else:
         helper = _program(
             home.at / "helper",
@@ -522,6 +568,17 @@ def test_req_daemon_053_a_server_that_asks_for_a_password_gets_no_token_for_a_sk
     assert not _installed("mine", "works").exists()
     assert [one for one in home.signs() if one != "Basic eDo="] == []
     assert not (home.at / "was-asked").exists()
+    # What was kept back is named, and nothing of what it holds.
+    left = {
+        "askpass": "GIT_ASKPASS and SSH_ASKPASS",
+        "variables": "GIT_CONFIG_COUNT",
+        "handed on": "GIT_CONFIG_PARAMETERS",
+        "tokens": "GH_ENTERPRISE_TOKEN, GITHUB_ENTERPRISE_TOKEN, GH_TOKEN and GITHUB_TOKEN",
+    }
+    assert ("git was not given" in why) is (by in left)
+    assert f"git was not given {left.get(by, '')}" in f"{why} git was not given "
+    assert says not in why
+    assert "X-Token" not in why
 
 
 @pytest.mark.parametrize(
@@ -582,9 +639,12 @@ def _refused_by_its_refs(home: Home, verse: str) -> None:
     assert "https://elsewhere.example/tagged:" in why
     assert "https://elsewhere.example/tagged-env:" in why
     for id_ in ("tagged", "named"):
-        assert home.refuses("flowverses.install", flow=f"@{verse}/{id_}")
+        why = home.refuses("flowverses.install", flow=f"@{verse}/{id_}")
+        assert f"https://elsewhere.example/{id_}" in why
+        assert "git was not given GIT_ASKPASS" in why
         assert not _installed(verse, id_).exists()
-        assert home.refuses("envdrivers.install", source=f"@{verse}/{id_}-env")
+        why = home.refuses("envdrivers.install", source=f"@{verse}/{id_}-env")
+        assert f"https://elsewhere.example/{id_}-env" in why
     assert home.signs() == []
 
 
@@ -622,6 +682,7 @@ def test_req_daemon_070_a_flow_that_another_calls_gets_no_token(home: Home) -> N
 
     assert status != 0
     assert "https://elsewhere.example/other could not be" in said
+    assert "git was not given GIT_ASKPASS" in " ".join(said.split())
     assert home.signs() == []
 
 
@@ -730,6 +791,79 @@ def test_req_daemon_070_a_driver_behind_a_ref_gets_no_token(
     assert (data() / family / "toy" / "hmz.toml").is_file()
 
 
+@pytest.mark.parametrize("by", ["askpass", "configured"])
+@pytest.mark.parametrize("family", ["envdrivers", "harnessdrivers"])
+def test_req_daemon_070_a_dependency_of_a_driver_gets_no_token(
+    home: Home, family: str, by: str
+) -> None:
+    home.asks_no_index()
+    if by == "askpass":
+        home.answers_all()
+    else:
+        says = _program(home.at / "says", "echo token")
+        home.configures(f"[core]\n\taskPass = {says}\n")
+    kind = {"envdrivers": "env-driver", "harnessdrivers": "harness-driver"}[family]
+    committed(_package(home.other.root / "dep"))
+    depends = "dep @ git+https://elsewhere.example/dep"
+    committed(_driver(home.team.root / "toy", kind, depends))
+
+    # From a repository, and from a directory of the user's own.
+    for source in ("git+https://team.example/toy", str(home.team.root / "toy")):
+        why = home.refuses(f"{family}.install", source=source)
+        assert ("git was not given GIT_ASKPASS" in why) is (by == "askpass")
+        assert home.signs() == []
+        assert not (data() / family / "toy").exists()
+
+
+def test_req_daemon_070_a_private_dependency_is_installed_by_a_saved_sign_in(
+    home: Home,
+) -> None:
+    home.asks_no_index()
+    home.keeps_a_sign_in()
+    committed(_package(home.other.root / "dep"))
+    depends = "dep @ git+https://elsewhere.example/dep"
+    toy = _driver(home.at / "toy", "env-driver", depends)
+
+    home.does("envdrivers.install", source=str(toy))
+
+    assert (data() / "envdrivers" / "toy" / "hmz.toml").is_file()
+    assert home.signs()
+
+
+@pytest.mark.parametrize(
+    ("hosts", "github"),
+    [
+        (("github.com",), True),
+        (("github.com", "acme.ghe.com"), True),
+        (("github.com", "elsewhere.example"), False),
+        (("github.com.example",), False),
+        ((), False),
+    ],
+)
+def test_req_daemon_070_what_installs_dependencies_is_told_by_their_hosts(
+    home: Home, hosts: tuple[str, ...], *, github: bool
+) -> None:
+    listens = Listens(home)
+    _program(home.at / "programs" / "uv", f"env > '{home.at}/uv'", "exit 1")
+    depends = [f"dep{n} @ git+https://{one}/dep" for n, one in enumerate(hosts)]
+    toy = _driver(home.at / "toy", "env-driver", "plain>=1", *depends)
+
+    home.refuses("envdrivers.install", source=str(toy))
+
+    lines = (line.partition("=") for line in (home.at / "uv").read_text().splitlines())
+    told = {name: value for name, _, value in lines}
+    every = {*EVERY, "GIT_SSH_COMMAND", "GIT_CONFIG_COUNT"}
+    assert listens.is_told(told) == (every | set(GITHUB) if github else every)
+    said = {name: one for name, one in told.items() if name.startswith("GIT_CONFIG_")}
+    assert said.pop("GIT_CONFIG_GLOBAL")
+    assert said.pop("GIT_CONFIG_SYSTEM")
+    assert said == {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "core.askPass",
+        "GIT_CONFIG_VALUE_0": "",
+    }
+
+
 def test_req_daemon_070_a_flowverse_at_a_url_a_project_names_gets_no_token(
     home: Home,
 ) -> None:
@@ -802,7 +936,7 @@ class Listens:
         )
         self.given = {name: f"/of/{name}" for name in (*ANSWERS, *GITHUB, *EVERY)}
         ssh = _program(home.at / "ssh", "for asked; do :; done", 'exec sh -c "$asked"')
-        self.given |= {"GIT_SSH_COMMAND": ssh, **SETTINGS}
+        self.given |= {"GIT_SSH_COMMAND": ssh, **SETTINGS, **HANDED_ON}
         home.given(**self.given, PATH=f"{programs}{os.pathsep}{os.environ['PATH']}")
 
     def heard(self, *of: str) -> list[tuple[str, dict[str, str]]]:

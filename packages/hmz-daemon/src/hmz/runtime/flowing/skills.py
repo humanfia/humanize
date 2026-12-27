@@ -35,6 +35,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from hmz.coganchor.agents.skills import CARD, SKILLS, Loaded
+from hmz.daemon._internal.model.verses import plain
 from hmz.daemon._internal.places import machine
 
 if TYPE_CHECKING:
@@ -267,9 +268,9 @@ def cached(url: str) -> Path:
     name = said.name.removesuffix(".git") or "skills"
     whose = said.parent.name
     # Kept to what a directory name may be, since a URL holds whatever somebody put in it.
-    plain = [one for one in (_safe(whose), _safe(name)) if one]
+    shown = [one for one in (_safe(whose), _safe(name)) if one]
     digest = hashlib.sha256(url.strip().encode("utf-8")).hexdigest()[:12]
-    return under() / "-".join([*plain, digest])
+    return under() / "-".join([*shown, digest])
 
 
 def _safe(said: str) -> str:
@@ -298,11 +299,17 @@ def fetched(url: str) -> Path:
     if (at / ".git").exists():
         try:
             refresh(at, theirs=url)
-        except OSError:
+        except OSError as why:
             # Fetched before and unreachable now: a network that is down is not a reason to
             # refuse to run a flow whose skills are already on this machine. A fetch another
             # run is doing at the same moment fails the same way, on git's own lock, and this
-            # is the same answer to it: what is here already is what this run works by.
+            # is the same answer to it: what is here already is what this run works by. Said,
+            # as one that is refused for want of a sign-in stays as it is until there is one.
+            log.warning(
+                "%s could not be fetched again, so its skills are those fetched before: %s",
+                plain(url),
+                why,
+            )
             return at
         return at
     at.parent.mkdir(parents=True, exist_ok=True)

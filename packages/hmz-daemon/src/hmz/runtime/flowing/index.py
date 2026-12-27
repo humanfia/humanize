@@ -834,7 +834,8 @@ def _chosen(
         raise ValueError(f"{verse}: {listed.error}")
     entry = listed.driver(id_) if driver else listed.find(id_)
     if entry is None:
-        raise ValueError(f"{verse} lists no {what} called {id_}")
+        why = _passed_over(listed, id_, driver=driver)
+        raise ValueError(f"{verse} lists no {what} called {id_}{why and f': {why}'}")
     chosen = entry.version(version) if version else entry.default()
     if chosen is None:
         names = ", ".join(one.version for one in entry.versions) or "none"
@@ -844,6 +845,22 @@ def _chosen(
             else f"{id_} has no version in order to install by default; name one: {names}"
         )
     return one, entry, chosen
+
+
+def _passed_over(listed: Index, id_: str, *, driver: bool) -> str:
+    """Why the ref to what is called this was passed over, "" for where there is none."""
+    for one in listed.skipped:
+        try:
+            held = read(one.at)
+        except ManifestError:
+            continue
+        if (
+            isinstance(held, Ref)
+            and (held.of == "env-driver") is driver
+            and _id(held.source) == id_
+        ):
+            return one.why
+    return ""
 
 
 def _fetched(

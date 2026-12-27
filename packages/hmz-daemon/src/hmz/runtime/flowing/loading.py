@@ -1277,7 +1277,7 @@ def _asked(*said: str, theirs: str = "") -> str:
     Raises:
       OSError: If git is not there, or failed.
     """
-    from .verses import told
+    from .verses import failed, told
 
     git, around = told(theirs) if theirs else (["git"], None)
     try:
@@ -1295,7 +1295,7 @@ def _asked(*said: str, theirs: str = "") -> str:
     except subprocess.TimeoutExpired as slow:
         raise OSError(f"git {said[0]} took longer than {_PATIENCE:.0f}s") from slow
     if done.returncode != 0:
-        raise OSError(done.stderr.strip() or f"git {said[0]} failed")
+        raise failed(done.stderr.strip() or f"git {said[0]} failed", theirs)
     return done.stdout.strip()
 
 

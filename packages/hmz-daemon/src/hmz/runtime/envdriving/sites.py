@@ -67,6 +67,31 @@ def site(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
     return cache() / DIRECTORIES[said.type] / said.id / digest[:16] / "site"
 
 
+def _around(said: EnvDriver | HarnessDriver) -> tuple[dict[str, str], str]:
+    """What `uv` is started in, and what to say where it fails, for what a driver depends on.
+
+    A driver's author names that, not the user, so the git `uv` starts for a `git+` URL is told
+    what any is of a repository somebody else named (:func:`hmz.runtime.flowing.verses.told`).
+    One `uv` fetches them all, so a token of GitHub's is there only where GitHub has each.
+    """
+    from packaging.requirements import Requirement
+
+    from hmz.runtime.flowing.verses import is_github, narrowed, unsigned
+
+    urls = [Requirement(one).url or "" for one in said.dependencies]
+    of_git = [url.removeprefix("git+") for url in urls if url.startswith("git+")]
+    github = bool(of_git) and all(is_github(one) for one in of_git)
+    # In place of `-c core.askPass=`, which is nothing `uv` could be given for its git.
+    asks_nobody = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "core.askPass",
+        "GIT_CONFIG_VALUE_0": "",
+    }
+    return narrowed(github=github) | asks_nobody, (
+        unsigned(github=github) if of_git else ""
+    )
+
+
 def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
     """What a driver depends on, installed where it is not yet.
 
@@ -89,6 +114,7 @@ def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
             f"{said.id} depends on {', '.join(said.dependencies)}, and installing them "
             "takes uv, which is not on PATH"
         )
+    around, unsigned = _around(said)
     held = at.parent
     held.parent.mkdir(parents=True, exist_ok=True)
     beside = held.parent / f".{held.name}.{uuid.uuid4().hex}"
@@ -107,6 +133,7 @@ def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
                     *said.dependencies,
                 ],
                 cwd=held.parent,  # Never read project configuration from the working directory.
+                env=around,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
@@ -122,6 +149,7 @@ def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
             raise OSError(
                 f"uv could not install what {said.id} depends on: "
                 + (" ".join(told[-3:]) if told else f"exit {done.returncode}")
+                + unsigned
             )
         try:
             beside.rename(held)

@@ -170,14 +170,21 @@ def test_an_empty_url_is_skipped(tmp_path: Path, git: Git) -> None:
 
 
 def test_a_clone_fetched_before_is_refreshed_and_kept_when_that_fails(
-    git: Git,
+    git: Git, caplog: pytest.LogCaptureFixture
 ) -> None:
     git.repos[URL] = ["x"]
     at = fetched(URL)
     assert at == cached(URL)
     assert fetched(URL) == at
+    assert caplog.messages == []
     git.down = True
     assert fetched(URL) == at
+    assert caplog.messages == [
+        (
+            f"{URL} could not be fetched again, so its skills are those fetched before: "
+            "network down"
+        )
+    ]
     assert git.cloned == [URL]
     assert git.refreshed == [at]
 

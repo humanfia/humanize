@@ -135,25 +135,22 @@ _COMMIT = re.compile(r"[0-9a-f]{40}\Z")
 #: What git is run with: never a prompt for a password nobody is there to type.
 _QUIET = {"GIT_TERMINAL_PROMPT": "0"}
 
-#: A token of GitHub's own, which for what somebody else named is told only where GitHub has it.
-_GITHUB = frozenset({"GH_TOKEN", "GITHUB_TOKEN"})
-
-#: What answers whichever host asks, and what it needs to ask its user: told for a repository
-#: the user named, and never for one somebody else did. And git's own settings given by
-#: variables, one of which may be a password, each under a number of its own.
-_ANSWERS = frozenset(
-    {
-        "GH_ENTERPRISE_TOKEN",
-        "GITHUB_ENTERPRISE_TOKEN",
-        "GIT_ASKPASS",
-        "SSH_ASKPASS",
-        "DISPLAY",
-        "WAYLAND_DISPLAY",
-        "XAUTHORITY",
-        "GIT_CONFIG_COUNT",
-    }
+#: What answers whichever host asks: handed on for a repository the user named, and never for
+#: one somebody else did. The last two are settings of git's own, one of which may be a password.
+_ANSWERS = (
+    "GIT_ASKPASS",
+    "SSH_ASKPASS",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
 )
-_SETTINGS = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
+_SETTINGS = ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")
+
+#: A token of GitHub's own, which for what somebody else named is there only where GitHub has it.
+_GITHUB = ("GH_TOKEN", "GITHUB_TOKEN")
+
+#: What such a program needs to ask its user, and each setting there is said to be by its number.
+_DISPLAY = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY")
+_NUMBERED = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
 
 #: What a URL says before its path: read as it is written, where `urlsplit` would leave
 #: characters out and so come to another host than git does.
@@ -806,17 +803,58 @@ def told(theirs: str = "") -> tuple[list[str], dict[str, str]]:
       theirs: The URL somebody else than the user named the repository by, or "" for one the
         user named.
     """
-    around = {**os.environ, **_QUIET}
     if not theirs:
-        return ["git"], around
-    left = _ANSWERS if _is_github(theirs) else _ANSWERS | _GITHUB
-    kept = {
-        name: value
-        for name, value in around.items()
-        if name not in left and not name.startswith(_SETTINGS)
-    }
+        return ["git"], {**os.environ, **_QUIET}
     # A program to ask that the user's settings name answers any host as well.
-    return ["git", "-c", "core.askPass="], kept
+    return ["git", "-c", "core.askPass="], narrowed(github=is_github(theirs))
+
+
+def narrowed(*, github: bool) -> dict[str, str]:
+    """The environment of a git started for what somebody else than the user named.
+
+    Args:
+      github: Whether GitHub has all it is started for.
+    """
+    left = {*_withheld(github=github), *_DISPLAY}
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name not in left and not name.startswith(_NUMBERED)
+    } | _QUIET
+
+
+def _withheld(*, github: bool) -> tuple[str, ...]:
+    return (*_ANSWERS, *(() if github else _GITHUB), *_SETTINGS)
+
+
+def unsigned(*, github: bool) -> str:
+    """What to say after why git failed for what somebody else than the user named.
+
+    The names of the variables with a sign-in that were not handed on, and what to do; "" where
+    none is set.
+
+    Args:
+      github: Whether GitHub has all it was started for.
+    """
+    names = [name for name in _withheld(github=github) if os.environ.get(name)]
+    if not names:
+        return ""
+    *most, last = names
+    listed = f"{', '.join(most)} and {last}" if most else last
+    return (
+        f"; as somebody else than you named it, git was not given {listed}: a sign-in for "
+        "it takes a credential helper set up for its host"
+    )
+
+
+def failed(said: str, theirs: str) -> OSError:
+    """What is raised where git failed: what it said, and what it was not given.
+
+    Args:
+      said: Why, as git says it.
+      theirs: The URL somebody else than the user named the repository by, or "".
+    """
+    return OSError(said + (unsigned(github=is_github(theirs)) if theirs else ""))
 
 
 def _host(url: str) -> str:
@@ -832,7 +870,7 @@ def _host(url: str) -> str:
     return (host if at else said).partition(":")[0].lower()
 
 
-def _is_github(url: str) -> bool:
+def is_github(url: str) -> bool:
     """Whether a repository is on GitHub's own hosts, which a token of GitHub's is for."""
     host = _host(url)
     return host == "github.com" or host.endswith(".ghe.com")
@@ -862,7 +900,7 @@ def _git(*said: str, theirs: str = "") -> None:
     except subprocess.TimeoutExpired as slow:
         raise OSError(f"git {said[0]} took longer than {_PATIENCE:.0f}s") from slow
     if done.returncode != 0:
-        raise OSError(done.stderr.strip() or f"git {said[0]} failed")
+        raise failed(done.stderr.strip() or f"git {said[0]} failed", theirs)
 
 
 def _asked(*said: str) -> str:
@@ -908,7 +946,9 @@ def tags(url: str, *, theirs: bool = False) -> list[tuple[str, str]]:
     except subprocess.TimeoutExpired as slow:
         raise OSError(f"git ls-remote took longer than {_PATIENCE:.0f}s") from slow
     if done.returncode != 0:
-        raise OSError(done.stderr.strip() or "git ls-remote failed")
+        raise failed(
+            done.stderr.strip() or "git ls-remote failed", url if theirs else ""
+        )
     found: dict[str, str] = {}
     peeled: dict[str, str] = {}
     for line in done.stdout.splitlines():
