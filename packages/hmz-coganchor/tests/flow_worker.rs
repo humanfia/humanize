@@ -2,7 +2,7 @@
 //! socket, scenario by scenario, asked of a node over its own control channel.
 
 use std::io::{BufRead as _, BufReader, ErrorKind, Read as _, Write as _};
-use std::os::unix::fs::{FileTypeExt as _, PermissionsExt as _};
+use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _, PermissionsExt as _};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -42,7 +42,11 @@ impl Node {
 
     /// The places of one.
     fn places() -> (tempfile::TempDir, PathBuf) {
-        let dir = tempfile::tempdir_in("/tmp").unwrap();
+        Self::places_in(Path::new("/tmp"))
+    }
+
+    fn places_in(at: &Path) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir_in(at).unwrap();
         let root = std::fs::canonicalize(dir.path()).unwrap();
         for place in ["run", "state", "home", "tmp"] {
             std::fs::create_dir(root.join(place)).unwrap();
@@ -434,9 +438,10 @@ fn fences(root: &Path) -> Vec<Value> {
     fences
 }
 
-/// Has a worker of each fence try, of `node`, whose machine directory is found at `places` too.
+/// Has a worker of each fence try, of `node`, whose machine directory is found at `places` too, for
+/// the node's socket and that of another worker, whose name in the machine directory it returns.
 #[cfg(target_os = "linux")]
-fn is_kept_apart(node: &mut Node, places: &[PathBuf]) {
+fn is_kept_apart(node: &mut Node, places: &[PathBuf]) -> PathBuf {
     let machine = node.machine();
     let does = "echo \"$HMZ_FLOW_CALLBACK\"; exec sleep 600";
     let env = json!({"PATH": "/usr/bin:/bin"});
@@ -489,6 +494,7 @@ fn is_kept_apart(node: &mut Node, places: &[PathBuf]) {
     if has_bubblewrap(&node.root) {
         assert!(held("bwrap"), "{backends:?}");
     }
+    other
 }
 
 /// What a worker finds of a machine directory that its fence cannot hide: what it lists, reads and
@@ -618,14 +624,141 @@ fn req_coganchor_011_a_worker_finds_no_socket_where_else_its_directory_is_mounte
     std::fs::create_dir(&machine).unwrap();
     let modes = std::fs::Permissions::from_mode(0o700);
     std::fs::set_permissions(&machine, modes).unwrap();
-    std::fs::create_dir(root.join("a b")).unwrap();
-    std::fs::create_dir(root.join("run2")).unwrap();
+    let tmp = machine.join("tmp");
+    std::fs::create_dir(&tmp).unwrap();
+    std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o700)).unwrap();
+    for one in ["a b", "run2", "part/tmp", "single"] {
+        std::fs::create_dir_all(root.join(one)).unwrap();
+    }
+    std::fs::write(root.join("single/node.sock"), "").unwrap();
+    let _live = std::os::unix::net::UnixListener::bind(machine.join("live")).unwrap();
     std::os::unix::fs::symlink(root.join("run"), root.join("linked")).unwrap();
-    let does = "mount --bind \"$0/run/hmz\" \"$0/a b\" && mount --bind \"$0/run\" \"$0/run2\" && ";
-    let line = as_root_of_a_namespace(&root, does);
-    let places = ["a b", "run2/hmz", "linked/hmz"].map(|one| root.join(one));
+    let does = [
+        ("run/hmz", "a b"),
+        ("run", "run2"),
+        ("run/hmz/tmp", "part/tmp"),
+        ("run/hmz/live", "single/node.sock"),
+    ]
+    .map(|(what, at)| format!("mount --bind \"$0/{what}\" \"$0/{at}\" && "));
+    let line = as_root_of_a_namespace(&root, &does.concat());
+    let places = ["a b", "run2/hmz", "linked/hmz", "part", "single"].map(|one| root.join(one));
     let mut node = Node::of(dir, root, line, "run");
-    is_kept_apart(&mut node, &places);
+    let other = is_kept_apart(&mut node, &places);
+
+    // Each is there: a worker that nothing holds connects to it.
+    let other = other.to_str().unwrap();
+    let there = [
+        "a b/node.sock",
+        "run2/hmz/node.sock",
+        "linked/hmz/node.sock",
+        &format!("part/{other}"),
+        "single/node.sock",
+    ];
+    let root = node.root.clone();
+    let mut argv = vec!["/usr/bin/python3", "-c", FINDS, root.to_str().unwrap()];
+    argv.extend(there);
+    node.starts("open", &json!({}), &json!({"PATH": "/usr/bin:/bin"}), &argv);
+    let said: Value = serde_json::from_str(&node.first_line("open")).unwrap();
+    assert_eq!(said["connects"], json!(there));
+}
+
+/// Which of the sockets named first a worker connects to, and what the directories after them are
+/// to it: which it finds anything in, and which one each is.
+#[cfg(target_os = "linux")]
+const MASTERS: &str = r#"
+import json, os, socket, sys
+own = os.environ["HMZ_FLOW_CALLBACK"].split(":", 1)[1]
+sockets, places = json.loads(sys.argv[1]), json.loads(sys.argv[2])
+def connects(at):
+    try:
+        socket.socket(socket.AF_UNIX).connect(at)
+        return True
+    except OSError:
+        return False
+def holds(at):
+    try:
+        return os.listdir(at) != []
+    except OSError:
+        return False
+def is_of(at):
+    try:
+        found = os.stat(at)
+        return [found.st_dev, found.st_ino]
+    except OSError:
+        return None
+print(json.dumps({
+    "own": connects(own), "connects": [at for at in sockets if connects(at)],
+    "holds": [at for at in places if holds(at)], "is": [is_of(at) for at in places],
+}), flush=True)
+"#;
+
+// REQ-COGANCHOR-011, "Flow worker starts inside fence with unique callback socket and token": it
+// connects to none in the directories of this user's shared ssh connections, wherever they are.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs a user namespace in which a mount is allowed"]
+fn req_coganchor_011_a_worker_connects_to_no_shared_ssh_connection() {
+    is_lent_a_namespace();
+    let own = nix::unistd::getuid().as_raw();
+    // As it is, and with one of them mounted at another place too.
+    for (user, elsewhere) in [(own, false), (0, true)] {
+        let (dir, root) = Node::places();
+        let named = format!("hmz-ssh-{user}");
+        let mut places = vec![root.join("run").join(&named), root.join("tmp").join(&named)];
+        for one in &places {
+            std::fs::create_dir(one).unwrap();
+            let modes = std::fs::Permissions::from_mode(0o700);
+            std::fs::set_permissions(one, modes).unwrap();
+        }
+        let line = if elsewhere {
+            std::fs::create_dir(root.join("again")).unwrap();
+            places.push(root.join("again"));
+            let does = format!("mount --bind \"$0/run/{named}\" \"$0/again\" && ");
+            as_root_of_a_namespace(&root, &does)
+        } else {
+            Command::new(env!("CARGO_BIN_EXE_coganchor"))
+        };
+        let mut node = Node::of(dir, root, line, "run");
+        let listens: Vec<_> = (places[..2].iter())
+            .map(|one| std::os::unix::net::UnixListener::bind(one.join("live")).unwrap())
+            .collect();
+        let sockets: Vec<_> = places.iter().map(|one| one.join("live")).collect();
+        for one in &sockets[..2] {
+            UnixStream::connect(one).unwrap();
+        }
+        // Where the two others are too long for a socket.
+        places.push(Path::new("/tmp").join(&named));
+
+        let mut fences = fences(&node.root);
+        // One that names them grants nothing there either.
+        let rules = json!([["/", "read"], [places[0], "read"], [sockets[1], "read"]]);
+        fences.push(json!({"rules": rules, "online": true}));
+        let [asked, looked] = [json!(sockets).to_string(), json!(places).to_string()];
+        let argv = ["/usr/bin/python3", "-c", MASTERS, &asked, &looked];
+        let env = json!({"PATH": "/usr/bin:/bin", "HOME": "/"});
+        let mut backends = Vec::new();
+        for (at, fence) in fences.iter().enumerate() {
+            let flow = format!("f{at}");
+            let started = node.starts(&flow, fence, &env, &argv);
+            let said = node.first_line(&flow);
+            let said: Value = serde_json::from_str(&said)
+                .unwrap_or_else(|_| panic!("it did not run: {fence} {started} {said}"));
+            assert_eq!(said["own"], true, "{fence} {started}");
+            assert_eq!(said["connects"], json!([]), "{fence} {started}");
+            assert_eq!(said["holds"], json!([]), "{fence} {started}");
+            // The last is not this test's to put a socket in: it is another directory to it.
+            for (place, seen) in places.iter().zip(said["is"].as_array().unwrap()) {
+                let is = std::fs::metadata(place).unwrap();
+                // One that is another user's holds none of this user's connections.
+                if is.uid() == own {
+                    assert_ne!(*seen, json!([is.dev(), is.ino()]), "{fence} {started}");
+                }
+            }
+            backends.push(started["backend"].clone());
+        }
+        assert!(backends.contains(&json!("landlock")), "{backends:?}");
+        drop(listens);
+    }
 }
 
 // REQ-COGANCHOR-016, of each worker as it was started: what a machine lends may change while a node
@@ -766,11 +899,21 @@ fn req_coganchor_011_a_worker_of_root_is_started_in_anothers_directory() {
 }
 
 // REQ-COGANCHOR-011: a worker has its socket where the runtime directory is a short name for a path
-// longer than the address of a socket takes.
+// longer than the address of a socket takes: in a temporary directory, where a link may be anybody's,
+// and outside every one.
 #[cfg(target_os = "linux")]
 #[test]
 fn req_coganchor_011_a_worker_has_a_socket_beneath_a_long_path() {
-    let (dir, root) = Node::places();
+    has_a_socket_beneath_a_long_path(Path::new("/tmp"));
+    // Short enough for the link to be a socket's address, as this package's own directory need not
+    // be. What the node takes for its `HOME` is made in it, as in the other.
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap());
+    has_a_socket_beneath_a_long_path(&home);
+}
+
+#[cfg(target_os = "linux")]
+fn has_a_socket_beneath_a_long_path(at: &Path) {
+    let (dir, root) = Node::places_in(at);
     let long = root.join("x".repeat(90));
     std::fs::create_dir(&long).unwrap();
     std::fs::remove_dir(root.join("run")).unwrap();
@@ -783,9 +926,11 @@ fn req_coganchor_011_a_worker_has_a_socket_beneath_a_long_path() {
     let mut fences = vec![
         ("open", json!({})),
         ("fenced", json!({"read": ["/"], "online": true})),
+        ("ruled", json!({"rules": [["/", "read"]], "online": true})),
     ];
-    if has_bubblewrap(&node.root) {
-        // Bubblewrap alone holds a write around the machine directory.
+    if at == Path::new("/tmp") && has_bubblewrap(&node.root) {
+        // Bubblewrap alone holds a write around the machine directory, and pins no link that it
+        // would have to keep there.
         let rules = json!([[node.root, "read"], [machine, "read"], [long, "write"]]);
         let around = json!({"rules": rules, "online": true});
         fences.push(("around", around));
