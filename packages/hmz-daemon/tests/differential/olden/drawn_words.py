@@ -147,8 +147,12 @@ async def _breaks():
     raise Own("of a tool")
 
 
+class Wordless(Exception):
+    pass
+
+
 async def _wordless():
-    raise ValueError
+    raise Wordless
 
 
 COUNTS = ReflectiveTool("counts", "Counts.", _counts, By)

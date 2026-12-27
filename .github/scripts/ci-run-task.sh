@@ -54,10 +54,10 @@ ensure_linux_userns_open() {
 task_static() {
   _STATIC_DIST_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/hmz-dist.XXXXXX")"
   cleanup_static() {
-    trap - RETURN
+    trap - EXIT
     rm -rf "${_STATIC_DIST_DIR:-}"
   }
-  trap cleanup_static RETURN
+  trap cleanup_static EXIT
 
   uv run --frozen --all-extras pre-commit run --all-files --show-diff-on-failure
 
@@ -152,9 +152,21 @@ task_pkg_sdk_javascript() {
 }
 
 task_pkg_connector() {
-  trap restore_musl_debug_bins RETURN
+  _CONNECTOR_ORIG_USERNS="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true)"
+
+  restore_connector_env() {
+    trap - EXIT
+    if [[ -n "${_CONNECTOR_ORIG_USERNS:-}" ]]; then
+      sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$_CONNECTOR_ORIG_USERNS" >/dev/null 2>&1 || true
+    fi
+    restore_musl_debug_bins
+  }
+  trap restore_connector_env EXIT
+
   cargo fmt --check -p hmz-connector
   cargo clippy --locked -p hmz-connector --all-targets -- -D warnings
+  # Its tests give it a machine with users of its own, in a user namespace.
+  ensure_linux_userns_open
   cargo test --locked -p hmz-connector
 }
 
@@ -166,13 +178,13 @@ task_pkg_coganchor() {
   _COGANCHOR_ORIG_USERNS="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true)"
 
   restore_coganchor_env() {
-    trap - RETURN
+    trap - EXIT
     if [[ -n "${_COGANCHOR_ORIG_USERNS:-}" ]]; then
       sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$_COGANCHOR_ORIG_USERNS" >/dev/null 2>&1 || true
     fi
     restore_musl_debug_bins
   }
-  trap restore_coganchor_env RETURN
+  trap restore_coganchor_env EXIT
 
   if [[ "$run_rust" == true ]]; then
     cargo fmt --check -p coganchor
@@ -242,43 +254,71 @@ task_pkg_coganchor_py() {
   task_pkg_python hmz-coganchor
 }
 
-task_pkg_daemon() {
-  trap restore_musl_debug_bins RETURN
+# How many test executables of the daemon run at once, and which of them take the longest.
+SIDE_BY_SIDE=4
+# The seconds each has, well over what the longest takes and under what the job has.
+EACH_WITHIN=900
+LONGEST=(hmz-daemon/lib hmz-daemon/epic_backups hmz-daemon/envs hmz-daemon/epic_runs)
+# Those that need the machine for themselves: one floods a client until 64 MiB wait for it, in a minute.
+ALONE=(hmz-daemon/many_hands)
+
+task_daemon_lint() {
   cargo fmt --check -p hmz-wire -p hmz-daemon
   cargo clippy --locked -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
-  # The golden records were made where bubblewrap works: without it a permission that Landlock
-  # alone cannot hold is refused, as Python's daemon refuses it too.
-  ensure_linux_userns_open
-  # They run the `coganchor` beside the daemon, whichever build of it is there.
+}
+
+# Every test but those that are scripts of `tests/differential`, which `hmz-daemon/differential` runs.
+task_pkg_daemon() {
+  trap restore_musl_debug_bins EXIT
+  # Its tests run the `coganchor` beside the daemon, whichever build of it is there.
   [[ -x target/debug/coganchor ]] || cargo build --locked -p coganchor
-  # The golden records mostly wait, so they are gone through beside every other test.
-  cargo test --locked --no-run -p hmz-wire -p hmz-daemon
-  local golden status=0 goldens=0 homes left
-  # Every home of these tests, and nobody else's, of a path short enough for the sockets in it.
-  homes="$(mktemp -d /tmp/hmz.XXXXXX)"
-  TMPDIR="$homes" cargo test --locked -p hmz-wire -p hmz-daemon --test golden >"$homes/golden.log" 2>&1 &
-  golden=$!
-  TMPDIR="$homes" cargo test --locked --no-fail-fast -p hmz-wire -p hmz-daemon -- --exact --skip every_golden_is_met || status=$?
-  wait "$golden" || goldens=$?
-  cat "$homes/golden.log"
-  # On a runner the homes of the golden records are nobody else's either.
-  left="$(strays "$homes" ${GITHUB_ACTIONS:+"$HOME/.cache/hd"})"
-  rm -rf "$homes" || true
-  if ((status != 0 || goldens != 0)); then
-    echo "::error::the golden records ended with $goldens, every other test with $status" >&2
+  ensure_linux_userns_open
+  # They mostly wait for processes, so several executables run beside each other.
+  leaving_nothing python3 .github/scripts/side_by_side.py --jobs "$SIDE_BY_SIDE" \
+    --limit "$EACH_WITHIN" \
+    "${LONGEST[@]/#/--first=}" "${ALONE[@]/#/--alone=}" \
+    --without hmz-daemon/golden --without hmz-daemon/chance hmz-wire hmz-daemon
+}
+
+# What `cargo test --test golden --test chance` does, of the daemon that is there: nothing is compiled.
+task_daemon_differential() {
+  local scripts=packages/hmz-daemon/tests/differential status=0 said
+  export PYTHONDONTWRITEBYTECODE=1 HMZ_DAEMON="$PWD/target/debug/hmz-daemon"
+  [[ -x target/debug/coganchor && -x target/debug/hmz-daemon ]]
+  # The records were made where bubblewrap works: without it a permission that Landlock alone cannot
+  # hold is refused, as Python's daemon refuses it too.
+  ensure_linux_userns_open
+  leaving_nothing python3 "$scripts" --left golden --jobs 4 || status=1
+  said="$(leaving_nothing .venv/bin/python3 "$scripts/chance" | tee >(cat >&2))" || status=1
+  # As `chance.rs` has it: on a runner it is asked.
+  [[ -z "${CI:-}" || "$said" != skipped* ]] || status=1
+  if ((status != 0)); then
     return 1
   fi
-  if [[ -n "$left" ]]; then
-    printf '%s\n' "$left" >&2
-    echo "::error::a test ends what it started, and these were left" >&2
-    return 1
-  fi
+  # Some want the machine changed for them, which is done to none but a runner.
   if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
     searches_without_rg
   fi
   if [[ "${GITHUB_ACTIONS:-}" == true && "$(uname -s)" == Linux ]]; then
     goes_on_with_a_full_disk
   fi
+}
+
+# Runs a command whose every home, and nobody else's, is in one directory, of a path short enough for
+# the sockets in it, and fails where a process of it is left. On a runner the homes of the golden
+# records are nobody else's either.
+leaving_nothing() {
+  local status=0 homes left
+  homes="$(mktemp -d /tmp/hmz.XXXXXX)"
+  TMPDIR="$homes" "$@" || status=$?
+  left="$(strays "$homes" ${GITHUB_ACTIONS:+"$HOME/.cache/hd"})"
+  rm -rf "$homes" || true
+  if [[ -n "$left" ]]; then
+    printf '%s\n' "$left" >&2
+    echo "::error::a test ends what it started, and these were left" >&2
+    return 1
+  fi
+  return "$status"
 }
 
 # Every process started with one of these directories in its arguments or its environment that still
@@ -289,9 +329,9 @@ strays() {
   for turn in {1..10}; do
     left=
     if [[ -d /proc/self ]]; then
-      for all in $(grep -lsF -- "$homes" /proc/[0-9]*/{cmdline,environ} | cut -d/ -f3 | sort -un); do
-        left+="$(ps -ww -o pid=,ppid=,args= -p "$all" || true)"$'\n'
-      done
+      # Asked of all at once: there may be hundreds.
+      all="$(grep -lsF -- "$homes" /proc/[0-9]*/{cmdline,environ} | cut -d/ -f3 | sort -un || true)"
+      [[ -z "$all" ]] || left="$(ps -ww -o pid=,ppid=,args= -p "$(paste -sd, <<<"$all")" || true)"
     else
       all="$(ps -AEww -o pid=,ppid=,command=)"
       left="$(grep -F -- "$homes" <<<"$all" || true)"
@@ -455,6 +495,8 @@ task_runtime_windows_desktop() {
   )
 }
 
+# Each is run in a shell of its own. What one puts back it puts back as that shell ends (`EXIT`): the
+# first command that fails ends it, and nothing returns.
 dispatch_task() {
   local task="${1%$'\r'}"
   case "$task" in
@@ -470,6 +512,8 @@ dispatch_task() {
     hmz-coganchor) task_pkg_coganchor ;;
     hmz-coganchor-py) task_pkg_coganchor_py ;;
     hmz-daemon) task_pkg_daemon ;;
+    hmz-daemon/lint) task_daemon_lint ;;
+    hmz-daemon/differential) task_daemon_differential ;;
     hmz-drivers) task_pkg_drivers ;;
     integration/*) task_topic "${task#integration/}" ;;
     runtime/linux-landlock) task_runtime_linux_landlock ;;

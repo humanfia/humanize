@@ -71,6 +71,7 @@ from tests.support.doubles_tui import (
 )
 from tests.support.homes import homed
 from tests.support.kept import Settings
+from tests.support.kept_lock import Writer
 from tests.support.records import Epic
 
 if TYPE_CHECKING:
@@ -720,6 +721,70 @@ async def test_a_daemon_is_added_in_each_mode(ssh_config: None, tmp_path: Path) 
     assert written["cfg"] == {"routes": ["ssh://gpu"]}
     assert written["far"]["routes"] == ["ssh://box", "tcp://10.0.0.1:41817"]
     assert written["far"]["secret"] == _SECRET
+
+
+async def _keeps_box(pilot: Pilot[None]) -> None:
+    """Fills the form that adds a daemon with `box`, over ssh, and has it kept."""
+    await _adds(pilot, "box")
+    await picks(pilot, "mode", "routes")
+    await onto(pilot, "routes")
+    await pilot.press(*"ssh://box.example", "enter")
+    await pilot.click("#act-done")
+
+
+async def test_a_daemon_kept_as_another_program_writes_loses_neither(
+    ssh_config: None,
+) -> None:
+    """REQ-TUI-005: what another wrote while it had the lock is there still, and so is this."""
+    del ssh_config
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/settings daemons")
+        await on(pilot, Adjusts)
+        with Writer(config()) as writer:
+            ended = threading.Event()
+            # Beside the interface, which may wait for the lock with all it does.
+            writes = asyncio.create_task(
+                asyncio.to_thread(
+                    writer.writes, os.getpid(), lambda: not ended.is_set()
+                )
+            )
+            try:
+                await _keeps_box(pilot)
+                await on(pilot, Adjusts)
+                await shows(pilot, "box saved")
+            finally:
+                ended.set()
+                await writes
+    held = tomllib.loads(writer.path.read_text())
+    assert held["details"] is True
+    assert _written()["box"] == {"routes": ["ssh://box.example"]}
+
+
+async def test_the_first_daemon_kept_leaves_the_settings_and_their_lock(
+    ssh_config: None,
+) -> None:
+    """REQ-TUI-005: each for this user alone, the lock empty, and nothing else beside them."""
+    del ssh_config
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/settings daemons")
+        await on(pilot, Adjusts)
+        for one in config().glob("*settings.toml*"):
+            one.unlink()
+        config().mkdir(parents=True, exist_ok=True)
+        before = {one.name for one in config().iterdir()}
+        await _keeps_box(pilot)
+        await on(pilot, Adjusts)
+        await shows(pilot, "box saved")
+    left = {
+        one.name: one.stat() for one in config().iterdir() if one.name not in before
+    }
+    assert {name: oct(one.st_mode & 0o7777) for name, one in left.items()} == {
+        "settings.toml": "0o600",
+        ".settings.toml.lock": "0o600",
+    }
+    assert left[".settings.toml.lock"].st_size == 0
 
 
 async def test_a_daemon_edited_opens_in_its_mode_and_keeps_its_secret(

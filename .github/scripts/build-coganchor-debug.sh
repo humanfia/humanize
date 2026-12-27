@@ -20,6 +20,7 @@ rustup target add x86_64-unknown-linux-musl
 cargo build --locked "${CRATES[@]}" --target x86_64-unknown-linux-musl
 mkdir -p target/debug
 for bin in "${BINS[@]}"; do
-  cp "target/x86_64-unknown-linux-musl/debug/$bin" "target/debug/$bin"
+  # Not into the file that is there: cargo has that by another name too.
+  cp --remove-destination "target/x86_64-unknown-linux-musl/debug/$bin" "target/debug/$bin"
   file "target/debug/$bin" | grep -Eq 'static(ally|-pie) linked'
 done

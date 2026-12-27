@@ -82,8 +82,12 @@ async fn told(programs: &[(&str, &str)], resources: &str) -> Hardware {
 /// it is found on the host.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_container_has_what_it_was_given_and_the_rest_of_its_host() {
-    // What reads `/proc/meminfo` there is `sed`.
-    let host = [("nproc", "64"), ("sed", "134217728")];
+    // What reads `/proc/meminfo` there is `sed`, in KiB, and a Mac has `sysctl` say the bytes.
+    let host = [
+        ("nproc", "64"),
+        ("sed", "134217728"),
+        ("sysctl", "137438953472"),
+    ];
     let whole = told(&host, "").await;
     assert_eq!((whole.cpus, whole.memory), (64, 137_438_953_472));
     let limit = "[runtimes.double.b.sandbox.resources]\ncpu_count = 4\n";

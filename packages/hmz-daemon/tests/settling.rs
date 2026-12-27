@@ -188,8 +188,14 @@ fn req_daemon_026_what_a_killed_runner_held_has_failed() {
     assert_eq!(epic::read_chat(&chat).unwrap().unwrap().how, "failed");
     let log = std::fs::read_to_string(at.join("host.log")).unwrap();
     assert_eq!(log, DIED);
-    // Its driver outlives it, and what that prints is kept beside the chat still, after the line.
-    std::fs::remove_file(lingers).unwrap();
+    // Its driver outlives it, and what that prints is kept beside the chat still, after the line. It
+    // has read what to print by the time it says that its input ended, with the chat's session open.
+    let ended = lingers.with_file_name("ended");
+    waits("the end of its driver's input", || {
+        let ended = std::fs::read_to_string(&ended).unwrap_or_default();
+        ended.lines().any(|open| open == "1")
+    });
+    std::fs::remove_file(&lingers).unwrap();
     let mut log = String::new();
     waits("its driver's last word", || {
         log = std::fs::read_to_string(chat.join("host.log")).unwrap();

@@ -17,7 +17,7 @@ export function mount(root, { parts }) {
   const named = h('p', { class: 'delete-title', 'data-hmz': 'delete-title' }, id)
   const said = h('div', { class: 'delete-said', role: 'alert' })
   const doing = h('button', { class: 'btn danger', type: 'button', 'data-hmz': 'delete-confirm' }, t('Delete'))
-  const keep = h('button', { class: 'btn quiet', type: 'button', autofocus: true, 'data-hmz': 'delete-cancel', onclick: shut }, t('Cancel'))
+  const keep = h('button', { class: 'btn quiet', type: 'button', 'data-first': true, 'data-hmz': 'delete-cancel', onclick: shut }, t('Cancel'))
   root.classList.add('dialog-delete')
   root.setAttribute('aria-label', t('Delete chat'))
   fill(

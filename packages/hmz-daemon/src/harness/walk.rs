@@ -38,8 +38,8 @@ impl Walk for Once {
     fn landed(&mut self) {}
 }
 
-/// A conversation that is lost, and what it was refused with.
-type Lost = Box<(Failure, Arc<Seat>)>;
+/// A conversation that takes no turn, and what it was refused with.
+type Refused = Box<(Failure, Arc<Seat>)>;
 
 /// Where a step of the walk is taken, and the rung of this turn alone.
 struct At {
@@ -105,7 +105,7 @@ impl Talk {
         // What the last attempt failed with, by which fault, and where.
         let mut last: Option<(Failure, String, Arc<Seat>)> = None;
         // The conversation the session is had in, where it is lost: it takes no turn any more.
-        let mut lost: Option<Lost> = None;
+        let mut lost: Option<Refused> = None;
         let mut step = walk.next(None, false);
         // Whether the step after the last wait is another try of the route that failed.
         let mut tries_again = false;
@@ -159,11 +159,13 @@ impl Talk {
             };
             let at = match found {
                 Ok(at) => at,
-                // Lost before this turn was tried anywhere, it fails: another route would answer
-                // with nothing of what was said, and none be told.
-                Err(Some(gone)) if last.is_none() => return Err(flight.loses(gone.0, None)),
+                // Refused before this turn was tried anywhere, it fails: another route would
+                // answer with nothing of what was said, and none be told.
+                Err(Some(refused)) if last.is_none() => {
+                    return Err(flight.loses(refused.0, None));
+                }
                 Err(found) => {
-                    lost = found.or(lost);
+                    lost = found.filter(|one| one.0.lost.is_some()).or(lost);
                     skipped = route.nous;
                     step = walk.next(Some(&passed), true);
                     continue;
@@ -269,14 +271,14 @@ impl Talk {
     }
 
     /// The conversation a route's turns are taken in, but for one that is `gone`; or, where this
-    /// turn cannot be taken there, the one that is lost, if it is for that.
+    /// turn cannot be taken there, the one the session is had in, if that was refused.
     async fn stands(
         &self,
         route: &Route,
         begins: Option<&str>,
         ask: &Ask,
         gone: Option<&Arc<Seat>>,
-    ) -> Result<At, Option<Lost>> {
+    ) -> Result<At, Option<Refused>> {
         let who = &self.who;
         let plan = who.plan(route, begins).await.map_err(|_| None)?;
         let own = Arc::ptr_eq(&plan, &who.own);
@@ -321,7 +323,8 @@ impl Talk {
             && bars(&why)
             && !seat.is_outrun()
         {
-            return Err(why.lost.is_some().then(|| Box::new((why, seat))));
+            let is_had = Arc::ptr_eq(&seat, &self.current());
+            return Err(is_had.then(|| Box::new((why, seat))));
         }
         if !self.seats().iter().any(|one| Arc::ptr_eq(one, &seat)) {
             who.takes(&seat.plan);

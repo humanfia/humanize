@@ -1,7 +1,9 @@
+use std::time::{Duration, Instant};
+
 use serde_json::{Value, json};
 
 use super::fixed::{closest, respelled};
-use super::{restored, says, updates};
+use super::{Alone, PATIENCE, restored, says, updates};
 
 /// What the Python daemon made of the same words.
 #[test]
@@ -148,4 +150,18 @@ fn every_change_is_settled_alike() {
         assert!(kept.contains(said), "{said:?} is not in {kept}");
     }
     assert!(!kept.contains("chat = "), "{kept}");
+}
+
+/// REQ-DAEMON-062: a write waits for another that holds the lock, which one that has stopped does
+/// for as long as it is stopped, and goes ahead without it after 30 seconds.
+#[test]
+fn req_daemon_062_a_writer_that_has_stopped_is_waited_for_no_longer() {
+    assert_eq!(PATIENCE, Duration::from_secs(30));
+    let home = tempfile::tempdir().unwrap();
+    let at = home.path().join("settings.toml");
+    let held = std::fs::File::create(home.path().join(".settings.toml.lock")).unwrap();
+    held.lock().unwrap();
+    let since = Instant::now();
+    drop(Alone::on(&at, Duration::from_millis(50)));
+    assert!(since.elapsed() >= Duration::from_millis(50));
 }

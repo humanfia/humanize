@@ -169,7 +169,10 @@ class _Shell:
 
     def _runs(self, words: list[str]) -> None:
         """What one command is, and what it starts where it starts another."""
-        while words and re.match(r"\w+=", words[0]):
+        while words and (kept := re.match(r"\w+=", words[0])):
+            # Functions kept in a variable, to be put before another script.
+            if re.search(r"\w\(\) *\{", words[0]):
+                self._scripts([words[0][kept.end() :]])
             words = words[1:]
         name, *rest = words or [":"]
         if name == "command" and rest[:1] == ["-v"]:
@@ -367,7 +370,8 @@ def _starts_a_shell(path: Path) -> bool:
     literals = [one.text for one in _literals(path)]
     return any(
         (one in SHELLS and any(re.fullmatch("-[a-z]*c", next_) for next_ in after))
-        or one.startswith("#!/bin/sh")
+        or one.startswith(("#!/bin/sh", "exec /bin/sh "))
+        or re.search(r"^(set -eu?$|\w+\(\) \{ |\w+=\$\{)", one, re.MULTILINE)
         or re.fullmatch(r"exec \w+ \d+", one)
         for one, after in zip(
             literals,
@@ -420,6 +424,7 @@ UNITS = {
         "INV-DAEMON-001",
         ("packages/hmz-daemon/src/**/*.sh", "packages/hmz-daemon/src/**/*.rs"),
         {
+            "$SHELL": "${SHELL}",
             "$git": "git",
             "$sees": "git",
             # What a sign-in, a driver or a search is told to run, which its caller names.
@@ -427,6 +432,12 @@ UNITS = {
             # What `each_of` is told to run, which is read where it is told.
             "$1": "",
             "$making/venv/bin/python": "python3",
+            # The question a login shell is asked, whose words are read by themselves.
+            "{frame}": "",
+            "{script}": "",
+            "{program}": "env",
+            # Functions put before a script, which are read where they are kept.
+            "$is_home": "",
             # The name of a directory by itself.
             "$root/{beside}": "",
         },
@@ -472,13 +483,6 @@ UNITS = {
     ),
 }
 
-#: What a script starts and no manifest names, which is a fault of one of the two: whoever
-#: mends it takes it out of here, as the test fails until then.
-UNDECLARED = {
-    # When a lock or a file was last changed, in `locking.sh` and `rewind.sh`.
-    "daemon": {"stat"},
-}
-
 #: The files that start a shell in the packages of the drivers, and are of no driver.
 OTHERS = {
     # What signs an account in, whose shell pipes a key to the program it was given.
@@ -502,6 +506,16 @@ def programs(
     return _Shell(script, set() if functions is None else functions, runs).reads()
 
 
+def _is_only_tested(path: Path) -> bool:
+    """Whether a Rust file is a module that `#[cfg(test)]` alone has, as the file above it says."""
+    beside = (path.parent / name for name in ("mod.rs", "lib.rs", "main.rs"))
+    above = [path.parent.with_suffix(".rs"), *beside]
+    said = rf"#\[cfg\(test\)\]\s*mod {re.escape(path.stem)};"
+    return path.suffix == ".rs" and any(
+        re.search(said, one.read_text("utf-8")) for one in above if one.is_file()
+    )
+
+
 def _started(unit: Unit) -> dict[str, set[str]]:
     """Every program the scripts of a unit may start, each with where it is written."""
     literals = [
@@ -510,6 +524,7 @@ def _started(unit: Unit) -> dict[str, set[str]]:
         if not re.search(
             r"\btests?\b|_tests\b|testing", f"{path.parent.name}/{path.name}"
         )
+        and not _is_only_tested(path)
         and _starts_a_shell(path)
         for one in _literals(path)
         if one.within not in unit.anothers
@@ -568,8 +583,6 @@ def test_a_script_starts_no_program_that_its_unit_does_not_declare(name: str) ->
     }
 
     assert started, f"{unit.invariant}: no script of {name} was found"
-    for known in UNDECLARED.get(name, ()):
-        assert undeclared.pop(known, None), f"{known} is declared now, or not started"
     assert undeclared == {}, unit.invariant
 
 

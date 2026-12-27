@@ -12,7 +12,8 @@
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
@@ -21,6 +22,11 @@ use tokio_util::sync::CancellationToken;
 
 use crate::fault::{Fault, code};
 use crate::{line, whole};
+
+/// How long what the other end said last is still read, where it can be written to no more. All of
+/// one that has gone is there to be read already: only one that goes on, taking nothing, is waited
+/// on for this long, and so is a call it had taken.
+const LAST: Duration = Duration::from_secs(1);
 
 /// How one wire differs from another.
 #[derive(Debug, Clone)]
@@ -224,6 +230,8 @@ struct Inner {
     /// Less than [`PeerConfig::unread`] is waiting by now.
     reads: Notify,
     closed: CancellationToken,
+    /// Why the other end can be written to no more, which is read for what it said last.
+    unwritable: OnceLock<String>,
     /// Everything of this end is done: `Serve::closed` has returned.
     ended: AtomicBool,
 }
@@ -273,6 +281,7 @@ impl Peer {
             writes: Notify::new(),
             reads: Notify::new(),
             closed: CancellationToken::new(),
+            unwritable: OnceLock::new(),
             ended: AtomicBool::new(false),
         }));
         tokio::spawn(peer.clone().reads(BufReader::with_capacity(1 << 16, from)));
@@ -285,11 +294,13 @@ impl Peer {
         Arc::ptr_eq(&self.0, &other.0)
     }
 
+    /// Whether nothing can be sent any more, as the session has closed or the other end cannot be
+    /// written to: what that said last may still be read, which [`Self::closed`] waits for.
     pub fn is_closed(&self) -> bool {
-        self.0.closed.is_cancelled()
+        self.0.closed.is_cancelled() || self.0.unwritable.get().is_some()
     }
 
-    /// Waits for the session to close.
+    /// Waits for the session to close, when all the other end said was taken or let go of.
     pub async fn closed(&self) {
         self.0.closed.cancelled().await;
     }
@@ -379,11 +390,11 @@ impl Peer {
     fn closes(&self, why: Option<String>) {
         let (pending, serving) = {
             let mut state = self.0.lock();
-            if self.is_closed() {
+            if self.0.closed.is_cancelled() {
                 return;
             }
             self.0.closed.cancel();
-            state.why = why;
+            state.why = self.0.unwritable.get().cloned().or(why);
             state.waiting.clear();
             state.size = 0;
             state.unread = 0;
@@ -409,6 +420,19 @@ impl Peer {
             drop(held);
             drop(done);
         }
+    }
+
+    /// Sends nothing more, and asks for nothing more: what the other end said is still taken, but
+    /// for its calls, which nobody could be answered.
+    fn cannot_write(&self, why: String) {
+        let mut state = self.0.lock();
+        state.flushing = true;
+        let _ = self.0.unwritable.set(why);
+        state.waiting.clear();
+        state.size = 0;
+        state.unread = 0;
+        drop(state);
+        self.0.reads.notify_one();
     }
 
     fn cancels(&self, id: i64) {
@@ -517,7 +541,10 @@ impl Peer {
                         () = self.closed() => break,
                     };
                     if let Err(why) = wrote {
-                        self.closes(Some(why.to_string()));
+                        self.cannot_write(why.to_string());
+                        // Read to its end meanwhile, which closes this.
+                        let _ = tokio::time::timeout(LAST, self.closed()).await;
+                        self.close();
                         break;
                     }
                     self.0.lock().written += line.len() as u64;

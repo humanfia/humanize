@@ -9,13 +9,14 @@ use std::io::{ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail};
 
 use hmz_wire::pyjson::quoted;
 use sha2::{Digest, Sha256};
 
-use crate::epic;
+use crate::{epic, users};
 
 pub use reaching::{Reached, reached};
 
@@ -206,20 +207,24 @@ impl Places {
     }
 }
 
-/// This user's home: what `HOME` says, else what the system keeps of the user. None where neither
+/// This user's home: what `HOME` says, else what the system has of the user. None where neither
 /// says any.
 pub fn home() -> Option<PathBuf> {
-    home_where(env::var_os("HOME"))
+    let said = env::var_os("HOME").filter(|one| !one.is_empty());
+    // The system is asked for it once, as this process starts: one found only later would be in the
+    // environment of nothing started before.
+    static KEPT: OnceLock<Option<PathBuf>> = OnceLock::new();
+    let kept = || KEPT.get_or_init(|| Some(rooted(users::own()?.home.clone())));
+    said.map(PathBuf::from).or_else(|| kept().clone())
 }
 
-/// The same, where `HOME` is what is `set`.
+/// The home of a program whose `HOME` is what is `set`: this user's where that is nothing.
 pub fn home_where(set: Option<OsString>) -> Option<PathBuf> {
-    let home = set.map(PathBuf::from).or_else(env::home_dir);
-    home.map(rooted)
+    set.map(|one| rooted(one.into())).or_else(home)
 }
 
-/// A home as it is set or kept. An empty one is `/`, where the clients and the connector look for
-/// what the daemon keeps too; and it never is whatever directory a process works in.
+/// A home as a program is given it, or as the system has it. An empty one is `/`, and never is
+/// whatever directory a process works in.
 pub fn rooted(home: PathBuf) -> PathBuf {
     if home.as_os_str().is_empty() {
         "/".into()
@@ -228,18 +233,15 @@ pub fn rooted(home: PathBuf) -> PathBuf {
     }
 }
 
-/// Who is signed in, as whatever started this says, and else as the user's number is known here:
-/// cron says *LOGNAME* alone, and a user that a directory service knows is in no file here.
+/// Who is signed in, as whatever started this says, and else as the system knows the user's number:
+/// cron says *LOGNAME* alone.
 fn signed_in(var: impl Fn(&str) -> Option<String>) -> String {
     let filled = |name: String| Some(name).filter(|name| !name.is_empty());
     let said = ["LOGNAME", "USER"]
         .into_iter()
         .find_map(|name| filled(var(name)?));
-    said.or_else(|| {
-        let user = nix::unistd::User::from_uid(nix::unistd::getuid());
-        filled(user.ok().flatten()?.name)
-    })
-    .unwrap_or_else(|| "somebody".to_owned())
+    said.or_else(|| filled(users::own()?.name.clone()))
+        .unwrap_or_else(|| "somebody".to_owned())
 }
 
 /// What a machine directory is called, named at random by whoever asks first. Linked into place,
@@ -499,9 +501,10 @@ mod tests {
         }
     }
 
-    /// A home set or kept as nothing is `/`, as the clients and the connector have it.
+    /// A home that a program is given, or that the system has, as nothing is `/`; a daemon whose
+    /// `HOME` is nothing has the one the system has of its user.
     #[test]
-    fn a_home_that_is_nothing_is_the_root() {
+    fn a_home_that_is_nothing_is_the_root_or_the_users() {
         assert_eq!(super::home_where(Some("".into())), Some("/".into()));
         assert_eq!(super::rooted(PathBuf::new()), Path::new("/"));
         let given = super::home_where(Some("/home/dana".into()));
@@ -513,12 +516,17 @@ mod tests {
         again.args(["--ignored", "--exact", this]);
         again.current_dir(root.path()).env_clear().env("HOME", "");
         again.env("XDG_RUNTIME_DIR", root.path());
+        again.env("PATH", env::var_os("PATH").unwrap());
         let ran = again.output().unwrap();
-        assert!(ran.status.success(), "{ran:?}");
-        let found = fs::read_to_string(root.path().join("found")).unwrap();
-        let found: Vec<_> = found.lines().take(4).collect();
-        let base = ["config", "local/share", "local/state", "cache"];
-        assert_eq!(found, base.map(|one| format!("/.{one}/hmz")));
+        let known = nix::unistd::User::from_uid(nix::unistd::getuid()).unwrap();
+        assert_eq!(ran.status.success(), known.is_some(), "{ran:?}");
+        if let Some(user) = known {
+            let found = fs::read_to_string(root.path().join("found")).unwrap();
+            let found: Vec<_> = found.lines().take(4).map(PathBuf::from).collect();
+            let base = ["config", "local/share", "local/state", "cache"];
+            let home = super::rooted(user.dir);
+            assert_eq!(found, base.map(|one| home.join(format!(".{one}/hmz"))));
+        }
     }
 
     #[test]

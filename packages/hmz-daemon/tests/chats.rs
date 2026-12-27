@@ -119,6 +119,23 @@ fn req_daemon_032_a_conversation_lost_between_turns_takes_what_is_said() {
     }
 }
 
+/// REQ-DAEMON-032: so it is with a harness that says of itself that it goes on with none, whatever it
+/// refuses it as: what is said next is taken in a new conversation, and not refused for good.
+#[test]
+fn req_daemon_032_a_harness_that_goes_on_with_none_begins_anew() {
+    let home = Home::new();
+    home.told("once");
+    let mut chat = Chat::start(&home, "leave");
+    assert_eq!(chat.between(), "gone");
+    left(&home);
+    chat.say("echo two");
+    let anew = "This conversation could not be carried on (talker cannot go on with a session), so \
+                this is a new one.\n\ntwo";
+    assert_eq!(chat.between(), anew);
+    assert_eq!(chat.answered("recall"), "echo two");
+    assert_eq!(home.prompts(), ["leave", "echo two", "recall"]);
+}
+
 /// REQ-DAEMON-032: a chat carried on whose first turn goes with its harness, and finds its
 /// conversation still had by another process, keeps that and says so: the agent that had the turn
 /// may have acted on it, and no other is given it. One that nobody had is taken in a new one, be it
