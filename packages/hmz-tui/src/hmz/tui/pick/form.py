@@ -611,7 +611,7 @@ class Form[T](Drafts[T]):
         # Past the questions is always the button that answers the form, and never one beside
         # it: keeping the last question must not leave enter over `remove`.
         for done in self.query(f"#{_act(_ACT_DONE)}").results(Button):
-            done.focus()
+            self.set_focus(done)
 
     def on_paste(self, event: events.Paste) -> None:
         """Pastes an answer into a written row, begun on as typing into one begins it."""
