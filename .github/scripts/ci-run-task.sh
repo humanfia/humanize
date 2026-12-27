@@ -479,10 +479,21 @@ task_e2e_docs() {
     -rfEs --timeout 300 --durations=25
 }
 
-# The web page, tests/e2e/web, over the built daemon, in the one browser named.
+# The web page, tests/e2e/web, over the built daemon, in the one browser named: whole, or one part of
+# so many, `webkit-1-of-2`, which takes every second of its files.
 task_e2e_web() {
-  local browser="$1" which="not webkit" may_skip=""
+  local browser="${1%%-*}" part=1 of=1 files=(tests/e2e/web/test_web_*.py) mine=() at
+  local which="not webkit" may_skip=""
   test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
+  if [[ "$1" == *-*-of-* ]]; then
+    part="${1#*-}" of="${1##*-}"
+    part="${part%%-*}"
+  fi
+  for ((at = part - 1; at < ${#files[@]}; at += of)); do mine+=("${files[at]}"); done
+  if ((part < 1 || part > of)); then
+    echo "::error::no test of the web page is in part $1" >&2
+    return 1
+  fi
   if [[ "$browser" == webkit ]]; then
     which=webkit
     # Nothing that a runner could be given: what the browser itself does not do.
@@ -491,7 +502,7 @@ task_e2e_web() {
   ensure_linux_userns_open
   browsers "$browser"
   # A worker a processor and no more: each has a browser and a daemon.
-  whole tests/e2e/web -k "$which" --daemon=rust -n "$(getconf _NPROCESSORS_ONLN)" \
+  whole "${mine[@]}" -k "$which" --daemon=rust -n "$(getconf _NPROCESSORS_ONLN)" \
     -rfEs --timeout 200 --timeout-method=thread --durations=25
 }
 
@@ -607,7 +618,7 @@ dispatch_task() {
     hmz-drivers) task_pkg_drivers ;;
     integration/*) task_topic "${task#integration/}" ;;
     e2e/machines) task_e2e_machines ;;
-    e2e/web-chromium | e2e/web-webkit) task_e2e_web "${task##*-}" ;;
+    e2e/web-chromium | e2e/web-webkit | e2e/web-webkit-[1-9]-of-[1-9]) task_e2e_web "${task#e2e/web-}" ;;
     e2e/docs-[1-9]-of-[1-9]) task_e2e_docs "${task#e2e/docs-}" ;;
     runtime/linux-landlock) task_runtime_linux_landlock ;;
     runtime/macos-rust) task_runtime_macos_rust ;;

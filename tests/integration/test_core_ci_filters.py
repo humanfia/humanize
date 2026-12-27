@@ -610,7 +610,8 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
         "e2e/docs-3-of-3",
         # The web page, in each browser.
         "e2e/web-chromium",
-        "e2e/web-webkit",
+        "e2e/web-webkit-1-of-2",
+        "e2e/web-webkit-2-of-2",
     ):
         assert required in ubuntu_tasks, f"{required} missing from ubuntu runtimes"
     # `runtime/macos-rust` runs all that `hmz-daemon` does, on Linux a task of its own.
