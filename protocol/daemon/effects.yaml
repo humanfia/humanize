@@ -314,6 +314,7 @@ subprocess:
     - signal://0  # to a runner's recorded pid, and to a command given up in a `local` env: whether it still runs, nothing sent; a runner is asked by pidfd_open(2) as well
     - signal://SIGTERM  # to a runner's process group, not gone 20 s after it was closed; to the process group of a git or an [exec].setup given up or out of time
     - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a flow worker still there 20 s after it was told to stop, and to what it started in its own group and the runner's; to a command given up in a `local` env; to every process group of the session of a terminal closed or killed; to a program out of time or given up: the login shell, git, a Python asked what it has, a harness asked its version, wslpath, nvidia-smi, systemctl, and the coganchor controller that does not come up; to the process group of a driver process that answers no valid driver.hello; of a harness driver whose turn does not stop, or that is still there 20 s after its input ended; to what the git of a backup out of time or given up started that is in its process group or in that of the epic's process
+    - signal://SIGSTOP  # just before SIGKILL, to the git of a backup out of time or given up and to a flow worker still there 20 s after it was told to stop, and to what either started that SIGKILL goes to: so that none starts another meanwhile
     - signal://SIGHUP  # ignored
     - "unix://{git:helper-socket}"  # by a credential helper, for git
 

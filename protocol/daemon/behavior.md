@@ -1071,6 +1071,11 @@ IF the `git` of a backup is out of time or given up, THEN the daemon SHALL kill 
 - **WHEN** the time of that backup is over
 - **THEN** the epic's record says that the backup failed, and neither the hook nor that program is running
 
+#### Scenario: A hook that starts one program after another
+- **GIVEN** a backup target whose push runs a hook that starts one program after another, each of which runs on, and never ends
+- **WHEN** the time of that backup is over
+- **THEN** none of those programs is running
+
 ### Requirement: REQ-DAEMON-051 Proxies named in small letters
 
 WHERE a proxy variable is set in small letters and not in capitals, the daemon SHALL take it as it takes the one in capitals for every `git` it starts, for the price list and for the news of releases.
