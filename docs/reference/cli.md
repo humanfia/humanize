@@ -4812,7 +4812,7 @@ Prints one line per notice as it arrives: its number, the local time, its kind, 
 
 ## hmz remote
 
-The daemons of other machines this machine can reach, each kept under a name with its routes. Give a name to `--target` on a command that takes it to ask that daemon.
+The daemons of other machines this machine can reach, each kept under a name with its routes. A command that takes `--target` asks the daemon it names.
 
 ```text
 hmz remote list
