@@ -63,6 +63,8 @@ filesystem:
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     - ${SSLKEYLOGFILE}
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # what settings.toml is written as first, then renamed over it
   delete:
     - "{arg:destination-dir}/.*.new"
     - "{harness:skills}/hmz/SKILL.md"  # `hmz skill rm`, and the folder hmz once empty
@@ -73,6 +75,7 @@ filesystem:
     - "{arg:dir}/hmz/"
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `hmz service uninstall`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # where writing it fails
   tmpdir: true  # service install probes the effective temporary directory when the machine directory uses it
 
 network:

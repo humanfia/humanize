@@ -188,6 +188,20 @@ The commands that `hmz` takes, and the options of each, SHALL be those that the 
 - **WHEN** each is looked for in the synopses of the pages
 - **THEN** each is found
 
+### Requirement: REQ-CLI-015 One writer of the settings at a time
+
+WHEN it writes `settings.toml`, the CLI SHALL hold an exclusive lock on `.settings.toml.lock` beside it, for which it waits at most 30 seconds, from reading the file to replacing it as a whole.
+
+#### Scenario: Two programs write at once
+- **GIVEN** another program that holds the lock and is about to write a key of its own
+- **WHEN** the user runs `hmz remote add box ssh://box`
+- **THEN** `settings.toml` holds both changes once both are done
+
+#### Scenario: A home nothing was written in yet
+- **GIVEN** no `settings.toml` and no `.settings.toml.lock`
+- **WHEN** the user runs `hmz remote add box ssh://box`
+- **THEN** `settings.toml` and an empty `.settings.toml.lock` are there, each of mode 0600, and nothing else is left beside them
+
 ## Invariants
 
 ### Invariant: INV-CLI-001 Stdout data purity
