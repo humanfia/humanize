@@ -309,6 +309,8 @@ class _Chats(_Hosts):
         self._ai_new = None
         if self.chatting():
             self._continuing = None
+            # Nor is one still being read, to be gone back to, drawn over the new one.
+            self._chat_opens += 1
             # A new chat, with nothing of the last one's: its own host, its own catalogue,
             # its own preference, once the next line starts it.
             self._chat_slot = self._chat_id = ""
@@ -316,9 +318,11 @@ class _Chats(_Hosts):
             kept = self._kept_here()
             self._forgets_prefer(kept)
             self._chat_runs = self._chat_agent(kept)
-            if self._epic_as:
+            if self._epic_as or self._slot.startswith("chat:"):
                 from hmz.tui._internal import where
 
+                # Off a chat's host though it has told nothing yet: it may be on its way there
+                # still, and be put back on the last one's where it is not reached.
                 # Which clears the screen, and opens it as it opens.
                 self._relinks(where.chat())
                 self._draw()

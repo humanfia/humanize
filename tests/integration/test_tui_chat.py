@@ -11,6 +11,7 @@ are stood in for (:class:`Chats`).
 
 from __future__ import annotations
 
+import inspect
 import json
 import sqlite3
 import sys
@@ -28,7 +29,9 @@ from hmz.tui._internal.reach import local
 from hmz.tui.chats import Resumes
 from hmz.tui.envs.pages import Envs
 from hmz.tui.flows.menu import Flows
+from hmz.tui.interface import chats as interface_chats
 from hmz.tui.monitoring.screen import Monitoring
+from hmz.tui.pick.calls import _rpc
 from tests.support.doubles_acp import PLAIN, install_plain, plainly
 from tests.support.doubles_tui import (
     CODEX_RUNS,
@@ -928,9 +931,15 @@ async def test_resume_in_a_chat_carries_on_an_earlier_one(workspace: Path) -> No
 
 
 async def picked_as_it_folds(
-    pilot: Pilot[None], workspace: Path, folding: threading.Event
+    pilot: Pilot[None],
+    workspace: Path,
+    folding: threading.Event,
+    picking: threading.Event | None = None,
 ) -> Path:
-    """Picks the first of two chats on `/resume`, its host gone since the list was opened."""
+    """Picks the first of two chats on `/resume`, its host gone since the list was opened.
+
+    `picking` is set just before it is picked.
+    """
     await chatting(pilot, "one")
     (chat,) = chats(workspace)
     (session,) = (read(chat) or Ran(chat)).sessions
@@ -942,6 +951,8 @@ async def picked_as_it_folds(
     await until(pilot, lambda: bool((read(chat) or Ran(chat)).ended), "it to fold")
     claude_logged(chat / "sessions" / "claude", workspace, session.ident, 0)
     await onto(pilot, chat.name)
+    if picking is not None:
+        picking.set()
     await pilot.press("enter")
     return chat
 
@@ -974,6 +985,59 @@ async def test_a_line_typed_as_a_chat_that_folded_is_gone_back_to_carries_it_on(
     assert heard(workspace) == ["one", "other", "more"]
     assert len(chats(workspace)) == 2
     assert chat in chats(workspace)
+
+
+@pytest.mark.parametrize("at", ["reached", "read"])
+async def test_a_chat_cleared_as_it_is_gone_back_to_gives_way_to_a_new_one(
+    workspace: Path,
+    folding: threading.Event,
+    monkeypatch: pytest.MonkeyPatch,
+    at: str,
+) -> None:
+    holding, begun, goes = threading.Event(), threading.Event(), threading.Event()
+    reaches, rpc = inspect.getattr_static(Humanize, "_reaches"), _rpc
+
+    def holds() -> None:
+        if holding.is_set():
+            begun.set()
+            assert goes.wait(60)
+
+    def reached(app: Humanize, slot: str, *there: Any) -> object:
+        if at == "reached" and not begun.is_set():
+            holds()
+        return reaches(app, slot, *there)
+
+    def asked(daemon: str, method: str, *said: Any, **given: Any) -> Any:
+        if at == "read" and method == "chat.get":
+            holds()
+        return rpc(daemon, method, *said, **given)
+
+    monkeypatch.setattr(Humanize, "_reaches", reached)
+    monkeypatch.setattr(interface_chats, "_rpc", asked)
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await picked_as_it_folds(pilot, workspace, folding, holding)
+        await until(pilot, begun.is_set, "the chat to be gone back to")
+        await typed(pilot, "/clear")
+        goes.set()
+        # Whatever was asked of the hosts before the line is typed has been, and drawn.
+        settled = threading.Event()
+        app._requests.put(settled.set)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        await until(pilot, settled.is_set, "the hosts to be reached")
+        await until(
+            pilot,
+            lambda: not any(one.group == "said" for one in app.workers),
+            "the chat to have been read",
+        )
+        await pilot.pause()
+
+        drawn = screen(app)
+        assert "folded away" not in drawn
+        assert "Say something to continue" not in drawn
+        await typed(pilot, "fresh")
+        await shows(pilot, "heard fresh", "◉ Done")
+    assert heard(workspace) == ["one", "other", "fresh"]
+    assert len(chats(workspace)) == 3
 
 
 async def test_a_chat_whose_host_refuses_the_interface_is_said_so_once(
