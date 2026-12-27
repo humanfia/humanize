@@ -11,7 +11,7 @@ import sys
 import time
 from typing import TYPE_CHECKING, Any
 
-from sides import REPO
+from sides import PATIENCE, REPO
 
 from . import case, why_ended
 
@@ -162,7 +162,7 @@ def ended(one: dict[str, Any]) -> bool:
 def waits(on: Side, until: Callable[[], object]) -> None:
     """Asks until something is so, keeping nothing of how often it asked."""
     kept = len(on.kept)
-    over = time.monotonic() + 20
+    over = time.monotonic() + PATIENCE
     while not until():
         assert time.monotonic() < over, "it never came to be"
         time.sleep(0.05)

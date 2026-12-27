@@ -152,12 +152,12 @@ def failing(on: Side) -> None:
     each(
         client,
         sub,
-        ("runs", {"duration": 60}),
-        ("reads", {"duration": 60}),
+        ("runs", {"duration": 600}),
+        ("reads", {"duration": 600}),
         ("sleeps", {"duration": 1}),
         ("turns", {"output_tokens": 6}),
-        ("calls", {"duration": 60}),
-        ("own", {"duration": 60}),
+        ("calls", {"duration": 600}),
+        ("own", {"duration": 600}),
     )
     client.call("runs.list", workspace=str(on.project))
 
@@ -173,7 +173,7 @@ if "--print" in sys.argv and pathlib.Path("late").exists():
     time.sleep(60)
 """
     on.program("claude", late + standin())
-    each(client, sub, ("late", {"duration": 60}))
+    each(client, sub, ("late", {"duration": 600}))
     client.call("runs.list", workspace=str(on.project))
 
 

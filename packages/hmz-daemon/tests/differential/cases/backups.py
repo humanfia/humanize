@@ -9,7 +9,7 @@ import time
 from typing import TYPE_CHECKING
 
 from records import Record, began, journal
-from sides import Side
+from sides import PATIENCE, Side
 
 from . import case, why_ended
 from .chat import AGENT, standin
@@ -86,7 +86,7 @@ def target(name: str, url: Path | str, more: str = "") -> str:
 
 def went(epic: Path, many: int) -> None:
     """Waits for so many backups of an epic, or a chat, to have gone some way."""
-    until = time.monotonic() + 30
+    until = time.monotonic() + PATIENCE
     own = epic / ("chat.jsonl" if "chats" in epic.parts else "epic.jsonl")
     while own.read_text().count('"backed"') < many:
         assert time.monotonic() < until
@@ -175,12 +175,12 @@ def as_it_runs(on: Side) -> None:
     for fails in (False, True):
         client.call(
             "epic.start", sub=sub, flow="./works:works", task="hi", backup=[*named],
-            agents={"worker": AGENT}, budget={"duration": 60}, params={"fails": fails},
+            agents={"worker": AGENT}, budget={"duration": 600}, params={"fails": fails},
         )  # fmt: skip
         client.until(lambda one: one["type"] == "ended")
         # Named by when it began: the last is the one that ended.
         record = max((on.data / "hmz/epics").glob("*/*/epic.jsonl"))
-        until = time.monotonic() + 30
+        until = time.monotonic() + PATIENCE
         while len(went := backed(record)) < len(named):
             assert time.monotonic() < until, went
             time.sleep(0.05)

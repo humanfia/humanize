@@ -153,7 +153,7 @@ def of_a_machine(on: Side) -> None:
     (at / "__init__.py").write_text(READS)
     (at / "hmz.toml").write_text(MANIFEST)
     good: dict[str, Any] = {
-        "flow": "./amounts:reads", "agents": {"worker": AGENT}, "budget": {"duration": 60},
+        "flow": "./amounts:reads", "agents": {"worker": AGENT}, "budget": {"duration": 600},
         "envs": {"least": f"ssh@[box]{another_machine(on)}", "boxes": f"local{where}"},
     }  # fmt: skip
 

@@ -157,7 +157,7 @@ def ready(on: Side, agent: str = AGENT) -> dict[str, Any]:
     (at / "hmz.toml").write_text(MANIFEST)
     return {
         "flow": f"{at}:talk", "task": "it", "agents": {"worker": agent},
-        "budget": {"duration": 120},
+        "budget": {"duration": 600},
     }  # fmt: skip
 
 

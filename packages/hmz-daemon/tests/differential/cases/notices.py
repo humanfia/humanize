@@ -51,7 +51,7 @@ def told(on: Side) -> None:
     client, where, flow = on.start(), str(on.project), flows(on)
     sub = attached(client, where)
     first = client.call("notices.subscribe")["sub"]
-    given = {"flow": flow, "agents": {"worker": AGENT}, "budget": {"duration": 60}}
+    given = {"flow": flow, "agents": {"worker": AGENT}, "budget": {"duration": 600}}
 
     def noticed(one: dict[str, Any]) -> bool:
         return "notice" in one

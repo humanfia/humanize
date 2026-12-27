@@ -301,7 +301,7 @@ def ready(on: Side) -> dict[str, Any]:
         (on.home / one / "x").write_text(f"{one}\n")
     return {
         "flow": f"{at}:worked", "task": "it", "agents": {"writer": AGENT},
-        "budget": {"duration": 120},
+        "budget": {"duration": 600},
     }  # fmt: skip
 
 

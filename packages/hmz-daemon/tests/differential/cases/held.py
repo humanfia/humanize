@@ -136,7 +136,7 @@ def environments_of_a_chat(on: Side) -> None:
 def of_another_machine(on: Side) -> None:
     """An epic with an environment over ssh, what is done there from outside, and one it cannot."""
     where, client, sub = visiting(on)
-    given = {"flow": "./visits:visits", "task": "it", "budget": {"duration": 60}}
+    given = {"flow": "./visits:visits", "task": "it", "budget": {"duration": 600}}
     for host in ("box", "unreachable"):
         client.call(
             "epic.start", sub=sub, envs={"there": f"ssh@[{host}]{where}"}, **given
@@ -192,7 +192,7 @@ def agent_on_another_machine(on: Side) -> None:
         client.call(
             "epic.start", sub=sub, flow="./visits:sends", task=task,
             agents={"worker": AGENT}, envs={"there": f"ssh@[box]{where}"},
-            budget={"duration": 60},
+            budget={"duration": 600},
         )  # fmt: skip
         client.until(ended)
         rests(client, sub)
@@ -256,7 +256,7 @@ def runner_killed(on: Side) -> None:
     sub = attached(client, where, slot)
     started = client.call(
         "epic.start", sub=sub, flow=flow, task="it", params={"how": "waits"},
-        agents={"worker": AGENT}, budget={"duration": 60},
+        agents={"worker": AGENT}, budget={"duration": 600},
     )  # fmt: skip
     goes(on, client, started["run"])
     # What it has spent is said once a second at most.

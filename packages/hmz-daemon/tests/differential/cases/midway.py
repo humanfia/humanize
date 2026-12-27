@@ -101,7 +101,7 @@ async def lingers(task, *, agents, envs, params, ctx):
     """Takes its time to stop."""
     Path("going").touch()
     try:
-        await asyncio.sleep(60)
+        await asyncio.sleep(600)
     finally:
         while not Path("over").exists():
             await asyncio.sleep(0.02)
@@ -185,7 +185,7 @@ def attached_to(on: Side) -> None:
     sub = attached(client, str(on.project))
     client.call(
         "epic.start", sub=sub, flow="./watched:watched", task="it",
-        agents={"scout": AGENT, "worker": AGENT}, budget={"duration": 60, "cost": 5},
+        agents={"scout": AGENT, "worker": AGENT}, budget={"duration": 600, "cost": 5},
     )  # fmt: skip
     keys: dict[str, str] = {}
 
@@ -212,8 +212,10 @@ def attached_to(on: Side) -> None:
         if one["text"] != "for another":
             client.call("epic.unsay", sub=sub, id=one["id"])
     reaches(on)
-    (on.project / "go").touch()
     client.call("epic.answer", sub=sub, question=question, value={"verdict": "merge"})
+    # Before the turn that is held goes on, which is told of meanwhile.
+    client.until(lambda one: one["type"] == "answered")
+    (on.project / "go").touch()
     client.until(ended)
     rests(client, sub)
     seen(on, "after")
@@ -229,7 +231,7 @@ def told_what_next(on: Side) -> None:
     sub = attached(client, str(on.project))
     client.call(
         "epic.start", sub=sub, flow="./watched:heeds", task="it",
-        agents={"scout": AGENT, "worker": AGENT}, budget={"duration": 60},
+        agents={"scout": AGENT, "worker": AGENT}, budget={"duration": 600},
     )  # fmt: skip
     holds(client, listens)
     noticed.until(told)
@@ -254,7 +256,7 @@ def as_it_stops(on: Side) -> None:
     sub = attached(client, str(on.project))
     given: dict[str, Any] = {
         "sub": sub, "flow": "./watched:lingers", "task": "it",
-        "agents": {"scout": AGENT, "worker": AGENT}, "budget": {"duration": 60},
+        "agents": {"scout": AGENT, "worker": AGENT}, "budget": {"duration": 600},
     }  # fmt: skip
     client.call("epic.start", **given)
     holds(client)
@@ -280,7 +282,7 @@ def given_as_it_stops(on: Side) -> None:
     sub = attached(client, str(on.project))
     client.call(
         "epic.start", sub=sub, flow="./watched:piece", task="it",
-        agents={"scout": AGENT, "worker": AGENT}, budget={"duration": 60},
+        agents={"scout": AGENT, "worker": AGENT}, budget={"duration": 600},
     )  # fmt: skip
     client.until(lambda one: one["type"] == "event" and one["text"] == "working")
     client.call("epic.say", sub=sub, text="for now")

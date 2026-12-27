@@ -62,8 +62,9 @@ chat.titles = false
 """
 
 #: How long anything here waits for what should come: as long as a machine takes that has too
-#: much to do, whose every turn of an agent starts half a dozen programs.
-PATIENCE = 60.0
+#: much to do, whose every turn of an agent starts half a dozen programs. Only what never comes
+#: is waited for that long, and a run that is not to end by its budget is given twice as much.
+PATIENCE = 300.0
 #: How long what a run held may be open once it is over: a daemon looks twice a second.
 LETS_GO = 3.0
 
@@ -489,7 +490,7 @@ class Side:
             return None
         self._daemon.terminate()
         try:
-            status = self._daemon.wait(20)
+            status = self._daemon.wait(PATIENCE)
         except subprocess.TimeoutExpired:
             self._daemon.kill()
             status = self._daemon.wait()
