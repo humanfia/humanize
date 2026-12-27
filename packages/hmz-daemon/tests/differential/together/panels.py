@@ -247,7 +247,16 @@ class Repository:
         )
 
     def ignores(self, path: str) -> bool:
-        said = self.git("check-ignore", "-q", "--no-index", "--", path, check=False)
+        # It knows no literal pathspecs, but takes a name for no pattern: just for magic, but for
+        # the directory before it.
+        said = subprocess.run(
+            ["git", "check-ignore", "-q", "--no-index", "--", f"./{path}"],
+            cwd=self.at, env=self._env, check=False, capture_output=True,
+        )  # fmt: skip
+        beyond = (
+            b"beyond a symbolic link" in said.stderr or b"in submodule" in said.stderr
+        )
+        assert said.returncode in (0, 1) or beyond, (path, said.stderr)
         return said.returncode == 0
 
     def replaces(self, paths: Names) -> list[str]:
