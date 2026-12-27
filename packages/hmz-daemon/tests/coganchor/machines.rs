@@ -393,6 +393,16 @@ print(one.makefile().readline().strip(), flush=True)
 time.sleep(600)
 "#;
 
+/// The interpreter of the PATH itself: a Mac's own `/usr/bin/python3` asks Xcode which it is, and
+/// writes down what that said, which a fence keeps it from.
+fn python3() -> String {
+    let path = std::env::var_os("PATH").unwrap();
+    let mut found = std::env::split_paths(&path).map(|one| one.join("python3"));
+    let found = found.find(|one| one.is_file()).unwrap();
+    let found = found.canonicalize().unwrap();
+    found.into_os_string().into_string().unwrap()
+}
+
 // REQ-DAEMON-014, INV-DAEMON-006, REQ-COGANCHOR-011, REQ-COGANCHOR-012, REQ-COGANCHOR-013: its
 // fence keeps it out of the machine directory of the node there, which its own environment does
 // not name, and leaves none where that environment would have it.
@@ -413,7 +423,7 @@ async fn a_worker_on_another_machine_calls_back_through_the_controller() {
     let starting = Starting {
         target: target::exec("box", &[command.to_str().unwrap().to_owned()], false),
         token: None,
-        argv: ["/usr/bin/python3", "-c", WORKER].map(str::to_owned).into(),
+        argv: vec![python3(), "-c".to_owned(), WORKER.to_owned()],
         cwd: Some("/".into()),
         env: Some([("A".to_owned(), "b".to_owned())].into()),
         fence: fence.told(),

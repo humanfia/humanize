@@ -522,14 +522,22 @@ async fn goes_on(signaled: bool) {
     let mut listener = Listener::begun();
     let (mut client, mut stdin) = leaving(&listener, signaled);
     let says = tokio::task::spawn_blocking(move || {
-        for at in 0..15 {
-            writeln!(stdin, "{at}")?;
+        let (since, mut paused, mut at) = (Instant::now(), Duration::ZERO, 0);
+        // By the clock: a machine at work takes longer over each pause than it is told to.
+        while since.elapsed() < Duration::from_millis(1500) {
+            writeln!(stdin, "{at}").map_err(|why| (why, at, since.elapsed(), paused))?;
+            let pause = Instant::now();
             std::thread::sleep(Duration::from_millis(100));
+            paused = paused.max(pause.elapsed());
+            at += 1;
         }
-        writeln!(stdin, "the last")
+        writeln!(stdin, "the last").map_err(|why| (why, at, since.elapsed(), paused))
     });
     let said = says.await.unwrap();
-    assert!(said.is_ok(), "cut short: {said:?}");
+    assert!(
+        said.is_ok(),
+        "cut short, after how many, when, and its longest pause: {said:?}"
+    );
     let ended = tokio::task::spawn_blocking(move || client.wait());
     assert_eq!(ended.await.unwrap().unwrap().code(), Some(0));
     assert!(comes(Duration::from_secs(3), || listener.over() == 1).await);
