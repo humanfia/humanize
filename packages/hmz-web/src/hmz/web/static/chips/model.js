@@ -12,7 +12,7 @@
 
 import { hash } from '../api.js'
 import { chipNamed } from '../desk.js'
-import { fill, h, icon } from '../dom.js'
+import { fill, h, icon, words } from '../dom.js'
 import { t } from '../i18n.js'
 import { effortName, harnessName, modelName, naming } from '../names.js'
 import { agentChoice, anyCli, harnessed, offeredTo, readFor, virtualNous } from '../pickers.js'
@@ -39,7 +39,12 @@ function chip(hmz, field = false) {
  */
 function say({ said, button }, spec, none = '', named = '') {
   const { harness, model, effort } = nousSaid(spec)
-  fill(said, model ? [h('span', { class: 'nous-harness' }, harness), ' ', h('span', { class: 'nous-model' }, named || model), ' ', h('span', { class: 'nous-effort' }, effort)] : none)
+  if (!model) words(said, none)
+  else {
+    if (!said.children.length) fill(said, h('span', { class: 'nous-harness' }), ' ', h('span', { class: 'nous-model' }), ' ', h('span', { class: 'nous-effort' }))
+    const parts = [harness, named || model, effort]
+    parts.forEach((part, at) => words(said.children[at], part))
+  }
   // Said with what it picks, as every chip under a box is: its label alone would hide the nous.
   button.setAttribute('aria-label', chipNamed(t('Nous'), model ? `${harness} ${named || model} ${effort}` : none))
   // As `-a` spells it, whole, for whoever points at it.

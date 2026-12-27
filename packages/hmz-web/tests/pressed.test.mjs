@@ -13,6 +13,7 @@ const { body } = page()
 
 const { words } = await import('../src/hmz/web/static/dom.js')
 const { environmentChip, folderChip } = await import('../src/hmz/web/static/chips/environment.js')
+const { modelFact } = await import('../src/hmz/web/static/chips/model.js')
 const { workspacePicker } = await import('../src/hmz/web/static/places.js')
 const { strip } = await import('../src/hmz/web/static/views/epicnav.js')
 
@@ -52,6 +53,23 @@ test('where a chat works is drawn anew only as it works elsewhere', () => {
   assert.equal(chip.node.querySelector('[data-part=name]').textContent, 'box')
   assert.equal(chip.node.querySelector('[data-part=dir]').textContent, 'there')
   assert.ok(puts.length)
+})
+
+test('a nous said again is drawn anew only in the part that is another', () => {
+  let now = 'claude/claude-opus-4-1'
+  const chip = modelFact({ of: () => now, fresh: () => '#/new/chat' })
+  body.append(chip.node)
+  const button = chip.node.querySelector('[data-hmz=chat-model]')
+  const [harness, model, effort] = button.querySelector('.nous-said').children
+  const puts = written(button)
+  chip.again()
+  assert.deepEqual(puts, [])
+  now = 'claude/claude-haiku-4-5'
+  chip.again()
+  assert.equal(button.textContent, `${harness.textContent} Haiku 4.5 ${effort.textContent}`)
+  assert.deepEqual(button.querySelector('.nous-said').children, [harness, model, effort])
+  // The page's own double empties an element, by its tag, as it is given a text.
+  assert.deepEqual(puts.filter((one) => one !== 'SPAN'), ['Haiku 4.5'])
 })
 
 test('a folder read again is drawn anew only as another', () => {
