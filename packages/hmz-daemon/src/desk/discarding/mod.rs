@@ -22,8 +22,9 @@ const CHANGES: &str = concat!(
     include_str!("changes.sh"),
     "changes \"$@\" && printf '//\\0'"
 );
-/// What is changed as the panel shows it, with what is only within a repository tracked as one.
-const SHOWN: &str = "g status --porcelain -z --no-renames --untracked-files=no -- \"$@\" && \
+/// What is changed as the panel shows it, with what is only within a repository tracked as one: git
+/// says nothing of what is new in one unless it is asked for what is new here too.
+const SHOWN: &str = "g status --porcelain -z --no-renames --untracked-files=normal -- \"$@\" && \
                      printf '//\\0'";
 const WITHIN: &str = include_str!("within.sh");
 /// Says what it removes, by which it is known whether it did anything.

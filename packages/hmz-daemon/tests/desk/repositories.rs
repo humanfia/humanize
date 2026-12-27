@@ -1199,7 +1199,7 @@ async fn a_discard_leaves_a_submodule_to_itself_and_says_so() {
     {
         let work = root.path().join(n.to_string());
         committed(&work, &[("d/x", "kept\n")]);
-        for name in ["d/edited", "d/moved", "d/gone", "d/same"] {
+        for name in ["d/added", "d/edited", "d/moved", "d/gone", "d/same"] {
             let adds = ["-c", "protocol.file.allow=always", "submodule", "add", "-q"];
             git(&work, &[&adds[..], &["--", from, name]].concat());
         }
@@ -1218,11 +1218,12 @@ async fn a_discard_leaves_a_submodule_to_itself_and_says_so() {
                 .count()
         };
 
+        put(&work, "d/added/new", "theirs\n");
         put(&work, "d/edited/file", "theirs\n");
         let second = ["commit", "-q", "--allow-empty", "-m", "second"];
         git(&work.join("d/moved"), &second);
         // Nothing can be done of these, so nothing is told.
-        for name in ["d/edited", "d/moved"] {
+        for name in ["d/added", "d/edited", "d/moved"] {
             let no = client
                 .refused("env.git.discard", json!({"paths": [name]}))
                 .await;
@@ -1236,14 +1237,18 @@ async fn a_discard_leaves_a_submodule_to_itself_and_says_so() {
         let no = client
             .refused("env.git.discard", json!({"paths": ["d"]}))
             .await;
-        assert!(no.ends_with("of its own: d/edited, d/moved"), "{no}");
+        assert!(
+            no.ends_with("of its own: d/added, d/edited, d/moved"),
+            "{no}"
+        );
         assert_eq!(holds("d/x"), "kept\n");
+        assert_eq!(holds("d/added/new"), "theirs\n");
         assert_eq!(holds("d/edited/file"), "theirs\n");
         assert!(work.join("d/gone").is_dir());
         let said = client.asks("env.git.status", json!({})).await;
         let files = said["files"].as_array().unwrap();
         let shown: Vec<&Value> = files.iter().map(|one| &one["path"]).collect();
-        assert_eq!(shown, ["d/edited", "d/moved"]);
+        assert_eq!(shown, ["d/added", "d/edited", "d/moved"]);
         assert_eq!(is_told(), 1);
         client
             .asks("env.git.discard", json!({"paths": ["d/same"]}))

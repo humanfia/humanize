@@ -233,7 +233,7 @@ class Repository:
         index = self.index()
         return not any(one.endswith("/") for one in now & new) and not any(
             entry.startswith("160000")
-            for one in self.shown(paths)
+            for one in self.shown(paths, new="normal")
             for entry in index.get(one, ())
         )
 
@@ -280,10 +280,10 @@ class Repository:
         assumed = {one[2:] for one in entries.split("\0") if one[:2] == "h "}
         return self.shown(paths) | assumed
 
-    def shown(self, paths: Names) -> set[str]:
-        """What git shows as other than the index has it."""
+    def shown(self, paths: Names, new: str = "no") -> set[str]:
+        """What git shows as other than the index has it, with what is new, here or in others."""
         said = self.git(
-            "status", "--porcelain", "-z", "--no-renames", "-uno", "--", *paths
+            "status", "--porcelain", "-z", "--no-renames", f"-u{new}", "--", *paths
         )
         lines = said.stdout.decode().split("\0")[:-1]
         return {one[3:] for one in lines if one[1] != " "}
@@ -719,21 +719,13 @@ class Panel:
         ]
         left = [self.plain.stands()]
         for order in orders:
-            tried = self.plain.copied(beside)
-            did = [part(tried) for part in order]
-            left.append(tried.stands())
-            if all(did) and left[-1] == stands:
+            if not unheld(stands, left):
                 break
-        for name, now in stands.items():
-            if isinstance(now, dict):
-                for path in {path for one in [stands, *left] for path in one[name]}:
-                    held = [one[name].get(path) for one in left]
-                    assert now.get(path) in held, (
-                        f"{path} of {name} is {now.get(path)}, and never is of {held}"
-                    )
-            else:
-                held = [one[name] for one in left]
-                assert now in held, f"{name} is {now}, and never is of {held}"
+            tried = self.plain.copied(beside)
+            for part in order:
+                part(tried)
+            left.append(tried.stands())
+        assert not unheld(stands, left), unheld(stands, left)
         self.plain = self.ours.copied(self.plain.at)
 
     @staticmethod
@@ -861,6 +853,23 @@ class Panel:
                 assert [one or b"" for one in sent] == [one or b"" for one in sides], (
                     path, staged, said, sides,
                 )  # fmt: skip
+
+
+def unheld(stands: dict[str, Any], left: list[dict[str, Any]]) -> str:
+    """What there is that none of these left as it is, or nothing."""
+    for name, now in stands.items():
+        if isinstance(now, dict):
+            for path in {path for one in [stands, *left] for path in one[name]}:
+                held = [one[name].get(path) for one in left]
+                if now.get(path) not in held:
+                    return (
+                        f"{path} of {name} is {now.get(path)}, and never is of {held}"
+                    )
+        else:
+            held = [one[name] for one in left]
+            if now not in held:
+                return f"{name} is {now}, and never is of {held}"
+    return ""
 
 
 def steps(panel: Panel, beside: Path) -> None:
