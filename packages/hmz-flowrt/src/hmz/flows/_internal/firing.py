@@ -17,7 +17,7 @@ import pydantic
 from hmz.flows.hooks import HOOK_TYPES, HookKind
 from hmz.flows.wire import Fault
 
-from .faults import errors_of, words
+from .faults import errors_of, plainly, words
 from .leaving import Left, joined, stays
 from .nodes import CALLING
 
@@ -183,8 +183,7 @@ async def used(
     except asyncio.CancelledError:
         raise
     except BaseException as error:  # noqa: BLE001 -- the tool failing, not the flow
-        name, said = type(error).__name__, words(error).strip()
-        return {"text": f"{name}: {said}" if said else name, "failed": True}
+        return {"text": plainly(error), "failed": True}
     return {"text": text, "failed": False}
 
 
