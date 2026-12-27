@@ -2,8 +2,8 @@
 # $1: the query; $2: F for text or E for a pattern; $3: i for any case or s; $4: the glob, or
 # nothing; $5: how many lines to print.
 #
-# rg is told to search hidden files, and to heed no .ignore file, which git knows nothing of, nor
-# any ignore file outside a repository. A glob of its own brings back what is ignored, so in a
+# rg is told to search hidden files, to follow no link, and to heed no .ignore file, which git knows
+# nothing of, nor any ignore file outside a repository. A glob of its own brings back what is ignored, so in a
 # repository rg is told after it to leave out each name git ignores, the last glob that fits a file
 # being the one it heeds. There may be more names than a command line takes: they are its
 # configuration, a line each. A file's name ends with a NUL. The tool is first asked of no file at
@@ -12,7 +12,7 @@ q=$1; how=$2; case_=$3; glob=$4; most=$5; set --
 
 if command -v rg >/dev/null 2>&1; then
   echo rg
-  set -- --max-columns 1000 --max-columns-preview --hidden --no-ignore-dot -e "$q"
+  set -- --max-columns 1000 --max-columns-preview --hidden --no-follow --no-ignore-dot -e "$q"
   [ "$how" = F ] && set -- "$@" --fixed-strings
   if [ "$case_" = i ]; then set -- "$@" --ignore-case; else set -- "$@" --case-sensitive; fi
   named=
@@ -94,9 +94,10 @@ elif git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   some git --no-optional-locks -c core.quotepath=off -c core.fsmonitor=false grep "$@"
 else
   echo grep
+  asks
   # Of one line: BusyBox's reads no query before it has one.
   echo | grep "-$how" -e "$q" >/dev/null; [ "$?" -lt 2 ] || exit 2
-  if grep --null --include=x --exclude-dir=x -q x /dev/null 2>/dev/null; [ "$?" -lt 2 ]; then
+  if [ -n "$stays" ]; then
     set -- -rnI --null --exclude-dir=.git --exclude-dir=node_modules "-$how"
     [ "$case_" = i ] && set -- "$@" -i
     [ -n "$glob" ] && set -- "$@" "--include=$glob"

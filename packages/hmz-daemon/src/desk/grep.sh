@@ -2,8 +2,9 @@
 # status as the last line of its errors. $1: the pattern; $2: the path, from the working
 # directory; $3: how many lines. A directory is gone into and seen to be inside before it is
 # searched, so that a link put in its place since is not, and its files are said from `./`. The
-# file's name is said of one file too, and ends with a NUL: a grep that knows no --null, as
-# BusyBox's, is had to say so by each, and reads no pattern before it has a line.
+# file's name is said of one file too, and ends with a NUL. A grep that knows no --null, as
+# BusyBox's, is had to say so by each, and one that may go through links is given a directory's
+# files by it. BusyBox's reads no pattern before it has a line.
 top=$(pwd -P)
 at=$2
 if [ -d "./$2" ]; then
@@ -13,7 +14,8 @@ if [ -d "./$2" ]; then
     *) printf '%s\n2\n' "$2 leads out of $top" >&2; exit ;;
   esac
 fi
-if grep --null -q x /dev/null 2>/dev/null; [ "$?" -lt 2 ]; then
+asks
+if [ -n "$named" ] && { [ -n "$stays" ] || [ "$at" != . ]; }; then
   { grep -rnIsHE --null -e "$1" -- "$at"; echo "$?" >&2; } | head -n "$3"
 elif echo | grep -E -e "$1" >/dev/null; [ "$?" -lt 2 ]; then
   most=$3
