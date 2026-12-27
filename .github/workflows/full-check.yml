@@ -250,6 +250,8 @@ jobs:
               run_musl_release: false
               # The first builds what the others run; these then run so many at a time, in this order.
               at_once: 2
+              # Of the 55 minutes, 5 are for what comes before the tasks and after them.
+              within: 3000
               tasks:
                 - runtime/macos-build
                 - runtime/macos-rust
@@ -482,6 +484,7 @@ jobs:
           RUNTIME_OS: ${{ matrix.os }}
           TASKS_JSON: ${{ toJSON(matrix.tasks) }}
           AT_ONCE: ${{ matrix.at_once || 1 }}
+          WITHIN: ${{ matrix.within }}
           RUN_MUSL_RELEASE: ${{ matrix.run_musl_release }}
           # zizmor inside pre-commit queries GitHub for pinned action tags.
           GH_TOKEN: ${{ github.token }}
@@ -497,6 +500,7 @@ jobs:
             --os "$RUNTIME_OS" \
             --out "results/$RUNTIME_ID.json" \
             --at-once "$AT_ONCE" \
+            --within "$WITHIN" \
             "${tasks[@]}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -180,6 +180,33 @@ def test_one_that_hangs_in_a_step_is_named_with_what_it_said(tmp_path: Path) -> 
     assert _is_ended(_until_there(tmp_path / "pid"))
 
 
+def test_out_of_time_for_all_it_names_what_hangs_and_what_never_ran(
+    tmp_path: Path,
+) -> None:
+    """One that begins late has less than its own limit, and whoever runs this has none for it."""
+    scripts = {
+        "a": "sleep 1; echo fine",
+        "b": 'echo begun; echo $$ > "$T/pid"; sleep 600',
+        "c": "echo last",
+    }
+    asked = ["--limit", "60", "--within", "4", "--jobs", "1", "--first", "one/a"]
+    began = time.monotonic()
+    status, said = _ran(_asks(tmp_path, scripts, *asked, by=STEP))
+    assert time.monotonic() - began < 30
+    assert status == 1, said
+    assert "fine\n" in said
+    assert (
+        "::error::one/b was still running when the 4 seconds for all were over\nbegun\n"
+        in said
+    )
+    assert "::error::one/b failed, with 124\n" in said
+    assert "last\n" not in said
+    for one in ("one/c", "doc"):
+        assert f"::error::{one} never ran: there was no time left\n" in said
+    assert "\n2 ran in " in said
+    assert _is_ended(_until_there(tmp_path / "pid"))
+
+
 def test_each_is_said_as_it_begins(tmp_path: Path) -> None:
     one = _asks(tmp_path, {"a": 'until [ -e "$T/go" ]; do sleep 0.05; done'}, by=STEP)
     assert one.stdout is not None

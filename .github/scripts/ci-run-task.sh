@@ -3,13 +3,15 @@
 #
 # Usage:
 #   .github/scripts/ci-run-task.sh run <task>
-#   .github/scripts/ci-run-task.sh report --runtime <id> --os <os> --out <json> [--at-once <1-9>] <task>...
+#   .github/scripts/ci-run-task.sh report --runtime <id> --os <os> --out <json> [--at-once <1-9>]
+#     [--within <seconds>] <task>...
 #
 # In `run` mode, executes one atomic task and exits with its exit code.
 # In `report` mode, executes every task in order WITHOUT stopping on failure (`set +e`),
 # emits a structured JSON report at `--out`, and exits non-zero only after every task finishes
 # if at least one task failed. With `--at-once` above 1 the first task runs by itself, and then so
-# many of the others at a time.
+# many of the others at a time. With `--within` whatever runs once that is over is ended, with what it
+# had said in the report: the job's own limit would keep nothing of it.
 
 set -euo pipefail
 
@@ -593,7 +595,11 @@ task_runtime_macos_rust() {
   ln -s "$(.venv/bin/python3 -c 'import sys; print(sys._base_executable)')" "$_MAC_HOMES/bin/python3"
   export PATH="$_MAC_HOMES/bin:$PATH"
   unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR
+  # Before the task's own time is over, which would end this and take along what each had said.
+  local within="${CI_TASK_WITHIN:-7200}"
+  within="$((within > 90 ? within - 60 : within / 3))"
   python3 .github/scripts/side_by_side.py --jobs "$MAC_SIDE_BY_SIDE" --limit "$MAC_EACH_WITHIN" \
+    --within "$within" \
     --apart "$_MAC_HOMES" "${MAC_LONGEST[@]/#/--first=}" "${MAC_CRATES[@]}"
 }
 
@@ -735,20 +741,21 @@ watched_task() {
 }
 
 cmd_report() {
-  local runtime_id="" os_name="" out_path="" at_once=1
+  local runtime_id="" os_name="" out_path="" at_once=1 within=""
   while (($# > 0)); do
     case "$1" in
       --runtime) runtime_id="$2"; shift 2 ;;
       --os) os_name="$2"; shift 2 ;;
       --out) out_path="$2"; shift 2 ;;
       --at-once) at_once="$2"; shift 2 ;;
+      --within) within="$2"; shift 2 ;;
       --) shift; break ;;
       -*) echo "Unknown option: $1" >&2; exit 2 ;;
       *) break ;;
     esac
   done
-  if [[ -z "$runtime_id" || -z "$os_name" || -z "$out_path" || ! "$at_once" =~ ^[1-9]$ || $# -eq 0 ]]; then
-    echo "Usage: $0 report --runtime <id> --os <os> --out <json> [--at-once <1-9>] <task>..." >&2
+  if [[ -z "$runtime_id" || -z "$os_name" || -z "$out_path" || ! "$at_once" =~ ^[1-9]$ || ! "$within" =~ ^[0-9]*$ || $# -eq 0 ]]; then
+    echo "Usage: $0 report --runtime <id> --os <os> --out <json> [--at-once <1-9>] [--within <seconds>] <task>..." >&2
     exit 2
   fi
 
@@ -759,6 +766,9 @@ cmd_report() {
   # shellcheck disable=SC2064
   trap "rm -rf '$log_dir'" EXIT
   total_start="$(date +%s)"
+  # Not from outside: a task that itself runs a report has a time of its own.
+  unset CI_OVER_AT
+  [[ -z "$within" ]] || export CI_OVER_AT="$((total_start + within))"
 
   local -a tasks=("${@%$'\r'}")
   local at started rc lane lanes=() is_going=1
@@ -869,11 +879,30 @@ os.replace(out + ".part", out)
 PY
 }
 
+# How long a task may take on the one Mac, which has them all: half as long again as it does there, and
+# then the 300 seconds after which pytest names a test that hangs.
+mac_within() {
+  case "$1" in
+    *) echo 1800 ;;
+  esac
+}
+
 runs_task() (
   set -euo pipefail
-  # The runner is one machine, and the job's own limit keeps nothing of what had run by then.
+  local seconds="" left
   if [[ "$(uname -s)" == Darwin && "$1" != __test/* ]]; then
-    limited 1800 "$0" run "$1"
+    seconds="$(mac_within "$1")"
+  fi
+  if [[ -n "${CI_OVER_AT:-}" ]]; then
+    left="$((CI_OVER_AT - $(date +%s)))"
+    if ((left < 1)); then
+      echo "::error::$1 never ran: no time was left"
+      return 124
+    fi
+    [[ -n "$seconds" ]] && ((seconds < left)) || seconds="$left"
+  fi
+  if [[ -n "$seconds" ]]; then
+    CI_TASK_WITHIN="$seconds" limited "$seconds" "$0" run "$1"
   else
     watched_task "$1"
   fi

@@ -683,6 +683,10 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     # It builds the programs that the others run, several of them at once: nothing runs beside it.
     assert macos_tasks[0] == "runtime/macos-build"
     assert {str(r["id"]) for r in runtimes if "at_once" in r} == {"macos-0"}
+    # What hangs there is named by the task's end, which the job's would take away.
+    (mac,) = (r for r in runtimes if "within" in r)
+    assert mac["id"] == "macos-0"
+    assert int(str(mac["within"])) + 300 == int(str(mac["timeout"])) * 60
     assert "runtime/windows-desktop" in windows_tasks
 
 

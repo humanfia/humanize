@@ -18,11 +18,14 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 NOTICE = re.compile(rb"^test (?P<name>\S+)(?P<slow> has been running for over )?.*$")
 COLOR = re.compile(rb"\x1b\[[0-9;]*m")
 SAMPLER = Path("/usr/bin/sample")
+# For all of them, however many there are: whoever runs this one has a limit too.
+LOOKS_WITHIN = 45
 
 
 def under(pid: int) -> list[int]:
@@ -84,9 +87,14 @@ def main() -> int:
             f"::error::{Path(command[0]).name} did not end within {seconds:g} seconds;"
             f" tests still running: {names}"
         )
-        for one in under(running.pid) if SAMPLER.exists() else ():
+        until = time.monotonic() + LOOKS_WITHIN
+        found = under(running.pid) if SAMPLER.exists() else []
+        for at, one in enumerate(found):
+            if (left := until - time.monotonic()) <= 0:
+                says(f"{len(found) - at} of its processes were not looked at")
+                break
             try:
-                subprocess.run([SAMPLER, str(one), "1"], check=False, timeout=30)
+                subprocess.run([SAMPLER, str(one), "1"], check=False, timeout=left)
             except subprocess.TimeoutExpired:
                 says(f"{one} could not be looked at")
         ends()

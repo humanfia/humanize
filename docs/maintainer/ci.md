@@ -100,6 +100,15 @@ many of the rest at a time, taken in the order they are listed: put the longest 
 whole once it has ended, after a line `Running <task>` as it begins, and is reported by itself.
 `macos-0` alone does so, since all it has must fit into one job on 3 cores.
 
+What hangs on `macos-0` is named, with what it had printed, by three limits, each before the next:
+
+- `MAC_EACH_WITHIN` for one test executable of `runtime/macos-rust`, and pytest's 300 seconds for one
+  test of a Python suite;
+- `mac_within` of `ci-run-task.sh` for a task. The executables of `runtime/macos-rust` get a minute less
+  between them, after which what still runs is ended and what never began is listed;
+- `within` of the runtime for all its tasks, 5 minutes less than the job's `timeout`. A task there is no
+  time left for fails with `never ran`.
+
 `runtime/macos-lint` runs its `clippy` through `.github/scripts/for_a_mac.py`, on Linux. `rustc` reads
 the same code for the same target as on a Mac, `cfg` by `cfg`; the C that some build scripts compile is
 stood in for by empty objects, as a check links nothing. Of what a Mac's own lint would check, it leaves
