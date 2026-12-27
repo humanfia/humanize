@@ -141,3 +141,9 @@ The `hmz.sdk` client SHALL restrict all filesystem, network, environment, subpro
 - **Verification:** `contract`
 
 The `hmz.sdk` client SHALL ensure `Hmz.machines` and `Hmz.runtimes` observe and mutate the same underlying daemon machine registry for every valid driver and machine configuration.
+
+### Invariant: INV-SDK-003 An installation nobody may write to
+- **Category:** `security`
+- **Verification:** `contract`
+
+IF the user may not write where a module is installed, THEN the Python SDK SHALL run as it does elsewhere, leave no compiled module and say nothing of it.

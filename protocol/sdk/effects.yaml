@@ -8,6 +8,9 @@
 # of an ssh route may name (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp).
 # {proxy:url} is the proxy a proxy variable or, on macOS, the system's settings name; {tls:ca}
 # certifi's certificates, or those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names.
+# {python:hmz} is each directory Humanize's own Python packages are imported from, {python:site}
+# the one the packages of the Python this process runs on are installed in, and {python:stdlib}
+# the one of its standard library.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: sdk
@@ -40,6 +43,9 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/daemon.log
     - "{arg:destination}"  # what a member is told to write, as the `output` of `Epics.bundled` and `Epics.traced`
     - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of a report, appended by urllib3 under sentry-sdk
+    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module, for the next process, where this user may write there
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
   create:
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_DATA_HOME}/hmz/
@@ -53,6 +59,9 @@ filesystem:
     - ${SSLKEYLOGFILE}
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # what settings.toml is written as first, then renamed over it
+    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module, for the next process, where this user may write there
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
   delete:
     - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # where writing it fails
