@@ -8,6 +8,7 @@ import { given, hash, poll } from '../../api.js'
 import { stays } from '../../app.js'
 import { badge, empty, fill, flowName, h, problem } from '../../dom.js'
 import { t } from '../../i18n.js'
+import { afterPress } from '../../press.js'
 import { spentAt } from '../../search-model.js'
 
 /** How far back the page can look, in days. */
@@ -22,6 +23,7 @@ export function draw(holder, query, parts, scope) {
   fill(holder, h('div', { class: 'row' }, h('span', { class: 'kicker' }, t('Range')), range), body)
 
   let stop = () => {}
+  const drawn = afterPress(body, draw)
   const watch = () => {
     stop()
     // What the last range spent stays, plainly on its way out, until this is read.
@@ -38,7 +40,7 @@ export function draw(holder, query, parts, scope) {
         return button
       }),
     )
-    stop = poll('runs.usage', given({ days, workspace }), 30000, (data, error) => draw(data, error), { on: scope.name })
+    stop = poll('runs.usage', given({ days, workspace }), 30000, drawn, { on: scope.name })
   }
 
   function draw(data, error) {

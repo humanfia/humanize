@@ -45,24 +45,26 @@ g commit -q \"$@\" && g rev-parse HEAD";
 /// Changed, new and deleted alike.
 pub(super) const STAGE: &str = "g add -A -- \"$@\"";
 pub(super) const UNSTAGE: &str = include_str!("unstage.sh");
-pub(super) const DISCARD: &str = include_str!("discard.sh");
-/// How a script ends that did some of what was asked, and says why not the rest.
-const IN_PART: i32 = 7;
 
 impl Env {
     /// Runs one script in the repository at `top`, and answers what it printed; or what git said
     /// where it would not.
-    async fn gits(&self, top: &str, script: &str, args: &[&str]) -> Result<String, Failure> {
+    pub(super) async fn gits(
+        &self,
+        top: &str,
+        script: &str,
+        args: &[&str],
+    ) -> Result<String, Failure> {
         printed(self.git(top, script, args).await?)
     }
 
-    async fn git(&self, top: &str, script: &str, args: &[&str]) -> Result<Ran, Failure> {
+    pub(super) async fn git(&self, top: &str, script: &str, args: &[&str]) -> Result<Ran, Failure> {
         let args: Vec<&str> = [top].into_iter().chain(args.iter().copied()).collect();
         self.runs(&format!("{GIT}{script}"), &args).await
     }
 
     /// The root of its repository. One in no repository has no git, as one without git has none.
-    async fn top(&self) -> Result<String, Failure> {
+    pub(super) async fn top(&self) -> Result<String, Failure> {
         self.needs(if self.has("git_worktree") {
             "git_worktree"
         } else {
@@ -89,21 +91,23 @@ impl Env {
 }
 
 /// What a script printed, or what git said where it would not.
-fn printed(ran: Ran) -> Result<String, Failure> {
+pub(super) fn printed(ran: Ran) -> Result<String, Failure> {
     if ran.status == 0 {
         return Ok(ran.stdout);
     }
     let said = [ran.stderr.trim(), ran.stdout.trim()];
     let said = said.into_iter().find(|one| !one.is_empty());
     let said = said.map_or(format!("git exited {}", ran.status), str::to_owned);
-    Err(Failure::new(
-        "GitError",
-        said.chars().take(SAID).collect::<String>(),
-    ))
+    Err(failed(said))
+}
+
+pub(super) fn failed(said: String) -> Failure {
+    let said = said.chars().take(SAID).collect::<String>();
+    Failure::new("GitError", said)
 }
 
 /// The paths said, of which there is one at least.
-fn paths(said: &Map<String, Value>) -> Result<Vec<&str>, Failure> {
+pub(super) fn paths(said: &Map<String, Value>) -> Result<Vec<&str>, Failure> {
     let paths = said.get("paths").and_then(Value::as_array);
     let paths = paths.filter(|some| !some.is_empty());
     paths
@@ -161,7 +165,7 @@ impl Desk {
         Ok(members(json!({ "commits": commits })))
     }
 
-    /// Stages, unstages or discards paths, as `script` does.
+    /// Stages or unstages paths, as `script` does.
     pub(super) async fn git_changes(
         &self,
         by: &str,
@@ -172,15 +176,13 @@ impl Desk {
         let env = self.env(said)?;
         let top = env.top().await?;
         let paths = paths(said)?;
-        let ran = {
+        {
             let _turn = env.changing.lock().await;
-            env.git(&top, script, &paths).await?
-        };
-        if ran.status == 0 || ran.status == IN_PART {
-            let one = (paths.len() == 1).then(|| paths[0]);
-            self.used(&env, by, what, one);
+            env.gits(&top, script, &paths).await?;
         }
-        printed(ran).map(|_| Map::new())
+        let one = (paths.len() == 1).then(|| paths[0]);
+        self.used(&env, by, what, one);
+        Ok(Map::new())
     }
 
     /// Commits what is staged, or amends `HEAD` with it.

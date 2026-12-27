@@ -64,6 +64,39 @@ export function patched(box, was, next) {
 }
 
 /**
+ * Remembers what in an element holds the focus, is scrolled and is opened out, before some of its
+ * parts are put in place of others.
+ *
+ * @param {HTMLElement} box What holds the parts, each told from the others by its heading.
+ * @returns {() => void} What gives it back once they are: each to its like in the part of the same
+ *   heading. What stands still is left alone, so that a focus that went nowhere is not said again.
+ */
+export function remembered(box) {
+  const headed = (part) => part.querySelector('h3')?.textContent
+  const kept = [...box.querySelectorAll('*')].flatMap((el) => {
+    const { scrollLeft, scrollTop, open } = el
+    const focused = el === document.activeElement
+    if (!focused && !scrollLeft && !scrollTop && !open) return []
+    const part = [...box.children].find((one) => one.contains(el))
+    const alike = [...part.querySelectorAll(el.tagName)]
+    return [{ el, part: headed(part), at: alike.indexOf(el), scrollLeft, scrollTop, open, focused, ring: focused && el.matches(':focus-visible') }]
+  })
+  return () => {
+    for (const { el, part, at, scrollLeft, scrollTop, open, focused, ring } of kept) {
+      if (box.contains(el)) continue
+      const alike = [...([...box.children].find((one) => headed(one) === part)?.querySelectorAll(el.tagName) ?? [])]
+      // The same thing where the part still has it; else what stands where it stood.
+      const to = alike.find((one) => one.textContent && one.textContent === el.textContent) ?? alike[at]
+      if (!to) continue
+      if (open) to.open = true
+      if (scrollLeft) to.scrollLeft = scrollLeft
+      if (scrollTop) to.scrollTop = scrollTop
+      if (focused) to.focus({ preventScroll: true, focusVisible: ring })
+    }
+  }
+}
+
+/**
  * Has an element hold one text, written only where it holds another. For what is pressed and
  * drawn again on its own: WebKit makes no click of a press and its release once the text
  * pressed on was put in place of another between the two, though it says the same.

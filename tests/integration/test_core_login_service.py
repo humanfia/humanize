@@ -286,7 +286,8 @@ def test_it_starts_at_login_and_settles_what_the_logout_ended(
     assert login.main(was)
     _daemon(first)
     (epic,) = records.epics(workspace)
-    assert until(lambda: not records.going(epic))
+    # Its runner is gone already: what the next daemon makes of it is written a little later.
+    assert until(lambda: (ran := records.read(epic)) is not None and ran.how)
     ran = records.read(epic)
     assert ran is not None
     assert ran.how == "failed"

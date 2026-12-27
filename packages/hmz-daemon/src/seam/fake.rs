@@ -82,6 +82,8 @@ struct Script {
     natives: Mutex<Vec<NativeCommand>>,
     /// Whether no session of its opens yet.
     shut: watch::Sender<bool>,
+    /// Whether no word put into a turn of its lands yet.
+    held: watch::Sender<bool>,
 }
 
 /// An agent whose turns are written ahead: past the last, each answers its prompt.
@@ -133,6 +135,11 @@ impl FakeAgent {
     /// Has sessions wait to be open, or lets them be.
     pub fn shuts(&self, shut: bool) {
         self.script.shut.send_replace(shut);
+    }
+
+    /// Has words wait to land in its turns, whether or not those go on, or lets them.
+    pub fn holds(&self, held: bool) {
+        self.script.held.send_replace(held);
     }
 
     /// Has no session of its be kept from here on.
@@ -396,6 +403,8 @@ impl AgentSession for FakeSession {
     }
 
     async fn steer(&self, text: &str, _queued: bool) -> Result<(), Failure> {
+        let mut held = self.script.held.subscribe();
+        let _ = held.wait_for(|held| !held).await;
         if !self.working.load(Ordering::SeqCst) {
             let why = Failure::new("SessionError", "No turn is open to put that into.");
             return Err(why.with("refusal", "no-turn".into()));

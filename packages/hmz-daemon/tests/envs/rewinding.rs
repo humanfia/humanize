@@ -1618,6 +1618,12 @@ enum Does {
     Excludes(Vec<&'static str>),
     Removes(String),
     Stages(String),
+    StagesAll,
+    /// Moves a directory aside and puts a link to it in its place.
+    Moves(prop::sample::Index),
+    Links(String, String),
+    /// Puts a file in a directory, and a link named `.hmz` to that one in another.
+    Leads(String, String),
 }
 
 const NAMES: &[&str] = &[
@@ -1650,6 +1656,10 @@ fn does() -> impl Strategy<Value = Does> {
         1 => rules().prop_map(Does::Excludes),
         2 => path().prop_map(Does::Removes),
         2 => path().prop_map(Does::Stages),
+        1 => Just(Does::StagesAll),
+        2 => any::<prop::sample::Index>().prop_map(Does::Moves),
+        1 => (path(), path()).prop_map(|(name, to)| Does::Links(name, to)),
+        2 => (path(), path()).prop_map(|(name, to)| Does::Leads(name, to)),
     ]
 }
 
@@ -1657,7 +1667,12 @@ impl Tree {
     fn does(&self, what: &[Does], said: &str) {
         for (n, one) in what.iter().enumerate() {
             match one {
-                Does::Puts(name) => self.puts(name, &format!("{said} {n}\n")),
+                Does::Puts(name) => {
+                    if self.leads(name).is_some() {
+                        fs::remove_file(self.at.join(name)).unwrap();
+                    }
+                    self.puts(name, &format!("{said} {n}\n"));
+                }
                 Does::Ignores(dir, rules) => {
                     let file = Path::new(dir).join(".gitignore");
                     self.puts(file.to_str().unwrap(), &rules.join("\n"));
@@ -1668,13 +1683,61 @@ impl Tree {
                     let _ = fs::remove_file(&at).or_else(|_| fs::remove_dir_all(&at));
                 }
                 Does::Stages(name) => {
-                    if self.at.join(name).exists() {
+                    let mut above = Path::new(name).ancestors().skip(1);
+                    let is_behind = above.any(|one| self.leads(one).is_some());
+                    if self.at.join(name).exists() && !is_behind {
                         let name = format!("./{name}");
                         self.git(&["--literal-pathspecs", "add", "-f", "--", &name]);
                     }
                 }
+                Does::StagesAll => {
+                    self.git(&["add", "-A"]);
+                }
+                Does::Moves(which) => {
+                    let all = self.all().filter(|one| one.file_type().is_dir());
+                    let all: Vec<_> = all.map(walkdir::DirEntry::into_path).collect();
+                    if all.is_empty() {
+                        continue;
+                    }
+                    let from = which.get(&all);
+                    let mut to = from.file_name().unwrap().to_owned();
+                    to.push(" moved");
+                    if fs::symlink_metadata(from.with_file_name(&to)).is_err() {
+                        fs::rename(from, from.with_file_name(&to)).unwrap();
+                        std::os::unix::fs::symlink(to, from).unwrap();
+                    }
+                }
+                Does::Links(name, to) => self.points(name, to),
+                Does::Leads(name, to) => {
+                    self.puts(&format!("{to}/f"), &format!("{said} {n}\n"));
+                    self.points(&format!("{name}/.hmz"), to);
+                }
             }
         }
+    }
+
+    /// Puts a link there, whole, so that it leads nowhere else from behind another.
+    fn points(&self, name: &str, to: &str) {
+        if self.leads(name).is_none() {
+            self.puts(name, "");
+        }
+        fs::remove_file(self.at.join(name)).unwrap();
+        std::os::unix::fs::symlink(self.at.join(to), self.at.join(name)).unwrap();
+    }
+
+    /// Where a link leads, and nothing for what is none.
+    fn leads(&self, name: impl AsRef<Path>) -> Option<PathBuf> {
+        fs::read_link(self.at.join(name)).ok()
+    }
+
+    /// All there is but what is git's.
+    fn all(&self) -> impl Iterator<Item = walkdir::DirEntry> {
+        let git = self.at.join(".git");
+        let all = walkdir::WalkDir::new(&self.at)
+            .min_depth(1)
+            .sort_by_file_name();
+        let all = all.into_iter().filter_entry(move |one| one.path() != git);
+        all.map(Result::unwrap)
     }
 
     /// Of a listing of git's, each name there.
@@ -1694,27 +1757,40 @@ impl Tree {
         said.status.success().then_some(said.stdout)
     }
 
-    /// Every file there is, by its name, with what it holds and who may do what with it.
+    /// Every file and link there is, by its name, with what it holds, or whither it leads, and who
+    /// may do what with it.
     fn holds(&self) -> BTreeMap<PathBuf, (Vec<u8>, u32)> {
-        let all = walkdir::WalkDir::new(&self.at).into_iter();
-        let all = all.filter_entry(|one| one.path() != self.at.join(".git"));
-        let files = all
-            .map(Result::unwrap)
-            .filter(|one| one.file_type().is_file());
+        // A pipe holds nothing, and to read it is to wait.
+        let files = self
+            .all()
+            .filter(|one| one.file_type().is_file() || one.path_is_symlink());
         files
             .map(|one| {
                 let mode = one.metadata().unwrap().permissions().mode();
                 let name = one.path().strip_prefix(&self.at).unwrap().to_owned();
-                (name, (fs::read(one.path()).unwrap(), mode))
+                let led = self.leads(&name).map(|to| to.into_os_string().into_vec());
+                let held = led.unwrap_or_else(|| fs::read(one.path()).unwrap());
+                (name, (held, mode))
             })
             .collect()
     }
+
+    /// Every directory named `.hmz`, though it be empty, and every link of that name to one.
+    fn homes(&self) -> Vec<PathBuf> {
+        let all = self.all().filter(|one| one.path().is_dir());
+        let all = all.map(|one| one.path().strip_prefix(&self.at).unwrap().to_owned());
+        all.collect()
+    }
+}
+
+/// Whether a file is in a `.hmz/`, whosever it is.
+fn is_within(name: &Path) -> bool {
+    name.parent().unwrap().iter().any(|one| one == ".hmz")
 }
 
 /// Whether a file is in a `.hmz/`, whosever it is, or is at the top or in the workspace by that name.
 fn is_hmz(from: &str, name: &Path) -> bool {
-    let is_within = name.parent().unwrap().iter().any(|one| one == ".hmz");
-    is_within || name == Path::new(".hmz") || name == Path::new(from).join(".hmz")
+    is_within(name) || name == Path::new(".hmz") || name == Path::new(from).join(".hmz")
 }
 
 /// Whether one of the two is the other, or is in it.
@@ -1722,10 +1798,11 @@ fn cross(one: &Path, other: &Path) -> bool {
     one.starts_with(other) || other.starts_with(one)
 }
 
-/// Over trees of any names, rules and files, worked in from any directory: a snapshot records every
-/// file that is not ignored nor in a `.hmz/`, and of one that is what the index has; and after a rewind what was either is there byte
-/// for byte, every file of the commit that is in the way of none of it is as the commit has it, and what
-/// neither has is gone, unless the commit's own rules ignore it.
+/// Over trees of any names, rules, links and files, worked in from any directory: a snapshot records
+/// every file that is not ignored nor in a `.hmz/`, and of one that is what the index has. After a
+/// rewind, and one away and back too, what was either is there byte for byte, every file of the commit
+/// that is in the way of none of it is as the commit has it, and what neither has is gone, unless the
+/// commit's own rules ignore it.
 #[test]
 fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -1734,13 +1811,13 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
         many(),
         many(),
         prop::sample::select(FROM),
-        any::<[bool; 3]>(),
+        any::<[bool; 4]>(),
     );
     let config = ProptestConfig {
         max_shrink_time: 60_000,
         ..ProptestConfig::with_cases(80)
     };
-    proptest!(config, |((then, now, from, [snaps, fetches, is_busy]) in trees)| {
+    proptest!(config, |((then, now, from, [snaps, fetches, is_busy, is_back]) in trees)| {
         let afar = runtime.block_on(Afar::new());
         let tree = &afar.tree;
         if is_busy {
@@ -1764,30 +1841,43 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
             let all = tree.names(&["ls-tree", "-rz", "--name-only", to]).into_iter();
             all.map(|one| (one_way(&one), one)).collect::<BTreeMap<_, _>>()
         };
-        let mine = one_way(Path::new(from));
-        let mine = mine.to_str().unwrap();
         tree.does(&then, "then");
-        // As far as nothing is in its way, it is there.
+        // As far as nothing is in its way, it is there; and where a link leads on the way is where
+        // it is.
         let stands = || {
             let _ = fs::create_dir_all(tree.at.join(from));
-            if tree.at.join(from).is_dir() { from } else { "" }
+            let top = fs::canonicalize(&tree.at).unwrap();
+            let at = fs::canonicalize(tree.at.join(from)).ok().filter(|one| one.is_dir());
+            let at = at.map(|one| one.strip_prefix(&top).unwrap().to_owned());
+            let at = at.unwrap_or_default().to_str().unwrap().to_owned();
+            let mine = one_way(Path::new(&at)).to_str().unwrap().to_owned();
+            (at, mine)
+        };
+        let homes = || {
+            let all = spelled(tree.homes()).into_iter();
+            all.filter(|one| one.ends_with(".hmz")).collect::<Vec<_>>()
         };
         let to = if snaps {
-            let from = stands();
+            let (from, mine) = stands();
+            let homes = homes();
             let to = runtime.block_on(async {
-                let env = afar.env.subdir(from).await.unwrap();
+                let env = afar.env.subdir(&from).await.unwrap();
                 env.snapshot(Some("kept")).await.unwrap()
             });
             let ignored = spelled(tree.names(&["ls-files", "-zio", "--exclude-standard"]));
             let kept = of_commit(&to);
             let staged = of_commit(&format!("{to}^2"));
-            let from = if from.is_empty() { "" } else { mine };
-            for (name, theirs) in kept.iter().filter(|one| is_hmz(from, one.0)) {
+            // A link is as others are, but in one.
+            let is_own = |name: &PathBuf| {
+                let is_link = !is_within(name) && tree.leads(name).is_some();
+                !is_link && (is_hmz(&mine, name) || homes.contains(name))
+            };
+            for (name, theirs) in kept.iter().filter(|one| is_own(one.0)) {
                 let was = staged.get(name).and_then(|name| tree.has(&format!("{to}^2"), name));
                 prop_assert_eq!(tree.has(&to, theirs), was, "{:?}", name);
             }
             for (name, held) in holds() {
-                if !ignored.contains(&name) && !is_hmz(from, &name) {
+                if !ignored.contains(&name) && !is_own(&name) {
                     let has = kept.get(&name).and_then(|name| tree.has(&to, name));
                     prop_assert_eq!(has, Some(held.0), "{:?}", name);
                 }
@@ -1798,48 +1888,49 @@ fn req_daemon_034_nothing_ignored_is_lost_in_any_tree() {
             tree.git(&["rev-parse", "HEAD"]).trim().to_owned()
         };
         tree.does(&now, "now");
-        let from = stands();
-        let ignored = spelled(tree.names(&["ls-files", "-zio", "--exclude-standard"]));
-        let before = holds();
-        let mine = if from.is_empty() { "" } else { mine };
-        // Each `.hmz` that is a directory, though it be empty.
-        let homes = walkdir::WalkDir::new(&tree.at).into_iter().map(Result::unwrap);
-        let homes = homes.filter(|one| one.file_type().is_dir());
-        let homes = homes.map(|one| one_way(one.path().strip_prefix(&tree.at).unwrap()));
-        let homes: Vec<_> = homes.filter(|one| one.ends_with(".hmz")).collect();
-        let spared: Vec<&PathBuf> = before
-            .keys()
-            .filter(|one| is_hmz(mine, one) || ignored.contains(one))
-            .collect();
+        let away = if snaps { "HEAD" } else { "HEAD~1" };
+        let away = tree.git(&["rev-parse", away]).trim().to_owned();
+        let kept = to;
+        let ways = if is_back { vec![kept.clone(), away, kept.clone()] } else { vec![kept.clone()] };
+        for to in ways {
+            let (from, mine) = stands();
+            let ignored = spelled(tree.names(&["ls-files", "-zio", "--exclude-standard"]));
+            let before = holds();
+            let homes = homes();
+            let spared: Vec<&PathBuf> = before
+                .keys()
+                .filter(|one| is_hmz(&mine, one) || homes.contains(one) || ignored.contains(one))
+                .collect();
 
-        let rewinds = async {
-            let within = std::time::Duration::from_mins(1);
-            let env = afar.env.subdir(from).await.unwrap();
-            tokio::time::timeout(within, env.rewind(&to, fetches)).await
-        };
-        runtime.block_on(rewinds).expect("it is over within a minute").unwrap();
+            let rewinds = async {
+                let within = std::time::Duration::from_mins(1);
+                let env = afar.env.subdir(&from).await.unwrap();
+                tokio::time::timeout(within, env.rewind(&to, fetches)).await
+            };
+            runtime.block_on(rewinds).expect("it is over within a minute").unwrap();
 
-        let after = holds();
-        for name in &spared {
-            prop_assert_eq!(after.get(*name), before.get(*name), "{:?}", name);
-        }
-        let named = of_commit(&to);
-        for (name, theirs) in &named {
-            if is_hmz(mine, name) || homes.iter().any(|one| cross(one, name)) || spared.iter().any(|one| cross(one, name)) {
-                continue;
+            let after = holds();
+            for name in &spared {
+                prop_assert_eq!(after.get(*name), before.get(*name), "{:?}", name);
             }
-            let held = after.get(name).map(|one| one.0.clone());
-            prop_assert_eq!(held, tree.has(&to, theirs), "{:?}", name);
+            let named = of_commit(&to);
+            for (name, theirs) in &named {
+                if is_hmz(&mine, name) || homes.iter().any(|one| cross(one, name)) || spared.iter().any(|one| cross(one, name)) {
+                    continue;
+                }
+                let held = after.get(name).map(|one| one.0.clone());
+                prop_assert_eq!(held, tree.has(&to, theirs), "{:?}", name);
+            }
+            let ignored = spelled(tree.names(&["ls-files", "-zio", "--exclude-standard"]));
+            for name in after.keys() {
+                let is_told = spared.contains(&name) || named.contains_key(name) || ignored.contains(name);
+                prop_assert!(is_told, "{:?} is left", name);
+            }
+            let staged = if snaps && to == kept { format!("{to}^2") } else { to };
+            let tree_of = |one: &str| tree.git(&["rev-parse", &format!("{one}^{{tree}}")]);
+            prop_assert_eq!(tree.git(&["write-tree"]), tree_of(&staged));
+            prop_assert!(tree.is_tidy());
         }
-        let ignored = spelled(tree.names(&["ls-files", "-zio", "--exclude-standard"]));
-        for name in after.keys() {
-            let is_told = spared.contains(&name) || named.contains_key(name) || ignored.contains(name);
-            prop_assert!(is_told, "{:?} is left", name);
-        }
-        let staged = if snaps { format!("{to}^2") } else { to };
-        let tree_of = |one: &str| tree.git(&["rev-parse", &format!("{one}^{{tree}}")]);
-        prop_assert_eq!(tree.git(&["write-tree"]), tree_of(&staged));
-        prop_assert!(tree.is_tidy());
         runtime.block_on(afar.env.close());
     });
 }

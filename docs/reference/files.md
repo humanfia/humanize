@@ -366,7 +366,7 @@ Aside from files created by agents and flows, Humanize writes only these entries
 | `<index>.lock` beside the repository's index | `hmz-rewind <pid> <6 characters> <host> <pid namespace>`, while an environment is rewound, so that no other git changes the index meanwhile. Humanize removes one that a killed rewind left as it gives that rewind up, or else as the next rewind begins. One whose host or namespace is another is removed once it is an hour old. |
 | `.<hex12>.hmz-tmp` beside a file | A file a flow is writing through its environment, before it is renamed into place. |
 
-Humanize never adds `.hmz/` to `.gitignore`. Snapshots record of a `.hmz/`, in whichever directory of the working tree, only what the index has, and rewinds leave every one untouched, whether git tracks it or not. A plain file named `.hmz` is left so only at the top of the repository and of the workspace.
+Humanize never adds `.hmz/` to `.gitignore`. Snapshots record of a `.hmz/`, in whichever directory of the working tree, only what the index has, and rewinds leave every one untouched, whether git tracks it or not. A link of that name is recorded like any other. A plain file named `.hmz` is left so only at the top of the repository and of the workspace.
 
 Humanize never writes CLI skills, hooks, commands, or instruction files into a workspace—including anything under `.claude/`, `.agents/`, `.cursor/`, `.codex/`, `.gemini/`, `.qwen/`, or `.grok/`, and any `AGENTS.md`, `CLAUDE.md`, or `.mcp.json`. It never writes epic records, sessions, traces, or archives there unless you specify that path as the destination.
 

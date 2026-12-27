@@ -123,6 +123,8 @@ filesystem:
     - ${HOME}/.aws/credentials
     - ${AWS_CONFIG_FILE}
     - ${AWS_SHARED_CREDENTIALS_FILE}
+    - ${AWS_CREDENTIAL_FILE}
+    - ${BOTO_CONFIG}
     - "{dsh:skills}/**"  # used by hmz's built-in dsh driver: the skills it would load
     - "{codex:package}"  # used by hmz's built-in codex driver: whether its program and what runs beside it are there; never read past that
     - "{prompt:path}"  # used by hmz's built-in codex, opencode and mimo drivers: whether it is there; never read past that
@@ -333,9 +335,13 @@ env:
     - AZURE_USERNAME  # the same
     - AZURE_PASSWORD  # the same
     - VERTEXAI_CREDENTIALS  # used by hmz's built-in litellm driver: by litellm, under no account; under one of Vertex AI, whether it is set, for the turn to be refused
-    - AWS_BEARER_TOKEN_BEDROCK  # used by hmz's built-in litellm driver: by litellm, under no account
+    - AWS_BEARER_TOKEN_BEDROCK  # used by hmz's built-in litellm driver: by litellm, under no account; under an account of an AWS profile, whether it is set, for the turn to be refused
     - AWS_ROLE_NAME  # used by hmz's built-in litellm driver: the same; under an account of an AWS profile, whether it is set, for the turn to be refused
     - ANTHROPIC_AWS_API_KEY  # the same
+    - AWS_CREDENTIAL_FILE  # used by hmz's built-in litellm driver, by boto3; under an account of an AWS profile that has no sign-in, whether it is set, for the turn to be refused
+    - BOTO_CONFIG  # used by hmz's built-in litellm driver, by boto3; under such an account, whether its file holds keys of AWS, for the turn to be refused
+    - AWS_CONTAINER_CREDENTIALS_FULL_URI  # used by hmz's built-in litellm driver, by boto3; under an account of an AWS profile that has no sign-in, whether it is set, for the turn to be refused
+    - AWS_CONTAINER_CREDENTIALS_RELATIVE_URI  # the same
     - USE_LITELLM_PROXY  # used by hmz's built-in litellm driver: under an account, whether it is `true`, for the turn to be refused; under none, by litellm
   write:
     - GIT_CONFIG_COUNT  # for the git that `uv` starts for a driver's dependencies: one setting, in place of any given so

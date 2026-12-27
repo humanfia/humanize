@@ -339,13 +339,17 @@ litellm
   OPENAI_API_KEY OPENROUTER_API_KEY VERTEXAI_LOCATION VERTEXAI_PROJECT XAI_API_KEY
 ```
 
-`litellm` is a model called from its driver's own process, not a CLI: nothing is stripped, and the account's key, address and other answers are passed with each call instead. An account's key is sent alone: `OPENAI_ORGANIZATION`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `OPENAI_CUSTOM_HEADERS`, `AZURE_OPENAI_AD_TOKEN` and an Azure sign-in (`AZURE_CLIENT_ID`, `AZURE_USERNAME`, `AZURE_PASSWORD`) are not used under one, and a `bedrock` account signs in as its AWS profile whatever `AWS_BEARER_TOKEN_BEDROCK` holds. A few variables LiteLLM puts before any account, so a turn under an account fails, and names the variable, before anything is sent while one of these is set (`AWS_ROLE_NAME` even if it is empty):
+`litellm` is a model called from its driver's own process, not a CLI: nothing is stripped, and the account's key, address and other answers are passed with each call instead. An account's key is sent alone: `OPENAI_ORGANIZATION`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `OPENAI_CUSTOM_HEADERS`, `AZURE_OPENAI_AD_TOKEN` and an Azure sign-in (`AZURE_CLIENT_ID`, `AZURE_USERNAME`, `AZURE_PASSWORD`) are not used under one, and a `bedrock` account signs in as its AWS profile, not with `AWS_BEARER_TOKEN_BEDROCK`. A few variables LiteLLM puts before any account, so a turn under an account fails, and names the variable, before anything is sent while one of these is set (`AWS_ROLE_NAME`, `AWS_CREDENTIAL_FILE` and the two of a container even if they are empty):
 
 | Variable | Accounts it stops |
 | --- | --- |
 | `USE_LITELLM_PROXY`, at `true` | all: it would send every call to a proxy |
 | `AWS_ROLE_NAME` | `bedrock` |
 | `ANTHROPIC_AWS_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK` | `bedrock`, for a model spelled `bedrock/claude_platform/...` |
+| `AWS_BEARER_TOKEN_BEDROCK` | `bedrock`, for a model LiteLLM calls through OpenAI's Responses API: an OpenAI model spelled `bedrock/responses/...`, and most of them spelled `bedrock/bedrock_mantle/...` |
+| `AWS_CREDENTIAL_FILE` | `bedrock`, for an AWS profile that has no sign-in of its own |
+| `BOTO_CONFIG` | the same, where the file it names holds AWS keys |
+| `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` | `bedrock`, for an AWS profile that has no sign-in of its own; one with `credential_source = EcsContainer` goes on |
 | `VERTEXAI_CREDENTIALS` | `vertex`: name the file in `GOOGLE_APPLICATION_CREDENTIALS` instead |
 
 Unset the variable, or use no account to run as it says.
