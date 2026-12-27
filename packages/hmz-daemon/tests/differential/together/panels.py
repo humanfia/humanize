@@ -410,7 +410,8 @@ class Panel:
         """Other rules of what is ignored, or none."""
         chance = self.chance
         name = chance.choice(("", "", "d/", "sub/")) + ".gitignore"
-        lines = ("*.log", "!i.log", "/d", "e/", ".gitignore", "sub/*", *self._names)
+        lines = ["*.log", "!i.log", "/d", "e/", ".gitignore", "sub/*", *self._names]
+        lines += self.ours.new(["."])
         some = [*chance.sample(lines, chance.choice((0, 1, 2))), ""]
         text = None if chance.random() < 0.3 else "\n".join(some)
         self.did.append(f"  rules {name!r} {text!r}")
@@ -437,7 +438,6 @@ class Panel:
             ["stash", "pop", "-q"], ["merge", "-q", "-m", "merged", branch],
             ["merge", "--abort"], ["add", "-A"], ["commit", "-q", "-a", "-m", "at a shell"],
             ["switch", "-q", "--detach"],
-            ["update-index", "--assume-unchanged", "--", chance.choice(self._names)],
         ))  # fmt: skip
         self.both(
             f"git {' '.join(ran)}",
@@ -463,6 +463,10 @@ class Panel:
         paths += [one["orig"] for one in said["files"] if "orig" in one]
         paths += [path.rpartition("/")[0] for path in paths if "/" in path]
         some = chance.sample(paths, min(len(paths), chance.choice((1, 1, 1, 2, 4))))
+        # What is ignored is lost, if ever, by a discard of all there is and its rules.
+        rules = [path for path in paths if Path(path).name == ".gitignore"]
+        if rules and chance.random() < 0.6:
+            return {"does": "discard", "paths": chance.choice((["."], [*rules, *some]))}
         if not some or chance.random() < 0.1:
             some.append(chance.choice((".", *self._names)))
         return {"does": does, "paths": some}
@@ -485,9 +489,24 @@ class Panel:
 
         return answers
 
-    def one(self) -> None:
+    def assumes(self) -> None:
+        """Git is told to take a file for unchanged, which is changed then, and discarded."""
+        tracked = [one for one in self.ours.index() if (self.ours.at / one).is_file()]
+        if not tracked:
+            return
+        name = self.chance.choice(tracked)
+        told = ("update-index", "--assume-unchanged", "--", name)
+        self.both(
+            f"assumes {name!r}", lambda one: one.git(*told, check=False).returncode
+        )
+        self.both("changes it", lambda one: (one.at / name).write_bytes(b"other\n"))
+        some = {name, name.rpartition("/")[0] or name, "."}
+        by = self.chance.choice(sorted(some))
+        self.one({"does": "discard", "paths": [by]})
+
+    def one(self, request: dict[str, Any] | None = None) -> None:
         """One request, by itself."""
-        request = self.requests()
+        request = request or self.requests()
         files, index = self.ours.files(), self.ours.index()
         named = request["paths"] if request["does"] == "discard" else []
         kept = [one for one in files if not named or not self.ours.may_go(one, named)]
@@ -712,10 +731,13 @@ def _steps(panel: Panel, beside: Path) -> None:
         panel.both("commits", lambda one: one.git(*first, check=False).returncode)
     for _ in range(chance.randint(5, 20)):
         does = chance.choices(
-            ("edits", "rules", "one", "two", "shells", "told"), (30, 12, 40, 10, 12, 8)
+            ("edits", "rules", "assumes", "one", "two", "shells", "told"),
+            (30, 12, 4, 40, 10, 12, 8),
         )[0]
         if does in ("edits", "rules"):
             panel.both(does, getattr(panel, does)())
+            if does == "rules" and chance.random() < 0.5:
+                panel.one()
         elif does == "two":
             panel.two(beside)
         else:
