@@ -1350,6 +1350,20 @@ def test_a_dependency_that_names_a_variable_is_refused_till_it_is_there(
     assert uv.runs() == []
 
 
+def test_what_signs_the_url_of_a_dependency_is_not_shown(toy: Toy, uv: Uv) -> None:
+    """REQ-ENVDRV-009."""
+    toy.package(
+        NEEDY,
+        dependencies=[
+            "toy-needs @ https://me:hunter@elsewhere.example/toy_needs-1-py3-none-any.whl"
+        ],
+    )
+    with toy.owner(env={**uv.env, "PATH": "/nowhere"}) as owner:
+        said = owner.refused("driver.prepare").message
+    assert "toy-needs @ https://***@elsewhere.example/" in said
+    assert "hunter" not in said
+
+
 @pytest.mark.parametrize("ends", ["cancel", "end of input"])
 def test_an_install_given_up_leaves_nothing(toy: Toy, uv: Uv, ends: str) -> None:
     """REQ-ENVDRV-012, REQ-ENVDRV-009, REQ-ENVDRV-020."""

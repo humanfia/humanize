@@ -1430,7 +1430,7 @@ WHERE `HOME` is unset or empty, WHEN the daemon starts a process, the daemon SHA
 
 ### Requirement: REQ-DAEMON-070 What somebody else than the user named
 
-The daemon SHALL start `git`, or the `uv` that does, as REQ-DAEMON-053 says, whoever asks for it, for the repository of: a skill that a role of a flow names; what a ref of a flowverse that was fetched, or that a project's `.hmz/flows` names, names; what a flow that runs names by a `git+` URL; what a ref in a repository fetched as a driver names; what a dependency of a driver names by a `git+` URL; and a flowverse that a project's `.hmz/flows` names by a `git+` URL.
+The daemon SHALL start `git`, or the `uv` that does, as REQ-DAEMON-053 says, whoever asks for it, for the repository of: a skill a role of a flow names; what a ref of a flowverse that was fetched, or that a project's `.hmz/flows` names, names; what a flow that runs names by a `git+` URL; what a ref in a repository fetched as a driver names; a flowverse a project's `.hmz/flows` names by a `git+` URL; and what a driver's dependencies name by `git+` URLs, whose hosts count for submodules too.
 
 #### Scenario: A flow that another flow calls
 - **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a flow that calls another as `git+https://elsewhere.example/flow`, whose server asks for a password

@@ -99,6 +99,11 @@ const VERSE: &str = "format = \"0\"\ntype = \"flowverse\"\nname = \"Theirs\"\nfl
 const NOWHERE: &str = "[credential]\n\thelper =\n\
                        [url \"file:///nowhere/\"]\n\tinsteadOf = https://github.com/humanfia/\n";
 
+/// GitHub's own hosts over https, asked over ssh: with no more than that of a test's own, none can
+/// be asked over https.
+const BY_SSH: &str = "[url \"ssh://git@github.com/\"]\n\tinsteadOf = https://github.com/\n\
+                      [url \"ssh://git@acme.ghe.com:22/\"]\n\tinsteadOf = https://acme.ghe.com/\n";
+
 fn put(at: &Path, text: &str) {
     std::fs::create_dir_all(at.parent().unwrap()).unwrap();
     std::fs::write(at, text).unwrap();
@@ -321,7 +326,7 @@ fn a_git_is_told_by_who_named_its_repository() {
     // The host is this one, whichever is named: what git would have run there is run here.
     let ssh = "#!/bin/sh\nfor asked; do :; done\nexec sh -c \"$asked\"\n";
     runnable(&home.at("ssh"), ssh);
-    put(&home.at("gitconfig"), NOWHERE);
+    put(&home.at("gitconfig"), &format!("{NOWHERE}{BY_SSH}"));
     let set = |name: &str, at: &Path| (name.to_owned(), at.display().to_string());
     home.given.extend([
         set("GIT_SSH_COMMAND", &home.at("ssh")),
@@ -356,9 +361,12 @@ fn a_git_is_told_by_who_named_its_repository() {
     // What the author of a flow names is told by its host.
     let hosts = [
         ("skills-elsewhere", "ssh://git@host.example", false),
-        ("skills-github", "ssh://git@github.com", true),
-        ("skills-company", "ssh://git@acme.ghe.com:22", true),
-        ("skills-short", "git@GitHub.com:", true),
+        ("skills-github", "https://github.com", true),
+        ("skills-company", "https://acme.ghe.com", true),
+        // What signs in to these is a key, and what is stored apart may be at any host.
+        ("skills-key", "ssh://git@github.com", false),
+        ("skills-port", "ssh://git@acme.ghe.com:22", false),
+        ("skills-short", "git@GitHub.com:", false),
         ("skills-like", "ssh://git@github.com.example", false),
         ("skills-ghe", "ssh://git@notghe.com", false),
         ("skills-login", "ssh://github.com@host.example", false),
@@ -381,6 +389,7 @@ fn a_git_is_told_by_who_named_its_repository() {
                 assert_eq!(wrong, [""; 0], "git {}", one.asked);
                 let asked = &one.asked;
                 assert!(asked.starts_with("-c core.askPass= "), "git {asked}");
+                assert_eq!(asked.contains("-c lfs.url="), is_github, "git {asked}");
             }
         }
     };
