@@ -109,6 +109,8 @@ def info() -> dict[str, Any]:
         "home_dir": f".{NAME}",
         "logs": ["logs/*.jsonl"],
         "sessions": ["logs/*"],
+        # It writes them where it is told to, on a machine that supervises none as well.
+        "told": True,
         "efforts": ["high", "low"],
         "forks": not (HOME / "sole").exists(),
         "resumes": not (HOME / "once").exists(),
