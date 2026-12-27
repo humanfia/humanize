@@ -374,6 +374,38 @@ async def test_a_chat_no_host_holds_is_carried_on_with_nothing_said_to_be_set() 
     ]
 
 
+async def test_a_chat_carried_on_late_is_not_gone_to_from_another() -> None:
+    went: list[tuple[str, str]] = []
+    on = ["c1"]
+    daemon = Daemon()
+    daemon.chat["slot"] = ""
+
+    def asks(method: str, **said: Any) -> dict[str, Any]:
+        answer = daemon(method, **said)
+        if method != "chat.start":
+            return answer
+        # Another chat is gone to while this one opens.
+        on[0] = "c2"
+        return {"slot": "chat:new", "chat": "c1"}
+
+    at = Desk(
+        asks=asks,
+        chat=lambda: on[0],
+        follows=lambda chat, slot: went.append((chat, slot)),
+    )
+    async with _Stands(at).run_test(size=(60, 40)) as pilot:
+        await _settled(pilot)
+        await _onto(pilot, "prefer")
+        await pilot.press("enter")
+        await _picks(pilot, "flow")
+
+    assert went == []
+    # What was picked is of the chat it was picked for.
+    assert daemon.calls("chat.set") == [
+        {"workspace": "/w/project", "slot": "chat:new", "prefer": "flow"}
+    ]
+
+
 async def test_a_chat_is_moved_to_the_runtime_picked() -> None:
     daemon = Daemon(**{"chat.move": {"env": "ssh@box"}})
     async with _Stands(Desk(asks=daemon, chat=lambda: "c1")).run_test(

@@ -1023,7 +1023,9 @@ class Chips(OptionList):
         if made is None:
             return None
         slot = str(made.get("slot") or "")
-        self._desk.follows(str(row.get("id") or ""), slot)
+        if self._desk.chat() == row.get("id"):
+            # Not from another chat, gone to while this one was still opening.
+            self._desk.follows(str(row.get("id") or ""), slot)
         return slot
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:

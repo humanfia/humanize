@@ -26,6 +26,7 @@ __all__ = [
     "LOCAL_DAEMON",
     "_ASKING",
     "_INSTALLS",
+    "_OPENS",
     "_READING",
     "_READY",
     "_UNINSTALLED",
@@ -72,19 +73,17 @@ def _rpc(
       method: The method.
       params: What it takes.
       writes: Whether it is a write, which carries an `idem` of its own.
-      seconds: How long it is given to answer, or None for :data:`_ASKING`.
+      seconds: How long it is given to answer, or None for :data:`_ASKING`, and for as good as
+        no limit where it opens an agent or an environment.
 
     Raises:
       LookupError, OSError, RuntimeError, ValueError: If it was not reached or refused it,
         saying why.
     """
+    if seconds is None:
+        seconds = _READING if method in _OPENS else _ASKING
     with _session(daemon) as session:
-        return session.call(
-            method,
-            params,
-            idem=_idem(writes=writes),
-            seconds=_ASKING if seconds is None else seconds,
-        )
+        return session.call(method, params, idem=_idem(writes=writes), seconds=seconds)
 
 
 def _idem(*, writes: bool) -> str | None:
@@ -336,11 +335,16 @@ LOCAL_DAEMON = "local"
 _REACH: list[Any] = []
 _REACHING = threading.Lock()
 
+#: The calls that open an environment or an agent, answered once that is open: an image is
+#: fetched for minutes, and the chat is there whether or not anybody waited for the answer.
+_OPENS = frozenset({"chat.start", "chat.move"})
+
 #: How long a daemon is given to answer one call, in seconds.
 _ASKING = 120.0
 
 #: And one that reads or packs every log an epic kept, or reads a whole archive in, which an
-#: epic of gigabytes of logs takes minutes over: a day, as good as no limit.
+#: epic of gigabytes of logs takes minutes over, or that opens (:data:`_OPENS`): a day, as good
+#: as no limit.
 _READING = 86400.0
 
 

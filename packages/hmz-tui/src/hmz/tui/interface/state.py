@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
-import queue
 import re
 import threading
 from collections import deque
@@ -45,6 +44,8 @@ from hmz.tui.pick.flowsetup import budget_from, declaration, declared_of, params
 from hmz.tui.pick.runtimes import opened_in
 from hmz.tui.selecting import Transcript
 from hmz.tui.shell import Shell
+
+from .requests import Asked, Requests
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -567,17 +568,8 @@ class _State(App[None]):
         #: typed twice is two lines in the order they were typed -- and moving to another host
         #: is one of them, so that what is asked after it is asked of that one, as is reading
         #: which backup targets a start may still name, just before the start names them.
-        self._requests: queue.SimpleQueue[
-            tuple[
-                dict[str, Any],
-                Callable[[dict[str, Any]], object] | None,
-                Callable[[], object] | None,
-                bool,
-                Callable[[Exception], object] | None,
-            ]
-            | Callable[[], object]
-            | None
-        ] = queue.SimpleQueue()
+        #: What opens a chat is asked beside them, and holds up that chat's alone.
+        self._requests = Requests()
         #: The run going now, or None: which is what `a flow is running` means here.
         self._run: _RunSeen | None = None
         #: And the last one that went, kept once it is over: its sessions are still drawn on
@@ -1328,6 +1320,7 @@ class _State(App[None]):
         refused: Callable[[], object] | None = None,
         quiet: bool = False,
         failed: Callable[[Exception], object] | None = None,
+        late: bool = False,
         **said: Any,
     ) -> None:
         """Asks the runs one thing, off the event loop, in the order things were asked.
@@ -1337,6 +1330,10 @@ class _State(App[None]):
         must reach the run in that order. What it answers is drawn once it has; a refusal is
         said in red, in the words the runs refused it in.
 
+        What opens a chat holds up what is asked of that chat after it, and nothing else. And
+        what is asked of a chat is of that chat: the answer to one the screen has left since is
+        dropped, and its refusal told in a card rather than in the transcript of another.
+
         Args:
           do: What to ask.
           then: What to do with the answer once it has come, on the screen, or None.
@@ -1344,9 +1341,14 @@ class _State(App[None]):
           quiet: Whether a refusal is to go unsaid, for one that only says it was already so.
           failed: What to do with the refusal itself, on the screen, or None: for one whose
             further fields say more than its words -- an answer refused field by field.
+          late: Whether `then` and `refused` are to be done though the screen has left the
+            chat, and see to that themselves.
           said: What that takes.
         """
-        self._requests.put(({"do": do, **said}, then, refused, quiet, failed))
+        # Where the screen is now, which is where it is said to, wherever it is by its turn.
+        self._requests.put(
+            Asked({"do": do, **said}, then, refused, quiet, failed, self._afar, late)
+        )
 
     def _remembered(self, flow: str) -> _Remembered:
         """What this workspace last set one flow up with.

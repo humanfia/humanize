@@ -170,6 +170,65 @@ async def test_a_refused_start_puts_the_status_line_back_at_rest(
     del workspace
 
 
+async def test_a_chat_slow_to_open_holds_up_neither_another_nor_a_line_said_to_it(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = Chats().install(monkeypatch)
+    held.starting, held.only = threading.Event(), "slow"
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "slow")
+        await shows(pilot, "Starting…")
+        await typed(pilot, "and then")
+
+        # A new chat meanwhile, on a host of its own, which is reached and answers.
+        app.starts_chat("quick", agent=RUNS, worktree=False)
+        drawn = await shows(pilot, "heard quick", "◉ Done")
+        assert "and then" not in drawn
+        assert heard(workspace) == ["quick"]
+        quick = app.chat_followed()
+
+        held.starting.set()
+        await until(pilot, lambda: "and then" in " ".join(heard(workspace)), "the line")
+        # The one on the screen is still the one gone on to, with nothing of the other's in it.
+        assert app.chat_followed() == quick
+        await typed(pilot, "more")
+        drawn = await shows(pilot, "heard more", "◉ Done")
+        assert "slow" not in drawn
+    # Each once and in order, whether or not the second was put into the turn of the first.
+    said = [line for one in heard(workspace) for line in one.split("\n\n")]
+    assert said == ["quick", "slow", "and then", "more"]
+    assert len(chats(workspace)) == 2
+
+
+async def test_a_chat_left_as_it_opens_is_come_back_to_or_told_of_in_a_card(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = Chats().install(monkeypatch)
+    held.starting, held.refusing, held.only = threading.Event(), True, "slow"
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "slow")
+        await shows(pilot, "Starting…")
+        app.starts_chat("quick", agent=RUNS, worktree=False)
+        await shows(pilot, "heard quick", "◉ Done")
+
+        held.starting.set()
+        await until(pilot, lambda: len(app._notifications) == 1, "the card")  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        (card,) = app._notifications  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        assert (card.message, card.severity) == (
+            "slow · no room to start",
+            "error",
+        )
+        # In the card alone, and the chat gone on to goes on.
+        app.clear_notifications()
+        await typed(pilot, "more")
+        assert "no room" not in await shows(pilot, "heard more", "◉ Done")
+    assert heard(workspace) == ["quick", "more"]
+
+
 async def test_ctrl_c_never_stops_a_chat_and_twice_leaves(workspace: Path) -> None:
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:

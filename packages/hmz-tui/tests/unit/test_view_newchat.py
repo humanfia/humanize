@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import threading
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+import pytest
 from textual.app import App, ComposeResult
 from textual.widgets import Input, OptionList, Static
 
@@ -16,9 +17,6 @@ from hmz.tui.views import chips, newchat
 from hmz.tui.views.chips import Desk, Start
 from hmz.tui.views.harness import Session
 from hmz.tui.views.newchat import Chip, NewChat
-
-if TYPE_CHECKING:
-    import pytest
 
 HERE = "/w/project"
 
@@ -291,6 +289,53 @@ async def test_a_start_refused_there_is_said_on_the_page_which_stays() -> None:
 
         assert isinstance(pilot.app.screen, NewChat)
         assert str(pilot.app.screen.query_one("#said", Static).render()) == "no room"
+
+
+@pytest.mark.parametrize("refused", [False, True])
+async def test_the_page_is_closed_over_a_chat_that_is_slow_to_open_and_a_card_tells_of_it(
+    *, refused: bool
+) -> None:
+    opened = threading.Event()
+    said: list[str] = []
+    daemon = Daemon()
+
+    def asks(method: str, **given: Any) -> dict[str, Any]:
+        answer = daemon(method, **given)
+        if method == "chat.start":
+            assert opened.wait(20)
+            if refused:
+                raise OSError("no [such] image")
+        return answer
+
+    at = Desk(asks=asks, workspace=HERE, says=said.append)
+    async with _Stands(at).run_test(size=(140, 40)) as pilot:
+        await _settled(pilot)
+        await pilot.press("tab", "enter")
+        await _picks(pilot, "/w/other")
+        pilot.app.screen.query_one("#message", Input).focus()
+        await pilot.press("x", "enter", "enter")
+        for _ in range(500):
+            if daemon.calls("chat.start"):
+                break
+            await pilot.pause(0.01)
+        assert str(pilot.app.screen.query_one("#go", Static).render()) == "Starting…"
+
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not isinstance(pilot.app.screen, NewChat)
+        opened.set()
+        await _settled(pilot)
+
+        (card,) = pilot.app._notifications  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    # Started once, whatever was pressed while it was.
+    assert len(daemon.calls("chat.start")) == 1
+    # And told of in a card: the log is some chat's by then.
+    assert said == []
+    assert card.message == (
+        r"The chat was not started in /w/other: no \[such] image"
+        if refused
+        else "The chat was started in /w/other. Open hmz in that folder to read it."
+    )
 
 
 async def test_what_waits_on_its_person_is_listed_first_then_harness_sessions() -> None:
