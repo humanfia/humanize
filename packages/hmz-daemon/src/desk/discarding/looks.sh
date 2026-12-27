@@ -62,6 +62,8 @@ else
     done
   ) || exit
 fi
+# Git fails where all it is told of is deep within a directory it ignores, so it is told of `.git` too,
+# of which it says nothing.
 changes "$@" && printf '//\0' &&
-  g ls-files -o -i --exclude-standard --directory -z -- "$@" && printf '//\0' &&
+  g ls-files -o -i --exclude-standard --directory -z -- "$@" .git && printf '//\0' &&
   g ls-files -o --exclude-standard -z -- "$@" && printf '//\0'

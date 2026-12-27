@@ -882,6 +882,23 @@ fn committed(work: &std::path::Path, files: &[(&str, &str)]) {
     git(work, &["commit", "-qm", "first"]);
 }
 
+/// A file that is tracked no more, in directories git ignores, is nothing to discard: git itself
+/// fails where it is asked of that path alone what it ignores there, and names directories.
+#[tokio::test]
+async fn a_discard_within_what_is_ignored_does_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    committed(work, &[(".gitignore", "/d\n"), ("d/e/z", "theirs\n")]);
+    git(work, &["rm", "-q", "--cached", "d/e/z"]);
+    let (_doing, client) = going(Machine::at(work)).await;
+    for path in ["d/e/z", "d/e/gone", "d/e"] {
+        let paths = json!({"paths": [path]});
+        client.asks("env.git.discard", paths).await;
+    }
+    let held = std::fs::read_to_string(work.join("d/e/z")).unwrap();
+    assert_eq!(held, "theirs\n");
+}
+
 /// What git ignores stays, be it by the rules there were as a discard was asked for or by those it
 /// puts back.
 #[tokio::test]
