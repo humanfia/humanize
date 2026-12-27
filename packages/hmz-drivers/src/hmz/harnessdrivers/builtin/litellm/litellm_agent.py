@@ -107,6 +107,10 @@ class _LiteLLM(Protocol):
 
     def supports_response_schema(self, model: str) -> bool: ...
 
+    def get_model_info(
+        self, model: str, custom_llm_provider: str
+    ) -> Mapping[str, object]: ...
+
     @property
     def model_cost(self) -> Mapping[str, object]: ...
 
@@ -494,7 +498,9 @@ class LiteLLMSession(SessionBase):
                     f"{_PROXIED} has litellm send every call to a proxy, and the account "
                     f"{provider.name!r} goes to its own provider; unset it, or use no account"
                 )
-            if name := litellm_params.outranking(provider, model, os.environ):
+            if name := litellm_params.outranking(
+                provider, model, os.environ, responses=_responding(module, model)
+            ):
                 raise ValueError(  # noqa: TRY301 -- the same
                     f"{name} has litellm sign in as it names, and not as the account "
                     f"{provider.name!r}; unset it, or use no account"
@@ -669,6 +675,23 @@ _BESIDE: Mapping[str, object] = {
 
 #: The versions of Azure's API that are called as OpenAI's own is.
 _UNDATED = frozenset({"v1", "latest", "preview"})
+
+
+def _responding(module: _LiteLLM, model: str) -> bool:
+    """Whether litellm calls a model of Bedrock through OpenAI's Responses API.
+
+    As its spelling says, or else as the catalogue does, which litellm asks the same way.
+    """
+    provider, _, rest = model.partition("/")
+    if provider != "bedrock":
+        return False
+    if rest.startswith("responses/"):
+        return True
+    try:
+        known = module.get_model_info(rest, custom_llm_provider=provider)
+    except Exception:  # noqa: BLE001 -- how litellm says that it does not know the model
+        return False
+    return known.get("mode") == "responses"
 
 
 def _only(held: object) -> property:

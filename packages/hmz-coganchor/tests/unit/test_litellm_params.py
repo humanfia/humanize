@@ -217,3 +217,16 @@ def test_what_no_call_sets_aside_is_named(
 
 def test_no_account_says_nothing_of_where_a_turn_goes() -> None:
     assert litellm_params.credentials(None, "openai/gpt-5") == {}
+
+
+def test_a_token_is_named_for_a_model_called_through_responses() -> None:
+    environ = {"AWS_BEARER_TOKEN_BEDROCK": "x", "ANTHROPIC_AWS_API_KEY": "x"}
+
+    def outranks(way: str, *, responses: bool) -> str:
+        return litellm_params.outranking(
+            _account(way), "bedrock/m", environ, responses=responses
+        )
+
+    assert outranks("bedrock", responses=True) == "AWS_BEARER_TOKEN_BEDROCK"
+    assert outranks("bedrock", responses=False) == ""
+    assert outranks("azure", responses=True) == ""

@@ -132,7 +132,11 @@ def spelled(model: str, provider: Provider | None) -> str:
 
 
 def outranking(
-    provider: Provider | None, model: str, environ: Mapping[str, str]
+    provider: Provider | None,
+    model: str,
+    environ: Mapping[str, str],
+    *,
+    responses: bool = False,
 ) -> str:
     """The variable litellm puts before the sign-in of an account, which no call sets aside.
 
@@ -140,6 +144,8 @@ def outranking(
       provider: The account the turn runs under, or None for none.
       model: The model the turn is sent to, as :func:`spelled` writes it.
       environ: The environment litellm reads.
+      responses: Whether litellm calls this model through OpenAI's Responses API, where an
+        empty key does not stop it from looking for one of Bedrock's.
 
     Returns:
       Its name, where one is set: the turn would be somebody else's. Empty where none is.
@@ -155,6 +161,8 @@ def outranking(
             return "AWS_ROLE_NAME"
         if "/claude_platform/" in model:
             names = ("ANTHROPIC_AWS_API_KEY", "AWS_BEARER_TOKEN_BEDROCK")
+        elif responses:
+            names = ("AWS_BEARER_TOKEN_BEDROCK",)
     return next((name for name in names if environ.get(name)), "")
 
 

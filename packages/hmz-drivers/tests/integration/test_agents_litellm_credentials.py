@@ -71,10 +71,12 @@ def _said(sent: list[httpx.Request]) -> str:
 RUNTIME = ("converse/anthropic.claude-x", "invoke/anthropic.claude-3-x")
 MANTLE = ("mantle/anthropic.claude-x", "mantle/openai.gpt-oss-120b")
 PLATFORM = "claude_platform/claude-sonnet-4-5"
+#: What litellm calls through OpenAI's Responses API: by its spelling, and by its catalogue.
+RESPONSES = ("responses/us.openai.gpt-5.5", "bedrock_mantle/openai.gpt-5.5")
 CORE = "agentcore/arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/x"
 
 
-@pytest.mark.parametrize("model", [*RUNTIME, *MANTLE, CORE])
+@pytest.mark.parametrize("model", [*RUNTIME, "us.openai.gpt-5.5", *MANTLE, CORE])
 def test_an_account_signs_as_its_own_aws_profile(
     monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request], model: str
 ) -> None:
@@ -112,10 +114,17 @@ def test_no_account_sends_the_token_exported_for_bedrock(
     ("variable", "model"),
     [
         ("ANTHROPIC_AWS_API_KEY", PLATFORM),
-        ("AWS_BEARER_TOKEN_BEDROCK", PLATFORM),
+        *(("AWS_BEARER_TOKEN_BEDROCK", model) for model in (PLATFORM, *RESPONSES)),
         *(
             ("AWS_ROLE_NAME", model)
-            for model in (*RUNTIME, *MANTLE, PLATFORM, CORE, "agent/AAAAAAAAAA/BBBB")
+            for model in (
+                *RUNTIME,
+                *MANTLE,
+                *RESPONSES,
+                PLATFORM,
+                CORE,
+                "agent/AAAAAAAAAA/BBBB",
+            )
         ),
     ],
 )
@@ -125,7 +134,10 @@ def test_an_account_is_refused_where_a_variable_comes_before_its_profile(
     variable: str,
     model: str,
 ) -> None:
-    """REQ-HRNDRV-042: a key for the Claude platform exported; a role exported."""
+    """REQ-HRNDRV-042: a key for the Claude platform exported; a role exported.
+
+    REQ-HRNDRV-041: a token for Bedrock exported, where litellm puts it first.
+    """
     said = f"arn:aws:iam::123456789012:role/{OTHER}"
     monkeypatch.setenv(variable, said)
 
@@ -137,14 +149,21 @@ def test_an_account_is_refused_where_a_variable_comes_before_its_profile(
 
 
 @pytest.mark.parametrize(
-    "variable", ["ANTHROPIC_AWS_API_KEY", "AWS_BEARER_TOKEN_BEDROCK"]
+    ("variable", "model"),
+    [
+        ("ANTHROPIC_AWS_API_KEY", PLATFORM),
+        *(("AWS_BEARER_TOKEN_BEDROCK", model) for model in (PLATFORM, *RESPONSES)),
+    ],
 )
 def test_a_variable_that_is_empty_refuses_nothing(
-    monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request], variable: str
+    monkeypatch: pytest.MonkeyPatch,
+    sent: list[httpx.Request],
+    variable: str,
+    model: str,
 ) -> None:
     monkeypatch.setenv(variable, "")
 
-    _takes(agent(monkeypatch, "bedrock", PLATFORM))
+    _takes(agent(monkeypatch, "bedrock", model))
 
     (one,) = sent
     assert "Credential=MINEKEY/" in one.headers["authorization"]
