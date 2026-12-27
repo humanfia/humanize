@@ -231,24 +231,40 @@ def test_a_chat_is_renamed_where_its_title_stands(
             expect(title).to_have_text("Renamed in its row")
 
 
-_HOLD_TOUCH = """(el, [x, y]) => el.dispatchEvent(new PointerEvent('pointerdown', {
-    pointerId: 3, pointerType: 'touch', isPrimary: true, bubbles: true,
-    cancelable: true, button: 0, buttons: 1, clientX: x, clientY: y}))"""
+_HOLD_TOUCH = """([x, y]) => {
+    const under = document.elementFromPoint(x, y)
+    under.dispatchEvent(new PointerEvent('pointerdown', {
+        pointerId: 3, pointerType: 'touch', isPrimary: true, bubbles: true,
+        cancelable: true, button: 0, buttons: 1, clientX: x, clientY: y}))
+    return Boolean(under.closest('.side-item a'))
+}"""
 
 _LIFT_TOUCH = """([x, y]) => document.dispatchEvent(new PointerEvent('pointerup', {
     pointerId: 3, pointerType: 'touch', isPrimary: true, bubbles: true,
     cancelable: true, button: 0, buttons: 0, clientX: x, clientY: y}))"""
 
 
-def _hold_point(row: Locator) -> tuple[float, float]:
+def _hold(row: Locator) -> tuple[float, float]:
+    """Puts a finger down on a row, and leaves it there.
+
+    Down on what stands at the point as it lands, as a finger is: the list may be drawn anew
+    since the row was found, and one held by its handle would be a row that is gone. And not
+    before the row is on the screen: the drawer it is in may not have begun to move.
+
+    Returns:
+      Where the finger is.
+    """
+    expect(row).to_be_in_viewport(ratio=1)
     box = settled(row)
-    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    at = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    assert row.page.evaluate(_HOLD_TOUCH, at), f"no row stands at {at}"
+    return at
 
 
 def test_a_hold_after_a_redraw_renames_the_row_that_is_there(
     project: Path, engine: str
 ) -> None:
-    """A list update redraws the row under the finger; the hold opens that row's menu."""
+    """A list update comes under the finger; the hold opens the menu of the row there."""
     with served() as site:
         name = _chatted(site, "first thing")
         with opened(site, engine=engine, width=390, height=844, touch=True) as page:
@@ -256,9 +272,8 @@ def test_a_hold_after_a_redraw_renames_the_row_that_is_there(
             _sidebar(page, 390)
             row = _rows(page)
             expect(row).to_have_count(1)
-            x, y = _hold_point(row)
-            row.evaluate(_HOLD_TOUCH, [x, y])
-            # The list is drawn anew while the finger rests: the row under it is a new node.
+            x, y = _hold(row)
+            # The list is read anew while the finger rests.
             page.evaluate("() => window.dispatchEvent(new Event('hmz:list'))")
             menu = page.locator(".popover.context")
             expect(menu).to_be_visible()
@@ -282,8 +297,7 @@ def test_a_scroll_of_the_list_closes_a_menu_opened_after_a_redraw(
             _sidebar(page, 390)
             row = _rows(page)
             expect(row).to_have_count(1)
-            x, y = _hold_point(row)
-            row.evaluate(_HOLD_TOUCH, [x, y])
+            _hold(row)
             page.evaluate("() => window.dispatchEvent(new Event('hmz:list'))")
             menu = page.locator(".popover.context")
             expect(menu).to_be_visible()
@@ -308,8 +322,7 @@ def test_a_menu_key_contextmenu_gives_the_hold_up_to_its_own_thing(
             folder.focus()
             row = _rows(page)
             expect(row).to_have_count(1)
-            x, y = _hold_point(row)
-            row.evaluate(_HOLD_TOUCH, [x, y])
+            x, y = _hold(row)
             page.wait_for_timeout(100)
             # The menu key, before the hold's timer: its contextmenu is the folder's.
             page.keyboard.press("ContextMenu")
@@ -328,7 +341,7 @@ def test_a_menu_key_contextmenu_gives_the_hold_up_to_its_own_thing(
             # The focus on the held row itself: the menu key's contextmenu is that row's,
             # opened under it with its first item focused, as on main.
             row.focus()
-            row.evaluate(_HOLD_TOUCH, [x, y])
+            _hold(row)
             page.wait_for_timeout(100)
             page.keyboard.press("ContextMenu")
             expect(menu).to_be_visible()
@@ -361,9 +374,8 @@ def test_a_menu_key_or_right_click_while_a_hold_rests_opens_its_own_thing(
             _sidebar(page, 1280)
             row = _rows(page)
             expect(row).to_have_count(1)
-            x, y = _hold_point(row)
             row.focus()
-            row.evaluate(_HOLD_TOUCH, [x, y])
+            _hold(row)
             menu = page.locator(".popover.context")
             expect(menu).to_be_visible()
             page.keyboard.press("Escape")
