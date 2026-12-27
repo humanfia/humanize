@@ -77,8 +77,9 @@ def test_a_value_is_struck_as_json_spells_it() -> None:
         "//a" * 33_000,
         "\\u0000" * 16_000,
         "key=\\" * 20_000,
+        "abcdefghijk." * 8_000 + "eyJ" + "a" * 96_000,
     ],
-    ids=range(11),
+    ids=range(12),
 )
 def test_no_line_takes_the_square_of_its_length(line: str) -> None:
     """REQ-HRNDRV-039: its CLI waits for whoever strikes it."""

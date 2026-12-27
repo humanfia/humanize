@@ -149,8 +149,8 @@ def _jwts(line: str) -> Iterator[tuple[int, int]]:
     """The JWTs of a line."""
     parts = [one.start() for one in _PARTS.finditer(line)]
     begun = [one.end() - 3 for one in _BEGUN.finditer(line)] if parts else []
-    for at in parts:
-        first = bisect.bisect_left(begun, at)
+    # Each beginning once, however many parts stand before it: one that fails is read to its end.
+    for first in sorted({bisect.bisect_left(begun, at) for at in parts}):
         if first < len(begun) and (one := _JWT.match(line, begun[first])):
             yield one.span()
 
