@@ -6,22 +6,9 @@
 # any ignore file outside a repository. A glob of its own brings back what is ignored, so in a
 # repository rg is told after it to leave out each name git ignores, the last glob that fits a file
 # being the one it heeds. There may be more names than a command line takes: they are its
-# configuration, a line each. A grep with no long options, as BusyBox's, is given the files that
-# hold no NUL byte, one at a time, for it ends a file's name with a colon, which may be in one too:
-# here each ends with a NUL. The tool is first asked of no file at all: a query or a glob it cannot
-# read ends the search there, with its error.
+# configuration, a line each. A file's name ends with a NUL. The tool is first asked of no file at
+# all: a query or a glob it cannot read ends the search there, with its error.
 q=$1; how=$2; case_=$3; glob=$4; most=$5; set --
-
-# Prints the first lines of what a program finds, and ends it then: one that finds no more would
-# not learn from its closed output that nobody waits for it.
-some() {
-  sh -c 'echo "$$"; exec "$@"' sh "$@" 2>/dev/null | {
-    read -r pid
-    head -n "$most"
-    kill "$pid" 2>/dev/null
-    :
-  }
-}
 
 if command -v rg >/dev/null 2>&1; then
   echo rg
@@ -116,35 +103,7 @@ else
     some grep "$@" -e "$q" -- .
   else
     [ "$case_" = i ] && how=${how}i
-    # What find runs looks whether find still is there, and ends with it. find takes no command
-    # that has {} in a word of its own, so each { of the query is told with a colon after it.
-    said=$(printf %s. "$q" | sed 's/{/{:/g')
-    some find . \( -name .git -o -name node_modules \) -prune -o \
-      -type f -name "${glob:-*}" -exec sh -c '
-        how=$1; q=$(printf %s "$2" | sed "s/{:/{/g"); q=${q%.}; shift 2
-        kill -0 "$PPID" 2>/dev/null || exit
-        nl="
-"
-        case $* in
-        *"$nl"*) ;; # Names of more lines than one are gone through one by one.
-        *)
-          found=$(grep "-l$how" -e "$q" -- "$@")
-          IFS=$nl; set -f; set -- $found; unset IFS ;;
-        esac
-        # The last line of a name, after a slash that no number of a line begins with, and then the
-        # lines found. No shell reads those: it would a byte at a time. An older BusyBox has an awk
-        # that prints no NUL: a byte that is in no UTF-8 ends the name until it is one, and where
-        # the text has that byte, another such stands for it, which is read as the same.
-        for f do
-          kill -0 "$PPID" 2>/dev/null || exit
-          LC_ALL=C tr -d "\000" <"$f" | cmp -s - "$f" || continue
-          printf "/%s\n" "${f##*"$nl"}"
-          grep "-n$how" -e "$q" -- "$f"
-        done | {
-          export LC_ALL=C
-          tr "\377" "\376" | awk "
-            /^\// { name = substr(\$0, 2); next }
-            { printf \"%s\377\", name; print }" | tr "\377" "\000"
-        }' sh "$how" "$said" {} +
+    each "-n$how" "$q" . \( -name .git -o -name node_modules \) -prune -o \
+      -type f -name "${glob:-*}"
   fi
 fi
