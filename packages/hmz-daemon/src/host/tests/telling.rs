@@ -1,8 +1,12 @@
 //! What the frontends of a host are told, whole: who they are, how a run ends, and what it is at.
 
+use hmz_wire::harness::{Permission, Preset};
+
 use super::*;
 use crate::host::bus::LONGEST;
 use crate::host::lines::doubles::settles;
+use crate::seam::agent::{AgentDriver, HookTable, Opening, Unwatched};
+use crate::seam::fake::{FakeAgent, FakeRecord, placed};
 
 fn members_of(said: &Value, names: &[&str]) -> Value {
     let of = names.iter().map(|name| (*name).to_owned());
@@ -147,6 +151,50 @@ async fn what_is_too_long_to_carry_is_cut_and_counted() {
         .collect();
     assert!(said[0] == json!(whole));
     assert!(said[1] == json!(format!("{whole}\u{2026} (3 more characters)")));
+}
+
+/// REQ-DAEMON-054: a CLI that outlives its epic is heard of until another starts, and not as of
+/// that one.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_054_no_line_of_an_epic_is_told_of_the_next() {
+    let (one, two) = (flow("attempt-1", true), flow("attempt-2", true));
+    let held = held("", [one.clone(), two.clone()]);
+    let (client, told) = held.attach(None);
+    held.starts(&client, "attempt-1").await;
+    let hears = lock(&one.told).clone().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let opening = Opening {
+        role: "worker".into(),
+        placement: placed("/work"),
+        permission: Permission {
+            preset: Preset::WorkspaceWrite,
+            network: true,
+            granular: None,
+        },
+        skills: Vec::new(),
+        hooks: Arc::new(HookTable::default()),
+        tools: Vec::new(),
+        fork_of: None,
+        carry_on: None,
+        sessions: PathBuf::new(),
+        memory: None,
+        watch: Arc::new(Unwatched),
+        record: FakeRecord::at(root.path()),
+    };
+    let session = FakeAgent::new("ada", []).open(opening).await.unwrap();
+    // As its CLI starts, before anybody was told that it opened.
+    hears.wrote(&session, "starting");
+    one.ends.notify_one();
+    while of(&told, "ended").is_empty() {
+        tokio::task::yield_now().await;
+    }
+    hears.wrote(&session, "killed");
+    held.starts(&client, "attempt-2").await;
+    hears.wrote(&session, "killed again");
+    lock(&two.told).clone().unwrap().wrote(&session, "its own");
+    let lines = of(&told, "printed").into_iter();
+    let lines: Vec<_> = lines.map(|one| one["text"].clone()).collect();
+    assert_eq!(lines, ["starting", "killed", "its own"]);
 }
 
 /// REQ-DAEMON-019: the status says how long each call has been going, in seconds to three places.

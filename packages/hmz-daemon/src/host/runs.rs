@@ -601,6 +601,14 @@ impl Watch for Telling {
         }
     }
 
+    fn wrote(&self, _session: &Arc<dyn AgentSession>, line: &str) {
+        let mut state = lock(&self.host.state);
+        // A CLI may outlive its epic, and is not heard of in the next.
+        if !state.closed && state.held.contains_key(&self.run) {
+            state.records("printed", json!({ "text": line }));
+        }
+    }
+
     fn closed(&self, session: &Arc<dyn AgentSession>) {
         let mut state = lock(&self.host.state);
         let Some((_, key)) = state.whose(self.run, session) else {
