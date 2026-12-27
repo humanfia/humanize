@@ -2,8 +2,9 @@
 # is said only of one git gave whole: of the names before `//`, those that are no directory; of the
 # entries of the index, the files where a directory is now, each after a `d`, those git is told to
 # take for unchanged, each after an `h`, and the repositories, each after an `s`, or an `a` too where
-# it is told so of one that is there; what is changed, as `git status --porcelain` says it; what is
-# ignored; and what is new. Nothing is changed here.
+# one is there and git is told to take it for unchanged, or to leave it out of the worktree; what is
+# changed, as `git status --porcelain` says it; what is ignored; and what is new. Nothing is changed
+# here.
 #
 # Git removes a file it cannot put back, so whether a partial clone is without any is looked at
 # first.
@@ -37,7 +38,7 @@ entries='
     [ ! -d "./$one" ] || [ -L "./$one" ] || is_there=d
     case $said in (?" 160000"*) printf "s\0%s\0" "$one"; is_there=${is_there:+a} ;; esac
     case $is_there$said in
-      ("ah "*) printf "a\0%s\0" "$one" ;;
+      ("ah "* | "aS "* | "as "*) printf "a\0%s\0" "$one" ;;
       ("h "* | "dh "*) printf "h\0%s\0" "$one" ;;
     esac
     [ "$is_there" != d ] || printf "d\0%s\0" "$one"

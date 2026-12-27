@@ -19,7 +19,8 @@ const WHOSE: &str = include_str!("whose.sh");
 /// The submodules in what is named, of which git puts back just the directory of one that is gone.
 pub(super) struct Submodules<'a> {
     all: BTreeSet<&'a str>,
-    /// Those that are there and that git is told to take for unchanged: it says nothing of them.
+    /// Those that are there and that git is told to take for unchanged, or to leave out: it says
+    /// nothing of them.
     assumed: Vec<&'a str>,
     are_changed: bool,
 }
@@ -111,7 +112,8 @@ pub(super) async fn around(
     let said = env.gits(top, WHOSE, &asked).await?;
     let [tracked, others] = lists(&said)?;
     let whose: BTreeSet<&str> = tracked.into_iter().chain(others).collect();
-    let around = unknown.iter().flat_map(|one| of(one));
-    let around = around.filter(|way| whose.contains(way));
+    // Where one is in another, git knows of the outer one alone.
+    let outer = |one| of(one).filter(|way| whose.contains(way)).last();
+    let around = unknown.iter().filter_map(|one| outer(one));
     Ok(around.map(str::to_owned).collect())
 }

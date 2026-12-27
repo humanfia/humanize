@@ -5,10 +5,11 @@
 tab=$(printf '\t')
 { g ls-files -s -z -- "$@" && printf '//\0'; } | LC_ALL=C tr '\n\000' '\001\n' |
   LC_ALL=C sed -n "s/^160000 [0-9a-f]* 0$tab//p; /^\/\/\$/p" | LC_ALL=C tr '\n\001' '\000\n'
-for one do
-  [ ! -e "$root/$one/.git" ] || set -- "$@" "$one"
-  shift
-done
-[ "$#" -gt 0 ] || { printf '//\0'; exit; }
-{ g ls-files -o -z -- "$@" && printf '//\0'; } | LC_ALL=C tr '\n\000' '\001\n' |
-  LC_ALL=C sed -n '/^\/\/$/{p;d;}; s/\/$//p' | LC_ALL=C tr '\n\001' '\000\n'
+# Each by itself: told of a repository and of what is in it, git says nothing of the repository.
+{
+  for one do
+    [ ! -e "$root/$one/.git" ] || g ls-files -o -z -- "$one" || exit
+  done
+  printf '//\0'
+} | LC_ALL=C tr '\n\000' '\001\n' | LC_ALL=C sed -n '/^\/\/$/{p;d;}; s/\/$//p' |
+  LC_ALL=C tr '\n\001' '\000\n'
