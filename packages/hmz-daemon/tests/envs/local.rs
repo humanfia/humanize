@@ -243,7 +243,7 @@ async fn a_terminal_is_killed_with_the_jobs_its_shell_left() {
     let shell = ["bash", "--norc", "--noprofile", "-i"];
     let shell = shell.map(str::to_owned).to_vec();
     let pty = here.env.pty(Some(shell), 80, 24).await.unwrap();
-    pty.write(b"(trap '' HUP; echo $BASHPID >job; sleep 60; :) &\n")
+    pty.write(b"(trap '' HUP; sh -c 'echo $PPID' >job; sleep 60; :) &\n")
         .await;
     let job = here.home.pid("job").await;
     pty.write(b"disown; exit 5\n").await;

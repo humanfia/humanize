@@ -320,6 +320,8 @@ def described() -> dict:
         "logs": [],
         "efforts": efforts,
         "sessions": ["sessions"],
+        # It writes them where it is told to, on a machine that supervises none as well.
+        "told": True,
         "forks": host.forks(),
     }
     profile |= said_besides()

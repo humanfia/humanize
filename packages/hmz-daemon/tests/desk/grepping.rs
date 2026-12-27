@@ -40,6 +40,13 @@ const OF_SETTINGS: &str = "\
     [ \"$1\" != --version ] || { echo 'grep (GNU grep) 3.4'; exit; }\n\
     PATH=/usr/bin:/bin exec grep $GREP_OPTIONS \"$@\"";
 
+/// As a Mac's, its -r goes through no link, be it one it is asked for.
+const OF_A_MAC: &str = "\
+    [ \"$1\" != --version ] || { echo 'grep (BSD grep, GNU compatible) 2.6.0-FreeBSD'; exit; }\n\
+    for last do :; done\n\
+    case $1 in -*r*) [ ! -L \"$last\" ] || exit 1 ;; esac\n\
+    PATH=/usr/bin:/bin exec grep \"$@\"";
+
 /// A machine whose tools are its system's, but for a grep that is this.
 fn of_grep(work: &Path, tools: &Path, grep: &str) -> Machine {
     let mut machine = bare(work, tools, TOOLS);
@@ -106,6 +113,7 @@ async fn any_grep_says_the_same_and_goes_through_no_link() {
             "goes through links",
             of_grep(&work, &tools("links"), OF_LINKS),
         )),
+        Some(("is a Mac's", of_grep(&work, &tools("mac"), OF_A_MAC))),
         Some((
             "has settings",
             of_grep(&work, &tools("settings"), OF_SETTINGS),

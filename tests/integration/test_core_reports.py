@@ -11,10 +11,12 @@ import os
 import subprocess
 import sys
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, cast
 
 import pytest
+
+from tests.support.loopback import Bound
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -40,7 +42,7 @@ sentry_sdk.flush(10)
 """
 
 
-class _Listener(ThreadingHTTPServer):
+class _Listener(Bound):
     """A server on this machine that notes the path of each request it is sent."""
 
     def __init__(self) -> None:

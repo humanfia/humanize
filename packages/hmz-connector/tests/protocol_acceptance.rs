@@ -536,9 +536,11 @@ async fn req_con_006_p2p_connector_lifecycle_and_sigterm() {
     let data_dir = tmp.path().join("data");
     let config_dir = tmp.path().join("config");
     let runtime_dir = tmp.path().join("runtime");
-    std::fs::create_dir_all(&config_dir).unwrap();
+    std::fs::create_dir_all(config_dir.join("hmz")).unwrap();
     std::fs::create_dir_all(runtime_dir.join("hmz")).unwrap();
     write_secrets(&data_dir, &[]);
+    // It complains of its settings, which it reads once it heeds signals.
+    std::fs::write(config_dir.join("hmz/settings.toml"), "[").unwrap();
 
     let mut p2p_proc = Command::new(bin())
         .args(["p2p"])
@@ -550,6 +552,14 @@ async fn req_con_006_p2p_connector_lifecycle_and_sigterm() {
         .spawn()
         .unwrap();
 
+    let mut said = BufReader::new(p2p_proc.stderr.take().unwrap());
+    let heeds = tokio::task::spawn_blocking(move || {
+        let mut line = String::new();
+        said.read_line(&mut line).map(|_| (line, said))
+    });
+    let heeds = tokio::time::timeout(Duration::from_secs(30), heeds).await;
+    let (line, _said) = heeds.expect("it says nothing").unwrap().unwrap();
+    assert!(line.contains("settings.toml"), "{line}");
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(p2p_proc.try_wait().unwrap().is_none());
 

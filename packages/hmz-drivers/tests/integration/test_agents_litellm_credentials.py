@@ -14,7 +14,7 @@ import re
 import sys
 import threading
 import types
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 from urllib.parse import parse_qs
@@ -29,6 +29,7 @@ from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
 )
 from hmz.harnessdrivers.engine import litellm_params
 from tests.support.litellm_calls import KEY, agent, refusing
+from tests.support.loopback import Bound
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -321,7 +322,7 @@ def exported(
         def log_message(self, format: str, *args: object) -> None:  # noqa: A002 -- its name there
             del format, args
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = Bound(("127.0.0.1", 0), Handler)
     where = f"127.0.0.1:{server.server_port}"
 
     def names(*variables: str, profile: str = "") -> list[str]:
