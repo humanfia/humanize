@@ -33,6 +33,14 @@ impl Drop for Running {
     }
 }
 
+/// Copies a program, or a library of one. Written by a process of its own: a child another test
+/// starts while this one held it open to write would hold it too, and it could not be run
+/// (`Text file busy`).
+fn copies(from: &str, to: &Path) {
+    let done = Command::new("cp").arg(from).arg(to).status().unwrap();
+    assert!(done.success(), "{from} is not copied");
+}
+
 /// A root with this `/etc/passwd`, the connector, and a secret in one home alone.
 fn system(passwd: &str, home: &str) -> TempDir {
     let root = TempDir::new().unwrap();
@@ -41,7 +49,7 @@ fn system(passwd: &str, home: &str) -> TempDir {
         fs::create_dir_all(at(one)).unwrap();
     }
     fs::write(at("etc/passwd"), passwd).unwrap();
-    fs::copy(env!("CARGO_BIN_EXE_hmz-connector"), at("hmz-connector")).unwrap();
+    copies(env!("CARGO_BIN_EXE_hmz-connector"), &at("hmz-connector"));
     // The libraries a build has that is not a static one.
     for one in ["lib", "lib64"] {
         std::os::unix::fs::symlink("usr/lib", at(one)).unwrap();
@@ -50,7 +58,7 @@ fn system(passwd: &str, home: &str) -> TempDir {
     let has = String::from_utf8(has.unwrap().stdout).unwrap();
     for library in has.split_whitespace().filter(|one| one.starts_with('/')) {
         let named = Path::new(library).file_name().unwrap();
-        fs::copy(library, at("usr/lib").join(named)).unwrap();
+        copies(library, &at("usr/lib").join(named));
     }
     let data = at(home).join(".local/share/hmz");
     fs::create_dir_all(&data).unwrap();
