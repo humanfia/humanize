@@ -129,6 +129,7 @@ KNOWN = {
     "packages/hmz-daemon/src/catalogue/figures.rs": {
         "CLI": "a word at the end of a harness's name",
     },
+    "packages/hmz-daemon/src/desk/each.sh": {"GREP_OPTIONS": _DROPPED},
     "packages/hmz-daemon/src/reach/login.rs": dict.fromkeys(
         ("PWD", "OLDPWD", "SHLVL"), _DROPPED
     ),

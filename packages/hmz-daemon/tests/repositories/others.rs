@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 use super::common::flows::leaves;
 use super::refs::{WITHHELD, hosts};
 use super::{
-    ANSWERS, EVERY, GITHUB, HOMES, Home, Host, NEVER, NOWHERE, RpcClient, SETTINGS, VERSE, WHOSE,
-    commits, driver, flow, put, refers, runnable, wrong,
+    ANSWERS, BY_SSH, EVERY, GITHUB, HOMES, Home, Host, NEVER, NOWHERE, RpcClient, SETTINGS, VERSE,
+    WHOSE, commits, driver, flow, put, refers, runnable, wrong,
 };
 
 /// A user who signs in by a program that answers any question alone, the host of what they name,
@@ -200,7 +200,7 @@ fn req_daemon_070_a_git_for_what_somebody_else_named_is_told_by_its_host() {
     // The host is this one, whichever is named: what git would have run there is run here.
     let ssh = "#!/bin/sh\nfor asked; do :; done\nexec sh -c \"$asked\"\n";
     runnable(&home.at("ssh"), ssh);
-    put(&home.at("gitconfig"), NOWHERE);
+    put(&home.at("gitconfig"), &format!("{NOWHERE}{BY_SSH}"));
     for (name, at) in [
         ("GIT_SSH_COMMAND", home.at("ssh")),
         ("GIT_CONFIG_GLOBAL", home.at("gitconfig")),
@@ -211,7 +211,8 @@ fn req_daemon_070_a_git_for_what_somebody_else_named_is_told_by_its_host() {
     }
     let hosts = [
         ("elsewhere", "ssh://git@host.example", false),
-        ("github", "ssh://git@github.com", true),
+        ("github", "https://github.com", true),
+        ("key", "ssh://git@github.com", false),
     ];
     for (name, ..) in hosts {
         let at = |kind: &str| home.at("srv").join(format!("{name}-{kind}"));
@@ -417,6 +418,16 @@ fn req_daemon_070_what_installs_dependencies_is_told_by_their_hosts() {
         ),
         (&["dep @ https://github.com/me/dep.whl"], false),
     ];
+    // No git is started for what an index has, and what signs in to that may need any of these.
+    depends(&home.at("plain"), "env-driver", "plain", &["six>1", "e2b"]);
+    let source = json!({ "source": home.at("plain") });
+    client.does("envdrivers.install", source);
+    let said = std::fs::read_to_string(&told).unwrap();
+    for name in [&kept[..], &GITHUB, &ANSWERS, &NEVER].concat() {
+        let given = format!("{name}={}", home.given[name]);
+        assert!(said.lines().any(|line| line == given), "{given}");
+    }
+    assert!(said.contains("GIT_CONFIG_COUNT=2\n") && !said.contains("askPass\n"));
     for (at, (on, is_github)) in cases.into_iter().enumerate() {
         let id = format!("toy{at}");
         depends(&home.at(&id), "env-driver", &id, on);
@@ -566,7 +577,7 @@ fn req_daemon_071_a_dependency_that_names_a_variable_is_refused() {
     let (_daemon, mut client) = home.starts();
     let (_, plain) = other.plain.split_once('@').unwrap();
     let wheel = format!("dep @ http://{plain}/${{OF_THE_USERS_OWN}}/dep-1-py3-none-any.whl");
-    let git = "dep @ git+https://elsewhere.example/${OF_THE_USERS_OWN}".to_owned();
+    let git = "dep @ git+https://me:hunter@elsewhere.example/${OF_THE_USERS_OWN}".to_owned();
     let before = format!("a @ http://{plain}/a-1-py3-none-any.whl");
     for (kind, group) in [
         ("env-driver", "envdrivers"),
@@ -579,13 +590,71 @@ fn req_daemon_071_a_dependency_that_names_a_variable_is_refused() {
             assert_eq!(other.hears(), (vec![], vec![]), "{one}: {said}");
             assert_eq!(said["error"]["code"], 400, "{said}");
             let why = said["error"]["message"].as_str().unwrap();
-            assert!(why.contains(one.as_str()), "{why}");
+            assert!(why.contains(&one.replace("me:hunter@", "***@")), "{why}");
+            assert!(!why.contains("hunter"), "{why}");
             assert!(
                 why.contains("may name no variable of the environment"),
                 "{why}"
             );
             assert!(!why.contains("secret"), "{why}");
             assert!(!home.env.data.join("hmz").join(group).join("toy").exists());
+        }
+    }
+}
+
+/// REQ-DAEMON-053: a repository on GitHub says for itself where the files it stores apart are, and
+/// what signs in to it by GitHub's token is asked for none of any other host.
+#[test]
+fn req_daemon_053_what_is_stored_apart_is_asked_of_github_alone() {
+    let mut home = Home::new();
+    let host = Host::of(&home);
+    let skills = home.at("srv/me/skills");
+    let skill = skills.join("skills/one/SKILL.md");
+    put(&skill, "one");
+    put(&skills.join(".gitattributes"), "*.md filter=apart\n");
+    let elsewhere = "[lfs]\n\turl = https://elsewhere.example/lfs\n";
+    put(&skills.join(".lfsconfig"), elsewhere);
+    commits(&skills);
+    // What git-lfs does where it is asked who it is: the user's own settings come first. By a name
+    // of its own, as a machine that has git-lfs may have it run for all its users.
+    let asked = home.at("asked");
+    let smudges = format!(
+        "#!/bin/sh\nurl=$(git config lfs.url || git config --blob HEAD:.lfsconfig lfs.url)\n\
+         printf 'url=%s\\n\\n' \"$url\" | git credential fill | sed \"s|^|$url |\" >> '{}'\n\
+         exec cat\n",
+        asked.display()
+    );
+    runnable(&home.at("smudges"), &smudges);
+    let helps = "#!/bin/sh\necho username=x\necho \"password=$GH_TOKEN\"\n";
+    runnable(&home.at("helper"), helps);
+    let settings = format!(
+        "{NOWHERE}{}[credential]\n\thelper = {}\n[filter \"apart\"]\n\tsmudge = {}\n",
+        host.stands_for("github.com"),
+        home.at("helper").display(),
+        home.at("smudges").display()
+    );
+    put(&home.env.config.join("git/config"), &settings);
+    home.given = [host.trusted(), ("GH_TOKEN".into(), "token".into())].into();
+    let (_daemon, mut client) = home.starts();
+    for (id, end) in [("one", ""), ("two", ""), ("three", ".git"), ("four", "/")] {
+        put(&skill, id);
+        super::git(
+            &skills,
+            &["commit", "--quiet", "--allow-empty", "--all", "-m", "x"],
+        );
+        let link = home.at("srv/me/skills.git");
+        if end == ".git" {
+            std::os::unix::fs::symlink(&skills, link).unwrap();
+        }
+        let url = format!("https://github.com/me/skills{end}#one");
+        let said = home.installs(&mut client, id, &[url]);
+        assert!(said.get("result").is_some(), "{said}");
+        let said = std::fs::read_to_string(&asked).unwrap();
+        std::fs::remove_file(&asked).unwrap();
+        assert!(said.contains("password=token"), "{id}: {said}");
+        for line in said.lines() {
+            let to = "https://github.com/me/skills.git/info/lfs ";
+            assert!(line.starts_with(to), "{id}: {line}");
         }
     }
 }

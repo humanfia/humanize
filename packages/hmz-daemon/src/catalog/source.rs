@@ -349,7 +349,7 @@ pub fn host_of(url: &str) -> String {
         Some((said, _)) if !url.contains("://") && !said.contains('/') => said,
         _ => "",
     };
-    let host = said.split_once('@').map_or(said, |(_, host)| host);
+    let host = said.rsplit_once('@').map_or(said, |(_, host)| host);
     host.split(':').next().unwrap_or("").to_ascii_lowercase()
 }
 
