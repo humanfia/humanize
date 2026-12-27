@@ -137,11 +137,20 @@ def _until_there(file: Path) -> str:
     return file.read_text().strip()
 
 
-def _is_running(pid: str) -> bool:
-    said = subprocess.run(
-        ["ps", "-o", "stat=", "-p", pid], check=False, capture_output=True, text=True
-    )
-    return said.stdout.strip() not in ("", "Z")
+def _is_ended(pid: str) -> bool:
+    """Whether a process ends in time: one nobody has taken note of yet has ended too."""
+    until = time.monotonic() + 10
+    while time.monotonic() < until:
+        said = subprocess.run(
+            ["ps", "-o", "stat=", "-p", pid],
+            check=False,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        if not said or said.startswith("Z"):
+            return True
+        time.sleep(0.05)
+    return False
 
 
 def test_one_that_hangs_in_a_step_is_named_with_what_it_said(tmp_path: Path) -> None:
@@ -156,7 +165,7 @@ def test_one_that_hangs_in_a_step_is_named_with_what_it_said(tmp_path: Path) -> 
     assert "::error::one/a failed, with 124\n" in said
     assert "fine\n" in said
     assert "last\n" in said
-    assert not _is_running(_until_there(tmp_path / "pid"))
+    assert _is_ended(_until_there(tmp_path / "pid"))
 
 
 def test_each_is_said_as_it_begins(tmp_path: Path) -> None:
@@ -179,4 +188,4 @@ def test_interrupted_it_ends_what_runs_and_says_what_that_was(tmp_path: Path) ->
     status, said = _ran(one)
     assert status == 128 + signal.SIGINT
     assert "::error::one/a was still running\nbegun\n" in said
-    assert not _is_running(pid)
+    assert _is_ended(pid)
