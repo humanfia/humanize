@@ -66,6 +66,7 @@ pub struct Runs {
     drivers: Arc<Drivers>,
     transcripts: Mutex<Last<Value>>,
     timelines: Mutex<Last<Timeline>>,
+    times: when::Reader,
 }
 
 /// A trace, as it is written.
@@ -84,6 +85,7 @@ impl Part for Runs {
             drivers: app.part(),
             transcripts: Mutex::default(),
             timelines: Mutex::default(),
+            times: when::Reader::default(),
         }
     }
 }
@@ -174,7 +176,7 @@ impl Runs {
     ) -> Result<Traced, RpcError> {
         let said = [start, end].into_iter().filter(|one| !one.is_empty());
         let said: Vec<&str> = said.collect();
-        let read = when::read(&said).await.map_err(RpcError::internal)?;
+        let read = self.times.read(&said).await.map_err(RpcError::internal)?;
         let mut read = said.iter().zip(read);
         let mut bound = |said: &str, none: f64| {
             let Some((said, at)) = (!said.is_empty()).then(|| read.next()).flatten() else {
