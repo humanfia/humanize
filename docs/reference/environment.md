@@ -349,7 +349,8 @@ litellm
 | `AWS_BEARER_TOKEN_BEDROCK` | `bedrock`, for a model LiteLLM calls through OpenAI's Responses API: an OpenAI model spelled `bedrock/responses/...`, and most of them spelled `bedrock/bedrock_mantle/...` |
 | `AWS_CREDENTIAL_FILE` | `bedrock`, for an AWS profile that has no sign-in of its own |
 | `BOTO_CONFIG` | the same, where the file it names holds AWS keys |
-| `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` | `bedrock`, for an AWS profile that has no sign-in of its own; one with `credential_source = EcsContainer` goes on |
+| `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` | `bedrock`, for an AWS profile that has no sign-in of its own; one with a `role_arn` and `credential_source = EcsContainer` goes on |
+| `AWS_EC2_METADATA_SERVICE_ENDPOINT`, unless `AWS_EC2_METADATA_DISABLED` is `true` | the same; one with a `role_arn` and `credential_source = Ec2InstanceMetadata` goes on |
 | `VERTEXAI_CREDENTIALS` | `vertex`: name the file in `GOOGLE_APPLICATION_CREDENTIALS` instead |
 
 Unset the variable, or use no account to run as it says.
