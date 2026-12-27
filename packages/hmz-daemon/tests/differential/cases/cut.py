@@ -73,8 +73,13 @@ def cut(on: Side, held: str, cuts: Callable[[Side, Session], Session]) -> None:
 
     # It is over, or goes on with nobody there.
     time.sleep(3)
-    if held:
+    if held == "host":
+        # Nothing is told of it before its flow is loaded, for however long that takes.
+        until(rows, "it did not begin")
         until(lambda: all(one["how"] != "running" for one in rows()), "it goes on")
+    elif held:
+        # Its host stays while it loads the flow, and would be the next start's too.
+        until(lambda: not quietly(on, other, "hosts.list")["held"], "its host stays")
     on.says("came to", [one["how"] for one in rows()])
     other.call("epic.start", **asked)
     if not held:
