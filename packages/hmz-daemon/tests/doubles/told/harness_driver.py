@@ -4,6 +4,7 @@
 - `models.json`: the models of each account by its name, "" for the machine's own: a list, null
   for an endpoint that did not answer, or text for a CLI that would not say. An account it does not
   name is asked in vain. A `<name>.wait` beside it holds the answer back until it is gone.
+- `sessions.json`: the sessions people had of it that a chat can be made of.
 - `unusable.json`: the names of the accounts no turn runs under.
 - `missing`: there while what the driver needs is not installed.
 - `fails.json`: what each `install.check` to come does in place of answering, the first of them
@@ -76,6 +77,8 @@ def serve(method: str, params: dict) -> object:
             if isinstance(found, str):
                 raise RefusedError(403, "HarnessRefused", found)
             return {"models": found}
+        case "sessions.adopt.list":
+            return {"sessions": said("sessions.json", [])}
     raise RefusedError(-32601, "MethodNotFound", f"There is no method {method}.")
 
 

@@ -22,8 +22,8 @@ use crate::places::Places;
 use crate::plugins::drivers::Drivers;
 use crate::seam::Failure;
 
-/// How long one harness is given to say what it has.
-const SAYING: Duration = Duration::from_secs(30);
+/// How long one harness is given to say what it has, once its driver has come up.
+const SAYING: Duration = Duration::from_mins(1);
 
 /// Asks the harnesses of this machine what sessions they had of their own.
 pub struct Asked {
@@ -143,18 +143,12 @@ impl Asked {
     pub async fn listed(&self, workspace: &str, owned: impl Fn(&str, &str) -> bool) -> Vec<Found> {
         let known = self.accounts.known();
         let asked = known.iter().map(|harness| async move {
-            let said = tokio::time::timeout(SAYING, self.of(harness, workspace)).await;
-            match said {
-                Ok(Ok(found)) => found,
-                Ok(Err(why)) => {
-                    logs(format_args!(
-                        "the sessions of {} cannot be listed: {why}",
-                        harness.id
-                    ));
-                    Vec::new()
-                }
-                Err(_) => Vec::new(),
-            }
+            // Each thing asked of its driver has a time of its own, and its coming up has too.
+            self.of(harness, workspace).await.unwrap_or_else(|why| {
+                let id = &harness.id;
+                logs(format_args!("the sessions of {id} cannot be listed: {why}"));
+                Vec::new()
+            })
         });
         let mut found: Vec<Found> = join_all(asked).await.into_iter().flatten().collect();
         found.retain(|one| !owned(&one.harness, &one.ident));
@@ -313,7 +307,11 @@ fn matches(pattern: &str, name: &OsStr) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use hmz_wire::harness::Adoption;
+    use serde_json::json;
+
     use super::*;
+    use crate::accounts::profile::added;
 
     #[test]
     fn a_session_is_every_file_its_harness_named_for_it() {
@@ -342,6 +340,63 @@ mod tests {
         ];
         assert_eq!(found, own);
         assert!(files(home, &globs, "").is_empty());
+    }
+
+    /// REQ-DAEMON-001: the sessions of a harness are listed however long its driver takes to come up,
+    /// as long as it does: they are not said to be none.
+    #[tokio::test]
+    async fn a_driver_that_is_long_in_coming_up_is_waited_for() {
+        let root = tempfile::tempdir().unwrap();
+        let places = Places::under(root.path());
+        let at = places.data.join("harnessdrivers/one");
+        let own = root.path().join("own");
+        for at in [&at, &own] {
+            std::fs::create_dir_all(at).unwrap();
+        }
+        let program = "harness_driver.py";
+        let double = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/doubles/told");
+        std::fs::copy(double.join(program), at.join(program)).unwrap();
+        let manifest = "format = \"1\"\ntype = \"harness-driver\"\nid = \"one\"\nname = \"one\"\n\n\
+                        [exec]\ncommand = [\"python3\", \"harness_driver.py\"]\n";
+        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+        let mut info = added("one");
+        info.profile.home_dir = own.to_string_lossy().into_owned();
+        // Of a package, so that no program of its name has to be here.
+        info.adoption = Some(Adoption {
+            carried: true,
+            package: "one".to_owned(),
+        });
+        let sessions = json!([{
+            "ident": "own-1", "title": "", "began": 0.0, "updated": 0.0, "cwd": "/w", "model": "",
+            "log": own.join("own-1.jsonl"),
+        }]);
+        for (name, said) in [("info.json", json!(info)), ("sessions.json", sessions)] {
+            std::fs::write(at.join(name), said.to_string()).unwrap();
+        }
+        std::fs::write(at.join("info.wait"), "").unwrap();
+        let drivers = Drivers::own();
+        let accounts = Arc::new(Accounts::over(places.clone(), drivers.clone()));
+        let asked = Asked {
+            places,
+            accounts,
+            drivers: drivers.clone(),
+        };
+
+        let comes_up = async {
+            while !at.join("heard.jsonl").exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            // Its process is up before whoever waits for it may have begun to: that comes first.
+            tokio::task::yield_now().await;
+            tokio::time::pause();
+            tokio::time::advance(Duration::from_secs(45)).await;
+            tokio::time::resume();
+            std::fs::remove_file(at.join("info.wait")).unwrap();
+        };
+        let (found, ()) = tokio::join!(asked.listed("/w", |_, _| false), comes_up);
+        let found: Vec<_> = found.iter().map(|one| one.ident.as_str()).collect();
+        assert_eq!(found, ["own-1"]);
+        drivers.close().await;
     }
 
     #[test]
