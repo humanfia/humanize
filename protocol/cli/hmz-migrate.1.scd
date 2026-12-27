@@ -25,14 +25,17 @@ before publication. A conflict or failed verification sets the affected path
 aside. Earlier paths remain readable during copying. Run *hmz migrate* to
 resume an interrupted copy. Flow runs copied from an earlier home are
 available as history. Copied chats can be continued when their working
-directories are outside retained earlier storage.
+directories are outside retained earlier storage. A chat kept among the current
+runs is copied to the chats, and its original is one that cleanup may remove.
 
 A separate yes answer authorizes cleanup. Originals are eligible where they
 match the verified source and the destination still exists, or where the plan
 marks them for cleanup alone. Earlier directories emptied by cleanup are
-removed too. Changed sources and sources whose copies disappeared stay in
-place. An interrupted cleanup can continue with unchanged sources. Status
-identifies removed originals and originals left partly removed.
+removed too, as is an earlier daemon service of systemd's, with the link that
+starts it, where systemd now looks elsewhere. Changed sources and sources
+whose copies disappeared stay in place. An interrupted cleanup can continue
+with unchanged sources. Status identifies removed originals and originals
+left partly removed.
 
 An automatic check can offer migration at an interactive startup or report a
 notice elsewhere when the plan includes a copy, conversion or cleanup.
@@ -62,7 +65,8 @@ Of the options every command takes (see *hmz*(1)), this one takes *--help* alone
 	Status was reported, the user declined, or the authorized work finished.
 
 *1*
-	The migration could not proceed, including when another invocation holds the lock.
+	The migration could not proceed, including when another invocation holds the
+	lock, or another program the one of the settings.
 
 *2*
 	Usage error.
@@ -93,6 +97,11 @@ _STATE_/migration.json
 
 _STATE_/.migration.lock
 	Coordinates migration commands and status writers sharing the state directory.
+
+_CONFIG_/.hmz-migrate-\*, _DATA_/.hmz-migrate-\*, _STATE_/.hmz-migrate-\*
+	Copies until they are verified and in place, and the same in the directory
+	of a chat or a run. One that an interrupted migration left can hold what it
+	copied, the keys of accounts included, until *hmz migrate* goes on with it.
 
 # EXAMPLES
 
