@@ -149,6 +149,9 @@ network:
     - https://pypi.org:443/simple/**  # by `uv`, for an env driver's dependencies
     - https://files.pythonhosted.org:443/**  # by `uv`
     - "https://{uv:index}"  # by `uv`: an index its own configuration names
+    - "git+https://{driver:dependency}"  # by `uv`: a dependency of a driver that names a repository or an archive
+    - "git+ssh://{driver:dependency}"
+    - "https://{driver:dependency}"
     - "git+https://{settings:backup}"  # each backup target
     - ssh://{settings:machines}:*  # ssh machines and targets, docker ssh endpoints, swarm nodes
     - ssh://{rpc:machine}:*  # an ssh machine machines.check is given unsaved, by the ssh env driver's check
@@ -241,6 +244,9 @@ env:
     - HOME  # /tmp, in an env's container
     - NVIDIA_VISIBLE_DEVICES
     - SSH_ASKPASS_REQUIRE
+    - GIT_CONFIG_COUNT  # for the git that `uv` starts for a driver's dependencies: one setting, in place of any given so
+    - GIT_CONFIG_KEY_0  # core.askPass
+    - GIT_CONFIG_VALUE_0  # empty
 
 subprocess:
   exec:
