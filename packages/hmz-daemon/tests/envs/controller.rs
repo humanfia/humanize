@@ -37,6 +37,8 @@ pub struct Double {
     sessions: Mutex<Vec<Arc<Session>>>,
     /// The PATH of every command, where it is not this process's.
     pub path: Mutex<Option<String>>,
+    /// What `/bin/sh` is there, where that is another than here.
+    pub sh: Mutex<Option<PathBuf>>,
     /// The state directory of every user there, beside which they are at home, where neither is this
     /// process's.
     pub state: Mutex<Option<PathBuf>>,
@@ -348,7 +350,9 @@ impl Session {
         if !Path::new(cwd).is_dir() {
             return Err(refused(Errno::ENOENT, cwd));
         }
-        let mut command = Command::new(&argv[0]);
+        let sh = self.double.sh.lock().unwrap().clone();
+        let program = sh.filter(|_| argv[0] == "/bin/sh");
+        let mut command = Command::new(program.unwrap_or_else(|| argv[0].clone().into()));
         command.args(&argv[1..]).envs(env).current_dir(cwd);
         if let Some(path) = &*self.double.path.lock().unwrap() {
             command.env("PATH", path);
