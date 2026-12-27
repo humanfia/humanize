@@ -50,10 +50,15 @@ GOLDEN = Path(__file__).with_name("golden")
 TRIES = 5
 
 
+def golden(case: cases.Case) -> dict[str, Any]:
+    """What was recorded of a case."""
+    return json.loads((GOLDEN / f"{case.name}.json").read_text())
+
+
 def told(case: cases.Case, side: str) -> object:
     """What one side did, settled."""
     if side == "golden":
-        recorded = json.loads((GOLDEN / f"{case.name}.json").read_text())
+        recorded = golden(case)
         return macos.recorded(case.name, recorded) if macos.HERE else recorded
     for _ in range(TRIES):
         day = today()
@@ -114,10 +119,12 @@ def run(case: cases.Case, left: str, right: str) -> tuple[str, str]:
         return "skipped", f"  {why}"
     except Exception:  # noqa: BLE001 -- whatever broke is said, and the other cases go on
         return "broke", traceback.format_exc()
+    is_macs = macos.HERE and left == "golden"
+    place = macos.places(case.name, golden(case)) if is_macs else str
     differs, said, met = "same", [], set()
     for at, mine, theirs in differences(one, other):
-        meant = case.meant(at, mine, theirs)
-        if meant is None and macos.HERE and left == "golden":
+        meant = case.meant(place(at), mine, theirs)
+        if meant is None and is_macs:
             meant = macos.meant(case.name, at, theirs)
         if meant is not None:
             pattern, why = meant
@@ -131,7 +138,7 @@ def run(case: cases.Case, left: str, right: str) -> tuple[str, str]:
         said += [f"  {at}", *(f"    {line}" for line in lines)]
     # What is declared of Rust and not so is a declaration that would hide the next one there.
     declared = [*case.differs] if right == "rust" and left != "rust" else []
-    if macos.HERE and left == "golden":
+    if is_macs:
         declared += macos.declared(case.name)
     for pattern in declared:
         if pattern not in met:

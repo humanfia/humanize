@@ -7,8 +7,6 @@ import re
 import signal
 from typing import TYPE_CHECKING, Any
 
-import macos
-
 from . import case
 from .chat import AGENT, talker, works
 from .epic import attached, rests
@@ -132,8 +130,7 @@ def the_other_way_round(first: int, why: str) -> dict[str, tuple[str, str]]:
 @case(
     drives=True,
     differs=the_other_way_round(
-        # On a Mac there is no notice before it of what Landlock cannot do.
-        12 if macos.HERE else 13,
+        13,
         "REQ-DAEMON-030: what became of a line is recorded once, so not before an agent has it: "
         "one that no agent was given is first in the queue again",
     ),

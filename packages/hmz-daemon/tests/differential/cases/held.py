@@ -7,6 +7,8 @@ import signal
 import time
 from typing import TYPE_CHECKING, Any
 
+from sides import SYSTEMS
+
 from . import case
 from .aichan import NOUS, let_go, remembered, says, scripted, settled
 from .chat import AGENT, ended, had, listens, looked, standin, waits
@@ -85,7 +87,7 @@ def another_machine(on: Side) -> str:
     for one in (home, tmp, home / "work", home / ".claude"):
         one.mkdir(parents=True)
     source = constant("tests/support/doubles_ssh.py", "_SSH").format(  # noqa: S604
-        python="/usr/bin/python3", home=str(home), places={}, tmp=str(tmp),
+        python=SYSTEMS, home=str(home), places={}, tmp=str(tmp),
         shell="/bin/sh", log=str(on.root / "ssh.log"),
     )  # fmt: skip
     on.program("ssh", source)
