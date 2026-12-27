@@ -238,6 +238,20 @@ def test_the_core_topic_runs_when_a_page_changed() -> None:
     assert [path for path in read if not any(f.fullmatch(path) for f in filters)] == []
 
 
+def test_the_core_topic_runs_when_a_file_its_tests_name_changed() -> None:
+    """Those named by their whole path: `ROOT / "packages/…/tauri.conf.json"`."""
+    filters = _filters()["integration-core"]
+    named = {
+        name
+        for test in HERE.glob("test_core_*.py")
+        for name in re.findall(r'ROOT\s*/\s*"([^"]+/[^"]+)"', test.read_text())
+        if (ROOT / name).is_file()
+    }
+
+    assert "packages/hmz-desktop/src-tauri/tauri.conf.json" in named
+    assert sorted(n for n in named if not any(f.fullmatch(n) for f in filters)) == []
+
+
 @pytest.mark.parametrize("topic", TOPICS)
 def test_a_topic_runs_when_what_its_tests_import_changed(topic: str) -> None:
     filters = _filters()[f"integration-{topic}"]
