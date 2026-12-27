@@ -82,7 +82,7 @@ runtimes (`ubuntu-latest`, `macos-latest`, and `windows-latest`):
 | `ubuntu-2` | `ubuntu-latest` | `e2e/machines`: a stand-in agent's coding task on a docker container, a swarm task and a host over ssh, and the two example environment drivers; none of them may be skipped |
 | `ubuntu-3`, `ubuntu-4`, `ubuntu-5` | `ubuntu-latest` | `e2e/docs-1-of-3`, `e2e/docs-2-of-3` and `e2e/docs-3-of-3`: the scenes of `tests/e2e/docs/` on the built daemon, a third of the pages each, their pictures drawn and thrown away |
 | `ubuntu-6`, `ubuntu-7`, `ubuntu-8` | `ubuntu-latest` | `e2e/web-chromium`, and `e2e/web-webkit-1-of-2` and `e2e/web-webkit-2-of-2`: the web page over the built daemon, `tests/e2e/web/`, in Chromium, and in WebKit half of the files each; none may be skipped but what WebKit itself does not do |
-| `macos-0` | `macos-latest` | `runtime/macos-rust` (`coganchor`, `hmz-connector`, `hmz-wire` and `hmz-daemon`, whose tests run in a home of their own), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
+| `macos-0` | `macos-latest` | `runtime/macos-build` (the tests and programs of `coganchor`, `hmz-connector`, `hmz-wire` and `hmz-daemon`), and then, several at a time, `runtime/macos-rust` (those tests, each executable in a home of its own), `runtime/macos-desktop` (the tests of `hmz-desktop`, its app and headless DMG), `runtime/macos-lint` (`cargo fmt` and `clippy` of every crate), and all Python package and topic suites |
 | `windows-0` | `windows-latest` | `runtime/windows-desktop` (`hmz-desktop` Rust checks + NSIS installer) |
 
 To rebalance runtime durations or add an Ubuntu runtime (for example `ubuntu-9`), edit only the
@@ -92,7 +92,13 @@ macOS and Windows keep one runtime each, which the same test holds.
 
 Inside each `run (<id>)` job, `.github/scripts/ci-run-task.sh report` runs every assigned task to
 completion without early-stop (`set +e`), writes `results/<id>.json` (per-task status, exit code,
-duration, and bounded failure log tail), and uploads it (`if: always()`).
+duration, and bounded failure log tail), and uploads it (`if: always()`). The JSON is written anew after
+each task, so that a job cut off by its limit still reports what had ended.
+
+A runtime with `at_once` runs its first task by itself, which builds what the others run, and then so
+many of the rest at a time, taken in the order they are listed: put the longest first. Each is printed
+whole once it has ended, after a line `Running <task>` as it begins, and is reported by itself.
+`macos-0` alone does so, since all it has must fit into one job on 3 cores.
 
 Every task gets an `XDG_RUNTIME_DIR` of its own, and fails if it leaves `/tmp/hmz-<uid>`, the machine
 directory of a Humanize that has none: while it is there, Landlock refuses each fence that writes

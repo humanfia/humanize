@@ -542,38 +542,48 @@ task_runtime_linux_landlock() {
   return "$status"
 }
 
+# The crates whose tests a Mac runs by themselves; `hmz-desktop` has a task of its own.
+MAC_CRATES=(coganchor hmz-connector hmz-wire hmz-daemon)
+# As above, of a Mac, whose job has no other machine: `envs` runs beside others here.
+MAC_SIDE_BY_SIDE=5
+MAC_LONGEST=(hmz-daemon/envs hmz-daemon/golden hmz-daemon/lib hmz-daemon/epic_backups
+  hmz-daemon/epic_runs hmz-daemon/epic_admitted hmz-daemon/chats hmz-daemon/desk
+  hmz-connector/leaving)
+MAC_EACH_WITHIN=1200
+
+# The tests of the crates, and with them the programs that they and the Python suites run.
+task_runtime_macos_build() {
+  export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+  cargo test --locked --no-run "${MAC_CRATES[@]/#/--package=}"
+}
+
+task_runtime_macos_lint() {
+  export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+  cargo fmt --check "${MAC_CRATES[@]/#/--package=}" -p hmz-desktop
+  cargo clippy --locked "${MAC_CRATES[@]/#/--package=}" -p hmz-desktop --all-targets -- -D warnings
+}
+
 task_runtime_macos_rust() {
   export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
-  cargo build --locked -p coganchor -p hmz-connector -p hmz-daemon
-  cargo fmt --check -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
-  cargo clippy --locked -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon --all-targets -- -D warnings
-  (
-    # The runner is a machine somebody uses: no test finds their home, their keychain or a daemon
-    # of theirs. In /private/tmp, for the length of a socket's path and as no link leads there.
-    export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
-    home="$(mktemp -d /private/tmp/hmz.XXXXXX)"
-    trap 'rm -rf "$home"' EXIT
-    mkdir -m 700 "$home/run" "$home/tmp"
-    export HOME="$home" XDG_RUNTIME_DIR="$home/run" TMPDIR="$home/tmp"
-    # Of the length the homes of the recorded cases had, which the sizes they hold depend on.
-    export HMZ_TEST_HOMES="$home"
-    # The doubles are written for the project's Python, which that of macOS is too old for. It is on
-    # PATH alone: with the `hmz` beside it Humanize's own drivers would be found too.
-    mkdir "$home/bin"
-    ln -s "$(.venv/bin/python3 -c 'import sys; print(sys._base_executable)')" "$home/bin/python3"
-    export PATH="$home/bin:$PATH"
-    # Each test binary by itself, so that one that hangs keeps no other from running.
-    host="$(rustc -vV | sed -n 's/^host: //p' | tr 'a-z-' 'A-Z_')"
-    export "CARGO_TARGET_${host}_RUNNER=python3 $PWD/.github/scripts/limited.py 420"
-    unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR
-    cargo test --locked --no-fail-fast -p coganchor -p hmz-connector -p hmz-wire -p hmz-daemon
-  )
+  # The runner is a machine somebody uses: no test finds their home, their keychain or a daemon
+  # of theirs. In /private/tmp, for the length of a socket's path and as no link leads there.
+  export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
+  _MAC_HOMES="$(mktemp -d /private/tmp/hmz.XXXXXX)"
+  trap 'rm -rf "$_MAC_HOMES"' EXIT
+  # Of the length the homes of the recorded cases had, which the sizes they hold depend on.
+  export HMZ_TEST_HOMES="$_MAC_HOMES"
+  # The doubles are written for the project's Python, which that of macOS is too old for. It is on
+  # PATH alone: with the `hmz` beside it Humanize's own drivers would be found too.
+  mkdir "$_MAC_HOMES/bin"
+  ln -s "$(.venv/bin/python3 -c 'import sys; print(sys._base_executable)')" "$_MAC_HOMES/bin/python3"
+  export PATH="$_MAC_HOMES/bin:$PATH"
+  unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR
+  python3 .github/scripts/side_by_side.py --jobs "$MAC_SIDE_BY_SIDE" --limit "$MAC_EACH_WITHIN" \
+    --apart "$_MAC_HOMES" "${MAC_LONGEST[@]/#/--first=}" "${MAC_CRATES[@]}"
 }
 
 task_runtime_macos_desktop() {
   export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
-  cargo fmt --check -p hmz-desktop
-  cargo clippy --locked -p hmz-desktop --all-targets -- -D warnings
   cargo test --locked -p hmz-desktop
 
   (
@@ -635,6 +645,8 @@ dispatch_task() {
     e2e/web-chromium | e2e/web-webkit | e2e/web-webkit-[1-9]-of-[1-9]) task_e2e_web "${task#e2e/web-}" ;;
     e2e/docs-[1-9]-of-[1-9]) task_e2e_docs "${task#e2e/docs-}" ;;
     runtime/linux-landlock) task_runtime_linux_landlock ;;
+    runtime/macos-build) task_runtime_macos_build ;;
+    runtime/macos-lint) task_runtime_macos_lint ;;
     runtime/macos-rust) task_runtime_macos_rust ;;
     runtime/macos-desktop) task_runtime_macos_desktop ;;
     runtime/windows-desktop) task_runtime_windows_desktop ;;
@@ -642,12 +654,26 @@ dispatch_task() {
     __test/pass) echo "test task passed" ;;
     __test/fail) echo "simulated failure output"; return 42 ;;
     __test/runtime) stat -c '%a %n' "$XDG_RUNTIME_DIR" ;;
+    __test/first) sleep 1; ! compgen -G "$CI_TEST_MEETS/is.*" ;;
+    __test/meets/*) meets "${task#__test/meets/}" ;;
     __test/shared) mkdir "$CI_SHARED_DIRECTORY" ;;
     *)
       echo "::error::Unknown CI task: $task" >&2
       return 2
       ;;
   esac
+}
+
+# Two test tasks that end only where they run at once: each is there, and waits for the other.
+meets() {
+  local one="${1%/*}" other="${1#*/}" turn
+  echo "$one is here"
+  touch "$CI_TEST_MEETS/is.$one"
+  for turn in {1..200}; do
+    [[ ! -e "$CI_TEST_MEETS/is.$other" ]] || { echo "$one met $other"; return 0; }
+    sleep 0.1
+  done
+  return 1
 }
 
 # Runs a task with a runtime directory of its own, and has it fail where it leaves the machine
@@ -693,119 +719,145 @@ watched_task() {
 }
 
 cmd_report() {
-  local runtime_id="" os_name="" out_path=""
+  local runtime_id="" os_name="" out_path="" at_once=1
   while (($# > 0)); do
     case "$1" in
       --runtime) runtime_id="$2"; shift 2 ;;
       --os) os_name="$2"; shift 2 ;;
       --out) out_path="$2"; shift 2 ;;
+      --at-once) at_once="$2"; shift 2 ;;
       --) shift; break ;;
       -*) echo "Unknown option: $1" >&2; exit 2 ;;
       *) break ;;
     esac
   done
-  if [[ -z "$runtime_id" || -z "$os_name" || -z "$out_path" || $# -eq 0 ]]; then
-    echo "Usage: $0 report --runtime <id> --os <os> --out <json> <task>..." >&2
+  if [[ -z "$runtime_id" || -z "$os_name" || -z "$out_path" || ! "$at_once" =~ ^[1-9]$ || $# -eq 0 ]]; then
+    echo "Usage: $0 report --runtime <id> --os <os> --out <json> [--at-once <1-9>] <task>..." >&2
     exit 2
   fi
 
   mkdir -p "$(dirname "$out_path")"
-  local log_dir
+  local log_dir total_start
   log_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/ci-task-logs.XXXXXX")"
   # Expand log_dir now so `set -u` never fails on EXIT after `local` goes out of scope.
   # shellcheck disable=SC2064
   trap "rm -rf '$log_dir'" EXIT
-
-  local total_start overall_status="passed" overall_rc=0
   total_start="$(date +%s)"
-  local tasks_json="[]"
 
-  local task task_start task_end duration rc status log_file log_tail
-  for task in "$@"; do
-    task="${task%$'\r'}"
-    log_file="$log_dir/$(printf '%s' "$task" | tr '/ ' '__').log"
-    task_start="$(date +%s)"
-    echo "::group::$task"
-    set +e
-    (
-      set -euo pipefail
-      # The runner is one machine, and the job's own limit keeps nothing of what had run by then.
-      if [[ "$(uname -s)" == Darwin && "$task" != __test/* ]]; then
-        limited "$([[ "$task" == runtime/* ]] && echo 2400 || echo 900)" "$0" run "$task"
-      else
-        watched_task "$task"
+  local -a tasks=("${@%$'\r'}")
+  local at started rc lane lanes=() is_going=1
+  if ((at_once == 1)); then
+    for at in "${!tasks[@]}"; do
+      echo "::group::${tasks[at]}"
+      started="$(date +%s)"
+      set +e
+      runs_task "${tasks[at]}" 2>&1 | tee "$log_dir/$at.log"
+      rc="${PIPESTATUS[0]}"
+      set -e
+      tells_task "$at" "$rc" "$(($(date +%s) - started))"
+    done
+  else
+    # The first is what the others need: nothing runs beside it.
+    takes_tasks 0
+    tells_ended
+    for ((at = 0; at < at_once; at++)); do
+      takes_tasks "${!tasks[@]}" </dev/null &
+      lanes+=("$!")
+    done
+    # They are told of from here alone, so that a lane that is killed holds up no other.
+    while ((is_going)); do
+      is_going=0
+      for lane in "${lanes[@]}"; do
+        ! kill -0 "$lane" 2>/dev/null || is_going=1
+      done
+      tells_ended
+      ((is_going == 0)) || sleep 1
+    done
+    for at in "${!tasks[@]}"; do
+      if [[ ! -e "$log_dir/$at.told" ]]; then
+        echo "nobody was left to say how it ended" >>"$log_dir/$at.log"
+        echo "::group::${tasks[at]}"
+        cat "$log_dir/$at.log"
+        tells_task "$at" 1 0
       fi
-    ) 2>&1 | tee "$log_file"
-    rc="${PIPESTATUS[0]}"
-    set -e
-    echo "::endgroup::"
-    task_end="$(date +%s)"
-    duration=$((task_end - task_start))
+    done
+  fi
+  [[ ! -e "$log_dir/failed" ]]
+}
 
-    if ((rc == 0)); then
-      status="passed"
-      log_tail=""
-    else
-      status="failed"
-      overall_status="failed"
-      overall_rc=1
-      echo "::error::Task $task failed on $runtime_id with exit code $rc"
-      log_tail="$(tail -n 60 "$log_file" 2>/dev/null | tail -c 4000 || true)"
-    fi
+# Runs those of these tasks that nobody else has taken, one after another, and leaves how each ended.
+takes_tasks() {
+  local at started rc
+  for at in "$@"; do
+    mkdir "$log_dir/$at.taken" 2>/dev/null || continue
+    echo "Running ${tasks[at]}"
+    started="$(date +%s)"
+    rc=0
+    # In a shell that has its own output alone: whoever reads this one's waits for nothing left behind.
+    runs_task "${tasks[at]}" >"$log_dir/$at.log" 2>&1 &
+    wait "$!" || rc=$?
+    echo "$rc $(($(date +%s) - started))" >"$log_dir/$at.ending"
+    mv "$log_dir/$at.ending" "$log_dir/$at.ended"
+  done
+}
 
-    if command -v jq >/dev/null 2>&1; then
-      tasks_json="$(jq -n \
-        --argjson prev "$tasks_json" \
-        --arg id "$task" \
-        --arg status "$status" \
-        --argjson exit_code "$rc" \
-        --argjson duration_s "$duration" \
-        --arg log_tail "$log_tail" \
-        '$prev + [{id: $id, status: $status, exit_code: $exit_code, duration_s: $duration_s, log_tail: $log_tail}]')"
-    else
-      tasks_json="$(PREV="$tasks_json" TASK_ID="$task" TASK_STATUS="$status" \
-        TASK_RC="$rc" TASK_DUR="$duration" TASK_TAIL="$log_tail" python3 - <<'PY'
-import json, os
-prev = json.loads(os.environ["PREV"])
-prev.append({
-    "id": os.environ["TASK_ID"],
-    "status": os.environ["TASK_STATUS"],
-    "exit_code": int(os.environ["TASK_RC"]),
-    "duration_s": int(os.environ["TASK_DUR"]),
-    "log_tail": os.environ["TASK_TAIL"],
-})
-print(json.dumps(prev))
-PY
-)"
+# Prints each task that has ended since, whole, and tells the report of it.
+tells_ended() {
+  local at rc seconds
+  for at in "${!tasks[@]}"; do
+    if [[ -e "$log_dir/$at.ended" && ! -e "$log_dir/$at.told" ]]; then
+      read -r rc seconds <"$log_dir/$at.ended"
+      echo "::group::${tasks[at]}"
+      cat "$log_dir/$at.log"
+      tells_task "$at" "$rc" "$seconds"
     fi
   done
-
-  local total_duration=$(( $(date +%s) - total_start ))
-  if command -v jq >/dev/null 2>&1; then
-    jq -n \
-      --arg runtime "$runtime_id" \
-      --arg os "$os_name" \
-      --arg status "$overall_status" \
-      --argjson duration_s "$total_duration" \
-      --argjson tasks "$tasks_json" \
-      '{runtime: $runtime, os: $os, status: $status, duration_s: $duration_s, tasks: $tasks}' \
-      > "$out_path"
-  else
-    RUNTIME="$runtime_id" OS_NAME="$os_name" OVERALL_STATUS="$overall_status" \
-      TOTAL_DUR="$total_duration" TASKS_JSON="$tasks_json" python3 - <<'PY' > "$out_path"
-import json, os
-print(json.dumps({
-    "runtime": os.environ["RUNTIME"],
-    "os": os.environ["OS_NAME"],
-    "status": os.environ["OVERALL_STATUS"],
-    "duration_s": int(os.environ["TOTAL_DUR"]),
-    "tasks": json.loads(os.environ["TASKS_JSON"]),
-}, indent=2))
-PY
-  fi
-
-  return "$overall_rc"
 }
+
+# Ends what is printed of a task, and writes the report with it.
+tells_task() {
+  local at="$1" rc="$2" seconds="$3" status=passed log_tail=""
+  echo "::endgroup::"
+  if ((rc != 0)); then
+    status=failed
+    touch "$log_dir/failed"
+    echo "::error::Task ${tasks[at]} failed on $runtime_id with exit code $rc"
+    log_tail="$(tail -n 60 "$log_dir/$at.log" 2>/dev/null | tail -c 4000 || true)"
+  fi
+  tells_report "$at" "${tasks[at]}" "$status" "$rc" "$seconds" "$log_tail" \
+    "$runtime_id" "$os_name" "$(($(date +%s) - total_start))" "$log_dir" "$out_path"
+  touch "$log_dir/$at.told"
+}
+
+# Writes the report anew after each task, and at once whole: a job whose time is over sends what is
+# there then.
+tells_report() {
+  "$(command -v python3 || command -v python)" - "$@" <<'PY'
+import json, os, sys
+at, task, status, code, seconds, tail, runtime, system, total, kept, out = sys.argv[1:]
+one = {"id": task, "status": status, "exit_code": int(code), "duration_s": int(seconds), "log_tail": tail}
+kept += "/ended.json"
+told = json.load(open(kept)) if os.path.exists(kept) else {}
+told[at] = one
+json.dump(told, open(kept, "w"))
+tasks = [told[key] for key in sorted(told, key=int)]
+status = "passed" if all(one["status"] == "passed" for one in tasks) else "failed"
+said = {"runtime": runtime, "os": system, "status": status, "duration_s": int(total), "tasks": tasks}
+with open(out + ".part", "w") as file:
+    json.dump(said, file, indent=2)
+os.replace(out + ".part", out)
+PY
+}
+
+runs_task() (
+  set -euo pipefail
+  # The runner is one machine, and the job's own limit keeps nothing of what had run by then.
+  if [[ "$(uname -s)" == Darwin && "$1" != __test/* ]]; then
+    limited "$([[ "$1" == runtime/* ]] && echo 2400 || echo 900)" "$0" run "$1"
+  else
+    watched_task "$1"
+  fi
+)
 
 main() {
   local mode="${1:-}"

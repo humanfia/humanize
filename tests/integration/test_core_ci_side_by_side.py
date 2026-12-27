@@ -66,6 +66,8 @@ def _artifact(
 ) -> dict[str, object]:
     return {
         "reason": "compiler-artifact",
+        # As of a package whose directory has another name.
+        "package_id": f"path+file://{at}#named@0.1.0",
         "manifest_path": str(at / "Cargo.toml"),
         "target": target,
         "profile": {"test": test},
@@ -88,9 +90,27 @@ def test_each_is_run_where_cargo_runs_it_and_said_whole(tmp_path: Path) -> None:
     for name in ("lib", "a", "b"):
         assert f"{name} 1\n{name} 2\n{name} 3\n" in said
     assert f"\n{tmp_path / 'one'}\n" in said
-    assert f"\nof one in {tmp_path / 'one'}\n" in said
+    assert f"\nof named in {tmp_path / 'one'}\n" in said
     assert "documented: test --locked --doc -p one, of none\n" in said
     assert "\n4 ran in " in said
+
+
+def test_each_has_directories_of_its_own_where_that_is_asked(tmp_path: Path) -> None:
+    """What one keeps for the machine, a controller or a socket, is not what another finds."""
+    says = 'for at in "$HOME" "$XDG_RUNTIME_DIR" "$TMPDIR"; do echo "at $at"; echo > "$at/x"; done'
+    scripts = dict.fromkeys(("a", "b", "c"), says)
+    apart = tmp_path / "apart"
+    apart.mkdir()
+    status, said = _ran(_asks(tmp_path, scripts, "--apart", str(apart)))
+    assert status == 0, said
+    given = [
+        Path(line.removeprefix("at "))
+        for line in said.splitlines()
+        if line.startswith("at ")
+    ]
+    assert len(set(given)) == 9
+    assert {at.parent for at in given} == {apart}
+    assert {at.stat().st_mode & 0o777 for at in given} == {0o700}
 
 
 def test_one_that_fails_keeps_no_other_from_being_run(tmp_path: Path) -> None:

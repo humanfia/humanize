@@ -508,6 +508,31 @@ def test_what_the_daemon_s_check_leaves_out_is_a_check_beside_it() -> None:
     assert '"$scripts/chance"' in body
 
 
+def test_the_mac_runs_every_rust_test_and_lints_every_crate() -> None:
+    """One machine for all of them: what a task of it leaves out no other has."""
+    run = CI_RUN_TASK.read_text()
+    tests, lint, desktop = (
+        run.split(f"task_runtime_macos_{one}() {{", 1)[1].split("\n}\n", 1)[0]
+        for one in ("rust", "lint", "desktop")
+    )
+    crates = re.search(r"^MAC_CRATES=\((.*)\)$", run, re.MULTILINE)
+    assert crates
+    named = {
+        tomllib.loads((ROOT / one / "Cargo.toml").read_text())["package"]["name"]
+        for one in tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"][
+            "members"
+        ]
+    }
+    assert {*crates[1].split(), "hmz-desktop"} == named
+    assert "--without" not in tests
+    assert '"${MAC_CRATES[@]}"' in tests
+    for told in ("cargo fmt --check", "cargo clippy --locked", "-p hmz-desktop"):
+        assert told in lint
+    assert '"${MAC_CRATES[@]/#/--package=}"' in lint
+    assert "--all-targets -- -D warnings" in lint
+    assert "cargo test --locked -p hmz-desktop" in desktop
+
+
 def test_a_script_of_ci_is_not_changed_without_a_check() -> None:
     """One that no filter names could be broken, and `merge-ready` pass."""
     listed = subprocess.run(
@@ -630,13 +655,15 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
         "e2e/web-webkit-2-of-2",
     ):
         assert required in ubuntu_tasks, f"{required} missing from ubuntu runtimes"
-    # `runtime/macos-rust` runs all that `hmz-daemon` does, on Linux a task of its own.
+    # `runtime/macos-rust` runs all that `hmz-daemon` does, on Linux tasks of their own.
     for required in ("hmz-daemon", "hmz-daemon/alone", "hmz-daemon/differential"):
         assert required in ubuntu_tasks, f"{required} missing from ubuntu runtimes"
-    for required in ("runtime/macos-rust", "runtime/macos-desktop"):
+    for part in ("build", "rust", "lint", "desktop"):
+        required = f"runtime/macos-{part}"
         assert required in macos_tasks, f"{required} missing from macos runtimes"
-    # It builds the programs that the suites after it run.
-    assert macos_tasks[0] == "runtime/macos-rust"
+    # It builds the programs that the others run, several of them at once: nothing runs beside it.
+    assert macos_tasks[0] == "runtime/macos-build"
+    assert {str(r["id"]) for r in runtimes if "at_once" in r} == {"macos-0"}
     assert "runtime/windows-desktop" in windows_tasks
 
 

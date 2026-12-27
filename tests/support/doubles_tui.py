@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-import html
 import inspect
 import json
 import os
@@ -40,9 +39,12 @@ import re
 import sys
 import tempfile
 import time
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from rich.cells import cell_len
+from textual._compositor import LayoutUpdate
 from textual.widgets import OptionList
 
 from hmz.tui import Humanize
@@ -147,12 +149,6 @@ SIZE = (100, 40)
 #: How long anything here waits for the interface before failing the test. A ceiling only:
 #: on a loaded machine the stand-in CLI the interface first asks can take 20s to answer.
 PATIENCE = 60.0
-
-#: One run of text in a screenshot: where it starts, on which row, and what it says.
-_TEXT = re.compile(r'<text[^>]*? x="([\d.]+)" y="([\d.]+)"[^>]*>([^<]*)</text>')
-
-#: How wide one terminal cell is drawn in a screenshot.
-_CELL = 12.2
 
 _STAND_IN = """
 import json, os, re, shutil, sys, time, uuid
@@ -544,19 +540,28 @@ def trail(*steps: str) -> str:
 
 
 def screen(app: App[Any]) -> str:
-    """Everything on the screen now, as plain text, one terminal row per line."""
-    lines: dict[float, dict[int, str]] = {}
-    for x, y, said in _TEXT.findall(app.export_screenshot()):
-        if said.strip("\n"):
-            lines.setdefault(float(y), {})[round(float(x) / _CELL)] = html.unescape(
-                said
-            )
+    """Everything on the screen now, as plain text, one terminal row per line.
+
+    What `App.export_screenshot` draws, its title under the first row, without a picture made of it:
+    a test looks here every few hundredths of a second, and would have a core busy with drawing.
+    """
     drawn: list[str] = []
-    for _, parts in sorted(lines.items()):
-        line = ""
-        for column, said in sorted(parts.items()):
-            line = line.ljust(column) + said
+    update = app.screen._compositor.render_update(  # noqa: SLF001 -- as export_screenshot
+        full=True,
+        screen_stack=app._background_screens,  # noqa: SLF001 -- as export_screenshot
+    )
+    assert isinstance(update, LayoutUpdate)
+    for row, strips in enumerate(update.strips):
+        line, column = "", 0
+        for text, _, control in chain.from_iterable(strips):
+            if control:
+                continue
+            if text.strip(" "):
+                line = line.ljust(column) + text
+            column += cell_len(text)
         drawn.append(line.replace("\xa0", " ").rstrip())
+        if row == 0:
+            drawn.append(" " * (app.size.width // 2 + 1) + app.title)
     return "\n".join(one for one in drawn if one)
 
 
