@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 import itertools
 import json
 import os
@@ -70,6 +71,17 @@ LETS_GO = 3.0
 
 #: What each side starts under, and writes its files' modes by, whoever runs this.
 UMASK = 0o022
+
+
+@functools.cache
+def real_git() -> str:
+    """The system's git: on a Mac the one that its shim at /usr/bin runs."""
+    if sys.platform != "darwin":
+        return "/usr/bin/git"
+    said = subprocess.run(
+        ["/usr/bin/xcrun", "--find", "git"], check=True, capture_output=True, text=True
+    )
+    return said.stdout.strip()
 
 
 def listener(at: Path) -> int | None:
@@ -357,6 +369,11 @@ class Side:
             )
             shell.chmod(0o755)
             self.env["SHELL"] = str(shell)
+            # Its git is a shim too, which keeps where the real one is in a directory that a fence
+            # lets nobody write, and says so to whoever runs it there once that is not kept.
+            git = self.bin / "git"
+            git.write_text(f'#!/bin/sh\nexec "{real_git()}" "$@"\n')
+            git.chmod(0o755)
 
     @staticmethod
     def _made(above: Path) -> Path:
