@@ -333,12 +333,10 @@ pub fn protects_skills(url: &str) -> Result<(), String> {
         },
         _ => return Ok(()),
     };
-    Err(format!("{}: {}", shown(url), unprotected(&refused)))
-}
-
-/// Why nothing is fetched by a scheme.
-pub fn unprotected(scheme: &str) -> String {
-    format!("{scheme} is refused, as nothing protects it on the way: https, ssh or file")
+    let url = shown(url);
+    Err(format!(
+        "{url}: {refused} is refused, as nothing protects it on the way: https, ssh or file"
+    ))
 }
 
 /// The host a repository is asked of, as git reads its URL, in small letters: "" for a path, and

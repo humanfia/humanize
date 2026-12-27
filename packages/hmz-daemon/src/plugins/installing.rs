@@ -13,7 +13,7 @@ use crate::api::DaemonApp;
 use crate::catalog::archive::opened;
 use crate::catalog::digest::blake2b;
 use crate::catalog::download::download;
-use crate::catalog::git;
+use crate::catalog::git::{self, Named};
 use crate::catalog::installing::{RECORD, STALE, setup, written};
 use crate::catalog::manifest::{Manifest, read};
 use crate::catalog::names::quoted;
@@ -207,7 +207,8 @@ impl Wanted {
         let places = &self.catalog.places;
         match source {
             Source::Git(of) => {
-                let checkout = git::pinned(&self.catalog.pins(), &of.url, of.at.as_deref())?;
+                let (pins, at) = (self.catalog.pins(), of.at.as_deref());
+                let checkout = git::pinned(Named::ByUser, &pins, &of.url, at)?;
                 let at = git::inside(&checkout, &of.within);
                 if at.exists() && !is_within(&at, &checkout) {
                     let url = crate::catalog::names::plain(&of.url);
