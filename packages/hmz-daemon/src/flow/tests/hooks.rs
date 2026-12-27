@@ -394,6 +394,7 @@ async fn at_once(wire: &Wire, call: &serde_json::Value, session: &serde_json::Va
             "session.status" => json!({"session": session}),
             "session.keep" => json!({"call": id, "session": session}),
             "env.status" => json!({"env": call["default_env"]["env"]}),
+            "env.amount" => json!({"env": call["default_env"]["env"], "of": "gpu_count"}),
             "outworlder.status" => json!({"outworlder": call["agents"]["user"]["outworlder"]}),
             other => panic!("{other} is not called here"),
         };

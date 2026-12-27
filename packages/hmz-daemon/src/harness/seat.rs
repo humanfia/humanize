@@ -8,9 +8,9 @@ use async_trait::async_trait;
 use hmz_wire::Fault;
 use hmz_wire::harness::{
     self, Charge, ErrorKind, Event, GivenSkill, HarnessAt, HarnessRan, HookInvokeParams, Kept,
-    Nothing, Profile, SessionCloseParams, SessionMoveParams, SessionMoveResult, SessionOpenParams,
-    SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnProcess, TurnResult,
-    TurnStartParams, Verdict, method,
+    Nothing, Printed, Profile, SessionCloseParams, SessionMoveParams, SessionMoveResult,
+    SessionOpenParams, SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnProcess,
+    TurnResult, TurnStartParams, Verdict, method,
 };
 use serde_json::{Map, Value, json};
 
@@ -25,6 +25,7 @@ use crate::seam::env::Placement;
 use crate::seam::failure::Lost;
 use crate::seam::record::SessionLine;
 use crate::session::lock;
+use crate::store::bundle::Strikes;
 
 /// How long a turn given up is waited for to stop, before its driver is taken for hung.
 const STOPPING: Duration = Duration::from_secs(60);
@@ -121,6 +122,8 @@ pub(super) struct Seat {
     talk: Weak<Talk>,
     opening: tokio::sync::Mutex<()>,
     state: Mutex<State>,
+    /// What is struck out of what its CLI writes.
+    strikes: Mutex<Arc<Strikes>>,
 }
 
 /// A session being opened. Given up before it is answered, it may have come to be all the same, so
@@ -280,6 +283,7 @@ impl Seat {
             talk,
             opening: tokio::sync::Mutex::default(),
             state: Mutex::new(state),
+            strikes: Mutex::default(),
         })
     }
 
@@ -536,6 +540,10 @@ impl Seat {
             carry_on: from.carry_on,
             regain: from.regain.then_some(true),
         };
+        let account = asked.agent.account.as_ref();
+        if let Some(env) = account.and_then(|one| one.env.as_ref()) {
+            Arc::make_mut(&mut lock(&self.strikes)).learns(env.values());
+        }
         // Before it is asked for: what the driver says of it may come ahead of the answer.
         let route: Weak<dyn Route> = self.me.clone();
         driving.routes(&id, route);
@@ -774,6 +782,13 @@ impl Route for Seat {
         let flight = self.talk.upgrade().and_then(|talk| talk.flight());
         if let (Some(flight), Ok(pid)) = (flight, i32::try_from(process.pid)) {
             flight.hosts(&process.turn_id, pid);
+        }
+    }
+
+    fn printed(&self, line: Printed) {
+        if let Some(talk) = self.talk.upgrade() {
+            let strikes = lock(&self.strikes).clone();
+            talk.wrote(&strikes.struck(&line.text));
         }
     }
 

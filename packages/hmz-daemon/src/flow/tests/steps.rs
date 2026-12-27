@@ -385,6 +385,9 @@ impl AgentSession for Session {
         self.interrupted.store(true, Ordering::SeqCst);
         self.steps.moved.notify_waiters();
     }
+    async fn rests(&self) {
+        self.interrupt();
+    }
     async fn close(&self) {
         self.interrupt();
         if !self.closed.swap(true, Ordering::SeqCst) {

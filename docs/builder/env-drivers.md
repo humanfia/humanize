@@ -49,7 +49,7 @@ address = '[a-z0-9-]+'                 # -e box=sandbox@[<address>]/<path>
 | `name` | yes | What it is shown as. |
 | `description` | no | One line about it. |
 | `url` | no | Where it is published: `git+<scheme>://<repository>[@<ref>][#<dir>]`, or an `https://` URL of an archive. |
-| `dependencies` | no | [PEP 508](https://peps.python.org/pep-0508/) requirements its module imports beyond the standard library, pydantic and hmz. |
+| `dependencies` | no | [PEP 508](https://peps.python.org/pep-0508/) requirements its module imports beyond the standard library, pydantic and hmz. One at a private `git+` URL needs a [sign-in kept for its host](../reference/environment.md#repositories-somebody-else-names). |
 | `requires-python` | no | The Python versions it runs on. A driver that excludes the Python hmz runs drivers on is skipped, and refused when installed. |
 | `driver.object` | yes | `<module>:<attr>`, the module a dotted path from the package's root: an `EnvDriver`, or a class whose instance made with no arguments is one. |
 | `driver.env-mixins` | no | The machine mixins of `hmz.flows` a role on it may declare: `cpu` (`CPUEnvMixin`), `memory` (`MemoryEnvMixin`), `gpu` (`GPUEnvMixin`), `image` (`ImageEnvMixin`). `ComputeEnvMixin` needs `cpu` and `memory`, `AcceleratedEnvMixin` those and `gpu`. A role that declares one the list leaves out is refused on this driver before the run starts, and never falls back onto it; so is one of a flow that is called. Default none: with no list at all, the driver serves none. A `format = "0"` package with no list may still be given, with `-e`, as a `fallback` or as the flow's own default, for a role that declares one, but is never chosen by itself for it. |

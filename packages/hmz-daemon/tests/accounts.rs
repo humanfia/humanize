@@ -699,6 +699,47 @@ fn a_cli_is_asked_what_it_runs_as_an_account() {
     );
 }
 
+/// `accounts.preview` and `accounts.copy`: `opencode` and `mimo` go to an exported OpenAI address
+/// with OpenAI's own models and API alone, so an account of one is not for them, whichever name it
+/// has. A key without an address is, and every other CLI that reads the address is offered both.
+#[test]
+fn an_openai_address_is_not_offered_to_opencode_or_mimo() {
+    let env = IsolatedEnv::new();
+    settings(&env, "");
+    let reads = json!({"ambient": ["OPENAI_API_KEY", "OPENAI_BASE_URL"]});
+    let _all = ["one", "two", "opencode", "mimo"]
+        .map(|name| Driver::install(&env, name, 5, &[], json!({"profile": reads})));
+    let _daemon = daemon(&env);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let mut offered = |names: Value| {
+        let asked = json!({"cli": "one", "way": "env", "names": names});
+        let said = client.does("accounts.preview", asked)["serves"].clone();
+        let mut clis: Vec<String> = serde_json::from_value(said).unwrap();
+        clis.sort();
+        clis
+    };
+    assert_eq!(
+        offered(json!(["OPENAI_API_KEY"])),
+        ["mimo", "opencode", "two"]
+    );
+    for address in ["OPENAI_BASE_URL", "OPENAI_API_BASE"] {
+        assert_eq!(offered(json!(["OPENAI_API_KEY", address])), ["two"]);
+    }
+
+    let answers = json!({"OPENAI_API_KEY": KEY, "OPENAI_BASE_URL": "https://plan.example"});
+    let asked = json!({"cli": "one", "name": "plan", "way": "env", "answers": answers});
+    client.does("accounts.create", asked);
+    let copy = |into: &str| json!({"cli": "one", "name": "plan", "into": into});
+    client.does("accounts.copy", copy("two"));
+    for into in ["opencode", "mimo"] {
+        let why = format!("one/plan cannot be used with {into}");
+        refused(&mut client, "accounts.copy", copy(into), 400, &why);
+        let kept = env.data.join("hmz/providers").join(into);
+        assert!(!kept.join("plan").exists(), "{into}");
+    }
+}
+
 /// A CLI whose driver cannot list its models is asked nothing.
 #[test]
 fn a_cli_that_cannot_be_asked_says_so() {

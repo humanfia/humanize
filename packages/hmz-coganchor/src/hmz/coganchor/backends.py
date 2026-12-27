@@ -842,6 +842,14 @@ def _speaks(name: str) -> Profile:
     )
 
 
+#: The address an account may hold that a backend reads and yet cannot be run at: these two go
+#: to it for OpenAI's own models and no other, over an API that few besides OpenAI speak.
+_UNSERVED: Mapping[str, str] = {
+    "opencode": "OPENAI_BASE_URL",
+    "mimo": "OPENAI_BASE_URL",
+}
+
+
 def serves(env: Mapping[str, str], backend: str) -> dict[str, str] | None:
     """What one account would be, spelled as another backend reads it.
 
@@ -859,7 +867,7 @@ def serves(env: Mapping[str, str], backend: str) -> dict[str, str] | None:
       The same account under the names that backend reads, or None where it could not be run
       as that backend at all -- because the backend is not one Humanize drives, because the
       account holds nothing but files, or because one of the things it holds is a credential
-      that backend has no name for.
+      that backend has no name for, or an address it could not be run at.
     """
     profile = named(backend)
     if profile is None or not env:
@@ -868,7 +876,7 @@ def serves(env: Mapping[str, str], backend: str) -> dict[str, str] | None:
     held: dict[str, str] = {}
     for variable, value in env.items():
         under = next((one for one in alike(variable) if one in reads), "")
-        if not under:
+        if not under or under == _UNSERVED.get(profile.name):
             return None
         held[under] = value
     return held

@@ -164,33 +164,12 @@ def unmade(mine: Any) -> object:
     return {"mode": "0o600", "text": text} if mine == "<absent>" else None
 
 
-def driven(mine: Any) -> object:
-    """The records of an agent on another machine as they are told of one here.
-
-    Where its harness ran is not said as it is opened, being known only of a turn
-    (harnessdriver/openrpc.json). What a CLI writes on stderr is in `host.log`
-    (docs/reference/files.md), and is not told as what the host printed.
-    """
-    kept = []
-    for one in mine:
-        if one["type"] == "printed" and one["text"] == UNMADE:
-            continue
-        said = {**one, "seq": len(kept)} if "seq" in one else dict(one)
-        if one["type"] == "opened":
-            said["harness"] = ""
-        kept.append(said)
-    return kept
-
-
 @case(
     drives=True,
     differs={
-        r"/told/\d+/records": (
-            (
-                "harnessdriver/openrpc.json and docs/reference/files.md: where a harness runs is "
-                "known of a turn, and what a CLI writes on stderr is in `host.log`"
-            ),
-            driven,
+        r"/told/\d+/records/\d+/harness": (
+            "harnessdriver/openrpc.json: where a harness runs is known of a turn, not as it opens",
+            "",
         ),
         r"/files/data/hmz/epics/<root>-project/<stamp \d+>/host\.log": (
             "docs/reference/files.md: what the CLIs it started wrote to standard error",

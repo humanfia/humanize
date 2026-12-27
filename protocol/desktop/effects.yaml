@@ -70,6 +70,11 @@ env:
     - APPDATA
     - LOCALAPPDATA
     - TMPDIR
+    - TEMP  # on an ssh host, where its daemon is looked for
+    - TMP  # the same
+    - XDG_RUNTIME_DIR  # in WSL and on an ssh host, where the daemon there is looked for
+    - HTTPS_PROXY  # the login environment, or `https_proxy`: what uv is downloaded through
+    - ALL_PROXY  # the same, or `all_proxy`, where neither of those is set
   write:
     - WSL_UTF8  # on `wsl.exe` asked whether WSL is there
     - UV_NO_MODIFY_PATH  # on the script installing hmz on an ssh host
@@ -78,7 +83,7 @@ env:
 subprocess:
   exec:
     - ${SHELL}  # -ilc once per launch; -lc for `hmz daemon connect --stdio`
-    - /bin/sh
+    - /bin/sh  # the app's own scripts, here and in WSL; and the shell of a user whose SHELL is not set
     - wsl.exe
     - /usr/bin/env  # `env -i`, in WSL
     - hmz
@@ -86,6 +91,27 @@ subprocess:
     - ssh
     - /usr/bin/open
     - "{update:installer}"  # Windows
+    # What those scripts start, in WSL and on the host of an ssh route:
+    - cat  # in WSL: a downloaded uv written, the record of a daemon and the receipt of `uv tool` read
+    - chmod  # in WSL: that uv
+    - curl  # on the host of an ssh route, the install: uv's installer, where that host has no uv
+    - dirname  # in WSL: where that receipt is
+    - env  # `env -0`, by the login shell asked for its environment once per launch
+    - getconf  # on the host of an ssh route, the probe: a Mac's own temporary directory
+    - head  # on the host of an ssh route, the probe
+    - id  # in WSL, and on the host of an ssh route: who the user is there
+    - mkdir  # in WSL: where that uv goes
+    - mktemp  # in WSL: a file for what uv says
+    - mv  # in WSL: that uv, put in its place
+    - ps  # on the host of an ssh route, the probe: whether the daemon it found still runs
+    - readlink  # in WSL: where `hmz` leads
+    - rm  # in WSL: that file, and a uv half written
+    - sed  # on the host of an ssh route, the probe
+    - sh  # on the host of an ssh route: the probe and the install, by this name; and uv's installer, piped to it
+    - sha256sum  # in WSL: whether that uv is the one meant
+    - sleep  # in WSL: 3 s for uv to stop in, as the app quits
+    - tail  # in WSL: what uv says, as it says it; on the host of an ssh route, the probe
+    - wget  # on the host of an ssh route, the install: the same installer, where that host has no curl
   ipc:
     - stdio://hmz  # `hmz daemon connect --stdio [--route <route>]`
     - "stdio://{ssh,wsl.exe}"

@@ -5,10 +5,13 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 #: Where the flows of a project are.
 SHELF = ".hmz/flows"
+
+#: The seconds the budget of a flow gives it where nothing else is asked for.
+DURATION = 60
 
 
 @dataclass(frozen=True)
@@ -22,6 +25,7 @@ class Written:
       task: What it is to do.
       given: Everything else its line says; None where the roles it declares decide.
       holds: Whether it comes to a moment where it waits to be killed, and is resumed after.
+      duration: How many seconds its budget gives it.
     """
 
     name: str
@@ -30,6 +34,13 @@ class Written:
     task: str = "Add a discount code"
     given: tuple[str, ...] | None = None
     holds: bool = False
+    duration: int = DURATION
+
+    def lasting(self, duration: int) -> Written:
+        """The same with a budget of so many seconds, on a machine that may be busy."""
+        old, new = f"budget.duration={DURATION}", f"budget.duration={duration}"
+        given = self.given and tuple(one.replace(old, new, 1) for one in self.given)
+        return replace(self, given=given, duration=duration)
 
     @property
     def digest(self) -> str:

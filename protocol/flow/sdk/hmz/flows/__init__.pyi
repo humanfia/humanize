@@ -1961,15 +1961,15 @@ class FilesEnvMixin(Protocol):
 class RewindableEnvMixin(Protocol):
     """An interface only: granted through `GitEnvMixin`, and refused without it.
 
-    Ignored files and a top-level `.hmz/` are neither recorded nor removed. Every
-    method raises `RewindError` outside a git worktree, for a ref or name git refuses,
-    and where git fails.
+    Ignored files and every `.hmz/`, in whichever directory, are neither recorded,
+    written nor removed, tracked or not. Every method raises `RewindError` outside a
+    git worktree, for a ref or name git refuses, and where git fails.
     """
 
     async def snapshot(self, name: str | None = None) -> str:
         """Record the whole worktree and return the ref `refs/hmz/snapshots/<name>`.
 
-        Records the commit checked out, the index and every non-ignored file,
+        Records the commit checked out, the index and every other non-ignored file,
         untracked included, changing none of them. A kept `name` is replaced; `None`
         picks `<UTC timestamp>-<4 hex digits>`, ordered as taken. hmz never removes a
         snapshot otherwise.
@@ -1980,7 +1980,7 @@ class RewindableEnvMixin(Protocol):
 
         A snapshot restores its commit, index and files (untracked as untracked);
         another commit is checked out with a matching index. The branch checked out
-        moves to it, non-ignored files not in it are removed, and a merge, cherry-pick
+        moves to it, other non-ignored files not in it are removed, and a merge, cherry-pick
         or revert in progress is abandoned. A rewind git refuses part way leaves
         `HEAD` where it was. A `ref` empty or starting with `-` is refused.
         """
@@ -2055,6 +2055,10 @@ class CPUEnvMixin(Protocol):
     Resource attributes, here and below, may be set under their `_` names, are read
     only where their mixin is declared, and an environment that does not meet them is
     refused with `ResourceUnmet` before any agent starts.
+
+    On an environment a flow is handed, `cpu_count`, `memory`, `gpu_count` and `gpu_memory`
+    are what its machine has, whether its role declares them or not: 1 CPU, and 0 of the
+    others, where that is not known.
     """
 
     cpu_count: ClassVar[int] = 1

@@ -1070,3 +1070,28 @@ async fn a_worktree_whose_name_ends_in_a_newline_is_the_one_meant() {
     assert_eq!(fs::read_to_string(at.join("a")).unwrap(), "two\n");
     assert_eq!(tree.reads("a").as_deref(), Some("mine\n"));
 }
+
+/// REQ-DAEMON-034: a file whose directory was moved, with a link left there, is as it was to who looks
+/// through the link, and is put back all the same once that goes.
+#[tokio::test]
+async fn req_daemon_034_a_directory_moved_and_linked_to_is_put_back() {
+    let tree = Tree::new();
+    for name in ["a/x", "a/in/x", "b"] {
+        tree.puts(name, "one\n");
+    }
+    tree.commits();
+    fs::rename(tree.at.join("a"), tree.at.join("moved")).unwrap();
+    std::os::unix::fs::symlink("moved", tree.at.join("a")).unwrap();
+    let env = tree.home.envs.local(&tree.at).await.unwrap();
+    let kept = env.snapshot(Some("kept")).await.unwrap();
+    for to in ["HEAD", &kept, "HEAD"] {
+        env.rewind(to, false).await.unwrap();
+        let led = (to == kept).then(|| PathBuf::from("moved"));
+        assert_eq!(fs::read_link(tree.at.join("a")).ok(), led, "{to}");
+        for name in ["a/x", "a/in/x"] {
+            assert_eq!(tree.reads(name).as_deref(), Some("one\n"), "{name}, {to}");
+        }
+        assert_eq!(tree.at.join("moved").exists(), to == kept, "{to}");
+    }
+    env.close().await;
+}

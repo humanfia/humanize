@@ -207,6 +207,9 @@ pub trait Watch: Send + Sync {
     /// A session said something.
     fn said(&self, session: &Arc<dyn AgentSession>, said: &Said);
 
+    /// The CLI of a session wrote a line to its standard error, with no credential in it any more.
+    fn wrote(&self, session: &Arc<dyn AgentSession>, line: &str);
+
     /// A session was closed: it says nothing more.
     fn closed(&self, session: &Arc<dyn AgentSession>);
 
@@ -229,6 +232,7 @@ pub struct Unwatched;
 impl Watch for Unwatched {
     fn opened(&self, _session: &Arc<dyn AgentSession>, _about: &Opened) {}
     fn said(&self, _session: &Arc<dyn AgentSession>, _said: &Said) {}
+    fn wrote(&self, _session: &Arc<dyn AgentSession>, _line: &str) {}
     fn closed(&self, _session: &Arc<dyn AgentSession>) {}
     async fn may_begin(&self, _session: &Arc<dyn AgentSession>, _takes: bool) -> Vec<String> {
         Vec::new()
@@ -317,6 +321,10 @@ pub trait AgentSession: Send + Sync {
 
     /// Stops the turn in flight, if any, which then fails.
     fn interrupt(&self);
+
+    /// Stops the turn in flight, if any, by ending whatever its harness runs for the conversation.
+    /// That can still be kept, or go on in another turn.
+    async fn rests(&self);
 
     /// Ends the session, interrupting a turn in flight. Again, it does nothing.
     async fn close(&self);

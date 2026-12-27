@@ -6,7 +6,8 @@
 A task is what to do: `return`, `raise`, `fail`, `print`, which writes to its standard error
 too, or `wait` until it is given up, once `waiting` is there; `catch` waits so too, and returns
 as it is given up. Its agent `worker` is told `echo <task>` first: its answer is the value.
-At `works` it is told `wait` instead, which leaves its turn open. At `dies` its process ends with
+At `works` it is told `wait` instead, which leaves its turn open, and at `do ...` that itself,
+whose answer it returns. At `dies` its process ends with
 status 3 once that is over. It fails with what its agent cannot be opened or asked for.
 
 Every call it takes is kept in `heard.jsonl`, and each time it starts its pid in `workers`.
@@ -22,6 +23,7 @@ Where these are there, as when its flow is imported or once it is told to stop:
   `called.json`: its `flow`, and the roles of its own whose environments that is given as its
   `flow_env` and, by role, as its `envs`.
 - `keeps`: it keeps its session in `kept.json`, which the next epic carries on.
+- `calls`: it calls the flow this names first, and fails where that is not to be had.
 - `deaf`: it does not say that its flow was given up, for as long as this is there.
 """
 
@@ -50,6 +52,13 @@ def answered(method: str, params: dict) -> dict:
     return {
         "error": {"code": -32601, "message": method, "data": {"kind": "MethodNotFound"}}
     }
+
+
+def said_of(task: str) -> str:
+    """What the agent is told of a task."""
+    if task == "works":
+        return "wait"
+    return task if task.startswith("do ") else f"echo {task}"
 
 
 def keeps(name: str, pid: int) -> None:
@@ -150,7 +159,7 @@ def main() -> None:
         turn = {
             "agent": agent,
             "session": session,
-            "prompt": "wait" if run["task"] == "works" else f"echo {run['task']}",
+            "prompt": said_of(run["task"]),
             "default_env": call["default_env"]["env"],
         }
         if (HERE / "efforts").exists():
@@ -174,10 +183,23 @@ def main() -> None:
             subprocess.run(["/bin/sh", "-c", "echo by another >&2"], check=True)
         if run["task"] == "dies":
             os._exit(3)
-        returns = run["task"] in ("return", "print")
+        if (HERE / "calls").exists():
+            ref = (HERE / "calls").read_text()
+            found = answer("flow.resolve", {"ref": ref, "from": str(HERE)})
+            if "error" in found:
+                asks("call.end", {"call": call["call"], "ok": False})
+                return {"error": found["error"]}
+            other = {**spec, "ref": ref, "name": "other", "agents": []}
+            other["at"] = found["result"]["at"]
+            begun = {"parent": call["call"], "flow": other, "task": "x"}
+            begun |= {"agents": {}, "envs": {}, "pools": {}}
+            begun["default_env"] = call["default_env"]["env"]
+            called = asks("call.begin", {**begun, "digest": "other"})
+            asks("call.end", {"call": called["call"], "ok": True})
+        returns = run["task"] in ("return", "print") or run["task"].startswith("do ")
         asks("call.end", {"call": call["call"], "ok": returns})
         match run["task"]:
-            case "return" | "print":
+            case _ if returns:
                 return {"result": {"value": said}}
             case "raise":
                 kind, code, why = "Raised", -32603, "no such thing"

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::catalog::git;
+use crate::catalog::git::{self, Named};
 use crate::catalog::placing::Turn;
 use crate::places::atomic_write;
 
@@ -31,16 +31,19 @@ type Kept = BTreeMap<String, Asked>;
 /// a listing which waited on a repository undoes nothing an install found meanwhile.
 pub struct Tags {
     at: PathBuf,
+    /// Who named the repositories.
+    named: Named,
     kept: Kept,
     asked: HashSet<String>,
     found: Kept,
 }
 
 impl Tags {
-    pub fn new(at: PathBuf) -> Self {
+    pub fn new(at: PathBuf, named: Named) -> Self {
         let kept = read(&at);
         Self {
             at,
+            named,
             kept,
             asked: HashSet::new(),
             found: Kept::new(),
@@ -61,7 +64,7 @@ impl Tags {
             return Ok(Vec::new());
         }
         self.asked.insert(url.to_owned());
-        let said = git::tags(url);
+        let said = git::tags(self.named, url);
         match &said {
             Ok(tags) => held.tags = Some(tags.clone()),
             Err(why) => held.error.clone_from(why),
@@ -119,9 +122,9 @@ impl Tags {
 
 /// Asks every repository there is something kept of for its tags again. What is kept of one that
 /// does not answer stays.
-pub fn renews(at: &Path) {
+pub fn renews(at: &Path, named: Named) {
     let asked = read(at).into_keys();
-    let said = asked.filter_map(|url| Some((git::tags(&url).ok()?, url)));
+    let said = asked.filter_map(|url| Some((git::tags(named, &url).ok()?, url)));
     let said: Vec<_> = said.collect();
     if said.is_empty() {
         return;
@@ -166,8 +169,8 @@ mod tests {
         let commit = theirs.commit();
         theirs.git(&["tag", "v1"]);
         let (url, at) = (theirs.url(), root.path().join("kept/tags.json"));
-        let mut lists = Tags::new(at.clone());
-        let mut installs = Tags::new(at.clone());
+        let mut lists = Tags::new(at.clone(), Named::ByUser);
+        let mut installs = Tags::new(at.clone(), Named::ByUser);
         let all = lists.of(&url, true).unwrap();
         installs.mark(&url, &commit, "x", "it holds none");
         installs.resolve(&url, "main", &commit);
@@ -175,7 +178,7 @@ mod tests {
         lists.save();
         // It is not asked again.
         fs::remove_dir_all(&theirs.0).unwrap();
-        let mut kept = Tags::new(at);
+        let mut kept = Tags::new(at, Named::ByUser);
         assert_eq!(kept.of(&url, true).unwrap(), all);
         assert_eq!(all, [("v1".to_owned(), commit.clone())]);
         assert_eq!(kept.bad(&url, &commit, "x"), Some("it holds none"));

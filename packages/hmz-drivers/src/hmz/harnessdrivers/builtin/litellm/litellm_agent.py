@@ -21,7 +21,8 @@ trace read it.
 The account is whatever litellm is handed: under an account of Humanize's, its key, its
 gateway or its cloud, passed on the call rather than through the environment -- a turn is a
 call in this process, and this process's environment is everybody's. The address goes with it,
-so that no variable leads an account's key anywhere but to its own provider. With no account,
+so that no variable leads an account's key anywhere but to its own provider; nor does one add an
+organization or a header to it, or take the place of it. With no account,
 litellm reads the variables it always reads, which is the machine's own account for every
 vendor it speaks. A variable is one somebody exported: litellm is kept from the `.env` it
 would load by itself.
@@ -105,6 +106,10 @@ class _LiteLLM(Protocol):
     def completion(self, **kwargs: object) -> Iterable[object]: ...
 
     def supports_response_schema(self, model: str) -> bool: ...
+
+    def get_model_info(
+        self, model: str, custom_llm_provider: str
+    ) -> Mapping[str, object]: ...
 
     @property
     def model_cost(self) -> Mapping[str, object]: ...
@@ -468,7 +473,7 @@ class LiteLLMSession(SessionBase):
         """The litellm model string this turn is sent to, as :func:`litellm_params.spelled` says."""
         return litellm_params.spelled(self._agent.config.model, self._agent.provider)
 
-    def _credentials(self, module: _LiteLLM, model: str) -> dict[str, str]:
+    def _credentials(self, module: _LiteLLM, model: str) -> dict[str, object]:
         """What the account this turn runs under is, as litellm's own parameters.
 
         Passed on the call rather than set in the environment, which is this process's and
@@ -480,8 +485,9 @@ class LiteLLMSession(SessionBase):
           model: The model the turn is sent to.
 
         Raises:
-          Failed: For an account made some way this backend does not offer, or while every
-            call of litellm's is sent to its proxy.
+          Failed: For an account made some way this backend does not offer, while every
+            call of litellm's is sent to its proxy, or while a variable names a sign-in litellm
+            puts before the account's.
         """
         provider = self._agent.provider
         if provider is None:
@@ -492,9 +498,22 @@ class LiteLLMSession(SessionBase):
                     f"{_PROXIED} has litellm send every call to a proxy, and the account "
                     f"{provider.name!r} goes to its own provider; unset it, or use no account"
                 )
+            if name := litellm_params.outranking(
+                provider,
+                model,
+                os.environ,
+                responses=_responding(module, model),
+                profile=_profiled(provider.env.get("AWS_PROFILE", "")),
+                boto=_boto_keyed(),
+            ):
+                raise ValueError(  # noqa: TRY301 -- the same
+                    f"{name} has litellm sign in as it names, and not as the account "
+                    f"{provider.name!r}; unset it, or use no account"
+                )
             known = _mapping(module.model_cost.get(model))
             served = [str(one) for one in _listed(known.get("supported_regions"))]
-            return litellm_params.credentials(provider, model, served)
+            said = litellm_params.credentials(provider, model, served)
+            return {**said, **_alone(model, said)}
         except ValueError as why:
             raise Failed(
                 1, ["litellm", provider.name], output="", stderr=str(why)
@@ -647,6 +666,124 @@ def _litellm() -> _LiteLLM:
             else:
                 os.environ[_MODE] = said
     return cast("_LiteLLM", module)
+
+
+#: What OpenAI's client takes from the environment beside the key it is given, each with what it
+#: is where nothing is: the organization, which litellm sets too, the project, the headers, and
+#: Azure's token, which it sends in place of the key.
+_BESIDE: Mapping[str, object] = {
+    "organization": None,
+    "project": None,
+    "_custom_headers": {},
+    "_azure_ad_token": None,
+}
+
+#: The versions of Azure's API that are called as OpenAI's own is.
+_UNDATED = frozenset({"v1", "latest", "preview"})
+
+
+def _responding(module: _LiteLLM, model: str) -> bool:
+    """Whether litellm calls a model of Bedrock through OpenAI's Responses API.
+
+    Where its spelling or the catalogue asks for that, and the catalogue says that the model is
+    served so: litellm translates the call of any other into one of Bedrock's own.
+    """
+    provider, _, rest = model.partition("/")
+    if provider != "bedrock":
+        return False
+    if not rest.startswith("responses/"):
+        try:
+            known = module.get_model_info(rest, custom_llm_provider=provider)
+        except Exception:  # noqa: BLE001 -- how litellm says that it does not know the model
+            return False
+        if known.get("mode") != "responses":
+            return False
+    named = rest.replace("responses/", "").removeprefix("chat_completions/")
+    return any(
+        "/v1/responses" in _listed(_mapping(held).get("supported_endpoints"))
+        for held in map(module.model_cost.get, (named, f"{provider}/{named}"))
+    )
+
+
+def _profiled(name: str) -> frozenset[str] | None:
+    """What an AWS profile holds that boto3 heeds, by name, or None where it finds none."""
+    if not name:
+        return None
+    try:
+        session = importlib.import_module("botocore.session")
+        held = session.Session(profile=name).get_scoped_config()
+    except Exception:  # noqa: BLE001 -- a turn under it fails on the same, and says so
+        return None
+    if held.get("web_identity_token_file") == "":
+        # boto3 passes over a token's file of no name, and over the role beside it.
+        return frozenset(held) - {"web_identity_token_file", "role_arn"}
+    return frozenset(held)
+
+
+def _boto_keyed() -> bool:
+    """Whether the file `BOTO_CONFIG` names holds keys that boto3 would sign in with."""
+    if "BOTO_CONFIG" not in os.environ:
+        return False  # boto3 looks at files of the machine's own then, which no variable names
+    try:
+        held = importlib.import_module("botocore.credentials")
+        return held.BotoProvider().load() is not None
+    except Exception:  # noqa: BLE001 -- a turn that needs the file fails on the same
+        return False
+
+
+def _only(held: object) -> property:
+    """An attribute that is `held`, whatever it is set to."""
+
+    def says(_: object) -> object:
+        return held
+
+    def sets(_: object, said: object) -> None:
+        del said
+
+    return property(says, sets)
+
+
+def _alone(model: str, said: Mapping[str, str]) -> dict[str, object]:
+    """The client litellm is to send an account's key with, where it would make one of OpenAI's.
+
+    One made by litellm sends what the environment has beside the key. litellm uses a client it
+    is handed as it is, and signs in to nothing for it.
+
+    Args:
+      model: The model the turn is sent to, its provider in front.
+      said: The account, as litellm's parameters.
+
+    Returns:
+      The parameter it is handed as; nothing for a provider litellm calls without such a client.
+    """
+    prefix, _, served = model.partition("/")
+    if prefix not in {"openai", "azure"}:
+        return {}
+    base = said["api_base"]
+    kind = "OpenAI"
+    where = {"base_url": base}
+    if prefix == "azure":
+        # As litellm makes its own of an address, which may name the deployment already, or be
+        # Cloudflare's, where the deployment comes last.
+        dated = importlib.import_module("litellm").AZURE_DEFAULT_API_VERSION
+        version, by = said.get("api_version") or dated, "azure_endpoint"
+        kind = "AzureOpenAI"
+        if "gateway.ai.cloudflare.com" in base:
+            base, by = f"{base.removesuffix('/')}/{served}", "base_url"
+        elif version in _UNDATED:
+            base, by, kind = f"{base}/openai/v1/", "base_url", "OpenAI"
+        elif "/openai/deployments" in base:
+            by = "base_url"
+        where = {by: base}
+        if kind == "AzureOpenAI":
+            where["api_version"] = version
+    made = getattr(importlib.import_module("openai"), kind)
+    held = {name: _only(nothing) for name, nothing in _BESIDE.items()}
+    # litellm's own transport, which knows the certificates and the proxies it was told of.
+    common = importlib.import_module("litellm.llms.openai.common_utils")
+    wire = common.BaseOpenAILLM._get_sync_http_client()
+    alone = type(kind, (made,), held)
+    return {"client": alone(api_key=said["api_key"], http_client=wire, **where)}
 
 
 def _unless_wedged(session: LiteLLMSession, model: str) -> None:

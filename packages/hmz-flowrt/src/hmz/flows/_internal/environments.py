@@ -12,12 +12,10 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 from hmz.flows.envs import (
     BashEnvMixin,
-    CPUEnvMixin,
     ExecResult,
     FilesEnvMixin,
     GitEnvMixin,
     GitWorktreeEnvMixin,
-    MemoryEnvMixin,
     RewindableEnvMixin,
     ScratchDirEnvMixin,
     ShellEnvMixin,
@@ -58,10 +56,6 @@ _AMOUNTS = {
     "gpu_count": "GPUs",
     "gpu_memory": "bytes of memory per GPU",
 }
-#: Those of which a machine may well have none.
-_GPUS = ("gpu_count", "gpu_memory")
-#: What a role has through a mixin, though it asks for none of it.
-_DECLARED = {"cpu_count": CPUEnvMixin, "memory": MemoryEnvMixin}
 
 
 class Pending(collections.abc.Coroutine[Any, Any, "EnvView"]):
@@ -202,20 +196,14 @@ class EnvView:
         return f"<env {self.role}: {self.chain}>"
 
     def __getattr__(self, name: str) -> Any:
-        # Only what is not found otherwise: what its type says of the machine it is on. None of
-        # its own is there yet while it is copied.
+        # Only what is not found otherwise: what its type names. None of its own is there yet
+        # while it is copied.
         if name.startswith("_"):
             raise AttributeError(name)
-        if self._type is not None:
-            if name in self._type.amounts:
-                return self._type.amounts[name]
-            if _DECLARED.get(name) in self._type.declared.__mro__:
-                return 0
-            if name == "image" or (name == "driver" and self._type.driver is not None):
-                return getattr(self._type, name)
-        if name in _GPUS:
-            # None that it was promised, as on a machine without one.
-            return 0
+        if self._type is not None and (
+            name == "image" or (name == "driver" and self._type.driver is not None)
+        ):
+            return getattr(self._type, name)
         raise AttributeError(
             f"{type(self).__name__!r} object has no attribute {name!r}"
         )
@@ -237,6 +225,29 @@ class EnvView:
     def available(self) -> bool:
         """Whether the machine can be reached and the workdir exists, as last seen."""
         return link.asks("env.status", {"env": self.id})["available"]
+
+    def _amount(self, of: str) -> int:
+        return link.asks("env.amount", {"env": self.id, "of": of})["amount"]
+
+    @property
+    def cpu_count(self) -> int:
+        """Logical CPUs of the machine; 1 where that is not known."""
+        return self._amount("cpu_count")
+
+    @property
+    def memory(self) -> int:
+        """Memory of the machine, in bytes; 0 where that is not known."""
+        return self._amount("memory")
+
+    @property
+    def gpu_count(self) -> int:
+        """GPUs of the machine; 0 where that is not known."""
+        return self._amount("gpu_count")
+
+    @property
+    def gpu_memory(self) -> int:
+        """Memory of its smallest GPU, in bytes; 0 where that is not known."""
+        return self._amount("gpu_memory")
 
     @property
     def machine(self) -> MachineView:
@@ -555,8 +566,6 @@ class PoolView:
                 {"call": self.node.id, "pool": self.id, "amounts": amounts},
                 undo=lambda made: ("env.release", {"env": made["env"]}),
             )
-            # What it was acquired with, which may be more than the least its type declares.
-            held = {name: amount for name, amount in amounts.items() if amount}
-            return EnvView(self.node, said, env._replace(amounts=held))
+            return EnvView(self.node, said, env)
 
         return Pending(acquires)

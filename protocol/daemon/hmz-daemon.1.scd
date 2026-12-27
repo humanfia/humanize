@@ -39,9 +39,13 @@ _MDIR_ alone and never binds a network listener.
 	*SIGHUP* is ignored. Acquires _MDIR_/daemon.lock, binds _MDIR_/daemon.sock
 	and _MDIR_/ingress.sock, writes _MDIR_/daemon.json, and serves JSON-RPC 2.0
 	sessions. Where a daemon of this machine already runs, it writes that one's
-	pid to standard error and exits 1. With no terminal, as under a service
+	pid to standard error and exits 1. One that holds the lock and takes no
+	connection, as while it stops, is first waited for, at most 30 seconds, or 8
+	elsewhere than on Linux, and its place is taken once it has gone; *daemon*
+	does the same. With no terminal, as under a service
 	manager, it first takes the environment the user's login shell exports,
-	keeping its own *XDG_\** locations, *HUMANIZE_HOME* and *HMZ_PYTHON*; a shell
+	keeping its own *XDG_\** locations, *HUMANIZE_HOME*, *HMZ_PYTHON* and
+	*HMZ_PYTHON_FOUND*; a shell
 	that has not answered within 5 seconds, or fails, leaves its own environment
 	in use.
 
@@ -79,11 +83,13 @@ interpreter with both *hmz-flowrt* and *hmz-drivers* installed. *hmz-daemon*
 uses the first one that has them out of:
 
 . the absolute path *HMZ_PYTHON* names, tried alone where it is set;
+. the absolute path *HMZ_PYTHON_FOUND* names, tried alone where it is set;
 . _python3_ in the directory *hmz-daemon* itself is in;
 . _python3_ in the directory the *hmz* found on *PATH* is in, once every
   symbolic link to it is followed, as *uv tool install* leaves one.
 
-It hands the one it found to its runners in *HMZ_PYTHON*. Where there is none,
+It hands the one it found to its runners in *HMZ_PYTHON_FOUND*, and to nothing
+else. Where there is none,
 the daemon starts and serves all the same: only what needs a Python flow or
 driver is refused, saying which interpreters were tried.
 
@@ -141,13 +147,22 @@ driver is refused, saying which interpreters were tried.
 *HOME*, *PATH*, *SHELL*, *USER*, *LOGNAME*
 	Base directory for default XDG paths, the login shell *run* asks, and
 	locating *coganchor*, *git*, *hmz* and *format = "1"* plugin executables.
+	Where *HOME*, *SHELL*, or both *USER* and *LOGNAME* are unset or empty,
+	the user's entry in _/etc/passwd_ counts, and where that has none, on
+	Linux, what *getent*(1) answers within 5 seconds. Without a home, and
+	without XDG variables that name every directory, *run* does not start.
 	Empty and relative entries of *PATH* are dropped at startup, here and for
 	every process started.
 
 *HMZ_PYTHON*
 	The absolute path of the Python interpreter that flows and drivers run on.
-	*hmz serve* and *hmz connector* set it to their own. Unset, it is searched
-	for: see *FINDING PYTHON*. *hmz-daemon* sets it for its runners.
+	Only the user sets it, and what runs under the daemon has it as the daemon
+	does. Unset, it is searched for: see *FINDING PYTHON*.
+
+*HMZ_PYTHON_FOUND*
+	The same, as filled in where the user named none: by the client that starts
+	the daemon, to its own Python, and by *hmz-daemon* for its runners. Handed
+	to nothing else.
 
 *UV_TOOL_BIN_DIR*
 	Added by *run* at the end of a login shell's *PATH*, with _~/.local/bin_ and

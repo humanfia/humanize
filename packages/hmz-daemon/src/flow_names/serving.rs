@@ -23,7 +23,7 @@ use crate::placement::{Nous, holds_flow_env, read_flow_env};
 use crate::places::Places;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
-use crate::seam::flow::{Declares, Flows, Found};
+use crate::seam::flow::{Declares, Flows, Found, NamedBy};
 use crate::store::settings::read_settings_json;
 
 /// The coding agents of this machine.
@@ -131,7 +131,7 @@ impl Serving {
     /// The flow of a name, and what it declares: 404 where it is not there or will not load.
     async fn loaded(&self, workspace: &Path, name: &str) -> Result<(Found, FlowSpec), RpcError> {
         let described = async {
-            let found = self.flows.find(workspace, name, None).await?;
+            let found = self.flows.find(workspace, name, NamedBy::User).await?;
             let spec = (self.declares)(workspace).describe(&found).await?;
             Ok((found, spec))
         };
@@ -314,7 +314,7 @@ impl Serving {
         let given = said.get("params").and_then(Value::as_object);
         let given = given.cloned().unwrap_or_default();
         let described = async {
-            let found = self.flows.find(workspace, flow, None).await?;
+            let found = self.flows.find(workspace, flow, NamedBy::User).await?;
             let both = (self.declares)(workspace).both(&found, given).await?;
             Ok::<_, Failure>((found, both))
         };
@@ -349,7 +349,7 @@ impl Serving {
         given: Map<String, Value>,
     ) -> Result<Value, RpcError> {
         self.is_offered(&whose, name).await?;
-        let found = self.flows.find(&whose.workspace, name, None).await;
+        let found = self.flows.find(&whose.workspace, name, NamedBy::User).await;
         let found = found.map_err(|why| cannot(name, &why))?;
         let declares = (self.declares)(&whose.workspace);
         match declares.params(&found, given).await {

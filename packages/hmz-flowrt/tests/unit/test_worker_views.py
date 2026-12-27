@@ -277,7 +277,7 @@ async def inner(task, *, agents: AgentCollection, envs: EnvCollection, params: F
         inner="__init__:inner",
     )
     given, missing, wrong = value(at, tmp_path / "home", **GIVEN)
-    assert given[:2] == [1, "ValueError"]
+    assert given[:2] == [2, "ValueError"]
     assert "1 at most" in given[2]
     assert missing[0] == "MissingRole"
     assert wrong[0] == "RequirementError"

@@ -62,14 +62,12 @@ fn installed(flow: &Path) -> BTreeMap<String, Vec<String>> {
 }
 
 /// Finds or fetches the skills one role names. `flow` is its directory on this machine, and
-/// `cache` where repositories are kept there. `tells` is told of one that was not fetched again and
-/// will not be until its user sees to it.
+/// `cache` where repositories are kept there.
 pub async fn brought(
     canonical: &str,
     flow: &Path,
     role: &AgentRole,
     cache: &Path,
-    tells: &(dyn Fn(&str) + Sync),
 ) -> Result<Brought, Failure> {
     let bad = |why: String| {
         let role = quoted(&role.name);
@@ -115,10 +113,7 @@ pub async fn brought(
             }
         } else if !url.is_empty() && !seen.contains(wanted) {
             let unfetched = |why: String| bad(format!("a skill that cannot be fetched: {why}"));
-            let (at, why) = fetched(url, cache).await.map_err(unfetched)?;
-            if let Some(why) = why {
-                tells(&why);
-            }
+            let at = fetched(url, cache).await.map_err(unfetched)?;
             let held = inside(&at.join(SKILLS));
             if !wanted.is_empty() && !held.iter().any(|one| one.name == wanted) {
                 let names: Vec<&str> = held.iter().map(|one| one.name.as_str()).collect();
@@ -149,7 +144,7 @@ pub async fn brought(
 
 /// The clone of a repository, brought up to date: one that cannot be reached is worked by as it is
 /// here.
-async fn fetched(url: &str, cache: &Path) -> Result<(PathBuf, Option<String>), String> {
+async fn fetched(url: &str, cache: &Path) -> Result<PathBuf, String> {
     // Its git ends with whoever waits for it.
     let given_up = CancellationToken::new();
     let _gives_up = given_up.clone().drop_guard();
@@ -222,7 +217,7 @@ mod tests {
         let url = format!("ssh://git@host.example{}", theirs.display());
         // Cloned, and then brought up to date.
         for fetches in 1..=2 {
-            let found = brought("local/top:FLOW", &flow, &role(&[&url]), &cache, &|_| ()).await;
+            let found = brought("local/top:FLOW", &flow, &role(&[&url]), &cache).await;
             assert_eq!(names(&found.unwrap(), &url), ["one"]);
             let told = std::fs::read_to_string(&told).unwrap();
             let count = |said: &str| told.lines().filter(|one| one.starts_with(said)).count();
@@ -269,7 +264,7 @@ mod tests {
             let (flow, cache) = (flow.clone(), cache.clone());
             async move {
                 let skills: Vec<&str> = skills.iter().map(String::as_str).collect();
-                brought("local/top:FLOW", &flow, &role(&skills), &cache, &|_| ()).await
+                brought("local/top:FLOW", &flow, &role(&skills), &cache).await
             }
         };
         // All of them, but for one whose name the flow has a skill of: its own wins.
@@ -334,7 +329,7 @@ mod tests {
         let (flow, cache) = (home.path().join("flow"), home.path().join("cache"));
         let kept = cache.clone();
         let fetches = tokio::spawn(async move {
-            brought("local/top:FLOW", &flow, &role(&[&url]), &cache, &|_| ())
+            brought("local/top:FLOW", &flow, &role(&[&url]), &cache)
                 .await
                 .is_ok()
         });
@@ -363,8 +358,7 @@ mod tests {
         let url = "http://example.com/skills#one";
         let packed = json!({"skills": {url: ["one"]}});
         std::fs::write(flow.join(INSTALLED), packed.to_string()).unwrap();
-        let of =
-            async |said: &str| brought("@theirs/top", &flow, &role(&[said]), &cache, &|_| ()).await;
+        let of = async |said: &str| brought("@theirs/top", &flow, &role(&[said]), &cache).await;
         let found = of(url).await.unwrap();
         assert_eq!(names(&found, url), ["one"]);
         assert!(found[url][0].at.starts_with(&flow) && !cache.exists());
@@ -390,9 +384,8 @@ mod tests {
         let url = format!("file://{}#theirs", home.path().join("gone").display());
         let record = json!({"id": "f", "skills": {&url: ["theirs"]}});
         std::fs::write(flow.join(INSTALLED), record.to_string()).unwrap();
-        let brings = async |skills: &[&str]| {
-            brought("local/top:FLOW", &flow, &role(skills), &cache, &|_| ()).await
-        };
+        let brings =
+            async |skills: &[&str]| brought("local/top:FLOW", &flow, &role(skills), &cache).await;
         let found = brings(&["own", &url]).await.unwrap();
         assert_eq!(names(&found, "own"), ["own"]);
         assert_eq!(names(&found, &url), ["theirs"]);

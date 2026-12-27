@@ -7,7 +7,9 @@ that call is sent to, which credentials go with it and where they go is said her
 
 Where they go is said for every account, although litellm knows it for each provider: left
 unsaid, litellm takes it from a variable such as `OPENAI_BASE_URL`, and an account's key would
-go to whatever address the environment happens to name.
+go to whatever address the environment happens to name. So is that there is no key where an
+account signs in without one. What litellm puts before an account whatever a call says is told
+by :func:`outranking`.
 """
 
 from __future__ import annotations
@@ -18,11 +20,11 @@ from typing import TYPE_CHECKING
 from hmz.coganchor import backends
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from hmz.coganchor._internal.model.accounts import Provider, Way
 
-__all__ = ["credentials", "prefix", "spelled"]
+__all__ = ["credentials", "outranking", "prefix", "spelled"]
 
 #: The variables a gateway account -- somebody's OpenAI-compatible endpoint -- is made of,
 #: and which protocol of litellm's it speaks.
@@ -85,6 +87,36 @@ _PARTITIONS: tuple[tuple[str, str], ...] = (
     ("eu-isoe-", "cloud.adc-e.uk"),
 )
 
+#: Any of what an AWS profile holds that has boto3 sign in as it, or fail, and look no further.
+_SIGNS = frozenset(
+    {
+        "aws_access_key_id",
+        "credential_process",
+        "login_session",
+        "role_arn",
+        "sso_account_id",
+        "sso_role_name",
+        "web_identity_token_file",
+    }
+)
+
+#: The file of Amazon's older libraries, which other programs keep their own things in too.
+_BOTO = "BOTO_CONFIG"
+
+#: What boto3 signs in by where a profile holds none of those, the first of them first, if it is
+#: set at all.
+_BEYOND = (
+    "AWS_CREDENTIAL_FILE",
+    _BOTO,
+    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+    "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+)
+
+#: Where boto3 asks for the role of the machine it is on, last of all, if that says anything: it
+#: may be a server anywhere. And what has it ask for none.
+_METADATA = "AWS_EC2_METADATA_SERVICE_ENDPOINT"
+_NO_METADATA = "AWS_EC2_METADATA_DISABLED"
+
 #: What a vendor's key way is called after the vendor, which is the provider litellm names.
 _KEYED = "-key"
 
@@ -127,6 +159,55 @@ def spelled(model: str, provider: Provider | None) -> str:
     if said and not model.startswith(f"{said}/"):
         return f"{said}/{model}"
     return model
+
+
+def outranking(
+    provider: Provider | None,
+    model: str,
+    environ: Mapping[str, str],
+    *,
+    responses: bool = False,
+    profile: Collection[str] | None = None,
+    boto: bool = False,
+) -> str:
+    """The variable litellm puts before the sign-in of an account, which no call sets aside.
+
+    Args:
+      provider: The account the turn runs under, or None for none.
+      model: The model the turn is sent to, as :func:`spelled` writes it.
+      environ: The environment litellm reads.
+      responses: Whether litellm calls this model through OpenAI's Responses API, where an
+        empty key does not stop it from looking for one of Bedrock's.
+      profile: What the AWS profile of the account holds, by name, or None where that is not
+        known.
+      boto: Whether the file `BOTO_CONFIG` names holds keys of Amazon's, without which boto3
+        passes over it.
+
+    Returns:
+      Its name, where one is set: the turn would be somebody else's. Empty where none is.
+    """
+    if provider is None or provider.env.get(_URL):
+        return ""
+    names: tuple[str, ...] = ()
+    if provider.way == "vertex":
+        names = ("VERTEXAI_CREDENTIALS",)
+    elif provider.way == "bedrock":
+        # A role of no name is one litellm takes on all the same, and fails at.
+        if "AWS_ROLE_NAME" in environ:
+            return "AWS_ROLE_NAME"
+        if "/claude_platform/" in model:
+            names = ("ANTHROPIC_AWS_API_KEY", "AWS_BEARER_TOKEN_BEDROCK")
+        elif responses:
+            names = ("AWS_BEARER_TOKEN_BEDROCK",)
+    if name := next((name for name in names if environ.get(name)), ""):
+        return name
+    if provider.way == "bedrock" and profile is not None and _SIGNS.isdisjoint(profile):
+        names = tuple(name for name in _BEYOND if name != _BOTO or boto)
+        if name := next((name for name in names if name in environ), ""):
+            return name
+        if environ.get(_METADATA) and environ.get(_NO_METADATA, "").lower() != "true":
+            return _METADATA
+    return ""
 
 
 def _gemini(model: str) -> str:
@@ -232,8 +313,11 @@ def credentials(
             name: _held(provider, held, variable) for variable, name in _CLOUDS[way][1]
         }
         if way == "bedrock":
-            return named | _bedrock(
-                model.removeprefix("bedrock/"), named["aws_region_name"]
+            # An empty key, for litellm to look for none in `AWS_BEARER_TOKEN_BEDROCK`.
+            return (
+                named
+                | {"api_key": ""}
+                | _bedrock(model.removeprefix("bedrock/"), named["aws_region_name"])
             )
         if way == "vertex":
             return named | {"api_base": _vertex(named["vertex_location"], regions)}

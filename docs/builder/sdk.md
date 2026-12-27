@@ -87,7 +87,7 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | `run.watch(fn)` | Every session event: agent name, session key, and event dictionary with `kind` and `text`. |
 | `run.opened(fn)` | Every opened session before its events: role, and an object with `key`, `role`, `agent`, `cli`, `model`, `person`, `env`, and `harness`. |
 | `run.noticed(fn)` | Every notice about the epic as text. |
-| `run.printed(fn)` | Every line printed during the epic as text. |
+| `run.printed(fn)` | Every line that the flow prints, or a coding agent's CLI writes to its standard error, as text. |
 
 | Method | What it does |
 | --- | --- |

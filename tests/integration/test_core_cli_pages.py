@@ -165,6 +165,7 @@ def _accepted(name: str, monkeypatch: pytest.MonkeyPatch) -> set[str]:
         return {
             "-h",
             "--help",
+            "-V",
             "--version",
             "-t",
             "--target",

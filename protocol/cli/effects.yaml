@@ -8,6 +8,10 @@
 # hmz-connector, whose effects are in protocol/connector/effects.yaml. {proxy:url} is the proxy a
 # proxy variable or, on macOS, the system's settings name; {tls:ca} certifi's certificates, or
 # those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names.
+# {python:hmz} is each directory Humanize's own Python packages are imported from, {python:site}
+# the one the packages of the Python this process runs on are installed in, and {python:stdlib}
+# the one of its standard library.
+# {home:earlier} is each home of an earlier release: ${HOME}/.hmz, and the one ${HUMANIZE_HOME} names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: cli
@@ -17,6 +21,7 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/  # service install and doctor check whether this directory can locate the controller
     - ${XDG_STATE_HOME}/hmz/**
     - ${XDG_DATA_HOME}/hmz/**
+    - ${XDG_CACHE_HOME}/hmz/  # `hmz doctor`: whether the directory can be used
     - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
     - ${XDG_CONFIG_HOME}/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
@@ -33,6 +38,17 @@ filesystem:
     - "{tls:ca}"  # by sentry-sdk, for a report
     - ${CLIENT_CERT_FILE}  # the same
     - ${CLIENT_KEY_FILE}
+    - "{home:earlier}/"  # `hmz migrate`, and the check for it as hmz starts: what an earlier home holds
+    - "{home:earlier}/{settings.yaml,.settings.yaml.lock,.moved}"  # `hmz migrate`: the settings to convert, and what is left of a lock or an earlier move
+    - "{home:earlier}/{ai,chats,epics,flows,flowverses,history.jsonl,identity,providers,web-port}{,/**}"  # `hmz migrate`: what is copied
+    - "${HOME}/.cache/humanize/{litellm,shadows}{,/**}"  # `hmz migrate`: litellm's sessions to copy, and mirrors that nothing uses any more
+    - ${XDG_CONFIG_HOME}/hmz/settings.yaml  # `hmz migrate`: earlier settings where the current ones are
+    - "${HOME}/Library/Application Support/ai.humanfia.humanize{,/**}"  # `hmz migrate`, on macOS: the earlier desktop app's data
+    - ${HOME}/Library/{Logs,WebKit,Caches}/ai.humanfia.humanize/  # `hmz migrate`, on macOS: whether they are there, to say that they stay
+    - ${HOME}/Library/Application Support/ai.humanfia.hmz/  # `hmz migrate`, on macOS: whether there is one already
+    - ${TMPDIR}/humanize-{uid}/nofolder/  # `hmz migrate`: whether earlier workspaces of no folder are there, to say that they stay
+    - ${TMPDIR}/humanize-{uid}/nofolder/*/  # `hmz migrate`: whether one that an epic names is there
+    - ${TMPDIR}/hmz-????????/  # `hmz migrate`: the same, of an older release
     - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe
     - ssh:{route:tmp}/hmz-{uid}/daemon.json
   write:
@@ -46,8 +62,14 @@ filesystem:
     - "{arg:destination}"  # the archive `hmz run export` writes, mode 0600
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `hmz service install`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
+    - ${XDG_STATE_HOME}/hmz/migration.json  # `hmz migrate`, and the check for it as hmz starts: renamed over from `.migration.json.*.new`
+    - "${XDG_DATA_HOME}/hmz/{chats,epics}/*/.hmz-migrate-*/*/{chat.jsonl,epic.jsonl}"  # `hmz migrate`: the copy of a record is marked as history before it is put in place
     - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of a report, appended by urllib3 under sentry-sdk
+    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module, for the next process, where this user may write there
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
   create:
+    - ${XDG_CONFIG_HOME}/  # where there is none: `hmz migrate`, and whatever writes settings.toml
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_RUNTIME_DIR}/hmz/
     - ${TMPDIR}/hmz-{uid}/
@@ -62,6 +84,25 @@ filesystem:
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     - ${SSLKEYLOGFILE}
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # what settings.toml is written as first, then renamed over it
+    - "${XDG_STATE_HOME}{,/hmz}/"  # `hmz migrate`, and the check for it as hmz starts; and parent directories
+    - ${XDG_STATE_HOME}/hmz/.migration.lock  # `hmz migrate`, and the check for it as hmz starts: empty, mode 0600, and never removed
+    - ${XDG_STATE_HOME}/hmz/.migration.json.*.new  # `hmz migrate`, and the check for it as hmz starts: what migration.json is written as first
+    - "${XDG_CONFIG_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`: a copy of settings.yaml, converted there
+    - "${XDG_DATA_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`: a copy, until it is verified and put in place
+    - "${XDG_DATA_HOME}/hmz/{chats,epics}/*/.hmz-migrate-*{,/**}"  # `hmz migrate`: the same, of a chat or a run
+    - "${XDG_STATE_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`: the same
+    - "${HOME}/Library/Application Support/.hmz-migrate-*{,/**}"  # `hmz migrate`, on macOS: the same, of the desktop app's data
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `hmz migrate`, where there is none: the earlier settings, converted
+    - "${XDG_DATA_HOME}{,/hmz}/"  # `hmz migrate`; and parent directories
+    - "${XDG_DATA_HOME}/hmz/{ai,flows,flowverses,identity,providers}{,/**}"  # `hmz migrate`, each where there is none: the earlier one
+    - "${XDG_DATA_HOME}/hmz/{chats,epics}{,/**}"  # `hmz migrate`: each earlier chat and run that is not there
+    - "${XDG_STATE_HOME}/hmz/{history.jsonl,litellm,web-port}{,/**}"  # `hmz migrate`, each where there is none: the earlier one
+    - "${HOME}/Library/Application Support/ai.humanfia.hmz{,/**}"  # `hmz migrate`, on macOS, where there is none: the earlier desktop app's data
+    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module, for the next process, where this user may write there
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
   delete:
     - "{arg:destination-dir}/.*.new"
     - "{harness:skills}/hmz/SKILL.md"  # `hmz skill rm`, and the folder hmz once empty
@@ -72,7 +113,23 @@ filesystem:
     - "{arg:dir}/hmz/"
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `hmz service uninstall`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
-  tmpdir: true  # service install probes the effective temporary directory when the machine directory uses it
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # where writing it fails
+    - ${XDG_STATE_HOME}/hmz/.migration.json.*.new  # `hmz migrate`, and the check for it as hmz starts: where writing it fails
+    - "${XDG_CONFIG_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`: once what is in it is in place, or could not be
+    - "${XDG_DATA_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`: the same
+    - "${XDG_DATA_HOME}/hmz/{chats,epics}/*/.hmz-migrate-*{,/**}"  # `hmz migrate`: the same, of a chat or a run
+    - "${XDG_STATE_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`: the same
+    - "${HOME}/Library/Application Support/.hmz-migrate-*{,/**}"  # `hmz migrate`, on macOS: the same, of the desktop app's data
+    - "{home:earlier}/{settings.yaml,.settings.yaml.lock,.moved}"  # `hmz migrate`, once the user agrees to a cleanup, as is all below: the settings converted, and what is left of a lock or an earlier move
+    - "{home:earlier}/{ai,chats,epics,flows,flowverses,history.jsonl,identity,providers,web-port}{,/**}"  # `hmz migrate`: what was copied, as long as it is what was verified
+    - "{home:earlier}/"  # `hmz migrate`: once empty
+    - "${HOME}/.cache/humanize/{litellm,shadows}{,/**}"  # `hmz migrate`: the sessions copied, and the mirrors
+    - ${HOME}/.cache/humanize/  # `hmz migrate`: once empty
+    - ${XDG_CONFIG_HOME}/hmz/settings.yaml  # `hmz migrate`: the settings converted
+    - "${XDG_DATA_HOME}/hmz/epics/*/*{,/**}"  # `hmz migrate`: a chat kept among the epics, copied to the chats
+    - "${HOME}/Library/Application Support/ai.humanfia.humanize{,/**}"  # `hmz migrate`, on macOS: the desktop app's data copied
+    - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}  # `hmz migrate`: an earlier service, where the user's systemd looks elsewhere now
+  tmpdir: true  # service install probes the effective temporary directory when the machine directory uses it; and Python tries it as `hmz migrate`, or the check for it as hmz starts, looks for earlier workspaces there
 
 network:
   outbound:
@@ -88,6 +145,7 @@ env:
   read:
     - CI
     - HMZ_PYTHON  # where it is set already, handed on as it is
+    - HUMANIZE_HOME  # an earlier home, for `hmz migrate` to find and `hmz service` to hand on to the daemon it installs; nothing is kept there
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
     - XDG_STATE_HOME
@@ -98,6 +156,7 @@ env:
     - TMP
     - HOME
     - PATH
+    - SHELL  # on the far side of a stdio carrier: the login shell its profile is read by
     - NO_COLOR
     - FORCE_COLOR
     - TERM
@@ -124,7 +183,7 @@ env:
     - SENTRY_SPOTLIGHT  # looked at and not gone by: a report goes to one address alone
     - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
   write:
-    - HMZ_PYTHON  # on the daemon or connector it starts, where nothing set it
+    - HMZ_PYTHON_FOUND  # on the daemon or connector it starts, where `HMZ_PYTHON` is not set
     # The installation snapshot, including unsets, passed to `hmz serve` by its service manager.
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
@@ -146,10 +205,25 @@ subprocess:
     - ssh
     - wsl.exe
     - launchctl
-    - systemctl
-    - uv
+    - systemctl  # `hmz service`, `hmz doctor`; and `hmz migrate`, and the check for it as hmz starts: where the user's systemd looks
+    - uv  # `hmz update`; and on an ssh host, the install: `uv tool install`, and `uv tool uninstall` for a release too old to be reached
     - pipx
-    - /bin/sh  # on an ssh host: probing and bootstrapping hmz
+    - /bin/sh  # on an ssh host: probing and bootstrapping hmz; there, or in a WSL distribution: the carrier of a route; and what a service starts `hmz serve` through
+    # What its own scripts start on the host of an ssh route, and the carrier there or in a WSL distribution:
+    - ${SHELL}  # in that carrier: the login shell there, -lc, or for csh and tcsh -l with a command on stdin
+    - curl  # the install: uv's installer, where that host has no uv
+    - env  # in that carrier: a clean shell, for csh and tcsh
+    - getconf  # the probe: a Mac's own temporary directory; in that carrier: the standard search path, for csh and tcsh
+    - head  # the probe
+    - hmz  # the probe: which version is there, and whether it has a connector; the install: whether the new one has; in that carrier: `hmz connector stdio`
+    - id  # the probe: who the user is there
+    - mktemp  # in that carrier: a private file, for csh and tcsh
+    - ps  # the probe: whether the daemon it found still runs
+    - rm  # in that carrier: that file
+    - sed  # the probe
+    - sh  # the probe and the install, by this name; and uv's installer, piped to it
+    - tail  # the probe
+    - wget  # the install: the same installer, where that host has no curl
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock

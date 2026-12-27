@@ -172,7 +172,7 @@ def test_the_epic_view_of_a_run_under_way(world: World) -> None:
     name = _started(world)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         graph = page.locator("[data-hmz=graph]")
         # The second round: the actor is at its second turn, the reviewer has read once.
         expect(graph.get_by_text("2 turns")).to_be_visible(timeout=60_000)

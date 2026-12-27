@@ -291,7 +291,7 @@ def _steered(world: World, page: Page, reel: shots.Reel, *, folded: bool) -> Non
     world.says(_says())
     name = _epic(world)
     go(page, f"/epics/{name}")
-    expect(page.get_by_role("button", name="Stop")).to_be_visible()
+    expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
     to = page.get_by_label("Say it to")
     actor = to.locator("option").nth(1).get_attribute("value")
     assert actor
@@ -365,7 +365,7 @@ def _steered(world: World, page: Page, reel: shots.Reel, *, folded: bool) -> Non
     expect(log.get_by_text("Worked for")).to_have_count(3)
     frame(poster=True)
     expect(log).not_to_contain_text("Eight tests")
-    expect(page.get_by_role("button", name="Stop")).to_be_visible()
+    expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
     reel.save()
 
 

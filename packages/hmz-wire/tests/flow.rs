@@ -861,6 +861,11 @@ fn methods(table: &mut Table) {
 
     table.params::<EnvStatusParams>(M, method::ENV_STATUS, vec![json!({"env": "e1"})]);
     table.result::<EnvStatusResult>(M, method::ENV_STATUS, vec![json!({"available": true})]);
+    let of = ["cpu_count", "memory", "gpu_count", "gpu_memory"];
+    let asked = of.map(|of| json!({"env": "e1", "of": of}));
+    table.params::<EnvAmountParams>(M, method::ENV_AMOUNT, asked.to_vec());
+    let told = [0_u64, 137_438_953_472].map(|one| json!({"amount": one}));
+    table.result::<EnvAmountResult>(M, method::ENV_AMOUNT, told.to_vec());
     table.params::<EnvExecParams>(
         M,
         method::ENV_EXEC,

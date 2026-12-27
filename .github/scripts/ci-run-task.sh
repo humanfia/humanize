@@ -152,9 +152,21 @@ task_pkg_sdk_javascript() {
 }
 
 task_pkg_connector() {
-  trap restore_musl_debug_bins EXIT
+  _CONNECTOR_ORIG_USERNS="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true)"
+
+  restore_connector_env() {
+    trap - EXIT
+    if [[ -n "${_CONNECTOR_ORIG_USERNS:-}" ]]; then
+      sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$_CONNECTOR_ORIG_USERNS" >/dev/null 2>&1 || true
+    fi
+    restore_musl_debug_bins
+  }
+  trap restore_connector_env EXIT
+
   cargo fmt --check -p hmz-connector
   cargo clippy --locked -p hmz-connector --all-targets -- -D warnings
+  # Its tests give it a machine with users of its own, in a user namespace.
+  ensure_linux_userns_open
   cargo test --locked -p hmz-connector
 }
 
@@ -187,6 +199,8 @@ task_pkg_coganchor() {
     # Landlock fence tests again where an ordinary user may make namespaces (devpts of its own).
     ensure_linux_userns_open
     HMZ_LANDLOCK_TERMINALS=own cargo test --locked -p coganchor --test unit04_fence
+    cargo test --locked -p coganchor --test flow_worker -- --include-ignored --skip of_root
+    cargo test --locked -p coganchor --config 'target."cfg(unix)".runner = "sudo"' --test flow_worker of_root -- --include-ignored
     HMZ_LANDLOCK_TERMINALS=own cargo test --locked -p coganchor --test shared_cog -- --exact a_fenced_turn_is_answered_nothing_from_beyond_its_fence
 
     if [[ "$run_musl_release" == true ]]; then

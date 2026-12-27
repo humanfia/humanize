@@ -9,11 +9,12 @@ import os
 import shutil
 import stat
 import sys
+import tomllib
 import uuid
 from collections import defaultdict
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -43,6 +44,10 @@ _HOME_SIGNATURES = (
 )
 _DESKTOP_WAS = "ai.humanfia.humanize"
 _DESKTOP_NOW = "ai.humanfia.hmz"
+
+
+class SettingsHeldError(OSError):
+    """Another program has held the settings for longer than a writer of them waits."""
 
 
 class Phase(StrEnum):
@@ -127,7 +132,7 @@ _REASON_TEXT = {
     Reason.COPY_FAILED: "copy could not be verified",
     Reason.SOURCE_CHANGED: "source changed since it was verified",
     Reason.PARTLY_REMOVED: "original partly removed. Delete the remainder by hand",
-    Reason.COPY_MISSING: "verified destination is missing",
+    Reason.COPY_MISSING: "its verified copy is not all there any more, or cannot be read",
     Reason.CLEANUP_FAILED: "source could not be removed",
 }
 
@@ -613,6 +618,24 @@ def _prepare(at: Path, record: Record, say: Callable[[str], None]) -> None:
     _save(at, record)
 
 
+def _publish_settings(stage: Path, into: Path, inode: int | None) -> None:
+    """Puts converted settings in place under the lock that every writer of them holds.
+
+    One that read "no file" before renames its own over what is there by then. The lock of the
+    migration is always the first of the two: no writer of the settings takes that one.
+
+    Raises:
+      SettingsHeldError: Where one goes on holding it, which may be about to do that yet: the
+        original could be deleted by then, and what was converted would be nowhere.
+    """
+    from hmz.cli._internal.settings import locked
+
+    with locked(into) as alone:
+        if not alone:
+            raise SettingsHeldError(f"another program is still writing {str(into)!r}")
+        _publish_one(stage, into, inode)
+
+
 def _publish_one(stage: Path, into: Path, inode: int | None) -> None:
     with directory(into.parent) as parent:
         try:
@@ -653,7 +676,12 @@ def _publish(at: Path, record: Record, say: Callable[[str], None]) -> None:
             continue
         stage = _stage(one, record.transaction)
         try:
-            _publish_one(stage, into, one.inode)
+            if one.action is Action.SETTINGS:
+                _publish_settings(stage, into, one.inode)
+            else:
+                _publish_one(stage, into, one.inode)
+        except SettingsHeldError:
+            raise
         except FileExistsError:
             _skip(one, Reason.EXISTS)
             say(f"Keeping {str(one.source)!r}. {str(into)!r} already exists.")
@@ -678,10 +706,91 @@ def _prune(one: Item) -> None:
         parent = parent.parent
 
 
+def _is_copied(one: Item, told: list[str]) -> bool:
+    """Whether what was copied is still at its destination.
+
+    It may have changed since. Settings of which nothing is left there are another file's, and
+    those that lack more than the user was told of (`told`) were changed while they were asked.
+    """
+    if one.target is None:
+        return True
+    if not one.target.exists() or one.target.resolve().is_relative_to(
+        one.source.resolve()
+    ):
+        return False
+    if one.action is not Action.SETTINGS:
+        return True
+    lost = _lost(one)
+    return lost is not None and set(lost) <= {*told}
+
+
+def _lost(one: Item) -> list[str] | None:
+    """The converted settings that are at their destination no more, each by its name.
+
+    None where nothing of them is left there, or what is there cannot be read as settings.
+    """
+    from hmz.cli._internal.settings import SPELLED, migrate_machines
+
+    if one.target is None:
+        return None
+    try:
+        held, wanted = (
+            tomllib.loads(text)
+            for text in (one.target.read_text(encoding="utf-8"), _settings(one.source))
+        )
+    except (OSError, TypeError, ValueError):
+        return None
+    for settings in (held, wanted):
+        # A write leaves the machines under one name, and marks how the file is spelled.
+        migrate_machines(settings)
+        settings.pop(SPELLED, None)
+    had = [*_paths(wanted)]
+    there = {path[:end] for path in _paths(held) for end in range(1, len(path) + 1)}
+    lost = [path for path in had if path not in there]
+    if had and len(lost) == len(had):
+        return None
+    names = (
+        next(path[:end] for end in range(1, len(path) + 1) if path[:end] not in there)
+        for path in lost
+    )
+    return [*dict.fromkeys(".".join(name) for name in names)]
+
+
+def _paths(settings: dict[str, Any]) -> Iterator[tuple[str, ...]]:
+    """Each setting by the keys to it, one of a list of tables by its name.
+
+    A table that holds nothing is none.
+    """
+    for key, value in settings.items():
+        if isinstance(value, dict):
+            for path in _paths(cast("dict[str, Any]", value)):
+                yield key, *path
+        elif names := _names(value):
+            for name in names:
+                yield key, name
+        else:
+            yield (key,)
+
+
+def _names(value: object) -> list[str]:
+    """The names of a list of tables that have one each, as the saved daemons are kept."""
+    if not isinstance(value, list):
+        return []
+    entries = cast("list[object]", value)
+    names = [
+        cast("dict[str, object]", one).get("name")
+        for one in entries
+        if isinstance(one, dict)
+    ]
+    said = [name for name in names if isinstance(name, str)]
+    return said if len(said) == len(entries) else []
+
+
 def _cleanup(
     at: Path, record: Record, ask: Callable[[str], bool], say: Callable[[str], None]
 ) -> None:
     pending: list[Item] = []
+    told: dict[Path, list[str]] = {}
     for one in record.items:
         if (
             one.cleanup is Cleanup.REMOVED
@@ -696,6 +805,13 @@ def _cleanup(
     if pending:
         say("Verified copies are in place. The following earlier paths can be removed:")
         _show(pending, say)
+        for one in pending:
+            if one.action is Action.SETTINGS and (lost := _lost(one)):
+                told[one.source] = lost
+                say(
+                    f"{str(one.target)!r} no longer has some of these settings, which "
+                    f"cleanup deletes for good: {', '.join(lost)}."
+                )
         say("Cleanup also removes earlier directories that these deletions empty.")
         say(
             "Stop the earlier release on every machine sharing these paths first. "
@@ -720,10 +836,7 @@ def _cleanup(
         try:
             if one.reason in service and one.source not in earlier_units:
                 _skip(one, Reason.CURRENT_SERVICE)
-            elif one.target is not None and (
-                not one.target.exists()
-                or one.target.resolve().is_relative_to(one.source.resolve())
-            ):
+            elif not _is_copied(one, told.get(one.source, [])):
                 _skip(one, Reason.COPY_MISSING)
             elif remove(one.source, one.fingerprint, before_delete=removing):
                 one.cleanup = Cleanup.REMOVED

@@ -7,16 +7,16 @@ hmz-web - serve the browser web interface on loopback
 # SYNOPSIS
 
 *hmz web* [*--host* _ADDR_] [*--port* _PORT_] [*--origin* _ORIGIN_]
-\[*--allow-host* _HOST_] [*--no-open*] [*--attached*] [*-t* _NAME_] [*-w* _DIR_]
-\[*--no-color*] [*-q* | *-v*]
+\[*--allow-host* _HOST_] [*--no-open*] [*--attached*] [*-w* _DIR_]
+\[*-t* *local*] [*--no-color*] [*-q* | *-v*]
 
 # DESCRIPTION
 
 *hmz web* serves the web interface of *hmz* from its own HTTP/WebSocket bridge
 process until stopped, offering *-w*/*--workspace* (the current directory by
-default) first for a new epic. It reaches the controller *-t*/*--target*
-(*local* by default, starting the local controller where none runs) before it
-listens, and holds no epic itself.
+default) first for a new epic. It reaches this machine's controller, starting
+it where none runs, before it listens, and holds no epic itself. Controllers of
+other machines are added in the page.
 
 *hmz web* is provided by the *hmz-web* package (installed via the *web* extra).
 Where *hmz-web* is not installed, *hmz web* writes an actionable install hint
@@ -78,12 +78,13 @@ standard input ends or cannot be read. Stopping it stops no epic.
 *--attached*
 	Also stop once standard input closes.
 
-*-t*, *--target* _NAME_
-	Controller target to connect to (*local* by default).
-
 *-w*, *--workspace* _DIR_
 	Initial workspace directory offered by the UI (current directory by
 	default).
+
+*-t*, *--target* *local*
+	The controller to serve: *local*, this machine's, as without the option.
+	Any other name is refused with 1, and nothing is served.
 
 *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
 	As every command takes them (see *hmz*(1)).
@@ -98,13 +99,14 @@ standard input ends or cannot be read. Stopping it stops no epic.
 	written.
 
 *1*
-	Incompatible controller protocol version, or no port can be bound.
+	Incompatible controller protocol version, no port can be bound, or
+	*-t* names another controller than *local*.
 
 *2*
 	Usage error.
 
 *3*
-	The target controller could not be reached or started.
+	This machine's controller could not be reached or started.
 
 *4*
 	The *hmz-web* package is not installed.

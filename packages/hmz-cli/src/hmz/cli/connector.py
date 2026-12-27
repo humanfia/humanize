@@ -145,7 +145,8 @@ def connector(argv: list[str]) -> int:
 
     rest = _passed_on(rest)
     env = dict(os.environ)
-    env.setdefault("HMZ_PYTHON", sys.executable)
+    if not env.get("HMZ_PYTHON"):
+        env["HMZ_PYTHON_FOUND"] = sys.executable
     argv_exec = [str(binary), kind, *rest]
     try:
         if kind == "stdio" and rest in _HERE and (why := _unstarted()) is not None:

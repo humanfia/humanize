@@ -1102,6 +1102,32 @@ def test_json_writes_the_run_as_one_object_per_line() -> None:
     assert result["tokens"] == {MODEL: 10 + TOKENS}
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="writes into a CLI's pipe by /proc")
+def test_json_keeps_what_a_cli_writes_to_its_standard_error_off_stdout(
+    tmp_path: Path,
+) -> None:
+    """REQ-DAEMON-054, INV-CLI-001: a person reads it beside the answer, a program never does."""
+    flow = write_flow(tmp_path / "flows", "scribed", SCRIBED)
+    # Put together as it runs, so that no prompt or answer holds the line.
+    warns = r"printf 'warn: no such %s\n' setting > /proc/$PPID/fd/2"
+    line = "warn: no such setting"
+    asked = (
+        *("-f", flow, "-a", f"scribe={AGENT}", "-p", "budget.cost=1"),
+        f"run: {json.dumps([['/bin/sh', '-c', warns]])}",
+    )
+
+    read = hmz_run(*asked)
+    assert read.returncode == 0, read.stderr
+    assert line in read.stdout.splitlines()
+
+    parsed = hmz_run("--json", *asked)
+    assert parsed.returncode == 0, parsed.stderr
+    assert line in parsed.stderr.splitlines()
+    assert line not in parsed.stdout
+    kinds = [json.loads(one)["kind"] for one in parsed.stdout.splitlines()]
+    assert (kinds[0], kinds[-1]) == ("begins", "ends")
+
+
 def test_an_agent_calling_a_flows_tool_runs_the_flows_function(
     tmp_path: Path, project: Path
 ) -> None:

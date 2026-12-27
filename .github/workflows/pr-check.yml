@@ -140,6 +140,7 @@ jobs:
               - tests/support/harness_talk.py
               - tests/support/doubles_agents.py
               - tests/support/harness_here.py
+              - tests/support/installed.py
               - tests/support/harnessdrivers/**
               - tests/support/daemon/**
               - tests/support/coganchor/**
@@ -196,6 +197,7 @@ jobs:
               - tests/support/records.py
               - tests/support/standing.py
               - tests/support/coganchor/**
+              - tests/support/litellm_calls.py
               - tests/support/loopback.py
               - tests/support/daemon/**
               - tests/support/doubles_agents.py
@@ -229,6 +231,7 @@ jobs:
               - tests/support/doubles_ssh.py
               - tests/support/doubles_tui.py
               - tests/support/held.py
+              - tests/support/kept_lock.py
             integration-reach:
               - *blackbox
               - packages/hmz-cli/src/hmz/cli/**

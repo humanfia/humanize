@@ -14,12 +14,13 @@ use super::package::{Kind, Package, read};
 use super::refs::Ref;
 use crate::catalog::Catalog;
 use crate::catalog::archive::opened;
+use crate::catalog::git::Named;
 use crate::catalog::scan::Skipped;
 use crate::catalog::source::{archived, expanded, is_within, name_of};
 use crate::catalog::verses::Flowverse;
 use crate::places::Places;
 use crate::seam::Failure;
-use crate::seam::flow::{Flows, Found};
+use crate::seam::flow::{Flows, Found, NamedBy};
 
 /// One entry point of a flow there is to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -361,12 +362,8 @@ impl Finding {
 
 #[async_trait]
 impl Flows for Finding {
-    async fn find(
-        &self,
-        workspace: &Path,
-        named: &str,
-        from: Option<&Path>,
-    ) -> Result<Found, Failure> {
+    async fn find(&self, workspace: &Path, named: &str, by: NamedBy<'_>) -> Result<Found, Failure> {
+        let from = by.from();
         // As it is said to whoever asks: what is signed into a URL is nobody's to read.
         let written = plain(named);
         let said = match Ref::read(named) {
@@ -397,7 +394,12 @@ impl Flows for Finding {
                 })
                 .await;
         };
-        let checkout = self.pins.pinned(&url, said.rev.as_deref()).await?;
+        let whose = match by {
+            NamedBy::User => Named::ByUser,
+            NamedBy::Flow(_) => Named::ByAuthor,
+        };
+        let checkout = self.pins.pinned(whose, &url, said.rev.as_deref());
+        let checkout = checkout.await?;
         let named = named.to_owned();
         self.asks(workspace, move |place| {
             let at = checkout.join(&said.place);

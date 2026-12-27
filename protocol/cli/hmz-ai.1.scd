@@ -8,7 +8,7 @@ hmz-ai - talk to Ai-chan, who operates hmz for you
 
 *hmz ai list*
 
-*hmz ai create* _TASK_ [*--scope* _SCOPE_] [*--epic* _NAME_] [*--nous* _AGENT_]
+*hmz ai start* _TASK_ [*--scope* _SCOPE_] [*--epic* _NAME_] [*--nous* _AGENT_]
 \[*--preset* _PRESET_] [*--wait*] [*--timeout* _SECONDS_]
 
 *hmz ai say* _ID_ _TEXT_ [*--no-wait*] [*--timeout* _SECONDS_]
@@ -21,8 +21,9 @@ hmz-ai - talk to Ai-chan, who operates hmz for you
 
 *hmz ai stop* _ID_
 
-Every form also takes global options *-t*/*--target* _NAME_, *-w*/*--workspace*
-_DIR_, *--json*, *--no-color*, *-q*/*--quiet* and *-v*/*--verbose*.
+Every form also takes global options *-t*/*--target* _NAME_, *--json*,
+*--no-color*, *-q*/*--quiet* and *-v*/*--verbose*; *start* also takes
+*-w*/*--workspace* _DIR_.
 
 # DESCRIPTION
 
@@ -33,7 +34,7 @@ status 1.
 *list*
 	Lists every conversation in the controller's order.
 
-*create*
+*start*
 	Creates a conversation with initial task _TASK_. Refused on macOS; on Linux
 	it requires *bubblewrap*. Its scope is *--scope*, else *epic* with
 	*--epic*, else *workspace* with *-w*/*--workspace*, else *daemon*. Its
@@ -65,26 +66,26 @@ status 1. A wait that exceeds *--timeout* exits 3 (target timeout).
 # OPTIONS
 
 *--scope* _SCOPE_
-	*create*: *daemon*, *workspace* or *epic*.
+	*start*: *daemon*, *workspace* or *epic*.
 
 *--epic* _NAME_
-	*create*: epic name for an *epic* scope.
+	*start*: epic name for an *epic* scope.
 
 *--nous* _AGENT_
-	*create*: agent alias or model Ai-chan uses (see *hmz-agent*(1)); defaults
+	*start*: agent alias or model Ai-chan uses (see *hmz-agent*(1)); defaults
 	to the one used by the previous conversation.
 
 *--preset* _PRESET_
-	*create*: *read-only* (default) or *danger-full-access*.
+	*start*: *read-only* (default) or *danger-full-access*.
 
 *--wait*
-	*create*: wait for Ai-chan's first answer and write it.
+	*start*: wait for Ai-chan's first answer and write it.
 
 *--no-wait*
 	*say*: return once the message is accepted.
 
 *--timeout* _SECONDS_
-	*create*, *say*, *wait*: seconds to wait for an answer (default 600).
+	*start*, *say*, *wait*: seconds to wait for an answer (default 600).
 
 *-t*, *--target* _NAME_, *-w*, *--workspace* _DIR_, *--json*, *-y*, *--yes*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
 	Global options (see *hmz*(1)).
@@ -122,7 +123,7 @@ None.
 Ask Ai-chan to tidy this workspace's epics and wait for her answer:
 
 ```
-hmz ai create "archive the failed epics of last week" --scope workspace --wait
+hmz ai start "archive the failed epics of last week" --scope workspace --wait
 hmz ai list
 hmz ai say 1 "proceed with archiving"
 hmz ai rm 1 -y

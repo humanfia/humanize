@@ -8,25 +8,28 @@ hmz-run - run, follow, and manage flows
 
 *hmz run* *-f* _REF_ [*-a* _AGENTS_]... [*-e* _ENVS_]... [*--flow-env* _SPEC_]
 \[*-p* _PARAMS_]... [*--profile-flow*] [*--profile-environment*] [*--resume*]
-\[*--resume-from* _EPIC_] [*--backup* _TARGET_]... [*--no-backup*] [*--detach*]
-\[*--remember*] [*--scratch*] [*--away*] [*--slot* _SLOT_] [*--*] _TASK_
+\[*--backup* _TARGET_]... [*--json*] [*--no-color*] [*--*] _TASK_
+
+*hmz run start* _REF_ [_TASK_] [*-a* _AGENTS_]... [*-e* _ENVS_]...
+\[*--flow-env* _SPEC_] [*-p* _PARAMS_]... [*--profile-flow*]
+\[*--profile-environment*] [*--resume* | *--resume-from* _EPIC_]
+\[*--backup* _TARGET_]... [*--no-backup*] [*--remember*] [*--scratch*] [*--away*]
+\[*--follow*] [*--slot* _SLOT_]
 
 *hmz run list* [*--status* _STATUS_] [*--flow* _NAME_] [*--search* _TEXT_]
 \[*--offset* _N_] [*--limit* _N_]
 
 *hmz run show* _NAME_
 
-*hmz run stop* [_NAME_] [*--slot* _SLOT_]
+*hmz run stop* [*--force*] [*--slot* _SLOT_]
 
-*hmz run force* [_NAME_] [*--slot* _SLOT_]
+*hmz run quit* [*--slot* _SLOT_]
 
 *hmz run export* _NAME_ [*-o* _FILE_] [*--artifacts*]
 
 *hmz run import* _FILE_ [*--there*]
 
-*hmz run rm* _NAME_ [*-y*]
-
-*hmz run attach* [_NAME_] [*--slot* _SLOT_] [*--no-replay*]
+*hmz run attach* [*--slot* _SLOT_] [*--no-replay*]
 
 *hmz run say* _TEXT_ [*--to* _WHO_] [*--slot* _SLOT_]
 
@@ -52,20 +55,23 @@ hmz-run - run, follow, and manage flows
 
 *hmz run usage* [*--days* _N_]
 
-Every form also takes global options *-t*/*--target* _NAME_, *-w*/*--workspace*
-_DIR_, *--json*, *--no-color*, *-q*/*--quiet* and *-v*/*--verbose*.
+Every form but *hmz run -f* also takes global options *-t*/*--target* _NAME_,
+*--json*, *--no-color*, *-q*/*--quiet* and *-v*/*--verbose*. *list* and *usage*
+also take *--workspace* _DIR_, and *start*, *stop*, *quit*, *attach*, *say*,
+*answer*, *face*, *board*, *claim*, *release*, *afk* and *status* also take
+*-w*/*--workspace* _DIR_.
 
 # DESCRIPTION
 
-*hmz run* both executes agent flows as epics and manages existing epics on the
+*hmz run* both executes agent flows as epics and manages existing epics.
+*hmz run -f* runs on this machine's controller; every other form acts on the
 target controller (*-t*/*--target*, *local* by default).
 
 ## Streaming flow execution
 
-*hmz run -f* _REF_ ... _TASK_ runs the flow _REF_ names as one new epic on the
-target controller with *-w*/*--workspace* (current directory by default) and
-follows it until it ends (unless *--detach* is given). A task beginning with
-*-* follows *--*.
+*hmz run -f* _REF_ ... _TASK_ runs the flow _REF_ names as one new epic in the
+current directory and follows it until it ends. A task beginning with *-*
+follows *--*.
 
 Each *-a*, *-e* and *-p* is split into items at every *,* outside *[ ]* that is
 followed, after optional white space, by _KEY_*=* or *budget.*_KEY_*=*; the
@@ -125,15 +131,25 @@ number. A second *SIGINT* forces the epic and exits within 5 seconds.
 
 ## Epic management subcommands
 
+*start*
+	Starts the flow _REF_ names as a new epic on the target controller in
+	*-w*/*--workspace* (current directory by default), and returns as soon as it
+	has started; with *--follow*, writes the epic as *attach* does until it ends.
+	Without _TASK_, the epic's task is empty.
+
 *list*
 	Lists matching epics newest first: name, status, flow, start time and task.
 
 *show*
 	Shows one epic's full metadata and outcome fields.
 
-*stop*, *force*
-	Gracefully stops, or forcefully terminates, a running epic (named by _NAME_
-	or by *-w*/*--slot*).
+*stop*
+	Gracefully stops the running epic of the host that *-w* and *--slot* name;
+	with *--force*, also closes every session that has a turn open.
+
+*quit*
+	Closes the host that *-w* and *--slot* name, with every epic it runs. Its
+	process ends within 15 seconds; the epics' records are kept.
 
 *export*
 	Exports the epic as a *.hmzepic* archive, copies it to this machine
@@ -149,10 +165,6 @@ number. A second *SIGINT* forces the epic and exits within 5 seconds.
 	epic; an archive whose bytes are not what it says it carries is refused,
 	and a backup never carries them. Refused if an epic of that name already
 	exists.
-
-*rm*
-	Deletes the stored epic record and artifacts, asking for confirmation
-	unless *-y*/*--yes* is given.
 
 *attach*, *say*, *answer*, *face*, *board*, *claim*, *release*, *afk*, *status*
 	Attach to and steer a running epic host: stream host events (*attach*),
@@ -188,18 +200,19 @@ number. A second *SIGINT* forces the epic and exits within 5 seconds.
 	Enable flow or environment profiling.
 
 *--resume*, *--resume-from* _EPIC_
-	Resume the newest resumable epic of this flow in the workspace, or the
-	explicit epic _EPIC_.
+	Resume the newest resumable epic of this flow in the workspace, or
+	(*start*) the explicit epic _EPIC_.
 
 *--backup* _TARGET_, *--no-backup*
-	Backup targets for the epic (repeatable), or disable backups.
+	Backup targets for the epic (repeatable), or (*start*) disable backups,
+	which *--backup none* does for *hmz run -f*.
 
 *--force*, *--follow*
 	*stop*: force-stop the epic; *start*: follow events until the epic ends.
 
 *--remember*, *--scratch*, *--away*
-	Remember setup for the workspace; start in a folderless scratch workspace;
-	start with every role away.
+	*start*: remember setup for the workspace; start in a folderless scratch
+	workspace; start with every role away.
 
 *--slot* _SLOT_
 	Host slot on the workspace (*""* by default; *exec:* allocates a new slot).
@@ -281,7 +294,5 @@ List failed runs, export one, and stop a running epic:
 ```
 hmz run list --status failed --limit 10
 hmz run export 20261117T100000.000Z-ab12cd -o ~/archives/
-hmz run stop 20261117T100000.000Z-ab12cd
-hmz run force 20261117T100000.000Z-ab12cd
-hmz run rm 20261117T100000.000Z-ab12cd -y
+hmz run stop -w ~/work/app
 ```

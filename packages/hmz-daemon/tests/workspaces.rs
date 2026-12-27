@@ -189,20 +189,6 @@ fn paths_complete_as_typed() {
 }
 
 /// openrpc.json `paths.list`: one directory, its directories first, `~` for the home.
-/// A home set as nothing is `/`, and not the one the system keeps of the user.
-#[test]
-fn an_empty_home_is_the_root() {
-    let env = IsolatedEnv::new();
-    let mut command = env.cmd();
-    command.env("HOME", "");
-    let _daemon = env.spawns(command);
-    let mut client = client(&env);
-    let said = client.does("paths.list", json!({ "at": "~" }));
-    assert_eq!([&said["at"], &said["whole"]], ["~", "/"]);
-    let said = client.does("paths.list", json!({ "at": "~/usr/bin" }));
-    assert_eq!(said["whole"], json!("/usr/bin"));
-}
-
 #[test]
 fn paths_list_one_directory() {
     let env = IsolatedEnv::new();

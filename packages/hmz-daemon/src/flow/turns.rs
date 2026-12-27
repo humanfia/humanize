@@ -1,7 +1,7 @@
 //! One turn of an agent, held to every budget over it.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use hmz_wire::flow::{AgentRunParams, AgentSteerParams, ErrorKind};
 use serde_json::{Value, json};
@@ -19,6 +19,10 @@ use crate::seam::Failure;
 use crate::seam::agent::{Limits, TurnRequest};
 use crate::seam::money::{Budget, Counting, Usage, UsageSink};
 use crate::session::lock;
+
+/// How long after an epic was forced its flow is told of no turn that failed by that: it is told to
+/// stop meanwhile, and unwinds by that rather than by what its turn failed with.
+const TELLING: Duration = Duration::from_secs(1);
 
 /// Where one turn's spending goes: onto its call and every one around it, at once.
 struct Sink {
@@ -151,16 +155,49 @@ impl Epic {
         Ok(Busy(session.clone()))
     }
 
-    /// Takes one turn, and answers the agent's last message. It counts as under way until the
-    /// worker has the answer: a deadline that waits for it is not told before.
-    pub async fn runs(
+    /// Takes one turn, and answers the agent's last message; refused, or cut off, where no agent
+    /// of the epic is to take one any more.
+    pub async fn runs(&self, said: AgentRunParams, speaker: &Speaker) -> Result<String, Failure> {
+        let agent = self.agent(&said.agent)?;
+        let stopped = || {
+            let why = format!("{} was stopped", agent.driver.name());
+            failure(ErrorKind::SessionError, why)
+        };
+        if self.shut.is_cancelled() {
+            // Written down as any that spends nothing.
+            let told = [self.turn_begins(), self.turn_ends()];
+            if told.contains(&false) {
+                self.loses_count();
+            }
+        } else {
+            let answered = tokio::select! {
+                biased;
+                answered = self.turns(&agent, said, speaker) => answered,
+                // Dropped, it is interrupted.
+                () = self.shut.cancelled() => Err(stopped()),
+            };
+            if answered.is_ok() || !self.shut.is_cancelled() {
+                return answered;
+            }
+        }
+        let clock = &self.parts.clock;
+        let told = *self.shut_at.get().expect("set before it is shut") + TELLING;
+        clock
+            .sleep(told.saturating_duration_since(clock.now()))
+            .await;
+        Err(stopped())
+    }
+
+    /// Takes one turn. It counts as under way until the worker has the answer: a deadline that
+    /// waits for it is not told before.
+    async fn turns(
         &self,
+        agent: &Arc<Agent>,
         mut said: AgentRunParams,
         speaker: &Speaker,
     ) -> Result<String, Failure> {
-        let agent = self.agent(&said.agent)?;
-        let session = self.session_of(&agent, &said.session)?;
-        let effort = efforts::asked(&agent, said.effort.take()).await?;
+        let session = self.session_of(agent, &said.session)?;
+        let effort = efforts::asked(agent, said.effort.take()).await?;
         let command = said.prompt.trim_start();
         for (word, mixin) in [("/goal", mixins::GOAL), ("/loop", mixins::LOOP)] {
             if is_command(command, word) {
@@ -170,13 +207,13 @@ impl Epic {
         let budget = said.budget.as_ref().map(budget::read).transpose()?;
         let budget = budget.as_ref();
         let call = &agent.call;
-        let busy = self.takes(&agent, &session)?;
+        let busy = self.takes(agent, &session)?;
         self.accounted(call.canonical())?;
         call.asks_more();
         let asked = self.limits(call, budget)?;
         let works = agent.driver.needs_environment();
         if !works {
-            takes_nowhere(&agent, &said)?;
+            takes_nowhere(agent, &said)?;
         }
         efforts::is_met(&session, effort.as_deref(), &said.prompt).await?;
         let env = said.env.as_deref().map(|id| self.env(id)).transpose()?;
@@ -188,9 +225,9 @@ impl Epic {
             None
         };
         let at = (env.as_ref(), harness_env.as_ref());
-        let placement = self.placement(&agent, &session, at)?;
+        let placement = self.placement(agent, &session, at)?;
         let harness = harness_env.map(|one| machine(&one.view.place.driver.placement()));
-        let inner = self.placed(&agent, &session, placement, harness).await?;
+        let inner = self.placed(agent, &session, placement, harness).await?;
 
         // Again, now it is placed: what turns that ended meanwhile spent is spent. Each deadline
         // stands as it was when the turn was asked for.

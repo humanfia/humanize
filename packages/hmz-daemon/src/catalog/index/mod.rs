@@ -47,6 +47,8 @@ pub struct Index {
     /// A flow and an env driver may share an id.
     pub drivers: Vec<Listed>,
     pub skipped: Vec<Skipped>,
+    /// Why a ref is not listed, by whether it is to an env driver and the id it would have.
+    unlisted: HashMap<(bool, String), String>,
     /// Why it lists nothing at all, or "".
     pub error: String,
 }
@@ -63,8 +65,8 @@ pub struct Fetched {
 const DRIVER: &str = "env-driver";
 
 impl Catalog {
-    fn tags(&self, verse: &str) -> Tags {
-        Tags::new(self.kept(verse).join(TAGS))
+    fn tags(&self, verse: &Flowverse) -> Tags {
+        Tags::new(self.kept(&verse.name).join(TAGS), verse.refers())
     }
 
     /// Reads what a flowverse lists, as it was last fetched. The repositories its refs name are
@@ -107,7 +109,7 @@ impl Catalog {
             skipped,
             ..Index::default()
         };
-        let mut tags = self.tags(&verse.name);
+        let mut tags = self.tags(verse);
         let mut seen = HashMap::<(bool, String), PathBuf>::new();
         // Of a directory of somebody's own, what is written there is not only what is committed.
         let commit = match verse.kind() {
@@ -123,7 +125,7 @@ impl Catalog {
                     (listed.kind == DRIVER, listed)
                 }
                 Manifest::Ref(to) => {
-                    let listed = self.referred(&one.at, &to, &mut tags, &mut index.skipped, ask);
+                    let listed = self.referred(&one.at, &to, &mut tags, &mut index, ask);
                     let Some(listed) = listed else { continue };
                     (to.of == DRIVER, listed)
                 }
@@ -151,15 +153,18 @@ impl Catalog {
         index
     }
 
-    /// A ref as it is listed, or None where it cannot be, with why among `skipped`.
+    /// A ref as it is listed, or None where it cannot be, with why among what `index` passed over.
     fn referred(
         &self,
         at: &Path,
         to: &Ref,
         tags: &mut Tags,
-        skipped: &mut Vec<Skipped>,
+        index: &mut Index,
         ask: bool,
     ) -> Option<Listed> {
+        let Index {
+            skipped, unlisted, ..
+        } = index;
         let id = to.source.tail();
         let driver = to.of == DRIVER;
         let taken = |one: char| {
@@ -193,7 +198,9 @@ impl Catalog {
                     let all = match tags.of(&of.url, ask) {
                         Ok(all) => all,
                         Err(why) => {
-                            skipped.push(Skipped::new(at, format!("the tags of {url}: {why}")));
+                            let why = format!("the tags of {url}: {why}");
+                            unlisted.insert((driver, id), why.clone());
+                            skipped.push(Skipped::new(at, why));
                             return None;
                         }
                     };
@@ -210,6 +217,7 @@ impl Catalog {
                     let listed = versions::listed(&good, prefix(&to.source));
                     if listed.is_empty() && ask {
                         let why = format!("{url} has no tags to install");
+                        unlisted.insert((driver, id), why.clone());
                         skipped.push(Skipped::new(at, why));
                         return None;
                     }
@@ -301,7 +309,9 @@ impl Catalog {
             _ => (index.drivers, "env driver"),
         };
         let Some(listed) = all.into_iter().find(|one| one.id == id) else {
-            return Err(format!("{verse} lists no {what} called {id}"));
+            let why = index.unlisted.get(&(kind != Kind::Flow, id.to_owned()));
+            let why = why.map(|why| format!(": {why}")).unwrap_or_default();
+            return Err(format!("{verse} lists no {what} called {id}{why}"));
         };
         let all = &listed.versions;
         let chosen = match version {
@@ -348,13 +358,14 @@ impl Catalog {
             Source::Git(of) => {
                 let known = [&chosen.commit, &chosen.ref_];
                 let known = known.into_iter().find(|one| !one.is_empty());
-                let checkout = git::pinned(&self.pins(), &of.url, known.map(String::as_str))?;
+                let known = known.map(String::as_str);
+                let checkout = git::pinned(verse.refers(), &self.pins(), &of.url, known)?;
                 let commit = super::source::name_of(&checkout);
                 let at = git::inside(&checkout, &of.within);
                 if at.exists() && !is_within(&at, &checkout) {
                     return Err(format!("{} climbs out of {shown}", of.within));
                 }
-                let mut tags = self.tags(&verse.name);
+                let mut tags = self.tags(verse);
                 if let (Some(ref_), "") = (&of.at, chosen.commit.as_str()) {
                     // So that the next listing knows what the ref was at.
                     tags.resolve(&of.url, ref_, &commit);

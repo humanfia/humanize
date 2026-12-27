@@ -110,7 +110,7 @@ async fn what_an_install_fetched_is_fetched_no_more() {
     std::fs::write(flow.join(".installed.json"), record).unwrap();
     let brought = async |skills: &[&str]| {
         let role = serde_json::from_value(agent("worker", json!({"skills": skills}))).unwrap();
-        crate::flow::skills::brought("top", &flow, &role, &cache, &|_| ()).await
+        crate::flow::skills::brought("top", &flow, &role, &cache).await
     };
     let found = brought(&["own", url]).await.unwrap();
     let theirs = &found[url];

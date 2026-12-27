@@ -32,6 +32,7 @@ fn machines(root: &Path) -> [(Partial, Machine); 2] {
     })
 }
 
+/// REQ-DAEMON-060: whatever a client asks of it.
 #[tokio::test]
 async fn nothing_is_fetched_to_show_or_change_a_partial_clone() {
     let root = tempfile::tempdir().unwrap();

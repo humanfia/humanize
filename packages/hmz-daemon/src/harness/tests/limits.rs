@@ -313,6 +313,9 @@ impl Watch for Held {
     fn said(&self, session: &Arc<dyn AgentSession>, said: &Said) {
         self.0.said(session, said);
     }
+    fn wrote(&self, session: &Arc<dyn AgentSession>, line: &str) {
+        self.0.wrote(session, line);
+    }
     fn closed(&self, session: &Arc<dyn AgentSession>) {
         self.0.closed(session);
     }

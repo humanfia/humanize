@@ -130,6 +130,26 @@ impl Backed {
         std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
 
+    /// Has a repository take no push at all: once there is a file `<name>-breed`, its hook starts
+    /// one program after another, each of which runs on.
+    fn breeds(&self, name: &str) {
+        let hook = self.at(&format!("{name}.git/hooks/pre-receive"));
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        let of = |what: &str| self.at(&format!("{name}-{what}")).display().to_string();
+        // So many at most that a machine bears them, if nothing ever ends them.
+        let said = format!(
+            "#!/bin/sh\nmkfifo {fifo}\ntouch {asked}\nwhile [ ! -e {breed} ]; do sleep 0.05; done\n\
+             n=0\nwhile [ $n -lt 3000 ]; do\n  cat {fifo} &\n  n=$((n + 1))\n  \
+             [ $n -lt 20 ] || touch {more}\n  sleep 0.004\ndone\nexec cat {fifo}\n",
+            fifo = of("fifo"),
+            asked = of("asked"),
+            breed = of("breed"),
+            more = of("more"),
+        );
+        std::fs::write(&hook, said).unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
     /// The commits a repository holds, the first first.
     fn commits(&self, name: &str) -> Vec<String> {
         let at = self.at(&format!("{name}.git"));
@@ -374,6 +394,27 @@ fn a_backup_that_never_ends_is_said_to_have_failed() {
     assert_eq!(on.at_work("slow"), [0; 0], "it left something at work");
 }
 
+/// REQ-DAEMON-050 (A hook that starts one program after another): none of them is running once the
+/// backup was given up, however many it was about to start.
+#[test]
+fn a_backup_given_up_leaves_none_of_what_its_hook_goes_on_starting() {
+    let mut on = Backed::new(&[("slow", "\"session\"")]);
+    on.breeds("slow");
+    let go = on.at("go");
+    let record = on.starts(&json!(["session", {"wait": go}]), &["slow"]);
+    waits("a push", 60, || on.at("slow-asked").exists().then_some(()));
+    on.goes("go");
+    assert_eq!(ended(&record)["how"], "done");
+    on.goes("slow-breed");
+    waits("what the hook starts", 60, || {
+        on.at("slow-more").exists().then_some(())
+    });
+    assert!(on.at_work("slow").len() > 20, "it starts none");
+    on.stops();
+    assert_eq!(backed(&record), [went("slow", "session", false)]);
+    assert_eq!(on.at_work("slow"), [0; 0], "it left something at work");
+}
+
 /// REQ-DAEMON-026: a runner killed as it backs an epic up leaves nothing at work in a clone
 /// that nobody holds any longer.
 #[test]
@@ -387,6 +428,31 @@ fn a_runner_killed_leaves_no_backup_at_work() {
     let pid = nix::unistd::Pid::from_raw(on.runner()["pid"].as_i64().unwrap() as i32);
     nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL).unwrap();
     waits("its git to go", 30, || {
+        on.at_work("slow").is_empty().then_some(())
+    });
+}
+
+/// REQ-DAEMON-026: nor does one killed as it gave a backup up, once it had stopped what its hook
+/// started and before it killed that.
+#[test]
+fn a_runner_killed_leaves_nothing_of_a_backup_stopped() {
+    let mut on = Backed::new(&[("slow", "\"session\"")]);
+    on.breeds("slow");
+    let never = on.at("never");
+    on.starts(&json!(["session", {"wait": never}]), &["slow"]);
+    waits("a push", 60, || on.at("slow-asked").exists().then_some(()));
+    on.goes("slow-breed");
+    waits("what the hook starts", 60, || {
+        on.at("slow-more").exists().then_some(())
+    });
+    for pid in on.at_work("slow") {
+        let pid = nix::unistd::Pid::from_raw(pid);
+        let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGSTOP);
+    }
+    assert!(on.at_work("slow").len() > 20, "they are there, stopped");
+    let pid = nix::unistd::Pid::from_raw(on.runner()["pid"].as_i64().unwrap() as i32);
+    nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL).unwrap();
+    waits("all it stopped to go", 30, || {
         on.at_work("slow").is_empty().then_some(())
     });
 }

@@ -18,6 +18,7 @@ filesystem:
     - /proc/self/fd/*  # Linux: a daemon's socket whose path is too long for the system, through its directory held open
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # ice_servers (p2p) and route resolution (stdio)
     - ${XDG_DATA_HOME}/hmz/secrets.json  # read-only: secret presence, p2p rooms, signal keys, TLS 1.3 PSK verification
+    - /etc/passwd  # the user's home, where HOME is unset
     - ${HOME}/.ssh/config  # stdio: when `--route ssh://...` is given
     - "{tls:ca}"  # OpenSSL / rustls system CA store or SSL_CERT_FILE / SSL_CERT_DIR for signaling media
   write:
@@ -86,6 +87,7 @@ env:
     - SHELL
     - WSL_DISTRO_NAME
     - HMZ_PYTHON
+    - HMZ_PYTHON_FOUND
     - SSL_CERT_FILE
     - SSL_CERT_DIR
     - SSLKEYLOGFILE
@@ -99,7 +101,7 @@ env:
 subprocess:
   exec:
     - "{python}"  # stdio: starting this machine's daemon (`hmz ctl`) on demand when no `--route` is given
-    - hmz  # stdio: fallback to start local daemon when HMZ_PYTHON is unset
+    - hmz  # stdio: fallback to start local daemon when HMZ_PYTHON and HMZ_PYTHON_FOUND are unset
     - ssh  # stdio: when `--route ssh://...`
     - wsl.exe  # stdio: when `--route wsl[:<distro>]`
   ipc:

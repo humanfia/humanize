@@ -413,8 +413,9 @@ pub struct FenceArgs {
     /// (--policy) The descriptor to say what put the fence up on, as one line, once the fence
     /// is up: `landlock`, `bwrap` or `seatbelt` -- on a Mac once `sandbox-exec`, which applies
     /// its profile, has started -- or `open` where the fence holds nothing and the program runs
-    /// as it is. Closed then, and never the program's; nothing is said where no fence could be
-    /// put up.
+    /// as it is. After it `unhidden`, as a second line, where Landlock holds a flow's worker and
+    /// no mount hides the machine directory from it: it can connect to a socket there. Closed
+    /// then, and never the program's; nothing is said where no fence could be put up.
     #[arg(long, value_name = "FD", conflicts_with = "relay")]
     pub fenced_fd: Option<i32>,
     /// The socket a native turn's relay allocated for its callbacks, which the fence lets the

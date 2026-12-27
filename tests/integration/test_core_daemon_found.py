@@ -165,10 +165,10 @@ def test_every_client_finds_it_the_same_way() -> None:
     assert len(said) == 1
 
 
-#: A daemon that says which Python it was handed, and is up.
+#: A daemon that says which Python it was handed as the user's and which as filled in, and is up.
 _SAYS_WHICH = """#!{python}
 import os, pathlib, sys
-said = os.environ.get("HMZ_PYTHON")
+said = [os.environ.get(name) for name in ("HMZ_PYTHON", "HMZ_PYTHON_FOUND")]
 pathlib.Path(os.environ["HOME"], "handed").write_text(repr(said))
 os.write(int(sys.argv[3]), b"listening\\n")
 """
@@ -213,5 +213,5 @@ def test_the_daemon_installed_with_it_is_handed_the_python_it_runs_on(
         env=env | ({"HMZ_PYTHON": named} if named else {}),
         check=True,
     )
-    handed = (named or str(python)) if beside and runs == "python3" else None
-    assert (tmp_path / "handed").read_text() == repr(handed)
+    found = str(python) if beside and runs == "python3" and not named else None
+    assert (tmp_path / "handed").read_text() == repr([named, found])

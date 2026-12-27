@@ -3,6 +3,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_wire::flow::{Moment, Verdict};
@@ -25,6 +26,9 @@ use crate::seam::env::Placement;
 use crate::seam::money::{Usage, UsageSink};
 use crate::seam::reach::Picked;
 use crate::session::lock;
+
+/// How long a turn that was interrupted has to be answered before its conversation is ended.
+const HEEDING: Duration = Duration::from_secs(1);
 
 struct State {
     /// The conversations it was had in: its agent's own, and one at each route a turn went on to.
@@ -163,6 +167,11 @@ impl Talk {
 
     pub fn says(&self, said: &Said) {
         self.opening.watch.said(&self.me(), said);
+    }
+
+    /// Tells a line its CLI wrote to its standard error, with no credential in it any more.
+    pub fn wrote(&self, line: &str) {
+        self.opening.watch.wrote(&self.me(), line);
     }
 
     pub fn tells(&self, kind: &str, text: impl Into<String>) {
@@ -578,6 +587,23 @@ impl AgentSession for Talk {
     fn interrupt(&self) {
         if let Some(flight) = self.meant() {
             flight.interrupts();
+        }
+    }
+
+    async fn rests(&self) {
+        let mut within = CLOSING;
+        {
+            let state = lock(&self.state);
+            for one in state.flight.iter().chain(&state.waiting) {
+                one.interrupts();
+                // One that takes no notice is ended with what has it.
+                within = HEEDING;
+            }
+        }
+        // After whatever keeps the conversation now, and before what is yet to.
+        let _turning = tokio::time::timeout(within, self.turning.lock()).await;
+        for one in self.seats() {
+            one.close().await;
         }
     }
 

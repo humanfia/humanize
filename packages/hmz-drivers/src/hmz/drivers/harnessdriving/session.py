@@ -17,6 +17,7 @@ from .cutting import Origin
 from .faults import session_error, told, unsupported
 from .moments import Moments, Program, Tool
 from .placing import apart, runs_at
+from .printing import Printer
 from .recorded import Record
 from .waiting import waited
 
@@ -47,6 +48,7 @@ class Session:
       engine: The engine's agent, which is this session's alone.
       conversation: The engine's conversation.
       channel: The wire of the turn in flight, or else of the last one, or None before any.
+      printer: What tells the owner the lines its CLI writes to its standard error.
       hung: The hooks that decide how the CLI is started, as they are hung.
       placement: Where it works.
       steering: Held while a word is put into the CLI, and for a turn to begin.
@@ -75,6 +77,8 @@ class Session:
         self.placement = placement
         self.hung = frozenset[str](asked.hooks)
         self.channel: Channel | None = None
+        account = asked.agent.account
+        self.printer = Printer(peer, id_, {} if account is None else account.env)
         self.sessions = asked.sessions
         self._peer = peer
         self._machines = machines
@@ -263,6 +267,7 @@ class Session:
         )
         engine.loads(Loaded(name=name, at=at) for name, at in self._skills)
         engine.epic = self._epic
+        engine.errors_to = self.printer
         try:
             if kept is not None and self._regains:
                 return engine, engine.resume(kept.id, cwd)
@@ -542,6 +547,7 @@ class Session:
         """Lets go of its conversations and of the CLIs serving them."""
         for made in [(self.engine, self.conversation), *self._left]:
             _stopped(*made)
+        self.printer.closes()
         self._left = []
         self.cut_loose()
 

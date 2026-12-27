@@ -7,10 +7,11 @@ ignores() (
   export $shut
   git --no-optional-locks -c core.fsmonitor=false -C "$top" check-ignore -q -- "$1" 2>/dev/null
 )
-# The `.hmz` at the top is left be, and that of the workspace, which is $under it.
-under=$(g rev-parse --show-prefix 2>/dev/null) || under=
+# Every `.hmz` is left be, by any spelling where a disk takes those for one.
+hmz=.hmz
+[ "$(g config --bool core.ignorecase 2>/dev/null)" != true ] || hmz='.[hH][mM][zZ]'
 in_hmz() {
-  case $1/ in .hmz/* | "$under".hmz/*) ;; *) return 1 ;; esac
+  case /$1/ in */$hmz/*) ;; *) return 1 ;; esac
 }
 for at in "$@"; do
   case $at in "~") at=$HOME ;; "~/"*) at=$HOME/${at#"~/"} ;; esac

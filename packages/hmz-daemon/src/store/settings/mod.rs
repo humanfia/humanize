@@ -104,7 +104,7 @@ where
     F: FnOnce(&mut Value) -> Result<R, RpcError>,
 {
     let failed = |why: String| RpcError::internal(format!("{} {why}", path.display()));
-    let _alone = Alone::on(path);
+    let _alone = Alone::on(path, PATIENCE);
     let (kept, mut held) = match reading(path)? {
         Some((text, held)) => (Document::parse(&text).ok(), held),
         None => (Some(Document::default()), Map::new()),
@@ -190,9 +190,9 @@ fn is_emptied(one: &Value, was: Option<&Value>) -> bool {
 struct Alone(#[expect(dead_code, reason = "closing it lets go of the lock")] Option<File>);
 
 impl Alone {
-    /// Waits for whoever writes the file to be done. Where the lock cannot be had the write goes
+    /// Waits for whoever writes the file to be done, for as long as `patience`. Where the lock cannot be had the write goes
     /// ahead: one that may meet another is better than none.
-    fn on(path: &Path) -> Self {
+    fn on(path: &Path, patience: Duration) -> Self {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         if let Some(parent) = path.parent() {
             let _ = std::fs::create_dir_all(parent);
@@ -206,7 +206,7 @@ impl Alone {
         let Ok(file) = opened else {
             return Self(None);
         };
-        let until = Instant::now() + PATIENCE;
+        let until = Instant::now() + patience;
         // SAFETY: a plain system call on a descriptor this holds.
         while unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             let held = std::io::Error::last_os_error().kind() == ErrorKind::WouldBlock;

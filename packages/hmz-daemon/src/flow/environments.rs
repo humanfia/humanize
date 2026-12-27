@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_wire::flow::{
-    Bytes, Derivation, Destroyed, EnvExecParams, EnvHandle, EnvSetenvParams, ErrorKind, ExecResult,
+    Amount, Bytes, Derivation, Destroyed, EnvExecParams, EnvHandle, EnvSetenvParams, ErrorKind,
+    ExecResult,
 };
 use hmz_wire::pyjson::quoted;
 use serde_json::json;
@@ -154,6 +155,20 @@ impl Epic {
         env.view.needs(mixin, what)?;
         env.call.goes_on()?;
         Ok(env)
+    }
+
+    /// What the machine of an environment has of one thing, as last measured.
+    pub async fn amount(&self, id: &str, of: Amount) -> Result<u64, Failure> {
+        let driver = self.env(id)?.view.place.driver.clone();
+        // The first to ask for the GPUs of this machine waits for `nvidia-smi`.
+        let measured = tokio::task::spawn_blocking(move || match of {
+            Amount::CpuCount => driver.hardware_but_gpus().cpus.into(),
+            Amount::Memory => driver.hardware_but_gpus().memory,
+            Amount::GpuCount => driver.hardware().gpus.into(),
+            Amount::GpuMemory => driver.hardware().gpu_memory,
+        });
+        let unmeasured = |_| failure(ErrorKind::InternalError, "The machine was not measured.");
+        measured.await.map_err(unmeasured)
     }
 
     pub async fn executes(&self, said: EnvExecParams) -> Result<ExecResult, Failure> {

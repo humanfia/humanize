@@ -11,8 +11,8 @@ use hmz_wire::blob::{Blobs, names};
 use hmz_wire::harness::{
     BlobCloseParams, BlobCreateParams, BlobCreateResult, BlobReadParams, BlobReadResult,
     BlobWriteParams, Charge, DriverHelloParams, DriverHelloResult, ErrorData, ErrorKind, Event,
-    HookInvokeParams, Owner, Protocol, SessionRecordParams, ToolInvokeParams, ToolInvokeResult,
-    TurnProcess, Verdict, method,
+    HookInvokeParams, Owner, Printed, Protocol, SessionRecordParams, ToolInvokeParams,
+    ToolInvokeResult, TurnProcess, Verdict, method,
 };
 use hmz_wire::line::{self, longest};
 use hmz_wire::peer::{CallError, Pending};
@@ -41,6 +41,7 @@ pub trait Route: Send + Sync {
     fn said(&self, event: Event);
     fn charged(&self, charge: Charge);
     fn hosted(&self, process: TurnProcess);
+    fn printed(&self, line: Printed);
     fn recorded(&self, record: SessionRecordParams) -> Result<(), Fault>;
     async fn hook(&self, asked: HookInvokeParams) -> Result<Verdict, Fault>;
     async fn tool(&self, asked: ToolInvokeParams) -> Result<ToolInvokeResult, Fault>;
@@ -131,6 +132,7 @@ impl Owning {
                 method::TURN_EVENT => route.said(fitting(params)?),
                 method::TURN_USAGE => route.charged(fitting(params)?),
                 method::TURN_PROCESS => route.hosted(fitting(params)?),
+                method::TURN_PRINTED => route.printed(fitting(params)?),
                 _ => return Err(ErrorKind::MethodNotFound.fault("There is no such notification.")),
             }
             Ok(())
@@ -251,8 +253,12 @@ impl Drop for Driving {
 }
 
 impl Driving {
-    /// Starts the process of a driver, and says hello to it.
-    pub async fn start(plugin: &DiscoveredPlugin, owner: &Owner) -> Result<Self, Failure> {
+    /// Starts the process of a driver, and says hello to it once `follows` has taken it.
+    pub async fn start(
+        plugin: &DiscoveredPlugin,
+        owner: &Owner,
+        follows: impl FnOnce(Arc<Process>) -> Result<(), Failure>,
+    ) -> Result<Self, Failure> {
         let blobs = Arc::new(Blobs::new(KEPT));
         let routes = Arc::<Routes>::default();
         let owning = Owning {
@@ -273,6 +279,7 @@ impl Driving {
             routes,
             greeted: AtomicBool::new(false),
         };
+        follows(driving.process.clone())?;
         let plugin = serde_json::from_value(Process::plugin(plugin));
         let hello = DriverHelloParams {
             protocol: Protocol::One,
@@ -294,11 +301,6 @@ impl Driving {
 
     pub fn is_closed(&self) -> bool {
         self.process.peer.is_closed()
-    }
-
-    /// Its process, for whoever is to see it end though nobody uses it any more.
-    pub fn process(&self) -> Arc<Process> {
-        self.process.clone()
     }
 
     pub async fn close(&self) {

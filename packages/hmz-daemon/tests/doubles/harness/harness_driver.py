@@ -20,14 +20,16 @@
     cut off instead, or `deaf`, for as long, the turn taking
     none from its beginning;
   - `hosted`, a process its CLI is said to run in, `of` this turn or another;
+  - `printed`, a line its CLI wrote to its standard error, `of` this turn, another or none, and
+    `in` this session or another;
   - `stuck`, for ever, whatever cuts the turn off;
   - `fail`, a kind, with its `why` and the `data` it is said with;
   - `die`; and `answer`, with `cut`, `model` and `effort`.
 
-No session is opened while there is a file `held` beside this one, and it says nothing of what it
-is while there is one `dumb`. Once its input has ended it reads a file `lingers` there, adds a line
-to a file `ended` that says how many sessions it still had, and goes on until no `lingers` is there:
-then it prints what it read.
+No session is opened while there is a file `held` beside this one, none is kept while there is one
+`keeping`, and it says nothing of what it is while there is one `dumb`. Once its input has ended it
+reads a file `lingers` there, adds a line to a file `ended` that says how many sessions it still
+had, and goes on until no `lingers` is there: then it prints what it read.
 
 Where its manifest names no mixin that forks, no conversation is forked or carried on in a copy. One
 is regained where it was had, which a line of `had.jsonl` beside this file says of each. While there
@@ -230,6 +232,13 @@ def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict
             case {"hosted": pid, **of}:
                 said_of = {**whose, "turn_id": of.get("of", turn_id), "pid": pid}
                 tell({"method": "turn.process", "params": said_of})
+            case {"printed": text, **where}:
+                printed = {
+                    "session_id": where.get("in", session_id),
+                    "turn_id": where.get("of", turn_id),
+                    "text": text,
+                }
+                tell({"method": "turn.printed", "params": printed})
             case {"forgets": _}:
                 session["unnamed"] = True
             case {"stuck": _}:
@@ -437,6 +446,8 @@ def serve(number: object, method: str, params: dict) -> dict:
                 time.sleep(0.001)
             return described()
         case "session.keep":
+            while Path(__file__).with_name("keeping").exists():
+                time.sleep(0.001)
             return keeps(sessions[params["session_id"]], Path(params["sessions"]))
         case "session.move":
             session, at = sessions[params["session_id"]], params["placement"]["workdir"]

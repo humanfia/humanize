@@ -248,7 +248,6 @@ fn a_flow_held_is_installed_with_its_record() {
             url,
             path: "flows/deep/inner".into(),
             skills: Default::default(),
-            stale: Vec::new(),
         }
     );
     assert_eq!(done.called(), "@theirs/inner");
@@ -385,7 +384,6 @@ fn installs(held: &Fixture, id: &str, url: &str, commit: &str) -> (PathBuf, Inst
         url: url.into(),
         path: String::new(),
         skills: Default::default(),
-        stale: Vec::new(),
     };
     fs::write(at.join(RECORD), serde_json::to_vec(&record).unwrap()).unwrap();
     (at, record)

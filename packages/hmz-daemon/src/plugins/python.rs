@@ -3,15 +3,19 @@
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
 use crate::session::lock;
 
-/// The variable that names one, alone.
+/// The variable by which the user names one, alone. Whatever runs under this process has it as the
+/// user set it, or not at all.
 pub const NAMED: &str = "HMZ_PYTHON";
+/// The variable by which the client that starts a daemon, or a daemon that starts a runner, says
+/// which it found where the user names none.
+pub const FILLED_IN: &str = "HMZ_PYTHON_FOUND";
 /// How long one is given to say whether it has both packages.
 const ANSWERING: Duration = Duration::from_secs(20);
 
@@ -49,6 +53,32 @@ pub struct Python {
 /// The one found, which stays the one for as long as this process runs.
 static FOUND: Mutex<Option<Python>> = Mutex::new(None);
 
+/// What this process was told by [`FILLED_IN`].
+static TOLD: OnceLock<Option<PathBuf>> = OnceLock::new();
+
+/// Takes [`FILLED_IN`] out of the environment, for this process alone to know: what it starts is
+/// not told of it.
+///
+/// # Safety
+/// No other thread may run.
+pub unsafe fn takes_filled_in() {
+    let said = env::var_os(FILLED_IN).filter(|one| !one.is_empty());
+    let _ = TOLD.set(said.map(PathBuf::from));
+    // SAFETY: the caller's to hold.
+    unsafe { env::remove_var(FILLED_IN) };
+}
+
+/// What a runner is told by [`FILLED_IN`]: the interpreter found or, where it did not answer, the one
+/// this process was told of, which that one then tries alone as this did.
+pub fn fills_in() -> Option<PathBuf> {
+    let found = find().ok().map(|one| one.program);
+    found.or_else(told)
+}
+
+fn told() -> Option<PathBuf> {
+    TOLD.get().cloned().flatten()
+}
+
 /// The interpreter to run Python on, or why there is none, naming those tried.
 pub fn find() -> Result<Python, String> {
     // Held while one is looked for: whoever asks meanwhile is answered with it.
@@ -77,8 +107,10 @@ pub fn find() -> Result<Python, String> {
 }
 
 fn candidates() -> Vec<PathBuf> {
-    if let Some(named) = env::var_os(NAMED).filter(|one| !one.is_empty()) {
-        return vec![named.into()];
+    let named = env::var_os(NAMED).filter(|one| !one.is_empty());
+    let named = named.map(PathBuf::from);
+    if let Some(one) = named.or_else(told) {
+        return vec![one];
     }
     let mut all = Vec::new();
     let own = env::current_exe().ok();

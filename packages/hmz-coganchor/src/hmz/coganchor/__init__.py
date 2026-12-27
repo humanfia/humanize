@@ -23,7 +23,15 @@ are read where a figure is drawn: naming this package to reach one must not cost
 the anchor is spoken over.
 """
 
-from __future__ import annotations
+import sys as _sys
+
+# What Python says while it looks for what `-m` names, for which it imports this. The program that
+# starts a CLI keeps nothing it compiles, and imports nothing before that is settled: not
+# `__future__` either, which is a module that is compiled like any other.
+if _sys.argv[:1] == ["-m"] and any(
+    one.endswith("hmz.coganchor.launch") for one in _sys.orig_argv
+):
+    _sys.dont_write_bytecode = True
 
 from typing import TYPE_CHECKING
 

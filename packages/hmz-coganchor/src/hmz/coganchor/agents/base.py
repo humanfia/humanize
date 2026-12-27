@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import functools
 import os
 import sys
 import threading
@@ -14,6 +15,7 @@ import weakref
 from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
 from typing import (
+    IO,
     TYPE_CHECKING,
     Any,
     ClassVar,
@@ -26,6 +28,7 @@ from typing import (
 from hmz.coganchor._internal.model.accounts import AUTO, Provider
 from hmz.coganchor._internal.model.budget import Counting, Strictness
 
+from . import stderr
 from .callbacks import Callbacks
 from .clis import Shelf
 from .codenames import codename
@@ -48,6 +51,7 @@ if TYPE_CHECKING:
     from collections.abc import (
         Callable,
         Iterable,
+        Iterator,
         Mapping,
         Sequence,
     )
@@ -681,6 +685,9 @@ class AgentBase(ABC):
         #: what was said or None when nobody is there to say it. Left unset by a flow driven
         #: from the command line, where there is nobody at all.
         self.ask: Callable[[Question], str | None] | None = None
+        #: Told what each process of a conversation writes to its stderr, by a driver whose
+        #: owner is to hear of it. Read by whatever starts one, as it does.
+        self.errors_to: stderr.Listener | None = None
         #: Asked by a flow between turns for the next thing to say to this agent, and answers
         #: with it or None once there will be nothing more. Left unset by a flow driven from
         #: the command line, where nobody is at a prompt. It MUST answer within a while of the
@@ -3128,6 +3135,14 @@ class AgentBase(ABC):
         """
         with self._holding:
             self._watchers.append(listener)
+
+    def _errors(self) -> Callable[[IO[str]], Iterator[str]]:
+        """How the stderr of a process it starts now is read, by one that holds it.
+
+        Bound to nothing of the agent's but who is told: what reads it lasts as long as the
+        process, which is no reason for the agent to.
+        """
+        return functools.partial(stderr.read, told=self.errors_to)
 
     @property
     def watched(self) -> bool:

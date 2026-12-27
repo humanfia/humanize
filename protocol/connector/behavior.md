@@ -124,6 +124,49 @@ WHERE a proxy variable is set in small letters and not in capitals, the connecto
 - **WHEN** a connection of nostr, WebTorrent or IPFS is to be made
 - **THEN** it is refused, saying that only http and https proxies are supported, and none goes straight
 
+### Requirement: REQ-CON-009 Python that starts the daemon
+
+WHEN `hmz-connector stdio` starts this machine's daemon, the connector SHALL start it with the `hmz` of the Python `HMZ_PYTHON` names, where it is unset of the one `HMZ_PYTHON_FOUND` names or, where both are, with the `hmz` found on `PATH`.
+
+#### Scenario: Filled in by hmz connector
+- **GIVEN** `HMZ_PYTHON_FOUND` naming a Python with `hmz`, `HMZ_PYTHON` unset, no `hmz` on `PATH`, and no daemon running
+- **WHEN** `hmz-connector stdio` is started
+- **THEN** the daemon is started, with no `HMZ_PYTHON`
+
+#### Scenario: Named by the user
+- **GIVEN** `HMZ_PYTHON` and `HMZ_PYTHON_FOUND` naming two Pythons, each with `hmz`, and no daemon running
+- **WHEN** `hmz-connector stdio` is started
+- **THEN** the daemon is started with the `hmz` of the one `HMZ_PYTHON` names, and has `HMZ_PYTHON` as the user set it
+
+#### Scenario: Neither set
+- **GIVEN** neither variable set, an `hmz` on `PATH`, and no daemon running
+- **WHEN** `hmz-connector stdio` is started
+- **THEN** the daemon is started with that `hmz`
+
+### Requirement: REQ-CON-010 The home where HOME is unset
+
+WHERE `HOME` is unset, WHEN `hmz-connector` looks for its configuration or data directory in the home, `hmz-connector` SHALL take the home that `/etc/passwd` has of the user it runs as.
+
+#### Scenario: A listener without HOME
+- **GIVEN** a user whose home in `/etc/passwd` is `/home/dana`, and a secret in `/home/dana/.local/share/hmz/secrets.json`
+- **WHEN** that user starts `hmz-connector tcp 127.0.0.1:0` with `HOME` and every XDG variable unset
+- **THEN** the connector binds a port and announces it on `stdout`
+
+#### Scenario: HOME set
+- **GIVEN** the same user, and a secret in `/srv/other/.local/share/hmz/secrets.json` alone
+- **WHEN** that user starts `hmz-connector tcp 127.0.0.1:0` with `HOME` as `/srv/other` and every XDG variable unset
+- **THEN** the connector binds a port and announces it on `stdout`
+
+#### Scenario: An empty home
+- **GIVEN** a user whose home in `/etc/passwd` is empty, or `HOME` set but empty
+- **WHEN** `hmz-connector` looks for `secrets.json` with `XDG_DATA_HOME` unset
+- **THEN** it reads `/.local/share/hmz/secrets.json`
+
+#### Scenario: A user without an entry
+- **GIVEN** a user number that `/etc/passwd` does not have, and `HOME` unset
+- **WHEN** `hmz-connector` looks for `secrets.json` with `XDG_DATA_HOME` unset
+- **THEN** it reads `/.local/share/hmz/secrets.json`
+
 ## Invariants
 
 ### Invariant: INV-CON-001 Stdout framing integrity

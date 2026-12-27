@@ -85,16 +85,18 @@ PROFILE = Profile(
     # None mounted, as for opencode: a flow's own are named under `skills.paths` in its
     # config variable.
     creds=("auth.json", "mcp-auth.json"),
-    # The ones no way below names: a Bedrock key that stands in for the profile, and the
-    # ones that would bypass the file outright. Every vendor's key it reads -- a hundred
-    # and eighty providers' worth, opencode's catalogue being its own -- is read whatever
-    # `MIMOCODE_MIMO_ONLY` might have said: that one is off unless set, which nothing
-    # here does, so a key in the environment is a provider it lists (0.1.15).
+    # The ones no way below names: a Bedrock key that stands in for the profile, the
+    # addresses that would lead a key elsewhere, and the ones that would bypass the file
+    # outright. Every vendor's key it reads -- a hundred and eighty providers' worth,
+    # opencode's catalogue being its own -- is read whatever `MIMOCODE_MIMO_ONLY` might
+    # have said: that one is off unless set, which nothing here does, so a key in the
+    # environment is a provider it lists (0.1.15).
     ambient=(
         "ANTHROPIC_BASE_URL",
         "AWS_BEARER_TOKEN_BEDROCK",
         "MIMOCODE_AUTH_CONTENT",
         "MIMO_API_KEY",
+        "OPENAI_BASE_URL",
     ),
     # Where a gateway account's every request goes. A model of it is spelled
     # `humanize/<id>` where mimocode is asked for it, being a provider of the

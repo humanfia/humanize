@@ -269,11 +269,11 @@ impl Hosts {
         let fd = telling.as_raw_fd();
         // Found once, here: a runner started for a chat need not look for it again. Where there is
         // none, whatever needs one says so.
-        let python = tokio::task::spawn_blocking(plugins::python).await?;
+        let python = tokio::task::spawn_blocking(plugins::fills_in).await?;
         let mut command = myself()?;
         command.env("TMPDIR", temporary());
-        if let Ok(python) = python {
-            command.env("HMZ_PYTHON", python.program);
+        if let Some(python) = python {
+            command.env(plugins::FILLED_IN, python);
         }
         command
             .envs(env.iter().map(|(name, value)| (name, value)))

@@ -1,7 +1,9 @@
 //! Humanize directory resolution (`CONFIG`, `DATA`, `MDIR`) and Unix socket peer UID verification.
 
 use std::env;
+use std::ffi::{OsStr, OsString};
 use std::io;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -18,8 +20,28 @@ fn env_non_empty(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// The home of the user this runs as: `HOME`, else what `/etc/passwd` has. An empty one, and none,
+/// is `/`.
 fn home_dir() -> PathBuf {
-    env_non_empty("HOME").unwrap_or_else(|| PathBuf::from("/"))
+    let home = env::var_os("HOME").or_else(|| {
+        let users = std::fs::read("/etc/passwd").ok()?;
+        home_in(&users, nix::unistd::geteuid().as_raw())
+    });
+    let home = home.filter(|one| !one.is_empty());
+    home.map_or_else(|| PathBuf::from("/"), PathBuf::from)
+}
+
+/// The home of the first entry of a user's number. Read here, as the C library may ask a directory
+/// service, or have no way to.
+fn home_in(users: &[u8], uid: u32) -> Option<OsString> {
+    users.split(|one| *one == b'\n').find_map(|line| {
+        let entry: Vec<&[u8]> = line.split(|one| *one == b':').collect();
+        let [_, _, number, _, _, home, _] = entry.as_slice() else {
+            return None;
+        };
+        let number: u32 = std::str::from_utf8(number).ok()?.parse().ok()?;
+        (number == uid && !line.starts_with(b"#")).then(|| OsStr::from_bytes(home).to_owned())
+    })
 }
 
 /// `hmz` in the base directory a variable names, or in `otherwise` of the home directory where

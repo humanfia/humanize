@@ -7,14 +7,15 @@ use hmz_wire::Fault;
 use hmz_wire::flow::{
     AgentDeriveParams, AgentHookParams, AgentRunParams, AgentRunResult, AgentSteerParams,
     ArtifactAddParams, CallBeginParams, CallCheckParams, CallEndParams, CallProgressParams,
-    CallStatusParams, CallStatusResult, DriverGetParams, EnvDeriveParams, EnvDestroyParams,
-    EnvExecParams, EnvReadParams, EnvReadResult, EnvReleaseParams, EnvRewindParams,
-    EnvSetenvParams, EnvSnapshotParams, EnvSnapshotResult, EnvSnapshotsParams, EnvSnapshotsResult,
-    EnvStatusParams, EnvStatusResult, EnvWriteParams, ErrorKind, FlowResolveParams, Nothing,
-    OutworlderOpenParams, OutworlderOpenResult, OutworlderRunParams, OutworlderShowParams,
-    OutworlderStatusParams, OutworlderStatusResult, PoolAcquireParams, ProfileWriteParams,
-    RequestId, SessionCloseParams, SessionKeepParams, SessionOpenParams, SessionOpenResult,
-    SessionStatusParams, SessionStatusResult, StateDeleteParams, StateSetParams, method,
+    CallStatusParams, CallStatusResult, DriverGetParams, EnvAmountParams, EnvAmountResult,
+    EnvDeriveParams, EnvDestroyParams, EnvExecParams, EnvReadParams, EnvReadResult,
+    EnvReleaseParams, EnvRewindParams, EnvSetenvParams, EnvSnapshotParams, EnvSnapshotResult,
+    EnvSnapshotsParams, EnvSnapshotsResult, EnvStatusParams, EnvStatusResult, EnvWriteParams,
+    ErrorKind, FlowResolveParams, Nothing, OutworlderOpenParams, OutworlderOpenResult,
+    OutworlderRunParams, OutworlderShowParams, OutworlderStatusParams, OutworlderStatusResult,
+    PoolAcquireParams, ProfileWriteParams, RequestId, SessionCloseParams, SessionKeepParams,
+    SessionOpenParams, SessionOpenResult, SessionStatusParams, SessionStatusResult,
+    StateDeleteParams, StateSetParams, method,
 };
 use serde_json::Value;
 
@@ -213,6 +214,11 @@ impl Epic {
                 let env = self.env(&said.env).map_err(fault)?;
                 let available = env.view.place.driver.available();
                 written(EnvStatusResult { available })
+            }
+            method::ENV_AMOUNT => {
+                let said: EnvAmountParams = read(said)?;
+                let amount = self.amount(&said.env, said.of).await.map_err(fault)?;
+                written(EnvAmountResult { amount })
             }
             method::ENV_EXEC => {
                 let said: EnvExecParams = read(said)?;

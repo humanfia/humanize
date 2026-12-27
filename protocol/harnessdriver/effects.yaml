@@ -23,7 +23,9 @@
 # kept, {rpc:skill} a skill a session is given. {harness:kept-paths} is what a harness's profile
 # names of its home as its sessions, {harness:state} each directory it keeps its state in, and
 # {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names.
-# {python:hmz} is each directory Humanize's own Python packages are imported from.
+# {python:hmz} is each directory Humanize's own Python packages are imported from, {python:site}
+# the one the packages of the Python this process runs on are installed in, and {python:stdlib}
+# the one of its standard library.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # Standard input and output carry the protocol: an inbound interface, not observability.
 # {litellm:endpoint} the endpoint litellm goes to by itself: a provider's own, or the one a variable
@@ -121,6 +123,11 @@ filesystem:
     - ${HOME}/.aws/credentials
     - ${AWS_CONFIG_FILE}
     - ${AWS_SHARED_CREDENTIALS_FILE}
+    - ${AWS_CREDENTIAL_FILE}
+    - ${BOTO_CONFIG}
+    - /etc/boto.cfg  # by boto3 under litellm, where BOTO_CONFIG names none: a sign-in that is this machine's
+    - ${HOME}/.boto  # the same, this user's
+    - ${AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE}
     - "{dsh:skills}/**"  # used by hmz's built-in dsh driver: the skills it would load
     - "{codex:package}"  # used by hmz's built-in codex driver: whether its program and what runs beside it are there; never read past that
     - "{prompt:path}"  # used by hmz's built-in codex, opencode and mimo drivers: whether it is there; never read past that
@@ -128,6 +135,8 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a driver's dependencies, by `uv`
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache
     - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on, as Python leaves it, where this user may write there
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
     - ${XDG_RUNTIME_DIR}/hmz/**  # the engine: virtual homes
     - ${TMPDIR}/hmz-{uid}/**
     - "{rpc:account}/**"  # the engine: a sign-in its CLI refreshed
@@ -150,6 +159,8 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a driver's dependencies, by `uv`
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache
     - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on, as Python leaves it, where this user may write there
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
     - ${XDG_RUNTIME_DIR}/hmz/**  # the engine: virtual homes
     - ${TMPDIR}/hmz-{uid}/**
     - "{rpc:account}/**"  # the engine: a sign-in its CLI refreshed
@@ -222,6 +233,9 @@ network:
     - https://pypi.org:443/simple/**  # by `uv`, for a driver's dependencies
     - https://files.pythonhosted.org:443/**  # by `uv`
     - "https://{uv:index}"  # by `uv`: an index its own configuration names
+    - "git+https://{driver:dependency}"  # by `uv`: a dependency of a driver that names a repository or an archive
+    - "git+ssh://{driver:dependency}"
+    - "https://{driver:dependency}"
     - "https://{litellm:endpoint}"  # used by hmz's built-in litellm driver: a turn under no account
     - "http://{litellm:endpoint}"  # the same, where the environment names one without TLS
     - http://127.0.0.1:*  # used by hmz's built-in kimi driver: the server its own CLI runs here, through no proxy
@@ -318,7 +332,32 @@ env:
     - MIMOCODE_CONFIG  # used by hmz's built-in mimo driver: the configuration it is started with
     - AWS_CONFIG_FILE  # used by hmz's built-in litellm driver, by boto3
     - AWS_SHARED_CREDENTIALS_FILE
+    - OPENAI_ORGANIZATION  # used by hmz's built-in litellm driver: by litellm and OpenAI's client in it; under an account, never sent
+    - OPENAI_ORG_ID  # the same
+    - OPENAI_PROJECT_ID  # the same
+    - OPENAI_CUSTOM_HEADERS  # the same
+    - AZURE_OPENAI_AD_TOKEN  # the same
+    - AZURE_CLIENT_ID  # the same
+    - AZURE_USERNAME  # the same
+    - AZURE_PASSWORD  # the same
+    - VERTEXAI_CREDENTIALS  # used by hmz's built-in litellm driver: by litellm, under no account; under one of Vertex AI, whether it is set, for the turn to be refused
+    - AWS_BEARER_TOKEN_BEDROCK  # used by hmz's built-in litellm driver: by litellm, under no account; under an account of an AWS profile, whether it is set, for the turn to be refused
+    - AWS_ROLE_NAME  # used by hmz's built-in litellm driver: the same; under an account of an AWS profile, whether it is set, for the turn to be refused
+    - ANTHROPIC_AWS_API_KEY  # the same
+    - AWS_CREDENTIAL_FILE  # used by hmz's built-in litellm driver, by boto3; under an account of an AWS profile that has no sign-in, whether it is set, for the turn to be refused
+    - BOTO_CONFIG  # used by hmz's built-in litellm driver, by boto3; under such an account, whether its file holds keys of AWS, for the turn to be refused
+    - AWS_CONTAINER_CREDENTIALS_FULL_URI  # used by hmz's built-in litellm driver, by boto3; under an account of an AWS profile that has no sign-in, whether it is set, for the turn to be refused
+    - AWS_CONTAINER_CREDENTIALS_RELATIVE_URI  # the same
+    - AWS_CONTAINER_AUTHORIZATION_TOKEN  # used by hmz's built-in litellm driver, by boto3: sent to the container either of those names, and nowhere else
+    - AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE  # the same, of a file
+    - AWS_EC2_METADATA_SERVICE_ENDPOINT  # used by hmz's built-in litellm driver, by boto3; under an account of an AWS profile that has no sign-in, whether it names a server, for the turn to be refused
+    - AWS_EC2_METADATA_DISABLED  # used by hmz's built-in litellm driver, by boto3; under such an account, whether it is `true`, for the turn not to be refused for that server
+    - AWS_ENDPOINT_URL_STS  # used by hmz's built-in litellm driver, by boto3: where the role that an AWS profile names is taken on
+    - USE_LITELLM_PROXY  # used by hmz's built-in litellm driver: under an account, whether it is `true`, for the turn to be refused; under none, by litellm
   write:
+    - GIT_CONFIG_COUNT  # for the git that `uv` starts for a driver's dependencies: one setting, in place of any given so
+    - GIT_CONFIG_KEY_0  # core.askPass
+    - GIT_CONFIG_VALUE_0  # empty
     # dynamic env var pattern: {account:variables} # the engine: set in a CLI from its account; every other of its kind removed
     - CLAUDE_CONFIG_DIR  # used by hmz's built-in claude driver: pointed at a virtual home
     - CLAUDE_SECURESTORAGE_CONFIG_DIR  # used by hmz's built-in claude driver: its credentials kept where the real home is
@@ -344,7 +383,9 @@ env:
     - GROK_MEMORY  # used by hmz's built-in grok driver: 0 when memory is off, 1 when scoped memory is enabled
     - GROK_FOLDER_TRUST  # used by hmz's built-in grok driver: 0, the workspace a turn works in trusted
     - GROK_CONFIG  # used by hmz's built-in grok driver: a gateway's headers laid over the overlay exported
-    - ANTHROPIC_BASE_URL  # used by hmz's built-in claude, qwen, opencode and mimo drivers: a way's endpoint
+    - ANTHROPIC_BASE_URL  # used by hmz's built-in claude, qwen, opencode and mimo drivers: a way's endpoint; by its omp driver: removed under an account that does not name it
+    - OPENAI_BASE_URL  # used by hmz's built-in opencode and mimo drivers: removed under an account that does not name it
+    - XAI_BASE_URL  # used by hmz's built-in omp driver: the same
     - CODEX_PROVIDER_URL  # used by hmz's built-in codex driver: a way through a gateway
     - CODEX_PROVIDER_KEY  # used by hmz's built-in codex driver: the same
     - OPENCODE_PERMISSION  # used by hmz's built-in opencode driver: what a turn is allowed
@@ -408,8 +449,21 @@ subprocess:
     - devin  # used by hmz's built-in devin driver: the CLI, held open on `acp --process-model in-process`, and `devin models list --format json`
     - "{dsh:runtime}"  # used by hmz's built-in dsh driver: the runtime the DeepSeek Harness SDK bundles
     - "{settings:acp}"  # used by hmz's built-in acp driver: a CLI added by hand, its command verbatim
-    - env  # used by hmz's built-in dsh driver: `env -u ...`, the runtime without the credentials its account does not name
+    - env  # used by hmz's built-in dsh driver: `env -u ...`, the runtime without the credentials its account does not name; the engine: `env -u DOCKER_HOST ... docker`, for a daemon other than the default, and, on a machine a turn runs on, `env pwd -P`, where a directory leads
     - "{python}"  # used by hmz's built-in dsh driver, through the engine: `-Pm hmz.coganchor.launch`, which the SDK starts in place of the runtime and which has the controller start it
+    # What the engine starts to follow the sessions a CLI logs on another machine, as the turn's target says it is reached:
+    - ssh  # the engine: an ssh:// target; and `ssh -G`, which connection sharing reads
+    - docker  # the engine: a docker:// target, by `docker exec`
+    - container  # the engine: an apple-container:// target, by `container exec`
+    - srun  # the engine: a slurm:// target, by a step of its job
+    - "{target:argv}"  # the engine: an exec:// target, by the words it names
+    # And what its scripts start there:
+    - /bin/sh  # the engine: those scripts; and, through the controller, whether a machine has the CLI a turn is to run there
+    - dirname  # the engine: the directory of a home that a turn moved
+    - find  # the engine: the files of the sessions
+    - head  # the engine: a part of one, to where it ended
+    - stat  # the engine: which file it is, and how long
+    - tail  # the engine: a part of one, from where the last ended
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock  # the engine: the coganchor controller
     - unix://${TMPDIR}/hmz-{uid}/coganchor.sock

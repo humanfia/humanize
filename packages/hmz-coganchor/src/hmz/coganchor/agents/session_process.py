@@ -24,6 +24,7 @@ from typing import (
 
 from hmz.coganchor.launch import Carried, popen
 
+from . import stderr
 from .background import BackgroundWait
 from .event import BetweenTurns, Event, Failed, Usage, say
 from .metering import statement, states_cost
@@ -64,6 +65,7 @@ def _tee(
     *,
     error: bool = False,
     gone: threading.Event | None = None,
+    told: stderr.Listener | None = None,
 ) -> None:
     """Copies `source` into `sink` line by line, keeping every line and handing it on.
 
@@ -79,11 +81,12 @@ def _tee(
     is never a pump the turn may have to leave behind, so a pump that outlives its turn --
     sitting in a pipe something outside the command still holds -- has nothing of the session
     to reach. Once the turn has let go of it (`gone`), a line is drained and kept but not
-    copied to the sink.
+    copied to the sink. Whoever is `told` what the process writes to its stderr is told it
+    first, and until its end.
     """
     with contextlib.suppress(OSError, ValueError):
         # A source closed under us is a process that has ended, which is not a failure here.
-        for line in source:
+        for line in stderr.read(source, told):
             captured.append(line)
             if said is not None:
                 said.put((line, error))
@@ -331,7 +334,11 @@ class CommandSessionBase(SessionBase):
                     hearing = threading.Thread(
                         target=_tee,
                         args=(proc.stderr, sys.stderr, err, said),
-                        kwargs={"error": True, "gone": gone},
+                        kwargs={
+                            "error": True,
+                            "gone": gone,
+                            "told": self._agent.errors_to,
+                        },
                         daemon=True,
                     )
                     pumps[hearing] = proc.stderr
@@ -872,15 +879,17 @@ class StreamSessionBase(SessionBase):
             # that count is an answer this session would wait for and never be given.
             self._proc, self._owed, self._complaints = started, 0, []
             self._folded = 0
-        self._restarted()
         # Drained for as long as the process lives: stderr is not the protocol, but a pipe
-        # nobody reads fills and stops the agent writing to it, which would hang the turn.
+        # nobody reads fills and stops the agent writing to it, which would hang the turn --
+        # or what a backend says to its process below, before there is one.
         self._draining = threading.Thread(
             target=_tee,
             args=(started.stderr, sys.stderr, self._complaints),
+            kwargs={"told": self._agent.errors_to},
             daemon=True,
         )
         self._draining.start()
+        self._restarted()
         # Held by the finalizer alone, so a flow that drops a session leaves no process behind.
         # The one before it is let go, or a long flow keeps every process it ever started.
         if self._reaper is not None:
@@ -898,6 +907,16 @@ class StreamSessionBase(SessionBase):
         return self._lodged is not None and self._lodged != tuple(
             one.name for one in self._carrying()
         )
+
+    def _complained(self, within: float) -> str:
+        """What a process that has stopped writing said on its way out, to its stderr.
+
+        Waited for only briefly: a stream is spent when every holder of its write end has let
+        go of it, and a backend that started a daemon of its own handed that end to it.
+        """
+        if self._draining is not None:
+            self._draining.join(timeout=within)
+        return "".join(self._complaints).strip()
 
     def _restarted(self) -> None:
         """Told that a new process is up, for whatever was measured against the old one.

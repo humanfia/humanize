@@ -37,4 +37,5 @@ pub mod store;
 #[cfg(all(target_os = "linux", any(test, target_env = "musl")))]
 mod strerror;
 pub mod trace;
+pub mod users;
 pub mod watch;

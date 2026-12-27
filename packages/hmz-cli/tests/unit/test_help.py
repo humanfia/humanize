@@ -58,7 +58,7 @@ def commands(monkeypatch: pytest.MonkeyPatch) -> None:
 
 TOP = """\
 Usage: hmz [OPTIONS] [COMMAND] [ARGS...]
-       hmz --version
+       hmz -V | --version
 
 Runs AI coding agents on your own machines, as chats and as flow runs.
 Run `hmz tui` for the terminal interface or `hmz web` for the browser interface.

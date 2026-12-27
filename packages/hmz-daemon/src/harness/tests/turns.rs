@@ -466,6 +466,7 @@ struct Holds {
 impl Watch for Holds {
     fn opened(&self, _: &Arc<dyn AgentSession>, _: &Opened) {}
     fn said(&self, _: &Arc<dyn AgentSession>, _: &Said) {}
+    fn wrote(&self, _: &Arc<dyn AgentSession>, _: &str) {}
     fn closed(&self, _: &Arc<dyn AgentSession>) {}
     async fn may_begin(&self, _: &Arc<dyn AgentSession>, _: bool) -> Vec<String> {
         self.asked.notify_one();
@@ -516,6 +517,9 @@ impl Watch for Rewinds {
     }
     fn said(&self, session: &Arc<dyn AgentSession>, said: &Said) {
         self.0.said(session, said);
+    }
+    fn wrote(&self, session: &Arc<dyn AgentSession>, line: &str) {
+        self.0.wrote(session, line);
     }
     fn closed(&self, session: &Arc<dyn AgentSession>) {
         self.0.closed(session);

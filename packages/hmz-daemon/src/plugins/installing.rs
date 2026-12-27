@@ -13,7 +13,7 @@ use crate::api::DaemonApp;
 use crate::catalog::archive::opened;
 use crate::catalog::digest::blake2b;
 use crate::catalog::download::download;
-use crate::catalog::git;
+use crate::catalog::git::{self, Named};
 use crate::catalog::installing::{RECORD, STALE, setup, written};
 use crate::catalog::manifest::{Manifest, read};
 use crate::catalog::names::quoted;
@@ -149,19 +149,24 @@ impl Wanted {
         })
     }
 
-    /// A driver given by where it is. A ref there is followed once.
+    /// A driver given by where it is. A ref there is followed once, to what the author of what was
+    /// fetched names.
     fn given(&self) -> Result<From, String> {
         let shown = &self.source;
         let source = Source::reached(shown)?;
         let here = std::env::current_dir().map_err(|why| why.to_string())?;
-        let (mut at, mut commit) = self.got(&source, &here)?;
+        let (mut at, mut commit) = self.got(Named::ByUser, &source, &here)?;
         let refers = match read(&at) {
             Ok(Manifest::Ref(one)) => Some(one),
             _ => None,
         };
         let manifest = match refers {
             Some(to) if to.of == self.kind.as_str() => {
-                (at, commit) = self.got(&to.source, &at)?;
+                let named = match source {
+                    Source::Path(_) => Named::ByUser,
+                    _ => Named::ByAuthor,
+                };
+                (at, commit) = self.got(named, &to.source, &at)?;
                 let said = read(&at).and_then(|said| said.followed(&to.of, &to.url));
                 match said.map_err(|why| format!("{shown}: {why}"))? {
                     Manifest::Package(one) => *one,
@@ -203,11 +208,12 @@ impl Wanted {
     }
 
     /// The directory a source is on this machine, fetched, and its commit.
-    fn got(&self, source: &Source, base: &Path) -> Result<(PathBuf, String), String> {
+    fn got(&self, named: Named, source: &Source, base: &Path) -> Result<(PathBuf, String), String> {
         let places = &self.catalog.places;
         match source {
             Source::Git(of) => {
-                let checkout = git::pinned(&self.catalog.pins(), &of.url, of.at.as_deref())?;
+                let (pins, at) = (self.catalog.pins(), of.at.as_deref());
+                let checkout = git::pinned(named, &pins, &of.url, at)?;
                 let at = git::inside(&checkout, &of.within);
                 if at.exists() && !is_within(&at, &checkout) {
                     let url = crate::catalog::names::plain(&of.url);

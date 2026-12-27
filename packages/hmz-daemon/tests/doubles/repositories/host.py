@@ -1,10 +1,11 @@
-"""A host of git repositories, over https and over http, that lets in the password `token` alone.
+"""A host of git repositories, over https, over http and over git's own protocol.
 
     host.py <directory of the repositories> <certificate> <key> <what it is sent>
 
-The port it serves https on is said on a line of its own. Each sign-in it is sent is kept on a
-line of the last file, and so is `http` for whatever is asked over http. What is asked of it under
-`/moved/` over https is sent on to where the same is over http.
+The ports it serves https, http and git on are said on one line. Each sign-in it is sent is kept
+on a line of the last file, and whatever it is asked for as `asked <scheme> <path>`. What is asked
+of it under `/moved/` is sent on to where the same is over http. Over the first two it lets in the
+password `token` alone.
 """
 
 import os
@@ -14,10 +15,23 @@ import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import BaseRequestHandler, ThreadingTCPServer
 from typing import Any
 
 #: Whoever signs in as `x` or as `token`.
 LET_IN = ("Basic eDp0b2tlbg==", "Basic dG9rZW46dG9rZW4=")
+
+#: What a git here is told: nothing of whoever runs the test.
+OWN = {
+    "PATH": os.environ["PATH"],
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_SYSTEM": "/dev/null",
+}
+
+
+def keeps(said: str) -> None:
+    with Path(sys.argv[4]).open("a") as kept:
+        kept.write(f"{said}\n")
 
 
 class Asked(BaseHTTPRequestHandler):
@@ -25,10 +39,6 @@ class Asked(BaseHTTPRequestHandler):
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002
         pass
-
-    def keeps(self, said: str) -> None:
-        with Path(sys.argv[4]).open("a") as kept:
-            kept.write(f"{said}\n")
 
     def answers(self, status: int, headers: dict[str, str], body: bytes = b"") -> None:
         self.send_response(status)
@@ -40,21 +50,17 @@ class Asked(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        if self.server is plain:
-            self.keeps("http")
-        elif self.path.startswith("/moved/"):
+        keeps(f"asked {'http' if self.server is plain else 'https'} {self.path}")
+        if self.path.startswith("/moved/"):
             to = f"http://127.0.0.1:{plain.server_port}{self.path[len('/moved') :]}"
             return self.answers(302, {"Location": to})
         for name in ("Authorization", "X-Token"):
             if said := self.headers.get(name):
-                self.keeps(said)
+                keeps(said)
         if self.headers.get("Authorization") not in LET_IN:
             return self.answers(401, {"WWW-Authenticate": 'Basic realm="x"'})
         path, _, query = self.path.partition("?")
-        told = {
-            "PATH": os.environ["PATH"],
-            "GIT_CONFIG_GLOBAL": "/dev/null",
-            "GIT_CONFIG_SYSTEM": "/dev/null",
+        told = OWN | {
             "GIT_PROJECT_ROOT": sys.argv[1],
             "GIT_HTTP_EXPORT_ALL": "1",
             "REQUEST_METHOD": self.command,
@@ -81,6 +87,9 @@ class Asked(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self.do_GET()
 
+    def do_HEAD(self) -> None:
+        self.do_GET()
+
 
 class Protected(ThreadingHTTPServer):
     def finish_request(self, request: Any, client_address: Any) -> None:
@@ -92,11 +101,27 @@ class Protected(ThreadingHTTPServer):
         pass
 
 
+class Own(BaseRequestHandler):
+    """Git's own protocol, which lets in whoever comes."""
+
+    def handle(self) -> None:
+        keeps("asked git")
+        subprocess.run(
+            ["git", "daemon", "--inetd", "--export-all", f"--base-path={sys.argv[1]}"],
+            stdin=self.request,
+            stdout=self.request,
+            env=OWN,
+            check=False,
+        )
+
+
 trusts = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
 trusts.load_cert_chain(sys.argv[2], sys.argv[3])
 plain = ThreadingHTTPServer(("127.0.0.1", 0), Asked)
 secure = Protected(("127.0.0.1", 0), Asked)
-threading.Thread(target=plain.serve_forever, daemon=True).start()
-sys.stdout.write(f"{secure.server_port}\n")
+own = ThreadingTCPServer(("127.0.0.1", 0), Own)
+for one in (plain, own):
+    threading.Thread(target=one.serve_forever, daemon=True).start()
+sys.stdout.write(f"{secure.server_port} {plain.server_port} {own.server_address[1]}\n")
 sys.stdout.flush()
 secure.serve_forever()

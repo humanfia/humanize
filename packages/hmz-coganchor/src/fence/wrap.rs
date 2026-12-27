@@ -100,6 +100,8 @@ pub fn main(args: FenceArgs) -> i32 {
     }
     let _held = (given.clone()).map(|(env, cwd)| crate::fence::seat::hold_beside(env, cwd));
     let (env, cwd) = given.unzip();
+    // A node alone hands both over.
+    let worker = env.is_some() && args.callback.is_some();
     let asked = Sandbox::of(args.sandbox.as_deref());
     let policy = args.policy.unwrap_or_default();
     // Where what puts the fence up is said, kept from everything this process starts.
@@ -141,6 +143,7 @@ pub fn main(args: FenceArgs) -> i32 {
         cwd,
         callback,
         started,
+        worker,
         ..Seat::own()
     };
     // Refused rather than run without it: a program the fence was meant to hold, run
@@ -851,7 +854,8 @@ fn put_up(
         sendmsg, socketpair,
     };
 
-    use crate::fence::landlock::{self, Devpts, Ruleset};
+    use crate::fence::hidden::{self, Hidden};
+    use crate::fence::landlock::{self, Devpts, Namespace, Ruleset};
     use crate::fence::{loopback, netfilter};
 
     landlock::abi();
@@ -870,6 +874,21 @@ fn put_up(
     }
     let env = environ(fence, seat.environ(), &walled.tmp, port);
     let taken = seat.prepared().map_err(|why| spelled(&why))?;
+    let machines = hidden::machines(seat);
+    let hidden = if machines.is_empty() {
+        None
+    } else if landlock::offered() == Terminals::Own {
+        let granted = read.iter().chain(&write).chain([&walled.tmp]);
+        let home = env.iter().find(|(name, _)| *name == "HOME");
+        let home = home.map(|(_, home)| home.as_os_str());
+        // As bubblewrap hides them.
+        let masters = crate::transport::road::masters();
+        let hidden = Hidden::of(machines, masters, granted, home).map_err(|why| spelled(&why))?;
+        Some((Namespace::of_user(), hidden))
+    } else {
+        seat.unhidden();
+        None
+    };
     let ruleset = Ruleset {
         read: read.iter().map(PathBuf::from).collect(),
         write: held,
@@ -886,6 +905,7 @@ fn put_up(
             .unwrap_or_default(),
         net: port.is_some(),
         devpts: (terminals == Terminals::Own).then(Devpts::of_user),
+        hidden,
     };
     // What the child needs is made before the fork where it can be: a child of a process
     // with threads -- the proxy's -- should do as little as it can before it becomes the

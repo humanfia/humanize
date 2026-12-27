@@ -12,7 +12,7 @@ use clap::{Parser, Subcommand};
 use hmz_daemon::api::workspace;
 use hmz_daemon::lifecycle::telemetry;
 use hmz_daemon::places::Places;
-use hmz_daemon::{lifecycle, reach, runner, server};
+use hmz_daemon::{lifecycle, plugins, reach, runner, server};
 
 #[derive(Parser)]
 #[command(
@@ -119,18 +119,26 @@ fn main() -> ExitCode {
     let command = Cli::parse().command;
     lifecycle::leaves_no_core();
     // SAFETY: nothing has started another thread.
-    unsafe { reach::path_kept_absolute() };
+    unsafe {
+        plugins::takes_filled_in();
+        reach::path_kept_absolute();
+    }
     let mut telling = Telling(None);
     let said = match command {
         Commands::Run => {
             lifecycle::signals::keeps();
             // SAFETY: as above.
-            unsafe { reach::takes_login() };
+            unsafe {
+                reach::home_kept();
+                reach::takes_login();
+            }
             runs(server::serves(true, |_| {}))
         }
         Commands::Daemon { ready_fd } => {
             telling = Telling::new(ready_fd);
             lifecycle::signals::keeps();
+            // SAFETY: as above.
+            unsafe { reach::home_kept() };
             let listens = |places: &Places| {
                 if let Err(why) = lifecycle::writes_to_log(places) {
                     lifecycle::logs(format_args!("daemon.log cannot be written: {why}"));
@@ -147,6 +155,8 @@ fn main() -> ExitCode {
             ready_fd,
         } => {
             telling = Telling::new(ready_fd);
+            // SAFETY: as above.
+            unsafe { reach::home_kept() };
             let ready = || telling.says("listening");
             runs(runner::holds(&workspace, &slot, ready)).map(|()| 0)
         }

@@ -24,7 +24,7 @@ use crate::flow::{Printed, Ready};
 use crate::flow_names::refs::unprotected;
 use crate::rpc::RpcError;
 use crate::seam::Failure;
-use crate::seam::flow::{Admitted, Found, Launch};
+use crate::seam::flow::{Admitted, Found, Launch, NamedBy};
 use crate::seam::money::{Budget, Cap};
 use crate::seam::reach::{Nous, Prices, Route as Turn};
 
@@ -137,7 +137,7 @@ impl Admission {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned();
-        let found = grounds.flows.find(workspace, &named, None).await;
+        let found = grounds.flows.find(workspace, &named, NamedBy::User).await;
         let found = found.map_err(turned_down)?;
         let params = object(said.get("params"));
         let declares = &grounds.declares;

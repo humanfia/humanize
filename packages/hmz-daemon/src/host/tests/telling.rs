@@ -1,8 +1,14 @@
 //! What the frontends of a host are told, whole: who they are, how a run ends, and what it is at.
 
+use std::path::Path;
+
+use hmz_wire::harness::{Permission, Preset};
+
 use super::*;
 use crate::host::bus::LONGEST;
 use crate::host::lines::doubles::settles;
+use crate::seam::agent::{AgentDriver, AgentSession, HookTable, Opening, Unwatched};
+use crate::seam::fake::{FakeAgent, FakeRecord, placed};
 
 fn members_of(said: &Value, names: &[&str]) -> Value {
     let of = names.iter().map(|name| (*name).to_owned());
@@ -147,6 +153,80 @@ async fn what_is_too_long_to_carry_is_cut_and_counted() {
         .collect();
     assert!(said[0] == json!(whole));
     assert!(said[1] == json!(format!("{whole}\u{2026} (3 more characters)")));
+}
+
+/// A session whose CLI writes, opened under `root`.
+async fn session(root: &Path) -> Arc<dyn AgentSession> {
+    let opening = Opening {
+        role: "worker".into(),
+        placement: placed("/work"),
+        permission: Permission {
+            preset: Preset::WorkspaceWrite,
+            network: true,
+            granular: None,
+        },
+        skills: Vec::new(),
+        hooks: Arc::new(HookTable::default()),
+        tools: Vec::new(),
+        fork_of: None,
+        carry_on: None,
+        sessions: PathBuf::new(),
+        memory: None,
+        watch: Arc::new(Unwatched),
+        record: FakeRecord::at(root),
+    };
+    FakeAgent::new("ada", []).open(opening).await.unwrap()
+}
+
+fn printed(told: &Told_) -> Vec<Value> {
+    let lines = of(told, "printed").into_iter();
+    lines.map(|one| one["text"].clone()).collect()
+}
+
+/// REQ-DAEMON-054: a CLI that outlives its epic is heard of until another starts, and not as of
+/// that one.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_054_no_line_of_an_epic_is_told_of_the_next() {
+    let (one, two) = (flow("attempt-1", true), flow("attempt-2", true));
+    let held = held("", [one.clone(), two.clone()]);
+    let (client, told) = held.attach(None);
+    held.starts(&client, "attempt-1").await;
+    let hears = lock(&one.told).clone().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let session = session(root.path()).await;
+    // As its CLI starts, before anybody was told that it opened.
+    hears.wrote(&session, "starting");
+    one.ends.notify_one();
+    while of(&told, "ended").is_empty() {
+        tokio::task::yield_now().await;
+    }
+    hears.wrote(&session, "killed");
+    held.starts(&client, "attempt-2").await;
+    hears.wrote(&session, "killed again");
+    lock(&two.told).clone().unwrap().wrote(&session, "its own");
+    assert_eq!(printed(&told), ["starting", "killed", "its own"]);
+}
+
+/// REQ-DAEMON-054: nor where the next starts while the one stopped has not ended yet.
+#[tokio::test(start_paused = true)]
+async fn req_daemon_054_no_line_of_an_epic_still_stopping_is_told_of_the_next() {
+    let (one, two) = (flow("attempt-1", false), flow("attempt-2", true));
+    let held = held("", [one.clone(), two.clone()]);
+    let (client, told) = held.attach(None);
+    held.starts(&client, "attempt-1").await;
+    let hears = lock(&one.told).clone().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let session = session(root.path()).await;
+    held.asks(&client, json!({"do": "stop"})).await.unwrap();
+    hears.wrote(&session, "interrupted");
+    held.starts(&client, "attempt-2").await;
+    assert!(of(&told, "ended").is_empty());
+    hears.wrote(&session, "interrupted again");
+    lock(&two.told).clone().unwrap().wrote(&session, "its own");
+    // Nor of one that attaches now.
+    let (_, later) = held.attach(None);
+    assert_eq!(printed(&told), ["interrupted", "its own"]);
+    assert_eq!(printed(&later), ["its own"]);
 }
 
 /// REQ-DAEMON-019: the status says how long each call has been going, in seconds to three places.

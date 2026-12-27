@@ -66,7 +66,7 @@ def test_help_names_every_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--help"]) == 0
     out = capsys.readouterr().out
     assert out.startswith(
-        "Usage: hmz [OPTIONS] [COMMAND] [ARGS...]\n       hmz --version\n"
+        "Usage: hmz [OPTIONS] [COMMAND] [ARGS...]\n       hmz -V | --version\n"
     )
     # Each once, in a column as wide as the longest name, its summary beside it -- and under
     # it where the summary is longer than the line.

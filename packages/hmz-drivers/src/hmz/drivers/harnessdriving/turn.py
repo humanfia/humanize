@@ -82,6 +82,7 @@ class Turn:
           Fault: How it failed; Cancelled, where the owner gave it up.
         """
         channel = self._session.turns(self.id)
+        self._session.printer.turns(self.id)
         if not asked.onward:
             self._session.unasked = True
         # Before the CLI is stopped: a tool that waits on the owner is refused at once.
@@ -104,6 +105,8 @@ class Turn:
             self._halted.set()
             for one in taken_back:
                 one()
+            # Before its answer, which is next: nothing told after that is of this turn.
+            self._session.printer.turned()
 
     def interrupts(self) -> None:
         """Gives it up, as its owner does by cancelling its call."""

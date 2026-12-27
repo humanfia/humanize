@@ -37,12 +37,17 @@ IF the specified daemon target cannot be reached or started, THEN the TUI SHALL 
 
 ### Requirement: REQ-TUI-003 Python of a daemon it starts
 
-WHEN the TUI starts this machine's daemon, installed with the Python that the TUI runs on, and `HMZ_PYTHON` is not set, the TUI SHALL start it with `HMZ_PYTHON` naming that Python.
+WHEN the TUI starts this machine's daemon, installed with the Python that the TUI runs on, and `HMZ_PYTHON` is not set, the TUI SHALL start it with `HMZ_PYTHON_FOUND` naming that Python, and with `HMZ_PYTHON` left unset.
 
 #### Scenario: Installed for one user
 - **GIVEN** `hmz-daemon` and the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
 - **WHEN** `hmz tui` is started
 - **THEN** a flow of format 0 can be run through that daemon
+
+#### Scenario: Named by nobody
+- **GIVEN** `hmz-daemon` installed with the Python that the TUI runs on, `HMZ_PYTHON` not set, and no daemon running
+- **WHEN** `hmz tui` is started
+- **THEN** that daemon has `HMZ_PYTHON_FOUND` naming that Python, and no `HMZ_PYTHON`
 
 #### Scenario: Named by the user
 - **GIVEN** `HMZ_PYTHON` set to a Python of the user's choice, and no daemon running
@@ -58,6 +63,20 @@ WHEN a route of kind `p2p` is dialled, the TUI SHALL leave finding the daemon an
 - **WHEN** `hmz tui` shows the epics of that daemon
 - **THEN** the daemon answers, and every connection that leads off this machine is one of `hmz-connector`'s
 
+### Requirement: REQ-TUI-005 One writer of the settings at a time
+
+WHEN it writes `settings.toml`, the TUI SHALL hold an exclusive lock on `.settings.toml.lock` beside it, for which it waits at most 30 seconds, from reading the file to replacing it as a whole.
+
+#### Scenario: Two programs write at once
+- **GIVEN** another program that holds the lock and is about to write a key of its own
+- **WHEN** the user keeps a daemon in the settings of the interface
+- **THEN** `settings.toml` holds both changes once both are done
+
+#### Scenario: A home nothing was written in yet
+- **GIVEN** no `settings.toml` and no `.settings.toml.lock`
+- **WHEN** the user keeps a daemon in the settings of the interface
+- **THEN** `settings.toml` and an empty `.settings.toml.lock` are there, each of mode 0600, and nothing else is left beside them
+
 ## Invariants
 
 ### Invariant: INV-TUI-001 Exit code contract compliance
@@ -65,3 +84,15 @@ WHEN a route of kind `p2p` is dialled, the TUI SHALL leave finding the daemon an
 - **Verification:** `contract`
 
 The TUI SHALL terminate exclusively with exit status codes documented in `protocol/tui/hmz-tui.1.scd`.
+
+### Invariant: INV-TUI-002 Programs its scripts start
+- **Category:** `security`
+- **Verification:** `contract`
+
+The terminal interface SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/tui/effects.yaml`.
+
+### Invariant: INV-TUI-003 An installation nobody may write to
+- **Category:** `security`
+- **Verification:** `contract`
+
+IF the user may not write where a module is installed, THEN the terminal interface SHALL run as it does elsewhere, leave no compiled module and say nothing of it.

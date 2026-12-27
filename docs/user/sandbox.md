@@ -188,6 +188,10 @@ Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`
 - A process can connect to a Unix socket reached by its path, such as a container daemon or
   session bus, and macOS processes can reach Mach services. An agent can ask those listening
   processes to act on its behalf.
+- Humanize fences agents, not flows, on any machine. A flow is code you chose to run, and it runs
+  with the rights of your user account. A flow that
+  [runs on another machine](runtimes.md) may do there whatever the account it signs in with may.
+  That includes reading Humanize's machine directory there and connecting to its sockets.
 - Each session's record says what held it to its permission, as `coganchor` said the fence
   went up, and what that leaves within the agent's reach on each machine: `holder` in the
   session's `opened` event, and a `held` event where that changes later (see

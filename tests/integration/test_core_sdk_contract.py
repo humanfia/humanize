@@ -283,13 +283,14 @@ def test_a_program_touches_what_the_manifest_declares_and_nothing_else(
 
     manifest = yaml.safe_load((PROTOCOL / "sdk" / "effects.yaml").read_text())
     files = manifest["filesystem"]
-    # A file that is written is read and made as well, as one appended to is.
+    # A file that is written is read and made as well, as one appended to is. One that is only
+    # read is neither made nor written, and only what is said to be deleted is.
     written = files["write"] + files["create"]
     allowed = {
         "read": files["read"] + written,
-        "write": written + files["read"],
+        "write": written,
         "create": written,
-        "delete": files["delete"] + written,
+        "delete": files["delete"],
         "env": manifest["env"]["read"],
         "exec": manifest["subprocess"]["exec"],
         "connect": [
@@ -309,11 +310,9 @@ def test_a_program_touches_what_the_manifest_declares_and_nothing_else(
         kind: _declared(entries, machine.env, given)
         for kind, entries in allowed.items()
     }
-    # The settings are written aside and renamed over, which is how that file is written.
-    aside = re.compile(r"(.*/)\.(settings\.toml)\.[0-9a-f]+\.new")
     undeclared = {
         (kind, what)
-        for kind, what in ((kind, aside.sub(r"\1\2", what)) for kind, what in told)
+        for kind, what in told
         if what != os.devnull
         and not (kind == "read" and what.startswith(python))
         and not (files["tmpdir"] and what.startswith(temporary))

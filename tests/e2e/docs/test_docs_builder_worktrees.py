@@ -285,7 +285,7 @@ def test_a_turn_in_a_copy_in_the_app(world: World) -> None:
     name = _running(world)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         expect(page.get_by_text("clones/").first).to_be_visible()
         page.locator("[data-hmz=envs-open]").first.click()
         copy = page.get_by_text("workspace#temp").first

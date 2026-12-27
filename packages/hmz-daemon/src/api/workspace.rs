@@ -27,7 +27,7 @@ pub fn expanded(said: &str) -> Option<PathBuf> {
     let home = if user.is_empty() {
         crate::places::home()?
     } else {
-        crate::places::rooted(nix::unistd::User::from_name(user).ok()??.dir)
+        crate::places::rooted(crate::users::named(user)?.home)
     };
     Some(plain(home.join(rest.trim_start_matches('/'))))
 }

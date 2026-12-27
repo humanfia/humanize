@@ -61,19 +61,7 @@ impl Catalog {
     /// where they are not here. Of two of one name the first is the one.
     ///
     /// What installing it fetched is read from the flow, and nothing is reached for.
-    #[cfg(test)]
     pub fn skills(&self, at: &Path, declared: &[String]) -> Result<Vec<Skill>, String> {
-        self.finds(at, declared, &mut Vec::new())
-    }
-
-    /// The same, and among `stale` what there is to say of each repository that was not fetched
-    /// again.
-    fn finds(
-        &self,
-        at: &Path,
-        declared: &[String],
-        stale: &mut Vec<String>,
-    ) -> Result<Vec<Skill>, String> {
         let mut found: Vec<Skill> = Vec::new();
         let mut seen = HashSet::<String>::new();
         let mut take = |seen: &mut HashSet<String>, at: PathBuf, whose: &str| {
@@ -104,9 +92,7 @@ impl Catalog {
                 continue;
             }
             let kept = self.places.machine.join(SKILLS);
-            let (all, why) = repository(&kept, url)?;
-            stale.extend(why.filter(|why| !stale.contains(why)));
-            let all = inside(&all);
+            let all = inside(&repository(&kept, url)?);
             if !wanted.is_empty() && !all.iter().any(|one| name_of(one) == wanted) {
                 let names: Vec<String> = all.iter().map(|one| name_of(one)).collect();
                 let holds = match names.as_slice() {
@@ -126,17 +112,12 @@ impl Catalog {
     }
 
     /// Fetches every skill a flow's roles name by a URL into the flow, which is a copy about to be
-    /// installed. What it answers is what its record keeps: the names each URL brought. Among
-    /// `stale` is what there is to say of each repository that was not fetched again.
-    pub(super) fn packed(
-        &self,
-        at: &Path,
-        stale: &mut Vec<String>,
-    ) -> Result<BTreeMap<String, Vec<String>>, String> {
+    /// installed. What it answers is what its record keeps: the names each URL brought.
+    pub(super) fn packed(&self, at: &Path) -> Result<BTreeMap<String, Vec<String>>, String> {
         let declared = named(at);
         let one = |said: &String| (said.clone(), Vec::new());
         let mut taken: BTreeMap<String, Vec<String>> = declared.iter().map(one).collect();
-        for one in self.finds(at, &declared, stale)? {
+        for one in self.skills(at, &declared)? {
             let Some(names) = taken.get_mut(&one.whose) else {
                 continue;
             };
@@ -156,18 +137,13 @@ impl Catalog {
 }
 
 /// The clone of a repository of skills that a flow names, of those kept in a directory, taken on to
-/// what it says now where it can be reached; and what there is to say of one that cannot be until
-/// its user sees to it.
-pub fn repository(kept: &Path, url: &str) -> Result<(PathBuf, Option<String>), String> {
+/// what it says now where it can be reached.
+pub fn repository(kept: &Path, url: &str) -> Result<PathBuf, String> {
     protects_skills(url)?;
     let at = kept.join(kept_as(url));
     let _turn = super::placing::Turn::at(&at)?;
-    let why = git::skills(url, &at)?;
-    let url = super::names::plain(url);
-    Ok((
-        at,
-        why.map(|why| format!("the skills of {url} are as they were last fetched: {why}")),
-    ))
+    git::skills(url, &at)?;
+    Ok(at)
 }
 
 /// What the clone of a repository of skills is kept as: its owner and its name to be told by, and

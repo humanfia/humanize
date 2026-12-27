@@ -8,6 +8,9 @@
 # hmz-connector, whose effects are in protocol/connector/effects.yaml. {proxy:url} is the proxy a
 # proxy variable or, on macOS, the system's settings name; {tls:ca} certifi's certificates, or
 # those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names.
+# {python:hmz} is each directory Humanize's own Python packages are imported from, {python:site}
+# the one the packages of the Python this process runs on are installed in, and {python:stdlib}
+# the one of its standard library.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: tui
@@ -50,6 +53,9 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/faces/hmz.*/*.html  # a face of a flow, for the browser
     - "{user:destination}"  # an exported archive
     - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of a report, appended by urllib3 under sentry-sdk
+    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module, for the next process, where this user may write there
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
   create:
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_DATA_HOME}/hmz/
@@ -64,10 +70,16 @@ filesystem:
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
     - ${SSLKEYLOGFILE}
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # what settings.toml is written as first, then renamed over it
+    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module, for the next process, where this user may write there
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
   delete:
     - ${XDG_CACHE_HOME}/hmz/edits/hmz.*/  # that copy, with its directory, once the editor has closed
     - ${TMPDIR}/hmz.*/**
     - ${XDG_DATA_HOME}/hmz/flowverses/**  # a flowverse or a flow removed
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # where writing it fails
   tmpdir: true
 
 network:
@@ -137,7 +149,7 @@ env:
     - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
   write:
     - TMPDIR  # on the daemon it starts
-    - HMZ_PYTHON  # on the daemon it starts, where that daemon is installed beside this Python and nothing set it
+    - HMZ_PYTHON_FOUND  # on the daemon it starts, where that daemon is installed beside this Python and `HMZ_PYTHON` is not set
     - UV_NO_MODIFY_PATH  # on the install of hmz on an ssh host
     - PATH  # on an ssh host, for its probe and an install there: ~/.local/bin and ~/.cargo/bin first
 
@@ -148,11 +160,27 @@ subprocess:
     - "{harness:sign-in}"  # making an account by a way that runs a command
     - ssh
     - wsl.exe
-    - /bin/sh  # on an ssh host: probing it, installing hmz with curl or wget and uv
+    - /bin/sh  # on an ssh host: probing it, installing hmz with curl or wget and uv; there, or in a WSL distribution: the carrier of a route
     - git
     - ${VISUAL}
     - ${EDITOR}
     - vi
+    # What its own scripts start on the host of an ssh route, and the carrier there or in a WSL distribution:
+    - ${SHELL}  # in that carrier: the login shell there, -lc, or for csh and tcsh -l with a command on stdin
+    - curl  # the install: uv's installer, where that host has no uv
+    - env  # in that carrier: a clean shell, for csh and tcsh
+    - getconf  # the probe: a Mac's own temporary directory; in that carrier: the standard search path, for csh and tcsh
+    - head  # the probe
+    - hmz  # the probe: which version is there, and whether it has a connector; the install: whether the new one has; in that carrier: `hmz connector stdio`
+    - id  # the probe: who the user is there
+    - mktemp  # in that carrier: a private file, for csh and tcsh
+    - ps  # the probe: whether the daemon it found still runs
+    - rm  # in that carrier: that file
+    - sed  # the probe
+    - sh  # the probe and the install, by this name; and uv's installer, piped to it
+    - tail  # the probe
+    - uv  # the install: `uv tool install`, and `uv tool uninstall` for a release too old to be reached
+    - wget  # the install: the same installer, where that host has no curl
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock

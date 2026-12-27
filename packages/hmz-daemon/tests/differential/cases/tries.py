@@ -66,18 +66,6 @@ def of_a_chat(on: Side) -> None:
     chatted(on, "claude/m-odd", "two")
 
 
-#: The daemon itself is told of its Python this way, and all it is started with is an agent's too.
-OWN_PYTHON = {
-    r"/calls/\d+/found/\d+/1/HMZ_PYTHON": (
-        (
-            "a variable of this daemon's own (hmz-daemon.1), which a coding agent is given as "
-            "the whole of what its driver is started with (`env.read` of "
-            "protocol/harnessdriver/effects.yaml)"
-        ),
-        "<python>",
-    )
-}
-
 #: A directory made for one start alone, named by chance.
 MADE = re.compile(r"\bhmz\.[a-z0-9_]{8}\b")
 
@@ -90,7 +78,7 @@ with (own / "environ.log").open("a") as kept:
 
 @case(
     drives=True,
-    differs=NAMED | OWN_PYTHON,
+    differs=NAMED,
     unrecorded="what the user's shell sets is a daemon's too, and another on each machine",
 )
 def environs(on: Side) -> None:

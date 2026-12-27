@@ -53,7 +53,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     callback = os.environ.get("HMZ_FLOW_CALLBACK", "")
     if not callback:
         parser.error("HMZ_FLOW_CALLBACK is not set: the daemon starts this process")
-    # A flow's directory is the daemon's copy of it, which nothing here writes to.
+    # A flow's directory is the daemon's copy of it, which nothing here writes to. Told already
+    # where `-m` names this, and not where its script does.
     sys.dont_write_bytecode = True
     sys.stdout = sys.stderr = _printing()
     from ._internal import engine, link

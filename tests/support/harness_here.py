@@ -75,6 +75,12 @@ class Peer:
     def notify(self, method: str, **said: Any) -> None:
         self.told.append((method, said))
 
+    def tells(self, method: str, says: Callable[[], dict[str, Any] | None]) -> bool:
+        if (said := says()) is None:
+            return False
+        self.told.append((method, said))
+        return True
+
     def call(self, method: str, *_cancelled: Any, **said: Any) -> dict[str, Any]:
         self.told.append((method, said))
         if method != "hook.invoke":

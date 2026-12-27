@@ -11,7 +11,7 @@ Look up every `hmz` command, flag, and exit status. To script them, see [The com
 
 ```text
 hmz
-hmz --version
+hmz -V | --version
 hmz --help
 hmz [OPTIONS] COMMAND [ARGS...]
 python -m hmz ...
@@ -20,7 +20,7 @@ python -m hmz ...
 | Line | What it does |
 | --- | --- |
 | `hmz` | Prints a short help and the plugins and extras installed, and exits 0. It starts no daemon. `hmz tui` opens [the terminal interface](../user/terminal.md). |
-| `hmz --version` | Prints `hmz <version>` and exits 0. Takes the options of `hmz version`, before it, and nothing after it. |
+| `hmz --version`, `hmz -V` | Prints `hmz <version>` and exits 0. Takes the options of `hmz version`, before it, and nothing after it. |
 | `hmz version` | The same. `-q` prints the bare version; `-v` adds the installed `hmz-` packages, Python and the platform; `--json` prints `version`, `python`, `platform` and `packages`. |
 | `hmz --help`, `hmz -h` | Prints what `hmz` is, every command under what it is about, the options and exit statuses commands share, and what to run next. The same page as `hmz help`. |
 | `hmz OPTIONS COMMAND` | `--json`, `-t`/`--target NAME`, `-w`/`--workspace DIR`, `-y`/`--yes`, `--no-color`, `-q`/`--quiet` and `-v`/`--verbose` may stand before the command. Each means there what it means after it: `hmz --json chat list` is `hmz chat list --json`, and one the command does not take is a usage error. Given in both places, the one after the command counts, and a command that writes to several targets writes to all of them. |
@@ -242,7 +242,7 @@ After the epic ends, the command waits up to 60 seconds for backups, unless stop
 Serve the browser interface for all workspaces until stopped. By default listens on `127.0.0.1` and, where the machine has it, on `::1` at the same port, and admits loopback connections only. Prints `hmz web: http://<host>:<port>/?key=<key>` on stdout. Whenever `--host` is non-loopback or `--allow-host` / `--origin` is passed, prints a security warning to stderr stating that securing access is the operator's responsibility.
 
 ```text
-hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-open] [--attached] [-w DIR]
+hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-open] [--attached] [-w DIR] [-t local]
 ```
 
 | Option | Value | What it does |
@@ -254,8 +254,9 @@ hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-
 | `--no-open` | | Prints the address without opening a browser. |
 | `--attached` | | Stops when standard input closes. |
 | `-w`, `--workspace` | A folder | The folder the page offers first for something new. Defaults to the current folder. |
+| `-t`, `--target` | `local` | This machine's daemon, as without the option. Any other name is refused with exit 1. |
 
-A browser opens automatically on macOS, or when `DISPLAY` or `WAYLAND_DISPLAY` is set. SIGINT, SIGTERM or SIGHUP stops the server with exit 0 without stopping any epics. Exits 1 if the page cannot be served, and 3 if this machine's daemon cannot be reached. It serves this machine's daemon only: `-t` with the name of another is refused, and the page itself [reaches other daemons](../user/daemons.md). See [The browser page](../user/web.md).
+A browser opens automatically on macOS, or when `DISPLAY` or `WAYLAND_DISPLAY` is set. SIGINT, SIGTERM or SIGHUP stops the server with exit 0 without stopping any epics. Exits 1 if the page cannot be served, and 3 if this machine's daemon cannot be reached. It serves this machine's daemon only; the page itself [reaches other daemons](../user/daemons.md). See [The browser page](../user/web.md).
 
 ## hmz ctl
 
@@ -379,7 +380,7 @@ Every command but `version`, `doctor`, `run`, `tui`, `web`, `ctl`, `serve`, `ser
 | Option | What it does |
 | --- | --- |
 | `--json` | Prints one JSON document on standard output instead of text, or one object a line where the command's help says so, and nothing on standard error but where its help says otherwise. |
-| `-t`, `--target NAME` | Asks the daemon kept under `NAME` instead of this machine's. |
+| `-t`, `--target NAME` | Asks the daemon kept under `NAME` instead of this machine's. The commands of `hmz remote` take it too and do nothing with it: the names they keep are this machine's. |
 | `--no-color` | Prints without terminal colours. |
 | `-h`, `--help` | Prints everything about the command: usage, arguments, options, examples, the text and JSON it prints, exit statuses, and the daemon methods it calls. |
 
@@ -4812,7 +4813,7 @@ Prints one line per notice as it arrives: its number, the local time, its kind, 
 
 ## hmz remote
 
-The daemons of other machines this machine can reach, each kept under a name with its routes. Give a name to `--target` on any command to ask that daemon.
+The daemons of other machines this machine can reach, each kept under a name with its routes. A command that takes `--target` asks the daemon it names.
 
 ```text
 hmz remote list
@@ -6382,6 +6383,19 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | `--inward` | `fence` | `FD` | With `--relay`, a socket the wrapper outside hands the relay each connection to a port the program listens on over, naming the port; the relay passes it on to that port inside the network namespace. Kept from the program. Not with `--policy`. |
 | `--ready` | `fence` | `FD` | With `--relay`, a pipe the relay writes one byte to once it is set up inside the fence, just before it starts the program: for the wrapper outside, the fence is up. Closed before the program starts. Not with `--policy`. |
 | `--seat` | `fence` | `FD` | A pipe the program's environment and working directory are handed over on. With `--relay`, by the wrapper outside, `bwrap` itself starting from `/` with no environment; the relay starts the program with them, in that directory as bubblewrap would have gone to it. With `--policy`, by the node that starts a flow's worker: what puts the fence up takes only the `PATH` for itself, and finds what the fence keeps out by its own environment and the worker's. Kept from the program. |
-| `--fenced-fd` | `fence` | `FD` | With `--policy`, a descriptor to say what put the fence up on, as one line, once the fence is up: `landlock`, `bwrap` or `seatbelt` (on a Mac, once `sandbox-exec` has started), or `open` where the fence holds nothing; nothing where no fence could be put up. Closed then, and never the program's. Not with `--relay`. |
+| `--fenced-fd` | `fence` | `FD` | With `--policy`, a descriptor to say what put the fence up on, as one line, once the fence is up: `landlock`, `bwrap` or `seatbelt` (on a Mac, once `sandbox-exec` has started), or `open` where the fence holds nothing; nothing where no fence could be put up. A second line, `unhidden`, follows where Landlock holds a flow's worker and no mount hides the machine directory from it, so that it can connect to a socket there whose path it knows. Closed then, and never the program's. Not with `--relay`. |
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |
+
+### The fence of a flow's worker {#the-fence-of-a-flow-s-worker}
+
+`coganchor node --cap flow` starts the worker of a flow in the fence its `flow.start` asks for, and as it is where that fence asks for nothing to be held. Humanize asks for none: see [The sandbox](../user/sandbox.md#good-to-know).
+
+Where one is asked for, the worker connects to no socket of the node's machine directory but its own callback socket, and to none of the [shared ssh connections](files.md) of the user account. Bubblewrap hides those directories and Seatbelt denies them. Landlock does not govern such connections, so there the fence hides the directories with mounts in a user namespace, which has these limits:
+
+- Many containers, and Linux distributions that restrict user namespaces, let no such mount be made. There the worker runs nonetheless: it can neither list the machine directory nor read what is in it, but it can connect to a socket in any of these directories whose path it knows, the node's own included. The node says so once in its `node.log`, beside its socket. To close this, let the user account create user namespaces and mount in them.
+- The worker holds no capability, not even as root, and files of other users show `nobody` as their owner, so `ssh` may refuse its system configuration.
+- The worker of root is refused where the machine directory lies beneath a directory that only another user may enter. Set `XDG_RUNTIME_DIR` to one of root's own.
+- A mount hides the directory that was there as the worker started. If that is removed or renamed and made again, the worker can connect to the sockets in the new one, so stop its flow first.
+
+The machine directory is protected as every other store of Humanize's is, so a fence that writes the directory around it is held by bubblewrap, or loses that write or is refused where there is none.

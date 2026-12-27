@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 #: Which one of its kind something is, where the order they came in is a matter of time.
-_WHICH = re.compile(r"<(agent|attempt|handle|hex|secret|stamp|uuid|which) \d+>")
+_WHICH = re.compile(r"<(agent|attempt|handle|hex|journal|secret|stamp|uuid|which) \d+>")
 #: How much a run had spent as it was looked at now and then.
 _SPENDING = re.compile(r'\{"event": "spending"')
 

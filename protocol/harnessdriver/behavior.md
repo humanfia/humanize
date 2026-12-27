@@ -559,6 +559,233 @@ WHEN a turn of the dsh driver runs under no account, the driver SHALL take the a
 - **WHEN** a turn runs under no account
 - **THEN** the key is sent to that address
 
+### Requirement: REQ-HRNDRV-034 Standard error of a CLI told
+
+WHERE a harness driver tells its owner what the CLI of a session writes to its standard error, the harness driver SHALL send each line of it as one `turn.printed`, in the order written, with `turn_id` the turn that session was running as the line was read, and null where it was running none.
+
+#### Scenario: A warning in the middle of a turn
+- **GIVEN** a session whose CLI writes `warn: no such setting` to its standard error in turn `t1`
+- **WHEN** the driver reads that line
+- **THEN** the owner is sent one `turn.printed` with `turn_id` `t1` and `text` `warn: no such setting`
+
+#### Scenario: A line between two turns
+- **GIVEN** a session whose CLI stays open after its turn was answered
+- **WHEN** the CLI writes a line to its standard error before the next `turn.start`
+- **THEN** the owner is sent one `turn.printed` with `turn_id` null
+
+#### Scenario: A last line without its end
+- **GIVEN** a CLI that writes `gone` with no LF and exits
+- **WHEN** its standard error ends
+- **THEN** the owner is sent one `turn.printed` with `text` `gone`
+
+#### Scenario: A driver that tells none
+- **GIVEN** a package whose driver never sends `turn.printed`
+- **WHEN** a turn of it runs and its CLI writes to its standard error
+- **THEN** the turn is answered as it is without that notification
+
+#### Scenario: The driver's own log
+- **GIVEN** a driver that logs a line of its own while a turn runs
+- **WHEN** the turn is answered
+- **THEN** no `turn.printed` held that line
+
+### Requirement: REQ-HRNDRV-035 Lines of a turn before its answer
+
+The harness driver SHALL send every `turn.printed` that names a turn before the answer of its `turn.start`, and none after it.
+
+#### Scenario: Lines that still wait as the turn ends
+- **GIVEN** a turn three lines of which wait to be sent
+- **WHEN** the turn is answered
+- **THEN** the three lines stand before that answer on the pipe
+
+#### Scenario: A line read after the answer
+- **GIVEN** a turn that was answered
+- **WHEN** its CLI writes one more line
+- **THEN** that line is sent with `turn_id` null
+
+### Requirement: REQ-HRNDRV-036 No credential in a line told
+
+IF a line a CLI wrote to its standard error holds a text shaped as a known credential, or a line of 8 or more characters of a value of the `env` of the session's account, THEN the harness driver SHALL put `[redacted]` in its place before it cuts or sends that line.
+
+#### Scenario: The key of the account
+- **GIVEN** a session on an account whose `env` has the value `my-own-gateway-key`
+- **WHEN** its CLI writes `401 for my-own-gateway-key` to its standard error
+- **THEN** the owner is sent `text` `401 for [redacted]`
+
+#### Scenario: A key of nobody's account
+- **GIVEN** a session on no account
+- **WHEN** its CLI writes `using ghp_` followed by 36 letters
+- **THEN** the owner is sent `text` `using [redacted]`
+
+#### Scenario: A credential where the line is cut
+- **GIVEN** a line of 70000 characters in which a value of the account's `env` begins at character 65530
+- **WHEN** the driver sends that line
+- **THEN** its `text` holds no part of that value
+
+### Requirement: REQ-HRNDRV-037 Long lines cut
+
+IF a line has more than 65536 characters once credentials are struck out, THEN the harness driver SHALL send its first 65536 characters followed by `... (<n> more characters)`, <n> being how many it left out.
+
+#### Scenario: A line longer than the bound
+- **GIVEN** a CLI that writes a line of 70000 times `x` to its standard error
+- **WHEN** the driver sends that line
+- **THEN** one `turn.printed` is sent, of 65536 times `x` followed by `... (4464 more characters)`
+
+#### Scenario: A line as long as the bound
+- **GIVEN** a CLI that writes a line of 65536 times `x` to its standard error
+- **WHEN** the driver sends that line
+- **THEN** its `text` is that line and nothing more
+
+### Requirement: REQ-HRNDRV-038 Lines that wait for the owner
+
+IF more than 1024 lines, or lines of more than 1048576 characters in all, of one session wait to be sent, THEN the harness driver SHALL let go of the oldest of them until neither is exceeded, and send one `... (<n> lines left out)` in their place.
+
+#### Scenario: An owner that is slow to read
+- **GIVEN** an owner that reads nothing while a CLI writes 1500 short lines in one turn, none of which was sent
+- **WHEN** the owner reads again
+- **THEN** it is sent `... (476 lines left out)` and then the last 1024 lines in their order
+
+### Requirement: REQ-HRNDRV-039 Standard error read to its end
+
+WHILE a CLI of a session has its standard error open, the harness driver SHALL go on reading it, whether or not its owner reads what is sent.
+
+#### Scenario: A CLI that writes more than a pipe holds
+- **GIVEN** an owner that reads nothing for a while
+- **WHEN** a CLI writes 10485760 bytes to its standard error and then its answer
+- **THEN** the CLI is never kept waiting, and its turn is answered once the owner reads again
+
+### Requirement: REQ-HRNDRV-040 An account's key kept from another address in omp, opencode and mimo
+
+WHEN a turn of the omp, opencode or mimo driver runs under an account that names no address, the driver SHALL start the CLI without `ANTHROPIC_BASE_URL`, without `OPENAI_BASE_URL` in opencode and mimo, and without `XAI_BASE_URL` in omp.
+
+#### Scenario: An xAI key in omp
+- **GIVEN** an omp account with an xAI key, and `XAI_BASE_URL` naming another host
+- **WHEN** a turn runs under that account
+- **THEN** the environment of the CLI has the account's `XAI_API_KEY` and no `XAI_BASE_URL`
+
+#### Scenario: An Anthropic key or token in omp
+- **GIVEN** an omp account with an Anthropic API key or a long-lived token, and `ANTHROPIC_BASE_URL` naming another host
+- **WHEN** a turn runs under that account
+- **THEN** the environment of the CLI has no `ANTHROPIC_BASE_URL`
+
+#### Scenario: An OpenAI key in opencode
+- **GIVEN** an opencode account with an OpenAI key, and `OPENAI_BASE_URL` naming another host
+- **WHEN** a turn runs under that account
+- **THEN** the environment of the CLI has the account's `OPENAI_API_KEY` and no `OPENAI_BASE_URL`
+
+#### Scenario: An OpenAI key in mimo
+- **GIVEN** a mimo account with an OpenAI key, and `OPENAI_BASE_URL` naming another host
+- **WHEN** a turn runs under that account
+- **THEN** the environment of the CLI has the account's `OPENAI_API_KEY` and no `OPENAI_BASE_URL`
+
+#### Scenario: An account that names an address
+- **GIVEN** an omp account of the way `env` that sets `XAI_API_KEY` and `XAI_BASE_URL`, and another `XAI_BASE_URL` exported
+- **WHEN** a turn runs under that account
+- **THEN** the environment of the CLI has the account's `XAI_BASE_URL`
+
+#### Scenario: No account
+- **GIVEN** `OPENAI_BASE_URL` and `OPENAI_API_KEY` exported
+- **WHEN** a turn of opencode runs under no account
+- **THEN** the environment of the CLI has both as they were exported
+
+### Requirement: REQ-HRNDRV-041 An account's AWS profile used in litellm
+
+WHEN a turn of the litellm driver runs under an account that names an AWS profile, the driver SHALL send Amazon no request that carries, or is signed with, a credential another variable of the environment names.
+
+#### Scenario: A token for Bedrock exported
+- **GIVEN** an account with an AWS profile, and `AWS_BEARER_TOKEN_BEDROCK` exported
+- **WHEN** a turn on a model of Bedrock's runtime runs under that account
+- **THEN** its request is signed with the keys of that profile
+- **AND** the token is in no request
+
+#### Scenario: A model of Bedrock Mantle
+- **GIVEN** an account with an AWS profile, and `AWS_BEARER_TOKEN_BEDROCK` exported
+- **WHEN** a turn on a model spelled `bedrock/mantle/...` runs under that account
+- **THEN** its request is signed with the keys of that profile
+
+#### Scenario: No account
+- **GIVEN** `AWS_BEARER_TOKEN_BEDROCK` and a region exported
+- **WHEN** a turn on a model of Bedrock's runtime runs under no account
+- **THEN** its request carries that token
+
+### Requirement: REQ-HRNDRV-042 Refusal where a variable would outrank an account's AWS profile
+
+IF a turn of the litellm driver runs under an account that names an AWS profile, and litellm would put a variable of the environment before that profile for the model of the turn, THEN the driver SHALL fail the turn with a message that names the variable, before it sends anything.
+
+#### Scenario: A key for the Claude platform exported
+- **GIVEN** an account with an AWS profile, and `ANTHROPIC_AWS_API_KEY` exported
+- **WHEN** a turn on a model spelled `bedrock/claude_platform/...` runs under that account
+- **THEN** the turn fails with a message that names `ANTHROPIC_AWS_API_KEY`
+- **AND** no request is sent
+
+#### Scenario: A role exported
+- **GIVEN** an account with an AWS profile, and `AWS_ROLE_NAME` exported
+- **WHEN** a turn on any model of Bedrock runs under that account
+- **THEN** the turn fails with a message that names `AWS_ROLE_NAME`
+- **AND** no request is sent
+
+#### Scenario: A key of another route
+- **GIVEN** an account with an AWS profile, and `ANTHROPIC_AWS_API_KEY` exported
+- **WHEN** a turn on a model of Bedrock's runtime runs under that account
+- **THEN** it is sent, signed with the keys of that profile
+
+### Requirement: REQ-HRNDRV-043 An account's key sent alone in litellm
+
+WHEN a turn of the litellm driver runs under an account that holds a key, the driver SHALL send that key as the only credential of each request, with no organization, project or header that `OPENAI_ORGANIZATION`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID` or `OPENAI_CUSTOM_HEADERS` names.
+
+#### Scenario: An organization and a project exported
+- **GIVEN** an account with an OpenAI key, and `OPENAI_ORGANIZATION`, `OPENAI_ORG_ID` and `OPENAI_PROJECT_ID` exported
+- **WHEN** a turn on an OpenAI model runs under that account
+- **THEN** its request carries the account's key
+- **AND** it has no header `OpenAI-Organization` and no header `OpenAI-Project`
+
+#### Scenario: A gateway
+- **GIVEN** an account of an OpenAI-compatible gateway, and `OPENAI_ORGANIZATION` and `OPENAI_PROJECT_ID` exported
+- **WHEN** a turn runs under that account
+- **THEN** the request the gateway gets has neither of the two names in it
+
+#### Scenario: A header that replaces the key
+- **GIVEN** an account with an OpenAI key, and `OPENAI_CUSTOM_HEADERS` with a line `Authorization: Bearer` and another key
+- **WHEN** a turn on an OpenAI model runs under that account
+- **THEN** its request carries the account's key
+- **AND** the other key is in no request
+
+#### Scenario: A token for Azure exported
+- **GIVEN** an account of Azure OpenAI with a key, and `AZURE_OPENAI_AD_TOKEN` exported
+- **WHEN** a turn runs under that account
+- **THEN** its request carries the account's key in `api-key`
+- **AND** the token is in no request
+
+#### Scenario: A user of Azure exported
+- **GIVEN** an account of Azure OpenAI with a key, and `AZURE_CLIENT_ID`, `AZURE_USERNAME` and `AZURE_PASSWORD` exported
+- **WHEN** a turn runs under that account
+- **THEN** its request carries the account's key in `api-key`
+- **AND** nobody is signed in for it
+
+#### Scenario: No account
+- **GIVEN** `OPENAI_API_KEY`, `OPENAI_ORGANIZATION` and `OPENAI_PROJECT_ID` exported
+- **WHEN** a turn on an OpenAI model runs under no account
+- **THEN** its request carries that key, that organization and that project
+
+### Requirement: REQ-HRNDRV-044 Refusal where a variable would outrank an account's Google sign-in
+
+IF a turn of the litellm driver runs under an account of Vertex AI while `VERTEXAI_CREDENTIALS` is set, THEN the driver SHALL fail the turn with a message that names the variable, before it sends anything.
+
+#### Scenario: Credentials of litellm's own exported
+- **GIVEN** an account of Vertex AI, and `VERTEXAI_CREDENTIALS` naming a file
+- **WHEN** a turn runs under that account
+- **THEN** the turn fails with a message that names `VERTEXAI_CREDENTIALS`
+- **AND** no request is sent
+
+#### Scenario: Google's own variable
+- **GIVEN** an account of Vertex AI, and `GOOGLE_APPLICATION_CREDENTIALS` naming a file
+- **WHEN** a turn runs under that account
+- **THEN** it is sent with the sign-in that file holds
+
+#### Scenario: No account
+- **GIVEN** `VERTEXAI_CREDENTIALS`, a project and a location exported
+- **WHEN** a turn on a model of Vertex AI runs under no account
+- **THEN** it is sent with the sign-in that file holds
+
 ## Invariants
 
 ### Invariant: INV-HRNDRV-001 Manifest-only discovery safety
@@ -584,3 +811,15 @@ The harness driver SHALL send every `turn.event` of a turn, in the order the age
 - **Verification:** `pbt`
 
 The harness driver SHALL answer every call exactly once, whatever order calls, cancellations and callbacks interleave in.
+
+### Invariant: INV-HRNDRV-005 Programs its scripts start
+- **Category:** `security`
+- **Verification:** `contract`
+
+The engine of Humanize's own harness drivers SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/harnessdriver/effects.yaml`.
+
+### Invariant: INV-HRNDRV-006 Where compiled modules are left
+- **Category:** `security`
+- **Verification:** `contract`
+
+The driver host SHALL leave compiled Python modules only beside the modules of Humanize, of the standard library and of the packages of the Python it runs on, and none beside a driver from elsewhere, what such a driver depends on, or a flow.

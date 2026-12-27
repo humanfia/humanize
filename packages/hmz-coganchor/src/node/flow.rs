@@ -18,22 +18,22 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::os::fd::AsRawFd as _;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rand::RngExt;
 use serde_json::{Map, Value, json};
-use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
+use tokio::io::AsyncReadExt as _;
 use tokio::net::UnixListener;
 use tokio::net::unix::pipe::Receiver;
 use tokio::process::Command;
 
 use crate::anchor::{ExportTable, server as anchor_server};
 use crate::cli::{NodeArgs, parse_capabilities};
-use crate::cog::callbacks::Dir;
+use crate::cog::callbacks::{Dir, SOCKET};
 use crate::exit;
-use crate::fence::seat;
+use crate::fence::seat::{self, UNHIDDEN};
 use crate::fence::wrap::Scratch;
 use crate::node::control::{Context, Many, Notify, Ops, Refusal, Start, refuse};
 use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
@@ -41,6 +41,7 @@ use crate::node::edges::{BoxFuture, Delivered, Role, Wiring};
 use crate::node::ops::AnchorOps;
 use crate::node::wiring;
 use crate::node::{flow_callback, flow_fence};
+use crate::transport::road;
 
 /// Strict maximum payload size in bytes for `flow.callback` control messages (`REQ-COGANCHOR-013`).
 pub const FLOW_CALLBACK_MAX_BYTES: usize = 65536;
@@ -70,13 +71,39 @@ struct RunningFlow {
     stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
-/// What `internal fence` says on its report that it put the worker's fence up with; None where it
-/// ended with none up.
-async fn fenced_by(report: Receiver) -> Option<String> {
+/// The callback socket of a flow's directory `dir`, by a name that fits an address: as `dir`
+/// resolves where that does, else through the machine directory as this node was given it,
+/// `machine`, which may be a short link to a long path.
+fn addressed(dir: &Path, machine: &Path) -> PathBuf {
+    let socket = dir.join(SOCKET);
+    match dir.file_name() {
+        Some(own) if socket.as_os_str().len() > road::LONGEST => {
+            machine.join(road::TURNS).join(own).join(SOCKET)
+        }
+        _ => socket,
+    }
+}
+
+/// What `internal fence` says on its report that it put the worker's fence up with, and whether
+/// nothing hides the machine directory from the worker; None where it ended with none up.
+async fn fenced_by(report: Receiver) -> Option<(String, bool)> {
     let mut said = String::new();
-    let mut report = BufReader::new(report.take(64));
-    report.read_line(&mut said).await.ok()?;
-    said.strip_suffix('\n').map(str::to_owned)
+    (report.take(64).read_to_string(&mut said)).await.ok()?;
+    let (backend, more) = said.split_once('\n')?;
+    Some((backend.to_owned(), more.lines().any(|one| one == UNHIDDEN)))
+}
+
+/// Says once, for as long as this node runs, that the fence of its workers does not keep them from
+/// a socket: that of one was put up by Landlock, which governs no connection to one, where no
+/// namespace lets what the worker is kept out of be hidden from it.
+fn say_unhidden() {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        tracing::warn!(
+            "no user namespace here lets a mount be made: a flow worker's fence does not keep it \
+             from connecting to a socket whose path it knows"
+        );
+    });
 }
 
 /// Operations for `--cap flow`: `flow.start`, `flow.stop`, and `flow.grant_scope`.
@@ -159,7 +186,9 @@ impl FlowOps {
         let dir = Dir::made()
             .map_err(|e| refuse(-32603, format!("cannot create per-flow fence dir: {e}")))?;
 
-        let sock_path = dir.path().join("s");
+        let machine = road::machine()
+            .map_err(|e| refuse(-32603, format!("cannot locate machine directory: {e}")))?;
+        let sock_path = addressed(dir.path(), &machine);
         let listener = UnixListener::bind(&sock_path)
             .map_err(|e| refuse(-32603, format!("cannot bind flow callback socket: {e}")))?;
         let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600));
@@ -215,7 +244,8 @@ impl FlowOps {
         env.insert("HMZ_FLOW_CALLBACK".into(), callback_env.into());
         let started = |e: std::io::Error| refuse(409, format!("cannot start flow worker: {e}"));
         let mut report = None;
-        let (mut cmd, scratch, handing) = match flow_fence::held(&fence, &own, cwd.as_deref())? {
+        let held = flow_fence::held(&fence, &own, &sock_path, &machine, cwd.as_deref())?;
+        let (mut cmd, scratch, handing) = match held {
             Some(mut fence) => {
                 let scratch = Scratch::of(&fence)
                     .map_err(|e| refuse(-32603, format!("cannot create fence scratch: {e}")))?;
@@ -243,7 +273,7 @@ impl FlowOps {
                     .arg(format!("--seat={}", handing.as_raw_fd()))
                     .arg(format!("--fenced-fd={}", says.as_raw_fd()))
                     .arg("--callback")
-                    .arg(&sock_path)
+                    .arg(dir.path().join(SOCKET))
                     .arg("--")
                     .args(&argv);
                 report = Some((says, said));
@@ -326,10 +356,14 @@ impl FlowOps {
 
             // Before anything of its output. A fence that did not go up is told of by nothing,
             // and by how what was to put it up ends.
-            let backend = match report {
+            let fenced = match report {
                 Some(report) => fenced_by(report).await,
-                None => Some("open".to_owned()),
+                None => Some(("open".to_owned(), false)),
             };
+            if fenced.as_ref().is_some_and(|(_, unhidden)| *unhidden) {
+                say_unhidden();
+            }
+            let backend = fenced.map(|(backend, _)| backend);
             if let Some(backend) = &backend {
                 notify_out("flow.fenced", json!({"flow": flow_id, "backend": backend}));
             }

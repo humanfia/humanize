@@ -363,10 +363,10 @@ WHEN a format 0 flow resolves to a remote `flow_env`, the daemon SHALL run its w
 
 ### Requirement: REQ-DAEMON-018 Python interpreter for flows and drivers
 
-The daemon SHALL run every Python flow worker and driver host of this machine on the interpreter `HMZ_PYTHON` names or, where it is unset, on the first having `hmz-flowrt` and `hmz-drivers` installed out of the one beside the `hmz-daemon` executable and the one beside the `hmz` found on `PATH`, symbolic links followed.
+The daemon SHALL run every Python flow worker and driver host of this machine on the interpreter `HMZ_PYTHON` names, where it is unset on the one `HMZ_PYTHON_FOUND` names or, where both are, on the first having `hmz-flowrt` and `hmz-drivers` installed out of the one beside the `hmz-daemon` executable and the one beside the `hmz` found on `PATH`, symbolic links followed.
 
 #### Scenario: Installed as a uv tool
-- **GIVEN** `HMZ_PYTHON` unset and an `hmz` on `PATH` that is a link into the environment `hmz` is installed in
+- **GIVEN** `HMZ_PYTHON` and `HMZ_PYTHON_FOUND` unset and an `hmz` on `PATH` that is a link into the environment `hmz` is installed in
 - **WHEN** a built-in driver is used
 - **THEN** its host runs on the interpreter of that environment
 
@@ -374,6 +374,16 @@ The daemon SHALL run every Python flow worker and driver host of this machine on
 - **GIVEN** `HMZ_PYTHON` names an interpreter with both packages
 - **WHEN** the daemon starts a runner
 - **THEN** that runner's flow workers and driver hosts run on it
+
+#### Scenario: Named by the client that starts the daemon
+- **GIVEN** `HMZ_PYTHON` unset and `HMZ_PYTHON_FOUND` naming an interpreter with both packages
+- **WHEN** the daemon starts a runner
+- **THEN** that runner's flow workers and driver hosts run on it
+
+#### Scenario: Named by the user as well
+- **GIVEN** `HMZ_PYTHON` and `HMZ_PYTHON_FOUND` naming two interpreters, each with both packages
+- **WHEN** the daemon starts a runner
+- **THEN** that runner's flow workers and driver hosts run on the one `HMZ_PYTHON` names
 
 #### Scenario: No usable interpreter
 - **GIVEN** no interpreter with both packages is found
@@ -1071,6 +1081,11 @@ IF the `git` of a backup is out of time or given up, THEN the daemon SHALL kill 
 - **WHEN** the time of that backup is over
 - **THEN** the epic's record says that the backup failed, and neither the hook nor that program is running
 
+#### Scenario: A hook that starts one program after another
+- **GIVEN** a backup target whose push runs a hook that starts one program after another, each of which runs on, and never ends
+- **WHEN** the time of that backup is over
+- **THEN** none of those programs is running
+
 ### Requirement: REQ-DAEMON-051 Proxies named in small letters
 
 WHERE a proxy variable is set in small letters and not in capitals, the daemon SHALL take it as it takes the one in capitals for every `git` it starts, for the price list and for the news of releases.
@@ -1082,7 +1097,7 @@ WHERE a proxy variable is set in small letters and not in capitals, the daemon S
 
 ### Requirement: REQ-DAEMON-052 A saved sign-in of the user's for git
 
-WHEN the daemon starts `git` for a repository the user named, be it a backup target, a flow, a driver or a flowverse, the daemon SHALL hand it every variable that `effects.yaml` lists for a sign-in of git's, as it has it itself.
+WHEN the daemon starts `git` for a repository the user named by its URL, be it a backup target, a flow, a driver or a flowverse, the daemon SHALL hand it every variable that `effects.yaml` lists for a sign-in of git's, as it has it itself.
 
 #### Scenario: A sign-in in the desktop's keyring
 - **GIVEN** a backup target over `https` that asks for a sign-in, and a credential helper of the user's that answers only where `DBUS_SESSION_BUS_ADDRESS` is set as the daemon has it
@@ -1101,7 +1116,7 @@ WHEN the daemon starts `git` for a repository the user named, be it a backup tar
 
 ### Requirement: REQ-DAEMON-053 No sign-in for a host only a flow names
 
-IF a role of a flow names a skill of a repository, THEN the daemon SHALL start `git` for it without `GIT_ASKPASS`, `SSH_ASKPASS`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `GIT_CONFIG_COUNT`, with `core.askPass` empty, and with `GH_TOKEN` and `GITHUB_TOKEN` only where the host is `github.com` or below `ghe.com`.
+WHEN it has `git` started for a repository that REQ-DAEMON-070 lists, the daemon SHALL hand on none of its own `GIT_ASKPASS`, `SSH_ASKPASS`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS`, `DISPLAY`, `WAYLAND_DISPLAY` and `XAUTHORITY`, have `core.askPass` empty, and hand on `GH_TOKEN` and `GITHUB_TOKEN` only where the host is `github.com` or below `ghe.com`.
 
 #### Scenario: A server that asks for a password
 - **GIVEN** `GIT_ASKPASS`, or `core.askPass` in the user's git configuration, naming a program that answers any question with a token, no credential helper, and a flow that names a skill at `https://elsewhere.example/skills`, whose server asks for a password
@@ -1113,13 +1128,366 @@ IF a role of a flow names a skill of a repository, THEN the daemon SHALL start `
 - **WHEN** a client installs that flow
 - **THEN** it is installed with that skill
 
+#### Scenario: The host of a flowverse's ref
+- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a flowverse on `https://team.example` with a ref to a flow at `git+https://elsewhere.example/flow`, whose server asks for a password
+- **WHEN** a client lists the flows of that flowverse, or installs that flow
+- **THEN** the flow is listed among what was passed over, or is not installed, saying why, and that server got no token
+
+#### Scenario: A private flow behind a ref
+- **GIVEN** a flowverse with a ref to a flow in a private repository, and a credential helper of the user's that has a sign-in kept for its host
+- **WHEN** a client installs that flow
+- **THEN** it is installed
+
+### Requirement: REQ-DAEMON-054 Standard error of a CLI told
+
+WHEN a harness driver sends a `turn.printed` for a session of an epic, the daemon SHALL tell its `text` to every client attached to that epic as one `printed` record, in the order they came.
+
+#### Scenario: A warning of a CLI
+- **GIVEN** a client attached to an epic
+- **WHEN** a driver sends `turn.printed` with `text` `warn: no such setting` for a session of it
+- **THEN** the client is told one `printed` record whose `text` is `warn: no such setting`
+
+#### Scenario: A line outside a turn
+- **GIVEN** a client attached to an epic
+- **WHEN** a driver sends `turn.printed` with `turn_id` null for a session of it
+- **THEN** the client is told it as it is told a line of a turn
+
+#### Scenario: A client that attaches later
+- **GIVEN** an epic in which a line of a CLI was told
+- **WHEN** a client attaches and that record is still kept
+- **THEN** the client is told it among the history records
+
+#### Scenario: A driver that sends none
+- **GIVEN** a driver that never sends `turn.printed`
+- **WHEN** an epic runs on it
+- **THEN** the epic ends as it does without that notification, and no `printed` record tells what its CLI wrote
+
+#### Scenario: A session nobody has
+- **GIVEN** a driver that sends `turn.printed` for a session of no epic
+- **WHEN** the daemon reads it
+- **THEN** no client is told it, and the driver goes on
+
+### Requirement: REQ-DAEMON-055 No credential in what a CLI wrote
+
+IF the `text` of a `turn.printed` holds a text shaped as a known credential, or a line of 8 or more characters of a value of the `env` of the session's account, THEN the daemon SHALL put `[redacted]` in its place before it tells or keeps that text.
+
+#### Scenario: A driver that struck out nothing
+- **GIVEN** a driver that sends `turn.printed` with a value of the `env` of the session's account in `text`
+- **WHEN** a client attached to the epic is told it
+- **THEN** the `printed` record holds `[redacted]` in its place
+
+#### Scenario: A client that attaches later
+- **GIVEN** an epic in which such a line was told
+- **WHEN** a client attaches
+- **THEN** no history record holds that value
+
+### Requirement: REQ-DAEMON-065 Project flows of every workspace of a repository
+
+WHEN a client or a flow rewinds an environment in a git repository, the daemon SHALL leave every file below a directory named `.hmz` of that working tree unchanged, be it tracked by git or not.
+
+#### Scenario: Rewinding beside another workspace
+- **GIVEN** a repository with the workspaces `a` and `b`, and a snapshot taken in `a` before `b/.hmz/flows/` was written
+- **WHEN** a client calls `env.git.rewind` in `a` with that snapshot
+- **THEN** `b/.hmz/flows/` is as it was before the call
+
+#### Scenario: Rewinding a tracked flow of another workspace
+- **GIVEN** a file below `b/.hmz/` that git tracks and that differs from the one of an earlier commit
+- **WHEN** a flow calls `env.rewind` in `a` with that commit
+- **THEN** the file is as it was before the call
+- **AND** the index has the one of that commit
+
+### Requirement: REQ-DAEMON-066 Project flows in a snapshot
+
+WHEN a flow snapshots an environment in a git repository, the daemon SHALL record of a directory named `.hmz` of that working tree nothing that the index has not.
+
+#### Scenario: A snapshot beside another workspace
+- **GIVEN** a repository with the workspaces `a` and `b`, and an untracked file below `b/.hmz/`
+- **WHEN** a flow calls `env.snapshot` in `a`
+- **THEN** the commit of the snapshot has no file of that name
+
+### Requirement: REQ-DAEMON-058 A mirror of the user's own
+
+WHERE the user's own git configuration has `git` ask another URL instead of that of a flowverse, a flow, a driver or a skill, the daemon SHALL fetch it from there, whatever the scheme of that URL. REQ-DAEMON-047 is of the URL it is named by.
+
+#### Scenario: A mirror over plain http
+- **GIVEN** a user whose git configuration has `url.http://mirror.example/.insteadOf` set to `https://github.com/`
+- **WHEN** a client calls `flowverses.add` with `git+https://github.com/me/flows`
+- **THEN** it is fetched from `mirror.example` and added
+
+#### Scenario: A skill behind the mirror
+- **GIVEN** the same user, and a flow with a role that names the skill `https://github.com/me/skills#one`
+- **WHEN** a client installs that flow
+- **THEN** it is installed with that skill, fetched from `mirror.example`
+
+### Requirement: REQ-DAEMON-059 No plain http by a redirect
+
+IF a server that `git` asks over `https` sends it on to another scheme, THEN the daemon SHALL fetch nothing from there, whatever the user's git configuration allows.
+
+#### Scenario: A server that sends git on to plain http
+- **GIVEN** a server that answers `https://example.com/flows` with a redirect to `http://example.com/flows`
+- **WHEN** a client calls `flowverses.add` with `git+https://example.com/flows`
+- **THEN** the daemon answers `400`, and nothing is asked of `example.com` over `http`
+
+### Requirement: REQ-DAEMON-062 One writer of the settings at a time
+
+WHEN it writes `settings.toml`, the daemon SHALL hold an exclusive lock on `.settings.toml.lock` beside it, for which it waits at most 30 seconds, from reading the file to replacing it as a whole.
+
+#### Scenario: Two programs write at once
+- **GIVEN** another program that holds the lock and is about to write a key of its own
+- **WHEN** a client calls `settings.set` with `details` set to `true`
+- **THEN** `settings.toml` holds both changes once both are done
+
+#### Scenario: A home nothing was written in yet
+- **GIVEN** no `settings.toml` and no `.settings.toml.lock`
+- **WHEN** a client calls `settings.set` with `details` set to `true`
+- **THEN** `settings.toml` and an empty `.settings.toml.lock` are there, each of mode 0600, and nothing else is left beside them
+
+### Requirement: REQ-DAEMON-063 A glob brings back no ignored file
+
+WHERE the workdir is in a git repository, the daemon SHALL answer `env.search` with matches in none but the files `git ls-files -co --exclude-standard` lists, whether a `glob` is given or not.
+
+#### Scenario: A glob that fits an ignored file
+- **GIVEN** a git repository whose `.gitignore` has `dist/`, and the word `needle` in `src/a.js` and in `dist/a.js`
+- **WHEN** a client calls `env.search` with the query `needle` and the glob `*.js`
+- **THEN** the matches name `src/a.js` and not `dist/a.js`
+
+#### Scenario: The name of an ignored file is not UTF-8
+- **GIVEN** a git repository that ignores a file whose name is not UTF-8 and ends with `.js`, with the word `needle` in it alone
+- **WHEN** a client calls `env.search` with the query `needle` and the glob `*.js`
+- **THEN** there are no matches
+
+### Requirement: REQ-DAEMON-056 No harness driver left by a daemon that stops
+
+IF a harness driver is still there 5 seconds after a daemon that stops has closed its standard input, THEN the daemon SHALL kill the process group of that driver and wait for its end before it exits.
+
+#### Scenario: A driver that hangs as it ends
+- **GIVEN** a harness driver the daemon asked for its models, which ignores the end of its standard input and `SIGTERM`
+- **WHEN** the daemon is sent `SIGTERM`
+- **THEN** once the daemon has exited, that driver process is not running
+
+#### Scenario: A driver that is still answering
+- **GIVEN** a harness driver that never answers the call the daemon made of it, and ignores the end of its standard input
+- **WHEN** the daemon is sent `SIGTERM`
+- **THEN** once the daemon has exited, that driver process is not running
+
+#### Scenario: An env driver that takes its time
+- **GIVEN** an env driver that takes 30 seconds to take down what it opened once its standard input ended
+- **WHEN** the daemon is sent `SIGTERM`
+- **THEN** the daemon exits without killing it, and it takes down what it opened
+
+### Requirement: REQ-DAEMON-060 Nothing fetched for a panel
+
+IF what a client asks of a repository in an environment needs something that a partial clone left out, THEN the daemon SHALL have `git` fetch none of it, a rewind or a discard being refused with `409`, naming the files, before anything there has changed.
+
+#### Scenario: Rewinding a partial clone from its panel
+- **GIVEN** a partial clone that left out what a file was at an earlier commit
+- **WHEN** a client calls `env.git.rewind` with that commit
+- **THEN** the daemon answers `409` naming that file, nothing there has changed, and the server of that clone was asked nothing
+
+### Requirement: REQ-DAEMON-061 A flow's own rewind and worktree in a partial clone
+
+WHEN a flow rewinds an environment in a partial clone, or derives a worktree of it, the daemon SHALL let `git` fetch what that clone left out from the server its configuration names.
+
+#### Scenario: A flow goes back to an earlier commit
+- **GIVEN** a partial clone that left out what a file was at an earlier commit, and its server answering
+- **WHEN** a flow calls `env.rewind` with that commit
+- **THEN** that file is what it was at that commit
+
+### Requirement: REQ-DAEMON-064 One started as another is going
+
+WHILE another daemon of this machine holds `daemon.lock` and takes no connection on `daemon.sock`, a daemon that is started SHALL wait for it, at most 30 seconds, or 8 elsewhere than on Linux, and take its place once it has gone.
+
+#### Scenario: The other one goes
+- **GIVEN** a daemon that was sent `SIGTERM` and still waits for a driver to end
+- **WHEN** `hmz-daemon daemon --ready-fd N` starts
+- **THEN** it writes `listening` to descriptor `N` once the first has gone, and answers whoever connects
+
+#### Scenario: The other one takes connections
+- **GIVEN** a daemon that serves this machine
+- **WHEN** `hmz-daemon run` starts
+- **THEN** it writes the pid of the first to standard error and exits with status `1` without waiting, and the first serves on
+
+#### Scenario: The other one stays
+- **GIVEN** a process that holds `daemon.lock`, says it is its own and never listens
+- **WHEN** `hmz-daemon run` starts
+- **THEN** it writes the pid of that process to standard error and exits with status `1` once the time is over
+
+### Requirement: REQ-DAEMON-057 Python filled in kept from what runs under the daemon
+
+The daemon SHALL start no process with an `HMZ_PYTHON` that neither whoever started the daemon nor the user's login shell set, and none but its runners with `HMZ_PYTHON_FOUND`.
+
+#### Scenario: A coding agent, no Python named by the user
+- **GIVEN** a daemon started with `HMZ_PYTHON_FOUND` set and `HMZ_PYTHON` unset
+- **WHEN** a turn starts a coding agent's CLI
+- **THEN** its environment holds neither variable
+
+#### Scenario: A Python the daemon found itself
+- **GIVEN** a daemon started with neither variable set, and an `hmz` on `PATH` whose Python has both packages
+- **WHEN** a turn starts a coding agent's CLI
+- **THEN** its environment holds neither variable
+
+#### Scenario: A Python named by the user
+- **GIVEN** a daemon started with `HMZ_PYTHON` set
+- **WHEN** a turn starts a coding agent's CLI under an account that sets no such variable
+- **THEN** its environment holds `HMZ_PYTHON` as the daemon was started with it
+
+#### Scenario: What a user runs beside the agent
+- **GIVEN** a daemon started with `HMZ_PYTHON_FOUND` set and `HMZ_PYTHON` unset
+- **WHEN** a client opens a terminal on this machine, or runs a `!` command in a chat
+- **THEN** the environment of that program holds neither variable
+
+### Requirement: REQ-DAEMON-067 Users of a directory service
+
+WHEN the daemon on Linux needs the home, the name or the login shell of a user that `/etc/passwd` does not have, the daemon SHALL take them from the entry `getent passwd` gives for that name or user number.
+
+#### Scenario: A home by a user's name
+- **GIVEN** a user `dana` that `getent passwd dana` knows, with the home `/home/dana`, and `/etc/passwd` does not
+- **WHEN** a client calls `paths.list` with `at` `~dana/project`
+- **THEN** the answer's `whole` is `/home/dana/project`
+
+#### Scenario: A workspace by a user's name
+- **GIVEN** the same user, and a directory `/home/dana/project`
+- **WHEN** a client calls `hosts.open` with `workspace` `~dana/project`
+- **THEN** the host is one of `/home/dana/project`
+
+#### Scenario: No HOME
+- **GIVEN** a daemon started by that user with `HOME` and every XDG variable unset
+- **WHEN** a client asks it for the directory `~`
+- **THEN** the answer's `whole` is `/home/dana`
+
+#### Scenario: No SHELL
+- **GIVEN** a daemon started by that user with `SHELL` unset, and an entry whose shell is `/bin/bash`
+- **WHEN** the daemon asks the login shell for its environment
+- **THEN** it asks `/bin/bash`
+
+#### Scenario: No name in the environment
+- **GIVEN** a daemon started by that user with `LOGNAME` and `USER` unset, and no `name` in `settings.toml`
+- **WHEN** a client of kind `cli` that gives no name attaches to an epic
+- **THEN** it is called `dana@cli`
+
+#### Scenario: A user of /etc/passwd
+- **GIVEN** a user that `/etc/passwd` has
+- **WHEN** a client calls `paths.list` with that user's `~name`
+- **THEN** the answer is that user's home
+- **AND** `getent` is not started
+
+#### Scenario: Everything set
+- **GIVEN** `HOME`, `SHELL` and `USER` set
+- **WHEN** the daemon starts and a client asks it for `~`
+- **THEN** `getent` is not started
+
+### Requirement: REQ-DAEMON-068 Users a directory service does not give
+
+IF `getent` is not there, fails, gives no entry of the name or number asked for, or does not end within 5 seconds, THEN the daemon SHALL end it and go on as for a user nobody knows.
+
+#### Scenario: No getent
+- **GIVEN** a system without `getent`
+- **WHEN** a client calls `paths.list` with `at` `~dana`, a user `/etc/passwd` does not have
+- **THEN** it is refused with the code 404 and `~dana cannot be read: Could not determine home directory.`
+
+#### Scenario: A name nobody has
+- **GIVEN** a `getent` that ends with the status 2
+- **WHEN** a client calls `hosts.open` with `workspace` `~nobodyknown/project`
+- **THEN** it is refused with the code 400 and `Could not determine home directory.`
+
+#### Scenario: A service that does not answer
+- **GIVEN** a `getent` that does not end
+- **WHEN** a client calls `paths.list` with `at` `~dana`, and another client calls `runs.list`
+- **THEN** the second is answered while the first waits
+- **AND** the first is refused with the code 404 within 6 seconds
+- **AND** that `getent` no longer runs
+
+#### Scenario: A number for a name
+- **GIVEN** a user with the number 20500, and none with the name `20500`
+- **WHEN** a client calls `paths.list` with `at` `~20500`
+- **THEN** it is refused with the code 404, though `getent passwd 20500` gives an entry
+
+#### Scenario: A name that reads as an option
+- **GIVEN** any system
+- **WHEN** a client calls `paths.list` with `at` `~--help`
+- **THEN** it is refused with the code 404
+- **AND** `getent` is not started
+
+#### Scenario: No home at all
+- **GIVEN** a user no entry is found of, with `HOME` and every XDG variable unset
+- **WHEN** that user runs `hmz-daemon run`
+- **THEN** it ends with `Could not determine home directory.` and a status other than 0
+- **AND** no directory is made
+
+### Requirement: REQ-DAEMON-069 The home it found for what it starts
+
+WHERE `HOME` is unset or empty, WHEN the daemon starts a process, the daemon SHALL set `HOME` there to the home it found of its own user.
+
+#### Scenario: A fenced turn
+- **GIVEN** a user of a directory service with the home `/home/dana`, and a daemon that user started with `HOME` unset
+- **WHEN** an epic runs an agent under a fence
+- **THEN** the environment of `coganchor` has `HOME` as `/home/dana`
+
+#### Scenario: HOME set
+- **GIVEN** a daemon started with `HOME` as `/srv/other`
+- **WHEN** it starts a runner
+- **THEN** the environment of the runner has `HOME` as `/srv/other`
+
+### Requirement: REQ-DAEMON-070 What somebody else than the user named
+
+The daemon SHALL start `git`, or the `uv` that does, as REQ-DAEMON-053 says, whoever asks for it, for the repository of: a skill that a role of a flow names; what a ref of a flowverse that was fetched, or that a project's `.hmz/flows` names, names; what a flow that runs names by a `git+` URL; what a ref in a repository fetched as a driver names; what a dependency of a driver names by a `git+` URL; and a flowverse that a project's `.hmz/flows` names by a `git+` URL.
+
+#### Scenario: A flow that another flow calls
+- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a flow that calls another as `git+https://elsewhere.example/flow`, whose server asks for a password
+- **WHEN** an epic of the first flow comes to that call
+- **THEN** the call fails, saying that the other could not be fetched, and that server got no token
+
+#### Scenario: A private flow that another flow calls
+- **GIVEN** a flow that calls another in a private repository by its `git+` URL, and a credential helper of the user's that has a sign-in kept for its host
+- **WHEN** an epic of the first flow comes to that call
+- **THEN** the other flow runs
+
+#### Scenario: The refs of a flowverse that a project names
+- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a project whose `.hmz/flows` names a flowverse in a directory of that project, with a ref to a flow at `git+https://elsewhere.example/flow`, whose server asks for a password
+- **WHEN** a client lists the flows of that flowverse, or installs that flow
+- **THEN** the flow is listed among what was passed over, or is not installed, saying why, and that server got no token
+
+#### Scenario: A driver behind a ref
+- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a repository at `https://team.example/driver` that holds a ref to a driver at `git+https://elsewhere.example/driver`, whose server asks for a password
+- **WHEN** a client calls `envdrivers.install` with the source `git+https://team.example/driver`
+- **THEN** the daemon answers `400`, installs nothing, and `elsewhere.example` got no token
+
+#### Scenario: A dependency of a driver
+- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a repository at `https://team.example/driver` that holds a driver with the dependency `dep @ git+https://elsewhere.example/dep`, whose server asks for a password
+- **WHEN** a client calls `envdrivers.install` with the source `git+https://team.example/driver`
+- **THEN** the daemon answers `400`, installs nothing, and `elsewhere.example` got no token
+
+#### Scenario: A flowverse at a URL that a project names
+- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a project whose `.hmz/flows` names the flowverse `git+https://elsewhere.example/flows`, whose server asks for a password
+- **WHEN** a client calls `flowverses.fetch` for it in that project
+- **THEN** the daemon answers `400`, and that server got no token
+
+#### Scenario: A flowverse that both name
+- **GIVEN** the same project, and a user who added `git+https://elsewhere.example/flows` as a flowverse of their own by the same name
+- **WHEN** a client calls `flowverses.fetch` for it in that project
+- **THEN** the daemon hands `git` the user's sign-in as REQ-DAEMON-052 says
+
+### Requirement: REQ-DAEMON-071 No variable in the URL of a dependency
+
+WHEN what a driver depends on is to be installed, as the driver is or as it is first needed, and the URL of one of its `dependencies` holds `${`, the daemon SHALL refuse the driver, naming that dependency and saying that it may name no variable of the environment, and ask no host for any of them.
+
+#### Scenario: A driver whose dependency names a variable
+- **GIVEN** a driver with the dependency `dep @ https://elsewhere.example/${HOME}/dep-1-py3-none-any.whl`
+- **WHEN** a client calls `envdrivers.install` or `harnessdrivers.install` with it
+- **THEN** the daemon answers `400`, naming that dependency, installs nothing, and `elsewhere.example` is asked for nothing
+
+#### Scenario: One that is installed already
+- **GIVEN** an installed driver with such a dependency
+- **WHEN** a client asks for something that needs the driver
+- **THEN** it is refused where what it depends on is not installed, and works as before where it is
+
 ## Invariants
 
 ### Invariant: INV-DAEMON-001 Default-deny outbound effects
 - **Category:** `security`
 - **Verification:** `contract`
 
-The daemon SHALL restrict all filesystem, network, environment, subprocess, and observability interactions to resources declared in `protocol/daemon/effects.yaml`.
+The daemon SHALL restrict all filesystem, network, environment, subprocess, and observability interactions to resources declared in `protocol/daemon/effects.yaml`, the programs that its own shell scripts start included, on whichever machine a script runs.
 
 ### Invariant: INV-DAEMON-002 Persistent record schema conformance
 - **Category:** `format`

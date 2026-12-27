@@ -104,6 +104,8 @@ impl Program {
             } else {
                 let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
             }
+            // It is not waited for in vain, should all else have failed.
+            let _ = child.kill();
             let _ = child.wait();
             let why = format!("it took more than {} seconds", most.as_secs());
             return Err(io::Error::new(ErrorKind::TimedOut, why));
@@ -172,6 +174,27 @@ mod tests {
         assert_eq!(ran.unwrap_err().kind(), ErrorKind::TimedOut);
         std::thread::sleep(Duration::from_secs(3));
         assert!(!late.exists(), "it went on");
+        // Nor one that goes on starting others until its time is over.
+        let said = own.path().join("said");
+        let told = format!(
+            "n=0; while [ $n -lt 600 ]; do (while echo x >>{}; do sleep 0.01; done) & \
+             n=$((n + 1)); done; wait",
+            said.display()
+        );
+        let ran = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !said.exists() && began.elapsed() < long {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                left.store(true, Ordering::Relaxed);
+            });
+            within(&told).runs(long)
+        });
+        assert_eq!(ran.unwrap_err().kind(), ErrorKind::TimedOut);
+        let written = || std::fs::metadata(&said).unwrap().len();
+        let before = written();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(written(), before, "some of them go on");
         // One that ended is not waited for by what it left running.
         let pid = own.path().join("pid");
         let left = sh(&format!("echo yes; sleep 60 & echo $! >{}", pid.display())).runs(long);

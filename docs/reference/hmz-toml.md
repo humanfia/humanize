@@ -236,7 +236,7 @@ here-default = false
 | `description` | string | no | One line about it. Default `""`. |
 | `url` | string | no | Where it is published: a [git or archive URL](#urls), not a path. |
 | `exec` | table | format `"1"` | [The program that runs it](#the-two-formats). |
-| `dependencies` | array of strings | no | Format `"0"`: [PEP 508](https://peps.python.org/pep-0508/) requirements, installed for the Python Humanize runs drivers on. Default `[]`. |
+| `dependencies` | array of strings | no | Format `"0"`: [PEP 508](https://peps.python.org/pep-0508/) requirements, installed for the Python Humanize runs drivers on. The URL of one may name no variable of the environment (`${NAME}`). Default `[]`. |
 | `requires-python` | string | no | Format `"0"`: a [PEP 440](https://peps.python.org/pep-0440/) version specifier. A driver whose specifier excludes the Python Humanize runs drivers on is skipped, and refused when installed. |
 | `driver` | table | format `"0"` | What the driver is and can do, below. |
 
@@ -285,7 +285,9 @@ as shadowed. Within one place, the first entry of an id is taken and a later one
 
 ### Dependencies
 
-For both driver types, install only trusted code. Installation skips `.venv`, `.git`
+For both driver types, install only trusted code. That includes the packages a driver
+depends on: their code runs as you, and installing them can tell the hosts they come from what
+the daemon's environment variables hold. Installation skips `.venv`, `.git`
 and `__pycache__`. The copy must contain no symbolic links or local dependency
 references. The data directory itself may be a symlink. Reinstall after editing
 the source and restart processes that already loaded the old copy.
@@ -326,7 +328,7 @@ environment = true
 | `description` | string | no | One line about it. Default `""`. |
 | `url` | string | no | Where it is published: a [git or archive URL](#urls), not a path. |
 | `exec` | table | format `"1"` | [The program that runs it](#the-two-formats). |
-| `dependencies` | array of strings | no | Format `"0"`: [PEP 508](https://peps.python.org/pep-0508/) requirements, installed for the Python Humanize runs drivers on. Default `[]`. |
+| `dependencies` | array of strings | no | Format `"0"`: [PEP 508](https://peps.python.org/pep-0508/) requirements, installed for the Python Humanize runs drivers on. The URL of one may name no variable of the environment (`${NAME}`). Default `[]`. |
 | `requires-python` | string | no | Format `"0"`: a [PEP 440](https://peps.python.org/pep-0440/) version specifier. A driver whose specifier excludes the Python Humanize runs drivers on is skipped, and refused when installed. |
 | `driver` | table | format `"0"` | What the driver is and serves, below. |
 

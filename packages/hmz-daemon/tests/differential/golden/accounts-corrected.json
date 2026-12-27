@@ -40,6 +40,7 @@
       "models": [],
       "name": "mine",
       "serves": [
+       "omp",
        "qwen",
        "opencode",
        "mimo"
@@ -2569,6 +2570,7 @@
       "models": [],
       "name": "mine",
       "serves": [
+       "omp",
        "qwen",
        "opencode",
        "mimo"
@@ -5095,6 +5097,7 @@
       "models": [],
       "name": "mine",
       "serves": [
+       "omp",
        "qwen",
        "opencode",
        "mimo"
@@ -7623,6 +7626,7 @@
       "models": [],
       "name": "mine",
       "serves": [
+       "omp",
        "qwen",
        "opencode",
        "mimo"
@@ -10151,6 +10155,7 @@
       "models": [],
       "name": "mine",
       "serves": [
+       "omp",
        "qwen",
        "opencode",
        "mimo"

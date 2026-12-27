@@ -307,7 +307,7 @@ function = "__init__:tidy"
 
 :::
 
-Re-raise `CancelledError` if you catch it, or the flow will not stop. Keep cleanup fast because the user is waiting; Humanize gives its own session and directory cleanup 30 seconds before moving on. A resumable flow keeps its temporary clones and scratch directories for the next run (see [Worktrees, clones and scratch](worktrees.md)). Any file an agent was editing when interrupted stays as it was at that moment.
+Re-raise `CancelledError` if you catch it, or the flow will not stop. Keep cleanup fast because the user is waiting. A plain stop waits for it as long as it takes. When someone forces the epic to stop, or closes its host with `hmz run quit`, cleanup has 15 seconds: every open turn is cut off, any further turn raises `SessionError`, and environments and `ctx.state` still work. Humanize gives its own session and directory cleanup 30 seconds before moving on. A resumable flow keeps its temporary clones and scratch directories for the next run (see [Worktrees, clones and scratch](worktrees.md)). Any file an agent was editing when interrupted stays as it was at that moment.
 
 When a flow ends, Humanize cancels any background tasks the flow started and never awaited. Any later calls those tasks make to an agent, environment, or flow raise `FlowCancelled`. A non-graceful `duration` limit cancels the flow the same way when time runs out: the flow receives `CancelledError`, and its caller receives `DurationExceeded`.
 

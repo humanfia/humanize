@@ -2,7 +2,7 @@
 
 use std::io;
 use std::process::{ExitStatus, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use hmz_wire::peer::CallError;
@@ -10,6 +10,7 @@ use hmz_wire::{Peer, PeerConfig, Serve};
 use serde_json::Value;
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
+use tokio::time::Instant;
 
 use super::{DiscoveredPlugin, Kind, launch};
 use crate::trace::own::{self, Own};
@@ -24,6 +25,8 @@ pub struct Process {
     pub id: String,
     pub peer: Peer,
     ended: watch::Receiver<Option<String>>,
+    /// Since when its standard input is closed.
+    closed: Arc<OnceLock<Instant>>,
     pid: i32,
 }
 
@@ -112,11 +115,20 @@ impl Process {
         let (tells, ended) = watch::channel(None);
         let lasts = plugin.manifest.kind == Kind::Env.as_str();
         let patience = (!lasts).then_some(Self::ENDING);
-        tokio::spawn(attended((child, own), pid, peer.clone(), patience, tells));
+        let closed = Arc::<OnceLock<Instant>>::default();
+        let attends = attended(
+            (child, own),
+            pid,
+            (peer.clone(), closed.clone()),
+            patience,
+            tells,
+        );
+        tokio::spawn(attends);
         Ok(Self {
             id,
             peer,
             ended,
+            closed,
             pid,
         })
     }
@@ -141,13 +153,20 @@ impl Process {
         let _ = self.ended.clone().wait_for(Option::is_some).await;
     }
 
-    /// Ends it as [`Process::close`] does, and as [`Process::kill`] once `patience` is over. That is
-    /// for a harness driver, and for one that never said hello.
+    /// Ends it as [`Process::close`] does, and as [`Process::kill`] once `patience` is over since
+    /// its standard input was closed. That is for a harness driver, and for one that never said
+    /// hello.
     pub async fn close_within(&self, patience: Duration) {
-        if tokio::time::timeout(patience, self.close()).await.is_err() {
+        let closes = tokio::time::timeout_at(self.due(patience), self.close());
+        if closes.await.is_err() {
             self.kill();
             let _ = self.ended.clone().wait_for(Option::is_some).await;
         }
+    }
+
+    /// When one whose input is closed, now if it was not before, has had `patience` to end.
+    fn due(&self, patience: Duration) -> Instant {
+        self.closed.get().copied().unwrap_or_else(Instant::now) + patience
     }
 
     pub fn has_ended(&self) -> bool {
@@ -183,12 +202,13 @@ fn kills(pid: i32) {
 async fn attended(
     (mut child, own): (Child, Option<Own>),
     pid: i32,
-    peer: Peer,
+    (peer, closed): (Peer, Arc<OnceLock<Instant>>),
     patience: Option<Duration>,
     tells: watch::Sender<Option<String>>,
 ) {
     let overdue = async {
         peer.closed().await;
+        let _ = closed.set(Instant::now());
         match patience {
             Some(patience) => tokio::time::sleep(patience).await,
             None => std::future::pending().await,
@@ -272,6 +292,25 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1500));
             assert_eq!(at.path().join("done").exists(), ends);
         }
+    }
+
+    /// REQ-DAEMON-056: what is left of the time a driver has counts from when its input ended,
+    /// whoever ended that: a daemon that stops waits no longer for one it had end before.
+    #[tokio::test]
+    async fn req_daemon_056_the_time_one_has_counts_from_the_end_of_its_input() {
+        let at = tempfile::tempdir().unwrap();
+        let process = driver(at.path(), Kind::Harness, "trap '' TERM; exec sleep 600");
+        process.peer.close();
+        while process.closed.get().is_none() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        let (patience, closed) = (Duration::from_secs(5), process.closed.get().copied());
+        assert_eq!(
+            Some(process.due(patience)),
+            closed.map(|one| one + patience)
+        );
+        process.close_within(Duration::ZERO).await;
+        assert!(process.has_ended());
     }
 
     /// REQ-DAEMON-016: a driver that is killed takes with it what it started in its process group:

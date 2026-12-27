@@ -14,6 +14,8 @@
 pub mod abroad;
 pub mod bubblewrap;
 #[cfg(target_os = "linux")]
+pub mod hidden;
+#[cfg(target_os = "linux")]
 pub mod landlock;
 #[cfg(target_os = "linux")]
 pub mod loopback;

@@ -17,9 +17,11 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, bail, ensure};
 
 use crate::lifecycle::{apart, logs, signals};
-use crate::places;
+use crate::plugins::{FILLED_IN, NAMED};
+use crate::{places, users};
 
-/// How long the shell is given: a profile that hangs, or asks something, holds up no daemon.
+/// How long the shell is given, and a directory service: a profile that hangs, or asks something,
+/// holds up no daemon.
 const ANSWERING: Duration = Duration::from_secs(5);
 const TICK: Duration = Duration::from_millis(10);
 
@@ -51,6 +53,17 @@ pub unsafe fn path_kept_absolute() {
     let path = kept_absolute(&env::var_os("PATH").unwrap_or_default());
     // SAFETY: the caller's to hold.
     unsafe { env::set_var("PATH", path) };
+}
+
+/// Has `HOME` be the home this process found, for all it starts, where it is unset or empty.
+///
+/// # Safety
+/// No other thread may run.
+pub unsafe fn home_kept() {
+    if let Some(home) = places::home() {
+        // SAFETY: the caller's to hold.
+        unsafe { env::set_var("HOME", home) };
+    }
 }
 
 fn kept_absolute(path: &OsStr) -> OsString {
@@ -99,6 +112,8 @@ pub unsafe fn takes_login() {
             env::set_var(name, value);
         }
         path_kept_absolute();
+        // A profile may have taken it away.
+        home_kept();
     }
 }
 
@@ -120,9 +135,11 @@ fn settled(mut taken: Environment, own: &Environment) -> Environment {
         // The machine directory is under it, wherever a profile says temporary files go.
         taken.insert("TMPDIR".into(), places::temporary().into());
     }
-    if let Some(python) = own.get(OsStr::new("HMZ_PYTHON")) {
-        taken.insert("HMZ_PYTHON".into(), python.clone());
+    if let Some(python) = own.get(OsStr::new(NAMED)) {
+        taken.insert(NAMED.into(), python.clone());
     }
+    // Whoever started this process said that, and it was taken from them already.
+    taken.remove(OsStr::new(FILLED_IN));
     for name in SHELLS {
         taken.remove(OsStr::new(name));
     }
@@ -152,8 +169,7 @@ fn settled(mut taken: Environment, own: &Environment) -> Environment {
 fn asked() -> anyhow::Result<Environment> {
     let shell = env::var_os("SHELL").filter(|one| !one.is_empty());
     let shell = shell.map(PathBuf::from).or_else(|| {
-        let user = nix::unistd::User::from_uid(nix::unistd::getuid());
-        let shell = user.ok().flatten()?.shell;
+        let shell = users::own()?.shell.clone();
         (!shell.as_os_str().is_empty()).then_some(shell)
     });
     let shell = shell.unwrap_or_else(|| "/bin/sh".into());
@@ -182,13 +198,14 @@ fn asked() -> anyhow::Result<Environment> {
         // Less than any pipe holds, so that a shell that reads nothing is not waited for.
         let _ = to.write_all(typed.as_bytes());
     }
-    let (status, said) = answered(&mut child)?;
+    let (status, said) = answered(&mut child, usize::MAX)?;
     ensure!(status.success(), "{} ended with {status}", shell.display());
     framed(&said).with_context(|| format!("{} returned an incomplete environment", shell.display()))
 }
 
-/// All a child writes until it ends: what it leaves running may hold the pipe for longer.
-fn answered(child: &mut Child) -> anyhow::Result<(ExitStatus, Vec<u8>)> {
+/// All a child writes until it ends, which leads a group of its own: what it leaves running may hold
+/// the pipe for longer. One that takes too long, or writes more than `most`, is ended with its group.
+pub(crate) fn answered(child: &mut Child, most: usize) -> anyhow::Result<(ExitStatus, Vec<u8>)> {
     let mut from = child.stdout.take().context("it has no output")?;
     // SAFETY: plain system calls on a descriptor owned here.
     unsafe {
@@ -200,7 +217,7 @@ fn answered(child: &mut Child) -> anyhow::Result<(ExitStatus, Vec<u8>)> {
     loop {
         // Asked before the last of it is read, so that nothing is written after.
         let ended = child.try_wait()?;
-        while Instant::now() < until {
+        while said.len() <= most && Instant::now() < until {
             match from.read(&mut some) {
                 Ok(0) => break,
                 Ok(read) => said.extend_from_slice(&some[..read]),
@@ -208,17 +225,20 @@ fn answered(child: &mut Child) -> anyhow::Result<(ExitStatus, Vec<u8>)> {
                 Err(_) => break,
             }
         }
+        let much = said.len() > most;
         if let Some(status) = ended {
+            ensure!(!much, "it wrote more than {most} bytes");
             return Ok((status, said));
         }
         let told = signals::told().is_some();
-        if told || Instant::now() >= until {
+        if told || much || Instant::now() >= until {
             // SAFETY: a plain system call, on the group its child leads, not waited for yet.
             unsafe { libc::killpg(child.id() as i32, libc::SIGKILL) };
             let _ = child.wait();
             if told {
                 bail!("the daemon was stopped");
             }
+            ensure!(!much, "it wrote more than {most} bytes");
             bail!("it did not answer within {} seconds", ANSWERING.as_secs());
         }
         std::thread::sleep(TICK);

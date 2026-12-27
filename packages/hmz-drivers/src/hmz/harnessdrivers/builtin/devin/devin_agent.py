@@ -20,7 +20,6 @@ for local fenced runs.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import shutil
@@ -497,9 +496,7 @@ class DevinSession(StreamSessionBase):
             if (why := said.get("error")) is not None:
                 raise refused(1, self._command(), "", _why(why))
             return cast("dict[str, Any]", said.get("result") or {})
-        raise Failed(
-            proc.poll() or 1, self._command(), "", _left(proc, self._complaints)
-        )
+        raise Failed(proc.poll() or 1, self._command(), "", self._complained(_WAITING))
 
     def _answers(self, at: object, method: str, params: dict[str, Any]) -> None:
         """Answers inbound JSON-RPC requests from `devin acp`."""
@@ -890,20 +887,6 @@ def _message_id(update: dict[str, Any]) -> str:
         if isinstance(nested, str) and nested.strip():
             return nested.strip()
     return ""
-
-
-def _left(proc: subprocess.Popen[str], held: list[str]) -> str:
-    """Reads remaining stderr briefly when the process exits before answering a handshake."""
-
-    def reading() -> None:
-        with contextlib.suppress(OSError, ValueError):
-            if proc.stderr is not None:
-                held.append(proc.stderr.read())
-
-    reader = threading.Thread(target=reading, daemon=True)
-    reader.start()
-    reader.join(timeout=_WAITING)
-    return "".join(held).strip()
 
 
 def _permits(params: dict[str, Any], *, granted: bool) -> dict[str, Any]:

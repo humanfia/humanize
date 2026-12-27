@@ -55,8 +55,9 @@ struct Waiting {
     why: String,
 }
 
-/// How long a git told to end may take to.
-const ENDING: Duration = Duration::from_secs(2);
+/// How long a git told to end may take to, with all it started: longer than those are given, and
+/// with what a runner waits before less than that has to go.
+const ENDING: Duration = Duration::from_secs(6);
 
 /// The one a daemon keeps, of the epics backed up as it is asked.
 pub struct Kept(pub Arc<Backups>);

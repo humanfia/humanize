@@ -177,7 +177,7 @@ return [await box.environ(), await box.getenv("A"), await box.getenv("none"),
             [0, 255],
             "refs/hmz/n",
             ["refs/hmz/x"],
-            2,
+            64,
             True,
         ]
         assert said[8] == ["ValueError"] * 3 + ["CapabilityNotGranted"] * 3
@@ -364,27 +364,76 @@ return [inside, kept.role, repr(kept), await refused(again()),
         ]
 
 
-def test_a_machine_is_known_by_what_its_role_declares(tmp_path: Path) -> None:
-    """REQ-FLOW-013: no GPU is told of where none is, and what is not known is not made up."""
+def test_an_environment_tells_what_its_machine_has(tmp_path: Path) -> None:
+    """REQ-FLOW-037: whether or not its role asks for it, and each as it is read alone."""
     at = flow(
         tmp_path,
         """
-unknown = []
-for one in ("cpu_count", "memory", "gpu_count", "gpu_memory", "provider"):
-    try:
-        unknown.append(getattr(plain, one))
-    except AttributeError as error:
-        unknown.append(str(error))
-return [box.cpu_count, plain.gpu_count, unknown]
+amounts = "cpu_count", "memory", "gpu_count", "gpu_memory"
+said = [getattr(plain, one) for one in amounts]
+told = [box.cpu_count, bare.gpu_count, Box._cpu_count, Box.cpu_count, Bench.gpu_memory]
+derived = [(await box.derive_subdir(subdir="x")).cpu_count]
+async with benches.acquire() as one:
+    derived.append(one.memory)
+return [said, told, derived, hasattr(plain, "provider")]
 """,
     )
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
-        cpus, gpus, unknown = started(daemon, at, **GIVEN).result()["value"]
-        assert (cpus, gpus) == (2, 0)
-        assert "cpu_count" in unknown[0]
-        assert "memory" in unknown[1]
-        assert unknown[2:4] == [0, 0]
-        assert "provider" in unknown[4]
+        has = [64, 137438953472, 2, 25769803776]
+        assert started(daemon, at, **GIVEN).result()["value"] == [
+            has,
+            [64, 2, 2, 1, 0],
+            [64, 137438953472],
+            False,
+        ]
+        asked = [(one["env"], one["of"]) for one in daemon.seen("env.amount")]
+        assert [of for _, of in asked] == [
+            *("cpu_count", "memory", "gpu_count", "gpu_memory"),
+            *("cpu_count", "gpu_count", "cpu_count", "memory"),
+        ]
+        # Of the one it is read of: the first four of one, and every other of one of its own.
+        assert len({env for env, _ in asked[:4]}) == 1
+        assert len({env for env, _ in asked}) == 5
+
+
+def test_an_amount_is_asked_for_only_as_it_is_read(tmp_path: Path) -> None:
+    """REQ-FLOW-037: at each time, as what is known of a machine may be known later."""
+    at = flow(
+        tmp_path,
+        """
+import copy
+await box.exec(["true"])
+repr(box), copy.copy(box), box.machine
+return [box.cpu_count, box.cpu_count]
+""",
+    )
+    known = iter((1, 8))
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["env.amount"] = lambda _: {"amount": next(known)}
+        said = started(daemon, at, **GIVEN).result()["value"]
+        assert said == [1, 8]
+        assert len(daemon.seen("env.amount")) == 2
+
+
+def test_a_daemon_that_tells_no_amount_is_said_to(tmp_path: Path) -> None:
+    """REQ-FLOW-037: one of an earlier build, of which a wrong number is not made up."""
+    at = flow(
+        tmp_path,
+        """
+try:
+    return box.cpu_count
+except FlowRuntimeError as error:
+    return str(error)
+""",
+    )
+
+    def unknown(ask: Ask) -> Any:
+        raise Refused("MethodNotFound", f"There is no method {ask.method}.")
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["env.amount"] = unknown
+        said = started(daemon, at, **GIVEN).result()["value"]
+        assert said == "There is no method env.amount."
 
 
 def test_a_driver_a_role_does_not_name_is_not_said_to_be_none(tmp_path: Path) -> None:
@@ -414,31 +463,7 @@ held = copy.copy(box)
 return [held is box, held.role, held.cpu_count, held.machine == box.machine]
 """,
     )
-    assert value(at, tmp_path / "home", **GIVEN) == [False, "box", 2, True]
-
-
-def test_an_amount_a_role_asks_none_of_is_none(tmp_path: Path) -> None:
-    """REQ-FLOW-013: a mixin declared as it is has the attribute, whatever its amount."""
-    at = package(
-        tmp_path / "demo",
-        """
-class Big(Env, MemoryEnvMixin): ...
-class Any_(Env, CPUEnvMixin):
-    _cpu_count = 0
-class Envs(EnvCollection):
-    box: Big
-    plain: Any_
-@flow
-async def main(task, *, agents: AgentCollection, envs: Envs, params: FlowParams):
-    box, plain = envs["box"], envs["plain"]
-    return [
-        box.memory, hasattr(box, "cpu_count"), plain.cpu_count, hasattr(plain, "memory")
-    ]
-""",
-    )
-    envs = {one: GIVEN["envs"][one] for one in ("box", "plain")}
-    said = value(at, tmp_path / "home", envs=envs)
-    assert said == [0, False, 0, False]
+    assert value(at, tmp_path / "home", **GIVEN) == [False, "box", 64, True]
 
 
 def test_a_block_is_the_default_in_the_task_it_is_entered_in(tmp_path: Path) -> None:
@@ -477,7 +502,7 @@ return [*said, here(), hasattr(current_env(), "cpu_count")]
     )
     said = value(at, tmp_path / "home", **GIVEN)
     inner = "box"
-    assert said == ["", "box", "box", "bare", "box", inner, "plain", "box", "", False]
+    assert said == ["", "box", "box", "bare", "box", inner, "plain", "box", "", True]
 
 
 def test_machines_are_equal_exactly_where_they_are_one(tmp_path: Path) -> None:
@@ -539,8 +564,8 @@ return [first, held, *[await refused(one) for one in (
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         said = started(daemon, at, **GIVEN).result()["value"]
         assert said == [
-            [1, 1024, "pool"],
-            [4, 4096],
+            [2, 137438953472, "pool"],
+            [2, 137438953472],
             "ValueError",
             "ValueError",
             "TypeError",

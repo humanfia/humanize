@@ -204,21 +204,28 @@ def test_doctor_says_which_storage_directories_are_not_there(
 ) -> None:
     storage = _checks(capsys)["storage"]["summary"]
     assert "can be used" not in storage
-    assert "not there yet: config, data, state, machine" in storage
+    assert "not there yet: config, data, state, cache, machine" in storage
 
     (tmp_path / "data" / "hmz").mkdir(parents=True)
     (tmp_path / "data" / "hmz").chmod(0o700)
     storage = _checks(capsys)["storage"]["summary"]
     assert "data directory can be used" in storage
-    assert "not there yet: config, state, machine" in storage
+    assert "not there yet: config, state, cache, machine" in storage
 
 
 @pytest.mark.usefixtures("controller")
-def test_doctor_says_that_it_did_not_look_at_the_cache(
-    capsys: pytest.CaptureFixture[str],
+def test_doctor_looks_at_the_cache_directory_and_at_nothing_in_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Its page names the cache directory, which `effects.yaml` keeps it from."""
-    assert "cache not looked at" in _checks(capsys)["storage"]["summary"]
+    """hmz-doctor(1) names it beside the others; `effects.yaml` opens the directory alone."""
+    at = tmp_path / "cache" / "hmz"
+    at.mkdir(parents=True)
+    at.chmod(0o700)
+    (at / "shut").mkdir(mode=0o000)
+    storage = _checks(capsys)["storage"]
+    assert storage["status"] == "ok"
+    assert "cache directory can be used" in storage["summary"]
+    assert "not there yet: config, data, state, machine" in storage["summary"]
 
 
 @pytest.mark.usefixtures("controller")
@@ -250,6 +257,30 @@ def test_doctor_reports_a_machine_directory_that_cannot_be_looked_in(
         at.chmod(0o700)
     assert said["storage"]["status"] == said["sockets"]["status"] == "fail"
     assert str(at) in said["sockets"]["summary"]
+
+
+@pytest.mark.usefixtures("controller")
+def test_the_setting_connector_names_the_program_before_the_path_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`settings.schema.json`: absent, or naming no file, it is the one on `PATH`."""
+    on_path, named = tmp_path / "bin" / "hmz-connector", tmp_path / "home" / "other"
+    for one in (on_path, named):
+        one.parent.mkdir()
+        one.write_text("#!/bin/sh\n")
+        one.chmod(0o755)
+    monkeypatch.setenv("PATH", str(on_path.parent))
+    monkeypatch.setenv("HOME", str(named.parent))
+    at = tmp_path / "config" / "hmz" / "settings.toml"
+    at.parent.mkdir(parents=True)
+    for said, found in (
+        ("", on_path),
+        (f'connector = "{named}"\n', named),
+        ('connector = "~/other"\n', named),
+        ('connector = "~/none"\n', on_path),
+    ):
+        at.write_text(said)
+        assert f"found at {found} " in _checks(capsys)["connectors"]["summary"]
 
 
 @pytest.mark.usefixtures("controller")
@@ -361,7 +392,7 @@ def test_doctor_finds_the_coganchor_that_agents_are_run_with(
 
 @pytest.mark.usefixtures("controller")
 @pytest.mark.skipif(os.getuid() == 0, reason="root may write anywhere")
-@pytest.mark.parametrize("kind", ["config", "data", "state"])
+@pytest.mark.parametrize("kind", ["config", "data", "state", "cache"])
 def test_doctor_fails_a_storage_directory_that_cannot_be_written(
     kind: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -377,7 +408,7 @@ def test_doctor_fails_a_storage_directory_that_cannot_be_written(
 
 
 @pytest.mark.usefixtures("controller")
-@pytest.mark.parametrize("kind", ["data", "run"])
+@pytest.mark.parametrize("kind", ["data", "cache", "run"])
 def test_doctor_fails_a_storage_directory_that_leads_nowhere(
     kind: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -390,10 +421,11 @@ def test_doctor_fails_a_storage_directory_that_leads_nowhere(
 
 
 @pytest.mark.usefixtures("controller")
+@pytest.mark.parametrize("kind", ["data", "cache"])
 def test_doctor_warns_of_a_storage_directory_others_can_write(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    kind: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    at = tmp_path / "data" / "hmz"
+    at = tmp_path / kind / "hmz"
     at.mkdir(parents=True)
     at.chmod(0o777)
     storage = _checks(capsys)["storage"]
@@ -497,7 +529,7 @@ def test_doctor_verbose_has_full_paths_and_versions(
 ) -> None:
     assert str(tmp_path) not in _checks(capsys)["storage"]["summary"]
     said = _checks(capsys, "--verbose")
-    for kind in ("config", "data", "state", "run"):
+    for kind in ("config", "data", "state", "cache", "run"):
         assert str(tmp_path / kind / "hmz") in said["storage"]["summary"]
     assert str(tmp_path / "run/hmz/daemon.sock") in said["sockets"]["summary"]
     assert (
@@ -962,12 +994,12 @@ def test_serve_opens_a_listener_named_twice_once(
 def test_the_daemon_installed_with_hmz_runs_drivers_on_the_python_hmz_runs_on(
     tmp_path: Any, named: str
 ) -> None:
-    """REQ-DAEMON-018: `pip install --user` leaves no `python3` beside `hmz-daemon`."""
+    """REQ-CLI-011: `pip install --user` leaves no `python3` beside `hmz-daemon`."""
     python = tmp_path / "bin" / "python3"
     python.parent.mkdir()
     python.symlink_to(sys.executable)
     daemon = python.with_name("hmz-daemon")
-    daemon.write_text('#!/bin/sh\nprintf %s "$HMZ_PYTHON"\n')
+    daemon.write_text('#!/bin/sh\nprintf %s "$HMZ_PYTHON|$HMZ_PYTHON_FOUND"\n')
     daemon.chmod(0o755)
     ran = subprocess.run(
         [
@@ -987,7 +1019,33 @@ def test_the_daemon_installed_with_hmz_runs_drivers_on_the_python_hmz_runs_on(
         text=True,
         check=True,
     )
-    assert ran.stdout == (named or str(python))
+    assert ran.stdout == (f"{named}|" if named else f"|{python}")
+
+
+def test_a_command_tells_nothing_else_it_starts_of_its_python(tmp_path: Any) -> None:
+    """protocol/cli/effects.yaml: `HMZ_PYTHON_FOUND` is for the daemon and the connector alone."""
+    python = tmp_path / "bin" / "python3"
+    python.parent.mkdir()
+    python.symlink_to(sys.executable)
+    daemon = python.with_name("hmz-daemon")
+    daemon.write_text("#!/bin/sh\n")
+    daemon.chmod(0o755)
+    says = (
+        "import os, sys; from hmz.cli import main; main(); "
+        "sys.exit(' '.join(one for one in os.environ if one.startswith('HMZ_PYTHON')))"
+    )
+    ran = subprocess.run(
+        [python, "-c", says, "version"],
+        env={
+            "HOME": str(tmp_path),
+            "PATH": "/usr/bin:/bin",
+            "PYTHONPATH": os.pathsep.join(sys.path),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (ran.returncode, ran.stderr.strip()) == (1, "")
 
 
 @pytest.fixture

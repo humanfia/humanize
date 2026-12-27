@@ -284,7 +284,7 @@ def test_the_loop_turns_on_a_desk(world: World) -> None:
     reel = shots.Reel("home-run", window="desktop")
     with home.desk(world) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         # The graph alone, as large as the window lets it be: the panel beside it shut, and
         # the sidebar, and the frame of the flow the two agents stand in zoomed to the
         # window's width, with a little of the canvas left on either side of it.
@@ -307,7 +307,7 @@ def test_the_loop_turns_on_a_phone(world: World) -> None:
     reel = shots.Reel("home-run-phone")
     with home.phone(world) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         # A phone's graph opens with both agents side by side and too small to read. It is
         # pinched up until the actor, the edges and the reviewer's name fill the window, the
         # actor at its left: what an agent says of itself begins at its left.

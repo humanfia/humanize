@@ -28,6 +28,7 @@ unit: daemon
 filesystem:
   read:
     - "{route:tmpdir}/hmz-login.*"
+    - /etc/passwd  # the home, name and login shell of a user
     - /bin/env  # serve locates the system env utility before querying the login shell
     - /usr/bin/env
     - ${HOME}/.cache/humanize/{litellm,shadows}/**  # migration planning
@@ -81,6 +82,7 @@ filesystem:
     - "{settings:prices}"  # a price list the settings name by its path
     - "{settings:releases}"  # the same, for the news of releases
     - "{role:skill}/**"  # by git: a repository on this machine a role names a skill of, cloned
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # held, never read, while settings.toml is written
   write:
     - "{route:tmpdir}/hmz-login.*"
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
@@ -116,6 +118,7 @@ filesystem:
     - "{env:path}.part.gone.*"  # a directory a person removes in its panels, moved aside first
     - "{env:path:ancestor}/"  # each directory missing above it, made by mkdir -p
     - "{env:path:parent}/.*.hmz-tmp"  # the temporary beside it
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
   delete:
     - "{route:tmpdir}/hmz-login.*"
     - "{env:path:parent}/.*.hmz-tmp"  # that temporary, where it could not be renamed over the file
@@ -166,7 +169,13 @@ network:
     - "https://{uv:index}"  # by `uv`: an index its own configuration names
     - "git+https://{settings:backup}"  # each backup target
     - "git+ssh://{settings:backup}"  # the same, where its url is an ssh one
-    - "https://{git:lfs}"  # by git-lfs, for a backup
+    - "https://{git:lfs}"  # by git-lfs, for a backup, and for a file it keeps there that a rewind, a discard or a flow's worktree writes
+    - "git+https://{env:promisor}"  # by git: the server a partial clone names, for what it left out that a flow's own rewind or worktree writes; over whatever that clone names it by
+    - "git+ssh://{env:promisor}"
+    # {git:mirror} where the user's own git configuration sends a repository named below on to
+    - "http://{git:mirror}"  # by git: never where a server sends it on to
+    - "git://{git:mirror}"
+    # dynamic outbound pattern: {git:helper}::{git:mirror} # by a remote helper of git's the user installed
   listen:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/ai-*.sock
@@ -197,7 +206,8 @@ env:
     - WSL_DISTRO_NAME
     - GIT_SSH_COMMAND
     - GIT_SSH
-    - HMZ_PYTHON  # the interpreter flows and drivers run on
+    - HMZ_PYTHON  # the interpreter flows and drivers run on, as the user names it
+    - HMZ_PYTHON_FOUND  # the same, as the client that starts this daemon, or this daemon for a runner, fills it in
     - NO_PROXY
     - USER
     - LOGNAME
@@ -219,20 +229,21 @@ env:
     - GNUPGHOME  # by gpg and pass, under a credential helper
     - PASSWORD_STORE_DIR
     - GH_CONFIG_DIR  # by gh, as a credential helper
-    - GH_TOKEN  # the same; for a skill only where its repository is on github.com or below ghe.com
+    - GH_TOKEN  # the same; for a repository somebody else than the user named (REQ-DAEMON-070) only where it is on github.com or below ghe.com
     - GITHUB_TOKEN  # as GH_TOKEN
     - GIT_CONFIG_GLOBAL  # which files git's settings are in
     - GIT_CONFIG_SYSTEM
-    - GH_ENTERPRISE_TOKEN  # by gh, for any other host; this and the rest never for a skill
+    - GH_ENTERPRISE_TOKEN  # by gh, for any other host; this and the rest never for a repository somebody else than the user named
     - GITHUB_ENTERPRISE_TOKEN
     - GIT_ASKPASS  # a program that answers for a password
     - SSH_ASKPASS  # the same, where GIT_ASKPASS is not set
     - DISPLAY  # without which such a program does not start, though the desktop's wallet has the answer
     - WAYLAND_DISPLAY
     - XAUTHORITY
-    - GIT_CONFIG_COUNT  # how many of the next two there are
+    - GIT_CONFIG_COUNT  # how many of the next two there are; for the git that uv starts, one the daemon says itself in their place: core.askPass, empty
     # dynamic env var pattern: GIT_CONFIG_KEY_{n} # a setting of git's
     # dynamic env var pattern: GIT_CONFIG_VALUE_{n} # what it is set to
+    - GIT_CONFIG_PARAMETERS  # whether it is set, to say that no git was given it
     - GIT_AUTHOR_NAME  # whose a backup's commits are, this and the next three: for a backup alone
     - GIT_AUTHOR_EMAIL
     - GIT_COMMITTER_NAME
@@ -248,8 +259,10 @@ env:
     - XDG_RUNTIME_DIR
     - TMPDIR  # the caller's effective temporary directory when the machine directory uses it
     - PATH  # the login shell's under serve; and its own as the daemon and each flow runner start, its empty and relative entries dropped, the system's standard search path where it is unset or none is left
+    - HOME  # the one found, for every process started, where it is unset
     - HUMANIZE_AICHAN_LINK
-    - HMZ_PYTHON  # the interpreter this daemon found, handed to its runners
+    - HMZ_PYTHON  # the caller's, kept when importing the login environment
+    - HMZ_PYTHON_FOUND  # the interpreter this daemon found, handed to its runners and unset for all else
     - HMZ_FLOW_CALLBACK  # `<token>:<socket>`, handed to a flow worker
     - GIT_TERMINAL_PROMPT
     - GIT_SSH_COMMAND
@@ -260,8 +273,8 @@ env:
     - GIT_AUTHOR_EMAIL
     - GIT_COMMITTER_NAME
     - GIT_COMMITTER_EMAIL
-    - GIT_ALLOW_PROTOCOL  # empty, for git looking at the workspace of a run imported here: no transport allowed
-    - GIT_NO_LAZY_FETCH  # the same: nothing a partial clone left out fetched
+    - GIT_ALLOW_PROTOCOL  # empty, for git looking at the workspace of a run imported here, or run for the panel of a repository or a search there: no transport allowed; for a commit, whose hooks may reach what they like, only in a partial clone whose git does not know the next one
+    - GIT_NO_LAZY_FETCH  # the same, and for a commit in any partial clone: nothing a partial clone left out fetched
     - TERM  # in a terminal
     - COLUMNS  # removed there
     - LINES  # removed there
@@ -271,15 +284,17 @@ env:
     - GIT_OBJECT_DIRECTORY
     - GIT_COMMON_DIR
     - GIT_NAMESPACE
+    - RIPGREP_CONFIG_PATH  # /dev/stdin, for the ripgrep of a search with a glob in a git repository: the names git ignores, which it leaves out
+    - LC_ALL  # C, for the programs of the same search: a file's name is bytes
 
 subprocess:
   exec:
     - systemctl  # --user show-environment, to locate an earlier default-path service
     - ${SHELL}  # sh-family: -ilc for serve, -lc on a stdio destination; csh/tcsh: -l with a command on stdin
-    - /bin/sh
-    - mktemp  # the private file for the csh/tcsh stdio carrier
-    - rm  # unlink that file on its destination
-    - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination
+    - /bin/sh  # the daemon's own scripts, here and, through coganchor, on other machines; the programs they start end this list
+    - mktemp  # the private file for the csh/tcsh stdio carrier; by a script: the index a rewind builds, beside the real one
+    - rm  # unlink that file on its destination; by a script: its temporary files, a temporary clone no longer wanted, and what a person removes in its panels
+    - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination; by a script, _NPROCESSORS_ONLN: how many processors another machine has, where it has no nproc
     - hmz-daemon  # itself: the detached daemon, and each `runner`, in a session of its own
     - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, of a format 0 flow, for an epic or to ask what it declares; and `-Pc` or `-BPc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
     - "{plugin:exec}"  # the [exec].command of a format 1 env driver, harness driver or flow
@@ -288,14 +303,52 @@ subprocess:
     - coganchor  # the controller, for every other machine and every fence
     - "{harness:program}"  # `--version` alone, for a bundle's manifest; its driver's host starts it for a turn
     - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell
+    - getent  # Linux: `getent passwd <name or uid>`, for a user /etc/passwd does not have
     - git
     - ssh  # by `git`, for a repository or backup target reached over ssh
     - "{git:helper}"  # by git: what the user's own configuration names: a credential helper, a filter such as git-lfs, and for a backup a hook, never one held in the tree that is backed up
     - uv  # `uv venv` and `uv pip install`, for a remote flow worker: there, through coganchor
     - python3  # `-m venv` and its pip, the same where that machine has no uv
-    - nvidia-smi  # this machine's GPUs, where an environment here is asked for them
+    - nvidia-smi  # this machine's GPUs, where an environment here is asked for them; and by a script, another machine's
     - wslpath  # a Windows path given to runs.import inside WSL
     - /usr/sbin/ioreg  # a Mac's IOPlatformUUID, as /etc/machine-id is on Linux
+    # What the daemon's own scripts start, each found on the PATH of the machine a script runs on. First what POSIX has:
+    - awk  # which names git lists are kept, spared or missing, for a rewind and a partial clone
+    - cat  # files put together, and git's pager in a search
+    - chmod  # a directory made writable, to be emptied; the programs among a flow's files, on its worker's machine
+    - cmp  # whether a file holds a NUL byte, or is as git would write it
+    - cp  # a temporary clone of a workspace, and the index of a repository
+    - cut  # the digest of a file; the object ids of a list
+    - dirname
+    - find  # the files of a directory that is in no repository; what was left half made on a flow's worker's machine; what git tells nothing of, for a rewind
+    - grep  # a search, where there is no ripgrep and no repository, and one for a flow
+    - head  # no more of an answer than was asked for
+    - id  # who the user is there
+    - ln  # the lock on a repository's index; the links among a flow's files, on its worker's machine
+    - ls  # whether a directory is empty, and a lock still the same file
+    - mkdir  # the place of a copy, and of a flow's worker and files on its machine
+    - mv  # what was made put in its place, and what is removed taken out of it
+    - ps  # whether a rewind still runs, where there is no /proc
+    - sed
+    - sh  # by xargs and find, and around a search that is ended early
+    - sleep  # a second, before a lock is taken for a dead git's
+    - sort
+    - tail  # a part of a file too large to hold
+    - touch  # when a rewind ended half way; that the environment of a flow's worker is whole
+    - tr
+    - uname  # which machine holds the lock on a repository's index
+    - wc  # how many bytes a file has
+    - xargs  # the names of files, as many at a time as a command line takes: a rewind's
+    # And what POSIX has not, or not in every edition:
+    - base64  # the bytes of a file, said and taken
+    - bash  # a script a flow gives, a command a person types in a chat, and a terminal where SHELL names no shell: `bash -l`
+    - nproc  # how many processors another machine has
+    - readlink  # where a link leads
+    - rg  # a search, where it is there
+    - sha256sum  # the digest of a file too large to hold
+    - shasum  # the same, where there is no sha256sum
+    - stat  # when a file was last changed: the lock on a repository's index, and what a rewind that was killed had written
+    - sysctl  # on a Mac: its processors and memory; looked for in /usr/sbin too
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # a flow runner dials it, says `runners.hello`, and redials once the daemon has gone
@@ -305,7 +358,8 @@ subprocess:
     - "pipe://plugin"  # the same, of a format 1 package's process
     - signal://0  # to a runner's recorded pid, and to a command given up in a `local` env: whether it still runs, nothing sent; a runner is asked by pidfd_open(2) as well
     - signal://SIGTERM  # to a runner's process group, not gone 20 s after it was closed; to the process group of a git or an [exec].setup given up or out of time
-    - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a flow worker still there 20 s after it was told to stop, and to what it started in its own group and the runner's; to a command given up in a `local` env; to every process group of the session of a terminal closed or killed; to a program out of time or given up: the login shell, git, a Python asked what it has, a harness asked its version, wslpath, nvidia-smi, systemctl, and the coganchor controller that does not come up; to the process group of a driver process that answers no valid driver.hello; of a harness driver whose turn does not stop, or that is still there 20 s after its input ended; to what the git of a backup out of time or given up started that is in its process group or in that of the epic's process
+    - signal://SIGKILL  # to the same, not gone 20 s after that; to what is left of the group of a runner that died; to a flow worker still there 20 s after it was told to stop, and to what it started in its own group and the runner's; to a command given up in a `local` env; to every process group of the session of a terminal closed or killed; to a program out of time or given up: the login shell, git, a Python asked what it has, a harness asked its version, wslpath, nvidia-smi, systemctl, and the coganchor controller that does not come up; to the process group of a driver process that answers no valid driver.hello; of a harness driver whose turn does not stop, or that is still there 20 s after its input ended, or 5 s after where the daemon itself stops; to what the git of a backup out of time or given up started that is in its process group or in that of the epic's process
+    - signal://SIGSTOP  # just before SIGKILL, to the git of a backup out of time or given up and to a flow worker still there 20 s after it was told to stop, and to what either started that SIGKILL goes to: so that none starts another meanwhile
     - signal://SIGHUP  # ignored
     - "unix://{git:helper-socket}"  # by a credential helper, for git
 

@@ -37,3 +37,9 @@ WHEN the desktop frontend opens a daemon connection, the desktop shell SHALL spa
 - **Verification:** `contract`
 
 The desktop shell SHALL truncate `Humanize Desktop.log` once it exceeds 40,000 bytes rather than growing unbounded on disk.
+
+### Invariant: INV-DESKTOP-002 Programs its scripts start
+- **Category:** `security`
+- **Verification:** `contract`
+
+The desktop app SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/desktop/effects.yaml`.

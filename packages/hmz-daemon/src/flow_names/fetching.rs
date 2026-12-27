@@ -26,7 +26,12 @@ impl Pins {
     }
 
     /// A checkout of a repository at the commit a rev stands at now, cloned if it is not here.
-    pub async fn pinned(&self, url: &str, rev: Option<&str>) -> Result<PathBuf, Failure> {
+    pub async fn pinned(
+        &self,
+        named: git::Named,
+        url: &str,
+        rev: Option<&str>,
+    ) -> Result<PathBuf, Failure> {
         let not_fetched = |why: io::Error| {
             let at = rev.map_or_else(String::new, |rev| format!("@{rev}"));
             Failure::new(
@@ -44,9 +49,11 @@ impl Pins {
         // One that is let go of is given up.
         let given_up = CancellationToken::new();
         let _held = given_up.clone().drop_guard();
-        offloaded(&given_up, move || git::pinned(&under, &url, rev.as_deref()))
-            .await
-            .map_err(|why| Failure::new("FlowNotFound", why))
+        offloaded(&given_up, move || {
+            git::pinned(named, &under, &url, rev.as_deref())
+        })
+        .await
+        .map_err(|why| Failure::new("FlowNotFound", why))
     }
 }
 

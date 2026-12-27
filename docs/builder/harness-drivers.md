@@ -54,7 +54,7 @@ order = 1000
 | `name` | yes | What it is shown as: the product's own name, `Claude Code`. Pickers and chips show it. |
 | `description` | no | One line about it. |
 | `url` | no | Where it is published: `git+<scheme>://<repository>[@<ref>][#<dir>]`, or an `https://` URL of an archive. |
-| `dependencies` | no | [PEP 508](https://peps.python.org/pep-0508/) requirements its modules import beyond the standard library and hmz. |
+| `dependencies` | no | [PEP 508](https://peps.python.org/pep-0508/) requirements its modules import beyond the standard library and hmz. One at a private `git+` URL needs a [sign-in kept for its host](../reference/environment.md#repositories-somebody-else-names). |
 | `requires-python` | no | The Python versions it runs on. A driver that excludes the Python hmz runs drivers on is skipped, and refused when installed. |
 | `driver.object` | yes | `<module>:<attr>`, the module a dotted path from the driver's root: a `HarnessDriver`, or a class whose instance made with no arguments is one. |
 | `driver.aliases` | no | The other names `-a` may call it by. Default none. |
@@ -255,7 +255,9 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   a workspace, a chat or a command asks something of the driver, speaks JSON-RPC 2.0 with it
   over its standard input and output, and ends it with whatever asked. An agent's sessions are
   threads of that process. A process that dies fails the turns it had under way, and the next
-  call starts another. Its top-level module is imported from its own directory, and that directory and the site its
+  call starts another. One whose standard input ended has 20 seconds to end what it runs and go,
+  or 5 where it is the daemon that stops, and is then killed with its process group; a program it
+  started in a session of its own is not. Its top-level module is imported from its own directory, and that directory and the site its
   `dependencies` are installed into (with `uv pip install --target`, under
   `~/.cache/hmz/harnessdrivers/<id>/`) go last on the module path, after hmz's own: nothing a
   driver ships hides a module hmz imports. hmz's own drivers, modules of hmz named whole, put
@@ -282,7 +284,8 @@ package's directory, and the two speak
 over its standard input and output, one JSON object a line, each calling the other: hmz sends
 `driver.hello` first, then `session.open`, `turn.start` and the rest, and the driver answers
 them and calls back with what the agent says, the tools it uses and what it spends. It logs on
-its standard error.
+its standard error, which only the host's log keeps. A line that its CLI writes there it may send
+as `turn.printed`, and whoever follows the epic sees it: strike the credentials out first.
 
 ```toml [hmz.toml]
 format = "1"

@@ -13,21 +13,22 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-import httpx
 import litellm
 import pytest
 
 from hmz.coganchor.agents import Failed
-from hmz.drivers._internal.model.accounts import Provider
 from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )
-from hmz.harnessdrivers.engine import backends, litellm_params, providers
+from hmz.harnessdrivers.engine import backends, litellm_params
 from tests.support.doubles_agents import Endpoint, serving
+from tests.support.litellm_calls import KEY, account, agent, refusing
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    import httpx
 
 #: Every variable litellm takes an address from, for a provider an account can be of.
 ADDRESSES = (
@@ -51,18 +52,6 @@ ADDRESSES = (
     "XAI_API_BASE",
 )
 
-#: What an account of each way is asked that is no key: the rest is answered with a fake one.
-ANSWERS = {
-    "AWS_PROFILE": "mine",
-    "AWS_REGION_NAME": "eu-west-1",
-    "AZURE_API_BASE": "https://mine.openai.azure.com",
-    "AZURE_API_VERSION": "2024-10-21",
-    "VERTEXAI_LOCATION": "europe-west4",
-    "VERTEXAI_PROJECT": "mine",
-}
-
-KEY = "sk-of-the-account"
-
 
 @pytest.fixture
 def elsewhere(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Endpoint]:
@@ -82,55 +71,16 @@ def elsewhere(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Endpo
 @pytest.fixture
 def abroad(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
     """The requests to any host but this one, each refused as a wrong key is."""
-    asked: list[httpx.Request] = []
-    reaches = httpx.HTTPTransport.handle_request
-
-    def handle(self: httpx.HTTPTransport, request: httpx.Request) -> httpx.Response:
-        if request.url.host == "127.0.0.1":
-            return reaches(self, request)
-        request.read()
-        asked.append(request)
-        return httpx.Response(401, json={"error": {"message": "no"}}, request=request)
 
     def signed(self: object, *_: object, **__: object) -> tuple[str, str]:
         del self
         return KEY, "mine"
 
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle)
     # Google's own sign-in, which is wherever gcloud keeps it.
     monkeypatch.setattr(
         "litellm.llms.vertex_ai.vertex_llm_base.VertexBase._ensure_access_token", signed
     )
-    return asked
-
-
-def _account(way: str, **env: str) -> Provider:
-    """An account of `way`, whose answers are fake."""
-    held = next(one for one in backends.LITELLM_WAYS if one.name == way)
-    return Provider(
-        cli="litellm",
-        name="mine",
-        way=way,
-        env={
-            **{one.env: ANSWERS.get(one.env, KEY) for one in held.asks},
-            **dict(held.sets),
-            **env,
-        },
-    )
-
-
-def _agent(
-    monkeypatch: pytest.MonkeyPatch, way: str, model: str, **env: str
-) -> LiteLLMAgent:
-    """An agent under an account of `way`."""
-    account = _account(way, **env)
-
-    def find(cli: str, name: str) -> Provider:
-        del cli, name
-        return account
-
-    monkeypatch.setattr(providers, "find", find)
-    return LiteLLMAgent(LiteLLMAgentConfig(model=model, effort="", provider="mine"))
+    return refusing(monkeypatch)
 
 
 @pytest.mark.parametrize("way", ["openai-gateway", "anthropic-gateway"])
@@ -141,9 +91,9 @@ def test_a_gateway_account_goes_to_its_gateway_alone(
     way: str,
 ) -> None:
     for gateway in serving():
-        agent = _agent(monkeypatch, way, "stand-in", LITELLM_GATEWAY_URL=gateway.url)
+        held = agent(monkeypatch, way, "stand-in", LITELLM_GATEWAY_URL=gateway.url)
 
-        assert agent.new()("hello") == "hello"
+        assert held.new()("hello") == "hello"
 
         assert len(gateway.asked) == 1
     assert elsewhere.asked == []
@@ -252,7 +202,7 @@ def test_an_account_goes_to_its_own_provider_whatever_the_environment_names(
 ) -> None:
     """REQ-HRNDRV-030: an address exported."""
     with pytest.raises(Failed):
-        _agent(monkeypatch, way, model).new()("hello")
+        agent(monkeypatch, way, model).new()("hello")
 
     assert elsewhere.asked == []
     assert {f"{one.url.host}{one.url.path}" for one in abroad} == {address}
@@ -273,9 +223,9 @@ def test_the_address_is_the_one_litellm_goes_to_where_nothing_names_another(
     del elsewhere
     for variable in ADDRESSES:
         monkeypatch.delenv(variable)
-    account = _account(way)
-    spelled = litellm_params.spelled(model, account)
-    call = litellm_params.credentials(account, spelled, ())
+    held = account(way)
+    spelled = litellm_params.spelled(model, held)
+    call = litellm_params.credentials(held, spelled, ())
     for named in ("api_base", "aws_bedrock_runtime_endpoint"):
         call.pop(named, None)
 
@@ -298,7 +248,7 @@ def test_an_account_is_refused_while_every_call_is_sent_to_a_proxy(
     monkeypatch.setenv("USE_LITELLM_PROXY", "True")
 
     with pytest.raises(Failed, match="USE_LITELLM_PROXY"):
-        _agent(monkeypatch, "openai-key", "gpt-4o").new()("hello")
+        agent(monkeypatch, "openai-key", "gpt-4o").new()("hello")
 
     assert elsewhere.asked == []
     assert abroad == []
@@ -342,7 +292,8 @@ try:
 except Exception as why:
     print(why, file=sys.stderr)
 print(json.dumps({"asked": asked, "mode": os.environ.get("LITELLM_MODE"),
-                  "address": os.environ.get("OPENAI_BASE_URL")}))
+                  "address": os.environ.get("OPENAI_BASE_URL"),
+                  "held": [name for name, said in os.environ.items() if "of-the-file" in said]}))
 """
 
 
@@ -350,6 +301,7 @@ def _alone(tmp_path: Path, model: str, **env: str) -> dict[str, object]:
     """What `_ALONE` says, litellm installed below a directory with a `.env`."""
     (tmp_path / ".env").write_text(
         "OPENAI_BASE_URL=https://of-the-file.example/v1\nOPENAI_API_KEY=sk-of-the-file\n"
+        "DEEPSEEK_BASE_URL=https://of-the-file.example/v1\n"
     )
     installed = tmp_path / "lib"
     installed.mkdir()
@@ -380,6 +332,7 @@ def test_no_env_file_above_litellm_is_read(tmp_path: Path) -> None:
 
     assert set(said["asked"]) == {"api.openai.com"}  # pyright: ignore[reportArgumentType]
     assert said["address"] is None
+    assert said["held"] == []
     # And the process is left as it was, for a program started from it.
     assert said["mode"] is None
 

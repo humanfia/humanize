@@ -394,6 +394,10 @@ class GPUEnvPoolMixin(Protocol):
 class CPUEnvMixin(Protocol):
     """Declares how many CPUs an environment must have for the role.
 
+    On an environment a flow is handed, `cpu_count`, `memory`, `gpu_count` and `gpu_memory` are
+    what its machine has, whether its role declares them or not: 1 CPU, and 0 of the others,
+    where that is not known.
+
     Attributes:
       cpu_count: The fewest logical CPUs the machine may have.
     """
@@ -691,8 +695,9 @@ class GitEnvMixin(RewindableEnvMixin, Protocol):
 
     What is snapshotted and rewound is the whole worktree -- a workdir below its top along
     with the rest of it -- and the commit it has checked out and its index. Files git ignores
-    are neither recorded nor removed, and nor is a `.hmz/` at its top, where a workspace keeps
-    its own flows.
+    are neither recorded nor removed, and nor is a `.hmz/`, in whichever directory, where a
+    workspace keeps its own flows: tracked or not, its files stay as they are. A plain
+    file named `.hmz` is so only at the top of the repository and of the workdir.
     """
 
     async def snapshot(self, name: str | None = None) -> str:

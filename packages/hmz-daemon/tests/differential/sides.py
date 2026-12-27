@@ -435,7 +435,7 @@ class Side:
         """The command of its daemon, and what it is run with."""
         if self.side == "python":
             return [str(ORACLE / ".venv/bin/hmz"), "ctl", "run"], self.env
-        env = {**self.env, "HMZ_PYTHON": str(PYTHON)} if HAS_PYTHON else self.env
+        env = {**self.env, "HMZ_PYTHON_FOUND": str(PYTHON)} if HAS_PYTHON else self.env
         return [str(RUST), "run"], env
 
     def speaks(self) -> str:

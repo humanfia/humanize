@@ -1418,6 +1418,51 @@
       "x-sync": true
     },
     {
+      "name": "env.amount",
+      "summary": "Env.cpu_count, memory, gpu_count and gpu_memory.",
+      "description": "Of the environment's machine: what its driver says it was given, else what was measured of it last. Not known: 1 for cpu_count, 0 for the others.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "env",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/Id"
+          }
+        },
+        {
+          "name": "of",
+          "required": true,
+          "schema": {
+            "enum": [
+              "cpu_count",
+              "memory",
+              "gpu_count",
+              "gpu_memory"
+            ],
+            "description": "memory in bytes; gpu_memory in bytes, of the smallest GPU."
+          }
+        }
+      ],
+      "result": {
+        "name": "result",
+        "schema": {
+          "type": "object",
+          "required": [
+            "amount"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "amount": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        }
+      },
+      "x-sync": true
+    },
+    {
       "name": "env.exec",
       "summary": "exec, shell, and the `env -0` getenv and environ read.",
       "description": "Exactly one of argv and script; a script is run as bash -c. The worker raises EnvCommandFailed itself, for check, and ValueError for an empty argv and a timeout that is negative or NaN; an infinite timeout is sent as 0. EnvFileNotFound: there is no such program.",

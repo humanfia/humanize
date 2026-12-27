@@ -101,7 +101,8 @@ impl Drivers {
 
     /// Asks a driver what it is in a process of its own.
     async fn asks_apart(&self, plugin: &DiscoveredPlugin) -> Result<DriverInfo, Failure> {
-        let process = Driving::start(plugin, &self.0.owner).await?;
+        let follows = |process| self.0.follows(process);
+        let process = Driving::start(plugin, &self.0.owner, follows).await?;
         let nothing = json!({});
         let asked = async {
             let mut asked = process.ask(method::DRIVER_INFO, &nothing).await?;

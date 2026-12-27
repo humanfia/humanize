@@ -1,4 +1,4 @@
-"""Daemon RPC `epic.unsay` round-trip and `unsaid` record schema validation."""
+"""Daemon RPC `epic.unsay` round-trip, and what the epic's record says of it: nothing."""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from tests.support.doubles_daemon import (
     until,
     written,
 )
+from tests.support.records import JOURNAL, epics, lines
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -41,21 +42,6 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
     at = project(tmp_path, monkeypatch)
     with hosting():
         yield at
-
-
-def test_unsaid_record_conforms_to_epic_record_schema() -> None:
-    schema: Any = Draft202012Validator(json.loads(RECORD_SCHEMA.read_text("utf-8")))
-    schema.validate(
-        {
-            "event": "unsaid",
-            "at": "2026-12-20T00:00:00.000Z",
-            "id": "l1",
-            "text": "hold on",
-            "to": "NeiKos",
-            "by": "alice",
-            "client": "c1",
-        }
-    )
 
 
 def test_epic_unsay_over_daemon_rpc_withdraws_queued_line_and_refuses_unknown(
@@ -125,3 +111,12 @@ def test_epic_unsay_over_daemon_rpc_withdraws_queued_line_and_refuses_unknown(
         assert "no waiting line matches" in str(gone_err.value)
 
         link.asked({"do": "stop"})
+        (epic,) = epics(workspace)
+        assert until(lambda: "ended" in {one["event"] for one in lines(epic / JOURNAL)})
+
+    # Told to those attached, and in no line of the record: its schema has no such event.
+    schema: Any = Draft202012Validator(json.loads(RECORD_SCHEMA.read_text("utf-8")))
+    kept = lines(epic / JOURNAL)
+    for one in kept:
+        schema.validate(one)
+    assert "unsaid" not in {one["event"] for one in kept}
