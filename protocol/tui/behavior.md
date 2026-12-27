@@ -37,12 +37,17 @@ IF the specified daemon target cannot be reached or started, THEN the TUI SHALL 
 
 ### Requirement: REQ-TUI-003 Python of a daemon it starts
 
-WHEN the TUI starts this machine's daemon, installed with the Python that the TUI runs on, and `HMZ_PYTHON` is not set, the TUI SHALL start it with `HMZ_PYTHON` naming that Python.
+WHEN the TUI starts this machine's daemon, installed with the Python that the TUI runs on, and `HMZ_PYTHON` is not set, the TUI SHALL start it with `HMZ_PYTHON_FOUND` naming that Python, and with `HMZ_PYTHON` left unset.
 
 #### Scenario: Installed for one user
 - **GIVEN** `hmz-daemon` and the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
 - **WHEN** `hmz tui` is started
 - **THEN** a flow of format 0 can be run through that daemon
+
+#### Scenario: Named by nobody
+- **GIVEN** `hmz-daemon` installed with the Python that the TUI runs on, `HMZ_PYTHON` not set, and no daemon running
+- **WHEN** `hmz tui` is started
+- **THEN** that daemon has `HMZ_PYTHON_FOUND` naming that Python, and no `HMZ_PYTHON`
 
 #### Scenario: Named by the user
 - **GIVEN** `HMZ_PYTHON` set to a Python of the user's choice, and no daemon running
