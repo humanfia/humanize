@@ -751,6 +751,11 @@ if aside=$($git rev-parse -q --verify MERGE_AUTOSTASH); then
   moves refs/stash $git stash store -q -m autostash "$aside"
   forgets MERGE_AUTOSTASH
 fi
+# A file whose directory was moved, with a link to it left there, is as the index has it to git, which
+# looks through that link, and is gone once that goes. So the index has none that is not there.
+keeps "$part.away" awk '$1 != ":160000" && $5 == "D" {
+  sub(/^[^\t]*\t/, ""); sub(/^"/, ""); sub(/"$/, ""); print }' "$part.changed"
+[ ! -s "$part.away" ] || drops "$held" "$part.away"
 GIT_INDEX_FILE=$held $git read-tree --reset -u "$tree"
 goes_on
 cleans() { GIT_INDEX_FILE=$cleans $git clean -ffdq; }
