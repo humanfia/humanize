@@ -61,6 +61,14 @@ def waits(name: str) -> None:
         time.sleep(0.02)
 
 
+def early() -> str:
+    """What each word is refused with, or "", though the file may go as it is looked for."""
+    try:
+        return (HOME / "early").read_text()
+    except FileNotFoundError:
+        return ""
+
+
 def keeps(session: dict[str, Any], prompts: list[str]) -> None:
     """Writes prompts down, where the session is one to be kept."""
     if session["sessions"] is None:
@@ -230,8 +238,7 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
         case "session.natives":
             waits("mute")
             return natives()
-        case "turn.steer" if (HOME / "early").exists():
-            why = (HOME / "early").read_text()
+        case "turn.steer" if why := early():
             raise base.RefusedError("SessionError", "Not yet.", refusal=why)
         case "session.fence":
             return {"fence": None}

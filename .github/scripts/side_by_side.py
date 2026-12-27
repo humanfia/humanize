@@ -1,0 +1,204 @@
+#!/usr/bin/env python3
+"""Runs the tests of cargo packages as `cargo test` does, several of their executables at once.
+
+    side_by_side.py [--jobs N] [--limit SECONDS] [--first NAME]... [--alone NAME]...
+                    [--without NAME]... PACKAGE...
+
+`cargo test` runs one executable after another, however little each asks of the machine. Here each
+is run where cargo runs it, and what it says is printed once it has ended, whole and by itself.
+One that has not ended within the limit is ended with all it started, and has failed: a job whose
+time is over tells the shell of its step alone, and nobody would say which of them hung.
+Those named `--first` are started first, in that order: the longest, for none to be left over at
+the end. Those named `--alone`, which hold a clock or a load to a bound, are run last, one at a
+time. Those named `--without` are not run, for whoever asks for that runs them elsewhere, and are
+said at the end. A name is `PACKAGE/TARGET`, as `hmz-daemon/golden`; the library of a package is
+`PACKAGE/lib`, and the documentation tests of all of them are `doc`.
+
+Exit status: 0 where every one of them passed, 1 where any did not, 2 where a name is of none.
+Every one is run, whatever became of another.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import contextlib
+import json
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import IO
+
+from limited import under
+
+
+@dataclass(frozen=True)
+class Suite:
+    """What is run as one: an executable, or the documentation tests of the packages."""
+
+    name: str
+    command: tuple[str, ...]
+    at: Path
+
+
+@dataclass(frozen=True)
+class Ended:
+    """How one ended: its status, 124 where it was out of time, and how long it took."""
+
+    suite: Suite
+    status: int
+    seconds: float
+
+
+def built(packages: list[str]) -> list[Suite]:
+    """Builds the tests of packages, and says which executables they came to, in cargo's order."""
+    command = ["cargo", "test", "--locked", "--no-run"]
+    command += ["--message-format=json-render-diagnostics"]
+    command += [word for one in packages for word in ("-p", one)]
+    made = subprocess.run(command, check=False, stdout=subprocess.PIPE)
+    if made.returncode:
+        sys.exit(made.returncode)
+    found = []
+    for line in made.stdout.splitlines():
+        said = json.loads(line)
+        if said["reason"] != "compiler-artifact":
+            continue
+        target, at = said["target"], Path(said["manifest_path"]).parent
+        package = at.name
+        if said["executable"] and said["profile"]["test"]:
+            name = "lib" if "lib" in target["kind"] else target["name"]
+            if "bin" in target["kind"]:
+                name = f"bin-{name}"
+            found.append(Suite(f"{package}/{name}", (said["executable"],), at))
+    # Of all at once: for one alone, cargo builds what they share with other features, again.
+    command = [word if word != "--no-run" else "--doc" for word in command]
+    command.remove("--message-format=json-render-diagnostics")
+    return [*found, Suite("doc", tuple(command), Path.cwd())]
+
+
+class Running:
+    """Suites as they are run, and what each has said, for whoever ends this one to be told."""
+
+    def __init__(self, limit: float) -> None:
+        self.limit = limit
+        self.going: dict[int, tuple[Suite, IO[bytes]]] = {}
+        self.printing = threading.Lock()
+        self.is_over = False
+
+    def runs(self, suite: Suite) -> Ended:
+        """Runs one to its end, and prints what it said."""
+        env = dict(os.environ)
+        # As cargo has them for an executable. Told them itself, it builds what has a build script
+        # that reads them again, and all that is built on it.
+        if suite.command[0] != "cargo":
+            env |= {
+                "CARGO_MANIFEST_DIR": str(suite.at),
+                "CARGO_PKG_NAME": suite.at.name,
+            }
+        with self.printing:
+            prints(f"Running {suite.name}")
+        with tempfile.TemporaryFile() as out:
+            began = time.monotonic()
+            one = subprocess.Popen(
+                suite.command,
+                cwd=suite.at,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                process_group=0,
+            )
+            self.going[one.pid] = suite, out
+            try:
+                status = one.wait(self.limit)
+                how = "" if status == 0 else f", and ended with {status}"
+                head = f"     Ran {suite.name} in {time.monotonic() - began:.1f} s{how}"
+            except subprocess.TimeoutExpired:
+                kills(one.pid)
+                one.wait()
+                status = 124
+                head = (
+                    f"::error::{suite.name} did not end within {self.limit:g} seconds"
+                )
+            del self.going[one.pid]
+            ended = Ended(suite, status, time.monotonic() - began)
+            with self.printing:
+                if not self.is_over:
+                    prints(head, out)
+        return ended
+
+    def ends(self, number: int, _: object) -> None:
+        """Ends what is still running, and says which that is and what it had said."""
+        self.is_over = True
+        for pid, (suite, out) in list(self.going.items()):
+            kills(pid)
+            prints(f"::error::{suite.name} was still running", out)
+        os._exit(128 + number)
+
+
+def kills(pid: int) -> None:
+    """Ends a process and all it started, those too that are in a group of their own."""
+    for one in under(pid):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(one, signal.SIGKILL)
+
+
+def prints(line: str, said: IO[bytes] | None = None) -> None:
+    """Prints a line, and after it the whole of a file."""
+    out = sys.stdout.buffer
+    out.write(line.encode() + b"\n")
+    if said:
+        said.seek(0)
+        out.write(said.read())
+    out.flush()
+
+
+def main() -> int:
+    """Runs what the arguments say, and gives the status to end with."""
+    asked = argparse.ArgumentParser(description=__doc__)
+    asked.add_argument("--jobs", type=int, default=4)
+    asked.add_argument("--limit", type=float, default=900)
+    asked.add_argument("--first", action="append", default=[])
+    asked.add_argument("--alone", action="append", default=[])
+    asked.add_argument("--without", action="append", default=[])
+    asked.add_argument("packages", nargs="+")
+    asked = asked.parse_args()
+    suites = built(asked.packages)
+    names = {one.name for one in suites}
+    named = asked.first + asked.alone + asked.without
+    if unknown := [one for one in named if one not in names]:
+        prints(
+            f"there is no {', '.join(unknown)}; there are {', '.join(sorted(names))}"
+        )
+        return 2
+    suites = [one for one in suites if one.name not in asked.without]
+    first = {name: at for at, name in enumerate(asked.first)}
+    together = [one for one in suites if one.name not in asked.alone]
+    together.sort(key=lambda one: first.get(one.name, len(first)))
+    running = Running(asked.limit)
+    for one in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(one, running.ends)
+    began = time.monotonic()
+    with concurrent.futures.ThreadPoolExecutor(asked.jobs) as pool:
+        ended = list(pool.map(running.runs, together))
+    ended += [running.runs(one) for one in suites if one.name in asked.alone]
+    took = time.monotonic() - began
+    prints(f"\n{len(ended)} ran in {took:.1f} s, the longest first:")
+    for one in sorted(ended, key=lambda one: -one.seconds)[:15]:
+        prints(f"  {one.seconds:6.1f} s  {one.suite.name}")
+    for one in asked.without:
+        prints(f"  not run here: {one}")
+    failed = [one for one in ended if one.status]
+    for one in failed:
+        prints(f"::error::{one.suite.name} failed, with {one.status}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

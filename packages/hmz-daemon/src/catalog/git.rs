@@ -679,6 +679,8 @@ fn stands_at(patience: Duration, url: &str, of: Option<&str>) -> Result<Option<S
 
 #[cfg(test)]
 pub mod tests {
+    use std::os::unix::fs::MetadataExt;
+
     use super::super::program::during;
     use super::*;
 
@@ -765,6 +767,28 @@ pub mod tests {
             [("v1".to_owned(), first.clone())]
         );
         assert_eq!(standing(root.path()), "");
+    }
+
+    /// REQ-DAEMON-045: whoever looks at a clone keeps nobody from taking it on: the lock of its index
+    /// is not taken to write down there what a look found.
+    #[test]
+    fn a_look_at_a_clone_leaves_its_index_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let theirs = Repository::new(&root.path().join("theirs"));
+        theirs.write("a", "1");
+        theirs.commit();
+        let to = root.path().join("clone");
+        clone(&theirs.url(), &to, None).unwrap();
+        let index = || {
+            let of = fs::metadata(to.join(".git/index")).unwrap();
+            (of.ino(), of.mtime(), of.mtime_nsec())
+        };
+        let was = index();
+        // Written again as it was, so that the index no longer says how the file is.
+        fs::remove_file(to.join("a")).unwrap();
+        fs::write(to.join("a"), "1").unwrap();
+        assert!(!is_edited(&to) && is_untouched(&to));
+        assert_eq!(index(), was);
     }
 
     /// REQ-DAEMON-045: a clone is somebody's once they wrote into it or committed there, and not for

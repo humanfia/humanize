@@ -310,7 +310,8 @@ async fn shell(lab: &Lab, envs: &Environments) {
 
 /// Its connection gone, what runs there ends with it, and what is asked later goes over another.
 async fn loses(lab: &Lab, env: &Arc<dyn EnvDriver>, work: &Path) {
-    let long = Command::Script("echo $$ >began; exec sleep 600".into());
+    // Its input ends once its start was answered: cut off before that, it never began for whoever asked.
+    let long = Command::Script("cat; echo $$ >began; exec sleep 600".into());
     let cut = async {
         while !std::fs::read_to_string(work.join("began")).is_ok_and(|one| one.ends_with('\n')) {
             tokio::time::sleep(Duration::from_millis(20)).await;
