@@ -63,6 +63,7 @@ pub mod method {
     pub const TURN_EVENT: &str = "turn.event";
     pub const TURN_USAGE: &str = "turn.usage";
     pub const TURN_PROCESS: &str = "turn.process";
+    pub const TURN_PRINTED: &str = "turn.printed";
 }
 
 /// A member that may be absent but not null.
@@ -196,6 +197,7 @@ objects! {
     Charge { session_id: id, turn_id: id };
     Event { session_id: id, turn_id: id };
     TurnProcess { session_id: id, turn_id: id, pid: positive };
+    Printed { session_id: id, turn_id: some(id), text: printed };
     TurnResult {};
     NativeCommand {};
     Holder {};
@@ -303,6 +305,10 @@ fn hash(one: &str) -> bool {
 
 fn positive(one: &u64) -> bool {
     *one > 0
+}
+
+fn printed(one: &str) -> bool {
+    one.chars().count() <= Printed::LONGEST
 }
 
 fn counted(one: &f64) -> bool {
@@ -1337,6 +1343,23 @@ pub struct TurnProcess {
     pub turn_id: Id,
     #[serde(deserialize_with = "whole")]
     pub pid: u64,
+}
+
+/// A line that a session's CLI wrote to its standard error: the params of `turn.printed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct Printed {
+    pub session_id: Id,
+    /// None for one written while no turn went.
+    #[serde(deserialize_with = "nullable")]
+    pub turn_id: Option<Id>,
+    /// Without its line feed; with what says how much of it was left out, where any was.
+    pub text: String,
+}
+
+impl Printed {
+    /// The most characters of its `text`.
+    pub const LONGEST: usize = 65_600;
 }
 
 /// How one attempt landed: the result of `turn.start`.

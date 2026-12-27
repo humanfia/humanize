@@ -774,6 +774,15 @@
     }
    }
   },
+  "turn.printed": {
+   "params": {
+    "members": {
+     "session_id": "text",
+     "text": "text",
+     "turn_id": "text"
+    }
+   }
+  },
   "turn.process": {
    "params": {
     "members": {

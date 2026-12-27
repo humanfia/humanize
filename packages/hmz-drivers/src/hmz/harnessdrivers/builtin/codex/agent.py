@@ -1661,7 +1661,10 @@ class CodexAgent(AgentBase):
                 server = None
                 if not self.stopped:
                     server = _AppServer(
-                        argv, environ if home is None else home.environ(environ), home
+                        argv,
+                        environ if home is None else home.environ(environ),
+                        home,
+                        self._errors(),
                     )
                     # Read off the command it was started with, which the agent's config may
                     # have moved on from since: listed only once that is said.

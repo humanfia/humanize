@@ -76,7 +76,6 @@ neither transport goes through.
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import os
@@ -805,10 +804,9 @@ class GrokBuildSession(StreamSessionBase):
         proc = self._proc
         if proc is None:  # pragma: no cover -- a process is up whenever this is called
             return
-        # Nothing is draining the process's other stream yet -- that reader starts once this
-        # returns -- so a process that fills that pipe before it answers is one this would
-        # wait on forever. Ended instead, which makes it a failed turn rather than a flow
-        # that stopped: stdout ends with the process, and stdout is what is read below. The
+        # A process that never answers is one this would wait on forever. Ended instead, which
+        # makes it a failed turn rather than a flow that stopped: stdout ends with the process,
+        # and stdout is what is read below. The
         # tree rather than the one process, which is what `_ended` is: a launcher killed over
         # a runtime still holding the inherited stdout leaves this read exactly as blocked.
         watchdog = threading.Timer(_HANDSHAKE, _ended, args=(proc,))
@@ -941,11 +939,8 @@ class GrokBuildSession(StreamSessionBase):
                 raise refused(1, self._command(), "", _why(why))
             return cast("dict[str, Any]", said.get("result") or {})
         # stdout ended instead, so the process is going, and what it said on its way out is
-        # the diagnostic. Nobody is draining that stream yet, so it is read here -- briefly,
-        # and on a thread, since whatever the agent left holding the write end holds it open.
-        raise refused(
-            proc.poll() or 1, self._command(), "", _left(proc, self._complaints)
-        )
+        # the diagnostic.
+        raise refused(proc.poll() or 1, self._command(), "", self._complained(_WAITING))
 
     def _answers(self, at: object, method: str, params: dict[str, Any]) -> None:
         """Answers something the agent asked us, rather than leaving it waiting on us.
@@ -1360,32 +1355,6 @@ class GrokBuildSession(StreamSessionBase):
             if said is not None and (named := said.get("sessionId")):
                 return str(named)
         raise ValueError(f"{_COMMAND} named no session")
-
-
-def _left(proc: subprocess.Popen[str], held: list[str]) -> str:
-    """What a process that has stopped writing said on its way out.
-
-    Read on a thread and waited on only briefly: a stream is spent when every holder of its
-    write end has let go of it, and a backend that started a daemon of its own handed that
-    end to the daemon -- so reading to the end of it is a wait on that rather than on this.
-
-    Args:
-      proc: The process, whose stderr nobody is draining yet.
-      held: What it has complained of so far, which this adds to.
-
-    Returns:
-      The whole of it, as the diagnostic of a turn that never started.
-    """
-
-    def reading() -> None:
-        with contextlib.suppress(OSError, ValueError):
-            if proc.stderr is not None:
-                held.append(proc.stderr.read())
-
-    reader = threading.Thread(target=reading, daemon=True)
-    reader.start()
-    reader.join(timeout=_WAITING)
-    return "".join(held).strip()
 
 
 def _permits(params: dict[str, Any], *, granted: bool) -> dict[str, Any]:
