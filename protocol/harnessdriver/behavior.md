@@ -811,3 +811,9 @@ The harness driver SHALL send every `turn.event` of a turn, in the order the age
 - **Verification:** `pbt`
 
 The harness driver SHALL answer every call exactly once, whatever order calls, cancellations and callbacks interleave in.
+
+### Invariant: INV-HRNDRV-005 Programs its scripts start
+- **Category:** `security`
+- **Verification:** `contract`
+
+The engine of Humanize's own harness drivers SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/harnessdriver/effects.yaml`.

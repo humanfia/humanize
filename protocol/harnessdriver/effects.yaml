@@ -422,8 +422,21 @@ subprocess:
     - devin  # used by hmz's built-in devin driver: the CLI, held open on `acp --process-model in-process`, and `devin models list --format json`
     - "{dsh:runtime}"  # used by hmz's built-in dsh driver: the runtime the DeepSeek Harness SDK bundles
     - "{settings:acp}"  # used by hmz's built-in acp driver: a CLI added by hand, its command verbatim
-    - env  # used by hmz's built-in dsh driver: `env -u ...`, the runtime without the credentials its account does not name
+    - env  # used by hmz's built-in dsh driver: `env -u ...`, the runtime without the credentials its account does not name; the engine: `env -u DOCKER_HOST ... docker`, for a daemon other than the default, and, on a machine a turn runs on, `env pwd -P`, where a directory leads
     - "{python}"  # used by hmz's built-in dsh driver, through the engine: `-Pm hmz.coganchor.launch`, which the SDK starts in place of the runtime and which has the controller start it
+    # What the engine starts to follow the sessions a CLI logs on another machine, as the turn's target says it is reached:
+    - ssh  # the engine: an ssh:// target; and `ssh -G`, which connection sharing reads
+    - docker  # the engine: a docker:// target, by `docker exec`
+    - container  # the engine: an apple-container:// target, by `container exec`
+    - srun  # the engine: a slurm:// target, by a step of its job
+    - "{target:argv}"  # the engine: an exec:// target, by the words it names
+    # And what its scripts start there:
+    - /bin/sh  # the engine: those scripts; and, through the controller, whether a machine has the CLI a turn is to run there
+    - dirname  # the engine: the directory of a home that a turn moved
+    - find  # the engine: the files of the sessions
+    - head  # the engine: a part of one, to where it ended
+    - stat  # the engine: which file it is, and how long
+    - tail  # the engine: a part of one, from where the last ended
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock  # the engine: the coganchor controller
     - unix://${TMPDIR}/hmz-{uid}/coganchor.sock
