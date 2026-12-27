@@ -768,11 +768,12 @@ class DshSession(SessionBase):
         pathed = self._agent.shelf.names()
         # An account is the whole of what a turn under it runs on: its key, and the endpoint
         # to send that key to where the account was made by a gateway way. The layers an
-        # installed dsh reads -- its `settings.yaml`, its credential store, the project's
-        # `.env` -- are consulted only where there is no account, since under one they are
-        # this machine's opinion about somebody else's credentials: a `baseURL` saved by the
-        # dsh Models page would otherwise route an account's key to whichever endpoint this
-        # machine happens to be pointed at, and the account's own would never be read at all.
+        # installed dsh reads -- its `settings.yaml`, its credential store, for the key alone
+        # the project's `.env` -- are consulted only where there is no account, since under
+        # one they are this machine's opinion about somebody else's credentials: a `baseURL`
+        # saved by the dsh Models page would otherwise route an account's key to whichever
+        # endpoint this machine happens to be pointed at, and the account's own would never be
+        # read at all.
         if self._agent.provider is None:
             environment = _native_dsh_environment(Path(where))
         else:
@@ -1394,7 +1395,12 @@ def native_ready(where: str | os.PathLike[str]) -> bool:
 
 
 def _native_dsh_environment(where: Path) -> dict[str, str]:
-    """Resolves the settings and credential layers used by an installed dsh."""
+    """Resolves the settings and credential layers used by an installed dsh.
+
+    The key may come from the `.env` of the directory worked in; where it is sent never does:
+    that file comes with a project, and the settings, this process's environment and the
+    `.env` of the dsh home are the user's own.
+    """
     home = _dsh_home()
     settings = _yaml_mapping(home / "settings.yaml", "settings")
     raw_section = settings.get("llm-deepseek", {})
@@ -1413,7 +1419,7 @@ def _native_dsh_environment(where: Path) -> dict[str, str]:
 
     credentials = _credentials(home / ".credentials.yaml")
     project_env = _dotenv(where / ".env")
-    user_env = {} if home == where else _dotenv(home / ".env")
+    user_env = _dotenv(home / ".env")
     key = _nonempty(os.environ, raw_ref)
     if key is None:
         key = credentials.get(raw_ref)
@@ -1432,7 +1438,7 @@ def _native_dsh_environment(where: Path) -> dict[str, str]:
             )
         environment[_BASE_URL_ENV] = base_url
     else:
-        base_url = _layered(os.environ, project_env, user_env, name=_BASE_URL_ENV)
+        base_url = _layered(os.environ, user_env, name=_BASE_URL_ENV)
         if base_url is not None:
             environment[_BASE_URL_ENV] = base_url
     return environment

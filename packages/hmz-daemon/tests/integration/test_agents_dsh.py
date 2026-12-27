@@ -13,6 +13,9 @@ import json
 import os
 import shutil
 import stat
+import subprocess
+import sys
+from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -71,6 +74,107 @@ def test_a_turn_says_what_it_thought_said_and_spent(endpoint: Endpoint) -> None:
     assert asked["model"] == "deepseek-stand-in"
     assert asked["output_config"]["effort"] == "high"
     assert _conversation(asked) == [("user", "hello")]
+
+
+def _saved(home: Path, key: str) -> None:
+    """Puts a key in the credential store of a dsh home."""
+    home.mkdir()
+    saved = home / ".credentials.yaml"
+    saved.write_text(f"DEEPSEEK_API_KEY: {key}\n")
+    saved.chmod(0o600)
+
+
+def test_a_saved_key_is_sent_to_the_address_of_the_dsh_home_env_file(
+    endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("DEEPSEEK_BASE_URL")
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    _saved(tmp_path / "dsh", "sk-saved")
+    (tmp_path / "dsh" / ".env").write_text(f"DEEPSEEK_BASE_URL={endpoint.url}\n")
+
+    assert DshAgent(CONFIG).new()("hello") == "hello"
+
+    assert endpoint.keys == ["sk-saved"]
+
+
+def test_a_saved_key_is_never_sent_to_an_address_of_a_project_env_file(
+    endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OOS-003: nor by the runtime, which reads the `.env` where it is started itself."""
+    monkeypatch.delenv("DEEPSEEK_BASE_URL")
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    # A proxy nothing listens at: were the runtime to start, it reaches nothing off this
+    # machine.
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    _saved(tmp_path / "dsh", "sk-saved")
+    (tmp_path / ".env").write_text(f"DEEPSEEK_BASE_URL={endpoint.url}\n")
+
+    with pytest.raises(Failed):
+        DshAgent(CONFIG).new()("hello")
+
+    assert endpoint.keys == []
+
+
+#: One turn of each of the two drivers in one process, as the agents of a run have theirs. A
+#: file, since `dotenv` looks elsewhere for a process that was started from none.
+_BOTH = """
+import sys
+
+from hmz.harnessdrivers.builtin.dsh.agent import DshAgent, DshAgentConfig
+from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
+    LiteLLMAgent,
+    LiteLLMAgentConfig,
+)
+
+asked = LiteLLMAgentConfig(model="openai/stand-in", effort="")
+LiteLLMAgent(asked).new()("one")
+DshAgent(DshAgentConfig(model="deepseek-stand-in", effort="high")).new()("two")
+print(sys.modules["litellm"].__file__)
+"""
+
+
+def test_a_litellm_turn_before_it_changes_nothing_of_where_a_saved_key_is_sent(
+    endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """OOS-003: nor where the packages of this Python are within the project itself."""
+    monkeypatch.delenv("DEEPSEEK_BASE_URL")
+    monkeypatch.delenv("DEEPSEEK_API_KEY")
+    monkeypatch.setenv("OPENAI_BASE_URL", endpoint.url)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-stand-in")
+    _saved(tmp_path / "dsh", "sk-saved")
+    (tmp_path / "dsh" / ".env").write_text(f"DEEPSEEK_BASE_URL={endpoint.url}\n")
+    found = find_spec("litellm")
+    assert found is not None
+    assert found.origin is not None
+    project = tmp_path / "project"
+    packages = project / ".venv" / "site-packages"
+    packages.mkdir(parents=True)
+    (packages / "litellm").symlink_to(Path(found.origin).parent)
+    # On this Python's own path, before its own: the litellm of the project is the one found.
+    monkeypatch.setenv("PYTHONPATH", str(packages))
+    both = tmp_path / "both.py"
+    both.write_text(_BOTH)
+    worked = project / "worked"
+    worked.mkdir()
+
+    for elsewhere in serving():
+        (project / ".env").write_text(f"DEEPSEEK_BASE_URL={elsewhere.url}\n")
+        ran = subprocess.run(
+            [sys.executable, str(both)],
+            cwd=worked,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+
+        assert ran.stdout.splitlines() == [
+            "one",
+            "two",
+            str(packages / "litellm" / "__init__.py"),
+        ], ran.stderr
+        # The first is litellm's own, which sends its key in another header.
+        assert (endpoint.keys, elsewhere.keys) == (["", "sk-saved"], [])
 
 
 def test_a_second_turn_carries_the_session_on(endpoint: Endpoint) -> None:
