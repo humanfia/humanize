@@ -44,7 +44,7 @@ from hmz.coganchor.harnessed import HarnessDriver
 from hmz.runtime.envdriving.importing import forget_modules, imported, put_last
 from hmz.runtime.envdriving.sites import prepared
 from hmz.runtime.envdriving.sites import site as where_installed
-from hmz.runtime.flowing.manifest import FILE
+from hmz.runtime.flowing.manifest import FILE, shown
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -112,9 +112,10 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
         if site_at is not None and not site_at.is_dir():
             if not prepare:
                 # Not kept: the next ask with `prepare` installs it.
+                wanted = ", ".join(map(shown, said.dependencies))
                 raise OSError(
-                    f"{said.id} depends on {', '.join(said.dependencies)}, which are not "
-                    "installed: install it with hmz driver harness install, or drive it once"
+                    f"{said.id} depends on {wanted}, which are not installed: "
+                    "install it with hmz driver harness install, or drive it once"
                 )
             prepared(said)
         if held is not None:

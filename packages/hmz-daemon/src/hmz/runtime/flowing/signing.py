@@ -12,11 +12,15 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 
 __all__ = ["QUIET", "failed", "is_github", "narrowed", "told", "unsigned"]
 
 #: What git is run with: never a prompt for a password nobody is there to type.
 QUIET = {"GIT_TERMINAL_PROMPT": "0"}
+
+#: How long git has to say where the user's settings lead a URL, which asks no host.
+_PATIENCE = 30.0
 
 #: What answers whichever host asks: handed on for a repository the user named, and never for
 #: one somebody else did. The last two are settings of git's own, one of which may be a password.
@@ -27,6 +31,9 @@ _ANSWERS = (
     "GITHUB_ENTERPRISE_TOKEN",
 )
 _SETTINGS = ("GIT_CONFIG_COUNT", "GIT_CONFIG_PARAMETERS")
+
+#: And a program to ask that the user's settings name, for which git is told of none.
+_ASKS_NOBODY = ("git", "-c", "core.askPass=")
 
 #: A token of GitHub's own, which for what somebody else named is there only where GitHub has it.
 _GITHUB = ("GH_TOKEN", "GITHUB_TOKEN")
@@ -54,14 +61,13 @@ def told(theirs: str = "") -> tuple[list[str], dict[str, str]]:
     """
     if not theirs:
         return ["git"], {**os.environ, **QUIET}
-    # A program to ask that the user's settings name answers any host as well.
-    git = ["git", "-c", "core.askPass="]
-    files = _files(theirs)
-    if files:
+    git = [*_ASKS_NOBODY]
+    github = _signs(theirs)
+    if github:
         # Git LFS signs in where the repository's own `.lfsconfig` says, unless git's settings
         # say where: beside the repository, which is what the token is there for.
-        git += ["-c", f"lfs.url={files}"]
-    return git, narrowed(github=bool(files))
+        git += ["-c", f"lfs.url={_files(theirs)}"]
+    return git, narrowed(github=github)
 
 
 def narrowed(*, github: bool) -> dict[str, str]:
@@ -109,17 +115,37 @@ def failed(said: str, theirs: str) -> OSError:
       said: Why, as git says it.
       theirs: The URL somebody else than the user named the repository by, or "".
     """
-    return OSError(said + (unsigned(github=bool(_files(theirs))) if theirs else ""))
+    return OSError(said + (unsigned(github=_signs(theirs)) if theirs else ""))
+
+
+def _signs(url: str) -> bool:
+    """Whether a token of GitHub's signs in to a repository: GitHub has it, at an `https` URL.
+
+    Git signs in to no other with a token, and where LFS does is then not known from the URL.
+    """
+    return is_github(url) and url.lower().startswith("https://")
 
 
 def _files(url: str) -> str:
-    """Where Git LFS has the files of a repository GitHub has, "" for one it is not told of.
+    """Where Git LFS is to ask for the files of a repository GitHub has.
 
-    Only at an `https` URL: git signs in to no other with a token, and where LFS does is then
-    not known from the URL.
+    LFS leads it on by the user's `insteadOf`, as git does the URL. Below the repository there
+    is something over http alone: over ssh, or on this machine, LFS is told the repository.
     """
-    if not is_github(url) or not url.lower().startswith("https://"):
-        return ""
+    try:
+        leads = subprocess.run(
+            [*_ASKS_NOBODY, "ls-remote", "--get-url", url],
+            stdin=subprocess.DEVNULL,
+            env=narrowed(github=True),
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=_PATIENCE,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        leads = ""  # The git that is to ask it says why.
+    if leads and not leads.startswith(("https://", "http://")):
+        return leads
     return f"{url.rstrip('/').removesuffix('.git')}.git/info/lfs"
 
 

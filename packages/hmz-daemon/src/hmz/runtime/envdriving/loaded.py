@@ -28,7 +28,7 @@ import threading
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.envdrivers import EnvDriver
-from hmz.runtime.flowing.manifest import FILE
+from hmz.runtime.flowing.manifest import FILE, shown
 
 from .importing import forget_modules, imported
 from .sites import prepared
@@ -100,10 +100,8 @@ def loaded(driver: Driver, *, prepare: bool = True) -> object:
         if site_at is not None and not site_at.is_dir():
             if not prepare:
                 # Not kept: the next ask with `prepare` installs it.
-                raise OSError(
-                    f"{said.id} depends on {', '.join(said.dependencies)}, which are not "
-                    "installed"
-                )
+                wanted = ", ".join(map(shown, said.dependencies))
+                raise OSError(f"{said.id} depends on {wanted}, which are not installed")
             prepared(driver)
         if held is not None:
             forget_modules(root)
