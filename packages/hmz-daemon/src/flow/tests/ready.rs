@@ -108,12 +108,20 @@ async fn a_worker_that_prints_without_pause_does_not_hold_the_start_up() {
         );
         let flow = bench.launch.flow.at.clone();
         let serves = tokio::spawn(async move { answers().serves(&flow).await });
-        let printed = Arc::default();
+        let printed = Arc::<Printed>::default();
         let mut asks = pin!(asked_as_it_prints(&bench, &printed));
         let early = tokio::select! {
             ready = &mut asks => Some(ready),
             () = bench.is_waited(1) => None,
         };
+        // It does print by now, which on a busy machine it may not have when it answered.
+        let prints = async {
+            while !printed.takes().iter().any(|one| one.ends_with("on")) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let prints = tokio::time::timeout(Duration::from_secs(20), prints);
+        prints.await.expect("it prints");
         if is_over {
             bench.workers.end().await;
         } else {
@@ -127,7 +135,6 @@ async fn a_worker_that_prints_without_pause_does_not_hold_the_start_up() {
         };
         assert_eq!(ready.stands(), !is_over);
         drop(ready);
-        assert!(printed.takes().iter().any(|one| one.ends_with("on")));
         gone(&bench).await;
         serves.await.unwrap();
     }
