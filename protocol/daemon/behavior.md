@@ -1116,7 +1116,7 @@ WHEN the daemon starts `git` for a repository the user named by its URL, be it a
 
 ### Requirement: REQ-DAEMON-053 No sign-in for a host only a flow names
 
-IF a role of a flow names a skill of a repository, or a ref of a flowverse that was fetched names the repository of a flow or a driver, THEN the daemon SHALL start `git` for it without `GIT_ASKPASS`, `SSH_ASKPASS`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `GIT_CONFIG_COUNT`, with `core.askPass` empty, and with `GH_TOKEN` and `GITHUB_TOKEN` only where the host is `github.com` or below `ghe.com`.
+WHEN it starts `git` for a repository that REQ-DAEMON-070 lists, the daemon SHALL do so without `GIT_ASKPASS`, `SSH_ASKPASS`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `GIT_CONFIG_COUNT`, with `core.askPass` empty, and with `GH_TOKEN` and `GITHUB_TOKEN` only where the host is `github.com` or below `ghe.com`.
 
 #### Scenario: A server that asks for a password
 - **GIVEN** `GIT_ASKPASS`, or `core.askPass` in the user's git configuration, naming a program that answers any question with a token, no credential helper, and a flow that names a skill at `https://elsewhere.example/skills`, whose server asks for a password
@@ -1427,6 +1427,40 @@ WHERE `HOME` is unset or empty, WHEN the daemon starts a process, the daemon SHA
 - **GIVEN** a daemon started with `HOME` as `/srv/other`
 - **WHEN** it starts a runner
 - **THEN** the environment of the runner has `HOME` as `/srv/other`
+
+### Requirement: REQ-DAEMON-070 What somebody else than the user named
+
+The daemon SHALL start `git` as REQ-DAEMON-053 says, whoever asks for it, for the repository of: a skill that a role of a flow names; what a ref of a flowverse that was fetched, or that a project's `.hmz/flows` names, names; what a flow that runs names by a `git+` URL; what a ref in a repository fetched as a driver names; and a flowverse that a project's `.hmz/flows` names by a `git+` URL.
+
+#### Scenario: A flow that another flow calls
+- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a flow that calls another as `git+https://elsewhere.example/flow`, whose server asks for a password
+- **WHEN** an epic of the first flow comes to that call
+- **THEN** the call fails, saying that the other could not be fetched, and that server got no token
+
+#### Scenario: A private flow that another flow calls
+- **GIVEN** a flow that calls another in a private repository by its `git+` URL, and a credential helper of the user's that has a sign-in kept for its host
+- **WHEN** an epic of the first flow comes to that call
+- **THEN** the other flow runs
+
+#### Scenario: The refs of a flowverse that a project names
+- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a project whose `.hmz/flows` names a flowverse in a directory of that project, with a ref to a flow at `git+https://elsewhere.example/flow`, whose server asks for a password
+- **WHEN** a client lists the flows of that flowverse, or installs that flow
+- **THEN** the flow is listed among what was passed over, or is not installed, saying why, and that server got no token
+
+#### Scenario: A driver behind a ref
+- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a repository at `https://team.example/driver` that holds a ref to a driver at `git+https://elsewhere.example/driver`, whose server asks for a password
+- **WHEN** a client calls `envdrivers.install` with the source `git+https://team.example/driver`
+- **THEN** the daemon answers `400`, installs nothing, and `elsewhere.example` got no token
+
+#### Scenario: A flowverse at a URL that a project names
+- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a project whose `.hmz/flows` names the flowverse `git+https://elsewhere.example/flows`, whose server asks for a password
+- **WHEN** a client calls `flowverses.fetch` for it in that project
+- **THEN** the daemon answers `400`, and that server got no token
+
+#### Scenario: A flowverse that both name
+- **GIVEN** the same project, and a user who added `git+https://elsewhere.example/flows` as a flowverse of their own by the same name
+- **WHEN** a client calls `flowverses.fetch` for it in that project
+- **THEN** the daemon hands `git` the user's sign-in as REQ-DAEMON-052 says
 
 ## Invariants
 

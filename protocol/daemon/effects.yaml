@@ -229,11 +229,11 @@ env:
     - GNUPGHOME  # by gpg and pass, under a credential helper
     - PASSWORD_STORE_DIR
     - GH_CONFIG_DIR  # by gh, as a credential helper
-    - GH_TOKEN  # the same; for a skill, and for what a ref of a flowverse names, only where its repository is on github.com or below ghe.com
+    - GH_TOKEN  # the same; for a repository somebody else than the user named (REQ-DAEMON-070) only where it is on github.com or below ghe.com
     - GITHUB_TOKEN  # as GH_TOKEN
     - GIT_CONFIG_GLOBAL  # which files git's settings are in
     - GIT_CONFIG_SYSTEM
-    - GH_ENTERPRISE_TOKEN  # by gh, for any other host; this and the rest never for a skill nor for what a ref of a flowverse names
+    - GH_ENTERPRISE_TOKEN  # by gh, for any other host; this and the rest never for a repository somebody else than the user named
     - GITHUB_ENTERPRISE_TOKEN
     - GIT_ASKPASS  # a program that answers for a password
     - SSH_ASKPASS  # the same, where GIT_ASKPASS is not set
