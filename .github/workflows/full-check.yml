@@ -5,7 +5,8 @@
 # Three-stage topology:
 #   1. `dispatch`: validates complete suite coverage, warms the shared Linux static musl debug
 #      binary cache once on miss, and emits the configurable runtime matrix (`ubuntu-0` to
-#      `ubuntu-8`, `macos-0`, `windows-0` — edit `RUNTIMES` below to rebalance tasks or add more).
+#      `ubuntu-8`, `macos-0` to `macos-2`, `windows-0` — edit `RUNTIMES` below to rebalance tasks
+#      or add more).
 #   2. `run`: executes every assigned task per runtime via `.github/scripts/ci-run-task.sh report`
 #      WITHOUT stopping early on failure, uploading `results/<runtime_id>.json`.
 #   3. `analyze`: downloads all runtime artifacts (`if: always()`), reconciles against `dispatch`'s
@@ -75,7 +76,7 @@ jobs:
         id: plan
         env:
           ONLY: ${{ inputs.runtimes }}
-          # Edit this single map to rebalance tasks across runtimes or add macos-1.
+          # Edit this single map to rebalance tasks across runtimes or add another.
           # tests/integration/test_core_ci_filters.py verifies complete package and topic coverage.
           RUNTIMES: |
             - id: ubuntu-0
@@ -240,7 +241,7 @@ jobs:
               needs_uv: true
               needs_node: true
               needs_rust: true
-              rust_cache_key: macos-all
+              rust_cache_key: macos-rust
               needs_static_caches: false
               needs_debug_bins: false
               needs_bwrap: false
@@ -249,6 +250,21 @@ jobs:
               tasks:
                 - runtime/macos-rust
                 - runtime/macos-desktop
+            - id: macos-1
+              os: macos-latest
+              timeout: 55
+              fetch_depth: 1
+              needs_uv: true
+              needs_node: true
+              needs_rust: true
+              rust_cache_key: macos-packages
+              needs_static_caches: false
+              needs_debug_bins: false
+              needs_bwrap: false
+              needs_landlock_kernels: false
+              run_musl_release: false
+              tasks:
+                - runtime/macos-programs
                 - hmz-flowrt
                 - hmz-sdk-python
                 - hmz-cli
@@ -256,6 +272,21 @@ jobs:
                 - hmz-web-py
                 - hmz-coganchor-py
                 - hmz-drivers
+            - id: macos-2
+              os: macos-latest
+              timeout: 55
+              fetch_depth: 1
+              needs_uv: true
+              needs_node: true
+              needs_rust: true
+              rust_cache_key: macos-integration
+              needs_static_caches: false
+              needs_debug_bins: false
+              needs_bwrap: false
+              needs_landlock_kernels: false
+              run_musl_release: false
+              tasks:
+                - runtime/macos-programs
                 - integration/core
                 - integration/daemon
                 - integration/tui
