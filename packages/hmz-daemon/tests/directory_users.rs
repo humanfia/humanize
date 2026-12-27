@@ -188,14 +188,13 @@ fn unknown(at: &str) -> String {
     format!("{at} cannot be read: {NO_HOME}")
 }
 
-/// The name an attached client that gives none is known by.
+/// The name that a client which gives none is known by as it attaches: the last of those there.
 fn called(client: &mut RpcClient, env: &IsolatedEnv) -> String {
     let given = json!({"workspace": env.workspace});
     client.does("epic.attach", given);
     let told = hears(client, "clients");
-    let names = told["clients"].as_array().unwrap();
-    assert_eq!(names.len(), 1, "{told}");
-    names[0]["name"].as_str().unwrap().to_owned()
+    let last = told["clients"].as_array().unwrap().last();
+    last.unwrap()["name"].as_str().unwrap().to_owned()
 }
 
 /// REQ-DAEMON-067: a home by a user's name.
@@ -423,8 +422,8 @@ fn req_daemon_068_an_answer_that_is_no_entry_of_hers() {
 }
 
 /// What a client asks while another's question waits for a `getent` that never ends: whether that
-/// was answered meanwhile, and the question itself in time, with what it was answered.
-fn meanwhile(system: &System, method: &str, params: &Value) -> (bool, Value) {
+/// was answered meanwhile, and the question itself in time, with what it was answered and who asked.
+fn meanwhile(system: &System, method: &str, params: &Value) -> (bool, Value, RpcClient) {
     let (mut first, mut second) = (system.client(), system.client());
     let _ = fs::remove_file(system.at("pids"));
     let asked = json!({"jsonrpc": "2.0", "id": 999, "method": method, "params": params});
@@ -450,7 +449,7 @@ fn meanwhile(system: &System, method: &str, params: &Value) -> (bool, Value) {
     eventually("getent and what it started are ended", || {
         !pids.iter().any(|one| processes::runs(*one))
     });
-    (waited && in_time, said)
+    (waited && in_time, said, first)
 }
 
 /// REQ-DAEMON-068: a directory service that does not answer holds up whoever asked for a user of
@@ -465,34 +464,27 @@ fn req_daemon_068_a_service_that_does_not_answer() {
     let mut command = system.hers(&["LOGNAME", "USER"]);
     command.env("TOKIO_WORKER_THREADS", "1");
     let _daemon = system.env.spawns(command);
-    let workspace = json!(system.env.workspace);
     let gone = unknown("~dana");
-    // Her name is what the last asks for, and it is asked for once.
-    let asks = [
-        ("paths.list", json!({"at": "~dana"}), Some((404, &*gone))),
-        (
-            "hosts.open",
-            json!({"workspace": "~dana"}),
-            Some((400, NO_HOME)),
-        ),
-        ("epic.attach", json!({ "workspace": workspace }), None),
-    ];
-    for (method, params, refusal) in asks {
+    for (method, params, refusal) in [
+        ("paths.list", json!({"at": "~dana"}), (404, &*gone)),
+        ("hosts.open", json!({"workspace": "~dana"}), (400, NO_HOME)),
+    ] {
         // A machine with much else to do may take longer over either than the daemon does.
-        let tries = if refusal.is_some() { 3 } else { 1 };
-        let held = (0..tries).any(|_| {
-            let (held, said) = meanwhile(&system, method, &params);
-            match refusal {
-                Some(refusal) => assert_eq!(refused(&said), refusal),
-                None => assert!(said.get("result").is_some(), "{said}"),
-            }
+        let held = (0..3).any(|_| {
+            let (held, said, _) = meanwhile(&system, method, &params);
+            assert_eq!(refused(&said), refusal);
             held
         });
         assert!(held, "{method}");
     }
+    // Her own name is asked for once.
+    let given = json!({"workspace": system.env.workspace});
+    let (held, said, first) = meanwhile(&system, "epic.attach", &given);
+    assert!(said.get("result").is_some(), "{said}");
+    assert!(held);
     let mut client = system.client();
-    let known = called(&mut client, &system.env);
-    assert_eq!(known, "somebody@cli");
+    assert_eq!(called(&mut client, &system.env), "somebody@cli#2");
+    drop(first);
     let own = format!("passwd {NUMBER}");
     let asked = system.asked().into_iter().filter(|one| *one == own);
     assert_eq!(asked.count(), 1, "whoever attaches next does not wait too");
