@@ -102,6 +102,7 @@ env:
     - DOCKER_HOST  # used by hmz's built-in docker and swarm drivers: whether docker's own daemon is on this machine
     - CUDA_VISIBLE_DEVICES  # hmz's built-in ssh driver, on the ssh host: the GPUs it is left with
   write:
+    - GIT_ASKPASS  # empty, for the git that `uv` starts for a driver's dependencies: whatever its version, it asks no program
     - GIT_CONFIG_COUNT  # for the git that `uv` starts for a driver's dependencies: one setting, in place of any given so
     - GIT_CONFIG_KEY_0  # core.askPass
     - GIT_CONFIG_VALUE_0  # empty

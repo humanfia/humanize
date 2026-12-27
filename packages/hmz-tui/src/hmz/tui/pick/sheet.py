@@ -522,8 +522,12 @@ class Sheet[T](ModalScreen[T | None]):
     def _settles_focus(self) -> None:
         """Puts the focus on the list, or on the bar where the list has nothing to land on.
 
-        Which on a list with nothing in it is the button that adds the first thing.
+        Which on a list with nothing in it is the button that adds the first thing. What a
+        list was read for may come once the sheet is closed, and there is nothing left to
+        put the focus on.
         """
+        if not self._up():
+            return
         listing = self.query_one("#choices", OptionList)
         if listing.display and any(not one.disabled for one in listing.options):
             listing.focus()

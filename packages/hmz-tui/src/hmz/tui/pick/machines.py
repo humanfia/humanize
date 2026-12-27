@@ -255,7 +255,12 @@ class Machines(Pages):
             self._drops_machine(one)
 
     async def _dropped_over(self, key: str, title: str, values: list[Value]) -> str:
-        """Drops a list over one of the buttons, and answers with what was picked, or ""."""
+        """Drops a list over one of the buttons, and answers with what was picked, or "".
+
+        Nothing is where the page was closed while what is on the list was read.
+        """
+        if not self._up():
+            return ""
         showing = cast(
             "App[None]",
             self.app,  # pyright: ignore[reportUnknownMemberType]

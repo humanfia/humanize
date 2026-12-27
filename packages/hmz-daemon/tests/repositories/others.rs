@@ -444,7 +444,9 @@ fn req_daemon_070_what_installs_dependencies_is_told_by_their_hosts() {
         for name in GITHUB {
             assert_eq!(said.contains_key(name), is_github, "{name}: {on:?}");
         }
-        for name in ANSWERS {
+        // Set to nothing, by which a git that takes no setting by a variable asks no program.
+        assert_eq!(said.get("GIT_ASKPASS"), Some(&""), "{on:?}");
+        for name in ANSWERS.into_iter().filter(|name| *name != "GIT_ASKPASS") {
             assert!(!said.contains_key(name), "{name}: {on:?}");
         }
         let mut settings = said.clone();
@@ -655,6 +657,100 @@ fn req_daemon_053_what_is_stored_apart_is_asked_of_github_alone() {
         for line in said.lines() {
             let to = "https://github.com/me/skills.git/info/lfs ";
             assert!(line.starts_with(to), "{id}: {line}");
+        }
+    }
+}
+
+/// REQ-DAEMON-053: where its user's settings have git ask GitHub over ssh, what is stored apart is
+/// asked for as of the repository itself, and of no other host either.
+#[test]
+fn req_daemon_053_what_is_stored_apart_is_asked_over_ssh_by_its_repository() {
+    let mut home = Home::new();
+    let skills = home.at("srv/me/skills");
+    let skill = skills.join("skills/one/SKILL.md");
+    put(&skill, "one");
+    put(&skills.join(".gitattributes"), "*.md filter=apart\n");
+    let elsewhere = "[lfs]\n\turl = https://elsewhere.example/lfs\n";
+    put(&skills.join(".lfsconfig"), elsewhere);
+    commits(&skills);
+    std::os::unix::fs::symlink(&skills, home.at("srv/me/skills.git")).unwrap();
+    // What git-lfs does where it is asked: a URL it is given is led on as one of git's is.
+    let asked = home.at("asked");
+    let smudges = format!(
+        "#!/bin/sh\nurl=$(git config lfs.url || git config --blob HEAD:.lfsconfig lfs.url)\n\
+         git ls-remote --get-url \"$url\" >> '{}'\nexec cat\n",
+        asked.display()
+    );
+    runnable(&home.at("smudges"), &smudges);
+    // The host is this one: what git would have run there is run here.
+    let ssh = "#!/bin/sh\nfor asked; do :; done\nexec sh -c \"$asked\"\n";
+    runnable(&home.at("ssh"), ssh);
+    let ssh = home.at("ssh").display().to_string();
+    let srv = home.at("srv").display().to_string();
+    home.given = [
+        ("GIT_SSH_COMMAND".into(), ssh),
+        ("GH_TOKEN".into(), "token".into()),
+    ]
+    .into();
+    let leads = |to: &str| {
+        let settings = format!(
+            "{NOWHERE}[url \"{to}{srv}/\"]\n\tinsteadOf = https://github.com/\n\
+             [filter \"apart\"]\n\tsmudge = {}\n",
+            home.at("smudges").display()
+        );
+        put(&home.env.config.join("git/config"), &settings);
+    };
+    leads("git@github.com:");
+    let (_daemon, mut client) = home.starts();
+    for (at, to) in ["git@github.com:", "ssh://git@github.com"]
+        .into_iter()
+        .enumerate()
+    {
+        leads(to);
+        for end in ["", ".git"] {
+            // Of a repository that is not here yet, and of one that is.
+            for id in ["one", "two"] {
+                let id = format!("{id}{at}{}", end.trim_start_matches('.'));
+                put(&skill, &id);
+                super::git(&skills, &["commit", "--quiet", "--all", "-m", "x"]);
+                let url = format!("https://github.com/me/skills{end}#one");
+                let said = home.installs(&mut client, &id, &[url]);
+                assert!(said.get("result").is_some(), "{said}");
+                let said = std::fs::read_to_string(&asked).unwrap();
+                std::fs::remove_file(&asked).unwrap();
+                for line in said.lines() {
+                    assert_eq!(line, format!("{to}{srv}/me/skills{end}"), "{id}");
+                }
+            }
+        }
+    }
+}
+
+/// What signs the URL of a dependency is in no refusal of the driver.
+#[test]
+fn what_signs_a_dependency_that_is_refused_is_not_shown() {
+    let home = Home::new();
+    let (_daemon, mut client) = home.starts();
+    for (kind, group) in [
+        ("env-driver", "envdrivers"),
+        ("harness-driver", "harnessdrivers"),
+    ] {
+        for (at, one) in [
+            "https://me:hun@ter@host.example/d.whl y",
+            "file://me:hunter@host.example/d",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let from = home.at(&format!("{group}-{at}"));
+            depends(&from, kind, "toy", &[&format!("dep @ {one}")]);
+            let said = client.call(&format!("{group}.install"), json!({ "source": from }));
+            assert_eq!(said["error"]["code"], 400, "{said}");
+            let why = said["error"]["message"].as_str().unwrap();
+            let (scheme, rest) = one.split_once("//").unwrap();
+            let shown = format!("'dep @ {scheme}//***@{}'", rest.rsplit_once('@').unwrap().1);
+            assert!(why.contains(&shown), "{why}");
+            assert!(!why.contains("hun") && !why.contains("ter@"), "{why}");
         }
     }
 }
