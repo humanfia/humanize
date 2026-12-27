@@ -45,7 +45,7 @@ filesystem:
     - /proc/self/exe  # Linux, metadata: the file this program runs as, which those paths are told against
     - /proc/self/status  # verify PID numbering before supervision or a callback's ancestor search
     - /proc/sys/kernel/yama/ptrace_scope  # Linux: whether Yama lets the loopback supervisor take a tracee's descriptor, read once per process with Landlock's other probes, where a fence may be put up with Landlock
-    - /proc/self/mountinfo  # bubblewrap: find other procfs mounts, and devpts mounts but where a fence keeps this machine's /dev, under recursive binds; Landlock: find the devpts mounts to carve out
+    - /proc/self/mountinfo  # bubblewrap: find other procfs mounts, and devpts mounts but where a fence keeps this machine's /dev, under recursive binds; Landlock: find the devpts mounts to carve out, and each place a machine directory or a part of it is mounted at, to hide it from a flow's worker
     - "{mount:devpts}"  # Linux, metadata: Landlock, whether this user can reach the mount point by name, as only one it can reach is carved out of a fence's grants; bubblewrap, whether one a grant exposes can be reached and is a directory, to mask it
     - /proc/self/fd/  # bubblewrap: list inherited descriptors when close_range is unavailable
     - /proc/*/environ  # `internal tools|hook|cli`, Linux: HMZ_CALLBACK of the nearest process above that has it
@@ -137,10 +137,12 @@ filesystem:
     - "{target:mirrors}/**"  # an exec:// target's `mirrors`
     - "{client:exports}/**"  # an anchor's writes, by atomic replacement
     - /proc/self/fd/*  # an anchor's mode change, Linux: made through the descriptor it holds of the export's entry, which no link can redirect
-    - /proc/self/setgroups  # Landlock, Linux: denied in the user namespace of a fence's own that holds its pseudo-terminals, and in the child process that checks such a namespace can be made
+    - /proc/self/setgroups  # Landlock, Linux: denied in the user namespace of a fence's own that holds its pseudo-terminals, or in which the machine directory is hidden from a flow's worker, and in the child process that checks such a namespace can be made
     - /proc/self/uid_map  # the same: the user's own uid, mapped in it
     - /proc/self/gid_map  # the same: the user's own gid
     - /dev/pts  # the same: a devpts instance of the fence's own, mounted in that namespace's mount namespace, whose mounts keep receiving what this machine mounts later
+    - ${XDG_RUNTIME_DIR}/hmz  # the same, for a flow's worker: a read-only tmpfs of the fence's own, mounted in that mount namespace alone, holding what the fence grants beneath it, bound where it was; so too at each other place the directory is mounted at, and over each mount of a part of it, or /dev/null bound there where that part is no directory
+    - ${TMPDIR}/hmz-{uid}  # the same
     - ${XDG_STATE_HOME}/hmz/machine-id
     - ${XDG_RUNTIME_DIR}/hmz/machine-id
     - ${TMPDIR}/hmz-{uid}/machine-id
