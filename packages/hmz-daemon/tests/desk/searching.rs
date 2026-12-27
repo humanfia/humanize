@@ -361,8 +361,15 @@ async fn req_daemon_063_a_glob_brings_back_no_ignored_file() {
     let work = root.path().join("work");
     std::fs::create_dir(&work).unwrap();
     repository(&work);
-    put(&work, ".gitignore", "dist/\nodd*.js\n");
-    for name in ["src/a.js", "src/b.txt", "dist/a.js", "dist/b.txt"] {
+    // `rg` brings back an ignored directory only for a glob that fits the directory itself.
+    put(&work, ".gitignore", "dist/\nodd*.js\n*.out.js\n");
+    for name in [
+        "src/a.js",
+        "src/b.txt",
+        "src/a.out.js",
+        "dist/a.js",
+        "dist/b.txt",
+    ] {
         put(&work, name, "a needle\n");
     }
     // A name a Mac's file system does not take.
@@ -374,16 +381,21 @@ async fn req_daemon_063_a_glob_brings_back_no_ignored_file() {
     let with = with_rg(&work, &root.path().join("tools"));
     for machine in [Some(without), with].into_iter().flatten() {
         let (_doing, client) = going(machine).await;
-        for (glob, held) in [
-            ("*.js", &["src/a.js"][..]),
-            ("**/*.js", &["src/a.js"]),
-            ("", &["src/a.js", "src/b.txt"]),
-        ] {
+        let mut every = Vec::new();
+        for glob in ["*.js", "**/*.js", "dist/*", "*", ""] {
             let asked = json!({"query": "needle", "glob": glob});
             let said = client.asks("env.search", asked).await;
-            let paths: Vec<_> = found(&said).into_iter().map(|one| one.0).collect();
-            assert_eq!(paths, held, "{glob}");
+            let paths = found(&said).into_iter().map(|one| one.0);
+            every.push((glob, paths.collect::<Vec<_>>().join(" ")));
         }
+        let held = [
+            ("*.js", "src/a.js"),
+            ("**/*.js", "src/a.js"),
+            ("dist/*", ""),
+            ("*", "src/a.js src/b.txt"),
+            ("", "src/a.js src/b.txt"),
+        ];
+        assert_eq!(every, held.map(|(glob, paths)| (glob, paths.to_owned())));
         let asked = json!({"query": "one more thing", "glob": "*.js"});
         let said = client.asks("env.search", asked).await;
         assert_eq!(said["matches"], json!([]));
