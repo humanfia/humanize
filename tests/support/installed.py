@@ -70,13 +70,20 @@ class Installation:
     @contextmanager
     def kept_from_writing(self) -> Generator[None]:
         """Has nobody write there, as where another user installed it."""
-        every = [Path(at) for at, _, _ in os.walk(self.home)]
-        for one in every:
-            one.chmod(0o555)
+        closed: list[Path] = []
+        left = [self.home]
         try:
+            while left:
+                closed.append(left.pop())
+                # Before it is looked into: none can be put there after, and be missed.
+                closed[-1].chmod(0o555)
+                with os.scandir(closed[-1]) as every:
+                    left += [
+                        Path(one) for one in every if one.is_dir(follow_symlinks=False)
+                    ]
             yield
         finally:
-            for one in every:
+            for one in closed:
                 one.chmod(0o755)
 
 

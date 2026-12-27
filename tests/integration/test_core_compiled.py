@@ -97,8 +97,6 @@ def here(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Here]:
         if not name.startswith("PYTHON"):
             monkeypatch.setenv(name, value)
     made.env["HMZ_PYTHON"] = made.installation.python
-    made.controls()
-    made.daemon()
     try:
         yield made
     finally:
@@ -110,7 +108,13 @@ def holds[T](here: Here, at: Path, does: Callable[[], T]) -> None:
     with here.installation.kept_from_writing():
         if os.access(here.installation.library, os.W_OK):
             pytest.skip("whoever runs this may write anywhere")
+        # Not before: as it starts, the daemon starts Pythons of the installation by itself.
+        here.controls()
+        here.daemon()
         said = does()
+        # Answered once each driver of a harness has said what it is, in a Python of its own.
+        with Client.local() as client:
+            assert client.harnesses.skills()
         # Nor anywhere else, however that is laid out.
         assert list(at.rglob("*.pyc")) == []
     assert does() == said
