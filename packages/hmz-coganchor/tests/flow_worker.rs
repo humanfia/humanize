@@ -112,7 +112,9 @@ impl Node {
         }
     }
 
-    /// Starts the flow `flow`, and says what it was answered.
+    /// Starts the flow `flow`, and says what it was answered. A fence makes the worker a machine
+    /// directory where its `env` puts one: with no `TMPDIR` that is `/tmp`, where one left behind
+    /// has Landlock refuse the fences of the tests run next.
     fn starts(&mut self, flow: &str, fence: &Value, env: &Value, argv: &[&str]) -> Value {
         let asked = json!({"flow": flow, "argv": argv, "env": env, "fence": fence});
         self.ok("flow.start", asked)
@@ -562,7 +564,7 @@ fn req_coganchor_011_a_worker_connects_to_no_shared_ssh_connection() {
         fences.push(json!({"rules": rules, "online": true}));
         let [asked, looked] = [json!(sockets).to_string(), json!(places).to_string()];
         let argv = ["/usr/bin/python3", "-c", MASTERS, &asked, &looked];
-        let env = json!({"PATH": "/usr/bin:/bin", "HOME": "/"});
+        let env = json!({"PATH": "/usr/bin:/bin", "HOME": "/", "TMPDIR": node.root.join("tmp")});
         let mut backends = Vec::new();
         for (at, fence) in fences.iter().enumerate() {
             let flow = format!("f{at}");
@@ -599,7 +601,7 @@ fn req_coganchor_016_the_log_goes_by_what_became_of_the_worker() {
     let mut node = Node::of(dir, root, line, "run");
     let machine = node.machine();
     // By default its home would be that of the root it is not.
-    let env = json!({"PATH": "/usr/bin:/bin", "HOME": "/"});
+    let env = json!({"PATH": "/usr/bin:/bin", "HOME": "/", "TMPDIR": node.root.join("tmp")});
     let finds = ["/usr/bin/python3", "-c", FINDS, machine.to_str().unwrap()];
     let argv: Vec<&str> = finds.into_iter().chain(["node.sock"]).collect();
     let limit = "/proc/sys/user/max_user_namespaces";
@@ -655,7 +657,9 @@ fn stands(node: &mut Node, fence: &Value, cwd: &Path) -> Value {
     let [beside, record] = [&beside, &record].map(|one| one.to_str().unwrap());
     let asked = json!({
         "flow": "one", "fence": fence, "cwd": cwd,
-        "env": {"PATH": "/usr/bin:/bin", "HOME": node.root.join("home")},
+        "env": {
+            "PATH": "/usr/bin:/bin", "HOME": node.root.join("home"), "TMPDIR": node.root.join("tmp"),
+        },
         "argv": ["/usr/bin/python3", "-c", STANDS, beside, record],
     });
     node.ok("flow.start", asked);
@@ -740,7 +744,7 @@ fn has_a_socket_beneath_a_long_path(at: &Path) {
     let line = Command::new(env!("CARGO_BIN_EXE_coganchor"));
     let mut node = Node::of(dir, root, line, "run");
     let machine = node.machine();
-    let env = json!({"PATH": "/usr/bin:/bin"});
+    let env = json!({"PATH": "/usr/bin:/bin", "TMPDIR": node.root.join("tmp")});
     let argv = ["/usr/bin/python3", "-c", FINDS, machine.to_str().unwrap()];
     let mut fences = vec![
         ("open", json!({})),
