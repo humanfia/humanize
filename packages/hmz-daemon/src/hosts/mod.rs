@@ -309,26 +309,26 @@ impl Hosts {
         if hosted.let_go.set(()).is_err() {
             return;
         }
-        let (mine, releasing) = {
+        let (is_last, releasing) = {
             let mut state = lock(&self.state);
             let before = state.held.len();
             state.held.retain(|one| !Arc::ptr_eq(one, hosted));
             let mine = state.held.len() < before;
-            if mine {
-                if let Some(last) = hosted.last.get() {
-                    state.left.push_back((hosted.key(), last.clone()));
-                    if state.left.len() > LEFT {
-                        state.left.pop_front();
-                    }
-                }
-                if !hosted.slot.is_empty() && !hosted.is_ai() {
-                    state.gone.insert(hosted.key());
+            // A new one may hold the slot already, this one's link being read to its end only now.
+            let is_last = mine && state.find(&hosted.workspace, &hosted.slot).is_none();
+            if mine && let Some(last) = hosted.last.get() {
+                state.left.push_back((hosted.key(), last.clone()));
+                if state.left.len() > LEFT {
+                    state.left.pop_front();
                 }
             }
+            if is_last && !hosted.slot.is_empty() && !hosted.is_ai() {
+                state.gone.insert(hosted.key());
+            }
             state.since = Some(Instant::now());
-            (mine, state.releasing)
+            (is_last, state.releasing)
         };
-        if let Some(ai) = self.ai.get().filter(|_| mine && hosted.is_ai()) {
+        if let Some(ai) = self.ai.get().filter(|_| is_last && hosted.is_ai()) {
             ai.went(&hosted.slot);
         }
         let subs: Vec<_> = lock(&hosted.subs).values().cloned().collect();

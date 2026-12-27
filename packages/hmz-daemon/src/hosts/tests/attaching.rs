@@ -150,3 +150,50 @@ async fn req_daemon_020_one_behind_is_told_nothing_past_what_it_missed() {
     };
     assert_eq!(gone["why"], "too far behind; attach again");
 }
+
+/// REQ-DAEMON-025: a slot that a new host holds already is not taken as gone with the one before,
+/// whose link is still read for what it said last, and is once the new one goes.
+#[tokio::test(start_paused = true)]
+async fn a_slot_goes_with_the_host_that_holds_it() {
+    let daemon = Daemon::new();
+    let hosts = daemon.hosts();
+    let talks = Talks::new(false);
+    hosts.converses(talks.clone());
+    let went = |slot: &str| {
+        let said = lock(&talks.said).clone();
+        let of_ai = said.iter().filter(|one| **one == format!("went {slot}"));
+        (hosts.gone("/work", slot), of_ai.count())
+    };
+    for slot in ["chat:0a", "exec:0a", "ai:0a"] {
+        // It can be written to no more, and has not come to its end.
+        let (mut old, from) = tokio::io::duplex(1 << 16);
+        let (_, to) = tokio::io::duplex(1 << 16);
+        let session = Sessions::admit(&daemon.app, (from, to), Carried::local(), || true);
+        let said = json!({
+            "workspace": "/work", "slot": slot, "pid": 1, "started": "", "protocol": "4.16.0",
+            "version": "9999.0",
+        });
+        hosts.hello(&session.unwrap(), &said).unwrap();
+        let before = hosts.get("/work", slot).unwrap();
+        before.peer.notify("nobody", json!({})).unwrap();
+        waits(|| before.peer.is_closed()).await;
+        assert!(before.let_go.get().is_none(), "it has gone already");
+
+        let (far, _asked) = daemon.dials(slot, "9999.0");
+        let last = "{\"jsonrpc\":\"2.0\",\"method\":\"went\",\"params\":{\"pid\":1}}\n";
+        old.write_all(last.as_bytes()).await.unwrap();
+        drop(old);
+        waits(|| before.let_go.get().is_some()).await;
+        let now = hosts.get("/work", slot).expect("the new one is held");
+        assert!(!Arc::ptr_eq(&now, &before));
+        assert_eq!(went(slot), (false, 0), "{slot}");
+        // What the one before said last is told all the same.
+        let left = hosts.left();
+        assert_eq!(left, [(now.key(), json!({"pid": 1}))]);
+
+        far.close();
+        waits(|| hosts.get("/work", slot).is_none()).await;
+        let is_ai = slot.starts_with("ai:");
+        waits(|| went(slot) == (!is_ai, usize::from(is_ai))).await;
+    }
+}
