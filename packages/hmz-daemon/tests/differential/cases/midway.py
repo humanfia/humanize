@@ -14,6 +14,7 @@ from .chat import (
     holds,
     listens,
     looked,
+    reaches,
     talker,
     waits,
 )
@@ -210,6 +211,7 @@ def attached_to(on: Side) -> None:
     for one in queued:
         if one["text"] != "for another":
             client.call("epic.unsay", sub=sub, id=one["id"])
+    reaches(on)
     (on.project / "go").touch()
     client.call("epic.answer", sub=sub, question=question, value={"verdict": "merge"})
     client.until(ended)

@@ -78,12 +78,16 @@ def codex() -> str:
 
 #: What the stand-in does besides: a prompt `wait` is answered with the next one it is told, one of
 #: `hold` once there is a file `go` beside it, at `crash` it then dies with no word of why, and to
-#: what tells it to `say nothing` it does.
+#: what tells it to `say nothing` it does. That it was told more before `go`, which it takes up only
+#: after, is a file `told` beside its logs.
 MORE = """
 def goes():
+    import select
     import time
 
     while not pathlib.Path("go").exists():
+        if select.select([sys.stdin], [], [], 0)[0]:
+            (own / "told").touch()
         time.sleep(0.02)
 
 
@@ -163,6 +167,15 @@ def waits(on: Side, until: Callable[[], object]) -> None:
         assert time.monotonic() < over, "it never came to be"
         time.sleep(0.05)
     del on.kept[kept:]
+
+
+def reaches(on: Side) -> None:
+    """Waits until the stand-in, at `hold`, was told something more.
+
+    A line is said to be given before it is written, and is the next turn's where this one ends
+    first.
+    """
+    waits(on, (on.root / "claude/told").exists)
 
 
 def holds(
@@ -416,6 +429,7 @@ def queued(on: Side) -> None:
     client.until(works)
     client.call("chat.say", **at, text="first")
     client.call("chat.say", **at, text="second")
+    reaches(on)
     (on.project / "go").touch()
     client.until(listens)
     client.until(listens)
@@ -432,7 +446,7 @@ def taken_up(on: Side) -> None:
     client.call("chat.say", **at, text="hold")
     client.until(works)
     client.call("chat.say", **at, text="first")
-    client.until(lambda one: one["type"] == "waiting" and one["given"])
+    reaches(on)
     (on.project / "go").touch()
     client.until(listens)
     client.call("chat.say", **at, text="")

@@ -9,13 +9,16 @@ Beside this file, `can.json` is what the driver says it is capable of, `refuses`
 hello, while there is a `mute` it answers no hello, while there is a `silent` it does not say what
 it is, while there is an `unopened` no sandbox is opened, and while there is a `held` none is
 closed. While there is a `closing`, it is closing what it opened after its input ended, which it
-says by a `began`, and it then makes `closed` as the last it does.
+says by a `began`, and it then makes `closed` as the last it does. Where there is a `leaves`, it
+starts a program as it is said hello to that holds its output open for a while, whatever becomes
+of it.
 
 Every message heard is kept in `heard.jsonl` beside this file, with the process's own pid.
 """
 
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -79,6 +82,10 @@ def serve(number: object, method: str, params: dict) -> dict:
             refuses = Path(__file__).with_name("refuses")
             if refuses.exists():
                 raise RefusedError("EnvUnavailable", refuses.read_text())
+            leaves = Path(__file__).with_name("leaves")
+            if leaves.exists():
+                leaves.unlink()
+                subprocess.Popen(["sleep", "5"], stdin=subprocess.DEVNULL)
             return {"protocol": "1"}
         case "driver.info":
             while Path(__file__).with_name("silent").exists():

@@ -19,7 +19,7 @@ const LISTED: usize = 32 << 20;
 const LINE: usize = 1000;
 
 const FIND: &str = include_str!("find.sh");
-const SEARCH: &str = include_str!("search.sh");
+const SEARCH: &str = concat!(include_str!("each.sh"), include_str!("search.sh"));
 
 fn limited(said: &Map<String, Value>, (most, usual): (i64, i64)) -> Result<usize, Failure> {
     Ok(int(said, "limit", usual)?.clamp(1, most) as usize)

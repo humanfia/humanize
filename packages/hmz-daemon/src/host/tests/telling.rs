@@ -216,3 +216,25 @@ async fn every_frontend_is_let_go_of_at_once() {
     }
     assert_eq!(held.host.status()["attached"], 0);
 }
+
+/// REQ-DAEMON-025: one who attaches just as an idle host was to close keeps it up, and is not let
+/// go of at once; one who comes after is refused.
+#[tokio::test(start_paused = true)]
+async fn one_who_comes_as_an_idle_host_closes_keeps_it() {
+    let held = held("", []);
+    assert!(!held.host.closes_idle(|| false).await);
+    let mut came = None;
+    let comes = || {
+        came = Some(held.attach(None));
+        true
+    };
+    let closed = held.host.closes_idle(comes).await;
+    let (client, told) = came.unwrap();
+    assert!(of(&told, "gone").is_empty(), "it is let go of at once");
+    assert!(!closed && !held.host.is_closed());
+    held.host.detach(&client);
+    assert!(held.host.closes_idle(|| true).await);
+    let heard: Heard = Arc::new(|_| ());
+    let late = held.host.attach("late", "cli", heard, true, None);
+    assert_eq!(late, None);
+}

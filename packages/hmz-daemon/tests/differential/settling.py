@@ -238,7 +238,7 @@ def _number(said: str) -> str:
     return "<float>" if "." in said else "<int>"
 
 
-def are_shared(said: dict[str, Any]) -> bool:
+def are_shared(said: dict[str, Any], on: Side) -> bool:
     """Whether two runs drew one name for an agent, of which nothing says whose it is then.
 
     A name is given once by a process, and each half of the time is one of a few: two processes
@@ -259,7 +259,9 @@ def are_shared(said: dict[str, Any]) -> bool:
                 names = [one["agent"]]
             if run and any(drawn.setdefault(name, run) != run for name in names):
                 return True
-    return False
+    return any(
+        drawn.setdefault(name, run) != run for run, names in on.drawn for name in names
+    )
 
 
 def settled(said: dict[str, Any], on: Side) -> Any:
