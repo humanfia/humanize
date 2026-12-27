@@ -6,7 +6,7 @@
 # {self} is this program's own path: the one the kernel names, and that path with a trailing ` (deleted)` removed.
 # {bwrap} is a `bwrap` looked for: in each absolute directory of the PATH, then the fixed places /usr/bin/bwrap, /usr/local/bin/bwrap and /bin/bwrap.
 # {mount:devpts} is each place /proc/self/mountinfo lists a devpts as mounted at.
-# {seat:env} and {seat:cwd} are the environment and the directory a `--seat` pipe hands over (`cog --plain`, `internal fence --relay`).
+# {seat:env} and {seat:cwd} are the environment and the directory a `--seat` pipe hands over (`cog --plain`, `internal fence`).
 # {self:env} is this process's own environment, every variable of it.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # {harness:sessions} is the directory a harness's sessions are kept in where that is not its real
@@ -39,7 +39,7 @@ filesystem:
     - /cores  # the same, on macOS
     - "{fence:readable}/**"  # what a fence lets its program read
     - "{client:cwd}"  # procs.run's working directory: resolved where it leads (every name on the way looked up, links followed) by the controller, for the plain cog it hands it to (`--seat`)
-    - "{seat:cwd}"  # the directory `cog --plain --seat` is handed: resolved where it leads by the cog
+    - "{seat:cwd}"  # the directory `cog --plain --seat` is handed: resolved where it leads by the cog; and that `internal fence --policy --seat` is handed, where bubblewrap puts its fence up
     - "{fence:cwd}"  # a fenced program's working directory, and the directory its PWD names: looked at, and the first resolved where it leads, by the wrapper outside a bubblewrap fence, to name it as bubblewrap does
     - /dev/fd  # macOS, metadata: what is acted on for an agent outside its fence is never beneath it, told by device and inode
     - /.vol  # the same
@@ -409,7 +409,7 @@ env:
     # dynamic env var pattern: {client:preload} # the variable `--preload` names, `--require` added to it; by the preload, its `--require` taken out again in a program it is not about
     - HMZ_PRELOAD_IN  # by the preload, for what its program starts; removed by it in a program it is not about
     # dynamic env var pattern: {client:env} # a client's `env`, on the program of `turns.start` (`turn.start`), `procs.run` or `exec.start`
-    # dynamic env var pattern: {seat:env} # on the program `cog --plain --seat` or `internal fence --relay --seat` starts; and its PATH, HOME, TMPDIR, TEMP, TMP and XDG_RUNTIME_DIR, as `cog --plain`'s own, those missing or (TMPDIR, TEMP, TMP) not absolute removed
+    # dynamic env var pattern: {seat:env} # on the program `cog --plain --seat` or `internal fence --seat` (`--relay` or `--policy`) starts; and its PATH, HOME, TMPDIR, TEMP, TMP and XDG_RUNTIME_DIR, as `cog --plain`'s own, those missing or (TMPDIR, TEMP, TMP) not absolute removed; and its PATH, as that of `internal fence --policy`, whose other variables stay its own
     # dynamic env var pattern: {arg:home-variable} # the variable `--home` names, on an agent with a virtual home
     - DOCKER_HOST  # removed, for an endpoint other than `local`
     - DOCKER_CONTEXT
@@ -479,8 +479,8 @@ subprocess:
     - "fd://{arg:report}"  # `internal fence --relay --report`: why the relay starts nothing, to the wrapper outside
     - "fd://{arg:inward}"  # `internal fence --relay --inward`: each connection to a fence's listen port, handed by the wrapper outside to the relay inside, with the port
     - "fd://{arg:ready}"  # `internal fence --relay --ready`: one byte to the wrapper outside once the relay is set up, closed before the program starts
-    - "fd://{arg:seat}"  # `cog --plain --seat` and `internal fence --relay --seat`: the program's working directory and environment, handed by what starts the helper (the controller's `procs.run`, the wrapper outside a bubblewrap fence), the helper (`cog --plain`, bubblewrap) itself started from / with no environment
-    - "fd://{arg:fenced-fd}"  # `internal fence --fenced-fd`: what put the fence up, one line to the anchor that runs it, closed before the program runs
+    - "fd://{arg:seat}"  # `cog --plain --seat` and `internal fence --seat` (`--relay` or `--policy`): the program's working directory and environment, handed by what starts the helper (the controller's `procs.run`, the wrapper outside a bubblewrap fence, the node that starts a flow's worker), the helper (`cog --plain`, bubblewrap) itself started from / with no environment; the `internal fence --policy` a node starts has the node's environment, and starts in the worker's directory
+    - "fd://{arg:fenced-fd}"  # `internal fence --fenced-fd`: what put the fence up, one line to the anchor or the node that runs it, closed before the program runs
     - unix://{fence:relay}/out-*.sock  # the relay inside a bubblewrap fence that cuts the network, to the wrapper's socket for the proxy
 
 system:

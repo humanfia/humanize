@@ -177,6 +177,11 @@ WHEN `coganchor node` with `--cap flow` handles `flow.start`, the node SHALL lau
 - **WHEN** a client connects to `s` presenting token `T2` or a non-matching peer UID
 - **THEN** the node closes the connection without writing any response bytes or forwarding a `flow.callback` call
 
+#### Scenario: The worker's environment does not draw its fence
+- **GIVEN** a running `coganchor node --cap flow` and a `flow.start` whose `env` names neither the node's `XDG_RUNTIME_DIR` nor any `TMPDIR`
+- **WHEN** the node launches the flow worker process inside its fence
+- **THEN** the fence keeps the worker out of the node's own machine directory but for the worker's socket, none is made where `env` alone would have it (`/tmp/hmz-{uid}`), and the node's `XDG_RUNTIME_DIR` is not in the worker's environment
+
 ### Requirement: REQ-COGANCHOR-012 Controller flow lifecycle and scope grant RPCs
 
 WHEN a daemon session invokes `flows.start`, `flows.stop`, or `flows.grant_scope` on `coganchor controller`, the controller SHALL orchestrate the flow worker lifecycle and scope grants over the existing `coganchor node` control channel without exposing any network endpoint on `hmz daemon`.
