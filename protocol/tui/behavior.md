@@ -84,3 +84,9 @@ WHEN it writes `settings.toml`, the TUI SHALL hold an exclusive lock on `.settin
 - **Verification:** `contract`
 
 The TUI SHALL terminate exclusively with exit status codes documented in `protocol/tui/hmz-tui.1.scd`.
+
+### Invariant: INV-TUI-002 Programs its scripts start
+- **Category:** `security`
+- **Verification:** `contract`
+
+The terminal interface SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/tui/effects.yaml`.
