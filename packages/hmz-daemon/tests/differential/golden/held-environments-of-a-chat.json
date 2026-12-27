@@ -122,6 +122,7 @@
    "params": {
     "env": "workspace",
     "limit": 1,
+    "path": "a/b",
     "pattern": "[no]",
     "slot": "chat:<hex 2>",
     "workspace": "<root>/project"
@@ -130,7 +131,7 @@
     "matches": [
      {
       "line": 1,
-      "path": "landed.txt",
+      "path": "a/b/note",
       "text": "one"
      }
     ],
@@ -217,6 +218,7 @@
    "params": {
     "env": "nowhere",
     "limit": 1,
+    "path": "a/b",
     "pattern": "[no]",
     "slot": "chat:<hex 2>",
     "workspace": "<root>/project"

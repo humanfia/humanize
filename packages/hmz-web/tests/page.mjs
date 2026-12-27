@@ -34,6 +34,9 @@ class El extends EventTarget {
   getAttribute(name) {
     return this.attributes[name] ?? null
   }
+  hasAttribute(name) {
+    return name in this.attributes
+  }
   removeAttribute(name) {
     delete this.attributes[name]
   }
@@ -70,6 +73,13 @@ class El extends EventTarget {
   replaceChildren(...kids) {
     for (const kid of [...this.kids]) kid.remove()
     this.append(...kids)
+  }
+  /** Another like it, with others like all it holds. */
+  cloneNode() {
+    const copy = new El(this.tagName, this.text)
+    for (const [name, value] of Object.entries(this.attributes)) copy.setAttribute(name, value)
+    copy.append(...this.kids.map((kid) => kid.cloneNode()))
+    return copy
   }
   /** The elements it holds, its texts left out. */
   get children() {

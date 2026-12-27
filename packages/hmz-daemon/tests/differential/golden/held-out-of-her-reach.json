@@ -94,7 +94,7 @@
    "method": "chat.say",
    "params": {
     "slot": "ai:<hex 2>",
-    "text": "[[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/other\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"limit\": 1}}]]",
+    "text": "[[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/other\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"path\": \"a/b\", \"limit\": 1}}]]",
     "workspace": "<root>/project"
    },
    "result": {},
@@ -144,7 +144,7 @@
    "method": "chat.say",
    "params": {
     "slot": "ai:<hex 2>",
-    "text": "[[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/project\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"limit\": 1}}]]",
+    "text": "[[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/project\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"path\": \"a/b\", \"limit\": 1}}]]",
     "workspace": "<root>/project"
    },
    "result": {},
@@ -881,7 +881,7 @@
      "role": "human",
      "run": 1,
      "seq": 31,
-     "text": "[[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/other\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"limit\": 1}}]]",
+     "text": "[[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/other\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"path\": \"a/b\", \"limit\": 1}}]]",
      "type": "answered"
     },
     {
@@ -899,7 +899,7 @@
      "seq": 32,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "[[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/other\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"limit\": 1}}]]",
+     "text": "[[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/other\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"path\": \"a/b\", \"limit\": 1}}]]",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -939,7 +939,7 @@
      "seq": 34,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "did: [[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/other\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"limit\": 1}}]]",
+     "text": "did: [[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/other\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"path\": \"a/b\", \"limit\": 1}}]]",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -976,7 +976,7 @@
      "schema": null,
      "seq": 36,
      "session": "",
-     "text": "did: [[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/other\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"limit\": 1}}]]",
+     "text": "did: [[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/other\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"path\": \"a/b\", \"limit\": 1}}]]",
      "type": "asked"
     },
     {
@@ -1406,7 +1406,7 @@
      "role": "human",
      "run": 1,
      "seq": 61,
-     "text": "[[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/project\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"limit\": 1}}]]",
+     "text": "[[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/project\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"path\": \"a/b\", \"limit\": 1}}]]",
      "type": "answered"
     },
     {
@@ -1424,7 +1424,7 @@
      "seq": 62,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "[[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/project\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"limit\": 1}}]]",
+     "text": "[[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/project\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"path\": \"a/b\", \"limit\": 1}}]]",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1464,7 +1464,7 @@
      "seq": 64,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "did: [[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/project\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"limit\": 1}}]]",
+     "text": "did: [[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/project\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"path\": \"a/b\", \"limit\": 1}}]]",
      "tokens": {},
      "type": "event",
      "whose": ""
@@ -1501,7 +1501,7 @@
      "schema": null,
      "seq": 66,
      "session": "",
-     "text": "did: [[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/project\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"limit\": 1}}]]",
+     "text": "did: [[\"call\", \"hmz_call\", {\"method\": \"hosts.env.grep\", \"params\": {\"workspace\": \"<root>/project\", \"env\": \"workspace\", \"pattern\": \"[no]\", \"path\": \"a/b\", \"limit\": 1}}]]",
      "type": "asked"
     },
     {

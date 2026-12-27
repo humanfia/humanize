@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::flow_names::given::{EnvSpec, parse_envs, place};
 use crate::flow_names::known::Known;
+use crate::plugins::is_of_a_machine;
 use crate::seam::Failure;
 
 /// A machine a role may be placed on.
@@ -26,6 +27,9 @@ pub struct Machine {
     pub has: Amounts,
     /// The env mixins its driver grants, by their class names.
     pub capabilities: Vec<String>,
+    /// Whether its driver does not say what of a machine it serves, which is held against it only
+    /// where nobody names it.
+    pub unsaid: bool,
 }
 
 impl Machine {
@@ -81,13 +85,20 @@ pub struct Decision<'a> {
 
 /// Refuses a machine lacking anything a role declares, before anything runs on it.
 pub fn holds_env(role: &EnvRole, machine: &Machine) -> Result<(), Failure> {
+    holds(role, machine, false)
+}
+
+/// The same of one that is, or is not, named for the role.
+fn holds(role: &EnvRole, machine: &Machine, is_named: bool) -> Result<(), Failure> {
     let (who, spec) = (&role.name, quoted(&machine.spec));
     if let Some(driver) = role.driver.as_ref().filter(|one| **one != machine.driver) {
         let has = &machine.driver;
         let why = format!("{who}: requires driver {driver}, but {spec} uses {has}");
         return Err(Failure::new("CapabilityMissing", why));
     }
-    if let Some(names) = lacking(&role.capabilities, &machine.capabilities) {
+    let mut declared = role.capabilities.clone();
+    declared.retain(|one| !(is_named && machine.unsaid && is_of_a_machine(one)));
+    if let Some(names) = lacking(&declared, &machine.capabilities) {
         let why = format!("{who}: requires {names}, which {spec} does not support");
         return Err(Failure::new("CapabilityMissing", why));
     }
@@ -170,12 +181,12 @@ pub fn place_env<'a>(
     here: Option<&'a Machine>,
 ) -> Result<Decision<'a>, Failure> {
     if let Some(given) = given {
-        return holds_env(role, given).map(|()| explicit(given, &given.spec));
+        return holds(role, given, true).map(|()| explicit(given, &given.spec));
     }
     if role.local
         && let Some(here) = here
     {
-        return holds_env(role, here).map(|()| Decision {
+        return holds(role, here, true).map(|()| Decision {
             selected: here,
             spec: here.spec.clone(),
             layer: 2,
@@ -210,9 +221,10 @@ fn falls_to<'a>(
     let mut why: Option<Failure> = None;
     let by_default = |one: &Machine| one.named(role.default_env.as_deref()?);
     for one in all {
-        match holds_env(role, one) {
+        let default = by_default(one);
+        match holds(role, one, default.is_some()) {
             Ok(()) => {
-                if let Some(spec) = by_default(one) {
+                if let Some(spec) = default {
                     return Some(Ok(Decision {
                         selected: one,
                         layer: 2,

@@ -232,9 +232,8 @@ impl Envs for Environments {
         if !need.mixins.is_empty() {
             onward.retain(|one| {
                 let found = find_plugin(&self.places, Kind::Env, &one.driver);
-                let serves = found.map(|one| one.manifest.machine_mixins());
                 // One that is not there says so itself, once it is tried.
-                serves.is_none_or(|all| need.mixins.iter().all(|one| all.contains(one)))
+                found.is_none_or(|one| one.manifest.serves().lacks(&need.mixins).is_none())
             });
         }
         let falls = !onward.is_empty();

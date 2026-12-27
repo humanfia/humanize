@@ -165,6 +165,37 @@ fn a_role_given_none_falls_to_a_machine_opted_in() {
     }
 }
 
+/// REQ-DAEMON-012, REQ-ENVDRV-008: one whose driver does not say what of a machine it serves is
+/// gone to by a role that declares any of it only where somebody, or the flow, names it.
+#[test]
+fn a_machine_that_does_not_say_what_it_serves_is_gone_to_where_it_is_named() {
+    let mut role = role(None, &["GPUEnvMixin"], gpus(2));
+    let silent = |name: &str| Machine {
+        capabilities: vec![],
+        unsaid: true,
+        ..machine(name, true, gpus(8))
+    };
+    let all = [silent("silent"), machine("says", true, gpus(4))];
+    let chosen = |role: &EnvRole, all: &[Machine], given: Option<&Machine>| {
+        let found = place_env(role, all, given, None);
+        found
+            .map(|one| one.selected.name.clone())
+            .map_err(|why| why.kind)
+    };
+    assert_eq!(chosen(&role, &all, None), Ok("says".to_owned()));
+    let missing = Err("CapabilityMissing".to_owned());
+    assert_eq!(chosen(&role, &all[..1], None), missing);
+    assert_eq!(chosen(&role, &all, Some(&all[0])), Ok("silent".to_owned()));
+    role.default_env = Some("ssh@silent".into());
+    assert_eq!(chosen(&role, &all, None), Ok("silent".to_owned()));
+    // What it was asked for of anything else is held to as ever.
+    role.capabilities.push("TapeEnvMixin".into());
+    assert_eq!(chosen(&role, &all, Some(&all[0])), missing);
+    role.capabilities.clear();
+    role.default_env = None;
+    assert_eq!(chosen(&role, &all, None), Ok("silent".to_owned()));
+}
+
 /// REQ-DAEMON-012: a machine nobody opted in is passed over, and nothing else is `ResourceUnmet`.
 #[test]
 fn a_role_given_none_never_falls_to_a_machine_not_opted_in() {
