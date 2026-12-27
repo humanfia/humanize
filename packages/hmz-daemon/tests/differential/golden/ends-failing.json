@@ -762,7 +762,7 @@
   },
   "data/hmz/epics/<root>-project/<stamp 6>/sessions/claude/projects/<root>-project/<uuid 3>.jsonl": {
    "mode": "0o644",
-   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 3>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 10>\", \"message\": {\"role\": \"user\", \"content\": \"up\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 3>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 11>\", \"message\": {\"id\": \"<uuid 12>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: up\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n{\"type\": \"user\", \"sessionId\": \"<uuid 3>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 13>\", \"message\": {\"role\": \"user\", \"content\": \"run: [[\\\"sleep\\\", \\\"50\\\"]]\"}}\n"
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 3>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 10>\", \"message\": {\"role\": \"user\", \"content\": \"up\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 3>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 11>\", \"message\": {\"id\": \"<uuid 12>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: up\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n{\"type\": \"user\", \"sessionId\": \"<uuid 3>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 13>\", \"message\": {\"role\": \"user\", \"content\": \"run: [[\\\"sh\\\", \\\"-c\\\", \\\"trap '' TERM; exec sleep 50\\\"]]\"}}\n"
   }
  },
  "heard": {
@@ -784,7 +784,7 @@
    },
    {
     "model": "claude-haiku-4-5",
-    "said": "run: [[\"sleep\", \"50\"]]",
+    "said": "run: [[\"sh\", \"-c\", \"trap '' TERM; exec sleep 50\"]]",
     "session": "<uuid 3>"
    }
   ],
@@ -1582,7 +1582,7 @@
      "seq": 30,
      "session": "<agent 1>/1",
      "spent": {},
-     "text": "run: [[\"sleep\", \"50\"]]",
+     "text": "run: [[\"sh\", \"-c\", \"trap '' TERM; exec sleep 50\"]]",
      "tokens": {},
      "type": "event",
      "whose": ""

@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 #: A flow that ends in each way there is but by being stopped, and by a flow it called.
 ENDS = '''
 import asyncio
+import json
 from datetime import timedelta
 from pathlib import Path
 
@@ -69,7 +70,9 @@ async def ends(task, *, agents, envs, params, ctx):
         # Its CLI is up by then, however long that took: over before that is another case.
         await agents.worker.run("up", session=session)
         least = Budget(duration=8, graceful=False)
-        slow = 'run: [["sleep", "50"]]'
+        # Told to end, it goes on: its CLI, which is told at a time of its own, would answer.
+        slow = [["sh", "-c", "trap '' TERM; exec sleep 50"]]
+        slow = "run: " + json.dumps(slow)
         await agents.worker.run(slow, session=session, budget=least)
     for n in range(3):
         said.append(await agents.worker.run(f"{params.how}: {n}", session=session))
