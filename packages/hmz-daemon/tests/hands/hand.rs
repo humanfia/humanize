@@ -38,7 +38,7 @@ pub enum Done {
         text: String,
         refused: Option<(i64, String)>,
     },
-    /// A turn, or the epic, stopped.
+    /// A turn, or the epic, stopped, or maybe so where its daemon went before it answered.
     Stopped,
 }
 
@@ -238,6 +238,14 @@ impl Hand {
             // Let go of as it was sent.
             assert!(self.is_gone(), "{method} was refused: {said:?}");
         }
+        said
+    }
+
+    /// Stops the epic by one of the ways to.
+    pub fn stops(&mut self, method: &str) -> Answer {
+        let said = self.asks(method, json!({}));
+        let is_stopped = said.as_ref().err().is_none_or(|why| why.0 == LOST);
+        self.done.extend(is_stopped.then_some(Done::Stopped));
         said
     }
 

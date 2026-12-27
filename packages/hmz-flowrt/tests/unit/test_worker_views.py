@@ -26,7 +26,8 @@ VIEWS = """
 import collections.abc
 class Ticket(pydantic.BaseModel):
     title: str
-def filed(ticket: Ticket): return f"filed {ticket.title}"
+def filed(ticket: Ticket):
+    return {(1, 2): 3} if ticket.title == "odd" else f"filed {ticket.title}"
 class Goer(Agent, GoalCommandAgentMixin, ForkAgentMixin):
     tools = (ReflectiveTool("file", "Files.", filed, Ticket),
              ReflectiveTool("file-one", "Files one.", filed, Ticket, mode="cli"))
@@ -466,6 +467,27 @@ return [await inner("x", agents={"worker": plain}, envs={}, params={}) for _ in 
         assert "--title" in without["err"]
         assert helped["code"] == 0
         assert "--title" in helped["out"]
+
+
+def test_a_program_that_answers_with_what_cannot_be_printed_fails(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-026: with its name, and what it is of, as where its function raises."""
+    at = flow(tmp_path, "return await coder.run('x', session=await coder.spawn())")
+    said: list[Any] = []
+
+    def turns(ask: Ask) -> Any:
+        session = ask.params["session"]
+        argv = ["--title", "odd"]
+        ran = daemon.call("cli.run", session=session, tool="file-one", argv=argv)
+        said.append(ran.result())
+        return daemon.model.answers(ask)
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["agent.run"] = turns
+        assert started(daemon, at, **GIVEN).result() == {"value": "said x"}
+    why = "keys must be str, int, float, bool or None, not tuple"
+    assert said == [{"code": 1, "out": "", "err": f"file-one: TypeError: {why}\n"}]
 
 
 # ----------------------------------------------------------------------------- outworlders

@@ -148,15 +148,13 @@ impl Host {
         }
     }
 
-    /// What the run shown has spent, over or not, or null where there is none.
-    pub fn spent(&self) -> Value {
-        let state = lock(&self.state);
-        let usage = state.shown().map(|run| run.driven.running().usage());
-        spending(usage).remove("usage").unwrap_or_default()
-    }
-
     /// What there is to say about the runs here, for somebody asking from outside them.
     pub fn status(&self) -> Map<String, Value> {
+        self.stood().0
+    }
+
+    /// How it stands, as [`Host::status`], and how many turns the chat it shows had ended then.
+    pub fn stood(&self) -> (Map<String, Value>, Option<u64>) {
         let state = lock(&self.state);
         let shown = state.shown();
         let clients = state.clients_of();
@@ -198,6 +196,7 @@ impl Host {
         let refs: Vec<&Value> = calls.iter().map(|one| &one["ref"]).collect();
         said.insert("flows".into(), json!(refs));
         said.insert("calls".into(), json!(calls));
-        said
+        let chat = shown.and_then(|run| run.driven.chat());
+        (said, chat.map(|one| one.turns()))
     }
 }

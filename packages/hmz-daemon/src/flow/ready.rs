@@ -188,7 +188,8 @@ impl Reloads {
         }
     }
 
-    fn heard(&self) -> usize {
+    /// How many lines it printed so far, while it loads the flow.
+    pub(super) fn heard(&self) -> usize {
         lock(&self.loading).as_ref().map_or(0, |one| one.heard)
     }
 }

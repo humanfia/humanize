@@ -83,6 +83,10 @@ Inside each `run (<id>)` job, `.github/scripts/ci-run-task.sh report` runs every
 completion without early-stop (`set +e`), writes `results/<id>.json` (per-task status, exit code,
 duration, and bounded failure log tail), and uploads it (`if: always()`).
 
+Every task gets an `XDG_RUNTIME_DIR` of its own, and fails if it leaves `/tmp/hmz-<uid>`, the machine
+directory of a Humanize that has none: while it is there, Landlock refuses each fence that writes
+`/tmp`, and other tests fail by chance. The task's output then says which programs ran when it was made.
+
 `analyze` (`if: always()`) downloads every runtime artifact, reconciles against `dispatch`'s
 expected runtime and task inventory (flagging missing, timed-out, or cancelled runtimes), writes a
 complete Markdown report to `$GITHUB_STEP_SUMMARY`, and exits with the authoritative pass/fail

@@ -8,7 +8,10 @@ by :class:`~tests.support.harness_owner.Owner`.
 from __future__ import annotations
 
 import json
+import os
 import shutil
+import subprocess
+import sys
 import threading
 from typing import TYPE_CHECKING, Any
 
@@ -121,7 +124,7 @@ def test_a_turn_says_what_the_agent_says_and_answers(owner: Owner, work: Path) -
         ["childs-end", "looker found"],
         ["end", " done \n"],
     )
-    assert landed == {"text": "done", "model": "counted-one", "effort": "low"}
+    assert landed == {"text": " done \n", "model": "counted-one", "effort": "low"}
     assert owner.events("s1-t1") == [
         ("text", "on it"),
         ("reasoning", "hmm"),
@@ -849,6 +852,36 @@ def test_closing_a_session_answers_its_turn_first(owner: Owner, work: Path) -> N
     assert owner.refused("session.natives", session_id="s1").kind == "NotFound"
 
 
+def test_closing_a_session_says_that_its_turn_is_cut_off(work: Path) -> None:
+    """REQ-HRNDRV-013, REQ-HRNDRV-014: however late what cuts it off gets to it."""
+    slow = (
+        "import time; from hmz.drivers.harnessdriving.turn import Turn; cuts = Turn._cuts; "
+        "Turn._cuts = lambda self: (time.sleep(0.5), cuts(self))"
+    )
+    with Owner(SCRIPTED, before=slow) as owner:
+        going = Talk(owner, work).start(["say", "here"], ["wait"])
+        owner.waits(lambda: ("text", "here") in owner.events("s1-t1"))
+        assert owner.call("session.close", session_id="s1") == {}
+        assert going.refused().kind == "Cancelled"
+        assert owner.events("s1-t1")[-2:] == [
+            ("notice", "cutting the turn off: interrupted"),
+            ("notice", "turn cut off: interrupted"),
+        ]
+
+
+def test_a_session_is_closed_however_long_its_turn_takes_to_cut_off(work: Path) -> None:
+    """REQ-HRNDRV-014, INV-HRNDRV-004."""
+    stuck = (
+        "import time; from hmz.drivers.harnessdriving import turn; turn.CUT_SECONDS = 0.3; "
+        "turn.Turn._cuts = lambda self: time.sleep(60)"
+    )
+    with Owner(SCRIPTED, before=stuck) as owner:
+        going = Talk(owner, work).start(["say", "here"], ["wait"])
+        owner.waits(lambda: ("text", "here") in owner.events("s1-t1"))
+        assert owner.start("session.close", session_id="s1").result(10) == {}
+        assert going.refused().kind == "Cancelled"
+
+
 def test_the_end_of_its_input_ends_it(work: Path) -> None:
     """REQ-HRNDRV-022."""
     owner = Owner(SCRIPTED)
@@ -857,6 +890,48 @@ def test_the_end_of_its_input_ends_it(work: Path) -> None:
     owner.waits(lambda: owner.events("s1-t1"))
     assert owner.ends() == 0
     assert not owner.wrong
+
+
+def test_a_process_whose_owner_is_killed_prints_nothing(
+    work: Path, tmp_path: Path
+) -> None:
+    """REQ-HRNDRV-022: what it prints is kept in the log of the run it was of."""
+    log = tmp_path / "host.log"
+    with log.open("wb") as printed:
+        process = subprocess.Popen(
+            [sys.executable, "-Pm", "hmz.drivers"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=printed,
+        )
+    assert process.stdin is not None
+    assert process.stdout is not None
+    owner = {"pid": os.getpid(), "started": "2026-12-25T00:00:00Z"}
+    of = {"id": "scripted", "root": str(SCRIPTED), "format": "0"}
+    plugin = {**of, "object": "scripted:Scripted"}
+    # No cut ends it, so that it speaks, and is answered for, with nobody there.
+    speaks = json.dumps([["say", "here"], ["deaf", 0.5], ["say", "on"]])
+    turn: dict[str, Any] = {"session_id": "s1", "turn_id": "t1", "prompt": speaks}
+    turn["hooks"] = []
+    for n, (method, asked) in enumerate(
+        (
+            ("driver.hello", {"protocol": "1", "owner": owner, "plugin": plugin}),
+            ("session.open", opening(work)),
+            ("turn.start", turn),
+        )
+    ):
+        line = {"jsonrpc": "2.0", "id": n, "method": method, "params": asked}
+        process.stdin.write(json.dumps(line).encode() + b"\n")
+        process.stdin.flush()
+        until = f'"id":{n},' if n < 2 else "turn.event"
+        for told in process.stdout:
+            if until in told.decode().replace(" ", ""):
+                break
+    # Both at once, as they go with a process.
+    process.stdout.close()
+    process.stdin.close()
+    assert process.wait(45) == 0
+    assert log.read_text(encoding="utf-8") == ""
 
 
 def test_the_end_of_its_input_kills_a_cli_that_does_not_end(work: Path) -> None:

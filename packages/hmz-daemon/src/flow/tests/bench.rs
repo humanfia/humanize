@@ -12,12 +12,13 @@ use super::doubles::{Envs, Installed, Kept, Opened, Opens};
 use super::ending::until;
 pub use super::wire::{Said, Wire};
 pub use crate::flow::descent::is_running as runs;
+use crate::flow::running::Flowing;
 use crate::flow::{Epics, Workers};
 use crate::places::{Places, ensure_own_dir};
 use crate::seam::Failure;
 use crate::seam::agent::Opening;
 use crate::seam::fake::{FakeAgent, FakeClock, FakeOutworlder, FakeRecord, Heard};
-use crate::seam::flow::{Admitted, Engine, Found, Launch};
+use crate::seam::flow::{Admitted, Found, Launch};
 use crate::seam::money::Budget;
 use crate::seam::reach::{Agents, Controller, Driving, Parts};
 use crate::seam::record::Records;
@@ -26,7 +27,7 @@ use crate::session::lock;
 
 /// Prints a line, hands over how it calls back, by which it is answered for, and goes with the
 /// status it is told to: or once its directory is gone, where its test ended without a word.
-const STANDS: &str = r#"
+pub const STANDS: &str = r#"
 rm -f gone; echo $$ > pid
 echo "worker up"
 printf %s "$HMZ_FLOW_CALLBACK" > said; mv said cb
@@ -223,6 +224,10 @@ impl Bench {
     }
 
     pub async fn loads(&self) -> Result<Arc<dyn Running>, Failure> {
+        Ok(self.flowing().await?)
+    }
+
+    pub async fn flowing(&self) -> Result<Arc<Flowing>, Failure> {
         let engine = self.engine();
         let mut launch = self.launch.clone();
         if launch.admitted.budgets[0].is_null() {
@@ -230,7 +235,7 @@ impl Bench {
             launch.admitted.cap.budget = launch.budget;
             launch.admitted.budgets = [said.clone(), said];
         }
-        engine.load(launch, self.person.clone()).await
+        engine.loads(launch, self.person.clone()).await
     }
 
     /// The record of the epic last run.

@@ -370,9 +370,12 @@ class Side:
                         f"{self.side}: {one}:\n{(self.root / one).read_text()[-4000:]}"
                     )
         # Until there is none: one may start another as it is looked for, which would go on with no
-        # runtime directory, and so make the one of this machine in its temporary directory.
-        until = time.monotonic() + PATIENCE
-        while (leaders := self._leaders()) and time.monotonic() < until:
+        # runtime directory, and so make the one of this machine in its temporary directory. One
+        # that is just becoming another program is seen with no variables: so it is looked twice.
+        until, none = time.monotonic() + PATIENCE, 0
+        while none < 2 and time.monotonic() < until:
+            leaders = self._leaders()
+            none = 0 if leaders else none + 1
             for one in leaders:
                 with contextlib.suppress(ProcessLookupError, PermissionError):
                     os.killpg(one, signal.SIGKILL)
@@ -485,6 +488,18 @@ class Side:
         self._daemon = None
         return status
 
+    def crashes(self) -> None:
+        """Ends the daemon and everything it started at once, as a machine that loses its power."""
+        for one in self._sessions:
+            one.close()
+        self._sessions.clear()
+        for one in self._leaders():
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(one, signal.SIGKILL)
+        if self._daemon is not None:
+            self._daemon.wait()
+            self._daemon = None
+
     def session(
         self,
         name: str = "test",
@@ -566,7 +581,7 @@ class Side:
         for one, message in shut.items():
             subs[one]["stands"]["envs"] = message
         files = {
-            f"{base.name}/{at.relative_to(base)}": self._read(at)
+            f"{base.name}/{at.relative_to(base)}": self.reads(at)
             for base in (self.config, self.data)
             for at in sorted(base.rglob("*"))
             if (at.is_file() or at.is_symlink())
@@ -584,7 +599,8 @@ class Side:
         # Before the files, whose order is that of their names, which are drawn anew.
         return {**said, **({"heard": heard} if heard else {}), "files": files}
 
-    def _read(self, at: Path) -> object:
+    def reads(self, at: Path) -> object:
+        """What a file holds, as it is compared."""
         if at.is_symlink():
             return {"link": str(at.readlink())}
         if at in self.laid and at.read_bytes() == self.laid[at]:

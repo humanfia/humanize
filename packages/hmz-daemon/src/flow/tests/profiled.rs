@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use super::bench::{Bench, Wire};
+use super::bench::{Bench, STANDS, Wire};
+use super::ending::until;
 use crate::seam::record::Record as _;
 use crate::trace::profile::{PROFILE, programs};
 
@@ -25,6 +26,11 @@ impl Drop for Runs {
     }
 }
 
+/// What the worker does over and over: a program that goes on for as long as `lasts` is there.
+/// Its `sleep 0.02` is over before a machine that is busy has looked at it, and is missed then.
+const LASTS: &str = "sleep 0.02; test ! -e lasts || \
+    sh -c 'while test -e lasts; do sleep 0.02; done'";
+
 /// `epic.start` with `profile_environment`: what a run starts is sampled from its start to its
 /// end, and neither Humanize's own processes nor what ran before it.
 #[tokio::test(flavor = "multi_thread")]
@@ -32,8 +38,10 @@ async fn what_a_run_starts_is_written_down_while_it_goes() {
     let _before = Runs::sleeps("61.5");
     let mut bench = Bench::new(json!({}));
     bench.launch.profile_environment = true;
+    let stands = STANDS.replace("sleep 0.02", LASTS);
+    bench.launch.flow.exec = Some(["/bin/sh", "-c", &stands].map(str::to_owned).into());
     let at = bench.kept.clone();
-    let worker = bench.launch.flow.at.join("pid");
+    let flow = bench.launch.flow.at.clone();
     let ran = bench.runs(|_: Wire| async move {
         let started = Runs::sleeps("61.25");
         let epic = crate::session::lock(&at.made)
@@ -41,17 +49,17 @@ async fn what_a_run_starts_is_written_down_while_it_goes() {
             .unwrap()
             .path()
             .to_owned();
-        let worker = std::fs::read_to_string(worker).unwrap();
+        let worker = std::fs::read_to_string(flow.join("pid")).unwrap();
         let worker: i64 = worker.trim().parse().unwrap();
-        for _ in 0..200 {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        std::fs::write(flow.join("lasts"), "").unwrap();
+        // By its pid: until it goes, one first seen before its exec has the line of this process.
+        let pid = i64::from(started.0.id());
+        until("what the run started was sampled", || {
             let seen = programs(&epic);
-            // The workers of other tests are of this process too, and sleep as this one does.
-            let has_started = seen.iter().any(|one| one.argv == ["sleep", "61.25"]);
-            if has_started && seen.iter().any(|one| one.ppid == worker) {
-                break;
-            }
-        }
+            seen.iter().any(|one| one.pid == pid) && seen.iter().any(|one| one.ppid == worker)
+        })
+        .await;
+        std::fs::remove_file(flow.join("lasts")).unwrap();
         // It still runs as the flow answers.
         std::mem::forget(started);
         Ok(json!({"value": null}))
@@ -68,7 +76,7 @@ async fn what_a_run_starts_is_written_down_while_it_goes() {
     .unwrap();
     assert_eq!(started.ppid, i64::from(std::process::id()));
     assert!(!held.iter().any(|one| one.argv == ["sleep", "61.5"]));
-    // The worker is Humanize's own; what it starts, as its `sleep 0.02` here, is the run's.
+    // The worker is Humanize's own; what it starts is the run's.
     let worker = i64::from(bench.worker());
     assert!(held.iter().all(|one| one.pid != worker), "{held:?}");
     assert!(held.iter().any(|one| one.ppid == worker), "{held:?}");

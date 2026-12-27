@@ -194,6 +194,7 @@
    "params": {
     "env": "there",
     "limit": 1,
+    "path": "a/b",
     "pattern": "[no]",
     "workspace": "<root>/project"
    },

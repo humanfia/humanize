@@ -23,6 +23,12 @@ use crate::seam::money::Usage;
 use crate::seam::record::{Ending, Record, SessionLine};
 use crate::session::lock;
 
+/// Where what each role remembers is, beside the conversations.
+pub const MEMORY: &str = ".memory";
+/// Where the harness of a conversation has the copies a flow's state holds of it, in the directory
+/// it has its conversations in.
+pub const KEPT: &str = ".kept";
+
 /// What an agent and every agent derived from it share: its hooks, and its sessions.
 #[derive(Default)]
 pub struct Line {
@@ -405,7 +411,7 @@ impl Epic {
         };
         let sessions = self.sessions();
         let memory = if owner.grant.granted.contains(mixins::MEMORY) {
-            let at = sessions.join(".memory").join(&owner.role);
+            let at = sessions.join(MEMORY).join(&owner.role);
             std::fs::create_dir_all(&at)
                 .map_err(|why| unready(format!("{}: no memory: {why}", owner.role)))?;
             Some(at)

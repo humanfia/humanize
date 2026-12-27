@@ -94,6 +94,10 @@ try:
     await box.exec(["false", "x"], check=True)
 except EnvCommandFailed as error:
     said = [error.returncode, error.stdout, error.stderr, str(error)]
+try:
+    await box.exec([])
+except ValueError as error:
+    said.append(str(error))
 refusals = [await refused(one) for one in (
     box.exec(), box.exec([]), box.exec("a", script="b"), box.exec(["a"], timeout=-1),
     box.exec(["a"], timeout=float("nan")), box.exec(["a", 1]), box.shell(["a"]), plain.exec(["a"]),
@@ -112,6 +116,7 @@ return [status, said, refusals]
         assert status == 0
         assert said[:3] == [3, "o", "e"]
         assert "'false x' exited with status 3" in said[3]
+        assert said[4] == "a command to run is at least a program"
         assert refusals == [
             "TypeError",
             "ValueError",
@@ -180,6 +185,124 @@ return [await box.environ(), await box.getenv("A"), await box.getenv("none"),
             daemon.seen("env.write")[0]["data"] == base64.b64encode(b"\0\xff").decode()
         )
         assert [one["value"] for one in daemon.seen("env.setenv")] == ["1", None]
+
+
+def test_a_variable_no_text_can_hold_is_refused(tmp_path: Path) -> None:
+    """REQ-FLOW-019: rather than given another name or another value."""
+    at = flow(
+        tmp_path,
+        """
+said = []
+for name, value in (("A\\udc80", "x"), ("A\\udc80", None), ("A", "x\\udc80")):
+    try:
+        await box.setenv(name, value)
+    except ValueError as error:
+        said.append(type(error).__name__)
+await box.setenv("A", "\\u00e9")
+return said
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        said = started(daemon, at, **GIVEN).result()["value"]
+        assert said == ["UnicodeEncodeError"] * 3
+        told = [(one["name"], one["value"]) for one in daemon.seen("env.setenv")]
+        assert told == [("A", "\u00e9")]
+
+
+def test_a_file_is_written_with_whatever_bytes_are_made_of(tmp_path: Path) -> None:
+    """REQ-FLOW-019."""
+    at = flow(
+        tmp_path,
+        """
+for one in (bytearray(b"ab"), memoryview(b"ab"), [97, 98], (one for one in (97, 98))):
+    await box.write("f", one)
+try:
+    await box.write("f", "ab")
+except TypeError as why:
+    return str(why)
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        said = started(daemon, at, **GIVEN).result()["value"]
+        assert said == "string argument without an encoding"
+        written = [base64.b64decode(one["data"]) for one in daemon.seen("env.write")]
+        assert written == [b"ab"] * 4
+
+
+def test_what_is_no_path_and_no_name_is_refused(tmp_path: Path) -> None:
+    """REQ-FLOW-019: as the call is awaited, and rather than taken by how it is printed."""
+    at = flow(
+        tmp_path,
+        """
+import enum
+class At(str, enum.Enum):
+    F = "f"
+said = []
+async def tells(making):
+    try:
+        await making
+    except Exception as error:
+        said.append(f"{type(error).__name__}: {error}")
+for wrong in (None, 3, b"f", "\\ud800"):
+    await tells(box.read(wrong))
+    await tells(box.write(wrong, b""))
+    await tells(box.derive_subdir(subdir=wrong))
+    await tells(box.derive_scratch(wrong))
+    await tells(box.derive_temp_clone(wrong))
+    await tells(box.destroy_scratch(wrong))
+    await tells(box.destroy_temp_clone(wrong))
+    await tells(box.rewind(wrong))
+for wrong in (3, "", "-f", "a\\0b"):
+    await tells(box.derive_worktree(ref=wrong))
+await tells(box.derive_worktree(dir=3))
+await tells(box.snapshot(3))
+await tells(box.exec(["a", "\\ud800"]))
+await tells(box.exec("\\ud800"))
+for wrong in (None, "3", 10 ** 400):
+    await tells(box.exec("a", timeout=wrong))
+count = len(said)
+await box.exec("a", timeout=True)
+await box.write(At.F, b"")
+await box.snapshot(b"n")
+return [count, said]
+""",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        count, said = started(daemon, at, **GIVEN).result()["value"]
+        a_path = (
+            "TypeError: argument should be a str or an os.PathLike object where "
+            "__fspath__ returns a str, not "
+        )
+        a_name = "TypeError: expected string or bytes-like object, got "
+        no_text = "UnicodeEncodeError: 'utf-8' codec can't encode character '\\ud800'"
+        for first, kind in ((0, "NoneType"), (8, "int"), (16, "bytes")):
+            told = said[first : first + 8]
+            assert told[:3] == [f"{a_path}{kind!r}"] * 3
+            assert told[3:7] == [f"{a_name}{kind!r}"] * 4
+        assert [one[: len(no_text)] for one in said[24:32]] == [no_text] * 8
+        assert said[32:36] == [
+            "AttributeError: 'int' object has no attribute 'strip'",
+            "WorktreeError: '' is not a ref to check out",
+            "WorktreeError: '-f' is not a ref to check out",
+            "ValueError: embedded null byte",
+        ]
+        assert said[36] == f"{a_path}'int'"
+        assert said[37] == (
+            "TypeError: expected str, bytes or os.PathLike object, not int"
+        )
+        assert [one[: len(no_text)] for one in said[38:40]] == [no_text] * 2
+        assert [one.split(":")[0] for one in said[40:]] == [
+            "TypeError",
+            "TypeError",
+            "OverflowError",
+        ]
+        assert count == len(said) == 43
+        assert [one["timeout"] for one in daemon.seen("env.exec")] == [1]
+        assert not isinstance(daemon.seen("env.exec")[0]["timeout"], bool)
+        assert [one["path"] for one in daemon.seen("env.write")] == ["f"]
+        assert [one["name"] for one in daemon.seen("env.snapshot")] == ["n"]
+        for method in ("env.read", "env.derive", "env.destroy", "env.rewind"):
+            assert daemon.seen(method) == []
 
 
 def test_derived_environments_are_released_as_their_block_is_left(

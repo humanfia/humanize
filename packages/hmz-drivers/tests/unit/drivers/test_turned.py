@@ -143,6 +143,20 @@ def test_a_shape_asked_for_is_given_under_its_title_and_each_time_whole(
     assert plain.model_json_schema()["properties"] == {"a": {"type": "string"}}
 
 
+def test_a_shape_asked_for_again_is_the_same_one(
+    host: Host, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-008: which a CLI started for it is held open for."""
+    asked = _asked(session, monkeypatch)
+    shape = {"type": "object", "properties": {"a": {"type": "string"}}}
+    for one in (shape, dict(shape), {**shape, "title": "Other"}, None, dict(shape)):
+        host.turn(session, output_schema=one)
+    first, again, other, none, last = [one["schema"] for one in asked]
+    assert first is again is last
+    assert other is not first
+    assert none is None
+
+
 # ------------------------------------------------------------------------ how it landed
 
 
@@ -151,7 +165,7 @@ def test_a_turn_lands_with_what_it_said_and_which_model_said_it(
 ) -> None:
     """REQ-HRNDRV-008."""
     landed = host.turn(session, steps(["end", "  all of it \n"]))
-    assert (landed["text"], "cut" in landed) == ("all of it", False)
+    assert (landed["text"], "cut" in landed) == ("  all of it \n", False)
     assert landed["model"] == session.engine.config.model
     host.turn(session, "/model other", native=True)
     assert host.turn(session)["model"] == "other"
@@ -245,6 +259,28 @@ def test_a_cli_that_goes_on_after_it_was_cut_off_is_cut_off_again(
     going.turn.interrupts()
     going.ends()
     assert len(cuts) >= 3
+
+
+def test_a_turn_given_up_for_its_session_has_let_go_of_it(
+    host: Host, session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-014."""
+    attempt = session.conversation.attempt
+    let_go = threading.Event()
+
+    def slowly(*asked: Any, **over: Any) -> Iterator[Any]:
+        try:
+            yield from attempt(*asked, **over)
+        finally:
+            threading.Event().wait(0.3)
+            let_go.set()
+
+    monkeypatch.setattr(session.conversation, "attempt", slowly)
+    going = _Going(session, steps(["say", "begun"], ["wait"]))
+    _until(host, "begun")
+    going.turn.halts()
+    assert let_go.is_set()
+    going.ends()
 
 
 @pytest.mark.parametrize(

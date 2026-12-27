@@ -100,7 +100,8 @@ def environments(at: dict[str, Any], env: str) -> list[tuple[str, dict[str, Any]
         ("hosts.env.read", {**named, "path": "a/b/note"}),
         ("hosts.env.write", {**named, "path": "a/b/note", "text": "one\ntwo\n"}),
         ("hosts.env.exec", {**named, "argv": ["cat", "a/b/note"], "seconds": 5}),
-        ("hosts.env.grep", {**named, "pattern": "[no]", "limit": 1}),
+        # Under where every hit is in one file: which of several is read first is its directory's.
+        ("hosts.env.grep", {**named, "pattern": "[no]", "path": "a/b", "limit": 1}),
     ]
 
 

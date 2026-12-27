@@ -17,6 +17,8 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{UnixListener, UnixStream};
 
+use crate::processes;
+
 /// How long anything here may take before it is a hang.
 pub const PATIENCE: Duration = Duration::from_secs(60);
 
@@ -161,7 +163,7 @@ impl Drop for Home {
             let mut left = Vec::new();
             records(self.root.path(), &mut left);
             if left.is_empty() || Instant::now() > until {
-                return;
+                break;
             }
             for pid in left.iter().filter_map(|one| pid(one)) {
                 // SAFETY: a plain system call.
@@ -169,6 +171,9 @@ impl Drop for Home {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
+        // One that had written no record yet would outlive its home, and make the directory every
+        // Humanize without one shares.
+        processes::ends_those_of(&self.root.path().to_string_lossy());
     }
 }
 

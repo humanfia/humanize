@@ -8,8 +8,9 @@ use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-use super::{came_to, early, landing, said, texts, unsent};
+use super::{AGAIN, came_to, early, landing, said, texts, unsent};
 use crate::host::lines::doubles::{Client, Flow, Flows, Held, Seated, paused, settles};
+use crate::host::questions::Shaped;
 use crate::seam::Failure;
 use crate::session::lock;
 
@@ -434,4 +435,50 @@ async fn a_line_said_too_early_is_put_in_as_its_agent_is_first_heard() {
     assert_eq!(alice.of("refused").len(), 1);
     run.says(&seat, "ends", "").await;
     assert_eq!(run.begins(&seat).await, ["a word"]);
+}
+
+/// REQ-DAEMON-030, "Steering an open turn": what waits behind a line said too early is put into the
+/// turn once that one waits no more: taken back, or an answer.
+#[tokio::test(start_paused = true)]
+async fn a_line_behind_one_said_too_early_is_put_in_once_that_one_has_gone() {
+    for is_answer in [false, true] {
+        let held = Held::new(Flows::default());
+        let alice = held.client("alice");
+        let run = held.started(&alice).await;
+        let role = json!({"role": "human"});
+        let bob = held.client("bob");
+        bob.asks("claim", role.clone()).await;
+        let host = held.host.clone();
+        let asks = async move {
+            host.waits(1, "human", "?", &[], Some(true), Shaped::default())
+                .await
+        };
+        let answer = is_answer.then(|| tokio::spawn(asks));
+        settles().await;
+        let seat = run.opens("A").await;
+        assert!(run.folds(&seat).await.is_empty());
+        said(&alice, "one", "").await;
+        said(&alice, "two", "").await;
+        landing(&seat).1.send(Err(early())).unwrap();
+        settles().await;
+        assert_eq!(texts(&alice.last("waiting")["queued"]), ["one", "two"]);
+        if let Some(answer) = answer {
+            bob.asks("release", role).await;
+            assert_eq!(answer.await.unwrap().as_deref(), Some("one"));
+            tokio::time::sleep(AGAIN).await;
+        } else {
+            let id = alice.last("waiting")["queued"][0]["id"].clone();
+            alice.asks("unsay", json!({ "id": id })).await;
+        }
+        settles().await;
+        let (word, lands) = landing(&seat);
+        assert_eq!(word, "two");
+        lands.send(Ok(())).unwrap();
+        settles().await;
+        run.says(&seat, "took", "two").await;
+        assert_eq!(texts(&json!(alice.of("said"))), ["two"]);
+        tokio::time::sleep(HELD).await;
+        settles().await;
+        assert!(lock(&seat.landing).is_empty(), "it is asked again");
+    }
 }

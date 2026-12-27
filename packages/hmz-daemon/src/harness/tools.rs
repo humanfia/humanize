@@ -41,7 +41,10 @@ pub async fn calls(tools: &[Tool], call: ToolCall) -> ToolInvokeResult {
                     text: answer.out,
                 },
                 Err(why) => ToolInvokeResult::Mcp {
-                    text: format!("{}: {}", why.kind, why.message),
+                    text: match why.message.trim() {
+                        "" => why.kind,
+                        said => format!("{}: {said}", why.kind),
+                    },
                     failed: true,
                 },
             }

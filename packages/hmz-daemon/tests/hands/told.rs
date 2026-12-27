@@ -4,8 +4,8 @@ use serde_json::Value;
 
 /// Those of the notes that hold a line, by its id, but for what counts as given to nobody.
 ///
-/// A turn whose process died under it is had again in another, which is told all of it again: that
-/// is once. A word whose process died before it answered is refused and given back, which only
+/// A turn whose process died under it is had again in another, whose prompt is the same: that is
+/// once. A word whose process died before it answered is refused and given back, which only
 /// that process's notes and a refusal say: of those after which their process died before the line
 /// was told again, as many are left out as were `lost`, and no more than leaves `least`.
 pub fn told<'a>(notes: &'a [Value], ident: &str, mut lost: usize, least: usize) -> Vec<&'a Value> {
@@ -22,7 +22,10 @@ pub fn told<'a>(notes: &'a [Value], ident: &str, mut lost: usize, least: usize) 
         if !holds(one) {
             continue;
         }
-        let again = |(last, died): &(&Value, bool)| *died && last["text"] == one["text"];
+        let is_same = |last: &Value| {
+            last["text"] == one["text"] && [last, one].iter().all(|one| one["how"] == "prompt")
+        };
+        let again = |(last, died): &(&Value, bool)| *died && is_same(last);
         if told.last().is_some_and(again) {
             told.pop();
         }
@@ -70,6 +73,8 @@ mod tests {
         assert_eq!(left(&["word 2 a", "word 2 a", "died 1 -"], 1, 1), 2);
         assert_eq!(left(&["word 1 a", "died 1 -", "prompt 2 a+"], 0, 1), 2);
         assert_eq!(left(&["prompt 1 a", "died 2 -", "prompt 1 a"], 0, 1), 2);
+        // Nobody was told that the first was lost.
+        assert_eq!(left(&["word 1 a", "died 1 -", "word 2 a"], 0, 1), 2);
         let twice = ["word 1 a", "died 1 -", "prompt 2 a+", "prompt 2 a+"];
         assert_eq!(left(&twice, 1, 1), 2);
     }

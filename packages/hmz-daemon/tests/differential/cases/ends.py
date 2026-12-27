@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +19,7 @@ if TYPE_CHECKING:
 ENDS = '''
 import asyncio
 from datetime import timedelta
+from pathlib import Path
 
 from hmz.flows import (
     Agent,
@@ -57,8 +59,15 @@ async def ends(task, *, agents, envs, params, ctx):
     if params.how == "reads":
         return await envs.workspace.read("nowhere.txt")
     said, session = [], await agents.worker.spawn()
+    if params.how == "late":
+        # What drives the CLI is up by then, and the CLI of this session is not before a minute.
+        await agents.worker.run("up", session=await agents.worker.spawn())
+        Path("late").touch()
+        least = Budget(duration=8, graceful=False)
+        await agents.worker.run("late", session=session, budget=least)
     if params.how == "own":
-        # Long enough for its CLI to have come up on a busy machine.
+        # Its CLI is up by then, however long that took: over before that is another case.
+        await agents.worker.run("up", session=session)
         least = Budget(duration=8, graceful=False)
         slow = 'run: [["sleep", "50"]]'
         await agents.worker.run(slow, session=session, budget=least)
@@ -150,6 +159,21 @@ def failing(on: Side) -> None:
     client.call("runs.list", workspace=str(on.project))
 
 
+@case(drives=True, differs=why_ended(1, "budget: the turn ran past its deadline"))
+def before_it_is_up(on: Side) -> None:
+    """A turn whose time is over before its CLI has said a word."""
+    client, sub = started(on)
+    # Only the one that takes the turn is late, and not what is asked who is signed in before it.
+    late = """
+import pathlib, sys, time
+if "--print" in sys.argv and pathlib.Path("late").exists():
+    time.sleep(60)
+"""
+    on.program("claude", late + standin())
+    each(client, sub, ("late", {"duration": 60}))
+    client.call("runs.list", workspace=str(on.project))
+
+
 @case(
     drives=True, differs=why_ended(2, "budget: ends:ends: its budget's cost is spent")
 )
@@ -168,19 +192,46 @@ def instead(at: str, was: object, now: object) -> dict[str, Meant]:
     return {rf"/told/0/records/{at}": (why, lambda mine: now if mine == was else None)}
 
 
-#: What a turn cut off is told as: that it was, and only then its result, which says no figures.
-#: Every other record is the same, and so is all else that these two say.
+#: What a turn's result says beside its text, of what it spent and what that came to.
+FIGURES = {
+    "money": ("$0.02+", ""),
+    "spent/cache_read": (3.0, "<absent>"),
+    "spent/input": (10.0, "<absent>"),
+    "spent/output": (7.0, "<absent>"),
+    "tokens/claude-haiku-4-5": (20, "<absent>"),
+}
+
+#: What a turn cut off is told as: that it was, and only then its result. The two are the same in
+#: either order, and so is every other record and all else that these two say.
 CUT_OFF = {
     **instead("7/kind", "result", "notice"),
     **instead("7/text", "did: cached: 0", "turn cut off: interrupted"),
-    **instead("7/money", "$0.02+", ""),
-    **instead("7/spent/cache_read", 3.0, "<absent>"),
-    **instead("7/spent/input", 10.0, "<absent>"),
-    **instead("7/spent/output", 7.0, "<absent>"),
-    **instead("7/tokens/claude-haiku-4-5", 20, "<absent>"),
     **instead("8/kind", "notice", "result"),
     **instead("8/text", "turn cut off: interrupted", "did: cached: 0"),
+    **{
+        where: meant
+        for at, (said, none) in FIGURES.items()
+        for one in (instead(f"7/{at}", said, none), instead(f"8/{at}", none, said))
+        for where, meant in one.items()
+    },
 }
+
+
+def one_order(on: Side) -> None:
+    """Has what an agent said come before the notice that its turn is being cut off.
+
+    What it said and what it spent are read at once, and the second cuts the turn off: which of
+    the two is told of first is a matter of time, on either side.
+    """
+    records = [one["told"] for one in on.kept if "text" in one.get("told", {})]
+    for one, other in itertools.pairwise(records):
+        if (one["kind"], one["text"], other["kind"]) == (
+            "notice",
+            "cutting the turn off: interrupted",
+            "text",
+        ):
+            for key in {*one, *other} - {"seq"}:
+                one[key], other[key] = other[key], one[key]
 
 
 @case(
@@ -201,6 +252,7 @@ def at_no_price(on: Side) -> None:
     # What is read back of a cache, which its turn alone can say it did.
     each(client, sub, ("cached", {"cost": 5}))
     client.call("runs.list", workspace=str(on.project))
+    one_order(on)
 
 
 @case(drives=True)

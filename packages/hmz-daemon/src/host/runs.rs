@@ -309,6 +309,7 @@ impl Host {
         state.current = Some(number);
         state.last = Some(number);
         state.keeps = false;
+        state.told_at = None;
         state.sweeps();
         // One run's history: a frontend arriving now reads this run, not the last.
         state.forgets();
@@ -390,8 +391,9 @@ impl Host {
             state.drops(number, "ended");
             // Nobody was there to see it end, and nobody asked for it to: the next to arrive is
             // the one it ended for.
-            if state.frontends.is_empty() && !stopped && !chat && !is_exec {
-                state.keeps = true;
+            if !stopped && !chat && !is_exec {
+                state.keeps = state.frontends.is_empty();
+                state.told_at = (!state.keeps).then(Instant::now);
             }
         }
         let last = members(json!({

@@ -1,8 +1,8 @@
 //! One epic as a host drives it: its flow run once it has begun, and all it made let go of.
 
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use futures_util::future::join_all;
@@ -16,6 +16,8 @@ use super::declares::reads;
 use super::epic::Epic;
 use super::failing::{answered, failure};
 use super::loading::refused;
+use super::ready::Reloads;
+use super::sessions::{KEPT, MEMORY};
 use super::starting::labeled;
 use super::steps::Steps;
 use super::tree::Call;
@@ -42,6 +44,8 @@ pub struct Flowing {
     /// Set once nothing of it is waited for.
     forced: CancellationToken,
     begun: AtomicBool,
+    /// What becomes of what its worker prints until it has loaded the flow, where that was told.
+    pub(super) reloads: OnceLock<Arc<Reloads>>,
 }
 
 impl Flowing {
@@ -56,6 +60,7 @@ impl Flowing {
             workers,
             forced: CancellationToken::new(),
             begun: AtomicBool::new(false),
+            reloads: OnceLock::new(),
         })
     }
 
@@ -183,6 +188,10 @@ impl Flowing {
                 }
             };
             tokio::join!(brought, fell_short);
+            if epic.record.get().is_some() && !epic.launch.spec.resumable {
+                let sessions = epic.sessions();
+                let _ = tokio::task::spawn_blocking(move || forgets(&sessions)).await;
+            }
         };
         self.waits(closes, "closing what a run was given").await;
     }
@@ -215,7 +224,7 @@ impl Flowing {
         // Stopped as it starts, it is let start and ended: dropped halfway, what it had started
         // would be left behind.
         let ready = match self.starts().await {
-            Ok((worker, at, reloads)) => {
+            Ok((worker, at)) => {
                 let worker = started.insert(worker);
                 let ready = async {
                     let params = async {
@@ -223,7 +232,7 @@ impl Flowing {
                         self.params(&at).await
                     };
                     let params = params.await;
-                    if let Some(reloads) = reloads {
+                    if let Some(reloads) = self.reloads.get() {
                         let clock = &*epic.parts.clock;
                         reloads.ends(worker, clock, params.is_ok()).await;
                     }
@@ -328,6 +337,15 @@ impl Flowing {
         epic.says_spent("usage", settled);
         epic.accounted_for.store(true, Ordering::Relaxed);
         ran
+    }
+}
+
+/// Removes what is of use only to whatever picks an epic up, where nothing can: what its roles
+/// remembered, and what was kept of their conversations beside those of each harness.
+fn forgets(sessions: &Path) {
+    let _ = std::fs::remove_dir_all(sessions.join(MEMORY));
+    for of in std::fs::read_dir(sessions).into_iter().flatten().flatten() {
+        let _ = std::fs::remove_dir_all(of.path().join(KEPT));
     }
 }
 
@@ -496,6 +514,7 @@ impl Drop for Flowing {
             workers: self.workers.clone(),
             forced: CancellationToken::new(),
             begun: AtomicBool::new(true),
+            reloads: OnceLock::new(),
         };
         runtime.spawn(async move { never.closes_given().await });
     }

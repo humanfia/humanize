@@ -4,8 +4,8 @@ use std::time::Duration;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
-use super::LATEST;
 use super::doubles::{Client, Flow, Flows, Held, Lands, Seated, paused, settles};
+use super::{AGAIN, LATEST};
 use crate::seam::Failure;
 use crate::session::lock;
 

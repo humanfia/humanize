@@ -98,8 +98,10 @@ struct State {
     /// What the CLI calls the conversation, and what holds it.
     ident: Option<String>,
     holder: Option<Value>,
-    /// The own home of its CLI, where that keeps it.
+    /// The own home of its CLI, where that keeps it, as a driver is to find it.
     home: Option<PathBuf>,
+    /// Where its driver last said that its CLI runs, where that was left to it.
+    ran: Option<HarnessRan>,
     /// What it was forked from, or "".
     parent: String,
     /// What the session it is had in now goes on from in a copy, or "": a conversation that one
@@ -152,10 +154,12 @@ pub(super) fn session_error(why: impl Into<String>) -> Failure {
     Failure::new(ErrorKind::SessionError.as_str(), why)
 }
 
-/// Whether a driver turned down a conversation it was to carry on, rather than failed at it.
-fn refuses(why: &Failure) -> bool {
-    let kinds = [ErrorKind::SessionError, ErrorKind::UnsupportedOperation];
-    kinds.iter().any(|one| one.as_str() == why.kind)
+/// Whether a driver turned down a conversation it was to carry on, rather than failed at it. One it
+/// `regains` is there all the same where its harness cannot be used so, as with a hook hung since
+/// that would gate its tools on another machine.
+fn refuses(why: &Failure, regains: bool) -> bool {
+    why.kind == ErrorKind::SessionError.as_str()
+        || !regains && why.kind == ErrorKind::UnsupportedOperation.as_str()
 }
 
 /// What a turn its driver sent nobody failed with, where that is for the conversation its session
@@ -227,6 +231,34 @@ pub(super) fn ran_at(work: &harness::Placement, said: Option<HarnessRan>) -> Str
     ran.to_owned()
 }
 
+/// Where a session that goes on with its conversation is placed: its harness where its driver
+/// `said` that it ran, where that was left to it. What is found here says nothing of that, as
+/// what a CLI logs on another machine is copied here, and its home may be seen from both.
+fn settled(mut at: harness::Placement, said: Option<HarnessRan>) -> harness::Placement {
+    let asked = at.harness.as_ref();
+    let is_left = at.anchor.is_some() && asked.is_none_or(|one| one.kind == HarnessAt::Auto);
+    let Some(said) = said.filter(|_| is_left) else {
+        return at;
+    };
+    let here = || harness::Placement {
+        driver: "local".to_owned(),
+        provider: String::new(),
+        workdir: "/".to_owned(),
+        anchor: None,
+        env: None,
+        harness: None,
+        unfenced: None,
+        machine_id: None,
+        uid: None,
+    };
+    at.harness = Some(harness::PlacedHarness {
+        kind: HarnessAt::Env,
+        on: (said == HarnessRan::Local).then(|| Box::new(here())),
+        env_vars: at.harness.and_then(|one| one.env_vars),
+    });
+    at
+}
+
 impl Seat {
     /// A conversation at a route, at a rung; opened with whatever it is first asked.
     pub fn new(plan: Arc<Plan>, effort: String, from: From, talk: Weak<Talk>) -> Arc<Self> {
@@ -242,6 +274,7 @@ impl Seat {
             ident: None,
             holder: None,
             home: None,
+            ran: None,
             copies: parent.clone(),
             parent,
             model: plan.model.clone(),
@@ -280,9 +313,8 @@ impl Seat {
     /// with those of its run.
     fn kept(&self, sessions: &Path, home: Option<&Path>, id: String) -> Kept {
         let harness = self.plan.harness.clone();
-        let home = home.map(|home| std::path::absolute(home).unwrap_or(home.to_owned()));
         Kept {
-            at: said(&home.unwrap_or_else(|| sessions.join(&harness))),
+            at: home.map_or_else(|| said(&sessions.join(&harness)), said),
             harness,
             id,
         }
@@ -480,8 +512,12 @@ impl Seat {
         {
             // No run keeps it, so it is where its CLI keeps its own.
             let home = keeping::own(&self.plan, &profile, &placement);
-            kept.at = said(&std::path::absolute(&home).unwrap_or(home));
+            kept.at = said(&keeping::found(&home, &placement, talk.sessions()));
         }
+        let placement = match from.regain {
+            true => settled(placement, lock(&self.state).ran),
+            false => placement,
+        };
         let opening = &talk.opening;
         let (model, effort) = self.runs_at();
         let (tools, clis) = tools::offers(&opening.tools);
@@ -530,7 +566,7 @@ impl Seat {
         if let Err(why) = opened {
             driving.unroutes(&live.id);
             let mut why = by_role(talk, why);
-            if asked.carry_on.is_some() && refuses(&why) {
+            if asked.carry_on.is_some() && refuses(&why, live.regains) {
                 why.lost = Some(Box::new(Lost {
                     why: why.message.clone(),
                     ..Lost::default()
@@ -701,6 +737,7 @@ impl Seat {
         state.ident = None;
         state.holder = None;
         state.home = None;
+        state.ran = None;
         state.parent.clear();
         state.copies.clear();
         state.landed = false;
@@ -740,7 +777,8 @@ impl Route for Seat {
         let internal = |why: String| ErrorKind::InternalError.fault(why);
         let talk = self.talk().map_err(|why| internal(why.message))?;
         let placement = self.placed(talk.placement().wire);
-        let harness = ran_at(&placement, record.harness);
+        let ran = record.harness.or(lock(&self.state).ran);
+        let harness = ran_at(&placement, ran);
         let info = talk.who.harnesses.known(&self.plan.plugin);
         let profile = info.as_ref().map(|one| &one.profile);
         let harnesses = &talk.who.harnesses;
@@ -756,6 +794,7 @@ impl Route for Seat {
         };
         let (known, parent) = {
             let mut state = lock(&self.state);
+            state.ran = ran;
             let known = state.ident.as_ref() == Some(&line.ident);
             let same = line.holder.is_none() || state.holder == line.holder;
             // What it goes on from was written down where it was had.
@@ -773,12 +812,15 @@ impl Route for Seat {
             talk.opening.record.session(&line)
         };
         written.map_err(|why| internal(why.to_string()))?;
+        // As it leads now: made a link of later, it is not where the conversation is.
+        let home = line.kept.as_deref();
+        let home = home.map(|home| keeping::found(home, &placement, talk.sessions()));
         // Its CLI has begun it.
         talk.given(None);
         let mut state = lock(&self.state);
         state.ident = Some(line.ident);
         state.parent = line.parent;
-        state.home = line.kept;
+        state.home = home;
         state.holder = line.holder.or(state.holder.take());
         state.named = true;
         state.from = From::Nothing;

@@ -60,7 +60,7 @@ TOKENS = 7
 RATES = {"input": 1.0, "output": 2.0}
 
 CLAUDE = r"""
-import datetime, json, os, pathlib, re, sys, time, uuid
+import datetime, fcntl, json, os, pathlib, re, sys, time, uuid
 
 argv = sys.argv[1:]
 flags = {}
@@ -187,11 +187,17 @@ def answer(said):
     if schema:
         return json.dumps({"done": True, "notes": "reviewed"})
     if "Write" not in flags.get("--disallowedTools", "").split(","):
+        # One at a time: two agents of a directory would lose a line of each other's, or
+        # find the file to rename gone. The directory itself is locked, so that no file
+        # of a lock is seen in it.
+        there = os.open(".", os.O_RDONLY)
+        fcntl.flock(there, fcntl.LOCK_EX)
         # Renamed into place whole: a test may read it as soon as it is there.
         landed = pathlib.Path("landed.txt")
         kept = landed.read_text() if landed.exists() else ""
         pathlib.Path("landed.txt.part").write_text(kept + said + "\n")
         pathlib.Path("landed.txt.part").replace(landed)
+        os.close(there)
     return "did: " + said
 
 
