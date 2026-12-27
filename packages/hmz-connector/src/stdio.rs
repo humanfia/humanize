@@ -200,14 +200,26 @@ struct Client {
     silent: Cell<Option<Instant>>,
     /// When it was seen to leave: it told this process to end, or reads no more.
     left: Cell<Option<Instant>>,
+    /// Where SIGTERM is heard of, which ends this process no more by itself.
+    told: UnixStream,
 }
 
 impl Client {
-    fn new() -> Self {
-        Self {
+    fn new() -> std::io::Result<Self> {
+        let (told, tells) = UnixStream::pair()?;
+        TOLD.store(tells.into_std()?.into_raw_fd(), Ordering::Relaxed);
+        Ok(Self {
             silent: Cell::new(Some(Instant::now())),
             left: Cell::new(None),
-        }
+            told,
+        })
+    }
+
+    /// Until SIGTERM, and then until it falls silent: a client closes the standard input and sends
+    /// one, and what it said last may be still in between.
+    async fn tells_to_end(&self) {
+        let _ = self.told.readable().await;
+        self.falls_silent().await;
     }
 
     /// As it leaves: waits until it has said nothing for [`SILENCE`], or [`LAST_WORDS`] are over.
@@ -237,13 +249,14 @@ async fn carries<S>(stream: S) -> anyhow::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let client = Client::new();
+    let client = Client::new()?;
     let (reads, writes) = tokio::io::split(splice_stdio(stream, &client).await?);
     client.waits(parts(reads, writes)).await;
     Ok(())
 }
 
-/// Splices the standard streams to `stream` until either ends, and gives it back.
+/// Splices the standard streams to `stream` until either ends, or the client told this process to and
+/// said its last, and gives it back.
 async fn splice_stdio<S>(stream: S, client: &Client) -> anyhow::Result<S>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -315,6 +328,7 @@ where
                 tracing::debug!("stdio remote->stdout ended: {e}");
             }
         }
+        () = client.tells_to_end() => {}
     }
     Ok(sr.unsplit(sw))
 }
@@ -382,14 +396,18 @@ async fn run_inner(
                 p2p_racing::dial(secret.clone(), ice, Some(media), HANDSHAKE_TIMEOUT).await?;
             // The system tells a peer of tcp that this end is gone; here nothing does after it.
             let closed = channel.closed();
-            let client = Client::new();
+            let client = Client::new()?;
             let carried = async {
-                let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, psk::dial(channel, &secret))
-                    .await
-                    .map_err(|_| anyhow!("P2P TLS-PSK handshake timed out"))??;
+                let shaken = tokio::time::timeout(HANDSHAKE_TIMEOUT, psk::dial(channel, &secret));
+                let tls = tokio::select! {
+                    shaken = shaken => {
+                        shaken.map_err(|_| anyhow!("P2P TLS-PSK handshake timed out"))??
+                    }
+                    () = client.tells_to_end() => return Ok(()),
+                };
                 splice_stdio(tls, &client).await.map(drop)
             };
-            let carried = until_told(carried, &client).await;
+            let carried = carried.await;
             client.waits(closed).await;
             carried?;
             Ok(0)
@@ -457,24 +475,6 @@ extern "C" fn handle_sigterm(_: nix::libc::c_int) {
         nix::libc::write(told, [0_u8].as_ptr().cast(), 1);
     }
     Errno::set_raw(before);
-}
-
-/// Carries a session until it ends, or after SIGTERM until its client falls silent: one closes the
-/// standard input and sends one, and what it said last may be still in between.
-async fn until_told(
-    carried: impl Future<Output = anyhow::Result<()>>,
-    client: &Client,
-) -> anyhow::Result<()> {
-    let (mut told, tells) = UnixStream::pair()?;
-    TOLD.store(tells.into_std()?.into_raw_fd(), Ordering::Relaxed);
-    tokio::pin!(carried);
-    tokio::select! {
-        carried = &mut carried => carried,
-        _ = told.read_u8() => tokio::select! {
-            carried = carried => carried,
-            () = client.falls_silent() => Ok(()),
-        },
-    }
 }
 
 fn install_signal_handlers() -> nix::Result<()> {
