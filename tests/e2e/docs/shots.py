@@ -1059,7 +1059,11 @@ def _where(page: Page, where: Where, pad: float = 0) -> _Box:
     assert size is not None
     if isinstance(where, tuple):
         return _Box(where[0], where[1], 0, 0)
-    found = (page.locator(where) if isinstance(where, str) else where).bounding_box()
+    one = page.locator(where) if isinstance(where, str) else where
+    until = time.monotonic() + 5
+    # What is drawn again just as it is asked for has no box, and the one in its place has.
+    while (found := one.bounding_box()) is None and time.monotonic() < until:
+        page.wait_for_timeout(50)
     assert found is not None, f"{where} is not on the page"
     left = max(0, math.floor(found["x"] - pad))
     top = max(0, math.floor(found["y"] - pad))
