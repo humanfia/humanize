@@ -1,10 +1,11 @@
 //! The fence a flow's worker is started in, as `flow.start` says it.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
 use crate::fence::policy::rules;
+use crate::fence::seatbelt::realpath;
 use crate::fence::{Fence, wrap};
 use crate::node::control::{Refusal, refuse};
 
@@ -24,11 +25,19 @@ pub(super) fn held(
     let wrong = |why: String| refuse(-32602, format!("flow.start takes fence as a fence: {why}"));
     let own = [dir.to_owned()];
     // Named here as it resolves: one named by a link is not among what every fence is kept out of.
+    // Nor is anything in it granted but the worker's own: a grant opens what is kept out above it,
+    // and one of a directory the worker is started in comes with a write around it.
     let apart = |mut fence: Fence| {
-        let machine = Path::new(dir).ancestors().nth(2);
-        fence
-            .deny
-            .extend(machine.map(|one| one.to_string_lossy().into_owned()));
+        let Some(machine) = Path::new(dir).ancestors().nth(2) else {
+            return fence;
+        };
+        let granted = |one: &String| {
+            let one = PathBuf::from(realpath(one));
+            !one.starts_with(machine) || one.starts_with(dir)
+        };
+        fence.read.retain(granted);
+        fence.write.retain(granted);
+        fence.deny.push(machine.to_string_lossy().into_owned());
         fence
     };
     let others: Vec<&str> = (said.keys().map(String::as_str))
