@@ -98,18 +98,22 @@ fn req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host() {
     drop((daemon, client));
     home.told();
     let (_daemon, _client) = home.starts();
+    // Each that is written whole: a git still writes what it was told under another name.
     let logged = home.at("told");
+    let whole = || -> Vec<String> {
+        let all = std::fs::read_dir(&logged).unwrap().flatten();
+        let all = all.filter(|one| one.file_name().as_encoded_bytes().starts_with(b"told"));
+        all.map(|one| std::fs::read_to_string(one.path()).unwrap())
+            .collect()
+    };
     for (name, _, is_github) in hosts {
         // Those left for the next are looked through again.
         let there = format!("/srv/{name}");
         waits("it is not asked as the daemon starts", &|| {
-            let all = std::fs::read_dir(&logged).unwrap().flatten();
-            let mut all = all.map(|one| std::fs::read_to_string(one.path()).unwrap_or_default());
+            let mut all = whole().into_iter();
             all.any(|one| one.lines().next().unwrap_or("").contains(&there))
         });
-        let all = std::fs::read_dir(&logged).unwrap().flatten();
-        for one in all {
-            let said = std::fs::read_to_string(one.path()).unwrap();
+        for said in whole() {
             let (asked, told) = said.split_once('\n').unwrap();
             if !asked.split_whitespace().any(|one| one.ends_with(&there)) {
                 continue;
