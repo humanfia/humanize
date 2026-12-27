@@ -125,6 +125,8 @@ def lays(on: Side, version: str) -> None:
     """Lays a home out in the place of the empty one a case is given."""
     with tarfile.open(HERE / f"{version}.tar.xz") as held:
         held.extractall(on.root, filter="tar")
+    # Left today, however old the archive is: a list of prices is fetched anew after a day.
+    (on.runtime / "hmz/prices.json").touch()
     root = str(on.root)
     moves(on.root, (AT, root), (flat(AT), flat(root)), (MACHINE, machine()))
     moves(on.root, *_heirs(on))
