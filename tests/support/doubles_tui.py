@@ -546,10 +546,11 @@ def screen(app: App[Any]) -> str:
     a test looks here every few hundredths of a second, and would have a core busy with drawing.
     """
     drawn: list[str] = []
-    update = app.screen._compositor.render_update(  # noqa: SLF001 -- as export_screenshot
-        full=True,
-        screen_stack=app._background_screens,  # noqa: SLF001 -- as export_screenshot
-    )
+    # Both as export_screenshot does, which has no other way either.
+    shown: Any = app
+    compositor = shown.screen._compositor  # noqa: SLF001
+    behind = shown._background_screens  # noqa: SLF001
+    update = compositor.render_update(full=True, screen_stack=behind)
     assert isinstance(update, LayoutUpdate)
     for row, strips in enumerate(update.strips):
         line, column = "", 0

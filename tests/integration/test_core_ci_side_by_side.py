@@ -98,7 +98,7 @@ def test_each_is_run_where_cargo_runs_it_and_said_whole(tmp_path: Path) -> None:
 def test_each_has_directories_of_its_own_where_that_is_asked(tmp_path: Path) -> None:
     """What one keeps for the machine, a controller or a socket, is not what another finds."""
     says = 'for at in "$HOME" "$XDG_RUNTIME_DIR" "$TMPDIR"; do echo "at $at"; echo > "$at/x"; done'
-    scripts = dict.fromkeys(("a", "b", "c"), says)
+    scripts: dict[str, str] = dict.fromkeys(("a", "b", "c"), says)
     apart = tmp_path / "apart"
     apart.mkdir()
     status, said = _ran(_asks(tmp_path, scripts, "--apart", str(apart)))
