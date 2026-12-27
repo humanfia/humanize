@@ -438,7 +438,8 @@ fn a_runner_killed_leaves_no_backup_at_work() {
 }
 
 /// REQ-DAEMON-026: nor does one killed as it gave a backup up, once it had stopped what its hook
-/// started and before it killed that.
+/// started and before it killed that. The hook itself is not stopped here, and goes on starting
+/// others as they are killed.
 #[test]
 fn a_runner_killed_leaves_nothing_of_a_backup_stopped() {
     let mut on = Backed::new(&[("slow", "\"session\"")]);

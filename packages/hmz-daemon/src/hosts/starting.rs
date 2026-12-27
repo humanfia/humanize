@@ -22,7 +22,7 @@ use tokio::time::{Instant, timeout_at};
 
 use super::{Hosted, Hosts, Left, REDIALLING};
 use crate::epic::{self, under};
-use crate::lifecycle::{apart, logs};
+use crate::lifecycle::{apart, groups, logs};
 use crate::places::{atomic_write, temporary};
 use crate::plugins;
 use crate::rpc::RpcError;
@@ -168,7 +168,8 @@ pub fn holding(record: &Path) -> std::io::Result<Option<File>> {
     }
 }
 
-/// Signals a runner's process group, which it leads: it, and every program it started.
+/// Signals a runner's process group, which it leads: it, and every program it started. Whoever one
+/// of them was starting as it was killed is, once it is settled what the runner left.
 pub fn signal(pid: i32, how: i32) {
     if pid <= 1 {
         return;
@@ -594,11 +595,9 @@ async fn kills_left(pid: i32) {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    // SAFETY: plain system calls on numbers; a group of nobody's is refused.
-    unsafe {
-        if pid != libc::getpgid(0) {
-            libc::killpg(pid, libc::SIGKILL);
-        }
+    // SAFETY: a plain system call.
+    if pid != unsafe { libc::getpgid(0) } {
+        groups::kills_left(pid, || exists(pid)).await;
     }
 }
 

@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 use super::program::{command, unstarted};
 use crate::envs::machine::{Ended, Env, Running};
 use crate::envs::trouble::error;
+use crate::lifecycle::groups;
 use crate::seam::Failure;
 
 /// How long a command that was killed is given to be gone.
@@ -130,8 +131,10 @@ async fn attended(
                 biased;
                 () = killed.cancelled(), if deadline.is_none() => {
                     // A group of a number no process has is of what the command left behind.
-                    if how.is_none() || !is_taken(pid) {
-                        let _ = killpg(pid, Signal::SIGKILL);
+                    let is_waited_for = how.is_some();
+                    let is_anothers = || is_waited_for && is_taken(pid);
+                    if !is_anothers() {
+                        groups::kills_left(pid.as_raw(), is_anothers).await;
                     }
                     deadline = Some(Instant::now() + KILLED_WITHIN);
                 }

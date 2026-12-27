@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 
+use crate::lifecycle::groups;
 use crate::session::lock;
 
 /// How long what is left to be read of one that ended is waited for: what it leaves behind, as ssh
@@ -193,16 +194,16 @@ fn waited(
         }
         true
     };
-    // SAFETY: a plain system call on a group whose leader has not been waited for.
-    let tells = |child: &Child, signal| unsafe { libc::killpg(child.id() as i32, signal) };
+    let group = child.id() as i32;
     let until = Instant::now() + patience;
     let ended = ends(child, until, &|| cancelled.is_cancelled());
     if !ended {
-        tells(child, libc::SIGTERM);
+        // SAFETY: a plain system call on a group whose leader has not been waited for.
+        unsafe { libc::killpg(group, libc::SIGTERM) };
         ends(child, Instant::now() + ENDING, &|| false);
     }
     if !ended || !leaves {
-        tells(child, libc::SIGKILL);
+        groups::kills(group);
     }
     let how = child.wait();
     how.ok().filter(|_| ended).map(|how| how.success())

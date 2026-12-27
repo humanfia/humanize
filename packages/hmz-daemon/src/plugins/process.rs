@@ -11,8 +11,10 @@ use serde_json::Value;
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
 use tokio::time::Instant;
+use tokio_util::sync::CancellationToken;
 
 use super::{DiscoveredPlugin, Kind, launch};
+use crate::lifecycle::groups;
 use crate::trace::own::{self, Own};
 
 /// How long what one that ended still had to say is waited for.
@@ -28,6 +30,7 @@ pub struct Process {
     /// Since when its standard input is closed.
     closed: Arc<OnceLock<Instant>>,
     pid: i32,
+    killed: CancellationToken,
 }
 
 /// Why a process was not started.
@@ -116,9 +119,10 @@ impl Process {
         let lasts = plugin.manifest.kind == Kind::Env.as_str();
         let patience = (!lasts).then_some(Self::ENDING);
         let closed = Arc::<OnceLock<Instant>>::default();
+        let killed = CancellationToken::new();
         let attends = attended(
             (child, own),
-            pid,
+            (pid, killed.clone()),
             (peer.clone(), closed.clone()),
             patience,
             tells,
@@ -130,6 +134,7 @@ impl Process {
             ended,
             closed,
             pid,
+            killed,
         })
     }
 
@@ -176,7 +181,9 @@ impl Process {
     /// Ends it now, with every process it started in its session.
     pub fn kill(&self) {
         if !self.has_ended() {
-            kills(self.pid);
+            self.killed.cancel();
+            // At once, whoever sees to the rest of it: this process may be about to end.
+            groups::tells(self.pid);
         }
     }
 
@@ -192,16 +199,11 @@ impl Process {
     }
 }
 
-fn kills(pid: i32) {
-    // SAFETY: a plain system call on a group whose leader has not been waited for.
-    unsafe { libc::killpg(pid, libc::SIGKILL) };
-}
-
 /// Waits for a process to end, however that comes about, and says how it did. It is killed where
-/// it has not within its `patience` once its standard input ended.
+/// it has not within its `patience` once its standard input ended, and as it is `killed`.
 async fn attended(
     (mut child, own): (Child, Option<Own>),
-    pid: i32,
+    (pid, killed): (i32, CancellationToken),
     (peer, closed): (Peer, Arc<OnceLock<Instant>>),
     patience: Option<Duration>,
     tells: watch::Sender<Option<String>>,
@@ -215,13 +217,16 @@ async fn attended(
         }
     };
     let how = tokio::select! {
+        // Before the wait, whose end frees the number the group is known by.
+        biased;
+        () = killed.cancelled() => None,
         how = child.wait() => Some(how),
         () = overdue => None,
     };
     let how = match how {
         Some(how) => how,
         None => {
-            kills(pid);
+            groups::kills_soon(pid).await;
             child.wait().await
         }
     };

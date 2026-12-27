@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use crate::catalog::git::git_told;
 use crate::flow::descent;
-use crate::lifecycle::apart;
+use crate::lifecycle::{apart, groups};
 use crate::session::lock;
 
 /// How often a program is asked whether it ended.
@@ -89,7 +89,7 @@ impl Program {
     pub fn runs(mut self, most: Duration) -> io::Result<Ended> {
         let until = Instant::now() + most;
         let mut child = self.command.spawn()?;
-        let group = nix::unistd::Pid::from_raw(child.id().cast_signed());
+        let group = child.id().cast_signed();
         let reads = [reads(child.stdout.take()), reads(child.stderr.take())];
         let mut ended = child.try_wait()?;
         let left = self.within;
@@ -100,9 +100,9 @@ impl Program {
         }
         let Some(ended) = ended else {
             if left.is_some() {
-                descent::kills(group.as_raw(), None);
+                descent::kills(group, None);
             } else {
-                let _ = nix::sys::signal::killpg(group, nix::sys::signal::Signal::SIGKILL);
+                groups::kills(group);
             }
             // It is not waited for in vain, should all else have failed.
             let _ = child.kill();

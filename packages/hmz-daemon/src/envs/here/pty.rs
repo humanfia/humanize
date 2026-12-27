@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use nix::fcntl::{FcntlArg, OFlag, fcntl};
-use nix::sys::signal::{Signal, killpg};
 use nix::unistd::{self, Pid};
 use tokio::io::unix::AsyncFd;
 use tokio::process::Child;
@@ -23,6 +22,7 @@ use super::program::{command, unstarted};
 use crate::envs::machine::{Ended, Running};
 use crate::envs::paths;
 use crate::envs::trouble::{Trouble, error};
+use crate::lifecycle::groups;
 use crate::seam::Failure;
 use crate::seam::env::Pty;
 use crate::session::lock;
@@ -331,6 +331,11 @@ async fn attended(
     let was_killed = deadline.is_some();
     if was_killed {
         master.close();
+        // Whoever came to it as it was killed, which none does on Linux. Only now, since what is
+        // still to be read there may keep one from ending.
+        if cfg!(not(target_os = "linux")) && !is_taken(pid) {
+            kills_left(pid).await;
+        }
     }
     let _ = tells.send(Some(status(how)));
     if !was_killed {
@@ -340,7 +345,7 @@ async fn attended(
             biased;
             // A session of a number no process has is of what the program left behind.
             () = killed.cancelled() => if !is_taken(pid) {
-                kills(pid).await;
+                kills_left(pid).await;
             },
             () = closed.cancelled() => {}
         }
@@ -353,8 +358,20 @@ async fn attended(
 async fn kills(leader: Pid) {
     let groups = tokio::task::spawn_blocking(move || session(leader)).await;
     for group in groups.unwrap_or_else(|_| BTreeSet::from([leader])) {
-        let _ = killpg(group, Signal::SIGKILL);
+        groups::tells(group.as_raw());
     }
+}
+
+/// The same of a session whose leader has been waited for, until nobody is in it: its number may be
+/// another's from then on.
+async fn kills_left(leader: Pid) {
+    let tells = move || {
+        let there = session(leader).into_iter();
+        let told = there.map(|one| groups::tells(one.as_raw()));
+        told.fold(false, |any, one| any | one)
+    };
+    let kills = move || groups::kills_by(tells, || is_taken(leader));
+    let _ = tokio::task::spawn_blocking(kills).await;
 }
 
 /// The process groups of every process in the session a program leads.

@@ -3,6 +3,7 @@
 
 #[cfg(target_vendor = "apple")]
 mod apart;
+pub mod groups;
 mod idle;
 mod log;
 mod release;
