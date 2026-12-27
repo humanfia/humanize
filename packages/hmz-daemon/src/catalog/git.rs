@@ -148,17 +148,24 @@ impl<'a> By<'a> {
     /// the user's settings, as git does the URL. Below the repository there is something over http
     /// alone: over ssh, or on this machine, git-lfs is told the repository.
     fn stores(self, url: &str) -> String {
-        let mut asks = self.asks();
-        let led = run(asks.args(["ls-remote", "--get-url", "--", url]), PATIENCE);
-        // Where there is no git, the one that is to ask says so.
-        let led = led.map(|ran| ran.out).unwrap_or_default();
-        let led = led.trim();
+        let led = self.led(&[], &words(&["--", url]));
         if !led.is_empty() && !led.starts_with("https://") && !led.starts_with("http://") {
-            return led.to_owned();
+            return led;
         }
         let repository = url.trim_end_matches('/');
         let repository = repository.strip_suffix(".git").unwrap_or(repository);
         format!("{repository}.git/info/lfs")
+    }
+
+    /// Where the user's settings lead git on to from the repository that follows `--` in what it is
+    /// told, `at` what it is told of where it is.
+    fn led(self, at: &[&OsStr], words: &[&OsStr]) -> String {
+        let named = words.iter().skip_while(|one| **one != "--").take(2);
+        let mut asks = self.asks();
+        let asks = asks.args(at).args(["ls-remote", "--get-url"]).args(named);
+        // Where there is no git, the one that is to ask says so.
+        let led = run(asks, PATIENCE).map(|ran| ran.out);
+        led.unwrap_or_default().trim().to_owned()
     }
 
     /// The same git, told nothing of git-lfs.
@@ -257,21 +264,18 @@ fn git(words: &[&OsStr]) -> Result<String, String> {
 fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, String> {
     let named = words.get(if words[0] == "-C" { 2 } else { 0 });
     let named = named.and_then(|one| one.to_str()).unwrap_or("");
-    let runs = |command: &mut Command| {
-        run(command, patience).map_err(|why| match why.kind() {
-            ErrorKind::NotFound => {
-                "git is not installed here, and this is a git repository".to_owned()
-            }
-            _ => whole(&why, Path::new("git")),
-        })
-    };
+    let runs = |command: &mut Command| run(command, patience).map_err(|why| unrun(&why));
     let strictly = [("GIT_ALLOW_PROTOCOL", ROADS)];
     let mut ran = runs(by.git().args(OWN).args(words).envs(strictly))?;
     if ran.well == Some(false) && is_mirrored(&ran.err, words) {
-        let at = if words[0] == "-C" { &words[..2] } else { &[] };
-        let asks = ["config", "--get-regexp", r"^protocol\.(.*\.)?allow$"];
-        let set = runs(by.git().args(at).args(asks))?.out;
-        ran = runs(by.git().args(OWN).args(mirrored(&set)).args(words))?;
+        let (set, led) = settled(by, words).map_err(|why| unrun(&why))?;
+        let told = mirrored(&set);
+        ran = runs(by.git().args(OWN).args(&told).args(words))?;
+        if ran.well == Some(false)
+            && let Some(stays) = signed_in(&ran.err, &led)
+        {
+            ran = runs(by.git().args(OWN).args(&told).args(stays).args(words))?;
+        }
     }
     match ran.well {
         None => Err(format!(
@@ -290,6 +294,39 @@ fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, Stri
             Err(signed_out(ran.err.trim()) + &more)
         }
     }
+}
+
+/// Why no git could be run.
+fn unrun(why: &io::Error) -> String {
+    match why.kind() {
+        ErrorKind::NotFound => "git is not installed here, and this is a git repository".to_owned(),
+        _ => whole(why, Path::new("git")),
+    }
+}
+
+/// What the user's settings say of the schemes a git told these words may ask by, and where they lead
+/// it on to. They may say it of the repositories in one place alone: a clone is not there yet, so an
+/// empty repository is, for as long as they are asked.
+fn settled(by: By<'_>, words: &[&OsStr]) -> io::Result<(String, String)> {
+    let made = words.last().filter(|_| words[0] == "clone");
+    let mut at = match words[0] == "-C" {
+        true => words[..2].to_vec(),
+        false => Vec::new(),
+    };
+    if let Some(made) = made {
+        let mut makes = by.asks();
+        let makes = makes.args(["init", "--quiet", "--"]).arg(made);
+        if run(makes, PATIENCE)?.well == Some(true) {
+            at = vec!["-C".as_ref(), made];
+        }
+    }
+    let asks = ["config", "--get-regexp", r"^protocol\.(.*\.)?allow$"];
+    let set = run(by.asks().args(&at).args(asks), PATIENCE);
+    let led = by.led(&at, words);
+    if let Some(made) = made {
+        let _ = fs::remove_dir_all(made);
+    }
+    Ok((set?.out, led))
 }
 
 /// Whether git was to ask by a scheme it may not, which none of what it was given is of: its user's
@@ -320,6 +357,34 @@ fn mirrored(set: &str) -> Vec<String> {
     let may = may.map(|scheme| format!("protocol.{scheme}.allow=user"));
     let all = may.chain(WHOLLY.map(str::to_owned));
     all.flat_map(|one| ["-c".to_owned(), one]).collect()
+}
+
+/// What a git is told besides, by what it `said`, where it could not sign in to the mirror over plain
+/// http that its user's settings `led` it to. An older libcurl, as that of Ubuntu 22.04, takes its own
+/// second request, the one with what the URL signs in by, for one that a server sent it on to, which
+/// [`mirrored`] has it refuse. So it may ask by http wherever that is, and is sent on from that
+/// address to nowhere: what is said of a whole address goes before what the user says of a part.
+fn signed_in(said: &str, led: &str) -> Option<[String; 4]> {
+    // By a remote helper, its name comes first.
+    let helped = led.split_once("::").filter(|(name, _)| !name.contains('/'));
+    let rest = helped.map_or(led, |(_, at)| at).strip_prefix("http://")?;
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    let (signs, host) = host.rsplit_once('@').unwrap_or(("", host));
+    let at = format!("{host}/{path}");
+    let at = at.trim_end_matches('/');
+    let failed = format!("fatal: Authentication failed for 'http://{at}");
+    let is_so = |line: &str| {
+        let rest = line.strip_prefix(&failed);
+        rest.is_some_and(|rest| ["'", "/'"].contains(&rest))
+    };
+    let user = signs.split(':').next().filter(|user| !user.is_empty());
+    let user = user.map(|user| format!("{user}@")).unwrap_or_default();
+    let stays = format!("http.http://{user}{at}/.followRedirects");
+    // The name of a setting ends at the first `=`.
+    (said.lines().any(is_so) && !stays.contains('=')).then(|| {
+        let asks = "protocol.http.allow=always".to_owned();
+        ["-c".to_owned(), asks, "-c".to_owned(), stays + "=false"]
+    })
 }
 
 /// Whether what went wrong is for the user to see to: a file of theirs in the way, or a lock that a
@@ -1436,6 +1501,36 @@ pub mod tests {
         let why = tags(Named::ByAuthor, &url).unwrap_err();
         assert!(why.contains("'http' not allowed"), "{why}");
         assert_eq!(host.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
+    }
+
+    #[test]
+    fn a_mirror_is_asked_again_by_its_own_address_alone() {
+        let failed = |at: &str| format!("Cloning\nfatal: Authentication failed for '{at}'\n");
+        let asks = |said: &str, led: &str| signed_in(said, led).map(|told| told[3].clone());
+        let said = failed("http://mirror.test/me/a/");
+        for (led, stays) in [
+            ("http://me:pass@mirror.test/me/a", "me@mirror.test/me/a"),
+            ("http://me:p@ss@mirror.test/me/a/", "me@mirror.test/me/a"),
+            ("x::http://me@mirror.test/me/a", "me@mirror.test/me/a"),
+            ("http://mirror.test/me/a", "mirror.test/me/a"),
+        ] {
+            let stays = format!("http.http://{stays}/.followRedirects=false");
+            assert_eq!(asks(&said, led), Some(stays), "{led}");
+        }
+        for (said, led) in [
+            (said.clone(), "http://mirror.test/me/b"),
+            (said.clone(), "http://mirror.test/me"),
+            (said.clone(), "https://mirror.test/me/a"),
+            (said.clone(), ""),
+            (
+                said.replace("fatal", "remote: fatal"),
+                "http://mirror.test/me/a",
+            ),
+            ("fatal: not found".to_owned(), "http://mirror.test/me/a"),
+            (failed("http://mirror.test/a=b/"), "http://mirror.test/a=b"),
+        ] {
+            assert_eq!(asks(&said, led), None, "{said} {led}");
+        }
     }
 
     #[test]
