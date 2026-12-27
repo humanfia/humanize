@@ -39,6 +39,9 @@ class _Asked(Form[str]):
         self.let = asyncio.Event()
         self.taken = taken
         self.sent = 0
+        #: What a walk reads before it opens anything, which is there unless a test says not.
+        self.read = asyncio.Event()
+        self.read.set()
 
     def asked(self) -> list[Question]:
         return [Question("name", "Name", "what it is called")]
@@ -66,10 +69,11 @@ class _Asked(Form[str]):
 
     @work
     async def walks(self) -> None:
-        """Opens a form from this one."""
+        """Opens a form from this one, once what it is drawn from is read."""
         if self.opening():
             return
         try:
+            await self.read.wait()
             await self.app.push_screen_wait(_Asked())  # pyright: ignore[reportUnknownMemberType]
         finally:
             self.opened()
@@ -248,6 +252,41 @@ async def test_a_question_that_is_not_the_forms_is_left_to_be_answered(
 
         form.let.set()
         await pilot.pause()
+        await pilot.pause()
+        assert pilot.app.screen is other
+        assert not said
+        other.dismiss("yes")
+
+        await _can_be_left(pilot, under)
+        assert said == ["yes"]
+        assert answers == [ANSWER]
+
+
+@pytest.mark.parametrize("opens", [False, True], ids=["reading", "read"])
+async def test_a_question_put_while_a_row_is_read_for_is_not_the_forms(
+    *, opens: bool
+) -> None:
+    """A row being opened has opened nothing until what it is drawn from is read."""
+    async with _Stands().run_test() as pilot:
+        form = _Asked()
+        under, answers = await _sent(pilot, form)
+        form.read.clear()
+        form.walks()
+        await pilot.pause()
+        said: list[str | None] = []
+        other = Installs("box")
+        await pilot.app.push_screen(other, said.append)
+        if opens:
+            form.read.set()
+            await _until(pilot, lambda: pilot.app.screen is not other)
+
+        form.let.set()
+        await pilot.pause()
+        await pilot.pause()
+        if opens:
+            # What the row opened came over the question, which is under it once it is left.
+            await pilot.press("escape")
+        await _until(pilot, lambda: pilot.app.screen is other)
         await pilot.pause()
         assert pilot.app.screen is other
         assert not said

@@ -30,6 +30,7 @@ from hmz.tui import Humanize
 from hmz.tui._internal import where
 from hmz.tui._internal.places import config
 from hmz.tui._internal.reach import link
+from hmz.tui.asking import Asks
 from hmz.tui.pick import calls, daemons
 from hmz.tui.pick.daemons import (
     Batching,
@@ -225,6 +226,42 @@ async def test_a_machine_with_no_hmz_is_asked_about_before_any_is_installed(
         await on(pilot, Adjusts)
         await shows(pilot, "up, hmz ")
         assert host.installed().split()[-1].startswith("hmz")
+
+
+async def test_a_question_over_the_form_of_a_run_is_asked_still_once_the_form_goes(
+    host: Host,
+) -> None:
+    host.installs(None)
+    Daemons().write("box", {"routes": ["ssh://box.example"]})
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        app._opens_form(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            {"question": "1", "text": "Which?", "schema": {"type": "string"}}
+        )
+        form = await on(pilot, Asks)
+        calls.remotes().connect("box")
+        asked = await on(pilot, Installs)
+
+        # The run has its answer from elsewhere.
+        app._withdraws_form(set())  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        for _ in range(3):
+            await pilot.pause()
+        assert app.screen is asked
+        assert calls.remotes().state("box")["state"] == "asking"
+        await pilot.press("escape")
+
+        await until(pilot, lambda: len(app.screen_stack) == 1, "both to go")
+        assert not form.is_attached
+        await until(
+            pilot,
+            lambda: calls.remotes().state("box")["state"] == "failed",
+            "the daemon to be answered",
+        )
+        # And asked again, as whoever waited for the answer has it.
+        calls.remotes().connect("box")
+        await on(pilot, Installs)
+        await pilot.press("escape")
 
 
 async def test_a_question_goes_once_its_daemon_no_longer_asks(host: Host) -> None:

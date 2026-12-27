@@ -12,7 +12,7 @@ import textwrap
 from functools import partial
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast, runtime_checkable
-from weakref import WeakKeyDictionary
+from weakref import WeakKeyDictionary, WeakSet
 
 from rich.cells import cell_len
 from rich.markup import escape
@@ -24,6 +24,10 @@ from textual.geometry import Offset
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, OptionList, Static
 from textual.widgets.option_list import Option
+from textual.worker import (
+    NoActiveWorker,
+    get_current_worker,  # pyright: ignore[reportUnknownVariableType]
+)
 
 from hmz.tui._internal.words import t
 from hmz.tui.dropdown import Dropdown, anchor
@@ -37,7 +41,9 @@ if TYPE_CHECKING:
 
     from textual.app import App, ComposeResult
     from textual.screen import Screen
+    from textual.signal import Signal
     from textual.widgets.button import ButtonVariant
+    from textual.worker import Worker
 
     from .marks import Drop
 
@@ -379,6 +385,9 @@ class Sheet[T](ModalScreen[T | None]):
     def __init__(self) -> None:
         """Starts with nothing drawn: no buttons, no keys, and nowhere it was opened from."""
         super().__init__()
+        #: Every screen a walk out of this sheet has put up, which goes with it once it is
+        #: answered: see :meth:`opened_it`.
+        self._put_up: WeakSet[Screen[Any]] = WeakSet()
         #: What the sheet does about its list now, which the buttons under it are.
         self._acts: list[Action] = []
         #: The keys the sheet last said its list had, before where the focus is was said too.
@@ -1631,8 +1640,32 @@ class Sheet[T](ModalScreen[T | None]):
         Args:
           over: That screen.
         """
-        del over
-        return self._walking
+        return over in self._put_up
+
+    @on(events.Mount)
+    def _heeds_put_up(self) -> None:
+        """Has :meth:`_notes_put_up` told of every screen as it is put up."""
+        changes = cast(
+            "Signal[Screen[Any]]",
+            self._interface().screen_change_signal,  # pyright: ignore[reportUnknownMemberType]
+        )
+        changes.subscribe(self, self._notes_put_up, immediate=True)
+
+    def _notes_put_up(self, screen: Screen[Any]) -> None:
+        """Notes a screen a walk out of this sheet has opened, by the worker that puts it up.
+
+        A walk may read for long before it opens anything, and what the interface puts up
+        meanwhile is not the sheet's.
+
+        Args:
+          screen: The screen that is on top now, which one put up is before it is mounted.
+        """
+        try:
+            worker = cast("Worker[Any]", get_current_worker())
+        except NoActiveWorker:
+            return
+        if self._walking and worker.node is self and not screen.is_mounted:
+            self._put_up.add(screen)
 
     def _fill(self) -> None:
         """Puts the choices up, which each sheet says for itself."""
