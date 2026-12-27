@@ -141,8 +141,9 @@ def played(on: Side) -> None:
     waits(on, lambda: runner.asked[-1][0] == "close")
     hangs_up(link)
     waits(on, lambda: not client.call("hosts.list")["held"])
-    # Which frontend is meant is told by a tag drawn anew.
+    # Which frontend is meant is told by a tag drawn anew. How often a daemon looks for what waits
+    # for an answer, which it does every two seconds, is for how long all this took.
     on.says("asked", [
         [method, {k: "<tag>" if k == "tag" else v for k, v in (said or {}).items()}]
-        for method, said in runner.asked
+        for method, said in runner.asked if said != {"asked": True}
     ])  # fmt: skip

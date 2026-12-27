@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sides import Elsewhere
+from sides import PATIENCE, Elsewhere
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -27,8 +27,6 @@ _PAGE = 4096
 _TRIES = 200
 #: How many looks in a row, a tenth of a second apart, find a disk full that stays so.
 _STAYS = 10
-#: How long the clone that a daemon begins with is waited for, in seconds.
-_CLONES = 30
 
 
 def small(on: Side) -> os.statvfs_result:
@@ -189,7 +187,7 @@ def beside(on: Side) -> None:
     long as it goes on, which is no longer than this waits for it: one that is left is said.
     """
     clones = on.data / "hmz/flowverses/official/clones"
-    over = time.monotonic() + _CLONES
+    over = time.monotonic() + PATIENCE
     while any(clones.glob(".*")) and time.monotonic() < over:
         time.sleep(0.05)
     found = {

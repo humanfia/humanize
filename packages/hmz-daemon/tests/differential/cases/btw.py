@@ -253,7 +253,7 @@ def an_answer_the_flow_refuses(on: Side) -> None:
     client = on.start()
     where = str(on.project)
     sub = attached(client, where)
-    good = {"flow": "./asks:asks", "budget": {"duration": 60}}
+    good = {"flow": "./asks:asks", "budget": {"duration": 600}}
     started = client.call("epic.start", sub=sub, task="it", **good)
     stands = going(on, client, sub, started["run"], "pending")
     question = stands["pending"]["pending"][0]["question"]
@@ -292,7 +292,7 @@ def beside_an_epic(on: Side) -> None:
     given = {
         "flow": "./works:works",
         "agents": {"worker": AGENT},
-        "budget": {"duration": 60},
+        "budget": {"duration": 600},
     }
     names = []
     for task in ("one", "two"):

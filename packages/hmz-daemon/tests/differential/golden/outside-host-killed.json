@@ -509,7 +509,7 @@
      "began": "<float>",
      "budget": {
       "cost": null,
-      "duration": "PT2M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },
@@ -820,7 +820,7 @@
      "began": "<float>",
      "budget": {
       "cost": null,
-      "duration": "PT2M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },
@@ -872,7 +872,7 @@
      "api_equivalent": 0.0,
      "budget": {
       "cost": null,
-      "duration": "PT2M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },
@@ -917,7 +917,7 @@
      "began": "<float>",
      "budget": {
       "cost": null,
-      "duration": "PT2M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },
@@ -1293,7 +1293,7 @@
      "began": "<float>",
      "budget": {
       "cost": null,
-      "duration": "PT2M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },
@@ -1341,7 +1341,7 @@
      "api_equivalent": 0.0,
      "budget": {
       "cost": null,
-      "duration": "PT2M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },

@@ -115,7 +115,7 @@
     "attached": 1,
     "budget": {
      "cost": 5.0,
-     "duration": "PT1M",
+     "duration": "PT10M",
      "graceful": true,
      "output_tokens": null
     },
@@ -236,7 +236,7 @@
     "attached": 2,
     "budget": {
      "cost": 5.0,
-     "duration": "PT1M",
+     "duration": "PT10M",
      "graceful": true,
      "output_tokens": null
     },
@@ -638,7 +638,7 @@
      "began": "<float>",
      "budget": {
       "cost": 5.0,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },
@@ -1204,7 +1204,7 @@
      "began": "<float>",
      "budget": {
       "cost": 5.0,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },
@@ -1249,7 +1249,7 @@
      "api_equivalent": 0.0,
      "budget": {
       "cost": 5.0,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },
@@ -1294,7 +1294,7 @@
      "began": "<float>",
      "budget": {
       "cost": 5.0,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },
@@ -1865,7 +1865,7 @@
      "began": "<float>",
      "budget": {
       "cost": 5.0,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },
@@ -1915,7 +1915,7 @@
      "api_equivalent": 0.0,
      "budget": {
       "cost": 5.0,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },
@@ -1983,7 +1983,7 @@
      "began": "<float>",
      "budget": {
       "cost": 5.0,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },
@@ -2655,7 +2655,7 @@
      "began": "<float>",
      "budget": {
       "cost": 5.0,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },
@@ -2700,7 +2700,7 @@
      "api_equivalent": 0.0,
      "budget": {
       "cost": 5.0,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": null
      },

@@ -7,6 +7,8 @@ processes leave.
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import hashlib
 import json
 import re
@@ -16,6 +18,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from homes import ECHO, VERSIONS, lays, things
+from sides import PATIENCE
 
 from . import case, puts
 from .backups import went
@@ -27,7 +30,7 @@ from .flowverses import commit, put
 from .written import MADE, carries
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
     from pathlib import Path
 
     from sides import Session, Side
@@ -130,13 +133,26 @@ def hosts(on: Side) -> dict[str, str]:
     they are in another order in each home. Here they are in the one they were started in.
     """
     called = _HOSTS.setdefault(on.root, {})
-    records = {
-        at.stem: json.loads(at.read_text())
-        for at in on.runtime.glob("hmz/hosts/*.json")
-    }
+    records = {}
+    # By the lock too: a record that is put in its place anew meanwhile may not be listed.
+    for lock in on.runtime.glob("hmz/hosts/*.json*"):
+        digest = lock.name.partition(".")[0]
+        with contextlib.suppress(FileNotFoundError):
+            at = lock.with_name(f"{digest}.json")
+            records[digest] = json.loads(at.read_text())
     for digest in sorted(records, key=lambda one: records[one]["started"]):
         called.setdefault(digest, f"{len(called):02}")
     return called
+
+
+def locked(lock: Path) -> bool:
+    """Whether a runner has its lock, which it has until it is gone."""
+    with contextlib.suppress(FileNotFoundError), lock.open() as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+    return False
 
 
 def written(at: Path) -> int | None:
@@ -147,27 +163,34 @@ def written(at: Path) -> int | None:
         return None
 
 
-def rested(on: Side) -> None:
+def rested(on: Side, waiting: Iterable[str] = ()) -> None:
     """Waits for the runners to have written down that they ended, some time after their daemon.
 
-    One that was refused its run waits for another, so that they are not waited for to be gone.
+    Those `waiting`, which were refused their run, wait for another, and are not waited for.
     """
     was, since = None, time.monotonic()
-    until = since + 20
+    until = since + PATIENCE
     while time.monotonic() < until:
         now = {str(at): written(at) for at in things(on.runtime / "hmz/hosts")}
-        if now != was:
+        goes = any(
+            locked(at)
+            for at in on.runtime.glob("hmz/hosts/*.lock")
+            if at.name.partition(".")[0] not in waiting
+        )
+        if now != was or goes:
             was, since = now, time.monotonic()
         elif time.monotonic() > since + 1.5:
             return
         time.sleep(0.05)
 
 
-def stands(on: Side) -> dict[str, tuple[str, str]]:
-    """What everything in the home is: its mode, and a digest of what it holds."""
+def stands(on: Side, under: str = "") -> dict[str, tuple[str, str]]:
+    """What everything `under` a place of the home is: its mode, and a digest of what it holds."""
+    there = [*things(on.root / under)]
+    # After them, so that none is of a host that was not there yet.
     called = hosts(on)
     found = {}
-    for at in things(on.root):
+    for at in there:
         name = str(at.relative_to(on.root))
         if name.startswith(_OURS) or "__pycache__" in name:
             continue
@@ -186,10 +209,34 @@ def stands(on: Side) -> dict[str, tuple[str, str]]:
     return found
 
 
-def changed(on: Side, before: dict[str, tuple[str, str]]) -> None:
-    """Says what is not as it was."""
-    rested(on)
-    now = stands(on)
+def refused(on: Side, before: Iterable[str]) -> dict[str, dict[str, tuple[str, str]]]:
+    """What each host has that was refused its run, by its digest, of those not there `before`.
+
+    Its runner waits a minute for somebody to reach it, and takes its record away as it goes.
+    Whether it has by the time that a case is over is for how slow the machine is to say.
+    """
+    stood = stands(on, "run/hmz/hosts")
+    return {
+        digest: {
+            name: said
+            for name, said in stood.items()
+            if name.startswith(f"run/hmz/hosts/{called}.")
+        }
+        for digest, called in hosts(on).items()
+        if digest not in before
+    }
+
+
+def changed(
+    on: Side,
+    before: dict[str, tuple[str, str]],
+    waiting: dict[str, dict[str, tuple[str, str]]] | None = None,
+) -> None:
+    """Says what is not as it was, those hosts being `waiting` still that were refused a run."""
+    waiting = waiting or {}
+    rested(on, waiting)
+    now = {name: said for one in waiting.values() for name, said in one.items()}
+    now |= stands(on)
     said: dict[str, str] = {}
     indexes: dict[str, str] = {}
     for name in sorted(before.keys() | now.keys()):
@@ -413,6 +460,7 @@ def talks(on: Side) -> None:
     client = on.start()
     settles(client)
     where = str(on.project)
+    waiting: dict[str, dict[str, tuple[str, str]]] = {}
     for task, agent in (
         ("somebody else's", "echo-cli/echo-small"),
         ("one", AGENT),
@@ -424,8 +472,10 @@ def talks(on: Side) -> None:
         epic = recorded(on, "chat", task)
         had = backed(epic)
         given = {"workspace": where, "agent": agent, "task": f"on with: {task}"}
+        there = [*hosts(on)]
         said = client.call("chat.start", **given, resume=epic.name)
         if "error" in said:
+            waiting |= refused(on, there)
             drops(on)
             continue
         at = {"workspace": where, "slot": said["slot"]}
@@ -454,7 +504,7 @@ def talks(on: Side) -> None:
         client.call("aichan.forget", id=one["id"])
     client.call("aichan.list")
     on.stop()
-    changed(on, before)
+    changed(on, before, waiting)
 
 
 def backed(epic: Path) -> int:
@@ -489,7 +539,7 @@ def runs(on: Side) -> None:
     again = {"sub": sub, "task": "on with it", "resume": True}
     if "error" in client.call("epic.start", **again, **good):
         # The first hmz wrote down no cost of what it stopped.
-        client.call("epic.start", **again, **{**good, "budget": {"duration": 60}})
+        client.call("epic.start", **again, **{**good, "budget": {"duration": 600}})
     lasts(client)
     (on.project / "go").touch()
     client.until(ended)

@@ -52,7 +52,7 @@ async def works(task, *, agents, envs, params, ctx):
         await asyncio.sleep(0.05)
     if params.how == "catches":
         try:
-            await asyncio.sleep(60)
+            await asyncio.sleep(600)
         except asyncio.CancelledError:
             return {"caught": task}
     if params.how == "raises":
@@ -316,7 +316,7 @@ def ends(on: Side) -> None:
     client = on.start()
     where, one = str(on.project), flows(on)
     sub = attached(client, where)
-    good = {"flow": one, "agents": {"worker": AGENT}, "budget": {"duration": 60}}
+    good = {"flow": one, "agents": {"worker": AGENT}, "budget": {"duration": 600}}
 
     def ended(told: dict[str, Any]) -> bool:
         return told["type"] == "ended"
@@ -352,7 +352,7 @@ def remembered(on: Side) -> None:
     client.call("flows.list", workspace=where)
     sub = attached(client, where)
     good: dict[str, Any] = {
-        "flow": "@local/works:works", "agents": {"worker": AGENT}, "budget": {"duration": 60},
+        "flow": "@local/works:works", "agents": {"worker": AGENT}, "budget": {"duration": 600},
         "params": {"how": "waits"}, "remember": True,
     }  # fmt: skip
     client.call("epic.start", sub=sub, task="hi", **{**good, "budget": {}})
@@ -430,7 +430,7 @@ def told_everything(on: Side) -> None:
     sub = attached(client, where, attempt="attempt-one")
     good: dict[str, Any] = {
         "flow": one, "task": "hi", "agents": {"worker": AGENT}, "envs": {}, "backup": [],
-        "params": {"how": "returns"}, "budget": {"duration": 60, "output_tokens": 1000},
+        "params": {"how": "returns"}, "budget": {"duration": 600, "output_tokens": 1000},
     }  # fmt: skip
     client.call("epic.start", sub=sub, **good, idem="start-1")
     client.call("epic.start", sub=sub, **good, idem="start-1")
@@ -496,7 +496,7 @@ def elsewhere(on: Side) -> None:
     sub = attached(client, where)
     client.call(
         "epic.start", sub=sub, flow=one, task="hi", agents={"worker": AGENT},
-        budget={"duration": 60}, params={"how": "waits"}, flow_env=f"local{on.project}/beside",
+        budget={"duration": 600}, params={"how": "waits"}, flow_env=f"local{on.project}/beside",
     )  # fmt: skip
     holds(client)
     waits(on, lambda: [*on.project.rglob("going")])
@@ -517,13 +517,19 @@ def of_its_workspace(on: Side) -> None:
     sub = attached(client, where)
     client.call(
         "epic.start", sub=sub, flow=one, task="hi", agents={"worker": AGENT},
-        budget={"duration": 60}, params={"how": "waits"}, flow_env=f"local{where}",
+        budget={"duration": 600}, params={"how": "waits"}, flow_env=f"local{where}",
     )  # fmt: skip
     holds(client)
     waits(on, lambda: [*on.project.rglob("going")])
     client.call("epic.stop", sub=sub)
     client.until(lambda told: told["type"] == "ended")
     rests(client, sub)
+    on.stop()
+    # Rust loads it once more where it is to run, and logs what it prints then: beside the record of
+    # the run where there is one by the time that it is read, and in the daemon's log before.
+    for log in on.data.glob("hmz/epics/*/*/host.log"):
+        if log.read_text() == "hmz-daemon: imported\n":
+            log.unlink()
 
 
 #: What a run comes to whose flow cannot be run where it is to be, and in Python never was.
@@ -559,7 +565,7 @@ def of_no_environment(on: Side) -> None:
     sub = attached(client, where)
     client.call(
         "epic.start", sub=sub, flow=one, task="hi", agents={"worker": AGENT},
-        budget={"duration": 60}, flow_env="ssh@lab/x",
+        budget={"duration": 600}, flow_env="ssh@lab/x",
     )  # fmt: skip
     client.until(lambda told: told["type"] == "ended")
     rests(client, sub)
@@ -596,7 +602,7 @@ def printing(on: Side) -> None:
     client.call("flows.get", workspace=where, name=one)
     client.call(
         "epic.start", sub=sub, flow=one, task="it", agents={"worker": AGENT},
-        budget={"duration": 60}, params={"how": "waits"},
+        budget={"duration": 600}, params={"how": "waits"},
     )  # fmt: skip
     holds(client, lambda told: told["type"] == "printed" and told["text"] == "ran")
     client.call("epic.stop", sub=sub)

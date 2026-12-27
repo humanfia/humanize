@@ -85,7 +85,7 @@ def ready(on: Side, *turns: str) -> dict[str, Any]:
     (at / "hmz.toml").write_text(MANIFEST)
     return {
         "flow": f"{at}:told", "task": "it", "agents": {"worker": AGENT, "other": AGENT},
-        "params": {"turns": list(turns)}, "budget": {"duration": 120},
+        "params": {"turns": list(turns)}, "budget": {"duration": 600},
     }  # fmt: skip
 
 

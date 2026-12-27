@@ -415,7 +415,7 @@
      },
      "backup": [],
      "budget": {
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": 1000
      },
@@ -654,7 +654,7 @@
   },
   "config/hmz/settings.toml": {
    "mode": "0o644",
-   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project\"]\nflow = \"@local/works:works\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:works\"]\nprofile_flow = true\nprofile_environment = true\nbackup = []\n\n[workspaces.\"<root>/project\".flows.\"@local/works:works\".agents]\nworker = \"claude/claude-haiku-4-5:auto\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:works\".params]\nhow = \"waits\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:works\".budget]\noutput_tokens = 1000\ngraceful = true\nduration = \"PT1M\"\n"
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project\"]\nflow = \"@local/works:works\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:works\"]\nprofile_flow = true\nprofile_environment = true\nbackup = []\n\n[workspaces.\"<root>/project\".flows.\"@local/works:works\".agents]\nworker = \"claude/claude-haiku-4-5:auto\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:works\".params]\nhow = \"waits\"\n\n[workspaces.\"<root>/project\".flows.\"@local/works:works\".budget]\noutput_tokens = 1000\ngraceful = true\nduration = \"PT10M\"\n"
   },
   "data/hmz/epics/<root>-project/<stamp 1>/.held": {
    "mode": "0o600",
@@ -721,7 +721,7 @@
      "began": "<float>",
      "budget": {
       "cost": null,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": 1000
      },
@@ -772,7 +772,7 @@
      "began": "<float>",
      "budget": {
       "cost": null,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": 1000
      },
@@ -828,7 +828,7 @@
      "began": "<float>",
      "budget": {
       "cost": null,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": 1000
      },
@@ -884,7 +884,7 @@
      "began": "<float>",
      "budget": {
       "cost": null,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": 1000
      },
@@ -1017,7 +1017,7 @@
      "began": "<float>",
      "budget": {
       "cost": null,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": 1000
      },
@@ -1059,7 +1059,7 @@
      "api_equivalent": 0.0,
      "budget": {
       "cost": null,
-      "duration": "PT1M",
+      "duration": "PT10M",
       "graceful": true,
       "output_tokens": 1000
      },
