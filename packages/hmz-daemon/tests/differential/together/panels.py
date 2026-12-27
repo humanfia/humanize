@@ -16,6 +16,7 @@ import re
 import shutil
 import stat
 import subprocess
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -45,6 +46,9 @@ TEXTS = (
 
 #: How a stash's subject names the commit it was made on.
 HASH = re.compile(rb"(?<=: )[0-9a-f]{7,}")
+
+#: Times long gone, of which no two files have the same.
+TIMES = itertools.count(1_000_000_000)
 
 type Tree = dict[str, tuple[str, bytes]]
 type Names = tuple[str, ...] | list[str]
@@ -112,11 +116,18 @@ class Repository:
         return copy
 
     def refreshes(self) -> None:
-        """Has the index know the times of the files, as `git status` at a shell does.
+        """Has git compare what each file holds, and know its times from there on.
 
-        Git writes a file anew whose times it does not know, though it shows it as unchanged: where
-        its ends of lines are not those it is to have, that is a change nobody asked for.
+        It takes one for unchanged by its times and its size, which are other ones in a copy, and
+        may be the same for two contents of one second. So it is chance whether it writes a file
+        anew that it shows as unchanged, whose ends of lines are not those it is to have.
         """
+        for base, names, files in os.walk(self.at):
+            if ".git" in names:
+                names.remove(".git")
+            for name in files:
+                then = next(TIMES)
+                os.utime(Path(base) / name, (then, then), follow_symlinks=False)
         self.git("update-index", "-q", "--refresh", check=False)
 
     def files(self) -> Tree:
@@ -203,11 +214,12 @@ class Repository:
             return False
         if part in (None, "back"):
             back = self.back(paths)
-            for path in paths:
-                if any(beneath(one, [path]) for one in back):
-                    done = self.git("checkout", "-q", "--", path, check=False)
-                    if done.returncode:
-                        return False
+            # All at once: what a file's ends of lines are to be may be put back with it.
+            some = [path for path in paths if any(beneath(one, [path]) for one in back)]
+            if some:
+                done = self.git("checkout", "-q", "--", *some, check=False)
+                if done.returncode:
+                    return False
             if part:
                 return True
         # What git ignores by the rules there were, or by those put back, stays.
@@ -461,6 +473,8 @@ class Panel:
 
     def shells(self) -> None:
         chance = self.chance
+        for one in (self.ours, self.plain):
+            one.refreshes()
         branch = chance.choice(self._branches)
         new = f"b{next(self._numbers)}"
         ran = chance.choice((
@@ -503,6 +517,12 @@ class Panel:
 
     def _sends(self, who: int, request: dict[str, Any]) -> Callable[[], str | None]:
         """Asks for it; what answers it answers why it was refused, or None."""
+        if request.get("amend"):
+            # Amended within its second, a commit may be the very one it was.
+            for one in (self.ours, self.plain):
+                made = one.git("log", "-1", "--format=%ct", check=False).stdout
+                while made and time.time() < int(made) + 1:
+                    time.sleep(0.05)
         frontend, sub = self.asks[who]
         said = {name: one for name, one in request.items() if name != "does"}
         self.did.append(f"f{who} {request['does']} {said}")
@@ -716,9 +736,10 @@ class Panel:
         has changed nothing from there on; but `git add` says so too of a path it passes over, and
         adds the rest.
         """
-        some = [request]
+        some, whole = [request], []
         if request["does"] == "discard":
             request, named = {**request, "key": id(request)}, request["paths"]
+            whole = [{**request, "part": one} for one in ("looks", "back", "clean")]
             some = [
                 {**request, "part": "looks"},
                 *({**request, "part": "back", "paths": [one]} for one in named),
@@ -727,9 +748,13 @@ class Panel:
                     for one in topmost(named)
                 ),
             ]
-        parts = [lambda one, part=part: one.does(part) for part in some]
-        some = [parts[:many] for many in range(len(parts) + 1)]
-        return some[-1:] if why is None else some
+        parts, at_once = (
+            [lambda one, part=part: one.does(part) for part in every]
+            for every in (some, whole)
+        )
+        if why is None:
+            return [parts, *([at_once] if at_once else [])]
+        return [parts[:many] for many in range(len(parts) + 1)]
 
     def _same(self, what: str, other: Repository) -> None:
         ours, plain = self.ours.stands(), other.stands()

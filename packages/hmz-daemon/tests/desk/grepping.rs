@@ -29,6 +29,29 @@ fn of_short_options(work: &Path, tools: &Path) -> Machine {
     machine
 }
 
+/// It knows every option, and goes through links as GNU's did before 2.12.
+const OF_LINKS: &str = "\
+    [ \"$1\" != --version ] || { echo 'grep (GNU grep) 2.5.1'; exit; }\n\
+    first=$(printf %s \"$1\" | PATH=/usr/bin:/bin sed 's/^-r/-R/'); shift\n\
+    PATH=/usr/bin:/bin exec grep \"$first\" \"$@\"";
+
+/// It puts what `GREP_OPTIONS` says before what it is told, as GNU's did before 3.6.
+const OF_SETTINGS: &str = "\
+    [ \"$1\" != --version ] || { echo 'grep (GNU grep) 3.4'; exit; }\n\
+    PATH=/usr/bin:/bin exec grep $GREP_OPTIONS \"$@\"";
+
+/// A machine whose tools are its system's, but for a grep that is this.
+fn of_grep(work: &Path, tools: &Path, grep: &str) -> Machine {
+    let mut machine = bare(work, tools, TOOLS);
+    stands_in(tools, "grep", grep);
+    if grep == OF_SETTINGS {
+        machine
+            .env
+            .push(("GREP_OPTIONS".to_owned(), "-R".to_owned()));
+    }
+    machine
+}
+
 /// A machine whose tools are all BusyBox's, where there is one here.
 fn of_busybox(work: &Path, tools: &Path) -> Option<Machine> {
     let busybox = Path::new("/usr/bin/busybox");
@@ -58,6 +81,7 @@ async fn any_grep_says_the_same_and_goes_through_no_link() {
         ("picture", "\0needle\n"),
         ("many", "needle 1\nneedle 2\nneedle 3\n"),
         ("none", "nothing\n"),
+        ("-name/z.txt", "a needle\n"),
         // What comes after text is no reason to pass over that.
         ("log", &format!("needle\n{}\0\n", "text\n".repeat(600_000))),
     ] {
@@ -68,6 +92,7 @@ async fn any_grep_says_the_same_and_goes_through_no_link() {
         ("dir", "../private"),
         ("-inner", "many"),
         ("below", "sub"),
+        ("dangles", "nowhere"),
     ] {
         std::os::unix::fs::symlink(to, work.join(name)).unwrap();
     }
@@ -77,12 +102,22 @@ async fn any_grep_says_the_same_and_goes_through_no_link() {
         Some(("knows much", bare(&work, &tools("much"), TOOLS))),
         Some(("knows little", of_short_options(&work, &tools("little")))),
         of_busybox(&work, &tools("busybox")).map(|one| ("is BusyBox's", one)),
+        Some((
+            "goes through links",
+            of_grep(&work, &tools("links"), OF_LINKS),
+        )),
+        Some((
+            "has settings",
+            of_grep(&work, &tools("settings"), OF_SETTINGS),
+        )),
     ];
     for (name, machine) in machines.into_iter().flatten() {
         let (_doing, client) = going(machine).await;
         let mut said = Vec::new();
         for (path, many) in [
-            (".", 8),
+            // Nothing is found twice, through a link to what is inside.
+            (".", 10),
+            ("-name", 1),
             // A link that is asked for itself, and leads to what is inside.
             ("-inner", 3),
             ("below", 2),
@@ -100,15 +135,19 @@ async fn any_grep_says_the_same_and_goes_through_no_link() {
                 lines.iter().all(|one| one["text"] != "needle of another"),
                 "{name}: {lines:?}"
             );
-            assert!(lines.len() >= many, "{name} {path}: {lines:?}");
+            assert_eq!(lines.len(), many, "{name} {path}: {lines:?}");
             said.push(json!(lines));
         }
         let asks = json!({"env": "repo", "pattern": "ne+dle", "path": "many", "limit": 2});
         let answer = client.outside("grep", asks).await;
         assert_eq!(answer["more"], true, "{name}");
         said.push(answer);
-        let answer = client.asks("env.search", json!({"query": "needle"})).await;
-        said.push(json!(found(&answer)));
+        for (glob, many) in [("", 10), ("*", 10), ("*.txt", 4)] {
+            let asks = json!({"query": "needle", "glob": glob});
+            let found = found(&client.asks("env.search", asks).await);
+            assert_eq!(found.len(), many, "{name} {glob}: {found:?}");
+            said.push(json!(found));
+        }
         every.push(said);
 
         let asks = json!({"env": "repo", "pattern": "wor("});
@@ -124,6 +163,37 @@ async fn any_grep_says_the_same_and_goes_through_no_link() {
     }
     for one in &every[1..] {
         assert_eq!(&every[0], one);
+    }
+}
+
+/// A grep that passes over what is no text itself is given many files at once.
+#[tokio::test]
+async fn a_grep_that_knows_much_is_started_few_times() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path().join("work");
+    for n in 0..300 {
+        put(&work, &format!("{n}.txt"), "a needle\n");
+    }
+    put(&work, "picture", "\0needle\n");
+    for (name, grep) in [("much", "exec /usr/bin/grep \"$@\""), ("links", OF_LINKS)] {
+        let tools = root.path().join(name);
+        let machine = of_grep(&work, &tools, grep);
+        let ran = root.path().join(format!("{name}-ran"));
+        for (tool, does) in [
+            ("grep", grep),
+            ("tr", "exec /usr/bin/tr \"$@\""),
+            ("cmp", "exec /usr/bin/cmp \"$@\""),
+        ] {
+            stands_in(&tools, tool, &format!("echo >>'{}'\n{does}", ran.display()));
+        }
+        let (_doing, client) = going(machine).await;
+        let asks = json!({"env": "repo", "pattern": "needle", "limit": 1000});
+        let answer = client.outside("grep", asks).await;
+        assert_eq!(answer["matches"].as_array().unwrap().len(), 300, "{name}");
+        let answer = client.asks("env.search", json!({"query": "needle"})).await;
+        assert_eq!(found(&answer).len(), 300, "{name}");
+        let many = std::fs::read_to_string(&ran).unwrap().lines().count();
+        assert!(many < 20, "{name}: {many} times");
     }
 }
 

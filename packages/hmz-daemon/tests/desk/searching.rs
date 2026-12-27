@@ -175,6 +175,7 @@ async fn a_search_with_rg_is_told_the_same_files() {
     for one in [
         "--json",
         "--hidden",
+        "--no-follow",
         "--fixed-strings",
         "--ignore-case",
         "!.git",
@@ -200,6 +201,7 @@ async fn a_search_with_rg_is_told_the_same_files() {
     let inside = args();
     assert!(!inside.contains("--no-ignore\n"), "{inside}");
     assert!(inside.contains("--no-ignore-dot\n"), "{inside}");
+    assert!(inside.contains("--no-follow\n"), "{inside}");
     assert!(inside.contains("--glob\n*.py\n--\n/dev/null\n"), "{inside}");
     let names = "--glob=*.py\n--glob=!/d/e.log\n--glob=!/gen/\n";
     let (_, walk) = inside.split_once(names).expect(&inside);
