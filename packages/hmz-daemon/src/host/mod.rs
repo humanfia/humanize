@@ -51,6 +51,9 @@ use runs::Run;
 
 /// How often what nothing announces is looked at.
 const TICK: Duration = Duration::from_millis(500);
+/// How long the daemon may take to pass on to its clients what it was told as a run ended: one that
+/// goes sooner may have told nobody.
+const TELLING: Duration = Duration::from_secs(1);
 /// How long a chat waits, between turns and with nobody attached, before it folds away.
 const FOLD: Duration = Duration::from_secs(60);
 /// How long closing waits for the runs it stopped to let go of what they made.
@@ -190,6 +193,8 @@ struct State {
     ended: Option<Value>,
     /// Whether a run that ended with nobody there waits for somebody to come and read it.
     keeps: bool,
+    /// When the end of a run that nobody asked to end was last said to a frontend of a daemon.
+    told_at: Option<Instant>,
     spent_at: Option<Instant>,
     budgeted: Value,
 
@@ -254,6 +259,7 @@ impl Host {
             unsettled: Vec::new(),
             ended: None,
             keeps: false,
+            told_at: None,
             spent_at: None,
             budgeted: Value::Null,
             claims: Map::new(),

@@ -123,6 +123,25 @@ pub(crate) fn idle() -> Held {
     held("", [])
 }
 
+/// A host that keeps the end of a run nobody was there to be told of.
+pub(crate) async fn kept() -> Held {
+    let one = flow("attempt-1", true);
+    let held = held("", [one.clone()]);
+    let (client, _) = held.attach(None);
+    held.starts(&client, "attempt-1").await;
+    held.host.loses_all();
+    one.ends.notify_one();
+    let ends = async {
+        while held.host.status()["ended"].is_null() {
+            tokio::time::sleep(TICK / 100).await;
+        }
+    };
+    let ends = tokio::time::timeout(TICK * 100, ends).await;
+    ends.expect("its run ends");
+    assert!(!held.host.is_idle());
+    held
+}
+
 pub(super) fn held(slot: &str, flows: impl IntoIterator<Item = Arc<Flow>>) -> Held {
     let root = tempfile::tempdir().unwrap();
     let flows = Flows(Mutex::new(flows.into_iter().collect()), Notify::new());

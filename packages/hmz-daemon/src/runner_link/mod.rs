@@ -189,9 +189,9 @@ impl Carrier {
         let attached = self.host.attach(text("name"), kind, heard, replay, since);
         let attached = attached.ok_or_else(|| Fault::new(409, CLOSED))?;
         let _ = client.set(attached.clone());
-        // A link that closed meanwhile has let go already of all it knew of.
+        // A link that closed meanwhile has let go already of all it knew of, and maybe not of this.
         if link.is_closed() {
-            self.host.detach(&attached);
+            self.host.loses(&attached);
             return Err(Fault::new(409, CLOSED));
         }
         self.ever.store(true, Ordering::Relaxed);
@@ -416,10 +416,14 @@ fn refusal(why: &Fault) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Mutex;
+
     use hmz_wire::peer::Nothing;
 
     use super::*;
-    use crate::host::tests::idle;
+    use crate::host::Heard;
+    use crate::host::tests::{idle, kept};
+    use crate::session::lock;
 
     #[tokio::test]
     async fn nothing_is_attached_to_a_host_that_closed_or_down_a_link_that_did() {
@@ -451,5 +455,32 @@ mod tests {
         assert_eq!(why.unwrap_err().code, 409);
         assert!(!carrier.was_reached());
         assert_eq!(held.host.detach_all(), 0);
+    }
+
+    /// REQ-DAEMON-025, REQ-DAEMON-028: an end kept for whoever comes first is not lost with a link
+    /// that goes as it attaches somebody, unless somebody else is there who was told of it.
+    #[tokio::test]
+    async fn an_end_is_kept_from_one_attached_down_a_link_that_closed() {
+        let held = kept().await;
+        let carrier = Carrier::new(held.host.clone(), json!({}));
+        let (_theirs, ours) = UnixStream::pair().unwrap();
+        let (from, to) = ours.into_split();
+        let link = Peer::new(from, to, PeerConfig::SESSION, Arc::new(Nothing));
+        link.close();
+        link.closed().await;
+        let client = json!({"tag": "1", "name": "one", "kind": "cli"});
+        let attaches = || carrier.attach(&link, client.as_object().unwrap());
+        for _ in 0..2 {
+            assert_eq!(attaches().unwrap_err().code, 409);
+            assert!(!held.host.is_idle());
+        }
+        let told: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let hears = told.clone();
+        let heard: Heard = Arc::new(move |message| lock(&hears).push(message));
+        let next = held.host.attach("two", "cli", heard, true, None).unwrap();
+        assert!(lock(&told).iter().any(|one| one["type"] == "ended"));
+        assert_eq!(attaches().unwrap_err().code, 409);
+        held.host.detach(&next);
+        assert!(held.host.is_idle());
     }
 }
