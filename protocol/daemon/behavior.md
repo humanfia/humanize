@@ -363,10 +363,10 @@ WHEN a format 0 flow resolves to a remote `flow_env`, the daemon SHALL run its w
 
 ### Requirement: REQ-DAEMON-018 Python interpreter for flows and drivers
 
-The daemon SHALL run every Python flow worker and driver host of this machine on the interpreter `HMZ_PYTHON` names or, where it is unset, on the first having `hmz-flowrt` and `hmz-drivers` installed out of the one beside the `hmz-daemon` executable and the one beside the `hmz` found on `PATH`, symbolic links followed.
+The daemon SHALL run every Python flow worker and driver host of this machine on the interpreter `HMZ_PYTHON` names, where it is unset on the one `HMZ_PYTHON_FOUND` names or, where both are, on the first having `hmz-flowrt` and `hmz-drivers` installed out of the one beside the `hmz-daemon` executable and the one beside the `hmz` found on `PATH`, symbolic links followed.
 
 #### Scenario: Installed as a uv tool
-- **GIVEN** `HMZ_PYTHON` unset and an `hmz` on `PATH` that is a link into the environment `hmz` is installed in
+- **GIVEN** `HMZ_PYTHON` and `HMZ_PYTHON_FOUND` unset and an `hmz` on `PATH` that is a link into the environment `hmz` is installed in
 - **WHEN** a built-in driver is used
 - **THEN** its host runs on the interpreter of that environment
 
@@ -374,6 +374,16 @@ The daemon SHALL run every Python flow worker and driver host of this machine on
 - **GIVEN** `HMZ_PYTHON` names an interpreter with both packages
 - **WHEN** the daemon starts a runner
 - **THEN** that runner's flow workers and driver hosts run on it
+
+#### Scenario: Named by the client that starts the daemon
+- **GIVEN** `HMZ_PYTHON` unset and `HMZ_PYTHON_FOUND` naming an interpreter with both packages
+- **WHEN** the daemon starts a runner
+- **THEN** that runner's flow workers and driver hosts run on it
+
+#### Scenario: Named by the user as well
+- **GIVEN** `HMZ_PYTHON` and `HMZ_PYTHON_FOUND` naming two interpreters, each with both packages
+- **WHEN** the daemon starts a runner
+- **THEN** that runner's flow workers and driver hosts run on the one `HMZ_PYTHON` names
 
 #### Scenario: No usable interpreter
 - **GIVEN** no interpreter with both packages is found
@@ -1301,6 +1311,30 @@ WHILE another daemon of this machine holds `daemon.lock` and takes no connection
 - **GIVEN** a process that holds `daemon.lock`, says it is its own and never listens
 - **WHEN** `hmz-daemon run` starts
 - **THEN** it writes the pid of that process to standard error and exits with status `1` once the time is over
+
+### Requirement: REQ-DAEMON-057 Python filled in kept from what runs under the daemon
+
+The daemon SHALL start no process with an `HMZ_PYTHON` that neither whoever started the daemon nor the user's login shell set, and none but its runners with `HMZ_PYTHON_FOUND`.
+
+#### Scenario: A coding agent, no Python named by the user
+- **GIVEN** a daemon started with `HMZ_PYTHON_FOUND` set and `HMZ_PYTHON` unset
+- **WHEN** a turn starts a coding agent's CLI
+- **THEN** its environment holds neither variable
+
+#### Scenario: A Python the daemon found itself
+- **GIVEN** a daemon started with neither variable set, and an `hmz` on `PATH` whose Python has both packages
+- **WHEN** a turn starts a coding agent's CLI
+- **THEN** its environment holds neither variable
+
+#### Scenario: A Python named by the user
+- **GIVEN** a daemon started with `HMZ_PYTHON` set
+- **WHEN** a turn starts a coding agent's CLI under an account that sets no such variable
+- **THEN** its environment holds `HMZ_PYTHON` as the daemon was started with it
+
+#### Scenario: What a user runs beside the agent
+- **GIVEN** a daemon started with `HMZ_PYTHON_FOUND` set and `HMZ_PYTHON` unset
+- **WHEN** a client opens a terminal on this machine, or runs a `!` command in a chat
+- **THEN** the environment of that program holds neither variable
 
 ## Invariants
 
