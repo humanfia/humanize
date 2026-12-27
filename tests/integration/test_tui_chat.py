@@ -207,6 +207,36 @@ async def test_a_chat_slow_to_open_holds_up_neither_another_nor_a_line_said_to_i
     assert len(chats(workspace)) == 2
 
 
+@pytest.mark.parametrize("queued", [False, True], ids=["alone", "with-a-line-waiting"])
+async def test_a_chat_cleared_as_it_starts_gives_way_to_a_new_one(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, *, queued: bool
+) -> None:
+    """And goes on where it is, with what was said to it, for /resume to list."""
+    held = Chats().install(monkeypatch)
+    held.starting, held.only = threading.Event(), "slow"
+    said = ["slow", *(("and then",) if queued else ())]
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "slow")
+        await shows(pilot, "Starting…")
+        if queued:
+            await typed(pilot, "and then")
+        await typed(pilot, "/clear")
+        await until(pilot, lambda: "slow" not in screen(app), "the chat to be left")
+        assert "Starting…" not in screen(app)
+
+        held.starting.set()
+        await until(pilot, lambda: said[-1] in " ".join(heard(workspace)), "the lines")
+        await typed(pilot, "fresh")
+        drawn = await shows(pilot, "heard fresh", "◉ Done")
+        assert "slow" not in drawn
+        assert "and then" not in drawn
+    lines = [line for one in heard(workspace) for line in one.split("\n\n")]
+    assert lines == [*said, "fresh"]
+    assert len(chats(workspace)) == 2
+
+
 async def test_a_chat_left_as_it_opens_is_come_back_to_or_told_of_in_a_card(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
