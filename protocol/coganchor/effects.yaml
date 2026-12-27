@@ -147,6 +147,7 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}  # the same, over this user's shared ssh connections, of which nothing is granted
     - ${TMPDIR}/hmz-ssh-{uid}  # the same
     - /tmp/hmz-ssh-{uid}  # the same
+    - /run/user/{uid}/hmz-ssh-{uid}  # the same, where it is there already
     - ${XDG_STATE_HOME}/hmz/machine-id
     - ${XDG_RUNTIME_DIR}/hmz/machine-id
     - ${TMPDIR}/hmz-{uid}/machine-id
