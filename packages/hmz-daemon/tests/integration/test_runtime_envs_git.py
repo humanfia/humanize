@@ -443,6 +443,34 @@ def test_rg_searches_the_files_quick_open_lists(
     assert searched == {".env", ".github/ci.yml", "plain"} == listed - {".ignore"}
 
 
+@pytest.mark.skipif(_RG is None, reason="needs rg")
+@pytest.mark.parametrize(
+    "setting", ["--no-ignore", "--glob=!plain", "--invert-match", "--no-such-setting"]
+)
+def test_rg_heeds_no_settings_of_the_user(
+    setting: str,
+    repo: Path,
+    tmp_path: Path,
+    loop: asyncio.AbstractEventLoop,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert _RG is not None
+    (tmp_path / "tools").mkdir()
+    (tmp_path / "tools" / "rg").symlink_to(_RG)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'tools'}:{os.environ['PATH']}")
+    (tmp_path / "settings").write_text(f"{setting}\n")
+    monkeypatch.setenv("RIPGREP_CONFIG_PATH", str(tmp_path / "settings"))
+
+    (repo / ".gitignore").write_text("ignored\n")
+    (repo / "ignored").write_text("needle\n")
+    searched, _ = _searched_and_listed(repo, loop)
+    assert searched == {".env", ".github/ci.yml", "plain", "node_modules/dep.js"}
+
+    (tmp_path / "bare").mkdir()
+    searched, _ = _searched_and_listed(tmp_path / "bare", loop)
+    assert searched == {".env", ".github/ci.yml", "plain"}
+
+
 def test_rg_is_told_which_files_quick_open_lists(
     repo: Path,
     tmp_path: Path,
