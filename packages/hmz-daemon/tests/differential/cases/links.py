@@ -138,7 +138,8 @@ def played(on: Side) -> None:
     client.call("runs.attempt", workspace=where, attempt="attempt-one")
     client.call("hosts.detach", **at)
     client.call("hosts.stop", **at)
-    waits(on, lambda: runner.asked[-1][0] == "close")
+    # Until it hangs up it is asked how it stands every two seconds, and so maybe after that too.
+    waits(on, lambda: any(method == "close" for method, _ in runner.asked))
     hangs_up(link)
     waits(on, lambda: not client.call("hosts.list")["held"])
     # Which frontend is meant is told by a tag drawn anew. How often a daemon looks for what waits

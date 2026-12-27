@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, Any
 
 from shutting import small
-from sides import PATIENCE, Elsewhere
+from sides import PATIENCE, Elsewhere, real_git
 
 from . import UNREAD, case
 from .drivers import package
@@ -73,7 +73,7 @@ class Held:
     def __init__(self, on: Side, names: Collection[str] = ("git", "uv")) -> None:
         self.on, self.at = on, on.root / "held"
         self.at.mkdir()
-        does = {"git": 'exec /usr/bin/git "$@"', "uv": _UV}
+        does = {"git": f'exec "{real_git()}" "$@"', "uv": _UV}
         for name in names:
             to = on.bin / name
             to.write_text(_WAITS.format(root=on.root, name=name, does=does[name]))
