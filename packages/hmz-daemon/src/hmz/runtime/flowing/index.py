@@ -71,6 +71,7 @@ from .verses import (
     described,
     named,
     problem,
+    refers,
     source_key,
     standing,
     stem,
@@ -374,7 +375,7 @@ def index(one: Flowverse | str, *, resolve: bool = True) -> Index:
     found, skipped_ = scan(
         said.under(root), ("flow", "env-driver"), ("flow", "env-driver")
     )
-    cache = _Tags(verse.name)
+    cache = _Tags(verse)
     flows: list[Listed] = []
     drivers: list[Listed] = []
     seen: dict[tuple[bool, str], Path] = {}
@@ -585,8 +586,9 @@ class _Tags:
     that when it saves the tags it asked for.
     """
 
-    def __init__(self, verse: str) -> None:
-        self._at = where(verse) / TAGS
+    def __init__(self, verse: Flowverse) -> None:
+        self._at = where(verse.name) / TAGS
+        self._theirs = refers(verse)
         self._held = self._read()
         self._asked: set[str] = set()
         self._marked: dict[str, dict[str, str]] = {}
@@ -613,7 +615,7 @@ class _Tags:
         asked = self._held.setdefault(url, _Asked())
         self._asked.add(url)
         try:
-            found = verses.tags(url)
+            found = verses.tags(url, theirs=self._theirs)
         except OSError as why:
             asked.error = str(why) or type(why).__name__
             raise
@@ -832,7 +834,8 @@ def _chosen(
         raise ValueError(f"{verse}: {listed.error}")
     entry = listed.driver(id_) if driver else listed.find(id_)
     if entry is None:
-        raise ValueError(f"{verse} lists no {what} called {id_}")
+        why = _passed_over(listed, id_, driver=driver)
+        raise ValueError(f"{verse} lists no {what} called {id_}{why and f': {why}'}")
     chosen = entry.version(version) if version else entry.default()
     if chosen is None:
         names = ", ".join(one.version for one in entry.versions) or "none"
@@ -842,6 +845,22 @@ def _chosen(
             else f"{id_} has no version in order to install by default; name one: {names}"
         )
     return one, entry, chosen
+
+
+def _passed_over(listed: Index, id_: str, *, driver: bool) -> str:
+    """Why the ref to what is called this was passed over, "" for where there is none."""
+    for one in listed.skipped:
+        try:
+            held = read(one.at)
+        except ManifestError:
+            continue
+        if (
+            isinstance(held, Ref)
+            and (held.of == "env-driver") is driver
+            and _id(held.source) == id_
+        ):
+            return one.why
+    return ""
 
 
 def _fetched(
@@ -869,13 +888,15 @@ def _fetched(
     if said.kind == "git":
         try:
             # By the commit listed where it is known: a name may be a branch as well.
-            checkout = pinned(said.url, chosen.commit or chosen.ref).resolve()
+            checkout = pinned(
+                said.url, chosen.commit or chosen.ref, theirs=refers(one)
+            ).resolve()
         except FlowNotFound as why:
             raise OSError(str(why)) from why
         at = (checkout / said.path).resolve() if said.path else checkout
         if not at.is_relative_to(checkout):
             raise ValueError(f"{said.path} climbs out of {shown}")
-        cache = _Tags(one.name)
+        cache = _Tags(one)
         if said.ref and not chosen.commit:
             # Kept, so that the next listing knows the commit the ref was at -- to pass it
             # over where it holds no flow, and to read its entry points off this checkout.

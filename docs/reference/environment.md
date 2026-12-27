@@ -80,8 +80,37 @@ The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds 
 | `XDG_RUNTIME_DIR` | Where it is an absolute path to a directory you own, holds the machine directory, `hmz`, with the daemon's socket and lock, so two `hmz` processes with different `XDG_RUNTIME_DIR` values reach different daemons. Also the parent directory for shared `ssh` connection sockets. Falls back to the temporary directory if unset. |
 | `DOCKER_HOST` | The Docker daemon for a container target with no endpoint of its own. For a target with an endpoint, `docker` runs without `DOCKER_HOST`, `DOCKER_CONTEXT`, `DOCKER_TLS`, `DOCKER_TLS_VERIFY`, and `DOCKER_CERT_PATH`. |
 | `GIT_SSH_COMMAND`, `GIT_SSH` | When neither is set, the `git` that backs up epics runs `ssh` with `BatchMode=yes` and `ConnectTimeout=20`. |
+| `GH_TOKEN`, `GITHUB_TOKEN` | Passed to every `git` that fetches a repository you name. For a repository [somebody else names](#repositories-somebody-else-names), passed only where it is at an `https` URL on `github.com` or below `ghe.com`. |
+| `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GIT_ASKPASS`, `SSH_ASKPASS`, `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>`, `GIT_CONFIG_PARAMETERS` | Passed to every `git` that fetches a repository you name, and to none that fetches one [somebody else names](#repositories-somebody-else-names). |
 | `CUDA_VISIBLE_DEVICES` | Narrows the GPUs a local or `ssh` environment reports, read on the machine the environment is on: a comma-separated list of indices or `GPU-` UUID prefixes. Set but empty means no GPU. Unset means every GPU `nvidia-smi` lists. |
 | `WSL_DISTRO_NAME` | Set by WSL. When present, the daemon reports itself as running in that distribution, and translates a Windows path given for a `.hmzepic` file to [import](../user/export.md) with `wslpath -u`. No other path is translated. |
+
+### Repositories somebody else names
+
+`git` runs with the daemon's environment, so a repository you name is fetched with whatever sign-in that environment gives. These are named by somebody else:
+
+- a skill that a role of a flow names;
+- what a ref of a fetched flowverse names, or of any flowverse your project's `.hmz/flows` names;
+- a flowverse that your project's `.hmz/flows` names by a `git+` URL;
+- a flow that a running flow loads by a `git+` ref;
+- what a ref in a driver's repository names, where you installed the driver by a URL;
+- what a driver's `dependencies` name by a `git+` URL, wherever the driver is.
+
+The refs of a directory or an archive on this machine that you added as a flowverse are yours, and so is a `git+` flow you start.
+
+For a repository somebody else names, `git` runs with `core.askPass` empty and without the variables above, except that it still gets `GH_TOKEN` and `GITHUB_TOKEN` for an `https` URL on GitHub's own hosts, where Git LFS then asks for the files of the repository as well, whatever its `.lfsconfig` says. The `uv` that installs a driver's `dependencies` gets the same environment where one of them has a URL, with those two only where GitHub has every repository they name by a `git+` URL; they are then there for the submodules of those too. These work for every repository:
+
+- a credential helper or a proxy set in a git configuration file, and the proxy variables;
+- `ssh`, with a key that has no passphrase or is in your agent.
+
+To fetch a private repository somebody else names, set up a sign-in kept for its host:
+
+- **GitHub**: run `gh auth setup-git`.
+- **GitHub Enterprise**: with `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` unset, run `gh auth login --hostname <host>`, then `gh auth setup-git --hostname <host>`.
+- **Any other host**: set up a [git credential helper](https://git-scm.com/docs/gitcredentials) in a git configuration file.
+- Or have its author name it by an `ssh` URL, with a key the host knows.
+
+Then run `hmz flow source sync <name>` for a flowverse whose refs need it: what it found of them is kept until then. A skill fetched before stays as it is, with a warning in the log, until it can be fetched again.
 
 ## Harness homes
 

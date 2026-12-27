@@ -59,7 +59,10 @@ class Git:
         self.holds = "flowverse"
         self.inside = ""
 
-    def clone(self, url: str, at: Path, ref: str | None = None) -> None:
+    def clone(
+        self, url: str, at: Path, ref: str | None = None, *, theirs: bool = False
+    ) -> None:
+        assert not theirs, "the user named it"
         if self.fails:
             raise OSError("fatal: repository not found")
         self.cloned.append((url, at, ref))
@@ -69,7 +72,10 @@ class Git:
         elif self.holds:
             (at / "hmz.toml").write_text(manifest("x"))
 
-    def refresh(self, at: Path, ref: str | None = None, *, url: str) -> None:
+    def refresh(
+        self, at: Path, ref: str | None = None, *, url: str, theirs: str = ""
+    ) -> None:
+        assert not theirs, "the user named it"
         self.refreshed.append((at, ref, url))
 
 

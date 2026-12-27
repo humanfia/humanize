@@ -82,6 +82,7 @@ from .manifest import (
 from .manifest import (
     Flowverse as Described,
 )
+from .signing import QUIET, failed, told
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -131,9 +132,6 @@ _PATIENCE = 60.0
 
 #: A commit written out, which a ref after `@` may be as well as a branch or a tag.
 _COMMIT = re.compile(r"[0-9a-f]{40}\Z")
-
-#: What git is run with: never a prompt for a password nobody is there to type.
-_QUIET = {"GIT_TERMINAL_PROMPT": "0"}
 
 #: The most an archive downloaded for a flowverse or a flow may weigh: far beyond any of them.
 _MOST_BYTES = 1 << 30
@@ -251,6 +249,15 @@ def _pointed() -> tuple[list[Flowverse], list[Skipped]]:
                 _of(name, said.url, at.parent if at.is_file() else at, ref=at)
             )
     return verses, passed
+
+
+def refers(one: Flowverse) -> bool:
+    """Whether what the refs of a flowverse name is named by somebody else than the user.
+
+    True of a flowverse that was fetched, and of any that this project names. The refs of a
+    directory or an archive on this machine that the user added are the user's own.
+    """
+    return one.kind != "path" or origin(one) == "workspace"
 
 
 def stem(at: Path) -> str:
@@ -547,11 +554,12 @@ def fetch(name: str) -> Flowverse:
         )
         raise ValueError(f"{name} is {why}; there is nothing to fetch")
     if one.kind == "git":
+        theirs = origin(one) == "workspace"
         if one.fetched:
             # The ref supplies the current login even if the clone's origin is stale.
-            refresh(one.at, said.ref, url=said.url)
+            refresh(one.at, said.ref, url=said.url, theirs=said.url if theirs else "")
         else:
-            clone(said.url, one.at, said.ref)
+            clone(said.url, one.at, said.ref, theirs=theirs)
     elif one.kind == "archive":
         download(said.url, one.at)
     with contextlib.suppress(OSError):
@@ -608,7 +616,9 @@ def flows(one: Flowverse) -> list[str]:
     return offered(holds(one), mine=one.name in MINE)
 
 
-def refresh(at: Path, ref: str | None = None, *, url: str = "origin") -> None:
+def refresh(
+    at: Path, ref: str | None = None, *, url: str = "origin", theirs: str = ""
+) -> None:
     """Takes what a fetched repository says now, whatever is in the clone of it.
 
     Fetched and reset rather than pulled: what Humanize keeps is a copy of somebody else's
@@ -618,12 +628,14 @@ def refresh(at: Path, ref: str | None = None, *, url: str = "origin") -> None:
       at: The clone.
       ref: The branch, tag or commit to fetch, or None for the default branch.
       url: The repository to fetch from, defaulting to the clone's origin.
+      theirs: The URL somebody else than the user named it by, or "" where the user did
+        (:func:`.signing.told`).
 
     Raises:
       OSError: If git is not there, or the fetch failed. What git said is attached.
     """
-    _git("-C", str(at), "fetch", "--depth", "1", url, ref or "HEAD")
-    _git("-C", str(at), "reset", "--hard", "FETCH_HEAD")
+    _git("-C", str(at), "fetch", "--depth", "1", url, ref or "HEAD", theirs=theirs)
+    _git("-C", str(at), "reset", "--hard", "FETCH_HEAD", theirs=theirs)
 
 
 def edited(at: Path) -> bool:
@@ -640,7 +652,7 @@ def standing(at: Path) -> str:
     return _asked("-C", str(at), "rev-parse", "HEAD")
 
 
-def clone(url: str, at: Path, ref: str | None = None) -> None:
+def clone(url: str, at: Path, ref: str | None = None, *, theirs: bool = False) -> None:
     """Clones a repository shallow, and leaves nothing behind where it could not.
 
     Cloned beside and then moved into place, so that what is at `at` is either nothing or a
@@ -651,6 +663,7 @@ def clone(url: str, at: Path, ref: str | None = None) -> None:
       url: Where the repository is, as git takes it.
       at: The directory to clone into.
       ref: The branch or tag to clone, or None for the default branch.
+      theirs: Whether somebody else than the user named it (:func:`.signing.told`).
 
     Raises:
       OSError: If git is not there, the clone failed, or what is in the way will not go.
@@ -663,9 +676,10 @@ def clone(url: str, at: Path, ref: str | None = None) -> None:
     direct = bool(ref and (ref.startswith("refs/") or _COMMIT.match(ref)))
     branch = ("--branch", ref) if ref and not direct else ()
     try:
-        _git("clone", "--depth", "1", *branch, url, str(beside))
+        by = url if theirs else ""
+        _git("clone", "--depth", "1", *branch, url, str(beside), theirs=by)
         if direct:
-            refresh(beside, ref)
+            refresh(beside, ref, theirs=by)
     except BaseException:
         shutil.rmtree(beside, ignore_errors=True)
         raise
@@ -754,18 +768,19 @@ class _HttpsOnly(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _git(*said: str) -> None:
+def _git(*said: str, theirs: str = "") -> None:
     """Runs one git command, and says what it said if it would not.
 
     Raises:
       OSError: If git is not there, or the command failed.
     """
+    git, around = told(theirs)
     try:
         done = subprocess.run(
-            ["git", *said],
+            [*git, *said],
             capture_output=True,
             stdin=subprocess.DEVNULL,
-            env={**os.environ, **_QUIET},
+            env=around,
             text=True,
             check=False,
             timeout=_PATIENCE,
@@ -777,7 +792,7 @@ def _git(*said: str) -> None:
     except subprocess.TimeoutExpired as slow:
         raise OSError(f"git {said[0]} took longer than {_PATIENCE:.0f}s") from slow
     if done.returncode != 0:
-        raise OSError(done.stderr.strip() or f"git {said[0]} failed")
+        raise failed(done.stderr.strip() or f"git {said[0]} failed", theirs)
 
 
 def _asked(*said: str) -> str:
@@ -787,7 +802,7 @@ def _asked(*said: str) -> str:
             ["git", *said],
             capture_output=True,
             stdin=subprocess.DEVNULL,
-            env={**os.environ, **_QUIET},
+            env={**os.environ, **QUIET},
             text=True,
             check=False,
             timeout=_PATIENCE,
@@ -797,18 +812,23 @@ def _asked(*said: str) -> str:
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
-def tags(url: str) -> list[tuple[str, str]]:
+def tags(url: str, *, theirs: bool = False) -> list[tuple[str, str]]:
     """Every tag a repository has, and the commit each is at, as `git ls-remote` says.
+
+    Args:
+      url: Where the repository is, as git takes it.
+      theirs: Whether somebody else than the user named it (:func:`.signing.told`).
 
     Raises:
       OSError: If git is not there, or the repository could not be reached.
     """
+    git, around = told(url if theirs else "")
     try:
         done = subprocess.run(
-            ["git", "ls-remote", "--tags", url],
+            [*git, "ls-remote", "--tags", url],
             capture_output=True,
             stdin=subprocess.DEVNULL,
-            env={**os.environ, **_QUIET},
+            env=around,
             text=True,
             check=False,
             timeout=_PATIENCE,
@@ -818,7 +838,9 @@ def tags(url: str) -> list[tuple[str, str]]:
     except subprocess.TimeoutExpired as slow:
         raise OSError(f"git ls-remote took longer than {_PATIENCE:.0f}s") from slow
     if done.returncode != 0:
-        raise OSError(done.stderr.strip() or "git ls-remote failed")
+        raise failed(
+            done.stderr.strip() or "git ls-remote failed", url if theirs else ""
+        )
     found: dict[str, str] = {}
     peeled: dict[str, str] = {}
     for line in done.stdout.splitlines():

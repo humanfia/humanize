@@ -43,7 +43,8 @@ class Git:
         self.refreshed: list[Path] = []
         self.down = False
 
-    def clone(self, url: str, at: Path) -> None:
+    def clone(self, url: str, at: Path, *, theirs: bool) -> None:
+        assert theirs, "a flow named it"
         if url not in self.repos:
             raise OSError(f"no repository at {url}")
         self.cloned.append(url)
@@ -51,7 +52,8 @@ class Git:
         for name in self.repos[url]:
             skill(at, name)
 
-    def refresh(self, at: Path) -> None:
+    def refresh(self, at: Path, *, theirs: str) -> None:
+        assert theirs in self.repos, "a flow named it, by this URL"
         if self.down:
             raise OSError("network down")
         self.refreshed.append(at)
@@ -168,14 +170,21 @@ def test_an_empty_url_is_skipped(tmp_path: Path, git: Git) -> None:
 
 
 def test_a_clone_fetched_before_is_refreshed_and_kept_when_that_fails(
-    git: Git,
+    git: Git, caplog: pytest.LogCaptureFixture
 ) -> None:
     git.repos[URL] = ["x"]
     at = fetched(URL)
     assert at == cached(URL)
     assert fetched(URL) == at
+    assert caplog.messages == []
     git.down = True
     assert fetched(URL) == at
+    assert caplog.messages == [
+        (
+            f"{URL} could not be fetched again, so its skills are those fetched before: "
+            "network down"
+        )
+    ]
     assert git.cloned == [URL]
     assert git.refreshed == [at]
 

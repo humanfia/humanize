@@ -149,6 +149,9 @@ network:
     - https://pypi.org:443/simple/**  # by `uv`, for an env driver's dependencies
     - https://files.pythonhosted.org:443/**  # by `uv`
     - "https://{uv:index}"  # by `uv`: an index its own configuration names
+    - "git+https://{driver:dependency}"  # by `uv`: a dependency of a driver that names a repository or an archive
+    - "git+ssh://{driver:dependency}"
+    - "https://{driver:dependency}"
     - "git+https://{settings:backup}"  # each backup target
     - ssh://{settings:machines}:*  # ssh machines and targets, docker ssh endpoints, swarm nodes
     - ssh://{rpc:machine}:*  # an ssh machine machines.check is given unsaved, by the ssh env driver's check
@@ -186,6 +189,26 @@ env:
     - NO_PROXY
     - USER
     - LOGNAME
+    - SSH_AUTH_SOCK  # this and the rest, down to the settings of git's, are handed to git for a sign-in
+    - DBUS_SESSION_BUS_ADDRESS  # where the desktop's keyring answers
+    - GNUPGHOME  # by gpg and pass, under a credential helper
+    - PASSWORD_STORE_DIR
+    - GH_CONFIG_DIR  # by gh, as a credential helper
+    - GH_TOKEN  # the same; for a repository somebody else than the user named (REQ-DAEMON-070) only where it is on github.com or below ghe.com
+    - GITHUB_TOKEN  # as GH_TOKEN
+    - GIT_CONFIG_GLOBAL  # which files git's settings are in
+    - GIT_CONFIG_SYSTEM
+    - GH_ENTERPRISE_TOKEN  # by gh, for any other host; this and the rest never for a repository somebody else than the user named
+    - GITHUB_ENTERPRISE_TOKEN
+    - GIT_ASKPASS  # a program that answers for a password
+    - SSH_ASKPASS  # the same, where GIT_ASKPASS is not set
+    - DISPLAY  # without which such a program does not start, though the desktop's wallet has the answer
+    - WAYLAND_DISPLAY
+    - XAUTHORITY
+    - GIT_CONFIG_COUNT  # how many of the next two there are; for the git that uv starts, one the daemon says itself in their place: core.askPass, empty
+    # dynamic env var pattern: GIT_CONFIG_KEY_{n} # a setting of git's
+    # dynamic env var pattern: GIT_CONFIG_VALUE_{n} # what it is set to
+    - GIT_CONFIG_PARAMETERS  # settings a git hands on to what it starts; as GIT_CONFIG_COUNT, never for a repository somebody else than the user named
     # dynamic env var pattern: {harness:home-var} # each harness's home variable, as its driver's profile names it
     # dynamic env var pattern: {account:variables} # the variables the ways in of each harness name, an account's `env`
   write:
@@ -221,6 +244,9 @@ env:
     - HOME  # /tmp, in an env's container
     - NVIDIA_VISIBLE_DEVICES
     - SSH_ASKPASS_REQUIRE
+    - GIT_CONFIG_COUNT  # for the git that `uv` starts for a driver's dependencies: one setting, in place of any given so
+    - GIT_CONFIG_KEY_0  # core.askPass
+    - GIT_CONFIG_VALUE_0  # empty
 
 subprocess:
   exec:
