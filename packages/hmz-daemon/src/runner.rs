@@ -55,6 +55,10 @@ const LEAVING: Duration = Duration::from_secs(5);
 /// another runner waits for this one's record, and more than one of a harness has before it is
 /// killed.
 const CLOSING: Duration = Duration::from_secs(22);
+/// How long the workers that are still there after that are waited for: each is being killed by then,
+/// which it is stopped for first, and nobody would end one that this left stopped. More than that
+/// takes, and with the time before it less than the daemon waits before it kills this process.
+const KILLING: Duration = Duration::from_secs(8);
 /// How long a backup still going is let finish, which nothing else waits on, before it is given up.
 const BACKING: Duration = Duration::from_secs(15);
 
@@ -302,7 +306,16 @@ async fn carries(
             // No run is left that a harness driver has any more to say of: each has its whole time
             // to end from here on, and is killed after, however long a worker takes.
             let all = futures_util::future::join(closes, harnesses.close());
-            let _ = tokio::time::timeout(CLOSING, all).await;
+            tokio::pin!(all);
+            if tokio::time::timeout(CLOSING, &mut all).await.is_err() {
+                let killed = async {
+                    tokio::select! {
+                        _ = all => {}
+                        () = workers.end() => {}
+                    }
+                };
+                let _ = tokio::time::timeout(KILLING, killed).await;
+            }
         }
     };
     let backs = tokio::task::spawn_blocking(move || backups.leaves(BACKING));

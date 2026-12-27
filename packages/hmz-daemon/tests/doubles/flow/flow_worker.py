@@ -14,6 +14,8 @@ Every call it takes is kept in `heard.jsonl`, and each time it starts its pid in
 Where these are there, as when its flow is imported or once it is told to stop:
 
 - `starts`: it starts a program that stays, whose pid is kept in `children`.
+- `crowds`: it starts a program, in a process group of its own, that starts others in the worker's
+  one after another for as long as the worker is there: there is always somebody new.
 - `hangs`: it goes no further.
 - `lingers`: it does not go.
 - `efforts`: it keeps its agent as it is told of it in `agent.json`, asks for a turn at an effort
@@ -36,6 +38,21 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).parent
+
+CROWDS = """
+import os, time
+
+worker, group = os.getppid(), os.getpgid(0)
+os.setpgid(0, 0)
+while os.getppid() == worker:
+    if os.fork() == 0:
+        os.setpgid(0, group)
+        time.sleep(0.3)
+        os._exit(0)
+    time.sleep(0.005)
+    while os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG):
+        pass
+"""
 
 
 def answered(method: str, params: dict) -> dict:
@@ -69,6 +86,8 @@ def keeps(name: str, pid: int) -> None:
 def main() -> None:
     if (HERE / "starts").exists():
         keeps("children", subprocess.Popen(["sleep", "600"]).pid)
+    if (HERE / "crowds").exists():
+        subprocess.Popen([sys.executable, "-c", CROWDS])
     keeps("workers", os.getpid())
     if (HERE / "hangs").exists():
         time.sleep(600)
