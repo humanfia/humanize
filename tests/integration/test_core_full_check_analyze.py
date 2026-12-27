@@ -614,6 +614,31 @@ def test_a_report_cut_off_holds_what_had_ended(tmp_path: Path, at_once: str) -> 
     assert [one["id"] for one in said] == list(tasks[:2])
 
 
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("at_once", ["1", "2"])
+def test_what_hangs_is_reported_before_the_job_s_time_is_over(
+    tmp_path: Path, at_once: str
+) -> None:
+    """With what it said, and so is each task there was no time left for."""
+    tasks = ("__test/pass", "__test/meets/a/nobody", "__test/meets/b/nobody")
+    tasks += ("__test/pass",)
+    asked = ("--within", "4", "--at-once", at_once, *tasks)
+    began = time.monotonic()
+    printed, _ = (ran := _reports(tmp_path, *asked)).communicate(timeout=60)
+    assert time.monotonic() - began < 15
+    assert ran.returncode == 1, printed
+    said = json.loads((tmp_path / "out.json").read_text())["tasks"]
+    assert [one["id"] for one in said] == list(tasks)
+    assert said[0]["exit_code"] == 0
+    assert said[1]["exit_code"] == 124
+    assert "a is here" in said[1]["log_tail"]
+    assert "did not end within" in said[1]["log_tail"]
+    assert ("b is here" in said[2]["log_tail"]) == (at_once == "2")
+    for one in said[2 if at_once == "1" else 3 :]:
+        assert one["exit_code"] == 124
+        assert "never ran: no time was left" in one["log_tail"]
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux has them stashed")
 @pytest.mark.parametrize(
     ("task", "status"),

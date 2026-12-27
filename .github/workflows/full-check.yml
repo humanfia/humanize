@@ -135,8 +135,8 @@ jobs:
               fetch_depth: 1
               needs_uv: true
               needs_node: false
-              needs_rust: false
-              rust_cache_key: ""
+              needs_rust: true
+              rust_cache_key: macos-lint
               needs_static_caches: false
               needs_debug_bins: true
               needs_bwrap: true
@@ -144,6 +144,7 @@ jobs:
               run_musl_release: false
               tasks:
                 - e2e/machines
+                - runtime/macos-lint
             - id: ubuntu-3
               os: ubuntu-latest
               timeout: 45
@@ -248,26 +249,27 @@ jobs:
               needs_landlock_kernels: false
               run_musl_release: false
               # The first builds what the others run; these then run so many at a time, in this order.
-              at_once: 3
+              at_once: 2
+              # Of the 55 minutes, 5 are for what comes before the tasks and after them.
+              within: 3000
               tasks:
                 - runtime/macos-build
                 - runtime/macos-rust
-                - runtime/macos-desktop
-                - runtime/macos-lint
-                - hmz-flowrt
-                - hmz-sdk-python
-                - hmz-cli
-                - hmz-tui
-                - hmz-web-py
-                - hmz-coganchor-py
+                - integration/tui
                 - hmz-drivers
                 - integration/core
+                - runtime/macos-desktop
                 - integration/daemon
-                - integration/tui
-                - integration/web
-                - integration/anchor
-                - integration/agents
+                - hmz-flowrt
+                - hmz-coganchor-py
+                - hmz-cli
                 - integration/reach
+                - integration/anchor
+                - hmz-tui
+                - integration/web
+                - hmz-sdk-python
+                - integration/agents
+                - hmz-web-py
             - id: windows-0
               os: windows-latest
               timeout: 35
@@ -482,6 +484,7 @@ jobs:
           RUNTIME_OS: ${{ matrix.os }}
           TASKS_JSON: ${{ toJSON(matrix.tasks) }}
           AT_ONCE: ${{ matrix.at_once || 1 }}
+          WITHIN: ${{ matrix.within }}
           RUN_MUSL_RELEASE: ${{ matrix.run_musl_release }}
           # zizmor inside pre-commit queries GitHub for pinned action tags.
           GH_TOKEN: ${{ github.token }}
@@ -497,6 +500,7 @@ jobs:
             --os "$RUNTIME_OS" \
             --out "results/$RUNTIME_ID.json" \
             --at-once "$AT_ONCE" \
+            --within "$WITHIN" \
             "${tasks[@]}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

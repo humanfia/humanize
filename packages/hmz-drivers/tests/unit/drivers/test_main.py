@@ -169,8 +169,73 @@ def test_a_driver_only_asked_what_it_is_imports_nothing_it_drives_with(
         r"|hmz\.coganchor\.agents\.(?!event$)"
         r"|hmz\.drivers\.harnessdriving\.(opening|session|turn|accounts|adopting)"
         r"|hmz\.harnessdrivers\.builtin\.\w+\.(\w+_)?agent$"
+        # What only another call reads, and what only an install runs.
+        r"|hmz\.drivers\.harnessdriving\.params$|ctypes"
+        r"|importlib\.resources\.readers$"
     )
     assert [one for one in imported if heavy.match(one)] == []
+
+
+def test_a_driver_only_asked_what_it_is_makes_the_shape_of_its_own_manifest_alone() -> (
+    None
+):
+    """Five things have an `hmz.toml`, and reading one tells nothing of the other four."""
+    says = (
+        "import sys; from pathlib import Path; from hmz.drivers import manifest; "
+        "print(manifest.read(Path(sys.argv[1])).id); "
+        "print(*(n for n, one in vars(manifest).items() "
+        "if getattr(one, '__pydantic_complete__', False)))"
+    )
+
+    said = subprocess.run(
+        [sys.executable, "-Pc", says, str(BUILTIN[0])],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+
+    assert said[0] == BUILTIN[0].name
+    made = set(said[1].split())
+    assert "HarnessDriver" in made
+    assert not made & {"Flow", "Flowverse", "EnvDriver", "Driver", "Entry", "Ref"}
+
+
+@pytest.mark.parametrize(
+    ("changed", "refused"),
+    [
+        ({}, None),
+        ({"more": 1}, "InvalidParams"),
+        ({"protocol": "2"}, "ProtocolMismatch"),
+        ({"plugin": {"id": "one", "root": "/none", "format": "1"}}, "InvalidParams"),
+    ],
+    ids=["served", "misread", "of-another-protocol", "of-no-driver"],
+)
+def test_what_is_let_go_of_is_collected_again_once_a_hello_is_answered(
+    tmp_path: Path, changed: dict[str, Any], refused: str | None
+) -> None:
+    """Loading makes much and lets go of none, and is the one time nothing is looked for."""
+    said = hello(package(tmp_path, "harness-driver"), **changed)
+    says = (
+        "import gc, sys; from hmz.drivers import __main__ as host; answers = host.Peer.reading; "
+        "host.Peer.reading = lambda peer: "
+        "(print(gc.isenabled(), file=sys.stderr), answers(peer)); "
+        "host.main(); print(gc.isenabled(), file=sys.stderr)"
+    )
+    line = {"jsonrpc": "2.0", "id": 1, "method": "driver.hello", "params": said}
+
+    ran = subprocess.run(
+        [sys.executable, "-Pc", says],
+        input=f"{json.dumps(line)}\n",
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+
+    answer = json.loads(ran.stdout)
+    assert (kind(answer) if refused else answer["result"]) == (
+        refused or {"protocol": "1"}
+    )
+    assert ran.stderr.split() == ["False", "True"]
 
 
 def test_a_driver_asked_of_an_agent_holds_what_it_drives_it_with() -> None:

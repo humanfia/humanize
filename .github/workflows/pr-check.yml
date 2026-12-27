@@ -276,6 +276,7 @@ jobs:
               - .github/workflows/publish.yml
               - .github/scripts/release-line.sh
               - .github/scripts/ci-run-task.sh
+              - .github/scripts/for_a_mac.py
               - .github/scripts/full-check-analyze.py
               - .github/scripts/limited.py
               - .github/scripts/shared_directory.py

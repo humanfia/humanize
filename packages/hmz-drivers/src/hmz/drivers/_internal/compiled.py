@@ -51,8 +51,12 @@ _OF_WORKERS = (
     "html",
     "importlib.readers",
     "importlib.resources",
+    "locale",
+    "selectors",
+    "signal",
     "socket",
     "ssl",
+    "subprocess",
 )
 
 

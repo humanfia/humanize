@@ -61,19 +61,19 @@ import re
 import shutil
 import stat
 import tarfile
+import threading
 import tomllib
 import uuid
 import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 from urllib.parse import unquote, urlsplit
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    TypeAdapter,
     ValidationError,
     field_validator,
     model_validator,
@@ -101,7 +101,6 @@ __all__ = [
     "Found",
     "HarnessDriver",
     "HarnessDriverTable",
-    "Manifest",
     "ManifestError",
     "Of",
     "Ref",
@@ -283,7 +282,7 @@ class _Manifest(BaseModel):
     Humanize of the same format still reads in this one.
     """
 
-    model_config = ConfigDict(extra="ignore", frozen=True)
+    model_config = ConfigDict(extra="ignore", frozen=True, defer_build=True)
 
     format: Literal["0"]
 
@@ -314,7 +313,7 @@ class Entry(BaseModel):
       description: One line about it, over the one `@flow` gives it; "" for that one.
     """
 
-    model_config = ConfigDict(extra="ignore", frozen=True)
+    model_config = ConfigDict(extra="ignore", frozen=True, defer_build=True)
 
     function: str
     name: str = ""
@@ -451,7 +450,9 @@ class Driver(BaseModel):
         None for a driver that reaches none but those saved.
     """
 
-    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+    model_config = ConfigDict(
+        extra="ignore", frozen=True, populate_by_name=True, defer_build=True
+    )
 
     object: str
     env_mixins: tuple[str, ...] = Field(default=(), alias="env-mixins")
@@ -507,7 +508,9 @@ def shown(dependency: str) -> str:
 class _Packaged(_Located):
     """A package of code Humanize imports: what it depends on, and the Pythons it runs on."""
 
-    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+    model_config = ConfigDict(
+        extra="ignore", frozen=True, populate_by_name=True, defer_build=True
+    )
 
     dependencies: tuple[str, ...] = ()
     requires_python: str | None = Field(default=None, alias="requires-python")
@@ -601,7 +604,9 @@ class HarnessDriverTable(BaseModel):
       order: Where it is offered among the harnesses, lower first; those of one order by id.
     """
 
-    model_config = ConfigDict(extra="ignore", frozen=True, populate_by_name=True)
+    model_config = ConfigDict(
+        extra="ignore", frozen=True, populate_by_name=True, defer_build=True
+    )
 
     object: str
     aliases: tuple[str, ...] = ()
@@ -722,7 +727,7 @@ class Target(BaseModel):
       url: Where it is.
     """
 
-    model_config = ConfigDict(extra="ignore", frozen=True)
+    model_config = ConfigDict(extra="ignore", frozen=True, defer_build=True)
 
     of: Of
     url: str
@@ -763,15 +768,18 @@ class Ref(_Manifest):
 #: Everything an `hmz.toml` may say it is.
 type Said = Flow | Flowverse | EnvDriver | HarnessDriver | Ref
 
-#: What an `hmz.toml` says, told apart by its `type`.
-Manifest = Annotated[
-    Flow | Flowverse | EnvDriver | HarnessDriver | Ref,
-    Field(discriminator="type"),
-]
+#: What an `hmz.toml` of each type is read as.
+_SAID: dict[str, type[Said]] = {
+    "flow": Flow,
+    "flowverse": Flowverse,
+    "env-driver": EnvDriver,
+    "harness-driver": HarnessDriver,
+    "ref": Ref,
+}
 
-_MANIFEST: TypeAdapter[Flow | Flowverse | EnvDriver | HarnessDriver | Ref] = (
-    TypeAdapter(Manifest)
-)
+#: Held while the shape of one is built, which is as the first of its type is read, most processes
+#: reading one alone: two threads building one, or one that another holds, find it half made.
+_BUILDS = threading.Lock()
 
 
 def followed(of: Of, said: Said, where: str) -> Said:
@@ -817,8 +825,12 @@ def loads(text: str) -> Said:
             if kind is not None
             else f"{FILE} says no type; it is one of {', '.join(TYPES)}"
         )
+    shape = _SAID[kind]
+    if not shape.__pydantic_complete__:
+        with _BUILDS:
+            shape.model_rebuild()
     try:
-        return _MANIFEST.validate_python(said)
+        return shape.model_validate(said)
     except ValidationError as why:
         raise ManifestError(f"{FILE} ({kind}): {_errors(why)}") from None
 
@@ -827,8 +839,7 @@ def _errors(why: ValidationError) -> str:
     """Pydantic's errors, each where it is and what is wrong, in one line."""
     said: list[str] = []
     for one in why.errors(include_url=False):
-        # The first part of where is the type the union picked, which the line already says.
-        where = ".".join(str(part) for part in one["loc"][1:])
+        where = ".".join(str(part) for part in one["loc"])
         message = one["msg"].removeprefix("Value error, ")
         said.append(f"{where}: {message}" if where else message)
     return "; ".join(said)

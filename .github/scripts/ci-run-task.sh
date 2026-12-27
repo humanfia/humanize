@@ -3,12 +3,15 @@
 #
 # Usage:
 #   .github/scripts/ci-run-task.sh run <task>
-#   .github/scripts/ci-run-task.sh report --runtime <id> --os <os> --out <json> <task>...
+#   .github/scripts/ci-run-task.sh report --runtime <id> --os <os> --out <json> [--at-once <1-9>]
+#     [--within <seconds>] <task>...
 #
 # In `run` mode, executes one atomic task and exits with its exit code.
 # In `report` mode, executes every task in order WITHOUT stopping on failure (`set +e`),
 # emits a structured JSON report at `--out`, and exits non-zero only after every task finishes
-# if at least one task failed.
+# if at least one task failed. With `--at-once` above 1 the first task runs by itself, and then so
+# many of the others at a time. With `--within` whatever runs once that is over is ended, with what it
+# had said in the report: the job's own limit would keep nothing of it.
 
 set -euo pipefail
 
@@ -21,7 +24,12 @@ ASYNCAPI_VERSION="${ASYNCAPI:-6.3.1}"
 pytest_workers() {
   local cpus
   cpus="$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc 2>/dev/null || echo 2)"
-  echo $((2 * cpus))
+  # Beside other tasks, whose processes fill the machine too, no more than keep it busy.
+  if ((${CI_AT_ONCE:-1} > 1)); then
+    echo $((cpus + 1))
+  else
+    echo $((2 * cpus))
+  fi
 }
 
 # Restores stashed static musl debug binaries on Linux after any native cargo test overwrites them.
@@ -545,26 +553,35 @@ task_runtime_linux_landlock() {
 # The crates whose tests a Mac runs by themselves; `hmz-desktop` has a task of its own.
 MAC_CRATES=(coganchor hmz-connector hmz-wire hmz-daemon)
 # As above, of a Mac, whose job has no other machine: `envs` runs beside others here.
-MAC_SIDE_BY_SIDE=5
+MAC_SIDE_BY_SIDE=4
 MAC_LONGEST=(hmz-daemon/envs hmz-daemon/golden hmz-daemon/lib hmz-daemon/epic_backups
   hmz-daemon/epic_runs hmz-daemon/epic_admitted hmz-daemon/chats hmz-daemon/desk
   hmz-connector/leaving)
 MAC_EACH_WITHIN=1200
 
+# What each of them has cargo build with, which is one thing or each builds all of it again. A backtrace
+# names its functions and no lines: those are a seventh of the work, and a panic says its own line.
+builds_for_this_mac() {
+  export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+  export CARGO_PROFILE_DEV_DEBUG=0
+}
+
 # The tests of the crates, and with them the programs that they and the Python suites run.
 task_runtime_macos_build() {
-  export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+  builds_for_this_mac
   cargo test --locked --no-run "${MAC_CRATES[@]/#/--package=}"
 }
 
+# Of a Mac's code, on a machine that is none: a check links nothing, and so needs nothing of Apple's.
 task_runtime_macos_lint() {
-  export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+  rustup target add aarch64-apple-darwin
   cargo fmt --check "${MAC_CRATES[@]/#/--package=}" -p hmz-desktop
-  cargo clippy --locked "${MAC_CRATES[@]/#/--package=}" -p hmz-desktop --all-targets -- -D warnings
+  python3 .github/scripts/for_a_mac.py cargo clippy --locked --target aarch64-apple-darwin \
+    "${MAC_CRATES[@]/#/--package=}" -p hmz-desktop --all-targets -- -D warnings
 }
 
 task_runtime_macos_rust() {
-  export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+  builds_for_this_mac
   # The runner is a machine somebody uses: no test finds their home, their keychain or a daemon
   # of theirs. In /private/tmp, for the length of a socket's path and as no link leads there.
   export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
@@ -578,12 +595,16 @@ task_runtime_macos_rust() {
   ln -s "$(.venv/bin/python3 -c 'import sys; print(sys._base_executable)')" "$_MAC_HOMES/bin/python3"
   export PATH="$_MAC_HOMES/bin:$PATH"
   unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR
+  # Before the task's own time is over, which would end this and take along what each had said.
+  local within="${CI_TASK_WITHIN:-7200}"
+  within="$((within > 90 ? within - 60 : within / 3))"
   python3 .github/scripts/side_by_side.py --jobs "$MAC_SIDE_BY_SIDE" --limit "$MAC_EACH_WITHIN" \
+    --within "$within" \
     --apart "$_MAC_HOMES" "${MAC_LONGEST[@]/#/--first=}" "${MAC_CRATES[@]}"
 }
 
 task_runtime_macos_desktop() {
-  export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+  builds_for_this_mac
   cargo test --locked -p hmz-desktop
 
   (
@@ -720,20 +741,21 @@ watched_task() {
 }
 
 cmd_report() {
-  local runtime_id="" os_name="" out_path="" at_once=1
+  local runtime_id="" os_name="" out_path="" at_once=1 within=""
   while (($# > 0)); do
     case "$1" in
       --runtime) runtime_id="$2"; shift 2 ;;
       --os) os_name="$2"; shift 2 ;;
       --out) out_path="$2"; shift 2 ;;
       --at-once) at_once="$2"; shift 2 ;;
+      --within) within="$2"; shift 2 ;;
       --) shift; break ;;
       -*) echo "Unknown option: $1" >&2; exit 2 ;;
       *) break ;;
     esac
   done
-  if [[ -z "$runtime_id" || -z "$os_name" || -z "$out_path" || ! "$at_once" =~ ^[1-9]$ || $# -eq 0 ]]; then
-    echo "Usage: $0 report --runtime <id> --os <os> --out <json> [--at-once <1-9>] <task>..." >&2
+  if [[ -z "$runtime_id" || -z "$os_name" || -z "$out_path" || ! "$at_once" =~ ^[1-9]$ || ! "$within" =~ ^[0-9]*$ || $# -eq 0 ]]; then
+    echo "Usage: $0 report --runtime <id> --os <os> --out <json> [--at-once <1-9>] [--within <seconds>] <task>..." >&2
     exit 2
   fi
 
@@ -744,6 +766,9 @@ cmd_report() {
   # shellcheck disable=SC2064
   trap "rm -rf '$log_dir'" EXIT
   total_start="$(date +%s)"
+  # Not from outside: a task that itself runs a report has a time of its own.
+  unset CI_OVER_AT
+  [[ -z "$within" ]] || export CI_OVER_AT="$((total_start + within))"
 
   local -a tasks=("${@%$'\r'}")
   local at started rc lane lanes=() is_going=1
@@ -758,6 +783,7 @@ cmd_report() {
       tells_task "$at" "$rc" "$(($(date +%s) - started))"
     done
   else
+    export CI_AT_ONCE="$at_once"
     # The first is what the others need: nothing runs beside it.
     takes_tasks 0
     tells_ended
@@ -853,11 +879,30 @@ os.replace(out + ".part", out)
 PY
 }
 
+# How long a task may take on the one Mac, which has them all: half as long again as it does there, and
+# then the 300 seconds after which pytest names a test that hangs.
+mac_within() {
+  case "$1" in
+    *) echo 1800 ;;
+  esac
+}
+
 runs_task() (
   set -euo pipefail
-  # The runner is one machine, and the job's own limit keeps nothing of what had run by then.
+  local seconds="" left
   if [[ "$(uname -s)" == Darwin && "$1" != __test/* ]]; then
-    limited "$([[ "$1" == runtime/* ]] && echo 2400 || echo 900)" "$0" run "$1"
+    seconds="$(mac_within "$1")"
+  fi
+  if [[ -n "${CI_OVER_AT:-}" ]]; then
+    left="$((CI_OVER_AT - $(date +%s)))"
+    if ((left < 1)); then
+      echo "::error::$1 never ran: no time was left"
+      return 124
+    fi
+    [[ -n "$seconds" ]] && ((seconds < left)) || seconds="$left"
+  fi
+  if [[ -n "$seconds" ]]; then
+    CI_TASK_WITHIN="$seconds" limited "$seconds" "$0" run "$1"
   else
     watched_task "$1"
   fi

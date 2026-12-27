@@ -10,16 +10,19 @@ from typing import TYPE_CHECKING, Any, cast
 
 from hmz.coganchor import harnessed
 
-from . import params
 from .info import described
+from .reading import Nothing
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+    from types import ModuleType
 
     from hmz.coganchor.harnessed import Tallying
     from hmz.drivers._internal.peer import Cancelled
     from hmz.drivers.tracing.session import Session
 
+    from . import params
+    from .reading import Said
     from .served import Served
 
     type Answers = Callable[[Any, Cancelled], Mapping[str, Any]]
@@ -32,20 +35,20 @@ class Listing:
 
     def __init__(self, served: Served) -> None:
         self._served = served
-        #: Each method, with the shape of its parameters and what carries it out.
-        self.methods: dict[str, tuple[type[params.Said], Answers]] = {
-            "driver.info": (params.Nothing, self._info),
-            "install.check": (params.InstallCheck, self._installed),
-            "account.check": (params.AccountCheck, self._account),
-            "models.list": (params.ModelsList, self._models),
-            "skills.list": (params.SkillsList, self._skills),
-            "traces.collect": (params.TracesCollect, self._traces),
-            "sessions.adopt.list": (params.SessionsAdopt, self._adoptable),
-            "mirror.programs": (params.Programs, self._programs),
-            "tally.parse": (params.TallyParse, self._tallied),
+        #: Each method, with what says the shape of its parameters and what carries it out.
+        self.methods: dict[str, tuple[Callable[[], type[Said]], Answers]] = {
+            "driver.info": (lambda: Nothing, self._info),
+            "install.check": (lambda: _params().InstallCheck, self._installed),
+            "account.check": (lambda: _params().AccountCheck, self._account),
+            "models.list": (lambda: _params().ModelsList, self._models),
+            "skills.list": (lambda: _params().SkillsList, self._skills),
+            "traces.collect": (lambda: _params().TracesCollect, self._traces),
+            "sessions.adopt.list": (lambda: _params().SessionsAdopt, self._adoptable),
+            "mirror.programs": (lambda: _params().Programs, self._programs),
+            "tally.parse": (lambda: _params().TallyParse, self._tallied),
         }
 
-    def _info(self, asked: params.Nothing, cancelled: Cancelled) -> dict[str, Any]:
+    def _info(self, asked: Nothing, cancelled: Cancelled) -> dict[str, Any]:
         del asked, cancelled
         return described(self._served.driver())
 
@@ -145,6 +148,13 @@ class Listing:
         profile = self._served.profile()
         names = {*profile.aliases, *self._served.package().manifest.names}
         return accounts.lend(account, tuple(names), profile.name)
+
+
+def _params() -> ModuleType:
+    """The parameters of every call, which most processes are asked none of but the first."""
+    from . import params
+
+    return params
 
 
 def _entry(said: Tallying, row: dict[str, Any]) -> dict[str, Any]:

@@ -44,7 +44,7 @@ def always(said: object) -> Callable[..., object]:
 
 def asks(host: Host, method: str, **said: Any) -> Any:
     shape, does = Listing(host.served).methods[method]
-    return does(shape.model_validate(said), Cancelled())
+    return does(shape().model_validate(said), Cancelled())
 
 
 def tallied(harness: str, *rows: dict[str, Any]) -> list[dict[str, Any]]:

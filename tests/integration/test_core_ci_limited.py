@@ -54,6 +54,30 @@ def test_what_hangs_is_ended_with_all_it_started_and_named(tmp_path: Path) -> No
         time.sleep(0.05)
 
 
+def test_looking_at_what_hangs_has_a_bound_of_its_own(tmp_path: Path) -> None:
+    """A Mac tells what each process was at, a second or more for each of however many."""
+    looks = tmp_path / "sample"
+    looks.write_text('#!/bin/sh\necho "looked at $1"; sleep 1\n')
+    looks.chmod(0o755)
+    many = "for n in 1 2 3 4 5 6 7 8 9; do sleep 60 & done; wait"
+    asks = (
+        "import sys; from pathlib import Path; import limited; "
+        f"limited.SAMPLER = Path({str(looks)!r}); limited.LOOKS_WITHIN = 2; "
+        f"sys.argv = ['limited.py', '1', 'sh', '-c', {many!r}]; sys.exit(limited.main())"
+    )
+    ran = subprocess.run(
+        [sys.executable, "-c", asks],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        env=os.environ | {"PYTHONPATH": str(LIMITED.parent)},
+    )
+    assert ran.returncode == 124, ran.stderr
+    assert 1 <= ran.stdout.count("looked at ") <= 3
+    assert "of its processes were not looked at" in ran.stdout
+
+
 def _runs(pid: int) -> bool:
     try:
         os.kill(pid, 0)
