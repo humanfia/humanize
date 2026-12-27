@@ -27,6 +27,8 @@ _PAGE = 4096
 _TRIES = 200
 #: How many looks in a row, a tenth of a second apart, find a disk full that stays so.
 _STAYS = 10
+#: How long the clone that a daemon begins with is waited for, in seconds.
+_CLONES = 30
 
 
 def small(on: Side) -> os.statvfs_result:
@@ -181,7 +183,15 @@ def unprinted(on: Side) -> None:
 
 
 def beside(on: Side) -> None:
-    """Says what is left beside any file, by a name of nobody's choosing."""
+    """Says what is left beside any file, by a name of nobody's choosing.
+
+    The clone of Humanize's own flowverse, begun as the daemon starts, has such a place too for as
+    long as it goes on, which is no longer than this waits for it: one that is left is said.
+    """
+    clones = on.data / "hmz/flowverses/official/clones"
+    over = time.monotonic() + _CLONES
+    while any(clones.glob(".*")) and time.monotonic() < over:
+        time.sleep(0.05)
     found = {
         re.sub(r"[0-9a-f]{8,}|\d{8}T\S*?Z", "<which>", str(at.relative_to(on.root)))
         for base in (on.config, on.data, on.root / "cache", on.root / "state")
