@@ -196,6 +196,10 @@ Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`
   it can connect to a socket there whose path it knows, that of the `coganchor node` it was
   started by included. The node says so once in `node.log`, beside that socket. To
   close this, let your user account on that machine create user namespaces and mount in them.
+  Where the mount is made, the worker holds no capability, not even as root, and files of other
+  users show `nobody` as their owner, so `ssh` may refuse its system configuration. The mount
+  hides the directory that was there as the flow started: if that is removed or renamed and made
+  again, the flow can connect to the sockets in the new one, so stop its flows first.
 - Each session's record says what held it to its permission, as `coganchor` said the fence
   went up, and what that leaves within the agent's reach on each machine: `holder` in the
   session's `opened` event, and a `held` event where that changes later (see

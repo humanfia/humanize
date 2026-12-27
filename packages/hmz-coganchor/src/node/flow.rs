@@ -30,11 +30,13 @@ use tokio::process::Command;
 use crate::anchor::{ExportTable, server as anchor_server};
 use crate::cli::{NodeArgs, parse_capabilities};
 use crate::exit;
+use crate::fence::seat::UNHIDDEN;
 use crate::node::control::{Context, Many, Notify, Ops, Refusal, Start, refuse};
 use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
 use crate::node::edges::{BoxFuture, Delivered, Role, Wiring};
 use crate::node::ops::AnchorOps;
-use crate::node::wiring;
+use crate::node::{flow_fence, wiring};
+use crate::transport::road;
 
 /// Strict maximum payload size in bytes for `flow.callback` control messages (`REQ-COGANCHOR-013`).
 pub const FLOW_CALLBACK_MAX_BYTES: usize = 65536;
@@ -56,28 +58,38 @@ struct RunningFlow {
     stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
-/// Says once, for as long as this node runs, that the fence of its workers does not keep them from
-/// a socket: where `report`, `internal fence`'s, names Landlock, which governs no connection to
-/// one, and no namespace lets what they are kept out of be hidden from them.
-async fn say_unhidden(report: Receiver) {
-    let mut backend = String::new();
-    let _ = (BufReader::new(report.take(64)).read_line(&mut backend)).await;
-    #[cfg(target_os = "linux")]
-    if backend == "landlock\n" {
-        use crate::fence::{Terminals, landlock};
-        static SAID: std::sync::Once = std::sync::Once::new();
-
-        // Asked of a child that is waited for.
-        let offered = tokio::task::spawn_blocking(landlock::offered).await;
-        if !matches!(offered, Ok(Terminals::Own)) {
-            SAID.call_once(|| {
-                tracing::warn!(
-                    "no user namespace here lets a mount be made: a flow worker's fence does not \
-                     keep it from connecting to a socket whose path it knows"
-                );
-            });
+/// The callback socket of a flow's directory `dir`, by a name that fits an address: as `dir`
+/// resolves where that does, else through the machine directory as this node was given it,
+/// `machine`, which may be a short link to a long path.
+fn addressed(dir: &Path, machine: &Path) -> PathBuf {
+    let socket = dir.join("s");
+    match dir.file_name() {
+        Some(own) if socket.as_os_str().len() > road::LONGEST => {
+            machine.join("tmp").join(own).join("s")
         }
+        _ => socket,
     }
+}
+
+/// Whether `internal fence` says on its report that nothing hides the machine directory from the
+/// worker whose fence it put up.
+async fn is_unhidden(report: Receiver) -> bool {
+    let mut said = String::new();
+    let _ = (report.take(64).read_to_string(&mut said)).await;
+    said.lines().any(|one| one == UNHIDDEN)
+}
+
+/// Says once, for as long as this node runs, that the fence of its workers does not keep them from
+/// a socket: that of one was put up by Landlock, which governs no connection to one, where no
+/// namespace lets what the worker is kept out of be hidden from it.
+fn say_unhidden() {
+    static SAID: std::sync::Once = std::sync::Once::new();
+    SAID.call_once(|| {
+        tracing::warn!(
+            "no user namespace here lets a mount be made: a flow worker's fence does not keep it \
+             from connecting to a socket whose path it knows"
+        );
+    });
 }
 
 /// Operations for `--cap flow`: `flow.start`, `flow.stop`, and `flow.grant_scope`.
@@ -133,7 +145,7 @@ impl FlowOps {
             })?;
         let fence = params
             .get("fence")
-            .filter(|v| v.is_object())
+            .and_then(Value::as_object)
             .ok_or_else(|| refuse(-32602, "flow.start needs fence as an object."))?
             .clone();
         let cwd = params.get("cwd").and_then(Value::as_str).map(str::to_owned);
@@ -160,8 +172,9 @@ impl FlowOps {
         }
 
         // Allocate mode 0700 per-flow directory under <machine>/tmp/<6-char-id> holding socket `s`.
-        let machine = crate::transport::road::machine()
-            .and_then(std::fs::canonicalize)
+        let given = road::machine()
+            .map_err(|e| refuse(-32603, format!("cannot locate machine directory: {e}")))?;
+        let machine = std::fs::canonicalize(&given)
             .map_err(|e| refuse(-32603, format!("cannot locate machine directory: {e}")))?;
         let tmp_root = machine.join("tmp");
         std::fs::DirBuilder::new()
@@ -177,7 +190,12 @@ impl FlowOps {
             .create(&flow_dir)
             .map_err(|e| refuse(-32603, format!("cannot create per-flow fence dir: {e}")))?;
 
-        let sock_path = flow_dir.join("s");
+        // A fence refused leaves nothing behind.
+        let sock_path = addressed(&flow_dir, &given);
+        let own = flow_dir.to_string_lossy();
+        let held = flow_fence::held(&fence, &own, &sock_path, &given, cwd.as_deref())
+            .inspect_err(|_| drop(std::fs::remove_dir(&flow_dir)))?;
+
         let listener = UnixListener::bind(&sock_path)
             .map_err(|e| refuse(-32603, format!("cannot bind flow callback socket: {e}")))?;
         let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600));
@@ -211,17 +229,10 @@ impl FlowOps {
         });
 
         // Launch the flow worker inside its own process group, using `coganchor internal fence`
-        // whenever a non-open fence is specified.
-        let fence_rules_empty = fence
-            .get("rules")
-            .and_then(Value::as_array)
-            .is_none_or(Vec::is_empty);
-        let online = fence.get("online").and_then(Value::as_bool).unwrap_or(true);
-        let use_fence = !fence_rules_empty || !online;
-
+        // wherever its fence holds anything.
+        let use_fence = held.is_some();
         let mut report = None;
-        let mut cmd = if use_fence {
-            let policy_json = compile_flow_fence(&fence, &machine, &flow_dir, cwd.as_deref())?;
+        let mut cmd = if let Some(held) = held {
             let exe = crate::transport::ship::myself()
                 .map_err(|e| refuse(-32603, format!("cannot locate coganchor binary: {e}")))?;
             let mut c = Command::new(exe);
@@ -229,7 +240,7 @@ impl FlowOps {
             let (says, said) = crate::detach::pipe(false)
                 .and_then(|(read, write)| Ok((write, Receiver::from_owned_fd(read)?)))
                 .map_err(|e| refuse(-32603, format!("cannot create fence report: {e}")))?;
-            c.args(["internal", "fence", "--policy", &policy_json]);
+            c.args(["internal", "fence", "--policy", &held.dumps()]);
             c.arg("--hide").arg(&machine);
             c.arg(format!("--fenced-fd={}", says.as_raw_fd()));
             c.arg("--").args(&argv);
@@ -311,8 +322,10 @@ impl FlowOps {
             use base64::Engine as _;
 
             // Before anything of its output.
-            if let Some(report) = report {
-                say_unhidden(report).await;
+            if let Some(report) = report
+                && is_unhidden(report).await
+            {
+                say_unhidden();
             }
 
             let pump = |stream_no: u8,
@@ -761,70 +774,4 @@ pub fn main(args: NodeArgs) -> i32 {
             greeted: true,
         })
     })
-}
-
-fn compile_flow_fence(
-    fence: &Value,
-    machine: &Path,
-    flow_dir: &Path,
-    cwd: Option<&str>,
-) -> Result<String, Refusal> {
-    let flow_dir_str = flow_dir.to_string_lossy().into_owned();
-    let mut compiled = if let Ok(parsed) = crate::fence::Fence::loads(&fence.to_string()) {
-        parsed.granting(&[], &[flow_dir_str], &[], &[])
-    } else {
-        let mut rules: Vec<(String, String)> = Vec::new();
-        if let Some(arr) = fence.get("rules").and_then(Value::as_array) {
-            for item in arr {
-                let Some(pair) = item.as_array() else {
-                    return Err(refuse(-32602, "fence.rules entries must be [path, level]."));
-                };
-                let (Some(path), Some(level)) = (
-                    pair.first().and_then(Value::as_str),
-                    pair.get(1).and_then(Value::as_str),
-                ) else {
-                    return Err(refuse(-32602, "fence.rules entries must be [path, level]."));
-                };
-                rules.push((path.to_owned(), level.to_owned()));
-            }
-        }
-        let online = fence.get("online").and_then(Value::as_bool).unwrap_or(true);
-        let hosts: Vec<String> = fence
-            .get("hosts")
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let workdir = cwd.unwrap_or(&flow_dir_str);
-        crate::fence::Fence::of(
-            &rules,
-            online,
-            workdir,
-            "",
-            "",
-            &hosts,
-            &[],
-            std::slice::from_ref(&flow_dir_str),
-        )
-        .map_err(|why| refuse(409, format!("invalid flow fence: {why}")))?
-    };
-    // The worker's environment, by which the helper finds what else to keep it out of, need not
-    // name this one. Nor is anything in it granted but the worker's own: a grant opens what is
-    // kept out above it, and one of a directory the worker is started in comes with a write
-    // around it.
-    if !compiled.open() {
-        let granted = |one: &String| {
-            let one = PathBuf::from(crate::fence::seatbelt::realpath(one));
-            !one.starts_with(machine) || one.starts_with(flow_dir)
-        };
-        compiled.read.retain(granted);
-        compiled.write.retain(granted);
-        compiled.deny.push(machine.to_string_lossy().into_owned());
-    }
-    serde_json::to_string(&compiled)
-        .map_err(|why| refuse(-32603, format!("cannot serialize flow fence: {why}")))
 }

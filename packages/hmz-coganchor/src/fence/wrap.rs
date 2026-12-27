@@ -793,13 +793,18 @@ fn put_up(
     let env = environ(fence, seat.environ(), &walled.tmp, port);
     let taken = seat.prepared().map_err(|why| spelled(&why))?;
     let machines = hidden::machines(seat);
-    let hidden = (!machines.is_empty() && landlock::offered() == Terminals::Own)
-        .then(|| {
-            let granted = read.iter().chain(&write).chain([&walled.tmp]);
-            Ok((Namespace::of_user(), Hidden::of(machines, granted)?))
-        })
-        .transpose()
-        .map_err(|why: std::io::Error| spelled(&why))?;
+    let hidden = if machines.is_empty() {
+        None
+    } else if landlock::offered() == Terminals::Own {
+        let granted = read.iter().chain(&write).chain([&walled.tmp]);
+        let home = env.iter().find(|(name, _)| *name == "HOME");
+        let home = home.map(|(_, home)| home.as_os_str());
+        let hidden = Hidden::of(machines, granted, home).map_err(|why| spelled(&why))?;
+        Some((Namespace::of_user(), hidden))
+    } else {
+        seat.unhidden();
+        None
+    };
     let ruleset = Ruleset {
         read: read.iter().map(PathBuf::from).collect(),
         write: held,
