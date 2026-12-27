@@ -92,19 +92,11 @@ _DROPPED = "left out of what is handed on, by its name, and neither read nor set
 
 #: What no manifest declares by its name, and why that is so. An entry that is so no more fails.
 KNOWN = {
-    "packages/hmz-cli/src/hmz/cli/_internal/places.py": {
-        "HUMANIZE_HOME": "read by `hmz migrate`, as hmz-migrate(1) says; missing from "
-        "protocol/cli/effects.yaml, whose change is proposed",
-    },
     "packages/hmz-cli/src/hmz/cli/commands/account.py": {
         "<held>": "the variable `--env` names: `{arg:var}` of protocol/cli/effects.yaml",
     },
     "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/grok/agent.py": {
         "XAI_API_KEY": "an account's own: `{account:variables}` of protocol/harnessdriver",
-    },
-    "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/litellm/litellm_agent.py": {
-        "USE_LITELLM_PROXY": "read to refuse the turn of an account it would send elsewhere; "
-        "missing from protocol/harnessdriver/effects.yaml, whose change is proposed",
     },
     "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/opencode/opencode_agent.py": {
         "<m[1]>": "what the configuration names: `{opencode:env}` of protocol/harnessdriver",

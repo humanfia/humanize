@@ -101,6 +101,7 @@ env:
   read:
     - CI
     - HMZ_PYTHON  # where it is set already, handed on as it is
+    - HUMANIZE_HOME  # an earlier home, for `hmz migrate` to find and `hmz service` to hand on to the daemon it installs; nothing is kept there
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
     - XDG_STATE_HOME
