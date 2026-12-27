@@ -40,6 +40,8 @@ fi
     one=${one#*"$tab"}
     [ ! -d "./$one" ] || [ -L "./$one" ] || printf "d\0%s\0" "$one"
   done' "$root" || exit
-g diff-files -z --name-status --ignore-submodules=dirty -- "$@" && printf '//\0' &&
+# `git diff-files` would name what was only written anew as it was, too.
+g diff --no-ext-diff --no-color --no-renames --ignore-submodules=dirty -O/dev/null -z \
+  --name-status -- "$@" && printf '//\0' &&
   g ls-files -o -i --exclude-standard --directory -z -- "$@" && printf '//\0' &&
   g ls-files -o --exclude-standard -z -- "$@" && printf '//\0'

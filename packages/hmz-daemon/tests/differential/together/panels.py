@@ -231,7 +231,7 @@ class Repository:
             return True
         said = self.git("ls-files", "-v", "-z", "--", *paths).stdout.decode()
         entries = [one.split(" ", 1) for one in said.split("\0")[:-1]]
-        changed = self.git("diff-files", "--name-only", "-z", "--", *paths).stdout
+        changed = self.git("diff", "--name-only", "-z", "--", *paths).stdout
         back = {path for tag, path in entries if tag == "h"}
         back |= set(changed.decode().split("\0")[:-1])
         # What is new may be ignored by the rules that are put back.
@@ -504,6 +504,58 @@ class Panel:
         by = self.chance.choice(sorted(some))
         self.one({"does": "discard", "paths": [by]})
 
+    def hides(self) -> None:
+        """A new file, ignored by the rules there are now or by those a discard puts back."""
+        chance = self.chance
+        name = chance.choice(("", "d/", "new/")) + chance.choice(("mine", "mine.log"))
+        rules = None if name.endswith(".log") and chance.random() < 0.5 else "mine\n"
+
+        def does(one: Repository) -> object:
+            try:
+                (one.at / name).parent.mkdir(exist_ok=True)
+                (one.at / name).write_bytes(b"mine\n")
+                (one.at / ".gitignore").unlink(missing_ok=True)
+                if rules:
+                    (one.at / ".gitignore").write_text(rules)
+            except OSError as why:
+                return why.errno
+            return None
+
+        self.both(f"hides {name!r} by {rules!r}", does)
+        above = name.rpartition("/")[0] or "."
+        by = chance.choice((["."], [".gitignore", above], [".gitignore", name]))
+        self.one({"does": "discard", "paths": by})
+
+    def bars(self) -> None:
+        """An ignored file or a link stands where a tracked directory was."""
+        chance = self.chance
+        tops = {one.partition("/")[0] for one in self.ours.index() if "/" in one}
+        tops = sorted(tops - {"sub"})
+        if not tops:
+            return
+        top, is_link = chance.choice(tops), chance.random() < 0.3
+
+        def does(one: Repository) -> None:
+            at = one.at / top
+            if at.is_dir() and not at.is_symlink():
+                shutil.rmtree(at)
+            at.unlink(missing_ok=True)
+            if is_link:
+                at.symlink_to("b")
+            else:
+                at.write_bytes(b"mine\n")
+            (one.at / ".gitignore").write_text(f"/{top}\n")
+
+        self.both(f"bars {top!r} by a {'link' if is_link else 'file'}", does)
+        if chance.random() < 0.6:
+            staged = ("add", "--", ".gitignore")
+            self.both(
+                "stages the rules",
+                lambda one: one.git(*staged, check=False).returncode,
+            )
+        by = chance.choice((["."], [".", "b"], [".", top], [top]))
+        self.one({"does": "discard", "paths": by})
+
     def one(self, request: dict[str, Any] | None = None) -> None:
         """One request, by itself."""
         request = request or self.requests()
@@ -731,8 +783,18 @@ def _steps(panel: Panel, beside: Path) -> None:
         panel.both("commits", lambda one: one.git(*first, check=False).returncode)
     for _ in range(chance.randint(5, 20)):
         does = chance.choices(
-            ("edits", "rules", "assumes", "one", "two", "shells", "told"),
-            (30, 12, 4, 40, 10, 12, 8),
+            (
+                "edits",
+                "rules",
+                "one",
+                "two",
+                "shells",
+                "told",
+                "hides",
+                "assumes",
+                "bars",
+            ),
+            (30, 10, 40, 10, 12, 8, 5, 4, 4),
         )[0]
         if does in ("edits", "rules"):
             panel.both(does, getattr(panel, does)())

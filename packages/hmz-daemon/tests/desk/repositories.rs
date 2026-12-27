@@ -1013,6 +1013,23 @@ async fn a_discard_takes_nothing_ignored_out_of_its_way() {
     }
 }
 
+/// Rules that were written anew as they were are no other rules, for which more would be refused.
+#[tokio::test]
+async fn a_discard_takes_rules_that_are_the_same_for_the_same() {
+    let root = tempfile::tempdir().unwrap();
+    let work = root.path();
+    committed(work, &[(".gitignore", "*.env\n"), ("file", "kept\n")]);
+    std::fs::remove_file(work.join(".gitignore")).unwrap();
+    put(work, ".gitignore", "*.env\n");
+    std::fs::remove_file(work.join("file")).unwrap();
+    put(work, "file/new", "mine\n");
+    let (_doing, client) = going(Machine::at(work)).await;
+    let paths = json!({"paths": ["."]});
+    client.asks("env.git.discard", paths).await;
+    let holds = std::fs::read_to_string(work.join("file")).unwrap();
+    assert_eq!(holds, "kept\n");
+}
+
 /// An absolute path leads there through whatever links it goes, as it does for git; but what it
 /// names itself is no link to follow.
 #[tokio::test]
