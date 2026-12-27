@@ -882,7 +882,7 @@ fn put_up(
         let home = env.iter().find(|(name, _)| *name == "HOME");
         let home = home.map(|(_, home)| home.as_os_str());
         // As bubblewrap hides them.
-        let masters = crate::transport::road::masters();
+        let masters = crate::fence::private::masters_in(|name| super::seat::var_os(name));
         let hidden = Hidden::of(machines, masters, granted, home).map_err(|why| spelled(&why))?;
         Some((Namespace::of_user(), hidden))
     } else {

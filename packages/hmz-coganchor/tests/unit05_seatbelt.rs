@@ -751,6 +751,47 @@ fn the_machine_directorys_sockets_are_shut_but_the_turns_own() {
     }
 }
 
+// REQ-COGANCHOR-011, by the text of the profile, on any platform: the machine directory that a
+// worker's own socket is in is shut but for that socket, though no environment here names it.
+#[test]
+fn req_coganchor_011_the_machine_directory_of_a_callback_is_shut_but_for_it() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    use coganchor::transport::road::{TURNS, allocated};
+
+    let dir = tempfile::tempdir().unwrap();
+    let top = realpath(dir.path().to_str().unwrap());
+    let (machine, turn) = (format!("{top}/hmz"), format!("{top}/hmz/{TURNS}/aaaaaa"));
+    std::fs::create_dir_all(&turn).unwrap();
+    for one in [&machine, &format!("{machine}/{TURNS}"), &turn] {
+        std::fs::set_permissions(one, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let own = format!("{turn}/s");
+    let _live = std::os::unix::net::UnixListener::bind(&own).unwrap();
+    let turns = std::path::PathBuf::from(format!("{machine}/{TURNS}"));
+    let callback = allocated(std::path::Path::new(&own), &turns).unwrap();
+    let fence = Fence {
+        read: strings(&["/"]),
+        ..Fence::default()
+    };
+    let sockets = Sockets::of(&fence, Some(&callback)).unwrap();
+    let (text, params) = profile(&fence, None, &sockets);
+    let lines = said(&text, &params);
+    let deny = format!(
+        "(deny network-outbound (require-all (remote unix-socket (subpath {machine})) \
+         (require-not (remote unix-socket (path-literal {own})))))"
+    );
+    let shut = at(&lines, &deny);
+    assert!(at(&lines, "(allow default)") < shut);
+    // Nothing said after it lets a connection beneath it through again.
+    assert!(
+        !lines[shut..]
+            .iter()
+            .any(|one| one.starts_with("(allow network")),
+        "{text}"
+    );
+}
+
 /// A turn's own virtual home is the one thing beneath the machine directory a hard link may be
 /// made of, as a CLI makes them in its own home: its fence's grant at `homes/<agent>/<home>` of
 /// a machine directory, or a native turn's at `native/<turn>`, under each spelling, and no other

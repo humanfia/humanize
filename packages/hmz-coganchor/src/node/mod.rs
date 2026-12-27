@@ -8,6 +8,7 @@ pub mod edges;
 pub mod flow;
 mod flow_callback;
 mod flow_fence;
+mod flow_report;
 pub mod http;
 pub mod ops;
 mod queue;

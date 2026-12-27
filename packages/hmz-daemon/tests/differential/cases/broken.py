@@ -24,7 +24,7 @@ from .drivers import package
 from .flowverses import commit, flow, put, ref, verse
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Collection, Iterator
     from pathlib import Path
 
     from sides import Session, Side
@@ -70,12 +70,13 @@ rm "$at/half.py"
 class Held:
     """The programs of a side that wait where they are told to."""
 
-    def __init__(self, on: Side) -> None:
+    def __init__(self, on: Side, names: Collection[str] = ("git", "uv")) -> None:
         self.on, self.at = on, on.root / "held"
         self.at.mkdir()
-        for name, does in (("git", 'exec /usr/bin/git "$@"'), ("uv", _UV)):
+        does = {"git": 'exec /usr/bin/git "$@"', "uv": _UV}
+        for name in names:
             to = on.bin / name
-            to.write_text(_WAITS.format(root=on.root, name=name, does=does))
+            to.write_text(_WAITS.format(root=on.root, name=name, does=does[name]))
             to.chmod(0o755)
 
     @contextlib.contextmanager
