@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+import asyncio
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from textual.widgets import OptionList
@@ -12,6 +13,7 @@ from hmz.tui import Humanize
 from hmz.tui.pick.nous import GraphForm, NodeForm, NousForm
 from hmz.tui.settings import Adjusts
 from tests.support.doubles_tui import (
+    PATIENCE,
     SIZE,
     leaves,
     on,
@@ -26,6 +28,7 @@ from tests.support.doubles_tui import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
     from textual.pilot import Pilot
@@ -308,3 +311,57 @@ async def test_a_concrete_nous_the_daemon_cannot_read_is_refused_in_its_words(
 
         await shows(pilot, "nobody/model is not a nous")
         await on(pilot, NousForm)
+
+
+@pytest.mark.parametrize("closed", [False, True], ids=["interface", "form"])
+@pytest.mark.parametrize("taken", [False, True], ids=["refused", "taken"])
+@pytest.mark.parametrize("asks", [NousForm, GraphForm, NodeForm])
+async def test_a_check_answered_as_its_form_goes_changes_nothing(
+    workspace: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    asks: type[NousForm | GraphForm | NodeForm],
+    *,
+    taken: bool,
+    closed: bool,
+) -> None:
+    """The daemon is asked as a form is answered, which can be left before it has said."""
+    virtual_and_one_naming_it()
+    graph = written("smart").graph
+    assert graph is not None
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        under: Any = await into_nous(pilot)
+        await opens(pilot, "smart")
+        form: Any = await on(pilot, NousForm)
+        for row, opening in (("graph", GraphForm), (f"node:{graph.start}", NodeForm)):
+            if isinstance(form, asks):
+                break
+            under = form
+            await opens(pilot, row)
+            form = await on(pilot, opening)
+        read, held, answered = asyncio.to_thread, asyncio.Event(), asyncio.Event()
+
+        async def late(asked: Callable[..., Any], *said: Any) -> Any:
+            # A graph and a node are checked by a partial, which has the name one within.
+            called: Any = getattr(asked, "func", asked)
+            if called.__name__ not in ("check", "graph"):
+                return await read(asked, *said)
+            checked = await read(asked, *said) if taken else (None, "It is refused.")
+            assert (checked[0] is not None) is taken
+            held.set()
+            # The form is run until all it draws on is gone, and what waits for it is too.
+            while form.query("#choices"):  # noqa: ASYNC110 -- nothing says it
+                await asyncio.sleep(0)
+            answered.set()
+            return checked
+
+        monkeypatch.setattr("asyncio.to_thread", late)
+        form.action_done()
+        await asyncio.wait_for(held.wait(), PATIENCE)
+        if closed:
+            await pilot.press("escape")
+            await asyncio.wait_for(answered.wait(), PATIENCE)
+            await pilot.pause()
+            assert app.screen is under
+            await leaves(pilot)
+    assert answered.is_set()
