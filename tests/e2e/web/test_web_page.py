@@ -2364,11 +2364,14 @@ def test_a_backup_target_is_added_picked_at_a_start_and_an_epic_uploaded_to_it(
         writing.get_by_role("button", name="Save").click()
         listed = page.locator("[data-hmz=backup-target][data-name=t]")
         expect(listed).to_contain_text("Manual")
-        # Ticked, it is written down before a new epic reads it.
+        # Ticked, it is written down once the daemon has answered: a call sent after it may be
+        # carried out before it.
         writes = len(wire.params("settings.set"))
+        comes(page, lambda: wire.answered.count("settings.set") == writes)
         listed.locator("[data-hmz=backup-default]").check()
         expect(listed.locator("[data-hmz=backup-default]")).to_be_checked()
         assert len(wire.params("settings.set")) > writes
+        comes(page, lambda: wire.answered.count("settings.set") > writes)
         assert _call(page, "settings.get")["backup"]["defaults"] == ["t"]
         page.keyboard.press("Escape")
 
