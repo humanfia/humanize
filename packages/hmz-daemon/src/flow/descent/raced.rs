@@ -100,6 +100,8 @@ fn is_left_by(on: &Here, kind: &str, runs: &[&str], round: u64) -> Option<String
         // SAFETY: a plain system call on what was started here.
         unsafe { libc::kill(one, libc::SIGKILL) };
     }
+    // By its number, as `ps` may name it no more.
+    let _ = root.kill();
     let _ = root.wait();
     let is_left = !left.is_empty() || later != before;
     is_left.then(|| {
@@ -113,17 +115,16 @@ fn is_left_by(on: &Here, kind: &str, runs: &[&str], round: u64) -> Option<String
 
 /// Every way there is to ask for the processes does.
 fn leaves_none(kind: &str, runs: &[&str]) {
-    let ways = [
-        #[cfg(target_os = "linux")]
-        ("listed", HERE),
-        ("asked", ASKED),
-    ];
-    for (way, on) in ways {
-        let left = (0..TIMES).filter_map(|round| is_left_by(&on, kind, runs, round));
-        let left: Vec<String> = left.collect();
-        let many = left.len();
-        assert!(many == 0, "{way}: {many} of {TIMES}: {}", left.join("; "));
-    }
+    #[cfg(target_os = "linux")]
+    leaves_none_by(("listed", &HERE), kind, runs);
+    leaves_none_by(("asked", &ASKED), kind, runs);
+}
+
+fn leaves_none_by((way, on): (&str, &Here), kind: &str, runs: &[&str]) {
+    let left = (0..TIMES).filter_map(|round| is_left_by(on, kind, runs, round));
+    let left: Vec<String> = left.collect();
+    let many = left.len();
+    assert!(many == 0, "{way}: {many} of {TIMES}: {}", left.join("; "));
 }
 
 /// REQ-DAEMON-050 (A hook that starts one program after another): nothing is left of one killed as

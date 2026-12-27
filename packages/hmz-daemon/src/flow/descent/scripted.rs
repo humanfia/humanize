@@ -207,11 +207,11 @@ fn one_that_does_not_stop_is_killed() {
     assert!(table.looks.get() < 10, "it is not waited for");
 }
 
-/// Nobody is taken to have ended as nothing can be read for a while, nor is left there however
-/// long that lasts once it can be.
+/// Nobody is taken to have ended as nothing can be read for a while; and where that lasts, what was
+/// stopped by then is killed all the same, and nobody left standing.
 #[test]
 fn what_cannot_be_read_is_not_over() {
-    for unread in [1..4, 2..5, 3..1200] {
+    for unread in [1..4, 2..5, 3..1200, 3..usize::MAX] {
         let mut table = Table::new(|_, _| {});
         table.unread = unread.clone();
         table.ends();

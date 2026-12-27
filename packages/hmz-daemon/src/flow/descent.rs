@@ -98,9 +98,13 @@ mod listed {
             let held = i32::try_from(held).ok().filter(|fd| *fd >= 0);
             let held = held.map(|fd| OwnedFd::from_raw_fd(fd));
             // Held by now, its number is nobody else's.
-            let now = std::fs::read(format!("/proc/{}/stat", one.pid));
-            let now = now.ok().and_then(|now| said(one.pid, &now));
-            if now.is_none_or(|now| now.started != one.started) {
+            let is_it = match std::fs::read(format!("/proc/{}/stat", one.pid)) {
+                Ok(now) => said(one.pid, &now).is_some_and(|now| now.started == one.started),
+                // One that is killed was stopped, and has not ended since; one that is to be
+                // stopped is left for when this can be told.
+                Err(why) => is_short(&why) && signal == libc::SIGKILL,
+            };
+            if !is_it {
                 return true;
             }
             let nothing = std::ptr::null::<libc::siginfo_t>();
@@ -301,7 +305,7 @@ struct Descent<'a, M> {
     groups: HashSet<i32>,
     /// All it started, in whichever group, by number and by when each started.
     its: HashMap<i32, u64>,
-    stopped: HashSet<(i32, u64)>,
+    stopped: HashMap<(i32, u64), Process>,
     killed: HashSet<(i32, u64)>,
     /// Those this process may send nothing.
     beyond: HashSet<(i32, u64)>,
@@ -316,7 +320,7 @@ impl<'a, M: Machine> Descent<'a, M> {
             token,
             groups: HashSet::from([group]),
             its: HashMap::new(),
-            stopped: HashSet::new(),
+            stopped: HashMap::new(),
             killed: HashSet::new(),
             beyond: HashSet::new(),
         }
@@ -327,13 +331,16 @@ impl<'a, M: Machine> Descent<'a, M> {
         let since = self.on.now();
         loop {
             let there = self.stops(since + STOPPING);
+            let is_over = there.as_ref().is_some_and(Vec::is_empty);
+            // Where that is not known any more, those stopped by then: one that is let be stands
+            // there for good.
+            let there = there.unwrap_or_else(|| self.stopped.values().copied().collect());
             // The last first: as one ends whose parent is in another group, the system has the
             // stopped ones of its own go on.
-            for one in there.iter().flatten().rev() {
+            for one in there.iter().rev() {
                 self.sends(one, libc::SIGKILL);
                 self.killed.insert(one.id());
             }
-            let is_over = there.is_some_and(|there| there.is_empty());
             if is_over || self.on.now() > since + ENDING {
                 return;
             }
@@ -360,7 +367,7 @@ impl<'a, M: Machine> Descent<'a, M> {
             // One that was killed starts none, however long it takes to end.
             let its = |one: &&Process| !self.killed.contains(&one.id());
             let left: Vec<&Process> = there.iter().filter(its).collect();
-            let is_new = |one: &Process| !self.stopped.contains(&one.id());
+            let is_new = |one: &Process| !self.stopped.contains_key(&one.id());
             // Each is told once at least, whatever it does at the moment: it may not stand still
             // for good.
             let is_going = |one: &&Process| is_new(one) || !stands(one, &there);
@@ -374,7 +381,7 @@ impl<'a, M: Machine> Descent<'a, M> {
             going.sort_unstable_by_key(|one| Reverse((one.started, one.pid)));
             for one in &going {
                 self.sends(one, libc::SIGSTOP);
-                self.stopped.insert(one.id());
+                self.stopped.insert(one.id(), *one);
             }
             if !has_new {
                 self.on.rests(BETWEEN);
@@ -432,7 +439,7 @@ impl<'a, M: Machine> Descent<'a, M> {
         }
         self.its.extend(found.iter().map(Process::id));
         found.retain(|one| {
-            let is_ended = self.groups.contains(&one.group) || self.stopped.contains(&one.id());
+            let is_ended = self.groups.contains(&one.group) || self.stopped.contains_key(&one.id());
             is_ended && !self.beyond.contains(&one.id())
         });
         Some(found)

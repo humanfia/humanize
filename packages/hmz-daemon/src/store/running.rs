@@ -181,7 +181,15 @@ mod tests {
              n=$((n + 1)); done; wait",
             said.display()
         );
-        let ran = within(&told).runs(Duration::from_millis(100));
+        let ran = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !said.exists() && began.elapsed() < long {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                left.store(true, Ordering::Relaxed);
+            });
+            within(&told).runs(long)
+        });
         assert_eq!(ran.unwrap_err().kind(), ErrorKind::TimedOut);
         let written = || std::fs::metadata(&said).unwrap().len();
         let before = written();
