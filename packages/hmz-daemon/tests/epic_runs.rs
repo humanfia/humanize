@@ -593,7 +593,7 @@ fn req_daemon_026_a_runner_that_closes_leaves_no_driver_that_hangs() {
         hangs,
     );
     let ending = "    with contextlib.suppress(OSError):\n        \
-                  Path(__file__).with_name(\"ended\").touch()";
+                  lingers, last = Path(__file__).with_name(\"lingers\")";
     patches(&env, ending, "    time.sleep(600)\n");
     client.does("epic.start", start);
     hears(&mut client, "ended");
