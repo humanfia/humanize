@@ -11,7 +11,7 @@ use super::serving::{Admission, Start};
 use crate::rpc::RpcError;
 use crate::run::admission::{Grounds, check_awake};
 use crate::seam::Failure;
-use crate::seam::flow::{Both, Declares, Flows, Found};
+use crate::seam::flow::{Both, Declares, Flows, Found, NamedBy};
 
 /// Holds a start to the grounds of its workspace, of the flow found and loaded already, whose
 /// drivers whoever asks wakes.
@@ -44,7 +44,7 @@ struct Loaded {
 
 #[async_trait]
 impl Flows for Loaded {
-    async fn find(&self, _: &Path, _: &str, _: Option<&Path>) -> Result<Found, Failure> {
+    async fn find(&self, _: &Path, _: &str, _: NamedBy<'_>) -> Result<Found, Failure> {
         Ok(self.flow.clone())
     }
 

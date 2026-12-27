@@ -87,11 +87,39 @@ The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds 
 | `GIT_SSH_COMMAND`, `GIT_SSH` | When neither is set, the `git` that backs up epics runs `ssh` with `BatchMode=yes` and `ConnectTimeout=20`. |
 | `SSH_AUTH_SOCK`, `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `GIT_SSL_CAINFO` | Handed to the `git` that fetches flowverses, flows, drivers and skills and that backs up: the SSH agent that holds your key, your proxies, in capitals or in small letters, and the certificates you trust. |
 | `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_SYSTEM`, `XDG_RUNTIME_DIR`, `XDG_CACHE_HOME`, `DBUS_SESSION_BUS_ADDRESS`, `GNUPGHOME`, `PASSWORD_STORE_DIR`, `GH_CONFIG_DIR` | Handed to the same `git`: where its settings are, and where your credential helpers find a sign-in you saved. An `insteadOf` in those settings may send a flowverse, a flow, a driver or a skill to a mirror over any scheme those settings allow, plain `http` included; a server that redirects `git` to plain `http` is refused. |
-| `GH_TOKEN`, `GITHUB_TOKEN` | Handed to the same `git`; for the skills a flow names and for what a ref of a fetched flowverse names, only where the repository is on `github.com` or below `ghe.com`. |
-| `GIT_ASKPASS`, `SSH_ASKPASS`, `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>` | Handed to the same `git`, but never for the skills a flow names, nor for the flows and drivers that a ref of a fetched flowverse names: they answer whatever host asks, and the author of the flow or the flowverse chose that one. A `core.askPass` in your git configuration is not used for those either. For a private repository behind a ref, save the sign-in with a credential helper (`gh auth login`, `git credential approve`), use `ssh`, or name the flow by its own `git+` URL. A flowverse on this machine is your own: what the refs of a directory or an archive here name gets all of these. |
+| `GH_TOKEN`, `GITHUB_TOKEN` | Handed to the same `git`; for a repository [somebody else names](#repositories-somebody-else-names), only where it is on `github.com` or below `ghe.com`. |
+| `GIT_ASKPASS`, `SSH_ASKPASS`, `DISPLAY`, `WAYLAND_DISPLAY`, `XAUTHORITY`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `GIT_CONFIG_COUNT`, `GIT_CONFIG_KEY_<n>`, `GIT_CONFIG_VALUE_<n>` | Handed to the same `git`, but never for a repository [somebody else names](#repositories-somebody-else-names). |
 | `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, `GIT_COMMITTER_EMAIL` | Whose the commits of a backup are. |
 | `CUDA_VISIBLE_DEVICES` | Narrows the GPUs a local or `ssh` environment reports, read on the machine the environment is on: a comma-separated list of indices or `GPU-` UUID prefixes. Set but empty means no GPU. Unset means every GPU `nvidia-smi` lists. |
 | `WSL_DISTRO_NAME` | Set by WSL. When present, the daemon reports itself as running in that distribution, and translates a Windows path given for a `.hmzepic` file to [import](../user/export.md) with `wslpath -u`. No other path is translated. |
+
+### Repositories somebody else names
+
+A repository you name is fetched with whatever sign-in the daemon's environment gives, whichever of the variables above holds it. These are named by somebody else:
+
+- a skill that a role of a flow names;
+- what a ref of a fetched flowverse names, or of any flowverse your project's `.hmz/flows` names;
+- a flowverse that your project's `.hmz/flows` names by a `git+` URL;
+- a flow that a running flow loads by a `git+` ref;
+- what a ref in a driver's repository names, where you installed the driver by a URL;
+- what a driver's `dependencies` name by a `git+` URL, wherever the driver is.
+
+The refs of a directory or an archive on this machine that you added as a flowverse are yours, and so is a `git+` flow you start or install.
+
+For a repository somebody else names, `git` runs with `core.askPass` empty and without `GIT_ASKPASS` and the others of its row above, and with `GH_TOKEN` and `GITHUB_TOKEN` only for GitHub's own hosts. The `uv` that installs a driver's `dependencies` is not given them either, and those two only where GitHub has every repository they name. Where such a fetch fails, the message names the variables that were set and not given. These work for every repository:
+
+- a credential helper or a proxy set in a git configuration file, and the proxy variables;
+- `ssh`, with a key that has no passphrase or is in your agent.
+
+To fetch a private repository somebody else names, set up a sign-in kept for its host:
+
+- **GitHub**: run `gh auth setup-git`.
+- **GitHub Enterprise**: with `GH_ENTERPRISE_TOKEN` and `GITHUB_ENTERPRISE_TOKEN` unset, run `gh auth login --hostname <host>`, then `gh auth setup-git --hostname <host>`.
+- **Any other host**: set up a [git credential helper](https://git-scm.com/docs/gitcredentials) in a git configuration file.
+- Or have its author name it by an `ssh` URL, with a key the host knows.
+- Or name it yourself: start or install the flow by its own `git+` URL, or add the flowverse as your own, under another name, with `hmz flow source add`.
+
+Then run `hmz flow source sync <name>` for a flowverse whose refs need it: what it found of them is kept until then. A skill fetched before stays as it is, with a warning in the log, until it can be fetched again.
 
 ## Harness homes
 

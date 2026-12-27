@@ -240,9 +240,10 @@ env:
     - DISPLAY  # without which such a program does not start, though the desktop's wallet has the answer
     - WAYLAND_DISPLAY
     - XAUTHORITY
-    - GIT_CONFIG_COUNT  # how many of the next two there are
+    - GIT_CONFIG_COUNT  # how many of the next two there are; for the git that uv starts, one the daemon says itself in their place: core.askPass, empty
     # dynamic env var pattern: GIT_CONFIG_KEY_{n} # a setting of git's
     # dynamic env var pattern: GIT_CONFIG_VALUE_{n} # what it is set to
+    - GIT_CONFIG_PARAMETERS  # whether it is set, to say that no git was given it
     - GIT_AUTHOR_NAME  # whose a backup's commits are, this and the next three: for a backup alone
     - GIT_AUTHOR_EMAIL
     - GIT_COMMITTER_NAME

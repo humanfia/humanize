@@ -19,7 +19,7 @@ use super::placing::{Holding, Turn, keeps_private, put, unmoved};
 use super::program::{run, told, wanted};
 use super::source::{host_of, protects_skills};
 use crate::epic::whole;
-use crate::lifecycle::apart;
+use crate::lifecycle::{apart, logs};
 
 /// How long one command is given. A repository of text files takes seconds.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -89,27 +89,27 @@ const TOLD: [&str; 28] = [
 ];
 /// A token of GitHub's own, told for what an author named only where GitHub has the repository.
 const GITHUB: [&str; 2] = ["GH_TOKEN", "GITHUB_TOKEN"];
-/// What answers whatever host asks, and what it needs to ask its user: told for a repository the
-/// user named, and never for one the author of a flow or a flowverse did.
-const ANSWERS: [&str; 7] = [
-    "GH_ENTERPRISE_TOKEN",
-    "GITHUB_ENTERPRISE_TOKEN",
+/// What answers whatever host asks, and what a program needs to ask its user: told for a repository
+/// the user named, and never for one that somebody else did.
+const ANSWERS: [&str; 4] = [
     "GIT_ASKPASS",
     "SSH_ASKPASS",
-    "DISPLAY",
-    "WAYLAND_DISPLAY",
-    "XAUTHORITY",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
 ];
+const ASKS: [&str; 3] = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"];
 /// How many settings of git's own are given by variables, and what each is and is set to, before
 /// its number. They too are told for a repository the user named alone, as one may be a password.
 const SETTINGS: &str = "GIT_CONFIG_COUNT";
 const SETTING: [&str; 2] = ["GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_"];
+/// The settings of the git this process was started under, if by one: no git here is told them.
+const PARAMETERS: &str = "GIT_CONFIG_PARAMETERS";
 
 /// Who named a repository.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Named {
     ByUser,
-    /// By a ref of a flowverse that was fetched.
+    /// By somebody else (REQ-DAEMON-070): the author of a flow, a flowverse or a driver, or a project.
     ByAuthor,
 }
 
@@ -117,8 +117,7 @@ pub enum Named {
 #[derive(Clone, Copy)]
 enum By<'a> {
     User,
-    /// The author of a flow, for its skills, or of a flowverse, by this URL; and what says that a
-    /// git is at work in the clone of it.
+    /// Somebody else, by this URL; and what says that a git is at work in the clone of it.
     Author(&'a str, Option<BorrowedFd<'a>>),
 }
 
@@ -135,7 +134,7 @@ impl<'a> By<'a> {
         apart(&mut command);
         let mut names = TOLD.to_vec();
         match self {
-            Self::User => names.extend(GITHUB.iter().chain(&ANSWERS)),
+            Self::User => names.extend(GITHUB.iter().chain(&ANSWERS).chain(&ASKS)),
             Self::Author(url, _) if is_github(url) => names.extend(GITHUB),
             Self::Author(..) => {}
         }
@@ -150,6 +149,29 @@ impl<'a> By<'a> {
             holds(&mut command, works);
         }
         command
+    }
+
+    /// What to add to why such a git did not reach a repository, by what it was not told: the names
+    /// of what may hold a sign-in, never what they are set to.
+    fn withheld(self) -> String {
+        let Self::Author(url, _) = self else {
+            return String::new();
+        };
+        let github: &[&str] = if is_github(url) { &[] } else { &GITHUB };
+        let names = [&ANSWERS, github, &[SETTINGS, PARAMETERS]].concat();
+        let names = names.into_iter();
+        let names: Vec<_> = names
+            .filter(|one| std::env::var_os(one).is_some_and(|said| !said.is_empty()))
+            .collect();
+        let shown = match names.split_last() {
+            None => return String::new(),
+            Some((last, [])) => (*last).to_owned(),
+            Some((last, all)) => format!("{} and {last}", all.join(", ")),
+        };
+        format!(
+            "; as somebody else than you named it, git was not given {shown}: a sign-in for it \
+             takes a credential helper set up for its host"
+        )
     }
 }
 
@@ -227,7 +249,15 @@ fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, Stri
         )),
         Some(true) => Ok(ran.out),
         Some(false) if ran.err.trim().is_empty() => Err(format!("git {named} failed")),
-        Some(false) => Err(signed_out(ran.err.trim())),
+        Some(false) => {
+            let asks_a_host = ["clone", "fetch", "ls-remote"].contains(&named);
+            let more = if asks_a_host {
+                by.withheld()
+            } else {
+                String::new()
+            };
+            Err(signed_out(ran.err.trim()) + &more)
+        }
     }
 }
 
@@ -412,9 +442,9 @@ fn meets<T>(theirs: &BTreeMap<&str, T>, name: &str) -> bool {
 
 /// Makes an end of taking a clone to what was fetched, where that was cut short: once another is
 /// fetched, nothing tells it from an edit.
-fn finishes(clone: &Path) -> Result<(), String> {
+fn finishes(by: By<'_>, clone: &Path) -> Result<(), String> {
     match is_cut_short(clone) {
-        true => takes(By::User, clone),
+        true => takes(by, clone),
         false => Ok(()),
     }
 }
@@ -454,10 +484,11 @@ fn is_at_fetched(clone: &Path) -> bool {
 }
 
 /// Takes what a repository says now into a clone of it, whatever is in that.
-pub fn refresh(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+pub fn refresh(named: Named, clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+    let by = By::of(named, url);
     unlocks(clone, OVER);
-    finishes(clone)?;
-    refreshed(By::User, clone, url, to)
+    finishes(by, clone)?;
+    refreshed(by, clone, url, to)
 }
 
 /// Why a clone is not taken on where nobody asked for it: something may have been added, changed or
@@ -466,7 +497,13 @@ pub const EDITED: &str = "somebody may have been at work in it";
 
 /// As [`refresh`], where nobody asked for it: nothing that somebody has there is written over, nor
 /// what they write or commit while it is fetched. Where git cannot tell, somebody has.
-pub fn refresh_unasked(clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
+pub fn refresh_unasked(
+    named: Named,
+    clone: &Path,
+    url: &str,
+    to: Option<&str>,
+) -> Result<(), String> {
+    let by = By::of(named, url);
     let stays = |is_so: bool| match is_so {
         true => Ok(()),
         // What git was not let say, as nobody wants it any more, is no edit.
@@ -474,17 +511,17 @@ pub fn refresh_unasked(clone: &Path, url: &str, to: Option<&str>) -> Result<(), 
     };
     stays(is_untouched(clone))?;
     unlocks(clone, OVER);
-    finishes(clone)?;
+    finishes(by, clone)?;
     let stands = standing(clone);
     // Where it stands may be what somebody committed since that was asked.
     stays(is_untouched(clone))?;
-    fetches(By::User, clone, url, to)?;
+    fetches(by, clone, url, to)?;
     let in_the_way = in_the_way(clone);
     stays(is_clean(clone) && !stands.is_empty() && standing(clone) == stands)?;
     if let Some(one) = in_the_way? {
         return Err(format!("{IN_THE_WAY}{}", clone.join(one).display()));
     }
-    takes(By::User, clone)
+    takes(by, clone)
 }
 
 /// Whether nothing in a clone is other than what is committed there, or added to it.
@@ -527,8 +564,8 @@ fn takes(by: By<'_>, clone: &Path) -> Result<(), String> {
 }
 
 /// Clones a repository to a path, whole or not at all.
-pub fn clone(url: &str, to: &Path, of: Option<&str>) -> Result<(), String> {
-    cloned(By::User, url, to, of)
+pub fn clone(named: Named, url: &str, to: &Path, of: Option<&str>) -> Result<(), String> {
+    cloned(By::of(named, url), url, to, of)
 }
 
 /// Has the clone of a repository of skills that a flow names at a path, taken on to what it says
@@ -538,7 +575,12 @@ pub fn skills(url: &str, to: &Path) -> Result<(), String> {
         let works = at_work(to);
         let by = By::Author(url, works.as_ref().map(AsFd::as_fd));
         // One here already is what a flow works by where the repository cannot be reached.
-        let _ = refreshed(by, to, "origin", None);
+        if let Err(why) = refreshed(by, to, "origin", None) {
+            logs(format_args!(
+                "{} could not be fetched again, so its skills are those fetched before: {why}",
+                plain(url)
+            ));
+        }
         return Ok(());
     }
     cloned(By::Author(url, None), url, to, None)
@@ -788,7 +830,7 @@ pub mod tests {
             ("default", None, &second),
         ] {
             let to = root.path().join("clones").join(at);
-            clone(&theirs.url(), &to, of).unwrap();
+            clone(Named::ByUser, &theirs.url(), &to, of).unwrap();
             assert_eq!(standing(&to), *commit, "{at}");
         }
         let to = root.path().join("clones/default");
@@ -797,7 +839,7 @@ pub mod tests {
         assert!(is_edited(&to));
         theirs.write("a", "3");
         let third = theirs.commit();
-        refresh(&to, &theirs.url(), None).unwrap();
+        refresh(Named::ByUser, &to, &theirs.url(), None).unwrap();
         assert_eq!(
             (standing(&to), fs::read_to_string(to.join("a")).unwrap()),
             (third, "3".to_owned())
@@ -818,7 +860,7 @@ pub mod tests {
         theirs.write("a", "1");
         theirs.commit();
         let to = root.path().join("clone");
-        clone(&theirs.url(), &to, None).unwrap();
+        clone(Named::ByUser, &theirs.url(), &to, None).unwrap();
         let index = || {
             let of = fs::metadata(to.join(".git/index")).unwrap();
             (of.ino(), of.mtime(), of.mtime_nsec())
@@ -850,7 +892,7 @@ pub mod tests {
         theirs.git(&["reset", "--quiet", "--hard", &signed]);
 
         let to = root.path().join("clone");
-        clone(&theirs.url(), &to, None).unwrap();
+        clone(Named::ByUser, &theirs.url(), &to, None).unwrap();
         let mine = Repository(to.clone());
         let gpg = root.path().join("gpg");
         fs::write(&gpg, "#!/bin/sh\necho 'gpg: whose is it?' >&2\nexit 2\n").unwrap();
@@ -872,7 +914,7 @@ pub mod tests {
         assert!(!is_untouched(&to), "committed");
         mine.git(&["reset", "--hard"]);
         assert!(!is_untouched(&to), "a commit that is there still");
-        refresh(&to, &theirs.url(), None).unwrap();
+        refresh(Named::ByUser, &to, &theirs.url(), None).unwrap();
         assert!(is_untouched(&to), "taken to what is fetched");
     }
 
@@ -885,7 +927,7 @@ pub mod tests {
         theirs.write("a", "1");
         theirs.commit();
         let to = root.path().join("clone");
-        clone(&theirs.url(), &to, None).unwrap();
+        clone(Named::ByUser, &theirs.url(), &to, None).unwrap();
         // Written again with what it held, so that git has something new to keep of it.
         let old = SystemTime::now() - Duration::from_secs(3600);
         let file = fs::File::options().append(true).open(to.join("a")).unwrap();
@@ -917,7 +959,7 @@ pub mod tests {
         }
         theirs.commit();
         let old = root.path().join("old");
-        clone(&theirs.url(), &old, None).unwrap();
+        clone(Named::ByUser, &theirs.url(), &old, None).unwrap();
         for (name, text) in [("a", "2"), ("in/new", "2"), ("x.own", "2")] {
             theirs.write(name, text);
         }
@@ -994,7 +1036,7 @@ pub mod tests {
             }
             assert_eq!(is_untouched(&to), is_nobodys, "{what}");
             if is_nobodys && !written.is_empty() {
-                refresh_unasked(&to, "file:///nowhere/at-all", None).unwrap_err();
+                refresh_unasked(Named::ByUser, &to, "file:///nowhere/at-all", None).unwrap_err();
                 assert_eq!(standing(&to), second, "{what}");
                 assert!(is_untouched(&to), "{what}: after a fetch that failed");
                 assert_eq!(to.join("y.own").exists(), what.contains("beside"));
@@ -1029,14 +1071,14 @@ pub mod tests {
             one.write(".gitignore", "own\n");
             one.commit();
             let to = root.path().join(&name);
-            clone(&one.url(), &to, None).unwrap();
+            clone(Named::ByUser, &one.url(), &to, None).unwrap();
             let mine = Repository(to.clone());
             mine.write(own, "mine");
             assert!(is_untouched(&to), "{name}");
             one.write(theirs, "theirs");
             one.git(&["add", "--force", theirs]);
             let commit = one.commit();
-            let done = refresh_unasked(&to, &one.url(), None);
+            let done = refresh_unasked(Named::ByUser, &to, &one.url(), None);
             assert_eq!(done.is_err(), is_met, "{name}: {done:?}");
             assert_eq!(standing(&to) == commit, !is_met, "{name}");
             assert_eq!(fs::read(to.join(own)).unwrap(), b"mine", "{name}");
@@ -1068,10 +1110,10 @@ pub mod tests {
             for is_cut_short in [false, true] {
                 let at = format!("{at}-{is_cut_short}");
                 let to = root.path().join(&at);
-                clone(&theirs.url(), &to, of).unwrap();
+                clone(Named::ByUser, &theirs.url(), &to, of).unwrap();
                 let cloned = standing(&to);
                 second = writes(&second);
-                refresh(&to, &theirs.url(), of).unwrap();
+                refresh(Named::ByUser, &to, &theirs.url(), of).unwrap();
                 assert_eq!(standing(&to) != cloned, moves, "{at}");
                 let mine = Repository(to.clone());
                 mine.git(&["config", "core.logAllRefUpdates", "false"]);
@@ -1090,7 +1132,7 @@ pub mod tests {
                     mine.git(&["fetch", "--depth", "1", "--", &theirs.url(), of]);
                 } else {
                     let gone = format!("{}-gone", theirs.url());
-                    refresh(&to, &gone, of).unwrap_err();
+                    refresh(Named::ByUser, &to, &gone, of).unwrap_err();
                     assert_eq!(fs::read(to.join(".git/FETCH_HEAD")).unwrap(), b"");
                 }
                 assert_eq!(standing(&to), fetched);
@@ -1103,21 +1145,21 @@ pub mod tests {
                 mine.git(&["commit", "--amend", "-m", "mine"]);
                 assert!(!is_untouched(&to), "{at}: written anew");
                 // Taken on once, it has a log by which that is known.
-                refresh(&to, &theirs.url(), of).unwrap();
+                refresh(Named::ByUser, &to, &theirs.url(), of).unwrap();
                 assert!(is_untouched(&to), "{at}: taken on");
-                refresh(&to, "file:///nowhere/at-all", of).unwrap_err();
+                refresh(Named::ByUser, &to, "file:///nowhere/at-all", of).unwrap_err();
                 assert!(is_untouched(&to), "{at}: not taken on again");
             }
         }
         // Who goes back once a fetch went wrong is known by the log alone, whatever is set there.
         let to = root.path().join("back");
-        clone(&theirs.url(), &to, None).unwrap();
+        clone(Named::ByUser, &theirs.url(), &to, None).unwrap();
         let (mine, cloned) = (Repository(to.clone()), standing(&to));
         mine.git(&["config", "core.logAllRefUpdates", "false"]);
         fs::remove_dir_all(to.join(".git/logs")).unwrap();
         writes(&second);
-        refresh(&to, &theirs.url(), None).unwrap();
-        refresh(&to, "file:///nowhere/at-all", None).unwrap_err();
+        refresh(Named::ByUser, &to, &theirs.url(), None).unwrap();
+        refresh(Named::ByUser, &to, "file:///nowhere/at-all", None).unwrap_err();
         assert!(is_untouched(&to));
         mine.git(&["reset", "--hard", &cloned]);
         assert!(!is_untouched(&to));
@@ -1306,7 +1348,7 @@ pub mod tests {
             ("commit", Some(first.as_str())),
         ] {
             let to = root.path().join(at);
-            clone(&theirs.url(), &to, of).unwrap();
+            clone(Named::ByUser, &theirs.url(), &to, of).unwrap();
             let mine = Repository(to.clone());
             mine.git(&["config", "core.logAllRefUpdates", "false"]);
             // As a clone made under that setting is.
@@ -1316,7 +1358,7 @@ pub mod tests {
             assert!(!is_untouched(&to), "{at}: written into");
             mine.commit();
             assert!(!is_untouched(&to), "{at}: committed");
-            refresh(&to, &theirs.url(), of).unwrap();
+            refresh(Named::ByUser, &to, &theirs.url(), of).unwrap();
             assert!(is_untouched(&to), "{at}: taken to what is fetched");
             mine.write("a", "mine");
             mine.commit();
@@ -1353,7 +1395,7 @@ pub mod tests {
         let root = tempfile::tempdir().unwrap();
         let to = root.path().join("clones/x");
         let url = format!("file://{}/none", root.path().display());
-        clone(&url, &to, None).unwrap_err();
+        clone(Named::ByUser, &url, &to, None).unwrap_err();
         assert_eq!(to.parent().unwrap().read_dir().unwrap().count(), 0);
         let why = pinned(Named::ByUser, root.path(), &url, None).unwrap_err();
         assert!(
@@ -1370,13 +1412,13 @@ pub mod tests {
         let to = root.path().join("clone");
         fs::create_dir(&to).unwrap();
         fs::write(to.join("none"), "").unwrap();
-        clone(&theirs.url(), &to, None).unwrap();
+        clone(Named::ByUser, &theirs.url(), &to, None).unwrap();
         assert_eq!(standing(&to), commit);
         assert!(!to.join("none").exists());
         // As another process has made one by the time this one is done.
         fs::write(to.join("theirs"), "").unwrap();
         theirs.commit();
-        clone(&theirs.url(), &to, None).unwrap();
+        clone(Named::ByUser, &theirs.url(), &to, None).unwrap();
         assert_eq!(standing(&to), commit);
         assert!(to.join("theirs").exists());
         assert_eq!(root.path().read_dir().unwrap().count(), 2);
@@ -1393,8 +1435,14 @@ pub mod tests {
             return;
         }
         let none = "git is not installed here, and this is a git repository";
-        assert_eq!(refresh(&at, "file:///x", None).unwrap_err(), none);
-        assert_eq!(clone("file:///x", &at.join("in"), None).unwrap_err(), none);
+        assert_eq!(
+            refresh(Named::ByUser, &at, "file:///x", None).unwrap_err(),
+            none
+        );
+        assert_eq!(
+            clone(Named::ByUser, "file:///x", &at.join("in"), None).unwrap_err(),
+            none
+        );
         assert_eq!((standing(&at), is_edited(&at)), (String::new(), false));
         fs::write(at.join("done"), "").unwrap();
     }
@@ -1520,7 +1568,7 @@ pub mod tests {
             let url = Repository(theirs).url();
             for why in [
                 pinned(Named::ByUser, &under, &url, None).unwrap_err(),
-                clone(&url, &to, None).unwrap_err(),
+                clone(Named::ByUser, &url, &to, None).unwrap_err(),
             ] {
                 assert!(why.contains("unable to write file large"), "{why}");
             }

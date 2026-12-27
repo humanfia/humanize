@@ -22,7 +22,7 @@ use hmz_daemon::placement::{Nous, read_flow_env};
 use hmz_daemon::places::Places;
 use hmz_daemon::rpc::{RpcError, RpcResult};
 use hmz_daemon::seam::Failure;
-use hmz_daemon::seam::flow::{Declares, Found};
+use hmz_daemon::seam::flow::{Declares, Found, NamedBy};
 use hmz_daemon::seam::record::{Ending, EpicBegins, Records};
 use hmz_wire::flow::{EnvRole, FlowSpec, Mode};
 use serde_json::{Map, Value, json};
@@ -2300,11 +2300,12 @@ fn git(at: &Path, said: &[&str]) {
 
 impl Served {
     async fn finds(&self, named: &str, from: Option<&Path>) -> Result<Found, (String, String)> {
-        let found = self
-            .serving
-            .flows
-            .find(&self.home.env.workspace, named, from)
-            .await;
+        let by = match from {
+            None => NamedBy::User,
+            Some(_) => NamedBy::Flow(from),
+        };
+        let found = &self.serving.flows;
+        let found = found.find(&self.home.env.workspace, named, by).await;
         found.map_err(|why| (why.kind, why.message))
     }
 }
