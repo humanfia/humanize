@@ -79,7 +79,9 @@ class One(EnvCollection):
 
 def found(env):
     cpus, memory = env.cpu_count, env.memory
-    here = len(os.sched_getaffinity(0))
+    # Which a Mac has not.
+    may = getattr(os, "sched_getaffinity", None)
+    here = len(may(0)) if may else os.cpu_count()
     whole = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
     return {
         "CPUs": "every one" if cpus == here else cpus,
