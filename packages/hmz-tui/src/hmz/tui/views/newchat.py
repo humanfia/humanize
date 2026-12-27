@@ -475,15 +475,16 @@ class NewChat(Screen[None]):
             app.notify(escape(said))
             return
         self._desk.says(said)
-        if app.screen is self:
+        message = self.query_one("#message", Input)
+        # What was written since is the next chat's, and is kept.
+        is_next = message.value.strip() not in ("", start.task)
+        if app.screen is self and not is_next:
             self.dismiss()
             return
-        # Under a list or a session opened meanwhile, which is not to close under its person:
-        # the page is there for the next chat once that is.
+        # Under a list or a session opened meanwhile, which is not to close under its person,
+        # or with the next message in it: the page is there for the next chat.
         self._stands_ready()
-        message = self.query_one("#message", Input)
-        if message.value.strip() == start.task:
-            # What was written since is the next chat's, and is kept.
+        if not is_next:
             message.value = ""
         self._says(said)
 
