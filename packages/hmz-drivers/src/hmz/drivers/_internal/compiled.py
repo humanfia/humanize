@@ -51,6 +51,7 @@ _OF_WORKERS = (
     "html",
     "importlib.readers",
     "importlib.resources",
+    "signal",
     "socket",
     "ssl",
 )
