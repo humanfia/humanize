@@ -44,11 +44,15 @@ IMPLIED = {"from_default_env": "RUST_LOG", "Builder::from_env": "RUST_LOG"}
 #: What is a shell's own, and in no environment.
 SHELL = {"IFS", "PPID"}
 
+#: What a script takes away.
+_UNSET = re.compile(r"\bunset(?: -v)?((?: [A-Z][A-Z0-9_]*)+)")
+
 #: What a shell writes itself as it goes to a directory. Until then it may say what whoever started
 #: the shell named the directory by.
 GONE = {"PWD", "OLDPWD"}
 
 _TEST_BUILD = re.compile(r"#\[cfg\((?:test|all\(test\b.*)\)\]")
+_REMARK = re.compile(r"\s//.*")
 _MODULE = re.compile(r"(?:pub(?:\([^)]*\))? )?mod (\w+);")
 _ASKED = re.compile(r"\b(?:var|var_os)\(\s*\"([A-Z][A-Z0-9_]*)\"")
 _SET = re.compile(
@@ -64,6 +68,12 @@ _EXPORT = re.compile(rf"\bexport((?:[ \t]+(?:\\\n\s*)?[A-Za-z_]\w*(?:={_WORD})?)
 _GIVEN = re.compile(rf"(?:^|\s)([A-Za-z_]\w*)(?:={_WORD})?")
 #: What is set for one command, which its name follows.
 _BEFORE = re.compile(rf"(?<![\w\"'.-])([A-Z]+_[A-Z0-9_]+)={_WORD}[ \t]+(?=[a-z$A-Z])")
+#: What a script sets where a command may begin, one after another.
+_ASSIGNED = re.compile(
+    r"(?:^|[;&|(]|\b(?:then|do|else)\s)[ \t]*"
+    rf"((?:[A-Za-z_]\w*={_WORD}[ \t]*)*[A-Z][A-Z0-9_]*=)",
+    re.MULTILINE,
+)
 _USED = re.compile(r"\$\{?([A-Z][A-Z0-9_]+)")
 
 #: A `cd` no subshell, function or condition holds: at the margin.
@@ -71,7 +81,7 @@ _GOES = re.compile(r"^cd ", re.MULTILINE)
 #: The names in small letters a script uses, and the ways it sets one.
 _SMALL = re.compile(r"\$\{?([a-z_]*[a-z]\w*)")
 _SETS = re.compile(
-    r"(?<![\w$-])([a-z_]*[a-z]\w*)=|\bfor (\w+)|\bread((?: -r)?(?: \w+)+)"
+    r"(?<![\w$-])(?<!-v )([a-z_]*[a-z]\w*)=|\bfor (\w+)|\bread((?: -r)?(?: \w+)+)"
 )
 
 #: A string a Rust source holds, by its name; what it is put together of; and a macro of those.
@@ -117,7 +127,8 @@ def _built(source: str) -> tuple[str, set[str]]:
         beside = _TEST_BUILD.sub("", line, count=1).strip()
         item: str | None = margin + beside if beside else next(lines, None)
         while item is not None:
-            said = item[len(margin) :].rstrip() if item.startswith(margin) else ""
+            said = item[len(margin) :] if item.startswith(margin) else ""
+            said = _REMARK.sub("", said).rstrip()
             if module := _MODULE.match(said):
                 tested.add(module[1])
             if said[:1] not in ("", " ", "#", "/") and said[-1] in ";,}":
@@ -173,7 +184,7 @@ def _named_in_shell(
     Args:
       source: What the script, or a file of it, says.
       before: What the script says before that file.
-      elsewhere: The names in small letters that other scripts of the program set, which may be
+      elsewhere: The names in small letters that the scripts beside it set, which the program may
         put together with this one as it runs.
     """
     before, said = _uncommented(before), _uncommented(source)
@@ -181,7 +192,15 @@ def _named_in_shell(
     for one in _EXPORT.finditer(said):
         own = _set_in(f"{before}\n{said[: one.end()]}")
         exported |= {*_GIVEN.findall(one[1])} - own
-    held = re.findall(r"\b([A-Z]+_[A-Z0-9_]+)=", said)
+    held = {
+        *re.findall(r"\b([A-Z]+_[A-Z0-9_]+)=", said),
+        *(
+            name
+            for one in _ASSIGNED.findall(said)
+            for name in re.findall(r"(?:^|\s)([A-Z][A-Z0-9_]*)=", one)
+        ),
+        *(name for one in _UNSET.findall(said) for name in one.split()),
+    }
     used = {
         one[1]
         for one in _USED.finditer(said)
@@ -217,18 +236,71 @@ def _scripts(source: str, at: Path) -> Iterator[list[Piece]]:
             yield pieces
 
 
-def _is_copied(node: ast.expr) -> bool:
-    """Whether an expression makes a copy of the environment."""
+def _keys(node: ast.expr) -> set[str]:
+    """The names a dictionary written out holds."""
+    if not isinstance(node, ast.Dict):
+        return set()
+    return {
+        key.value
+        for key in node.keys
+        if isinstance(key, ast.Constant) and isinstance(key.value, str)
+    }
+
+
+def _is_environ(node: ast.expr, copies: set[str]) -> bool:
+    said = ast.unparse(node)
+    return said in copies or _ENVIRON.fullmatch(said) is not None
+
+
+def _given(node: ast.expr, copies: set[str]) -> set[str] | None:
+    """The names a copy of the environment is given as it is made, or None for what is none."""
     match node:
-        case ast.Call(func=ast.Name("dict"), args=[of, *_]):
-            held = [of]
+        case ast.Call(func=ast.Name("dict"), args=[of, *_], keywords=keywords):
+            within = set[str]() if _is_environ(of, copies) else _given(of, copies)
+            if within is not None:
+                return within | {one.arg for one in keywords if one.arg}
         case ast.Call(func=ast.Attribute(value=of, attr="copy")):
-            held = [of]
+            return set() if _is_environ(of, copies) else _given(of, copies)
         case ast.Dict(keys=keys, values=values):
-            held = [of for key, of in zip(keys, values, strict=True) if key is None]
+            whole = [of for key, of in zip(keys, values, strict=True) if key is None]
+            if any(_is_environ(of, copies) for of in whole):
+                return _keys(node)
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            sides = [
+                set[str]() if _is_environ(one, copies) else _given(one, copies)
+                for one in (left, right)
+            ]
+            if sides != [None, None]:
+                return {
+                    *_keys(left),
+                    *_keys(right),
+                    *(sides[0] or ()),
+                    *(sides[1] or ()),
+                }
         case _:
-            return False
-    return any(_ENVIRON.fullmatch(ast.unparse(of)) for of in held)
+            pass
+    return None
+
+
+def _copies(nodes: list[ast.AST]) -> set[str]:
+    """What a source calls its copies of the environment, and the copies of those."""
+    made: list[tuple[str, ast.expr]] = []
+    for node in nodes:
+        match node:
+            case ast.Assign(targets=targets, value=of):
+                made += [(ast.unparse(target), of) for target in targets]
+            case ast.AnnAssign(target=target, value=ast.expr() as of):
+                made.append((ast.unparse(target), of))
+            case _:
+                pass
+    copies: set[str] = set()
+    while more := {
+        name
+        for name, of in made
+        if name not in copies and _given(of, copies) is not None
+    }:
+        copies |= more
+    return copies
 
 
 def _named_in_python(source: str) -> Named:
@@ -239,45 +311,38 @@ def _named_in_python(source: str) -> Named:
     changed: set[str] = set()
     found: set[str] = set()
     nodes = [*ast.walk(ast.parse(source))]
-    copies = {
-        ast.unparse(target)
-        for node in nodes
-        if isinstance(node, ast.Assign) and _is_copied(node.value)
-        for target in node.targets
-    }
-
-    def is_environ(node: ast.expr) -> bool:
-        said = ast.unparse(node)
-        return said in copies or _ENVIRON.fullmatch(said) is not None
-
+    copies = _copies(nodes)
     for node in nodes:
-        if isinstance(node, ast.Dict) and _is_copied(node):
-            given = {
-                key.value
-                for key in node.keys
-                if isinstance(key, ast.Constant) and isinstance(key.value, str)
-            }
-            changed |= given
-            found |= given
+        if isinstance(node, ast.expr):
+            changed |= _given(node, copies) or set()
         sets = False
         match node:
+            case ast.Call(func=ast.Attribute(value=of, attr="update"), args=given):
+                if _is_environ(of, copies):
+                    changed |= {name for one in given for name in _keys(one)}
+                    changed |= {one.arg for one in node.keywords if one.arg}
+                continue
+            case ast.AugAssign(target=of, op=ast.BitOr(), value=given):
+                if _is_environ(of, copies):
+                    changed |= _keys(given)
+                continue
             case ast.Call(func=ast.Attribute() as func, args=[ast.Constant(value), *_]):
                 sets = func.attr in ("pop", "setdefault")
                 asked = func.attr == "getenv" or (
-                    (sets or func.attr == "get") and is_environ(func.value)
+                    (sets or func.attr == "get") and _is_environ(func.value, copies)
                 )
             case ast.Subscript(value=of, slice=ast.Constant(value)):
                 sets = not isinstance(node.ctx, ast.Load)
-                asked = is_environ(of)
+                asked = _is_environ(of, copies)
             case ast.Compare(left=ast.Constant(value), comparators=[of]):
-                asked = is_environ(of)
+                asked = _is_environ(of, copies)
             case _:
                 continue
         if asked and isinstance(value, str):
             found.add(value)
             if sets:
                 changed.add(value)
-    return Named(changed, found)
+    return Named(changed, changed | found)
 
 
 #: What names variables, by how its file is called.
@@ -311,20 +376,22 @@ def _named(paths: list[Path]) -> Iterator[tuple[Path, Named]]:
         if path.suffix == ".rs"
         for pieces in _scripts(text, path)
     ]
-    own = set[str]().union(
-        *(_set_in(_uncommented(one.said)) for pieces in scripts for one in pieces),
-        *(_set_in(_uncommented(texts[at])) for at in texts if at.suffix == ".sh"),
-    )
+    beside: dict[Path, set[str]] = {}
+    for path, text in texts.items():
+        if path.suffix == ".sh":
+            beside.setdefault(path.parent, set()).update(_set_in(_uncommented(text)))
     whole: dict[Path, list[Named]] = {}
     for pieces in scripts:
+        own = {name for one in pieces for name in _set_in(_uncommented(one.said))}
         for at, piece in enumerate(pieces):
             if piece.file:
                 before = "\n".join(one.said for one in pieces[:at])
-                found = _named_in_shell(piece.said, before, own)
+                near = own | beside.get(piece.file.parent, set())
+                found = _named_in_shell(piece.said, before, near)
                 whole.setdefault(piece.file, []).append(found)
     for path, text in texts.items():
         if path.suffix == ".sh" and path not in whole:
-            whole[path] = [_named_in_shell(text, "", own)]
+            whole[path] = [_named_in_shell(text, "", beside[path.parent])]
         for one in whole.get(path) or [READERS[path.suffix](text)]:
             yield path, one
 
@@ -354,6 +421,8 @@ def test_the_names_a_source_holds_are_found() -> None:
         ) {
             std::env::var("TRIED");
         }
+        #[cfg(test)]
+        use a::b; // for a test
         environment.insert("PUT".into(), one);
     """
     changed = {"GIVEN", "TAKEN", "HELD", "KEPT", "A_FOR", "PUT"}
@@ -373,21 +442,32 @@ env["L"] = env.get("M")
 other, third = dict(os.environ), {**env}
 other = os.environ.copy()
 other.setdefault("N", "1")
+typed: dict[str, str] = dict(os.environ, O="1")
+again = dict(typed)
+again["P"] = "1"
+os.environ.update({"Q": "1"}, R="1")
+os.environ |= {"S": "1"}
+start(env=os.environ | {"T": "1"} | {"U": "1"})
+none = {"V": "1"} | {"W": "1"}
+none["X"] = "1"
 """
-    changed = {"H", "I", "J", "K", "L", "N"}
+    changed = {*"HIJKLNOPQRSTU"}
     assert _named_in_python(python) == (changed, {*changed, "A", "B", "C", "D", "M"})
     shell = """
 # export TOLD=1
 q=$1; export LC_ALL=C one GIT_PAGER='a b' two
 ( export RIPGREP_CONFIG_PATH=/dev/stdin; rg )
 GIT_DIR="$q" git status; shut='GIT_NO_LAZY_FETCH=1 GIT_ALLOW_PROTOCOL='
-while IFS= read -r f; do echo "$HOME/${TMPDIR#/}"; done
+while IFS= read -r f; do echo "$TMPDIR/${TMPDIR#/}"; done
+TZ=UTC date; at=1 PATH=/x:$q HOME=/ cmd && LANG=C sort --key=KEY=1
+unset GIT_OBJECT_DIRECTORY EDITOR
 """
     changed = {
         "LC_ALL", "one", "GIT_PAGER", "two", "RIPGREP_CONFIG_PATH", "GIT_DIR",
-        "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL",
+        "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL", "TZ", "PATH", "LANG", "HOME",
+        "GIT_OBJECT_DIRECTORY", "EDITOR",
     }  # fmt: skip
-    assert _named_in_shell(shell) == (changed, {*changed, "HOME", "TMPDIR"})
+    assert _named_in_shell(shell) == (changed, {*changed, "TMPDIR"})
 
 
 def test_a_script_is_let_off_its_own_names_and_what_a_shell_writes() -> None:
@@ -412,6 +492,7 @@ def test_a_script_is_let_off_its_own_names_and_what_a_shell_writes() -> None:
         ("one_more=1; export one", {"one"}, set[str]()),
         ('echo "$one"', set[str](), {"one"}),
         ("echo ${one:-}\n# one=1", set[str](), {"one"}),
+        ("awk -v one=1 '{}'; echo $one", set[str](), {"one"}),
         ("at=$PWD\ncd /", set[str](), {"PWD"}),
         ("at=$(cd / && pwd)/$PWD", set[str](), {"PWD"}),
         ("goes() {\n  cd /\n}\necho $OLDPWD", set[str](), {"OLDPWD"}),
