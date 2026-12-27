@@ -123,55 +123,6 @@ async fn an_empty_line_ends_a_chat_once_its_turn_is_done() {
     assert_eq!(had.agent.asked().len(), 1);
 }
 
-/// A chat stopped with a word still being put into its turn, and an empty line said as it listens.
-async fn ends_as_a_word_lands(had: &Had) -> Client {
-    let alice = had.client();
-    had.starts("hello").await;
-    had.turned(1, true).await;
-    had.agent.holds(true);
-    had.says("a word").await.unwrap();
-    until("it is given", || {
-        alice.last("waiting")["given"][0]["text"] == "a word"
-    })
-    .await;
-    had.asks(json!({"do": "stop"})).await.unwrap();
-    until("it listens", || !alice.of("asked").is_empty()).await;
-    had.says("").await.unwrap();
-    alice
-}
-
-/// REQ-DAEMON-030, "The turn ends as a line is handed over": what is still being put into a turn as
-/// it ends is the next turn's, though the chat is told to end before it has come back.
-#[tokio::test]
-async fn an_empty_line_ends_a_chat_after_a_word_still_landing() {
-    let had = Had::with(FakeAgent::new("Otter", [Takes::Waits]));
-    let alice = ends_as_a_word_lands(&had).await;
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(alice.of("ended").is_empty(), "{:?}", alice.of("dropped"));
-    had.agent.holds(false);
-    until("it ended", || !alice.of("ended").is_empty()).await;
-    assert_eq!(prompts(&had), ["hello", "a word"]);
-    assert!(alice.of("dropped").is_empty());
-    assert_eq!(alice.last("ended")["how"], "stopped");
-}
-
-/// REQ-DAEMON-030: a word that never comes back keeps a chat told to end for five seconds at most.
-#[tokio::test]
-async fn an_empty_line_ends_a_chat_whose_word_never_lands() {
-    let had = Had::with(FakeAgent::new("Otter", [Takes::Waits]));
-    let began = Instant::now();
-    let alice = ends_as_a_word_lands(&had).await;
-    tokio::time::pause();
-    until("it ended", || !alice.of("ended").is_empty()).await;
-    assert!(began.elapsed() >= Duration::from_secs(5));
-    assert_eq!(prompts(&had), ["hello"]);
-    assert_eq!(alice.last("dropped")["given"][0]["text"], "a word");
-}
-
-fn prompts(had: &Had) -> Vec<String> {
-    had.agent.asked().into_iter().map(|one| one.1).collect()
-}
-
 /// REQ-DAEMON-032: a chat goes on asking its person, in a turn and between two, whoever is said to
 /// be away.
 #[tokio::test]

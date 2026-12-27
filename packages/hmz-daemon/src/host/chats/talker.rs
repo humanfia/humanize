@@ -37,6 +37,15 @@ impl Person for Talker {
             .await
     }
 
+    async fn landed(&self) {
+        let Some(host) = self.host.upgrade() else {
+            return;
+        };
+        let mut spoke = lock(&host.state).spoke.subscribe();
+        // Whoever stops holding the next line back says so, at the latest once its time is over.
+        while lock(&host.state).is_landing(self.run) && spoke.changed().await.is_ok() {}
+    }
+
     fn again(&self) {
         let Some(host) = self.host.upgrade() else {
             return;

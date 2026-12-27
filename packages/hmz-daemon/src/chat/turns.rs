@@ -242,6 +242,8 @@ impl Chat {
                 taken.await
             }
         };
+        // Till then the turn is still open: to be stopped, and not to be moved or deleted under.
+        self.person.landed().await;
         let renews = |why: &Failure| why.lost.is_some() || carries && is_uncarried(why);
         if answered.as_ref().is_err_and(renews) {
             // It is still open while another conversation is had, for the person to stop.

@@ -203,6 +203,9 @@ pub trait Person: Send + Sync {
     async fn next(&self, answered: &str) -> String;
     /// Puts a question the assistant asked mid-turn; None where nobody answers it.
     async fn ask(&self, question: &str, options: &[String]) -> Option<String>;
+    /// Waits until none of what was said to the turn that has just ended is still being put into
+    /// it: that is the next turn's where nothing of it went.
+    async fn landed(&self) {}
     /// Has the message last answered with begin a turn once more, the one it began having come to
     /// nothing.
     fn again(&self) {}
