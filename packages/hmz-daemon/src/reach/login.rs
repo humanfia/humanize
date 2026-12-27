@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail, ensure};
 
-use crate::lifecycle::{apart, logs, signals};
+use crate::lifecycle::{apart, groups, logs, signals};
 use crate::plugins::{FILLED_IN, NAMED};
 use crate::{places, users};
 
@@ -232,8 +232,8 @@ pub(crate) fn answered(child: &mut Child, most: usize) -> anyhow::Result<(ExitSt
         }
         let told = signals::told().is_some();
         if told || much || Instant::now() >= until {
-            // SAFETY: a plain system call, on the group its child leads, not waited for yet.
-            unsafe { libc::killpg(child.id() as i32, libc::SIGKILL) };
+            // It leads that, and is not waited for yet.
+            groups::kills(child.id() as i32);
             let _ = child.wait();
             if told {
                 bail!("the daemon was stopped");
