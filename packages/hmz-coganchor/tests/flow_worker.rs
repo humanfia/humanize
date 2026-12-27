@@ -429,6 +429,7 @@ fn fences(root: &Path) -> Vec<Value> {
     let mut fences = vec![
         json!({"rules": [["/", "read"]], "online": true}),
         json!({"rules": [["/", "read"]], "online": false}),
+        json!({"read": ["/"], "online": false}),
         json!({"read": ["/"], "online": true}),
         json!({"rules": [["/", "read"], [root.join("tmp"), "write"]], "online": true}),
     ];
