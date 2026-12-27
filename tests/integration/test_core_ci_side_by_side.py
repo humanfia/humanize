@@ -22,8 +22,12 @@ esac
 """
 
 
+#: How GitHub runs a step: this shell alone is told of it when the job's time is over.
+STEP = ("bash", "-e", "-o", "pipefail", "-c", '"$@"; exit', "step")
+
+
 def _asks(
-    tmp_path: Path, scripts: dict[str, str], *asked: str
+    tmp_path: Path, scripts: dict[str, str], *asked: str, by: tuple[str, ...] = ()
 ) -> subprocess.Popen[str]:
     """Starts it over the executables of a package `one`, each a script."""
     at = tmp_path / "one"
@@ -46,7 +50,7 @@ def _asks(
     cargo.chmod(0o755)
     path = f"{cargo.parent}:{os.environ['PATH']}"
     return subprocess.Popen(
-        [sys.executable, str(SIDE_BY_SIDE), *asked, "one"],
+        [*by, sys.executable, str(SIDE_BY_SIDE), *asked, "one"],
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -125,13 +129,54 @@ def test_a_name_that_is_of_none_is_said(tmp_path: Path) -> None:
     assert "ran\n" not in said
 
 
-def test_ended_itself_it_ends_what_runs_and_says_what_that_was(tmp_path: Path) -> None:
-    one = _asks(tmp_path, {"a": 'echo begun; echo $$ > "$T/pid"; sleep 60'})
+def _until_there(file: Path) -> str:
     until = time.monotonic() + 30
-    while not (tmp_path / "pid").exists() or not (tmp_path / "pid").read_text():
-        assert time.monotonic() < until, "it never began"
+    while not file.exists() or not file.read_text().endswith("\n"):
+        assert time.monotonic() < until, f"{file} was never written"
         time.sleep(0.02)
-    one.send_signal(signal.SIGTERM)
+    return file.read_text().strip()
+
+
+def _is_running(pid: str) -> bool:
+    said = subprocess.run(
+        ["ps", "-o", "stat=", "-p", pid], check=False, capture_output=True, text=True
+    )
+    return said.stdout.strip() not in ("", "Z")
+
+
+def test_one_that_hangs_in_a_step_is_named_with_what_it_said(tmp_path: Path) -> None:
+    # In a group of its own, as a daemon is that a test starts.
+    apart = "import os, time; os.setpgid(0, 0); print(os.getpid(), flush=True); time.sleep(600)"
+    hangs = f"echo begun; '{sys.executable}' -c '{apart}' > \"$T/pid\" & wait"
+    scripts = {"a": hangs, "b": "echo fine", "c": "echo last"}
+    asked = ["--limit", "3", "--jobs", "1", "--first", "one/a", "--alone", "one/c"]
+    status, said = _ran(_asks(tmp_path, scripts, *asked, by=STEP))
+    assert status == 1, said
+    assert "::error::one/a did not end within 3 seconds\nbegun\n" in said
+    assert "::error::one/a failed, with 124\n" in said
+    assert "fine\n" in said
+    assert "last\n" in said
+    assert not _is_running(_until_there(tmp_path / "pid"))
+
+
+def test_each_is_said_as_it_begins(tmp_path: Path) -> None:
+    one = _asks(tmp_path, {"a": 'until [ -e "$T/go" ]; do sleep 0.05; done'}, by=STEP)
+    assert one.stdout is not None
+    try:
+        lines = iter(one.stdout.readline, "")
+        assert any(line == "Running one/a\n" for line in lines)
+    finally:
+        (tmp_path / "go").touch()
+        status, said = _ran(one)
+    assert status == 0, said
+
+
+def test_interrupted_it_ends_what_runs_and_says_what_that_was(tmp_path: Path) -> None:
+    """As by Ctrl-C, which the executables are not told of: each is in a group of its own."""
+    one = _asks(tmp_path, {"a": 'echo begun; echo $$ > "$T/pid"; sleep 60'})
+    pid = _until_there(tmp_path / "pid")
+    one.send_signal(signal.SIGINT)
     status, said = _ran(one)
-    assert status == 128 + signal.SIGTERM
+    assert status == 128 + signal.SIGINT
     assert "::error::one/a was still running\nbegun\n" in said
+    assert not _is_running(pid)

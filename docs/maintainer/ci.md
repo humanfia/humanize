@@ -50,7 +50,8 @@ passes; it fails where they are skipped for any other reason.
 and `merge-ready` changed;
 editing filters runs only `integration/core` (where `tests/integration/test_core_ci_filters.py` verifies
 every filter against test imports). A change to `.github/scripts/ci-run-task.sh` or a pull request
-touching 3,000+ files runs all PR checks. `dispatch` fails if any suite lacks a filter or any
+touching 3,000+ files runs all PR checks. Every other file of `.github/scripts` is named in the filter
+of what it runs or of its tests, which the same test holds. `dispatch` fails if any suite lacks a filter or any
 filter lacks a suite.
 
 ## `full-check.yml` (`dispatch` → `run` → `analyze`)
@@ -135,7 +136,8 @@ built from, and a run that hits a cache writes nothing:
 - `hmz-daemon` and `hmz-daemon/differential` run between them what `cargo test -p hmz-wire -p hmz-daemon`
   runs. The first goes through `.github/scripts/side_by_side.py`: most of its test executables wait
   for processes, so several run at once, and each is printed whole once it has ended, after a line
-  `Ran hmz-daemon/<target>`. What failed is named in the last lines. Run one alone with
+  `Ran hmz-daemon/<target>`. One that hangs is ended after `EACH_WITHIN` seconds, and `did not end
+  within` stands before what it had printed. What failed is named in the last lines. Run one alone with
   `cargo test -p hmz-daemon --test <target>`. A test that holds a clock or a load to a bound has its
   target named in `ALONE` of `ci-run-task.sh`, which has it run last, beside no other. The second
   prints `DIFFERS` before each record that is not met; go through one alone with

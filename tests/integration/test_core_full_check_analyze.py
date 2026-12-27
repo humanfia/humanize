@@ -490,6 +490,51 @@ def test_ci_run_task_report_mode_runs_all_tasks_and_feeds_analyze(
     assert "simulated failure output" in res.summary
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux has them stashed")
+@pytest.mark.parametrize("task", ["hmz-connector", "hmz-coganchor", "hmz-daemon"])
+def test_a_task_that_fails_leaves_no_native_build_to_those_after_it(
+    tmp_path: Path, task: str
+) -> None:
+    programs = ("coganchor", "hmz-connector", "hmz-daemon")
+    workspace, stash = tmp_path / "workspace", tmp_path / "temp/musl-debug-bins"
+    built = workspace / "target/debug"
+    beside = tmp_path / "bin"
+    for made in (built, stash, beside):
+        made.mkdir(parents=True)
+    (workspace / ".github").symlink_to(RUN_TASK.parents[1])
+    for program in programs:
+        (stash / program).write_text("static")
+        (stash / program).chmod(0o755)
+    # A test build puts its own there, and its tests fail. Nothing here is to change this machine.
+    builds = " ".join(f"target/debug/{program}" for program in programs)
+    cargo = f'case "$1" in test) echo native | tee {builds}; exit 101 ;; esac'
+    for name, script in (("cargo", cargo), ("sudo", ":")):
+        (beside / name).write_text(f"#!/bin/sh\n{script}\n")
+        (beside / name).chmod(0o755)
+    out = tmp_path / "out.json"
+    asked = ["report", "--runtime", "one", "--os", "ubuntu-latest", "--out", str(out)]
+    proc = subprocess.run(
+        ["bash", str(RUN_TASK), *asked, task, "__test/pass"],
+        cwd=workspace,
+        env={
+            **os.environ,
+            "PATH": f"{beside}:{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+            "RUNNER_TEMP": str(tmp_path / "temp"),
+            "CI_SHARED_DIRECTORY": str(tmp_path / "shared"),
+            "GITHUB_ACTIONS": "",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert proc.returncode == 1, proc.stderr
+    said = json.loads(out.read_text())["tasks"]
+    assert [one["exit_code"] for one in said] == [101, 0], proc.stdout
+    assert [(built / one).read_text() for one in programs] == ["static"] * 3
+
+
 @pytest.mark.skipif(
     sys.platform != "linux" or shutil.which("bash") is None,
     reason="Linux ETXTBSY test needs bash",

@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Runs the tests of cargo packages as `cargo test` does, several of their executables at once.
 
-    side_by_side.py [--jobs N] [--first NAME]... [--alone NAME]... [--without NAME]...
-                    PACKAGE...
+    side_by_side.py [--jobs N] [--limit SECONDS] [--first NAME]... [--alone NAME]...
+                    [--without NAME]... PACKAGE...
 
 `cargo test` runs one executable after another, however little each asks of the machine. Here each
 is run where cargo runs it, and what it says is printed once it has ended, whole and by itself.
+One that has not ended within the limit is ended with all it started, and has failed: a job whose
+time is over tells the shell of its step alone, and nobody would say which of them hung.
 Those named `--first` are started first, in that order: the longest, for none to be left over at
 the end. Those named `--alone`, which hold a clock or a load to a bound, are run last, one at a
 time. Those named `--without` are not run, for whoever asks for that runs them elsewhere, and are
@@ -20,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import contextlib
 import json
 import os
 import signal
@@ -31,6 +34,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
+
+from limited import under
 
 
 @dataclass(frozen=True)
@@ -44,7 +49,7 @@ class Suite:
 
 @dataclass(frozen=True)
 class Ended:
-    """How one ended: its status, and how long it took."""
+    """How one ended: its status, 124 where it was out of time, and how long it took."""
 
     suite: Suite
     status: int
@@ -80,7 +85,8 @@ def built(packages: list[str]) -> list[Suite]:
 class Running:
     """Suites as they are run, and what each has said, for whoever ends this one to be told."""
 
-    def __init__(self) -> None:
+    def __init__(self, limit: float) -> None:
+        self.limit = limit
         self.going: dict[int, tuple[Suite, IO[bytes]]] = {}
         self.printing = threading.Lock()
         self.is_over = False
@@ -95,6 +101,8 @@ class Running:
                 "CARGO_MANIFEST_DIR": str(suite.at),
                 "CARGO_PKG_NAME": suite.at.name,
             }
+        with self.printing:
+            prints(f"Running {suite.name}")
         with tempfile.TemporaryFile() as out:
             began = time.monotonic()
             one = subprocess.Popen(
@@ -107,11 +115,19 @@ class Running:
                 process_group=0,
             )
             self.going[one.pid] = suite, out
-            status = one.wait()
+            try:
+                status = one.wait(self.limit)
+                how = "" if status == 0 else f", and ended with {status}"
+                head = f"     Ran {suite.name} in {time.monotonic() - began:.1f} s{how}"
+            except subprocess.TimeoutExpired:
+                kills(one.pid)
+                one.wait()
+                status = 124
+                head = (
+                    f"::error::{suite.name} did not end within {self.limit:g} seconds"
+                )
             del self.going[one.pid]
             ended = Ended(suite, status, time.monotonic() - began)
-            how = "" if status == 0 else f", and ended with {status}"
-            head = f"     Ran {suite.name} in {ended.seconds:.1f} s{how}"
             with self.printing:
                 if not self.is_over:
                     prints(head, out)
@@ -121,9 +137,16 @@ class Running:
         """Ends what is still running, and says which that is and what it had said."""
         self.is_over = True
         for pid, (suite, out) in list(self.going.items()):
-            os.killpg(pid, signal.SIGKILL)
+            kills(pid)
             prints(f"::error::{suite.name} was still running", out)
         os._exit(128 + number)
+
+
+def kills(pid: int) -> None:
+    """Ends a process and all it started, those too that are in a group of their own."""
+    for one in under(pid):
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(one, signal.SIGKILL)
 
 
 def prints(line: str, said: IO[bytes] | None = None) -> None:
@@ -140,6 +163,7 @@ def main() -> int:
     """Runs what the arguments say, and gives the status to end with."""
     asked = argparse.ArgumentParser(description=__doc__)
     asked.add_argument("--jobs", type=int, default=4)
+    asked.add_argument("--limit", type=float, default=720)
     asked.add_argument("--first", action="append", default=[])
     asked.add_argument("--alone", action="append", default=[])
     asked.add_argument("--without", action="append", default=[])
@@ -157,7 +181,7 @@ def main() -> int:
     first = {name: at for at, name in enumerate(asked.first)}
     together = [one for one in suites if one.name not in asked.alone]
     together.sort(key=lambda one: first.get(one.name, len(first)))
-    running = Running()
+    running = Running(asked.limit)
     for one in (signal.SIGTERM, signal.SIGINT):
         signal.signal(one, running.ends)
     began = time.monotonic()
