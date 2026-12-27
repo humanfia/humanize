@@ -591,6 +591,9 @@ pub struct Seat {
     /// The socket its turn's callbacks are served on, where it has one, as allocated for it:
     /// the one socket beneath the machine directory a fence on a Mac lets it connect to.
     pub callback: Option<crate::transport::road::Allocated>,
+    /// Whether it is a flow's worker, from which Landlock's fence hides the machine directory
+    /// but for what it grants there, where this machine lends a mount namespace to do it in.
+    pub worker: bool,
 }
 
 impl Seat {
@@ -616,6 +619,7 @@ impl Seat {
             cwd,
             started: Some(started),
             callback: None,
+            worker: false,
         }
     }
 
