@@ -1265,6 +1265,24 @@ IF a harness driver is still there 5 seconds after a daemon that stops has close
 - **WHEN** the daemon is sent `SIGTERM`
 - **THEN** the daemon exits without killing it, and it takes down what it opened
 
+### Requirement: REQ-DAEMON-060 Nothing fetched for a panel
+
+IF what a client asks of a repository in an environment needs something that a partial clone left out, THEN the daemon SHALL have `git` fetch none of it, a rewind or a discard being refused with `409`, naming the files, before anything there has changed.
+
+#### Scenario: Rewinding a partial clone from its panel
+- **GIVEN** a partial clone that left out what a file was at an earlier commit
+- **WHEN** a client calls `env.git.rewind` with that commit
+- **THEN** the daemon answers `409` naming that file, nothing there has changed, and the server of that clone was asked nothing
+
+### Requirement: REQ-DAEMON-061 A flow's own rewind and worktree in a partial clone
+
+WHEN a flow rewinds an environment in a partial clone, or derives a worktree of it, the daemon SHALL let `git` fetch what that clone left out from the server its configuration names.
+
+#### Scenario: A flow goes back to an earlier commit
+- **GIVEN** a partial clone that left out what a file was at an earlier commit, and its server answering
+- **WHEN** a flow calls `env.rewind` with that commit
+- **THEN** that file is what it was at that commit
+
 ## Invariants
 
 ### Invariant: INV-DAEMON-001 Default-deny outbound effects

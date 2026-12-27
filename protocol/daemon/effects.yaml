@@ -168,7 +168,9 @@ network:
     - "https://{uv:index}"  # by `uv`: an index its own configuration names
     - "git+https://{settings:backup}"  # each backup target
     - "git+ssh://{settings:backup}"  # the same, where its url is an ssh one
-    - "https://{git:lfs}"  # by git-lfs, for a backup
+    - "https://{git:lfs}"  # by git-lfs, for a backup, and for a file it keeps there that a rewind, a discard or a flow's worktree writes
+    - "git+https://{env:promisor}"  # by git: the server a partial clone names, for what it left out that a flow's own rewind or worktree writes; over whatever that clone names it by
+    - "git+ssh://{env:promisor}"
     # {git:mirror} where the user's own git configuration sends a repository named below on to
     - "http://{git:mirror}"  # by git: never where a server sends it on to
     - "git://{git:mirror}"
@@ -266,8 +268,8 @@ env:
     - GIT_AUTHOR_EMAIL
     - GIT_COMMITTER_NAME
     - GIT_COMMITTER_EMAIL
-    - GIT_ALLOW_PROTOCOL  # empty, for git looking at the workspace of a run imported here: no transport allowed
-    - GIT_NO_LAZY_FETCH  # the same: nothing a partial clone left out fetched
+    - GIT_ALLOW_PROTOCOL  # empty, for git looking at the workspace of a run imported here, or run for the panel of a repository or a search there: no transport allowed; for a commit, whose hooks may reach what they like, only in a partial clone whose git does not know the next one
+    - GIT_NO_LAZY_FETCH  # the same, and for a commit in any partial clone: nothing a partial clone left out fetched
     - TERM  # in a terminal
     - COLUMNS  # removed there
     - LINES  # removed there
