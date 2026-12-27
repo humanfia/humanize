@@ -118,9 +118,10 @@ def began(on: Side, does: str) -> tuple[Session, str]:
     (at / "hmz.toml").write_text(MANIFEST)
     client = on.start()
     sub = attached(client, str(on.project))
+    # None is to run out of it, on a machine however slow.
     client.call(
         "epic.start", sub=sub, flow="./talks:talks", task="it", agents={"worker": AGENT},
-        params={"does": does}, budget={"duration": 60},
+        params={"does": does}, budget={"duration": 600},
     )  # fmt: skip
     return client, sub
 
