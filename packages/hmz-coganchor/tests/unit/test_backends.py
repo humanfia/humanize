@@ -272,6 +272,25 @@ def test_serves_nothing_it_cannot_carry(env: dict[str, str], backend: str) -> No
     assert backends.serves(env, backend) is None
 
 
+@pytest.mark.parametrize("backend", ["opencode", "mimo"])
+@pytest.mark.parametrize("address", ["OPENAI_BASE_URL", "OPENAI_API_BASE"])
+def test_serves_no_openai_address_to_a_backend_of_openais_models_alone(
+    backend: str, address: str
+) -> None:
+    env = {"OPENAI_API_KEY": "k", address: "https://plan.example/v1"}
+
+    assert backends.serves(env, backend) is None
+    assert backends.serves(env, "codex") is not None
+    assert backends.serves({"OPENAI_API_KEY": "k"}, backend) == {"OPENAI_API_KEY": "k"}
+
+
+def test_serves_an_anthropic_address_wherever_it_is_read() -> None:
+    env = {"ANTHROPIC_API_KEY": "k", "ANTHROPIC_BASE_URL": "https://gate.example"}
+
+    for backend in ("claude", "omp", "opencode", "mimo"):
+        assert backends.serves(env, backend) == env
+
+
 # --- hosts -------------------------------------------------------------------------------------
 
 

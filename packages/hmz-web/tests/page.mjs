@@ -81,6 +81,23 @@ class El extends EventTarget {
     copy.append(...this.kids.map((kid) => kid.cloneNode()))
     return copy
   }
+  get childNodes() {
+    return [...this.kids]
+  }
+  get nextSibling() {
+    return this.parent?.kids[this.parent.kids.indexOf(this) + 1] ?? null
+  }
+  insertBefore(kid, next) {
+    kid.remove()
+    kid.parent = this
+    this.kids.splice(next ? this.kids.indexOf(next) : this.kids.length, 0, kid)
+  }
+  /** All it says of itself and holds, as markup would. */
+  get outerHTML() {
+    if (this.tagName === '#TEXT') return this.text
+    const said = Object.entries({ ...this.attributes, ...this.dataset }).map(([name, value]) => ` ${name}="${value}"`)
+    return `<${this.tagName}${said.join('')}>${this.text}${this.kids.map((kid) => kid.outerHTML).join('')}</${this.tagName}>`
+  }
   /** The elements it holds, its texts left out. */
   get children() {
     return this.kids.filter((kid) => kid.tagName !== '#TEXT')

@@ -118,6 +118,7 @@ async fn req_daemon_066_a_snapshot_has_of_a_hmz_what_the_index_has() {
             ("b/.hmz/changed", "one\n"),
             ("b/.hmz/gone", "one\n"),
             ("b/.hmz/staged", "two\n"),
+            ("d/.hmz", "../b/.hmz"),
             ("deep/er/.hmz/added", "two\n"),
         ]
         .map(|(name, held)| (name.to_owned(), held.to_owned()));
@@ -401,8 +402,8 @@ async fn req_daemon_065_a_file_named_hmz_is_a_file_as_others_are_below_the_top()
     }
 }
 
-/// REQ-DAEMON-065, REQ-DAEMON-066: a link of the name that leads to a directory is as that is, one
-/// that git tracks too: a snapshot has it as the index does, and a rewind leaves it as it leads.
+/// REQ-DAEMON-034, REQ-DAEMON-065: a rewind leaves a link of the name that leads to a directory as it
+/// leads, one that git tracks too; a snapshot has it as any other link.
 #[tokio::test]
 async fn req_daemon_065_a_link_to_a_directory_named_hmz_is_left() {
     let tree = Tree::new();
@@ -424,8 +425,8 @@ async fn req_daemon_065_a_link_to_a_directory_named_hmz_is_left() {
     let env = tree.home.envs.local(&tree.at.join("a")).await.unwrap();
     let kept = env.snapshot(Some("kept")).await.unwrap();
     let has = |name: &str| tree.has(&kept, Path::new(name));
-    assert_eq!(has("b/.hmz"), Some("../flows/one".into()));
-    assert_eq!(has("new/.hmz"), None);
+    assert_eq!(has("b/.hmz"), Some("../flows/two".into()));
+    assert_eq!(has("new/.hmz"), Some("../flows/two".into()));
     for to in ["HEAD", "HEAD~1", &kept] {
         env.rewind(to, false).await.unwrap();
         for (name, to) in [("b", "two"), ("c", "one"), ("new", "two")] {
@@ -521,33 +522,121 @@ async fn req_daemon_065_a_hmz_in_another_is_left_with_it() {
     env.close().await;
 }
 
-/// REQ-DAEMON-066: of one that git tracks and that is a link now, a snapshot has what the index has.
+/// REQ-DAEMON-066: of one that git tracks, a snapshot has what the index has where a file is now that
+/// is left alone, and a link where that is.
 #[tokio::test]
-async fn req_daemon_066_a_snapshot_has_what_was_tracked_where_a_link_is_now() {
+async fn req_daemon_066_a_snapshot_has_what_was_tracked_where_a_file_is_now() {
     let tree = Tree::new();
     let tracked = [".hmz/f", "a/.hmz/f", "b/.hmz/f", "b/.hmz/in/.hmz/f"];
     for name in tracked.iter().chain(&["a/x", "led/x"]) {
         tree.puts(name, "one\n");
     }
     tree.commits();
-    for (name, to) in [(".hmz", "led"), ("a/.hmz", "none"), ("b/.hmz", "../led")] {
+    for (name, to) in [(".hmz", "led"), ("b/.hmz", "../led")] {
         fs::remove_dir_all(tree.at.join(name)).unwrap();
         std::os::unix::fs::symlink(to, tree.at.join(name)).unwrap();
     }
+    tree.puts("a/.hmz", "mine\n");
     let env = tree.home.envs.local(&tree.at.join("a")).await.unwrap();
     let kept = env.snapshot(Some("kept")).await.unwrap();
     let names = tree.names(&["ls-tree", "-rz", "--name-only", &kept]);
     let names: Vec<_> = names.iter().map(|one| one.to_str().unwrap()).collect();
-    assert_eq!(
-        names,
-        [
-            ".hmz/f",
-            "a/.hmz/f",
-            "a/x",
-            "b/.hmz/f",
-            "b/.hmz/in/.hmz/f",
-            "led/x"
-        ]
-    );
+    assert_eq!(names, [".hmz", "a/.hmz/f", "a/x", "b/.hmz", "led/x"]);
+    env.close().await;
+}
+
+/// REQ-DAEMON-034, REQ-DAEMON-066: a link where a directory was that had one is a file as others
+/// are, whatever is in the directory it leads to: a snapshot has it, and a rewind to that leaves it.
+#[tokio::test]
+async fn req_daemon_066_a_link_above_a_hmz_is_recorded_and_left() {
+    for is_link in [false, true] {
+        let tree = Tree::new();
+        for name in ["a/x", "b/x", "shared/x"] {
+            tree.puts(name, "one\n");
+        }
+        if is_link {
+            std::os::unix::fs::symlink("../shared", tree.at.join("b/.hmz")).unwrap();
+        } else {
+            tree.puts("b/.hmz/f", "one\n");
+        }
+        tree.commits();
+        tree.puts("shared/.hmz/f", "mine\n");
+        fs::remove_dir_all(tree.at.join("b")).unwrap();
+        std::os::unix::fs::symlink("shared", tree.at.join("b")).unwrap();
+
+        let env = tree.home.envs.local(&tree.at.join("a")).await.unwrap();
+        let kept = env.snapshot(Some("kept")).await.unwrap();
+        let has = tree.names(&["ls-tree", "-rz", "--name-only", &kept]);
+        assert_eq!(has, ["a/x", "b", "shared/x"].map(PathBuf::from));
+        assert_eq!(tree.has(&kept, Path::new("b")), Some("shared".into()));
+        // The commit's own link leads to a directory, and holds the one it is in from then on.
+        let ways = [&*kept, "HEAD", &kept];
+        for to in &ways[..if is_link { 2 } else { 3 }] {
+            let to = *to;
+            env.rewind(to, false).await.unwrap();
+            let led = (to == kept).then(|| PathBuf::from("shared"));
+            assert_eq!(
+                fs::read_link(tree.at.join("b")).ok(),
+                led,
+                "{to}, {is_link}"
+            );
+            assert_eq!(tree.reads("shared/.hmz/f").as_deref(), Some("mine\n"));
+        }
+        assert!(tree.is_tidy());
+        env.close().await;
+    }
+}
+
+/// REQ-DAEMON-066: a file that git was only told is to come is not in its index yet.
+#[tokio::test]
+async fn req_daemon_066_a_snapshot_has_nothing_of_a_file_only_marked_to_come() {
+    let tree = Tree::new();
+    tree.puts("a/x", "one\n");
+    tree.puts("b/.hmz/f", "one\n");
+    tree.commits();
+    for name in ["b/.hmz/new", "c/.hmz/new", ".hmz"] {
+        tree.puts(name, "mine\n");
+        tree.git(&["add", "-N", name]);
+    }
+    let env = tree.home.envs.local(&tree.at.join("a")).await.unwrap();
+    let kept = env.snapshot(Some("kept")).await.unwrap();
+    let has = tree.names(&["ls-tree", "-rz", "--name-only", &kept]);
+    assert_eq!(has, ["a/x", "b/.hmz/f"].map(PathBuf::from));
+    env.close().await;
+}
+
+/// REQ-DAEMON-034: a rewind away takes the directory a link of the name leads to, and the one back to
+/// the snapshot brings both, as they were.
+#[tokio::test]
+async fn req_daemon_034_a_link_named_hmz_is_there_after_a_rewind_away_and_back() {
+    let tree = Tree::new();
+    let links = |name: &str, to: &str| {
+        let _ = fs::remove_file(tree.at.join(name));
+        std::os::unix::fs::symlink(to, tree.at.join(name)).unwrap();
+    };
+    for name in ["a/x", "b/x", "c/x", "one/f"] {
+        tree.puts(name, "one\n");
+    }
+    links("c/.hmz", "../one");
+    tree.commits();
+    tree.puts("flows/f", "mine\n");
+    tree.puts("two/f", "mine\n");
+    links("b/.hmz", "../flows");
+    links("c/.hmz", "../two");
+
+    let env = tree.home.envs.local(&tree.at.join("a")).await.unwrap();
+    let kept = env.snapshot(Some("kept")).await.unwrap();
+    for to in ["HEAD", &kept, "HEAD", &kept] {
+        env.rewind(to, false).await.unwrap();
+        for (name, led) in [("b/.hmz", "../flows"), ("c/.hmz", "../two")] {
+            let leads = fs::read_link(tree.at.join(name)).ok();
+            assert_eq!(leads, Some(led.into()), "{name}, {to}");
+        }
+        let mine = (to == kept).then_some("mine\n");
+        for name in ["flows/f", "two/f", "b/.hmz/f", "c/.hmz/f"] {
+            assert_eq!(tree.reads(name).as_deref(), mine, "{name}, {to}");
+        }
+    }
+    assert!(tree.is_tidy());
     env.close().await;
 }

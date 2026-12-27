@@ -434,6 +434,27 @@ cd /
         assert seen == found, text
 
 
+def test_a_script_may_use_what_those_of_the_module_above_it_set(tmp_path: Path) -> None:
+    said = {
+        "over.sh": "far=1\n",
+        "desk/git.sh": "root=1\n",
+        "desk/discarding/looks.sh": 'echo "$root" "$far" "$beside"\n',
+        "envs/other.sh": "beside=1\n",
+    }
+    for name, text in said.items():
+        at = tmp_path / name
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.write_text(text)
+    looks = tmp_path / "desk/discarding/looks.sh"
+    seen = {
+        name
+        for path, held in named([tmp_path / one for one in said])
+        for name in held.all
+        if path == looks
+    }
+    assert seen == {"far", "beside"}
+
+
 @cache
 def _undeclared(package: str, *, handed: bool = False) -> frozenset[tuple[str, str]]:
     """What the sources of a package name and their manifests do not, each with its file.

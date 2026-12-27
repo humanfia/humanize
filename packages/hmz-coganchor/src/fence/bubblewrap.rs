@@ -1214,9 +1214,15 @@ fn mounted(
         .collect();
     // This machine's devpts mounts too, but where the fence keeps this machine's `/dev`.
     let devpts = !machines_dev(walled, &raw);
-    let others = std::fs::read_to_string("/proc/self/mountinfo")
+    let mut others = std::fs::read_to_string("/proc/self/mountinfo")
         .and_then(|info| other_mounts(&info, devpts))
         .map_err(|why| io::Error::other(format!("cannot read /proc/self/mountinfo: {why}")))?;
+    if let Some(seat) = seat {
+        others.extend(super::hidden::elsewhere(super::hidden::machines(seat))?);
+        // As [`other_mounts`] leaves them: an outer one last.
+        others.sort_unstable_by(|a, b| b.cmp(a));
+        others.dedup();
+    }
     // The directories of Humanize's own ssh masters.
     let masters = if walled.open() {
         Vec::new()

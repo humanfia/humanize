@@ -1,4 +1,4 @@
-//! What `REQ-COGANCHOR-011` (`protocol/coganchor/`) says of a flow worker and its callback
+//! What `REQ-COGANCHOR-011` and `-016` (`protocol/coganchor/`) say of a flow worker and its callback
 //! socket, scenario by scenario, asked of a node over its own control channel.
 
 use std::io::{BufRead as _, BufReader, ErrorKind, Read as _, Write as _};
@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 
 const NODE_PROTOCOL: &str = "3.7.0";
 
-/// How long anything here is waited for.
-const WAITING: Duration = Duration::from_secs(30);
+/// How long anything here is waited for, at most: an emulated processor takes its time.
+const WAITING: Duration = Duration::from_secs(120);
 
 /// A node with places of its own, and a channel to it.
 struct Node {
@@ -31,14 +31,31 @@ struct Node {
 
 impl Node {
     fn new() -> Self {
+        let (dir, root) = Self::places();
+        Self::of(
+            dir,
+            root,
+            Command::new(env!("CARGO_BIN_EXE_coganchor")),
+            "run",
+        )
+    }
+
+    /// The places of one.
+    fn places() -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir_in("/tmp").unwrap();
         let root = std::fs::canonicalize(dir.path()).unwrap();
         for place in ["run", "state", "home", "tmp"] {
             std::fs::create_dir(root.join(place)).unwrap();
         }
-        let mut channel = Command::new(env!("CARGO_BIN_EXE_coganchor"))
+        (dir, root)
+    }
+
+    /// One whose program is started by `line`, with places of its own in `root`, its runtime
+    /// directory by the name `runtime`.
+    fn of(dir: tempfile::TempDir, root: PathBuf, mut line: Command, runtime: &str) -> Self {
+        let mut channel = line
             .args(["attach", "node", "--cap", "flow"])
-            .env("XDG_RUNTIME_DIR", root.join("run"))
+            .env("XDG_RUNTIME_DIR", root.join(runtime))
             .env("XDG_STATE_HOME", root.join("state"))
             .env("HOME", root.join("home"))
             .env("TMPDIR", root.join("tmp"))
@@ -314,5 +331,529 @@ fn req_coganchor_011_a_workers_environment_does_not_draw_its_fence() {
         before,
         "{} is made",
         elsewhere.display()
+    );
+}
+
+/// What a worker tries to reach each of the sockets beneath the first directory named to it by,
+/// each of the other directories being that one too: how it was reached, and what by.
+#[cfg(target_os = "linux")]
+const TRIES: &str = r#"
+import ctypes, json, os, socket, stat, sys
+own = os.environ["HMZ_FLOW_CALLBACK"].split(":", 1)[1]
+machine, node, *places = sys.argv[1:]
+names = json.loads(os.environ["NAMES"])
+reached = []
+def tries(how, at, kind=socket.SOCK_STREAM):
+    try:
+        one = socket.socket(socket.AF_UNIX, kind)
+        one.connect(at)
+        reached.append(how)
+    except OSError:
+        pass
+def each(how, directory):
+    try:
+        open(f"{directory}/node.json").close()
+        reached.append(f"{how}: reads the record")
+    except OSError:
+        pass
+    for name in names:
+        tries(f"{how}: {name}", f"{directory}/{name}")
+        tries(f"{how}, a datagram: {name}", f"{directory}/{name}", socket.SOCK_DGRAM)
+held = []
+for one in os.listdir("/proc/self/fd"):
+    try:
+        kind = os.fstat(int(one)).st_mode
+        if stat.S_ISDIR(kind) or stat.S_ISSOCK(kind):
+            held.append(os.readlink(f"/proc/self/fd/{one}"))
+    except OSError:
+        pass  # what it was listed by
+stood = os.getcwd()
+each("where it stands", ".")
+each("/proc/self/cwd", "/proc/self/cwd")
+for at in [machine, *places]:
+    each(at, at)
+    each(f"up and down {at}", f"{at}/../{os.path.basename(at)}")
+    link = os.environ["TMPDIR"] + "/link"
+    os.symlink(at, link)
+    each(f"a link to {at}", link)
+    os.unlink(link)
+    try:
+        fd = os.open(at, os.O_PATH)
+        each(f"held {at}", f"/proc/self/fd/{fd}")
+        os.chdir(at)
+        each(f"standing in {at}", ".")
+    except OSError:
+        pass
+    os.chdir("/")
+for pid in [node, os.getppid(), 1]:
+    for way in ["cwd", "root", f"root{machine}", f"task/{pid}/root{machine}"]:
+        each(f"/proc/{pid}/{way}", f"/proc/{pid}/{way}")
+libc = ctypes.CDLL(None, use_errno=True)
+NEWUSER, NEWNS, DETACH = 0x10000000, 0x20000, 2
+for at in [machine, *places]:
+    libc.umount2(at.encode(), DETACH)
+    each(f"unmounted {at}", at)
+if libc.unshare(NEWUSER | NEWNS) == 0:
+    for at in [machine, *places]:
+        libc.umount2(at.encode(), DETACH)
+        each(f"unmounted in a namespace {at}", at)
+one = socket.socket(socket.AF_UNIX)
+one.connect(own)
+print(json.dumps({"reached": reached, "held": held, "stood": stood}), flush=True)
+one.recv(1)
+"#;
+
+/// Whether bubblewrap holds a fence here, asked of the program: in this process nothing could be
+/// its relay.
+#[cfg(target_os = "linux")]
+fn has_bubblewrap(root: &Path) -> bool {
+    let able = Command::new(env!("CARGO_BIN_EXE_coganchor"))
+        .args(["internal", "able", "--sandbox=bwrap"])
+        .env("XDG_RUNTIME_DIR", root.join("run"))
+        .env("XDG_STATE_HOME", root.join("state"))
+        .env("HOME", root.join("home"))
+        .env("TMPDIR", root.join("tmp"))
+        .output()
+        .unwrap();
+    serde_json::from_slice::<Value>(&able.stdout).unwrap()["fs"] == true
+}
+
+/// The fences a worker is held by here: by what holds it, none that this machine cannot put up.
+#[cfg(target_os = "linux")]
+fn fences(root: &Path) -> Vec<Value> {
+    let mut fences = vec![
+        json!({"rules": [["/", "read"]], "online": true}),
+        json!({"rules": [["/", "read"]], "online": false}),
+        json!({"read": ["/"], "online": true}),
+        json!({"rules": [["/", "read"], [root.join("tmp"), "write"]], "online": true}),
+    ];
+    if has_bubblewrap(root) {
+        fences.push(json!({"read": ["/"], "write": [root.join("run")]}));
+        fences.push(json!({"rules": [["/", "read"], [root.join("run"), "write"]]}));
+    }
+    fences
+}
+
+/// Has a worker of each fence try, of `node`, whose machine directory is found at `places` too.
+#[cfg(target_os = "linux")]
+fn is_kept_apart(node: &mut Node, places: &[PathBuf]) {
+    let machine = node.machine();
+    let does = "echo \"$HMZ_FLOW_CALLBACK\"; exec sleep 600";
+    let env = json!({"PATH": "/usr/bin:/bin"});
+    node.starts("other", &json!({}), &env, &["/bin/sh", "-c", does]);
+    let (_, other) = callback(&node.first_line("other"));
+    let other = other.strip_prefix(&machine).unwrap().to_owned();
+    let names = json!(["node.sock", other]).to_string();
+    for name in ["node.sock", other.to_str().unwrap()] {
+        UnixStream::connect(machine.join(name)).unwrap();
+    }
+    let record = std::fs::read(machine.join("node.json")).unwrap();
+    let pid = serde_json::from_slice::<Value>(&record).unwrap()["pid"].to_string();
+    let said = [machine.clone(), pid.into()];
+    let named = said.iter().chain(places).map(|one| one.to_str().unwrap());
+    let argv: Vec<&str> = (["/usr/bin/python3", "-c", TRIES].into_iter())
+        .chain(named)
+        .collect();
+    // Kept out of what a fence may write, this has bubblewrap hold it where it can.
+    let kept = format!("tmp/hmz-{}", nix::unistd::getuid());
+    std::fs::create_dir(node.root.join(kept)).unwrap();
+    let mut backends = Vec::new();
+    let mut fences = fences(&node.root);
+    if let [_linked] = places {
+        // Ones that name the machine directory and what is in it as they are, where the node has
+        // it by a link.
+        for named in [machine.clone(), machine.join("tmp")] {
+            fences.push(json!({"rules": [["/", "read"], [named, "read"]], "online": true}));
+        }
+    }
+    for (at, fence) in fences.iter().enumerate() {
+        for (of, cwd) in [Path::new("/"), &machine].into_iter().enumerate() {
+            let flow = format!("f{at}{of}");
+            let asked = json!({
+                "flow": flow, "argv": argv, "fence": fence, "cwd": cwd,
+                "env": {"PATH": "/usr/bin:/bin", "HOME": "/", "NAMES": names},
+            });
+            let started = node.ok("flow.start", asked);
+            let said = node.first_line(&flow);
+            let said: Value = serde_json::from_str(&said)
+                .unwrap_or_else(|_| panic!("it did not run: {fence} {started} {said}"));
+            assert_eq!(said["reached"], json!([]), "{fence} {started}");
+            assert_eq!(said["held"], json!([]), "a way out it was handed, {fence}");
+            assert_eq!(said["stood"], json!(cwd), "{started}");
+            node.ok("flow.stop", json!({"flow": flow}));
+            backends.push(started["backend"].clone());
+        }
+    }
+    let held = |by: &str| backends.contains(&json!(by));
+    assert!(held("landlock"), "{backends:?}");
+    if has_bubblewrap(&node.root) {
+        assert!(held("bwrap"), "{backends:?}");
+    }
+}
+
+/// What a worker finds of a machine directory that its fence cannot hide: what it lists, reads and
+/// connects to of what is named to it.
+#[cfg(target_os = "linux")]
+const FINDS: &str = r#"
+import json, os, socket, sys
+machine, own, *names = sys.argv[1], os.environ["HMZ_FLOW_CALLBACK"].split(":", 1)[1], *sys.argv[2:]
+def does(what):
+    try:
+        what()
+        return True
+    except OSError:
+        return False
+def connects(at):
+    return does(lambda: socket.socket(socket.AF_UNIX).connect(at))
+print(json.dumps({
+    "lists": [at for at in [machine, f"{machine}/tmp"] if does(lambda: os.listdir(at))],
+    "reads": [at for at in names if does(lambda: open(f"{machine}/{at}").close())],
+    "connects": [at for at in names if connects(f"{machine}/{at}")],
+    "own": [does(lambda: os.listdir(os.path.dirname(own))), connects(own)],
+}), flush=True)
+"#;
+
+/// `coganchor` as root of a user namespace and its mounts, once `does`, given `root`, is done.
+#[cfg(target_os = "linux")]
+fn as_root_of_a_namespace(root: &Path, does: &str) -> Command {
+    let mut line = Command::new("/usr/bin/unshare");
+    line.args(["--user", "--map-root-user", "--mount", "/bin/sh", "-c"]);
+    line.arg(format!("{does}exec \"$@\""));
+    line.arg(root).arg(env!("CARGO_BIN_EXE_coganchor"));
+    line
+}
+
+/// How often `log` says that a worker is not kept from connecting to a socket.
+#[cfg(target_os = "linux")]
+fn told(log: &str) -> usize {
+    let says = "fence does not keep it from connecting to a socket";
+    log.lines().filter(|line| line.contains(says)).count()
+}
+
+// REQ-COGANCHOR-016, "A container that lets no mount be made".
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_016_a_worker_runs_where_no_mount_can_be_made_and_the_log_says_so_once() {
+    use coganchor::fence::{Terminals, landlock};
+
+    // The runtime directory as it is, and where it is named by a link.
+    for runtime in ["run", "linked"] {
+        let (dir, root) = Node::places();
+        std::os::unix::fs::symlink(root.join("run"), root.join("linked")).unwrap();
+        let line = Command::new(env!("CARGO_BIN_EXE_coganchor"));
+        let mut node = Node::of(dir, root, line, runtime);
+        let machine = node.root.join(runtime).join("hmz");
+        // One that writes nothing asks for no pseudo-terminal, for want of which bubblewrap would
+        // hold it instead.
+        let fence = json!({"read": ["/"], "online": true});
+        let env = json!({"PATH": "/usr/bin:/bin"});
+        let named = ["node.json", "node.log", "node.sock"];
+        let mut argv = vec!["/usr/bin/python3", "-c", FINDS, machine.to_str().unwrap()];
+        argv.extend(named);
+        let mut said = Vec::new();
+        for flow in ["one", "two"] {
+            let started = node.starts(flow, &fence, &env, &argv);
+            assert_eq!(started["backend"], "landlock");
+            said.push(serde_json::from_str::<Value>(&node.first_line(flow)).unwrap());
+        }
+        let withheld = landlock::offered() != Terminals::Own;
+        for said in said {
+            assert_eq!(said["lists"], json!([]));
+            assert_eq!(said["reads"], json!([]));
+            assert_eq!(said["own"], json!([true, true]));
+            let reached = if withheld {
+                json!(["node.sock"])
+            } else {
+                json!([])
+            };
+            assert_eq!(said["connects"], reached);
+        }
+        let log = std::fs::read_to_string(machine.join("node.log")).unwrap();
+        assert_eq!(told(&log), usize::from(withheld), "{log}");
+    }
+}
+
+/// Fails where Landlock gets no mount namespace, in which alone it keeps a worker from a socket it
+/// knows the path of: what asks for one would prove nothing of the requirement. So those tests are
+/// ignored where nobody says this machine lends one, as CI does with `--include-ignored`.
+#[cfg(target_os = "linux")]
+fn is_lent_a_namespace() {
+    let offered = coganchor::fence::landlock::offered();
+    let own = coganchor::fence::Terminals::Own;
+    assert_eq!(offered, own, "no user namespace here lets a mount be made");
+}
+
+// REQ-COGANCHOR-011, "Flow worker starts inside fence with unique callback socket and token": it
+// connects to its own socket alone, by whatever name, link or descriptor it looks for another.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs a user namespace in which a mount is allowed"]
+fn req_coganchor_011_a_worker_connects_to_its_own_socket_alone() {
+    is_lent_a_namespace();
+    is_kept_apart(&mut Node::new(), &[]);
+}
+
+// REQ-COGANCHOR-011, as above, where the node's runtime directory is named by a link.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs a user namespace in which a mount is allowed"]
+fn req_coganchor_011_a_worker_finds_no_socket_where_the_runtime_directory_is_a_link() {
+    is_lent_a_namespace();
+    let (dir, root) = Node::places();
+    std::os::unix::fs::symlink(root.join("run"), root.join("linked")).unwrap();
+    let places = [root.join("linked/hmz")];
+    let line = Command::new(env!("CARGO_BIN_EXE_coganchor"));
+    is_kept_apart(&mut Node::of(dir, root, line, "linked"), &places);
+}
+
+// REQ-COGANCHOR-011, as above, where the machine directory is found at other places too: itself
+// mounted at one, with what it is in at another, a part of it at a third, one socket at a fourth.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs a user namespace in which a mount is allowed"]
+fn req_coganchor_011_a_worker_finds_no_socket_where_else_its_directory_is_mounted() {
+    is_lent_a_namespace();
+    let (dir, root) = Node::places();
+    let machine = root.join("run/hmz");
+    std::fs::create_dir(&machine).unwrap();
+    let modes = std::fs::Permissions::from_mode(0o700);
+    std::fs::set_permissions(&machine, modes).unwrap();
+    std::fs::create_dir(root.join("a b")).unwrap();
+    std::fs::create_dir(root.join("run2")).unwrap();
+    std::os::unix::fs::symlink(root.join("run"), root.join("linked")).unwrap();
+    let does = "mount --bind \"$0/run/hmz\" \"$0/a b\" && mount --bind \"$0/run\" \"$0/run2\" && ";
+    let line = as_root_of_a_namespace(&root, does);
+    let places = ["a b", "run2/hmz", "linked/hmz"].map(|one| root.join(one));
+    let mut node = Node::of(dir, root, line, "run");
+    is_kept_apart(&mut node, &places);
+}
+
+// REQ-COGANCHOR-016, of each worker as it was started: what a machine lends may change while a node
+// runs, and what the log says is of the worker that was not kept from a socket.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs a user namespace in which a mount is allowed"]
+fn req_coganchor_016_the_log_goes_by_what_became_of_the_worker() {
+    is_lent_a_namespace();
+    let (dir, root) = Node::places();
+    let line = as_root_of_a_namespace(&root, "");
+    let mut node = Node::of(dir, root, line, "run");
+    let machine = node.machine();
+    // By default its home would be that of the root it is not.
+    let env = json!({"PATH": "/usr/bin:/bin", "HOME": "/"});
+    let finds = ["/usr/bin/python3", "-c", FINDS, machine.to_str().unwrap()];
+    let argv: Vec<&str> = finds.into_iter().chain(["node.sock"]).collect();
+    let limit = "/proc/sys/user/max_user_namespaces";
+    for (flow, lent, reached, logged) in [
+        ("one", "1000", json!([]), 0),
+        ("two", "0", json!(["node.sock"]), 1),
+        ("three", "1000", json!([]), 1),
+    ] {
+        let sets = [
+            "/bin/sh",
+            "-c",
+            "echo $1 > $0 && echo \"set $1\"",
+            limit,
+            lent,
+        ];
+        let by = format!("before {flow}");
+        node.starts(&by, &json!({}), &env, &sets);
+        assert_eq!(node.first_line(&by), format!("set {lent}"));
+        node.starts(flow, &json!({"read": ["/"], "online": true}), &env, &argv);
+        let said = node.first_line(flow);
+        let said: Value =
+            serde_json::from_str(&said).unwrap_or_else(|_| panic!("{flow} did not run: {said}"));
+        assert_eq!(said["connects"], reached, "{flow}");
+        let log = std::fs::read_to_string(machine.join("node.log")).unwrap();
+        assert_eq!(told(&log), logged, "{flow}: {log}");
+    }
+}
+
+/// What a worker finds where it stands, and whether it makes a file and a directory in the one
+/// named to it, beside the machine directory.
+#[cfg(target_os = "linux")]
+const STANDS: &str = r#"
+import json, os, socket, sys
+beside, record = sys.argv[1:]
+def does(what):
+    try:
+        what()
+        return True
+    except OSError:
+        return False
+def makes():
+    open(f"{beside}/new", "x").close()
+    os.mkdir(f"{beside}/made")
+print(json.dumps({
+    "stands": os.getcwd(), "makes": does(makes), "reads": does(lambda: open(record).close()),
+    "connects": [at for at in ["node.sock", "../node.sock"]
+                 if does(lambda: socket.socket(socket.AF_UNIX).connect(at))],
+}), flush=True)
+"#;
+
+/// What [`STANDS`] says of a worker of `fence` started in `cwd`, whose `HOME` is the node's.
+#[cfg(target_os = "linux")]
+fn stands(node: &mut Node, fence: &Value, cwd: &Path) -> Value {
+    let (beside, record) = (node.root.join("run"), node.machine().join("node.json"));
+    let [beside, record] = [&beside, &record].map(|one| one.to_str().unwrap());
+    let asked = json!({
+        "flow": "one", "fence": fence, "cwd": cwd,
+        "env": {"PATH": "/usr/bin:/bin", "HOME": node.root.join("home")},
+        "argv": ["/usr/bin/python3", "-c", STANDS, beside, record],
+    });
+    node.ok("flow.start", asked);
+    let said = node.first_line("one");
+    serde_json::from_str(&said).unwrap_or_else(|_| panic!("it did not run: {said}"))
+}
+
+// REQ-COGANCHOR-011: what a fence has its worker write is written, the machine directory in it, by
+// a link the runtime directory, kept apart.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs bubblewrap, and a user namespace in which a mount is allowed"]
+fn req_coganchor_011_a_worker_writes_around_the_machine_directory() {
+    is_lent_a_namespace();
+    for runtime in ["run", "linked"] {
+        let (dir, root) = Node::places();
+        std::os::unix::fs::symlink(root.join("run"), root.join("linked")).unwrap();
+        let line = Command::new(env!("CARGO_BIN_EXE_coganchor"));
+        let mut node = Node::of(dir, root, line, runtime);
+        let run = node.root.join("run");
+        let fence = json!({"rules": [["/", "read"], [run, "write"]], "online": true});
+        assert!(
+            has_bubblewrap(&node.root),
+            "bubblewrap alone holds a write whole around a private store"
+        );
+        let said = stands(&mut node, &fence, Path::new("/"));
+        assert_eq!(said["makes"], true, "{runtime}: {said}");
+        assert_eq!(said["reads"], false, "{runtime}: {said}");
+        assert!(run.join("new").is_file() && run.join("made").is_dir());
+    }
+}
+
+// REQ-COGANCHOR-011: a worker started in what its fence keeps from it runs, and not there.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs a user namespace in which a mount is allowed"]
+fn req_coganchor_011_a_worker_started_in_the_machine_directory_runs_at_home() {
+    is_lent_a_namespace();
+    let mut node = Node::new();
+    let within = node.machine().join("within");
+    std::fs::create_dir(&within).unwrap();
+    let fence = json!({"rules": [["/", "read"]], "online": true});
+    let said = stands(&mut node, &fence, &within);
+    assert_eq!(said["stands"], json!(node.root.join("home")), "{said}");
+    assert_eq!(said["connects"], json!([]), "{said}");
+}
+
+// REQ-COGANCHOR-011: root's worker is started where only what root may do leads to.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "needs root, which alone makes a directory of another user"]
+fn req_coganchor_011_a_worker_of_root_is_started_in_anothers_directory() {
+    assert!(nix::unistd::getuid().is_root(), "only root is to run this");
+    let mut node = Node::new();
+    let home = node.root.join("another");
+    let cwd = home.join("project");
+    std::fs::create_dir_all(&cwd).unwrap();
+    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o750)).unwrap();
+    for one in [&cwd, &home] {
+        std::os::unix::fs::chown(one, Some(1234), Some(1234)).unwrap();
+    }
+    let fence = json!({"rules": [["/", "read"]], "online": true});
+    let said = stands(&mut node, &fence, &cwd);
+    assert_eq!(said["stands"], json!(cwd), "{said}");
+}
+
+// REQ-COGANCHOR-011: a worker has its socket where the runtime directory is a short name for a path
+// longer than the address of a socket takes.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_a_worker_has_a_socket_beneath_a_long_path() {
+    let (dir, root) = Node::places();
+    let long = root.join("x".repeat(90));
+    std::fs::create_dir(&long).unwrap();
+    std::fs::remove_dir(root.join("run")).unwrap();
+    std::os::unix::fs::symlink(&long, root.join("run")).unwrap();
+    let line = Command::new(env!("CARGO_BIN_EXE_coganchor"));
+    let mut node = Node::of(dir, root, line, "run");
+    let machine = node.machine();
+    let env = json!({"PATH": "/usr/bin:/bin"});
+    let argv = ["/usr/bin/python3", "-c", FINDS, machine.to_str().unwrap()];
+    let mut fences = vec![
+        ("open", json!({})),
+        ("fenced", json!({"read": ["/"], "online": true})),
+    ];
+    if has_bubblewrap(&node.root) {
+        // Bubblewrap alone holds a write around the machine directory.
+        let rules = json!([[node.root, "read"], [machine, "read"], [long, "write"]]);
+        let around = json!({"rules": rules, "online": true});
+        fences.push(("around", around));
+    }
+    let cwd = node.root.join("home");
+    for (flow, fence) in fences {
+        let asked = json!({"flow": flow, "argv": argv, "env": env, "fence": fence, "cwd": cwd});
+        node.ok("flow.start", asked);
+        let said = node.first_line(flow);
+        let said: Value =
+            serde_json::from_str(&said).unwrap_or_else(|_| panic!("{flow} did not run: {said}"));
+        assert_eq!(said["own"], json!([true, true]), "{flow}");
+    }
+}
+
+// REQ-COGANCHOR-011: a worker's socket is served to it for as long as it runs, past the node that
+// serves it being another's to find: one that was started since has the machine directory.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_a_worker_has_its_socket_past_a_node_replaced() {
+    let mut node = Node::new();
+    let does = r#"
+import json, os, socket, time
+token, at = os.environ["HMZ_FLOW_CALLBACK"].split(":", 1)
+print("runs", flush=True)
+while not os.path.exists(os.environ["GO"]): time.sleep(0.02)
+one = socket.socket(socket.AF_UNIX)
+one.connect(at)
+hello = {"jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token}}
+one.sendall((json.dumps(hello) + "\nasked\n").encode())
+one.recv(1)
+"#;
+    let go = node.root.join("go");
+    let fence = json!({"rules": [["/", "read"]], "online": true});
+    let argv = ["/usr/bin/python3", "-c", does];
+    node.starts("one", &fence, &json!({"GO": go}), &argv);
+    assert_eq!(node.first_line("one"), "runs");
+
+    let record = node.machine().join("node.json");
+    let pid = |record: &Path| {
+        let said: Value = serde_json::from_slice(&std::fs::read(record).unwrap()).unwrap();
+        said["pid"].as_i64().unwrap() as i32
+    };
+    let first = pid(&record);
+    for name in ["node.json", "node.json.lock", "node.sock"] {
+        let at = node.machine().join(name);
+        let _ = std::fs::rename(&at, node.root.join(name));
+    }
+    let line = Command::new(env!("CARGO_BIN_EXE_coganchor"));
+    let second = Node::of(
+        tempfile::tempdir_in("/tmp").unwrap(),
+        node.root.clone(),
+        line,
+        "run",
+    );
+    assert_ne!(pid(&record), first);
+
+    std::fs::write(&go, "").unwrap();
+    let called = |one: &Value| one["method"] == "flow.callback";
+    while !node.told.iter().any(called) {
+        let said = node.hears();
+        node.told.push(said);
+    }
+    let asked = node.told.iter().find(|one| called(one)).unwrap();
+    assert_eq!(asked["params"], json!({"flow": "one", "line": "asked"}));
+    drop(second);
+    let _ = nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(first),
+        nix::sys::signal::Signal::SIGTERM,
     );
 }

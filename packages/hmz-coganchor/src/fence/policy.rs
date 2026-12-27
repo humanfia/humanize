@@ -118,14 +118,17 @@ pub(super) fn mount_points(mountinfo: &str, fstype: &str) -> io::Result<Vec<Stri
             .split(' ')
             .nth(4)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing mount point"))?;
-        found.push(
-            path.replace(r"\040", " ")
-                .replace(r"\011", "\t")
-                .replace(r"\012", "\n")
-                .replace(r"\134", "\\"),
-        );
+        found.push(unescaped(path));
     }
     Ok(found)
+}
+
+/// A path as `/proc/<pid>/mountinfo` writes it, read.
+pub(super) fn unescaped(path: &str) -> String {
+    path.replace(r"\040", " ")
+        .replace(r"\011", "\t")
+        .replace(r"\012", "\n")
+        .replace(r"\134", "\\")
 }
 
 /// Whether a fence that writes `written` (each where it leads) and reads `read` keeps this

@@ -230,6 +230,16 @@ struct State {
 }
 
 impl State {
+    /// Whether nothing is left for a process holding this to hold it for.
+    fn is_idle(&self) -> bool {
+        !(self.closed
+            || !self.frontends.is_empty()
+            || self.current.is_some()
+            || self.stopping.is_some()
+            || self.starting
+            || self.keeps)
+    }
+
     fn wakes(&self) {
         self.spoke.send_modify(|count| *count += 1);
     }
@@ -315,13 +325,7 @@ impl Host {
 
     /// Whether nothing is left for a process holding this to hold it for.
     pub fn is_idle(&self) -> bool {
-        let state = lock(&self.state);
-        !(state.closed
-            || !state.frontends.is_empty()
-            || state.current.is_some()
-            || state.stopping.is_some()
-            || state.starting
-            || state.keeps)
+        lock(&self.state).is_idle()
     }
 
     pub fn is_closed(&self) -> bool {
@@ -401,11 +405,26 @@ impl Host {
         self.chats(by, "", &said).await
     }
 
+    /// Closes this where it is idle and `may` allows it, and answers whether it did. Whoever comes
+    /// meanwhile either keeps it up or is refused as by one that has closed: never taken on and
+    /// let go of at once.
+    pub async fn closes_idle(self: &Arc<Self>, may: impl FnOnce() -> bool) -> bool {
+        self.is_idle() && may() && self.closes(true).await
+    }
+
     /// Closes every run here and lets every frontend go, telling each why, and waits a while
     /// for the runs to let go of what they made.
     pub async fn close(self: &Arc<Self>) {
+        self.closes(false).await;
+    }
+
+    /// Closes this, or answers false where it is to be idle for that and is not.
+    async fn closes(self: &Arc<Self>, only_idle: bool) -> bool {
         let (runs, until, sides) = {
             let mut state = lock(&self.state);
+            if only_idle && !state.is_idle() {
+                return false;
+            }
             let going: Vec<u64> = state.current.into_iter().chain(state.stopping).collect();
             let runs: Vec<_> = going
                 .iter()
@@ -444,6 +463,7 @@ impl Host {
         let ends = futures_util::future::join(self.runs_ended(), sides);
         let ends = tokio::time::timeout_at(until, ends);
         let _ = tokio::join!(self.desk.closes(), ends);
+        true
     }
 
     /// Waits a while longer for the runs of a host that is closed: one waits for its worker, and

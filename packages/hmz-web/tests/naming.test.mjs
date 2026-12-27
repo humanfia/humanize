@@ -28,6 +28,7 @@ const served = daemon({
 })
 const api = await import('../src/hmz/web/static/api.js')
 api.providers.splice(0, api.providers.length, { opens: () => true, open: (route, secret) => provider(served).open(route, secret) })
+const { naming } = await import('../src/hmz/web/static/names.js')
 const { readHarnesses } = await import('../src/hmz/web/static/pickers.js')
 const { modelFact, nousSaidChip } = await import('../src/hmz/web/static/chips/model.js')
 const accounts = await import('../src/hmz/web/static/views/settings/accounts.js')
@@ -82,4 +83,12 @@ test('what a view calls a harness once its name comes late', async (t) => {
     assert.equal(document.activeElement, typed)
     assert.equal(typed.value, 'half a thought')
   })
+})
+
+test('names read again that say the same are not written anew: a press may be on them', async () => {
+  let written = 0
+  const said = naming(el('span', {}), () => (written += 1))
+  body.append(said)
+  await readHarnesses()
+  assert.equal(written, 1)
 })

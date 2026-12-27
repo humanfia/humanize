@@ -194,10 +194,11 @@ rm -rf -- "$gone"
 /// so that a split index finds what it shares, and with its time, by which git knows a file that
 /// changed as the index was written. The commits are Humanize's, whoever the repository
 /// says commits, and never signed. A file git was told not to look at, or that is there though a
-/// sparse checkout leaves it out, is recorded as any other is. Of a directory `.hmz` or a link to one,
-/// wherever it is, and of whatever has that name at the top or where this is run, no more is recorded
-/// than the index has. What the index names and a partial clone left out is named all
-/// the same, as the clone itself names it.
+/// sparse checkout leaves it out, is recorded as any other is. Of a directory `.hmz`, wherever it is,
+/// and of a file that has that name at the top or where this is run, no more is recorded than the
+/// index has; a link of that name is recorded as any other, wherever it leads, or it would be gone
+/// once a rewind took away what it leads to. What the index names and a partial clone left out is
+/// named all the same, as the clone itself names it.
 pub const SNAPSHOT: &str = concat!(
     to_top!(),
     include_str!("looking.sh"),
@@ -222,14 +223,28 @@ kept=$($git commit-tree --no-gpg-sign $on -m "hmz: the index at snapshot $1" "$s
 # In whichever case, where names are the same in each.
 as=glob
 [ "$folds" != true ] || as=$as,icase
-named() { GIT_INDEX_FILE=$held $git ls-files -s -z -- ":($as)**/[.]hmz" "$@"; }
 looks "$held" "$held"
-# With what is in them, which goes from an index that is given a file or a link of the name.
-named ":($as)**/[.]hmz/**" >"$held.was"
 # As a pattern from its first byte on: git refuses to leave out by its name what it ignores.
 GIT_INDEX_FILE=$held $sees -c advice.addEmbeddedRepo=false add -A -- . ":(exclude,$as)**/[.]hmz/**"
-named >"$held.is"
+# What is in one goes from an index that is given a file or a link of the name.
+GIT_INDEX_FILE=$held $git -c core.quotePath=true diff-index --cached --no-abbrev --no-renames \
+  --ignore-submodules=none "$staged" -- ":($as)**/[.]hmz" ":($as)**/[.]hmz/**" >"$held.changed"
+# Of what changed, the entries on one side, each before a NUL.
+side() {
+  awk -v side="$1" '
+    side == "was" ? $5 != "A" : $5 != "D" {
+      name = $0
+      sub(/^[^\t]*/, "", name)
+      print side == "was" ? substr($1, 2) " " $3 name : $2 " " $4 name
+    }' "$held.changed" >"$held.raw"
+  GIT_INDEX_FILE=$held.side $git read-tree --empty
+  GIT_INDEX_FILE=$held.side $git update-index --index-info <"$held.raw"
+  GIT_INDEX_FILE=$held.side $git ls-files -s -z >"$held.$1"
+}
+side was
+side is
 # The name itself is of a file that is as others are, or of what is left out: as the index had it then.
+# A link is as others are wherever it leads, and what is behind one is elsewhere.
 back() {
   xargs -0 -n 1000 sh -c "$is_home"'
     tab=$(printf "\t") mode=$1; shift
@@ -237,6 +252,8 @@ back() {
       name=${one#*"$tab"}; rest=$name/ at=
       while case ${rest%%/*} in $hmz) false ;; esac; do at=$at${rest%%/*}/ rest=${rest#*/}; done
       at=$at${rest%%/*}
+      in=./$at
+      while [ "$in" != . ]; do [ ! -L "$in" ] || continue 2; in=${in%/*}; done
       [ -d "./$at" ] || is_home "$at" || continue
       if [ -n "$mode" ]; then one=${one#* }; one="$mode ${one%% *}$tab$name"; fi
       printf "%s\0" "$one"

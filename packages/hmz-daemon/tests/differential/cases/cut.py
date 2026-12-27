@@ -92,7 +92,10 @@ def cut(on: Side, held: str, cuts: Callable[[Side, Session], Session]) -> None:
     on.says("then", [one["how"] for one in rows()])
     for one in sorted(on.data.glob("hmz/epics/*/*/epic.jsonl")):
         began = json.loads(one.read_text().splitlines()[0])
-        on.named += [agent["name"] for agent in began["agents"]]
+        names = [agent["name"] for agent in began["agents"]]
+        on.named += names
+        # The host of the one cut short drew its names with nobody left to be told them.
+        on.drawn.append((began["attempt"], names))
 
 
 def daemon(on: Side, client: Session) -> Session:

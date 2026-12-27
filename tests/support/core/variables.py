@@ -590,13 +590,18 @@ def named(
         - askers
     ):
         askers |= more
+
+    def there(within: Path) -> set[str]:
+        """What the scripts of a module set, and those of the module it is a part of."""
+        return beside.get(within, set()) | beside.get(within.parent, set())
+
     whole: dict[Path, list[Named]] = {}
     for path, pieces in scripts:
         own = {name for one in pieces for name in _set_in(_uncommented(one.said))}
         for at, piece in enumerate(pieces):
             before = "\n".join(one.said for one in pieces[:at])
             if piece.file:
-                near = own | beside.get(piece.file.parent, set())
+                near = own | there(piece.file.parent)
                 found = (
                     named_in_shell(piece.said, before, near)
                     if piece.file.suffix not in READERS or piece.file.suffix == ".sh"
@@ -607,7 +612,7 @@ def named(
                 yield path, named_in_shell(piece.said, before, own)
     for path, text in texts.items():
         if path.suffix == ".sh" and path not in whole:
-            whole[path] = [named_in_shell(text, "", beside[path.parent])]
+            whole[path] = [named_in_shell(text, "", there(path.parent))]
         if passed := (handed or {}).get(path):
             yield path, named_in_python(read(path), passed)
             continue

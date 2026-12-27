@@ -238,8 +238,10 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
         case "session.natives":
             waits("mute")
             return natives()
-        case "turn.steer" if why := early():
-            raise base.RefusedError("SessionError", "Not yet.", refusal=why)
+        case "turn.steer":
+            waits("landing")
+            if why := early():
+                raise base.RefusedError("SessionError", "Not yet.", refusal=why)
         case "session.fence":
             return {"fence": None}
     return served(number, method, params)
