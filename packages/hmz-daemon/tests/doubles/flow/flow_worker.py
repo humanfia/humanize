@@ -27,6 +27,10 @@ Where these are there, as when its flow is imported or once it is told to stop:
 - `keeps`: it keeps its session in `kept.json`, which the next epic carries on.
 - `calls`: it calls the flow this names first, and fails where that is not to be had.
 - `deaf`: it does not say that its flow was given up, for as long as this is there.
+
+Started with `ANSWERS` it is watched as it says what it declares: that names a file, which gets a
+line of `<OF>-<method> <pid>` for each call once its answer was taken, and beside which it says
+nothing of its params for as long as `held/<OF>-params` is there.
 """
 
 import json
@@ -80,6 +84,21 @@ def said_of(task: str) -> str:
     if task == "works":
         return "wait"
     return task if task.startswith("do ") else f"echo {task}"
+
+
+def holds(method: str) -> None:
+    """Waits for as long as the answer to a call is held."""
+    if "ANSWERS" in os.environ:
+        held = Path(os.environ["ANSWERS"]).parent / "held"
+        while (held / f"{os.environ['OF']}-{method}").exists():
+            time.sleep(0.02)
+
+
+def was_taken(method: str) -> None:
+    """Tells that the answer to a call was."""
+    if "ANSWERS" in os.environ:
+        with Path(os.environ["ANSWERS"]).open("a") as told:
+            told.write(f"{os.environ['OF']}-{method} {os.getpid()}\n")
 
 
 def keeps(name: str, pid: int) -> None:
@@ -259,11 +278,13 @@ def main() -> None:
                 whose, running = running, None
             elif "id" in one:
                 whose = one["id"]
+                holds(one["method"].removeprefix("flow."))
                 said = answered(one["method"], one["params"])
             else:
                 continue
             if said:
                 asks("worker.done", {"id": whose, **said})
+                was_taken(one["method"].removeprefix("flow."))
     if (HERE / "lingers").exists():
         time.sleep(600)
 
