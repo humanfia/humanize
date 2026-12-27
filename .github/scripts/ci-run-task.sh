@@ -653,6 +653,7 @@ dispatch_task() {
     # Test hooks for unit-testing report mode locally.
     __test/pass) echo "test task passed" ;;
     __test/fail) echo "simulated failure output"; return 42 ;;
+    __test/garbled) printf 'no text: \377\n'; return 1 ;;
     __test/runtime) stat -c '%a %n' "$XDG_RUNTIME_DIR" ;;
     __test/first) sleep 1; ! compgen -G "$CI_TEST_MEETS/is.*" ;;
     __test/meets/*) meets "${task#__test/meets/}" ;;
@@ -835,6 +836,8 @@ tells_report() {
   "$(command -v python3 || command -v python)" - "$@" <<'PY'
 import json, os, sys
 at, task, status, code, seconds, tail, runtime, system, total, kept, out = sys.argv[1:]
+# A log may hold any bytes, and the end of it begins at any of them.
+tail = tail.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
 one = {"id": task, "status": status, "exit_code": int(code), "duration_s": int(seconds), "log_tail": tail}
 kept += "/ended.json"
 told = json.load(open(kept)) if os.path.exists(kept) else {}

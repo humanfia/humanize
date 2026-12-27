@@ -363,6 +363,7 @@ class _Daemon:
     def __init__(self, answers: dict[str, Any]) -> None:
         self.answers = answers
         self.calls: list[tuple[str, dict[str, Any]]] = []
+        self.limits: dict[str, float] = {}
         self.serve: Callable[[Any], None] | None = None
         self.closed = threading.Event()
 
@@ -378,7 +379,7 @@ class _Daemon:
         return _Pending(self.answers.get(method, {}))
 
     def call(self, method: str, params: dict[str, Any], timeout: float) -> Any:
-        del timeout
+        self.limits[method] = timeout
         return self.request(method, params).result()
 
     def tells(self, sub: str, message: dict[str, Any]) -> None:
@@ -434,6 +435,19 @@ def test_a_remote_link_asks_for_figures_where_told_to() -> None:
         {"workspace": "/w", "slot": "", "replay": True, "figures": True},
         None,
     )
+
+
+def test_an_attach_outlasts_the_start_of_the_host_it_is_to(
+    daemon_: _Daemon, tmp_path: Path
+) -> None:
+    """The daemon says after 40 s why a host did not come up, which is to be heard."""
+    client = _Client()
+    reached(tmp_path, "/w")
+    remote(mock.Mock(client=mock.Mock(return_value=client)), "box", "/w")
+
+    for limits in (daemon_.limits, client.limits):
+        limit = limits["epic.attach"]
+        assert limit is None or limit > 40
 
 
 def test_reached_names_a_frontend_nobody_named(
@@ -584,6 +598,7 @@ class _Client:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, dict[str, Any], str | None]] = []
+        self.limits: dict[str, float | None] = {}
         self.listener: Callable[[str, dict[str, Any]], None] | None = None
         self.ended = threading.Event()
         self.closed = False
@@ -599,7 +614,7 @@ class _Client:
         idem: str | None = None,
         seconds: float | None = None,
     ) -> Any:
-        del seconds
+        self.limits[method] = seconds
         self.calls.append((method, dict(params or {}), idem))
         if method == "epic.attach":
             assert self.listener is not None
