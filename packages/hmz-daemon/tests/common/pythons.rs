@@ -11,8 +11,19 @@ use super::daemon_bin;
 /// Puts a program at a place, which a shell runs.
 pub fn script(at: &Path, text: &str) {
     std::fs::create_dir_all(at.parent().unwrap()).unwrap();
-    std::fs::write(at, format!("#!/bin/sh\n{text}\n")).unwrap();
-    std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let (from, text) = (at.with_extension("text"), format!("#!/bin/sh\n{text}\n"));
+    std::fs::write(&from, text).unwrap();
+    std::fs::set_permissions(&from, std::fs::Permissions::from_mode(0o755)).unwrap();
+    copied(&from, at);
+    std::fs::remove_file(from).unwrap();
+}
+
+/// Copies a program that is run at once. Another process does: what a test beside this one starts
+/// holds all that this process has open until it is its own program, and none is run that somebody
+/// may write to.
+pub fn copied(from: &Path, to: &Path) {
+    let cp = Command::new("cp").arg("-p").args([from, to]).status();
+    assert!(cp.unwrap().success(), "{} is not copied", to.display());
 }
 
 /// What a script does to become a program as this test finds it, whatever `PATH` it is run with.
@@ -54,7 +65,7 @@ pub fn installed(bin: &Path, command: &Command) -> Command {
     let at = bin.join("hmz-daemon");
     // Not a symbolic link, which is followed to tell where a daemon is.
     if std::fs::hard_link(daemon_bin(), &at).is_err() {
-        std::fs::copy(daemon_bin(), &at).unwrap();
+        copied(daemon_bin().as_ref(), &at);
     }
     let mut same = Command::new(at);
     for (name, value) in command.get_envs() {
