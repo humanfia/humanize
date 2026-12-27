@@ -110,6 +110,8 @@ async fn those_that_are_not_ready_are_waited_for_together() {
         {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        // Its process is up before whoever waits for it may have begun to: that comes first.
+        tokio::task::yield_now().await;
         tokio::time::pause();
         tokio::time::advance(Duration::from_mins(1)).await;
         tokio::time::resume();
