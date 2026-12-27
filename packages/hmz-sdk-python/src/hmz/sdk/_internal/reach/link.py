@@ -33,8 +33,12 @@ if TYPE_CHECKING:
 
 __all__ = ["Link", "dialed", "reached", "remote"]
 
-#: How long the daemon is given to say hello back and attach.
+#: How long the daemon is given to say hello back.
 _PATIENCE = 10.0
+
+#: How long an attach may take: the host is started for it, which the daemon gives up after 40 s,
+#: as the one before it may have had to end first.
+_STARTING = 50.0
 
 #: The calls to an epic that are writes, which carry an `idem` of their own.
 _WRITES = frozenset(
@@ -586,8 +590,7 @@ def reached(
                 "replay": replay,
                 **({"figures": True} if figures else {}),
             },
-            # Starting a host is a fork and its handshake, each given as long.
-            timeout=_PATIENCE * 3,
+            timeout=_STARTING,
         )
     except (RpcError, Closed, TimeoutError) as why:
         peer.close()
@@ -717,7 +720,7 @@ def remote(
                 "replay": True,
                 **({"figures": True} if figures else {}),
             },
-            seconds=_PATIENCE * 3,
+            seconds=_STARTING,
         )
     except (Refused, TimeoutError) as why:
         client.close()
