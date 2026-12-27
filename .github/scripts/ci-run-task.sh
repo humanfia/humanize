@@ -437,6 +437,9 @@ whole() {
   local said skipped excused
   said="$(mktemp "${RUNNER_TEMP:-/tmp}/whole.XXXXXX")"
   uv run --frozen --all-extras pytest -rs --durations=10 "$@" 2>&1 | tee "$said" || return
+  # A runner has it print in colors, which would stand before the words counted here.
+  sed -E $'s/\x1b\\[[0-9;]*m//g' "$said" >"$said.plain"
+  said="$said.plain"
   skipped="$(sed -nE 's/^.*[^0-9]([0-9]+) skipped.*$/\1/p' "$said" | tail -n 1)"
   excused="$(awk -v why=": ${may_skip:-}" '
     /^SKIPPED \[[0-9]+\] / && length(why) > 2 && substr($0, length($0) - length(why) + 1) == why {
