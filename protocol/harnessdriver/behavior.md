@@ -653,6 +653,81 @@ WHILE a CLI of a session has its standard error open, the harness driver SHALL g
 - **WHEN** a CLI writes 10485760 bytes to its standard error and then its answer
 - **THEN** the CLI is never kept waiting, and its turn is answered once the owner reads again
 
+### Requirement: REQ-HRNDRV-040 An account's key kept from another address in omp, opencode and mimo
+
+WHEN a turn of the omp, opencode or mimo driver runs under an account that names no address, the driver SHALL start the CLI without `ANTHROPIC_BASE_URL`, without `OPENAI_BASE_URL` in opencode and mimo, and without `XAI_BASE_URL` in omp.
+
+#### Scenario: An xAI key in omp
+- **GIVEN** an omp account with an xAI key, and `XAI_BASE_URL` naming another host
+- **WHEN** a turn runs under that account
+- **THEN** the environment of the CLI has the account's `XAI_API_KEY` and no `XAI_BASE_URL`
+
+#### Scenario: An Anthropic key or token in omp
+- **GIVEN** an omp account with an Anthropic API key or a long-lived token, and `ANTHROPIC_BASE_URL` naming another host
+- **WHEN** a turn runs under that account
+- **THEN** the environment of the CLI has no `ANTHROPIC_BASE_URL`
+
+#### Scenario: An OpenAI key in opencode
+- **GIVEN** an opencode account with an OpenAI key, and `OPENAI_BASE_URL` naming another host
+- **WHEN** a turn runs under that account
+- **THEN** the environment of the CLI has the account's `OPENAI_API_KEY` and no `OPENAI_BASE_URL`
+
+#### Scenario: An OpenAI key in mimo
+- **GIVEN** a mimo account with an OpenAI key, and `OPENAI_BASE_URL` naming another host
+- **WHEN** a turn runs under that account
+- **THEN** the environment of the CLI has the account's `OPENAI_API_KEY` and no `OPENAI_BASE_URL`
+
+#### Scenario: An account that names an address
+- **GIVEN** an omp account of the way `env` that sets `XAI_API_KEY` and `XAI_BASE_URL`, and another `XAI_BASE_URL` exported
+- **WHEN** a turn runs under that account
+- **THEN** the environment of the CLI has the account's `XAI_BASE_URL`
+
+#### Scenario: No account
+- **GIVEN** `OPENAI_BASE_URL` and `OPENAI_API_KEY` exported
+- **WHEN** a turn of opencode runs under no account
+- **THEN** the environment of the CLI has both as they were exported
+
+### Requirement: REQ-HRNDRV-041 An account's AWS profile used in litellm
+
+WHEN a turn of the litellm driver runs under an account that names an AWS profile, the driver SHALL send Amazon no request that carries, or is signed with, a credential another variable of the environment names.
+
+#### Scenario: A token for Bedrock exported
+- **GIVEN** an account with an AWS profile, and `AWS_BEARER_TOKEN_BEDROCK` exported
+- **WHEN** a turn on a model of Bedrock's runtime runs under that account
+- **THEN** its request is signed with the keys of that profile
+- **AND** the token is in no request
+
+#### Scenario: A model of Bedrock Mantle
+- **GIVEN** an account with an AWS profile, and `AWS_BEARER_TOKEN_BEDROCK` exported
+- **WHEN** a turn on a model spelled `bedrock/mantle/...` runs under that account
+- **THEN** its request is signed with the keys of that profile
+
+#### Scenario: No account
+- **GIVEN** `AWS_BEARER_TOKEN_BEDROCK` and a region exported
+- **WHEN** a turn on a model of Bedrock's runtime runs under no account
+- **THEN** its request carries that token
+
+### Requirement: REQ-HRNDRV-042 Refusal where a variable would outrank an account's AWS profile
+
+IF a turn of the litellm driver runs under an account that names an AWS profile, and litellm would put a variable of the environment before that profile for the model of the turn, THEN the driver SHALL fail the turn with a message that names the variable, before it sends anything.
+
+#### Scenario: A key for the Claude platform exported
+- **GIVEN** an account with an AWS profile, and `ANTHROPIC_AWS_API_KEY` exported
+- **WHEN** a turn on a model spelled `bedrock/claude_platform/...` runs under that account
+- **THEN** the turn fails with a message that names `ANTHROPIC_AWS_API_KEY`
+- **AND** no request is sent
+
+#### Scenario: A role exported
+- **GIVEN** an account with an AWS profile, and `AWS_ROLE_NAME` exported
+- **WHEN** a turn on any model of Bedrock runs under that account
+- **THEN** the turn fails with a message that names `AWS_ROLE_NAME`
+- **AND** no request is sent
+
+#### Scenario: A key of another route
+- **GIVEN** an account with an AWS profile, and `ANTHROPIC_AWS_API_KEY` exported
+- **WHEN** a turn on a model of Bedrock's runtime runs under that account
+- **THEN** it is sent, signed with the keys of that profile
+
 ## Invariants
 
 ### Invariant: INV-HRNDRV-001 Manifest-only discovery safety

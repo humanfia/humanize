@@ -318,6 +318,9 @@ env:
     - MIMOCODE_CONFIG  # used by hmz's built-in mimo driver: the configuration it is started with
     - AWS_CONFIG_FILE  # used by hmz's built-in litellm driver, by boto3
     - AWS_SHARED_CREDENTIALS_FILE
+    - AWS_BEARER_TOKEN_BEDROCK  # used by hmz's built-in litellm driver: by litellm, under no account
+    - AWS_ROLE_NAME  # used by hmz's built-in litellm driver: the same; under an account of an AWS profile, whether it is set, for the turn to be refused
+    - ANTHROPIC_AWS_API_KEY  # the same
   write:
     # dynamic env var pattern: {account:variables} # the engine: set in a CLI from its account; every other of its kind removed
     - CLAUDE_CONFIG_DIR  # used by hmz's built-in claude driver: pointed at a virtual home
@@ -344,7 +347,9 @@ env:
     - GROK_MEMORY  # used by hmz's built-in grok driver: 0 when memory is off, 1 when scoped memory is enabled
     - GROK_FOLDER_TRUST  # used by hmz's built-in grok driver: 0, the workspace a turn works in trusted
     - GROK_CONFIG  # used by hmz's built-in grok driver: a gateway's headers laid over the overlay exported
-    - ANTHROPIC_BASE_URL  # used by hmz's built-in claude, qwen, opencode and mimo drivers: a way's endpoint
+    - ANTHROPIC_BASE_URL  # used by hmz's built-in claude, qwen, opencode and mimo drivers: a way's endpoint; by its omp driver: removed under an account that does not name it
+    - OPENAI_BASE_URL  # used by hmz's built-in opencode and mimo drivers: removed under an account that does not name it
+    - XAI_BASE_URL  # used by hmz's built-in omp driver: the same
     - CODEX_PROVIDER_URL  # used by hmz's built-in codex driver: a way through a gateway
     - CODEX_PROVIDER_KEY  # used by hmz's built-in codex driver: the same
     - OPENCODE_PERMISSION  # used by hmz's built-in opencode driver: what a turn is allowed
