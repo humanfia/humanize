@@ -603,8 +603,9 @@ impl Watch for Telling {
 
     fn wrote(&self, _session: &Arc<dyn AgentSession>, line: &str) {
         let mut state = lock(&self.host.state);
-        // A CLI may outlive its epic, and is not heard of in the next.
-        if !state.closed && state.held.contains_key(&self.run) {
+        // The line names no run. A CLI may outlive its epic, or be stopping still as the next starts,
+        // and is not heard of in that one.
+        if !state.closed && state.last == Some(self.run) {
             state.records("printed", json!({ "text": line }));
         }
     }
