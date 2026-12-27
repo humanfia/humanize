@@ -36,7 +36,7 @@ from .marks import _DROPS, _NO, _YES, Drop, _chip, _worded, switch, switched
 from .sheet import _ACT_DONE, Action, Key
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from typing import Any
 
     from pydantic.fields import FieldInfo
@@ -49,6 +49,7 @@ __all__ = [
     "Configures",
     "Declared",
     "budget_from",
+    "called_as",
     "declaration",
     "declared_of",
     "declared_soon",
@@ -615,6 +616,24 @@ def named_as(ref: str) -> str:
     """
     where, _, name = ref.partition(":")
     return where if name == where else ref
+
+
+def called_as(calls: Sequence[Mapping[str, Any]], of: str = "") -> str:
+    """The flows that are running, flow inside flow, as a line about them says them.
+
+    Args:
+      calls: The calls going of every run, those of the oldest run first.
+      of: The canonical ref of the newest run's flow, where only that run is meant, or "".
+
+    Returns:
+      The flows, innermost last. Of a run that has made no call yet, its flow alone.
+    """
+    if of:
+        own = [at for at, one in enumerate(calls) if one.get("parent") is None]
+        calls = calls[own[-1] :] if own else ()
+        if not calls or calls[0]["ref"] != of:
+            return named_as(of)
+    return " ▸ ".join(named_as(one["ref"]) for one in calls)
 
 
 def setting(config: BaseModel | None) -> list[str]:

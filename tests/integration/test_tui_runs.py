@@ -117,11 +117,20 @@ async def writes(task: str, *, agents: Agents, envs: Envs, params: FlowParams,
 """
 
 
+def all_ended(workspace: Path) -> list[str]:
+    """How each run in the workspace ended, as its record says, or "" while it has not."""
+    records = [(epic / JOURNAL).read_text().splitlines() for epic in epics(workspace)]
+    ends = [
+        [one for one in map(json.loads, said) if one.get("event") == "ended"]
+        for said in records
+    ]
+    return [str(said[0]["how"]) if said else "" for said in ends]
+
+
 def ended(workspace: Path) -> str:
-    """How the one run in the workspace ended, as its record says, or "" while it has not."""
-    (epic,) = epics(workspace)
-    said = [json.loads(one) for one in (epic / JOURNAL).read_text().splitlines()]
-    return next((str(one["how"]) for one in said if one.get("event") == "ended"), "")
+    """How the one run in the workspace ended, or "" while it has not."""
+    (how,) = all_ended(workspace)
+    return how
 
 
 async def test_a_line_is_the_task_and_the_agent_s_answer_is_drawn(
@@ -227,6 +236,37 @@ async def test_a_flow_forced_is_stopping_until_it_has_unwound(workspace: Path) -
         await until(pilot, lambda: ended(workspace) == "stopped", "the run to end")
         await until(pilot, lambda: app.refused_resume() == "", "the epic to be over")
         await until(pilot, lambda: "epic · ended" in screen(app), "that to be drawn")
+
+
+async def test_a_flow_started_while_another_unwinds_is_the_one_that_is_shown(
+    workspace: Path,
+) -> None:
+    """REQ-DAEMON-028: what is stopping holds up no other, and is not taken for it."""
+    own_flow(workspace, LINGERS)
+    app = Humanize(flow=OWN)
+    async with app.run_test(size=SIZE) as pilot:
+        await set_up_own_flow(pilot)
+        await typed(pilot, f"/flow {OWN} hello")
+        await shows(pilot, "heard hello")
+        await until(pilot, (workspace / "waits").exists, "the flow to wait")
+        await pilot.press("ctrl+c", "ctrl+c")
+        await until(pilot, (workspace / "unwinds").exists, "the flow to unwind")
+        await shows(pilot, "Stopping…")
+        (workspace / "waits").unlink()
+
+        await typed(pilot, f"/flow {OWN} again")
+        await shows(pilot, "heard again")
+        await until(pilot, (workspace / "waits").exists, "the next to wait")
+        # The one before is still stopping: it goes only after what comes here.
+        await shows(pilot, "s · ctrl+c twice to stop")
+        assert "Stopping…" not in screen(app)
+        assert "writes ▸ writes" not in screen(app), "neither called the other"
+
+        (workspace / "goes").touch()
+        await pilot.press("ctrl+c", "ctrl+c")
+        await until(
+            pilot, lambda: all_ended(workspace) == ["stopped"] * 2, "both to end"
+        )
 
 
 async def test_stop_ends_a_run_waiting_on_you_without_asking(workspace: Path) -> None:

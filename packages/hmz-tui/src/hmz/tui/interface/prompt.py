@@ -31,7 +31,7 @@ from hmz.tui.complete import Command, flow_names, hinted, offered, tagged
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.agents import reads
 from hmz.tui.pick.aichan import ai_scope
-from hmz.tui.pick.flowsetup import named_as
+from hmz.tui.pick.flowsetup import called_as
 from hmz.tui.settings import PAGES as _PAGES
 
 from .state import _DOT, _OUTWORLDER, _RULE, _YOURS, _escaped, _State
@@ -592,9 +592,9 @@ class _Prompt(_State):
                 else t("Waiting for {who}", who=escape(waits))
             )
             left = f"[$text-muted]{_SPINNER[0]} {waiting}{_DOT}{t('ctrl+c twice to stop')}[/]"
-        elif self._stopping is not None and not chat:
+        elif self._stopping is not None and self._run is None and not chat:
             # Forced or not, until it has ended: the next one is not to be started meanwhile
-            # by somebody who takes this one for over.
+            # by somebody who takes this one for over. One that was is what is shown.
             left = (
                 f"[$secondary]{bar}[/] {t('Stopping…')} "
                 f"[$text-muted]{escape(self._flowing())}[/]"
@@ -810,9 +810,9 @@ class _Prompt(_State):
           The flows, innermost last, and the one that is set up to run where none is running --
           which is what this line says with nothing going on.
         """
-        return (
-            " ▸ ".join(named_as(one["ref"]) for one in self._called) or self._flow_named
-        )
+        # Of the run that is going, where others are stopping still beside it.
+        of = self._run.ref if self._run is not None else ""
+        return called_as(self._called, of) or self._flow_named
 
     def _waiting_lines(self, beside: int = 0) -> list[str]:
         """What has been said to the flow and not taken yet, as the pin above the prompt.
