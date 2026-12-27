@@ -154,18 +154,19 @@ _FIND = (
 )
 
 #: Searches the files `_FIND` lists: with `rg --json` where there is `rg`, which is told to
-#: search hidden files too, to heed no `.ignore` file, which git knows nothing of, and to follow
-#: no link, and outside a repository to heed no ignore file at all and to leave `node_modules`
-#: out; else with `git grep` inside a repository; else with `grep`, which where it is not known
-#: to follow no link is given the files `find` lists, and where it knows no long option, as
-#: BusyBox's does not, those of them that hold no NUL byte. A file's name ends with a NUL where
-#: the grep can end it so, and else with the colon. The tool is first asked of no file at all,
-#: and a query or a glob it cannot read ends the search there, its error said.
+#: search hidden files too, to heed no settings of the user's, which may have it search other
+#: files, nor an `.ignore` file, which git knows nothing of, and to follow no link, and outside
+#: a repository to heed no ignore file at all and to leave `node_modules` out; else with
+#: `git grep` inside a repository; else with `grep`, which where it is not known to follow no
+#: link is given the files `find` lists, and where it knows no long option, as BusyBox's does
+#: not, those of them that hold no NUL byte. A file's name ends with a NUL where the grep can
+#: end it so, and else with the colon. The tool is first asked of no file at all, and a query or
+#: a glob it cannot read ends the search there, its error said.
 #: Arguments: the query, `F` or `E`, `i` or `s`, the glob, and how many lines to print.
 _SEARCH = (
     "q=$1; how=$2; case_=$3; glob=$4; most=$5; set --; "
     "if command -v rg >/dev/null 2>&1; then echo rg; "
-    "set -- --json --max-columns 1000 --max-columns-preview; "
+    "set -- --no-config --json --max-columns 1000 --max-columns-preview; "
     '[ "$how" = F ] && set -- "$@" --fixed-strings; '
     '[ "$case_" = i ] && set -- "$@" --ignore-case || set -- "$@" --case-sensitive; '
     '[ -n "$glob" ] && set -- "$@" --glob "$glob"; '
