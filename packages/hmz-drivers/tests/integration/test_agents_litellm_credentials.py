@@ -6,14 +6,18 @@ litellm itself makes the call; no request leaves this machine.
 from __future__ import annotations
 
 import enum
+import importlib
+import inspect
 import json
 import os
+import re
 import sys
 import threading
 import types
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Self
+from urllib.parse import parse_qs
 
 import pytest
 
@@ -23,6 +27,7 @@ from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )
+from hmz.harnessdrivers.engine import litellm_params
 from tests.support.litellm_calls import KEY, agent, refusing
 
 if TYPE_CHECKING:
@@ -176,54 +181,142 @@ def test_a_variable_that_is_empty_refuses_nothing(
     assert "Credential=MINEKEY/" in one.headers["authorization"]
 
 
-CONTAINER = (
-    "AWS_CONTAINER_CREDENTIALS_FULL_URI",
-    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
-)
+#: Each of botocore's own ways to look for a sign-in, first to last, for a session of a named
+#: profile: with what it signs in by.
+CHAIN = {
+    "assume-role": "the profile",
+    "assume-role-with-web-identity": "the profile",
+    "sso": "the profile",
+    "shared-credentials-file": "the profile",
+    "login": "the profile",
+    "custom-process": "the profile",
+    "config-file": "the profile",
+    "ec2-credentials-file": "AWS_CREDENTIAL_FILE",
+    "boto-config": "BOTO_CONFIG",
+    "container-role": "AWS_CONTAINER_CREDENTIALS_",
+    "iam-role": "AWS_EC2_METADATA_SERVICE_ENDPOINT",
+}
 
-_ASSUMED = """<AssumeRoleResponse><AssumeRoleResult><Credentials>
+#: The variables any of those reads that name a sign-in, by what each names here; `{}` is where
+#: one is served.
+SIGNING = {
+    "AWS_CREDENTIAL_FILE": f"AWSAccessKeyId=KEY-{OTHER}\nAWSSecretKey=fake\n",
+    "BOTO_CONFIG": (
+        f"[Credentials]\naws_access_key_id = KEY-{OTHER}\naws_secret_access_key = fake\n"
+    ),
+    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI": "/mine",
+    "AWS_CONTAINER_CREDENTIALS_FULL_URI": "http://{}/mine",
+    "AWS_EC2_METADATA_SERVICE_ENDPOINT": "http://{}/",
+}
+
+#: The files among them.
+FILES = ("AWS_CREDENTIAL_FILE", "BOTO_CONFIG")
+
+#: Every other variable any of those reads, by why it signs no turn of a named profile.
+BESIDE_A_PROFILE = {
+    "read where no profile is named": (
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SECURITY_TOKEN",
+        "AWS_SESSION_TOKEN",
+        "AWS_CREDENTIAL_EXPIRATION",
+        "AWS_ACCOUNT_ID",
+        "AWS_WEB_IDENTITY_TOKEN_FILE",
+        "AWS_ROLE_ARN",
+        "AWS_ROLE_SESSION_NAME",
+        "AWS_DEFAULT_PROFILE",
+        "AWS_PROFILE",
+    ),
+    "sent to a container alone": (
+        "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+        "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+    ),
+    "where the profile itself is kept": (
+        "AWS_CONFIG_FILE",
+        "AWS_SHARED_CREDENTIALS_FILE",
+        "AWS_LOGIN_CACHE_DIRECTORY",
+    ),
+    "how the machine's own role is asked for": (
+        "AWS_EC2_METADATA_DISABLED",
+        "AWS_EC2_METADATA_SERVICE_ENDPOINT_MODE",
+        "AWS_EC2_METADATA_V1_DISABLED",
+        "AWS_IMDS_USE_IPV6",
+        "AWS_METADATA_SERVICE_NUM_ATTEMPTS",
+        "AWS_METADATA_SERVICE_TIMEOUT",
+    ),
+}
+
+
+def test_every_way_boto3_signs_in_by_is_known() -> None:
+    """The lists above are those of the botocore installed: what is new there is placed here."""
+    session = importlib.import_module("botocore.session").Session(profile="mine")
+    held = importlib.import_module("botocore.credentials")
+    chain = held.create_credential_resolver(session).providers
+    sources = [
+        inspect.getsource(importlib.import_module(f"botocore.{name}"))
+        for name in ("credentials", "utils")
+    ]
+    said = {
+        name
+        for source in sources
+        for name in re.findall(r"""['"]((?:AWS|BOTO)_[A-Z0-9_]+)['"]""", source)
+    }
+    settings = importlib.import_module(
+        "botocore.configprovider"
+    ).BOTOCORE_DEFAUT_SESSION_VARIABLES
+    for source in sources:
+        for name in re.findall(r"get_config_variable\(\s*'(\w+)'", source):
+            variables = settings[name][1] if name in settings else None
+            said.update([variables] if isinstance(variables, str) else variables or ())
+
+    assert [one.METHOD for one in chain] == list(CHAIN)
+    assert said >= SIGNING.keys()
+    assert said - SIGNING.keys() == {
+        name for names in BESIDE_A_PROFILE.values() for name in names
+    }
+    # Beside those: files of the machine's own, which no variable names.
+    assert held.BotoProvider.DEFAULT_CONFIG_FILENAMES == ["/etc/boto.cfg", "~/.boto"]
+
+
+_ASSUMED = """<{0}Response><{0}Result><Credentials>
 <AccessKeyId>ROLEKEY</AccessKeyId><SecretAccessKey>fake</SecretAccessKey>
 <SessionToken>fake</SessionToken><Expiration>2099-01-01T00:00:00Z</Expiration>
-</Credentials></AssumeRoleResult></AssumeRoleResponse>"""
-
-
-def _profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, said: str) -> None:
-    """Has the profile `mine` hold a region and what is said, and nothing else sign in."""
-    (tmp_path / "aws").write_text("[default]\naws_access_key_id = DEFAULTKEY\n")
-    config = tmp_path / "config"
-    config.write_text(f"[profile mine]\nregion = eu-west-1\n{said}\n")
-    monkeypatch.setenv("AWS_CONFIG_FILE", str(config))
-    monkeypatch.setenv("HOME", str(tmp_path))
-    # A machine of Amazon's own has a sign-in too, which no variable names.
-    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+</Credentials></{0}Result></{0}Response>"""
 
 
 @pytest.fixture
-def container(
+def exported(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> Iterator[Callable[[str, str], list[str]]]:
-    """Has a variable name a container's sign-in, and `mine` hold what it is told.
+) -> Iterator[Callable[..., list[str]]]:
+    """Has variables of `SIGNING` name a sign-in, and `mine` hold a region and what it is told.
 
-    What it answers is each request for that sign-in and for a role, both answered here.
+    What it answers is each request for that sign-in, or for a role, all of them answered here.
     """
     asked: list[str] = []
 
     class Handler(BaseHTTPRequestHandler):
         def _answers(self, said: str) -> None:
-            asked.append(self.command)
-            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            asked.append(f"{self.command} {self.path}")
             self.send_response(200)
             self.send_header("Content-Length", str(len(said)))
             self.end_headers()
             self.wfile.write(said.encode())
 
         def do_GET(self) -> None:
+            if self.path.endswith("/security-credentials/"):
+                self._answers("role")
+                return
             held = {"AccessKeyId": f"KEY-{OTHER}", "SecretAccessKey": "fake"}
             until = {"Token": "fake", "Expiration": "2099-01-01T00:00:00Z"}
             self._answers(json.dumps({**held, **until}))
 
+        def do_PUT(self) -> None:
+            self._answers("fake")
+
         def do_POST(self) -> None:
-            self._answers(_ASSUMED)
+            body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+            (action,) = parse_qs(body)["Action"]
+            self._answers(_ASSUMED.format(action))
 
         def log_message(self, format: str, *args: object) -> None:  # noqa: A002 -- its name there
             del format, args
@@ -231,65 +324,122 @@ def container(
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     where = f"127.0.0.1:{server.server_port}"
 
-    def named(variable: str, profile: str) -> list[str]:
-        _profile(monkeypatch, tmp_path, profile)
+    def names(*variables: str, profile: str = "") -> list[str]:
+        (tmp_path / "aws").write_text("[default]\naws_access_key_id = DEFAULTKEY\n")
+        config = tmp_path / "config"
+        config.write_text(f"[profile mine]\nregion = eu-west-1\n{profile}\n")
+        monkeypatch.setenv("AWS_CONFIG_FILE", str(config))
+        monkeypatch.setenv("HOME", str(tmp_path))
         monkeypatch.setenv("AWS_ENDPOINT_URL_STS", f"http://{where}")
         fetcher = "botocore.utils.ContainerMetadataFetcher.IP_ADDRESS"
         monkeypatch.setattr(fetcher, where)
-        said = "/mine" if variable.endswith("RELATIVE_URI") else f"http://{where}/mine"
-        monkeypatch.setenv(variable, said)
+        if "AWS_EC2_METADATA_SERVICE_ENDPOINT" in variables:
+            monkeypatch.delenv("AWS_EC2_METADATA_DISABLED", raising=False)
+        else:
+            # A machine of Amazon's own has a sign-in too, which no variable names.
+            monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+        for variable in variables:
+            said = SIGNING[variable].replace("{}", where)
+            if variable in FILES:
+                at = tmp_path / variable
+                at.write_text(said)
+                said = str(at)
+            monkeypatch.setenv(variable, said)
         return asked
 
     with server:
         thread = threading.Thread(target=server.serve_forever)
         thread.start()
-        yield named
+        yield names
         server.shutdown()
         thread.join()
 
 
+#: What a profile may hold and boto3 still not sign in as it.
+UNSIGNED = {
+    "nothing": "",
+    "a-source-of-no-role": "credential_source = EcsContainer",
+    "an-empty-token-file": "web_identity_token_file =",
+    "a-role-of-an-empty-token-file": (
+        "role_arn = arn:aws:iam::123456789012:role/x\nweb_identity_token_file ="
+    ),
+}
+
+
 @pytest.mark.parametrize("model", [RUNTIME[0], MANTLE[0], RESPONSES[0]])
-@pytest.mark.parametrize("variable", CONTAINER)
-def test_an_account_whose_profile_has_no_keys_is_not_signed_in_by_a_container(
+@pytest.mark.parametrize("profile", UNSIGNED)
+@pytest.mark.parametrize("variable", SIGNING)
+def test_an_account_whose_profile_has_no_sign_in_is_given_no_other(
     monkeypatch: pytest.MonkeyPatch,
     sent: list[httpx.Request],
-    container: Callable[[str, str], list[str]],
+    exported: Callable[..., list[str]],
     variable: str,
+    profile: str,
     model: str,
 ) -> None:
     """REQ-HRNDRV-041, REQ-HRNDRV-042: a variable litellm would sign in with instead."""
-    asked = container(variable, "")
+    asked = exported(variable, profile=UNSIGNED[profile])
 
     why = _takes(agent(monkeypatch, "bedrock", model))
 
     assert variable in why
+    assert OTHER not in why
     assert sent == []
     assert asked == []
+
+
+@pytest.mark.parametrize("profile", UNSIGNED)
+@pytest.mark.parametrize("variable", SIGNING)
+def test_boto3_would_sign_in_by_each_variable_that_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+    sent: list[httpx.Request],
+    exported: Callable[..., list[str]],
+    variable: str,
+    profile: str,
+) -> None:
+    """Were a turn not refused, it would be somebody else's: no variable is refused for nothing."""
+
+    def nothing(*_: object, **__: object) -> str:
+        return ""
+
+    exported(variable, profile=UNSIGNED[profile])
+    monkeypatch.setattr(litellm_params, "outranking", nothing)
+
+    _takes(agent(monkeypatch, "bedrock", RUNTIME[0]))
+
+    (one,) = sent
+    assert f"Credential=KEY-{OTHER}/" in one.headers["authorization"]
+
+
+ROLE = "role_arn = arn:aws:iam::123456789012:role/x\n"
 
 
 @pytest.mark.parametrize(
     ("profile", "key"),
     [
         ("aws_access_key_id = OWNKEY\naws_secret_access_key = fake", "OWNKEY"),
-        (
-            """role_arn = arn:aws:iam::123456789012:role/x
-credential_source = EcsContainer""",
-            "ROLEKEY",
-        ),
+        ("credential_process = {process}", "OWNKEY"),
+        (f"{ROLE}web_identity_token_file = {{token}}", "ROLEKEY"),
+        (f"{ROLE}credential_source = EcsContainer", "ROLEKEY"),
+        (f"{ROLE}credential_source = Ec2InstanceMetadata", "ROLEKEY"),
     ],
-    ids=["keys", "the-container"],
+    ids=["keys", "a-process", "a-token-file", "the-container", "the-machine"],
 )
-@pytest.mark.parametrize("variable", CONTAINER)
-def test_an_account_whose_profile_signs_in_goes_on_beside_a_container(
+def test_an_account_whose_profile_signs_in_goes_on_beside_every_variable(
     monkeypatch: pytest.MonkeyPatch,
     sent: list[httpx.Request],
-    container: Callable[[str, str], list[str]],
-    variable: str,
+    exported: Callable[..., list[str]],
+    tmp_path: Path,
     profile: str,
     key: str,
 ) -> None:
-    """REQ-HRNDRV-041: the profile's own sign-in, a container's where it asks for that."""
-    container(variable, profile)
+    """REQ-HRNDRV-041: the profile's own sign-in, another's only where it asks for that."""
+    token, process = tmp_path / "token", tmp_path / "process.py"
+    token.write_text("fake")
+    said = {"Version": 1, "AccessKeyId": "OWNKEY", "SecretAccessKey": "fake"}
+    process.write_text(f"print({json.dumps(said)!r})\n")
+    runs = f"{sys.executable} {process}"
+    exported(*SIGNING, profile=profile.format(token=token, process=runs))
 
     _takes(agent(monkeypatch, "bedrock", RUNTIME[0]))
 
@@ -297,65 +447,21 @@ def test_an_account_whose_profile_signs_in_goes_on_beside_a_container(
     assert f"Credential={key}/" in one.headers["authorization"]
 
 
-#: What an older file with a sign-in of somebody else's holds, by the variable that names it.
-OLDER = {
-    "AWS_CREDENTIAL_FILE": f"AWSAccessKeyId=KEY-{OTHER}\nAWSSecretKey=fake\n",
-    "BOTO_CONFIG": (
-        f"[Credentials]\naws_access_key_id = KEY-{OTHER}\naws_secret_access_key = fake\n"
-    ),
-}
-
-
-@pytest.mark.parametrize("model", [RUNTIME[0], MANTLE[0]])
-@pytest.mark.parametrize("variable", OLDER)
-def test_an_account_whose_profile_has_no_keys_is_not_signed_in_by_an_older_file(
-    monkeypatch: pytest.MonkeyPatch,
-    sent: list[httpx.Request],
-    tmp_path: Path,
-    variable: str,
-    model: str,
-) -> None:
-    """REQ-HRNDRV-041, REQ-HRNDRV-042: a variable litellm would sign in with instead."""
-    _profile(monkeypatch, tmp_path, "")
-    (tmp_path / "older").write_text(OLDER[variable])
-    monkeypatch.setenv(variable, str(tmp_path / "older"))
-
-    why = _takes(agent(monkeypatch, "bedrock", model))
-
-    assert variable in why
-    assert sent == []
-
-
-@pytest.mark.parametrize("variable", OLDER)
-def test_an_account_whose_profile_has_keys_goes_on_beside_an_older_file(
-    monkeypatch: pytest.MonkeyPatch,
-    sent: list[httpx.Request],
-    tmp_path: Path,
-    variable: str,
-) -> None:
-    """REQ-HRNDRV-041: the profile's own keys."""
-    _profile(
-        monkeypatch,
-        tmp_path,
-        "aws_access_key_id = OWNKEY\naws_secret_access_key = fake",
-    )
-    (tmp_path / "older").write_text(OLDER[variable])
-    monkeypatch.setenv(variable, str(tmp_path / "older"))
-
-    _takes(agent(monkeypatch, "bedrock", RUNTIME[0]))
-
-    (one,) = sent
-    assert "Credential=OWNKEY/" in one.headers["authorization"]
-
-
 @pytest.mark.parametrize(
-    "held", [None, "[Boto]\nproxy =\n[Credentials]\ngs_oauth2_refresh_token = fake\n"]
+    "held",
+    [
+        None,
+        "[Boto]\nproxy =\n[Credentials]\ngs_oauth2_refresh_token = fake\n",
+    ],
 )
 def test_an_older_file_without_keys_of_amazon_refuses_nothing(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, held: str | None
+    monkeypatch: pytest.MonkeyPatch,
+    exported: Callable[..., list[str]],
+    tmp_path: Path,
+    held: str | None,
 ) -> None:
     """What gsutil keeps for Google is no reason to stop a turn, nor is a file not there."""
-    _profile(monkeypatch, tmp_path, "")
+    exported()
     if held is not None:
         (tmp_path / "older").write_text(held)
     monkeypatch.setenv("BOTO_CONFIG", str(tmp_path / "older"))
@@ -365,6 +471,58 @@ def test_an_older_file_without_keys_of_amazon_refuses_nothing(
     # Nothing else signs in here: it got as far as looking for that.
     assert "Unable to locate credentials" in why
     assert "BOTO_CONFIG" not in why
+
+
+@pytest.mark.parametrize("disabled", ["true", "True"])
+@pytest.mark.parametrize("empty", [False, True])
+def test_a_server_of_the_machine_s_role_that_is_not_asked_refuses_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    exported: Callable[..., list[str]],
+    disabled: str,
+    empty: bool,
+) -> None:
+    variable = "AWS_EC2_METADATA_SERVICE_ENDPOINT"
+    asked = exported(variable)
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", disabled)
+    if empty:
+        monkeypatch.setenv(variable, "")
+
+    why = _takes(agent(monkeypatch, "bedrock", RUNTIME[0]))
+
+    assert "Unable to locate credentials" in why
+    assert asked == []
+
+
+@pytest.mark.parametrize(
+    "profile", ["", f"aws_access_key_id = {KEY}\naws_secret_access_key = x"]
+)
+def test_the_other_variables_boto3_reads_sign_no_turn_of_a_profile(
+    monkeypatch: pytest.MonkeyPatch,
+    sent: list[httpx.Request],
+    exported: Callable[..., list[str]],
+    tmp_path: Path,
+    profile: str,
+) -> None:
+    """REQ-HRNDRV-041: those of a sign-in that boto3 takes where no profile is named."""
+    asked = exported(profile=profile)
+    token = tmp_path / "token"
+    token.write_text(OTHER)
+    for name in (
+        *BESIDE_A_PROFILE["read where no profile is named"],
+        *BESIDE_A_PROFILE["sent to a container alone"],
+    ):
+        monkeypatch.setenv(name, str(token) if name.endswith("_FILE") else OTHER)
+
+    why = _takes(agent(monkeypatch, "bedrock", RUNTIME[0]))
+
+    assert asked == []
+    assert OTHER not in _said(sent)
+    if profile:
+        (one,) = sent
+        assert f"Credential={KEY}/" in one.headers["authorization"]
+    else:
+        assert "Unable to locate credentials" in why
+        assert sent == []
 
 
 # -------------------------------------------------------------------------------- a key's
