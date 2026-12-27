@@ -20,6 +20,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
+import os
 import platform
 import shutil
 import subprocess
@@ -27,6 +28,7 @@ import sys
 import uuid
 from typing import TYPE_CHECKING
 
+from hmz.model.verses import plain
 from hmz.places import cache
 
 from .finding import DIRECTORIES, Driver
@@ -67,6 +69,54 @@ def site(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
     return cache() / DIRECTORIES[said.type] / said.id / digest[:16] / "site"
 
 
+def _names_no_variable(said: EnvDriver | HarnessDriver) -> None:
+    """Refuses what depends on a URL that `uv` would fill in from the environment.
+
+    The host of the URL would be told what the variable is set to. Asked where they are to be
+    installed, and not as the manifest is read: one whose dependencies are there goes on.
+
+    Raises:
+      OSError: For a dependency whose URL holds `${`.
+    """
+    from packaging.requirements import Requirement
+
+    for one in said.dependencies:
+        if "${" in (Requirement(one).url or ""):
+            raise OSError(
+                f"{said.id} depends on what cannot be installed: {plain(one)!r} may name no "
+                "variable of the environment"
+            )
+
+
+def _around(said: EnvDriver | HarnessDriver) -> tuple[dict[str, str], str]:
+    """What `uv` is started in, and what to say where it fails, for what a driver depends on.
+
+    A driver's author names that, not the user, so the git `uv` starts for a `git+` URL is told
+    what any is of a repository somebody else named (:func:`hmz.runtime.flowing.signing.told`).
+    One `uv` fetches them all, so a token of GitHub's is there only where GitHub has each.
+    Where none has a URL no git is started, and all come from an index the user's settings name:
+    `uv` is started as this process was.
+    """
+    from packaging.requirements import Requirement
+
+    from hmz.runtime.flowing.signing import is_github, narrowed, unsigned
+
+    urls = [url for one in said.dependencies if (url := Requirement(one).url)]
+    if not urls:
+        return dict(os.environ), ""
+    of_git = [url.removeprefix("git+") for url in urls if url.startswith("git+")]
+    github = bool(of_git) and all(is_github(one) for one in of_git)
+    # In place of `-c core.askPass=`, which is nothing `uv` could be given for its git.
+    asks_nobody = {
+        "GIT_CONFIG_COUNT": "1",
+        "GIT_CONFIG_KEY_0": "core.askPass",
+        "GIT_CONFIG_VALUE_0": "",
+    }
+    return narrowed(github=github) | asks_nobody, (
+        unsigned(github=github) if of_git else ""
+    )
+
+
 def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
     """What a driver depends on, installed where it is not yet.
 
@@ -77,18 +127,20 @@ def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
       Its :func:`site`, there, or None for one that depends on nothing.
 
     Raises:
-      OSError: If `uv` is not there, or cannot install them.
+      OSError: If `uv` is not there, or cannot install them, or one may not be installed.
     """
     said = driver.manifest if isinstance(driver, Driver) else driver
     at = site(said)
     if at is None or at.is_dir():
         return at
+    _names_no_variable(said)
     uv = shutil.which("uv")
     if uv is None:
         raise OSError(
-            f"{said.id} depends on {', '.join(said.dependencies)}, and installing them "
+            f"{said.id} depends on {', '.join(map(plain, said.dependencies))}, and installing them "
             "takes uv, which is not on PATH"
         )
+    around, unsigned = _around(said)
     held = at.parent
     held.parent.mkdir(parents=True, exist_ok=True)
     beside = held.parent / f".{held.name}.{uuid.uuid4().hex}"
@@ -107,6 +159,7 @@ def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
                     *said.dependencies,
                 ],
                 cwd=held.parent,  # Never read project configuration from the working directory.
+                env=around,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
@@ -122,6 +175,7 @@ def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
             raise OSError(
                 f"uv could not install what {said.id} depends on: "
                 + (" ".join(told[-3:]) if told else f"exit {done.returncode}")
+                + unsigned
             )
         try:
             beside.rename(held)
