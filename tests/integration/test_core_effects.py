@@ -9,15 +9,22 @@ run does is held where each unit runs.
 from __future__ import annotations
 
 import ast
-import re
+from functools import cache
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 import yaml
 
-if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator
+from tests.support.core.constants import Source, read
+from tests.support.core.variables import (
+    REFUSED,
+    built,
+    named,
+    named_in_python,
+    named_in_rust,
+    named_in_shell,
+    sources,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -38,368 +45,96 @@ PACKAGES = {
 #: `{account:variables}`.
 ACCOUNTS = ("packages/hmz-daemon/src/accounts/profile.rs",)
 
-#: What has a program read a variable its source does not name.
-IMPLIED = {"from_default_env": "RUST_LOG", "Builder::from_env": "RUST_LOG"}
 
-#: What is a shell's own, and in no environment.
-SHELL = {"IFS", "PPID"}
+#: The modules of a package that run in a program of another's, by the units that judge them.
+#: `hmz.coganchor.litellm_params` answers for the litellm harness driver, in its process; nothing
+#: of hmz-coganchor itself imports it.
+ELSEWHERE = {
+    "packages/hmz-coganchor/src/hmz/coganchor/litellm_params.py": ("harnessdriver",),
+}
 
-#: What a script takes away.
-_UNSET = re.compile(r"\bunset(?: -v)?((?: [A-Z][A-Z0-9_]*)+)")
+#: The functions that ask an environment that is no process's own, but what a turn of an account
+#: is to run under, handed in. What they ask it for are the account's variables, which
+#: `protocol/harnessdriver/effects.yaml` gives as `{account:variables}`.
+HANDED = {
+    "packages/hmz-coganchor/src/hmz/coganchor/backends.py": ("reachable",),
+    "packages/hmz-coganchor/src/hmz/coganchor/homes.py": ("real",),
+    "packages/hmz-coganchor/src/hmz/coganchor/models.py": ("_pointed", "_secret"),
+}
 
-#: What a shell writes itself as it goes to a directory. Until then it may say what whoever started
-#: the shell named the directory by.
-GONE = {"PWD", "OLDPWD"}
+#: The variables that only some functions of a module read, which the packages hold a copy of
+#: each: where nothing in a package calls those, its programs do not read them.
+COPIED = {
+    "places": {
+        "HUMANIZE_HOME": ("former_homes", "location_environment"),
+        "XDG_CACHE_HOME": ("cache", "location_environment"),
+    },
+    "unix": {"HUMANIZE_AICHAN_LINK": ("linked",)},
+}
 
-#: The one use of it before that: in the words of a refusal, by which nothing is decided. A shell
-#: has set it by itself as it starts.
-REFUSED = 'echo "$PWD is not in a git worktree" >&2; exit 3'
-
-_TEST_BUILD = re.compile(r"#\[cfg\((?:test|all\(test\b.*)\)\]")
-_REMARK = re.compile(r"\s//.*")
-_MODULE = re.compile(r"(?:pub(?:\([^)]*\))? )?mod (\w+);")
-_ASKED = re.compile(r"\b(?:var|var_os)\(\s*\"([A-Z][A-Z0-9_]*)\"")
-_SET = re.compile(
-    r"\b(?:set_var|remove_var|env|env_remove|env\w*\s*\.(?:insert|remove))"
-    r"\(\s*\"([A-Z][A-Z0-9_]*)\""
-)
-_NAMED = re.compile(r"const \w+: &str = \"([A-Z][A-Z0-9]*_[A-Z0-9_]+)\"")
-_ENVIRON = re.compile(r"(?:os\.)?environ")
-
-#: A word of a shell's, and the names an `export` is given, each with what it is set to or not.
-_WORD = r"(?:\"[^\"]*\"|'[^']*'|[^\s;)\"'])*"
-_EXPORT = re.compile(rf"\bexport((?:[ \t]+(?:\\\n\s*)?[A-Za-z_]\w*(?:={_WORD})?)+)")
-_GIVEN = re.compile(rf"(?:^|\s)([A-Za-z_]\w*)(?:={_WORD})?")
-#: What is set for one command, which its name follows.
-_BEFORE = re.compile(rf"(?<![\w\"'.-])([A-Z]+_[A-Z0-9_]+)={_WORD}[ \t]+(?=[a-z$A-Z])")
-#: What a script sets where a command may begin, one after another.
-_ASSIGNED = re.compile(
-    r"(?:^|[;&|(]|\b(?:then|do|else)\s)[ \t]*"
-    rf"((?:[A-Za-z_]\w*={_WORD}[ \t]*)*[A-Z][A-Z0-9_]*=)",
-    re.MULTILINE,
-)
-_USED = re.compile(r"\$\{?([A-Z][A-Z0-9_]+)")
-
-#: A `cd` no subshell, function or condition holds: at the margin.
-_GOES = re.compile(r"^cd ", re.MULTILINE)
-#: The names in small letters a script uses, and the ways it sets one.
-_SMALL = re.compile(r"\$\{?([a-z_]*[a-z]\w*)")
-_SETS = re.compile(
-    r"(?<![\w$-])(?<!-v )([a-z_]*[a-z]\w*)=|\bfor (\w+)|\bread((?: -r)?(?: \w+)+)"
-)
-
-#: A string a Rust source holds, by its name; what it is put together of; and a macro of those.
-_TEXT = re.compile(r"\bconst \w+: &(?:'static )?str = ")
-_MACRO = re.compile(r"\bmacro_rules! (\w+) \{\s*\(\) => \{")
-_PIECE = re.compile(
-    r"include_str!\(\"(?P<file>[^\"]+)\"\)|r#\"(?P<raw>.*?)\"#"
-    r"|\"(?P<said>(?:[^\"\\]|\\.)*)\"|(?P<macro>\w+)!\(\)|(?P<end>[;}])",
-    re.DOTALL,
-)
-
-
-class Piece(NamedTuple):
-    """A part of a script: the file it is, where it is one, and what it says."""
-
-    file: Path | None
-    said: str
-
-
-class Named(NamedTuple):
-    """The variables a source names: those it sets, for itself or what it starts, and all."""
-
-    set: set[str]
-    all: set[str]
-
-
-def _built(source: str) -> tuple[str, set[str]]:
-    """Rust source as a build that is no test's has it, and the modules only a test's has.
-
-    Each item a test build alone holds ends where rustfmt puts its end: at the first line as far
-    in as it began that ends one. Where that is not so, more is read and not less.
-    """
-    kept: list[str] = []
-    tested: set[str] = set()
-    lines = iter(source.splitlines())
-    for line in lines:
-        if line.lstrip().startswith("//"):
-            continue
-        if not _TEST_BUILD.match(line.lstrip()):
-            kept.append(line)
-            continue
-        margin = line[: len(line) - len(line.lstrip())]
-        beside = _TEST_BUILD.sub("", line, count=1).strip()
-        item: str | None = margin + beside if beside else next(lines, None)
-        while item is not None:
-            said = item[len(margin) :] if item.startswith(margin) else ""
-            said = _REMARK.sub("", said).rstrip()
-            if module := _MODULE.match(said):
-                tested.add(module[1])
-            if said[:1] not in ("", " ", "#", "/") and said[-1] in ";,}":
-                break
-            item = next(lines, None)
-    return "\n".join(kept), tested
-
-
-def _named_in_rust(source: str) -> Named:
-    """The variables Rust source names, what only a test build holds left out."""
-    said, _ = _built(source)
-    implied = {name for how, name in IMPLIED.items() if how in said}
-    exported = {
-        name
-        for given in _EXPORT.findall(said)
-        for name in _GIVEN.findall(given)
-        if name.isupper()
-    }
-    changed = {*_SET.findall(said), *_BEFORE.findall(said), *exported} - SHELL
-    return Named(
-        changed, {*changed, *_ASKED.findall(said), *_NAMED.findall(said), *implied}
-    )
-
-
-def _uncommented(source: str) -> str:
-    return "\n".join(
-        line for line in source.splitlines() if not line.lstrip().startswith("#")
-    )
-
-
-def _set_in(said: str) -> set[str]:
-    """The names in small letters a script sets, or reads something into."""
-    return {
-        name
-        for one in _SETS.findall(said)
-        for each in one
-        for name in each.split()
-        if name != "-r"
-    }
-
-
-def _named_in_shell(
-    source: str, before: str = "", elsewhere: Collection[str] = ()
-) -> Named:
-    """The variables a script names: what it exports, or sets for a command, and what it uses.
-
-    One in small letters is not told of where the same script sets it before it exports it: it
-    goes from the script to shells of its own, nobody else reads it, and a manifest has no form
-    for it. One used that no script sets can only come from outside, and is.
-
-    `PWD` is not told of after a `cd` of the script's own: the shell has written it by then.
-
-    Args:
-      source: What the script, or a file of it, says.
-      before: What the script says before that file.
-      elsewhere: The names in small letters that the scripts beside it set, which the program may
-        put together with this one as it runs.
-    """
-    before, said = _uncommented(before), _uncommented(source).replace(REFUSED, "")
-    exported: set[str] = set()
-    for one in _EXPORT.finditer(said):
-        own = _set_in(f"{before}\n{said[: one.end()]}")
-        exported |= {*_GIVEN.findall(one[1])} - own
-    held = {
-        *re.findall(r"\b([A-Z]+_[A-Z0-9_]+)=", said),
-        *(
-            name
-            for one in _ASSIGNED.findall(said)
-            for name in re.findall(r"(?:^|\s)([A-Z][A-Z0-9_]*)=", one)
+#: What a key that its source does not tell may be, all of it: each is judged by its name.
+TOLD = {
+    "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/dsh/skilling.py": {
+        "<key>": ("DSH_HOME", "DSH_AGENTS_HOME", "DSH_BUNDLED_SKILL_DIR"),
+    },
+    "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/opencode/opencode_agent.py": {
+        "<named>": ("OPENCODE_CONFIG_CONTENT", "MIMOCODE_CONFIG_CONTENT"),
+        "<f'{variable}_CONFIG'>": ("OPENCODE_CONFIG", "MIMOCODE_CONFIG"),
+        "<f'{variable}_CONFIG_CONTENT'>": (
+            "OPENCODE_CONFIG_CONTENT",
+            "MIMOCODE_CONFIG_CONTENT",
         ),
-        *(name for one in _UNSET.findall(said) for name in one.split()),
-    }
-    used = {
-        one[1]
-        for one in _USED.finditer(said)
-        if one[1] not in GONE or not _GOES.search(f"{before}\n{said[: one.start()]}")
-    }
-    unset = {*_SMALL.findall(said)} - _set_in(f"{before}\n{said}") - {*elsewhere}
-    changed = {*exported, *held} - SHELL
-    return Named(changed, {*changed, *used, *unset} - SHELL)
+    },
+}
 
+_SUITES = "the names of two TLS suites"
+_DROPPED = "left out of what is handed on, by its name, and neither read nor set"
 
-def _pieces(source: str, at: Path, start: int, made: dict[str, int]) -> Iterator[Piece]:
-    """What the string that starts there is put together of, in order."""
-    for one in _PIECE.finditer(source, start):
-        if one["end"]:
-            return
-        if one["file"]:
-            path = (at.parent / one["file"]).resolve()
-            yield Piece(path, path.read_text())
-        elif one["macro"]:
-            if one["macro"] in made:
-                yield from _pieces(source, at, made[one["macro"]], made)
-        else:
-            yield Piece(None, one["raw"] or one["said"] or "")
-
-
-def _scripts(source: str, at: Path) -> Iterator[list[Piece]]:
-    """The strings a Rust source holds that a file is put into, each by what it is made of."""
-    source, _ = _built(source)
-    made = {one[1]: one.end() for one in _MACRO.finditer(source)}
-    for one in _TEXT.finditer(source):
-        pieces = list(_pieces(source, at, one.end(), made))
-        if any(piece.file for piece in pieces):
-            yield pieces
-
-
-def _keys(node: ast.expr) -> set[str]:
-    """The names a dictionary written out holds."""
-    if not isinstance(node, ast.Dict):
-        return set()
-    return {
-        key.value
-        for key in node.keys
-        if isinstance(key, ast.Constant) and isinstance(key.value, str)
-    }
-
-
-def _is_environ(node: ast.expr, copies: set[str]) -> bool:
-    said = ast.unparse(node)
-    return said in copies or _ENVIRON.fullmatch(said) is not None
-
-
-def _given(node: ast.expr, copies: set[str]) -> set[str] | None:
-    """The names a copy of the environment is given as it is made, or None for what is none."""
-    match node:
-        case ast.Call(func=ast.Name("dict"), args=[of, *_], keywords=keywords):
-            within = set[str]() if _is_environ(of, copies) else _given(of, copies)
-            if within is not None:
-                return within | {one.arg for one in keywords if one.arg}
-        case ast.Call(func=ast.Attribute(value=of, attr="copy")):
-            return set() if _is_environ(of, copies) else _given(of, copies)
-        case ast.Dict(keys=keys, values=values):
-            whole = [of for key, of in zip(keys, values, strict=True) if key is None]
-            if any(_is_environ(of, copies) for of in whole):
-                return _keys(node)
-        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
-            sides = [
-                set[str]() if _is_environ(one, copies) else _given(one, copies)
-                for one in (left, right)
-            ]
-            if sides != [None, None]:
-                return {
-                    *_keys(left),
-                    *_keys(right),
-                    *(sides[0] or ()),
-                    *(sides[1] or ()),
-                }
-        case _:
-            pass
-    return None
-
-
-def _copies(nodes: list[ast.AST]) -> set[str]:
-    """What a source calls its copies of the environment, and the copies of those."""
-    made: list[tuple[str, ast.expr]] = []
-    for node in nodes:
-        match node:
-            case ast.Assign(targets=targets, value=of):
-                made += [(ast.unparse(target), of) for target in targets]
-            case ast.AnnAssign(target=target, value=ast.expr() as of):
-                made.append((ast.unparse(target), of))
-            case _:
-                pass
-    copies: set[str] = set()
-    while more := {
-        name
-        for name, of in made
-        if name not in copies and _given(of, copies) is not None
-    }:
-        copies |= more
-    return copies
-
-
-def _named_in_python(source: str) -> Named:
-    """The variables Python source asks its environment for by name, or sets.
-
-    A copy of it under a name of its own, as what is started is given one, is followed too.
-    """
-    changed: set[str] = set()
-    found: set[str] = set()
-    nodes = [*ast.walk(ast.parse(source))]
-    copies = _copies(nodes)
-    for node in nodes:
-        if isinstance(node, ast.expr):
-            changed |= _given(node, copies) or set()
-        sets = False
-        match node:
-            case ast.Call(func=ast.Attribute(value=of, attr="update"), args=given):
-                if _is_environ(of, copies):
-                    changed |= {name for one in given for name in _keys(one)}
-                    changed |= {one.arg for one in node.keywords if one.arg}
-                continue
-            case ast.AugAssign(target=of, op=ast.BitOr(), value=given):
-                if _is_environ(of, copies):
-                    changed |= _keys(given)
-                continue
-            case ast.Call(func=ast.Attribute() as func, args=[ast.Constant(value), *_]):
-                sets = func.attr in ("pop", "setdefault")
-                asked = func.attr == "getenv" or (
-                    (sets or func.attr == "get") and _is_environ(func.value, copies)
-                )
-            case ast.Subscript(value=of, slice=ast.Constant(value)):
-                sets = not isinstance(node.ctx, ast.Load)
-                asked = _is_environ(of, copies)
-            case ast.Compare(left=ast.Constant(value), comparators=[of]):
-                asked = _is_environ(of, copies)
-            case _:
-                continue
-        if asked and isinstance(value, str):
-            found.add(value)
-            if sets:
-                changed.add(value)
-    return Named(changed, changed | found)
-
-
-#: What names variables, by how its file is called.
-READERS = {
-    ".rs": _named_in_rust, ".py": _named_in_python, ".sh": _named_in_shell,
+#: What no manifest declares by its name, and why that is so. An entry that is so no more fails.
+KNOWN = {
+    "packages/hmz-cli/src/hmz/cli/_internal/places.py": {
+        "HUMANIZE_HOME": "read by `hmz migrate`, as hmz-migrate(1) says; missing from "
+        "protocol/cli/effects.yaml, whose change is proposed",
+    },
+    "packages/hmz-cli/src/hmz/cli/commands/account.py": {
+        "<held>": "the variable `--env` names: `{arg:var}` of protocol/cli/effects.yaml",
+    },
+    "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/grok/agent.py": {
+        "XAI_API_KEY": "an account's own: `{account:variables}` of protocol/harnessdriver",
+    },
+    "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/litellm/litellm_agent.py": {
+        "USE_LITELLM_PROXY": "read to refuse the turn of an account it would send elsewhere; "
+        "missing from protocol/harnessdriver/effects.yaml, whose change is proposed",
+    },
+    "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/opencode/opencode_agent.py": {
+        "<m[1]>": "what the configuration names: `{opencode:env}` of protocol/harnessdriver",
+    },
+    "packages/hmz-coganchor/src/anchor/sessions.rs": dict.fromkeys(
+        (
+            "DISPLAY", "HOSTNAME", "HOSTTYPE", "LOGNAME", "MACHTYPE", "MAIL", "OLDPWD",
+            "OSTYPE", "SECURITYSESSIONID", "SHLVL", "USER", "WAYLAND_DISPLAY",
+        ),
+        _DROPPED,
+    ),
+    "packages/hmz-coganchor/src/cog/callbacks.rs": {
+        "XXXXXX": "the end of a template of mkdtemp's",
+    },
+    "packages/hmz-coganchor/src/fence/bubblewrap.rs": {
+        "ALL": "what `--cap-drop` is given",
+    },
+    "packages/hmz-coganchor/src/net/psk.rs": dict.fromkeys(
+        ("TLS_AES_128_GCM_SHA256", "TLS_CHACHA20_POLY1305_SHA256"), _SUITES
+    ),
+    "packages/hmz-connector/src/net/psk.rs": dict.fromkeys(
+        ("TLS_AES_128_GCM_SHA256", "TLS_CHACHA20_POLY1305_SHA256"), _SUITES
+    ),
+    "packages/hmz-daemon/src/catalogue/figures.rs": {
+        "CLI": "a word at the end of a harness's name",
+    },
+    "packages/hmz-daemon/src/reach/login.rs": dict.fromkeys(
+        ("PWD", "OLDPWD", "SHLVL"), _DROPPED
+    ),
 }  # fmt: skip
-
-
-def _sources(package: str) -> Iterator[Path]:
-    """The files a package's programs are built of, without the modules only a test build has."""
-    held = sorted((ROOT / "packages" / package / "src").rglob("*"))
-    tested: set[Path] = set()
-    for path in held:
-        if path.suffix == ".rs":
-            inside = path.parent
-            if path.name not in ("mod.rs", "lib.rs", "main.rs"):
-                inside /= path.stem
-            for module in _built(path.read_text())[1]:
-                tested |= {inside / module, inside / f"{module}.rs"}
-    for path in held:
-        if path.suffix in READERS and not tested & {path, *path.parents}:
-            yield path
-
-
-def _named(paths: list[Path]) -> Iterator[tuple[Path, Named]]:
-    """The variables each source names: a script's in each string it is put into."""
-    texts = {path: path.read_text() for path in paths}
-    scripts = [
-        (path, pieces)
-        for path, text in texts.items()
-        if path.suffix == ".rs"
-        for pieces in _scripts(text, path)
-    ]
-    beside: dict[Path, set[str]] = {}
-    for path, text in texts.items():
-        if path.suffix == ".sh":
-            beside.setdefault(path.parent, set()).update(_set_in(_uncommented(text)))
-    whole: dict[Path, list[Named]] = {}
-    for path, pieces in scripts:
-        own = {name for one in pieces for name in _set_in(_uncommented(one.said))}
-        for at, piece in enumerate(pieces):
-            before = "\n".join(one.said for one in pieces[:at])
-            if piece.file:
-                near = own | beside.get(piece.file.parent, set())
-                found = _named_in_shell(piece.said, before, near)
-                whole.setdefault(piece.file, []).append(found)
-            else:
-                yield path, _named_in_shell(piece.said, before, own)
-    for path, text in texts.items():
-        if path.suffix == ".sh" and path not in whole:
-            whole[path] = [_named_in_shell(text, "", beside[path.parent])]
-        for one in whole.get(path) or [READERS[path.suffix](text)]:
-            yield path, one
 
 
 def test_the_names_a_source_holds_are_found() -> None:
@@ -432,11 +167,11 @@ def test_the_names_a_source_holds_are_found() -> None:
         environment.insert("PUT".into(), one);
     """
     changed = {"GIVEN", "TAKEN", "HELD", "KEPT", "A_FOR", "PUT"}
-    assert _named_in_rust(rust) == (
+    assert named_in_rust(rust) == (
         changed,
         {*changed, "HMZ_LINK", "ASKED", "RUST_LOG"},
     )
-    assert _built(rust)[1] == {"tests", "doubles"}
+    assert built(rust)[1] == {"tests", "doubles"}
     python = """
 import os
 os.environ["A"], os.environ.get("B"), os.getenv("C"), "D" in os.environ
@@ -458,7 +193,10 @@ none = {"V": "1"} | {"W": "1"}
 none["X"] = "1"
 """
     changed = {*"HIJKLNOPQRSTU"}
-    assert _named_in_python(python) == (changed, {*changed, "A", "B", "C", "D", "M"})
+    assert named_in_python(Source(python)) == (
+        changed,
+        {*changed, "A", "B", "C", "D", "M"},
+    )
     shell = """
 # export TOLD=1
 q=$1; export LC_ALL=C one GIT_PAGER='a b' two
@@ -473,7 +211,68 @@ unset GIT_OBJECT_DIRECTORY EDITOR
         "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL", "TZ", "PATH", "LANG", "HOME",
         "GIT_OBJECT_DIRECTORY", "EDITOR",
     }  # fmt: skip
-    assert _named_in_shell(shell) == (changed, {*changed, "TMPDIR"})
+    assert named_in_shell(shell) == (changed, {*changed, "TMPDIR"})
+
+
+def test_a_name_a_rust_source_lists_is_found() -> None:
+    rust = """
+        const ONE: &'static str = "ONE";
+        static TWO: &str =
+            "TWO";
+        const SOME: [&str; 3] = [
+            "THREE", // and a remark
+            "BEGINS_", "small",
+        ];
+        for name in ["FOUR", "FIVE"] { command.env(name, "1"); }
+        command.envs([("SIX", one), ("SEVEN", "NO")]);
+        sh.arg("-c").arg("cd ${EIGHT:-/}; $1 $small $PWD");
+        let none = ["NONE"];
+    """
+    changed = {"SIX", "SEVEN"}
+    listed = {"ONE", "TWO", "THREE", "FOUR", "FIVE", "EIGHT"}
+    assert named_in_rust(rust) == (changed | {"NO"}, {*changed, *listed, "NO"})
+
+
+def test_a_name_python_reads_by_another_name_is_found() -> None:
+    python = """
+import os
+from hmz.cli._internal.reach.unix import LINK
+_ONE = "ONE"
+_SOME = ("TWO", _THREE)
+_THREE = "THREE"
+_KINDS = {"a": ("FOUR", 1), "b": ("FIVE", 2)}
+_SET: str = "SIX"
+
+def _made():
+    return {"SEVEN": 1, **{f"{one}_X": 1 for one in ("EIGHT", "NINE")}}
+
+def reads(kind, given, environ):
+    os.environ.get(_ONE), os.environ[LINK]
+    for name in _SOME:
+        os.environ.pop(name)
+    held, at = _KINDS[kind]
+    environ.get(held)
+    copy = {name: os.environ.get(name) for name in (*_made(), "TEN")}
+    {**os.environ, _SET: "1"}
+    own = {name: said for name, said in os.environ.items() if name != "UNSEEN"}
+    own["ELEVEN"] = own.get(given)
+    os.environ[given.name] = environ.get(f"{given}_X")
+
+def other(own, copies: dict[str, Any]):
+    own["TWELVE"]
+    copies = dict(copies)
+    copies["NONE"]
+
+def another():
+    own = {}
+    own["NONE"]
+"""
+    changed = {"TWO", "THREE", "SIX", "ELEVEN", "<given.name>"}
+    asked = {
+        "ONE", "HUMANIZE_AICHAN_LINK", "FOUR", "FIVE", "SEVEN", "EIGHT_X", "NINE_X",
+        "TEN", "TWELVE", "<given>", "<f'{given}_X'>",
+    }  # fmt: skip
+    assert named_in_python(Source(python)) == (changed, changed | asked)
 
 
 def test_a_script_is_let_off_its_own_names_and_what_a_shell_writes() -> None:
@@ -492,7 +291,7 @@ def test_a_script_is_let_off_its_own_names_and_what_a_shell_writes() -> None:
         "for one do echo ${one%/} $1 $#; done",
         'cd -- "$1"\nat=$PWD/$OLDPWD',
     ):
-        assert _named_in_shell(script) == nothing, script
+        assert named_in_shell(script) == nothing, script
     for script, exported, used in (
         ("export one", {"one"}, set[str]()),
         ("export one; one=1", {"one"}, set[str]()),
@@ -507,7 +306,7 @@ def test_a_script_is_let_off_its_own_names_and_what_a_shell_writes() -> None:
         ("goes() {\n  cd /\n}\necho $OLDPWD", set[str](), {"OLDPWD"}),
         ("cd /\nPWD_TOO=1; echo $HOME", {"PWD_TOO"}, {"HOME"}),
     ):
-        assert _named_in_shell(script) == (exported, exported | used), script
+        assert named_in_shell(script) == (exported, exported | used), script
 
 
 def test_a_script_is_read_in_each_string_it_is_put_into(tmp_path: Path) -> None:
@@ -536,39 +335,134 @@ cd /
         ("", {"PWD", "its", "no"}),
     ):
         source.write_text(text)
-        named = {
-            name for path, held in _named(paths) for name in held.all if path == one
+        seen = {name for path, held in named(paths) for name in held.all if path == one}
+        assert seen == found, text
+
+
+@cache
+def _undeclared(package: str, *, handed: bool = False) -> frozenset[tuple[str, str]]:
+    """What the sources of a package name and their manifests do not, each with its file.
+
+    Args:
+      package: The package.
+      handed: Whether with what the functions of `HANDED` ask for.
+    """
+    declared: dict[str, set[str]] = {}
+    written: dict[str, set[str]] = {}
+    for unit in {
+        *PACKAGES[package],
+        *(one for units in ELSEWHERE.values() for one in units),
+    }:
+        manifest = yaml.safe_load(
+            (ROOT / "protocol" / unit / "effects.yaml").read_text()
+        )
+        written[unit] = {*manifest["env"]["write"]}
+        declared[unit] = {*manifest["env"]["read"]} | written[unit]
+    found: set[tuple[str, str]] = set()
+    passed = {} if handed else {ROOT / at: one for at, one in HANDED.items()}
+    for path, held in named([*sources(package)], passed):
+        at = path.relative_to(ROOT).as_posix()
+        if at in ACCOUNTS:
+            continue
+        units = ELSEWHERE.get(at, PACKAGES[package])
+        told = TOLD.get(at, {})
+        reads, sets = (
+            {name for one in names for name in told.get(one, (one,))}
+            for names in (held.all, held.set)
+        )
+        known = {name for unit in units for name in declared[unit]}
+        writes = {name for unit in units for name in written[unit]}
+        found |= {(name, at) for name in reads - known - {"CARGO_PKG_VERSION"}}
+        found |= {
+            (f"{name}, set and declared as read alone", at)
+            for name in sets & known - writes
         }
-        assert named == found, text
+    return frozenset(found)
+
+
+def _calls(package: str, module: str, functions: tuple[str, ...]) -> set[str]:
+    """The sources of a package that name one of those functions of a module of its own."""
+    found: set[str] = set()
+    for path in sources(package):
+        if path.suffix != ".py":
+            continue
+        for node in read(path).nodes:
+            match node:
+                case ast.ImportFrom(module=of, names=names):
+                    named = (of or "").split(".")[-1] == module and {
+                        one.name for one in names
+                    } & {*functions, "*"}
+                case ast.Attribute(value=of, attr=name):
+                    named = (
+                        ast.unparse(of).split(".")[-1] == module and name in functions
+                    )
+                case ast.Name(id=name):
+                    named = path.stem == module and name in functions
+                case _:
+                    continue
+            if named:
+                found.add(path.relative_to(ROOT).as_posix())
+    return found
+
+
+def _let_off(package: str) -> set[tuple[str, str]]:
+    """What a package's copies of a module name in functions that nothing in it calls."""
+    return {
+        (name, path.relative_to(ROOT).as_posix())
+        for path in sources(package)
+        if path.suffix == ".py" and "_internal" in path.parts
+        for name, functions in COPIED.get(path.stem, {}).items()
+        if not _calls(package, path.stem, functions)
+    }
 
 
 @pytest.mark.parametrize("package", PACKAGES)
 def test_a_program_names_no_variable_its_manifest_does_not(package: str) -> None:
     """INV-DAEMON-001 and INV-SDK-001, of the environment."""
-    declared: set[str] = set()
-    written: set[str] = set()
-    for unit in PACKAGES[package]:
-        manifest = yaml.safe_load(
-            (ROOT / "protocol" / unit / "effects.yaml").read_text()
-        )
-        written |= {*manifest["env"]["write"]}
-        declared |= {*manifest["env"]["read"], *manifest["env"]["write"]}
-    undeclared: dict[str, set[str]] = {}
-    for path, named in _named([*_sources(package)]):
-        at = path.relative_to(ROOT).as_posix()
-        if at in ACCOUNTS:
-            continue
-        for name in named.all - declared - {"CARGO_PKG_VERSION"}:
-            undeclared.setdefault(name, set()).add(at)
-        for name in named.set & declared - written:
-            undeclared.setdefault(f"{name}, set and declared as read alone", set()).add(
-                at
-            )
-    said = "\n".join(
-        f"{name}: {', '.join(sorted(at))}" for name, at in undeclared.items()
-    )
-    assert not undeclared, (
+    known = {(name, at) for at, names in KNOWN.items() for name in names}
+    left = _undeclared(package) - known - _let_off(package)
+    said = "\n".join(f"{name}: {at}" for name, at in sorted(left))
+    assert not left, (
         f"the source of {package} (the programs of protocol/"
         f"{', protocol/'.join(PACKAGES[package])}) reads or sets what none of their "
-        f"effects.yaml declares:\n{said}"
+        f"effects.yaml declares, or by a key its source does not tell:\n{said}"
     )
+
+
+def test_what_a_program_is_let_off_is_still_so() -> None:
+    """Each entry of the tables above is of something a source holds and no manifest declares."""
+    found = {one for package in PACKAGES for one in _undeclared(package)}
+    known = {(name, at) for at, names in KNOWN.items() for name in names}
+    assert known <= found
+    assert not {name for name, _ in found} & {
+        name for told in TOLD.values() for name in told
+    }
+    packages = {Path(at).parts[1] for at in HANDED}
+    within = {
+        one for package in packages for one in _undeclared(package, handed=True)
+    } - found
+    assert {at for _, at in within} == {*HANDED}
+    for at, told in TOLD.items():
+        path = ROOT / at
+        assert {*told} <= named_in_python(read(path)).all, at
+
+
+def test_a_module_that_runs_in_a_program_of_another_package_runs_in_none_of_its_own() -> (
+    None
+):
+    for at in ELSEWHERE:
+        path = ROOT / at
+        package = path.relative_to(ROOT / "packages").parts[0]
+        for one in sources(package):
+            assert one == path or path.stem not in one.read_text(), one
+
+
+def test_a_function_of_a_copied_module_is_seen_where_it_is_called() -> None:
+    former = COPIED["places"]["HUMANIZE_HOME"]
+    assert _calls("hmz-cli", "places", former) == {
+        "packages/hmz-cli/src/hmz/cli/_internal/migration/__init__.py",
+        "packages/hmz-cli/src/hmz/cli/service.py",
+    }
+    assert _calls("hmz-sdk-python", "unix", COPIED["unix"]["HUMANIZE_AICHAN_LINK"]) == {
+        "packages/hmz-sdk-python/src/hmz/sdk/client.py"
+    }
