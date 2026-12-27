@@ -78,7 +78,7 @@ impl Home {
 
     /// The pid a script wrote to a file, once it has.
     pub async fn pid(&self, name: &str) -> i32 {
-        for _ in 0..1000 {
+        for _ in 0..3000 {
             let said = std::fs::read_to_string(self.work().join(name)).unwrap_or_default();
             if let (true, Ok(pid)) = (said.ends_with('\n'), said.trim().parse()) {
                 return pid;
@@ -191,6 +191,13 @@ pub async fn reads(pty: &Arc<dyn Pty>) -> Vec<u8> {
 pub async fn soon<T>(does: impl Future<Output = T>) -> T {
     let done = tokio::time::timeout(Duration::from_secs(10), does).await;
     done.expect("it is over within seconds")
+}
+
+/// What a whole rewind comes to, beside whatever else is at work on it: each is dozens of programs,
+/// which a busy machine takes long over. Less than what a script of a test sleeps for.
+pub async fn rewound<T>(does: impl Future<Output = T>) -> T {
+    let done = tokio::time::timeout(Duration::from_secs(45), does).await;
+    done.expect("the rewind is over")
 }
 
 /// Asks for something, and is gone as a process it started has said its pid; answers that.

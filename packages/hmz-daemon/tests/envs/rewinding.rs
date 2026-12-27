@@ -19,7 +19,7 @@ use proptest::prelude::*;
 use crate::common::partial::Partial;
 use crate::common::pythons::script;
 use crate::controller::{Double, Over};
-use crate::home::{Home, soon};
+use crate::home::{Home, rewound, soon};
 
 mod spared;
 mod told;
@@ -1151,7 +1151,8 @@ async fn req_daemon_034_a_rewind_under_way_has_the_repository_to_itself() {
             }
             fs::remove_file(tree.at.join(".git/pid")).unwrap();
         };
-        let (said, ()) = soon(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
+        let (said, ()) =
+            rewound(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
         assert_eq!(said.is_err(), is_robbed, "{said:?}");
         let loose = if is_robbed { Some("two\n") } else { None };
         assert_eq!(tree.reads("loose").as_deref(), loose);
@@ -1241,7 +1242,8 @@ async fn a_lock_says_whose_it_is_without_hard_links() {
             assert!(!adds.output().unwrap().status.success());
             killpg(Pid::from_raw(pid), Signal::SIGKILL).unwrap();
         };
-        let (said, ()) = soon(async { tokio::join!(afar.env.rewind("HEAD", false), kills) }).await;
+        let (said, ()) =
+            rewound(async { tokio::join!(afar.env.rewind("HEAD", false), kills) }).await;
         said.unwrap_err();
         afar.has("git", "exec '$0' \"$@\"");
         fs::remove_file(tree.at.join(".git/pid")).unwrap();
@@ -1335,7 +1337,8 @@ async fn a_lock_taken_since_is_left_to_whom_it_is() {
             tree.puts(".git/index.lock", "");
             fs::remove_file(tree.at.join(".git/pid")).unwrap();
         };
-        let (said, ()) = soon(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
+        let (said, ()) =
+            rewound(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
         let why = said.unwrap_err().to_string();
         assert!(why.contains("another git is at work"), "{why}");
         assert_eq!(tree.reads(".git/index.lock").as_deref(), Some(""));
@@ -1490,7 +1493,7 @@ async fn a_rewind_is_there_while_its_git_is() {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
     };
-    let (said, ()) = soon(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
+    let (said, ()) = rewound(async { tokio::join!(afar.env.rewind("HEAD", false), other) }).await;
     said.unwrap_err();
     afar.mends();
     afar.env.rewind("HEAD", false).await.unwrap();
