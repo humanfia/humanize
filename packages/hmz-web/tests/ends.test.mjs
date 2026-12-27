@@ -16,7 +16,7 @@ const { atEnd } = await import('../src/hmz/web/static/ends.js')
 
 let scroller
 beforeEach(() => {
-  scroller = Object.assign(new EventTarget(), { scrollHeight: 1000, clientHeight: 400, scrollTop: 600 })
+  scroller = Object.assign(new EventTarget(), { scrollHeight: 1000, clientHeight: 400, offsetWidth: 390, scrollTop: 600 })
   assert.ok(atEnd(scroller))
 })
 const scrolls = (to) => {
@@ -67,4 +67,41 @@ test('taller again, it is not moved', () => {
   resized()
   assert.equal(scroller.scrollTop, 600)
   assert.ok(atEnd(scroller))
+})
+
+/** Lays it out as a phone turned on its side does: wider and lower, and what is said shorter. */
+const turned = () => Object.assign(scroller, { offsetWidth: 844, scrollHeight: 700, clientHeight: 200 })
+
+test('laid out at another width, a reader above its end is left where they are', () => {
+  scrolls(300)
+  turned()
+  // Told of a scroll of the browser's own before it is laid out, as one held to its new end is.
+  scrolls(290)
+  assert.ok(!atEnd(scroller), 'its end by the height it had is past')
+  resized()
+  assert.equal(scroller.scrollTop, 290)
+  // From then on it is measured by how it stands there.
+  scrolls(500)
+  scroller.clientHeight = 120
+  resized()
+  assert.equal(scroller.scrollTop, 580)
+})
+
+test('laid out at another width, one read at its end is put at its end again', () => {
+  turned()
+  scrolls(398)
+  assert.ok(atEnd(scroller), 'nobody scrolled it')
+  resized()
+  assert.equal(scroller.scrollTop, scroller.scrollHeight)
+})
+
+test('put out of sight and shown again, a reader above its end is left where they are', () => {
+  scrolls(300)
+  Object.assign(scroller, { offsetWidth: 0, scrollHeight: 0, clientHeight: 0 })
+  resized()
+  assert.ok(!atEnd(scroller))
+  Object.assign(scroller, { offsetWidth: 390, scrollHeight: 1000, clientHeight: 400 })
+  resized()
+  assert.equal(scroller.scrollTop, 300)
+  assert.ok(!atEnd(scroller))
 })

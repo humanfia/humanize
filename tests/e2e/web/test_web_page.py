@@ -3224,6 +3224,52 @@ def test_a_chat_read_at_its_end_follows_what_is_said_while_a_long_line_is_writte
         assert page.locator(".thread-scroll").evaluate("(el) => el.scrollTop") == 40
 
 
+def test_a_chat_is_read_where_it_was_as_a_phone_is_turned(
+    project: Path, engine: str
+) -> None:
+    """Turned, a thread is lower and what is said in it shorter: nobody scrolled by that."""
+    with served() as site, opened(site, engine=engine, width=390, height=844) as page:
+        _start_chat(page, "part 0")
+        thread = page.locator("[data-hmz=thread]")
+        expect(thread).to_contain_text("did: part 0")
+        (chat,) = _call(page, "chat.list")["chats"]
+        for at in range(1, 7):
+            part = f"part {at} " + "of a long tale " * 24
+            page.evaluate(_SAID_ELSEWHERE, [chat["workspace"], chat["slot"], part])
+            expect(thread).to_contain_text(f"did: part {at}")
+            expect(thread.locator(".said.ends")).to_have_count(at + 1)
+        scroller = page.locator(".thread-scroll")
+        left = "(el) => el.scrollHeight - el.scrollTop - el.clientHeight"
+        settled(scroller)
+        assert scroller.evaluate(left) <= 1
+        page.set_viewport_size({"width": 844, "height": 390})
+        settled(scroller)
+        assert scroller.evaluate(left) <= 1
+        page.set_viewport_size({"width": 390, "height": 844})
+        settled(scroller)
+        assert scroller.evaluate(left) <= 1
+
+        # Read some way above its end, in the middle of what was said a while ago.
+        read = thread.locator("p", has_text="did: part 4")
+        read.evaluate(
+            """async (one) => {
+              const scroller = one.closest('.thread-scroll')
+              const { top } = scroller.getBoundingClientRect()
+              scroller.scrollTop += one.getBoundingClientRect().top + 40 - top
+              await new Promise((done) => setTimeout(done, 200))
+            }"""
+        )
+        expect(read).to_be_in_viewport()
+        assert scroller.evaluate(left) > 200
+        page.set_viewport_size({"width": 844, "height": 390})
+        settled(scroller)
+        # WebKit holds no text in place as it lays it out anew: where its reader is by then is
+        # its own doing.
+        if engine == "chromium":
+            expect(read).to_be_in_viewport()
+            assert scroller.evaluate(left) > 200
+
+
 def test_a_row_of_the_sidebar_pressed_as_the_list_is_read_again_is_opened(
     project: Path, engine: str
 ) -> None:
