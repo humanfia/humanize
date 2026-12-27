@@ -2055,6 +2055,10 @@ class CPUEnvMixin(Protocol):
     Resource attributes, here and below, may be set under their `_` names, are read
     only where their mixin is declared, and an environment that does not meet them is
     refused with `ResourceUnmet` before any agent starts.
+
+    On an environment a flow is handed, `cpu_count`, `memory`, `gpu_count` and `gpu_memory`
+    are what its machine has, whether its role declares them or not: 1 CPU, and 0 of the
+    others, where that is not known.
     """
 
     cpu_count: ClassVar[int] = 1

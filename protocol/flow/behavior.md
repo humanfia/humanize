@@ -704,6 +704,35 @@ WHEN a script reads what a flow it loaded declares, the `hmz.flows` package SHAL
 - **WHEN** it reads `expected_params`
 - **THEN** `RuntimeError` is raised, saying that only the daemon fetches it, and nothing is fetched
 
+### Requirement: REQ-FLOW-037 Amounts of an environment's machine
+
+WHEN a flow reads `cpu_count`, `memory`, `gpu_count` or `gpu_memory` of an environment, be it one a role was given, one derived or one acquired from a pool, the environment SHALL answer what its driver says the machine was given of it, or else what the daemon found that machine to have, whether or not its role declares that amount.
+
+#### Scenario: Machine larger than its role asks for
+- **GIVEN** a role declaring `CPUEnvMixin` with `cpu_count = 1`, filled by an environment on a machine with 64 CPUs
+- **WHEN** the flow reads `cpu_count` of that environment
+- **THEN** it reads 64, and `cpu_count` of the role's class still reads 1
+
+#### Scenario: Role that asks for nothing
+- **GIVEN** a role that declares none of `CPUEnvMixin`, `MemoryEnvMixin` and `GPUEnvMixin`, filled by an environment on a machine with 8 CPUs, 34359738368 bytes of memory and 2 GPUs of 25769803776 bytes
+- **WHEN** the flow reads the four amounts of that environment
+- **THEN** it reads 8, 34359738368, 2 and 25769803776
+
+#### Scenario: Container with a limit
+- **GIVEN** an environment whose driver answered `env.open` with `resources` of `cpu_count` 4 and nothing else, on a host with 64 CPUs where `/proc/meminfo` says 137438953472 bytes
+- **WHEN** the flow reads `cpu_count` and `memory` of it
+- **THEN** it reads 4 and 137438953472
+
+#### Scenario: Directory derived from an environment
+- **GIVEN** an environment on a machine with 64 CPUs
+- **WHEN** the flow reads `cpu_count` of what `derive_subdir` answered of it
+- **THEN** it reads 64
+
+#### Scenario: Amount the machine does not tell
+- **GIVEN** a machine without `nvidia-smi` that does not say how many CPUs or how much memory it has
+- **WHEN** the flow reads the four amounts of an environment on it
+- **THEN** it reads 1, 0, 0 and 0
+
 ## Invariants
 
 ### Invariant: INV-FLOW-001 Pure zero-effect library surface
