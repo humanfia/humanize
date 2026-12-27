@@ -371,7 +371,26 @@ fn req_daemon_068_a_getent_that_fails() {
     }
 }
 
-/// REQ-DAEMON-068: what is no entry of the name asked for is none, whatever else it is.
+/// REQ-DAEMON-067: a service may know a user by more names than the one of the entry, as one does
+/// that passes over capitals, or takes a domain with the name: the entry it gives is theirs.
+#[test]
+fn req_daemon_067_a_user_by_another_of_their_names() {
+    let system = System::new();
+    let answers = format!("echo \"$*\" >> '{}'\n", system.at("asked").display());
+    let answers = format!("{answers}echo '{}'", system.entry());
+    script(&system.at("bin/getent"), &answers);
+    let _daemon = system.env.spawns(system.cmd());
+    let mut client = system.client();
+    let home = system.home();
+    for name in ["Dana", "dana@corp.example", "CORP\\dana", "20500a"] {
+        let said = lists(&mut client, &format!("~{name}"));
+        assert_eq!(said["result"]["whole"], home, "{name}: {said}");
+    }
+    assert_eq!(system.asked().len(), 4);
+}
+
+/// REQ-DAEMON-068: what is no entry, or one among others that are not of the name asked for, is
+/// none.
 #[test]
 fn req_daemon_068_an_answer_that_is_no_entry_of_hers() {
     let system = System::answering(". \"${0%/*}/answer\"");
@@ -387,8 +406,9 @@ fn req_daemon_068_an_answer_that_is_no_entry_of_hers() {
         &format!("echo 'dana:x:{NUMBER}:{NUMBER}::{home}'"),
         &format!("echo 'dana:x:{NUMBER}:{NUMBER}::{home}:/bin/sh:more'"),
         &format!("echo 'dana:x:many:{NUMBER}::{home}:/bin/sh'"),
-        &format!("echo 'Dana:x:{NUMBER}:{NUMBER}::{home}:/bin/sh'"),
-        &others,
+        &format!("echo ':x:{NUMBER}:{NUMBER}::{home}:/bin/sh'"),
+        &format!("{others}\n{others}"),
+        &format!("{others}\necho more"),
         r"printf '\377\376\0:\0:::::\n'",
         "while :; do echo dana:dana:dana:dana; done",
     ] {
@@ -473,6 +493,9 @@ fn req_daemon_068_a_service_that_does_not_answer() {
     let mut client = system.client();
     let known = called(&mut client, &system.env);
     assert_eq!(known, "somebody@cli");
+    let own = format!("passwd {NUMBER}");
+    let asked = system.asked().into_iter().filter(|one| *one == own);
+    assert_eq!(asked.count(), 1, "whoever attaches next does not wait too");
     leaves(&system.env, &mut client);
 }
 
@@ -483,9 +506,17 @@ fn req_daemon_068_what_is_no_name() {
     let system = System::new();
     let _daemon = system.env.spawns(system.cmd());
     let mut client = system.client();
-    let number = format!("~{NUMBER}");
-    let said = lists(&mut client, &number);
-    assert_eq!(refused(&said), (404, unknown(&number).as_str()));
+    // As the system's `getent` takes them for its number, whatever stands before it.
+    let entry = system.entry();
+    let answers = format!(
+        "echo \"$*\" >> '{}'\necho '{entry}'",
+        system.at("asked").display()
+    );
+    script(&system.at("bin/getent"), &answers);
+    for number in ["", "+", " ", "\t +", " -"].map(|one| format!("~{one}{NUMBER}")) {
+        let said = lists(&mut client, &number);
+        assert_eq!(refused(&said), (404, unknown(&number).as_str()));
+    }
     let before = system.asked();
     for one in ["~--help", "~-s", "~-"] {
         let said = lists(&mut client, one);

@@ -9,6 +9,7 @@ use std::io::{ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail};
 
@@ -210,8 +211,11 @@ impl Places {
 /// says any.
 pub fn home() -> Option<PathBuf> {
     let said = env::var_os("HOME").filter(|one| !one.is_empty());
-    let said = said.map(PathBuf::from);
-    said.or_else(|| Some(rooted(users::own()?.home.clone())))
+    // The system is asked for it once, as this process starts: one found only later would be in the
+    // environment of nothing started before.
+    static KEPT: OnceLock<Option<PathBuf>> = OnceLock::new();
+    let kept = || KEPT.get_or_init(|| Some(rooted(users::own()?.home.clone())));
+    said.map(PathBuf::from).or_else(|| kept().clone())
 }
 
 /// The home of a program whose `HOME` is what is `set`: this user's where that is nothing.
