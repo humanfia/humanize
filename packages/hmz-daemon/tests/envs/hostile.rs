@@ -2,11 +2,11 @@
 //! fence, starts none of them.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use hmz_daemon::seam::reach::Envs;
 
+use crate::common::pythons::script;
 use crate::home::Home;
 
 fn git(at: &Path, args: &[&str]) {
@@ -41,9 +41,8 @@ fn turns(repository: &Path, beside: &Path) -> PathBuf {
     ];
     for name in names {
         let program = hooks.join(name);
-        let does = format!("#!/bin/sh\necho {name} >>'{}'\n", mark.display());
-        fs::write(&program, does).unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let does = format!("echo {name} >>'{}'", mark.display());
+        script(&program, &does);
     }
     let monitor = hooks.join("fsmonitor");
     git(

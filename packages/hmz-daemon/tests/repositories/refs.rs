@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::{
     ANSWERS, BY_SSH, EVERY, GITHUB, HOMES, Home, Host, NEVER, NOWHERE, SETTINGS, VERSE, WHOSE,
-    commits, driver, flow, git, is_led, put, refers, runnable, waits, wrong,
+    commits, driver, flow, git, is_led, put, refers, script, waits, wrong,
 };
 
 /// REQ-DAEMON-053 and `effects.yaml`, `env.read`: each git that is started for what a ref of a
@@ -23,8 +23,8 @@ fn req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host() {
         home.given.insert(name.into(), value.into());
     }
     // The host is this one, whichever is named: what git would have run there is run here.
-    let ssh = "#!/bin/sh\nfor asked; do :; done\nexec sh -c \"$asked\"\n";
-    runnable(&home.at("ssh"), ssh);
+    let ssh = "for asked; do :; done\nexec sh -c \"$asked\"\n";
+    script(&home.at("ssh"), ssh);
     put(&home.at("gitconfig"), &format!("{NOWHERE}{BY_SSH}"));
     for (name, at) in [
         ("GIT_SSH_COMMAND", home.at("ssh")),
@@ -180,7 +180,7 @@ fn req_daemon_053_a_host_a_ref_names_gets_no_password() {
         let mut home = Home::new();
         let (team, other, stands) = hosts(&home);
         let says = home.at("says");
-        runnable(&says, "#!/bin/sh\necho token\n");
+        script(&says, "echo token\n");
         let says = says.display().to_string();
         let asks = format!("[core]\n\taskPass = {says}\n");
         let asks = if is_configured { asks.as_str() } else { "" };
@@ -258,7 +258,7 @@ fn req_daemon_053_a_private_flow_behind_a_ref_is_installed_by_a_saved_sign_in() 
     let mut home = Home::new();
     let (team, _other, stands) = hosts(&home);
     let helper = home.at("helper");
-    runnable(&helper, "#!/bin/sh\necho username=x\necho password=token\n");
+    script(&helper, "echo username=x\necho password=token\n");
     let helps = format!("[credential]\n\thelper = {}\n", helper.display());
     put(
         &home.env.config.join("git/config"),

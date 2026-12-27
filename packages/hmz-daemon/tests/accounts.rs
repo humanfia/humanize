@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use common::drivers::{Driver, daemon, settings};
+use common::pythons::script;
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 const KEY: &str = "sk-a-secret-nobody-reads";
@@ -546,8 +547,7 @@ fn a_sign_in_writes_into_the_account() {
         "hmz.envdrivers": none, "version": "3.12.0", "implementation": "cpython",
         "platform": "linux-x86_64",
     });
-    std::fs::write(&python, format!("#!/bin/sh\necho '{said}'\n")).unwrap();
-    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+    script(&python, &format!("echo '{said}'"));
     let mut command = env.cmd();
     command.env("HMZ_PYTHON", &python);
     let _daemon = env.spawns(command);

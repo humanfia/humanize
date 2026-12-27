@@ -108,20 +108,18 @@ fn hostile(root: &Path, beside: &Path) -> PathBuf {
     let mark = beside.join("ran");
     // It signs a commit too, for one whose signature is then looked at.
     let script = format!(
-        "#!/bin/sh
-echo \"$0 $*\" >>'{}'
+        "echo \"$0 $*\" >>'{}'
 case $* in *-bsau*) cat >/dev/null ;; esac
 printf '\\n[GNUPG:] SIG_CREATED \\n' >&2
 echo -----BEGIN PGP SIGNATURE-----
 ",
         mark.display()
     );
-    let program = put(beside, "program", &script);
+    let program = beside.join("program");
     let hooks = ["post-index-change", "reference-transaction", "pre-auto-gc"];
-    let hooks = hooks.map(|one| put(beside, &format!("hooks/{one}"), &script));
+    let hooks = hooks.map(|one| beside.join("hooks").join(one));
     for one in [&program].into_iter().chain(&hooks) {
-        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
-        std::fs::set_permissions(one, mode).unwrap();
+        common::pythons::script(one, &script);
     }
     let program = program.to_str().unwrap();
     let hooks = beside.join("hooks");

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use common::pythons::script;
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 fn local(env: &IsolatedEnv) -> RpcClient {
@@ -26,9 +27,8 @@ fn local(env: &IsolatedEnv) -> RpcClient {
 fn slow(env: &IsolatedEnv) -> (Slow, PathBuf) {
     let (python, waits) = (env.tmp.path().join("python3"), env.tmp.path().join("waits"));
     nix::unistd::mkfifo(&waits, nix::sys::stat::Mode::S_IRWXU).unwrap();
-    let text = format!("#!/bin/sh\nread -r _ < '{}'\nexit 1\n", waits.display());
-    std::fs::write(&python, text).unwrap();
-    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let text = format!("read -r _ < '{}'\nexit 1", waits.display());
+    script(&python, &text);
     let child: Command = {
         let mut command = env.cmd();
         command.arg("run").env("HMZ_PYTHON", &python);

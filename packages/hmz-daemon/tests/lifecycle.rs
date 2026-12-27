@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+use common::pythons::script;
 use common::{DaemonGuard, IsolatedEnv, RpcClient, processes};
 
 fn local(env: &IsolatedEnv) -> RpcClient {
@@ -59,11 +60,6 @@ fn nothing_outlives_a_home_of_these_tests() {
     processes::ends_those_of(&home);
     assert_eq!(left, []);
     assert!(!Path::new(&home).exists());
-}
-
-fn program(at: &Path, text: &str) {
-    std::fs::write(at, text).unwrap();
-    std::fs::set_permissions(at, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 fn signals(pid: i64, how: i32) {
@@ -638,10 +634,10 @@ fn what_a_daemon_starts_leaves_no_core_file() {
     let env = IsolatedEnv::new();
     let (shell, limits) = (env.tmp.path().join("shell"), env.tmp.path().join("limits"));
     let text = format!(
-        "#!/bin/sh\n{{ ulimit -Sc; ulimit -Hc; }} > '{}'\nexit 1\n",
+        "{{ ulimit -Sc; ulimit -Hc; }} > '{}'\nexit 1\n",
         limits.display()
     );
-    program(&shell, &text);
+    script(&shell, &text);
     let mut command = env.cmd();
     command.arg("run").env("SHELL", &shell);
     command.stdout(Stdio::null()).stderr(Stdio::null());
@@ -779,11 +775,11 @@ fn python(env: &IsolatedEnv) -> (PathBuf, PathBuf) {
         "version": "3.12.0", "implementation": "cpython", "platform": "linux-x86_64",
     });
     let text = format!(
-        "#!/bin/sh\ncase \"$2\" in\n*find_spec*) echo '{answer}' ;;\n\
+        "case \"$2\" in\n*find_spec*) echo '{answer}' ;;\n\
          *version*) cat '{}' ;;\nesac\n",
         release.display()
     );
-    program(&at, &text);
+    script(&at, &text);
     (at, release)
 }
 
@@ -832,7 +828,7 @@ fn req_daemon_018_the_python_beside_the_hmz_on_path() {
     let (stub, release) = python(&env);
     std::fs::write(release, "0.0.0").unwrap();
     std::fs::rename(stub, at("tool/bin/python3")).unwrap();
-    program(&at("tool/bin/hmz"), "#!/bin/sh\n");
+    script(&at("tool/bin/hmz"), "");
     std::os::unix::fs::symlink(at("tool/bin/hmz"), at("bin/hmz")).unwrap();
     let path = format!("{}:/usr/bin:/bin", at("bin").display());
     let all = taken(&env, Path::new("/usr/bin/false"), |command| {
@@ -961,9 +957,9 @@ fn req_daemon_015_run_takes_the_login_environment() {
 fn req_daemon_015_run_asks_a_csh_its_own_way() {
     let env = IsolatedEnv::new();
     let shell = env.tmp.path().join("tcsh");
-    let text = "#!/bin/sh\n[ \"$#\" = 1 ] && [ \"$1\" = -l ] || exit 1\n\
+    let text = "[ \"$#\" = 1 ] && [ \"$1\" = -l ] || exit 1\n\
         export FROM=csh\necho noise\nread -r line\neval \"$line\"\n";
-    program(&shell, text);
+    script(&shell, text);
     let all = taken(&env, &shell, |_| ());
     assert_eq!(value(&all, "FROM"), Some("csh"));
 }
@@ -972,14 +968,14 @@ fn req_daemon_015_run_asks_a_csh_its_own_way() {
 /// daemon its own environment.
 #[test]
 fn req_daemon_015_run_goes_by_its_own_where_the_shell_does_not_answer() {
-    for script in ["#!/bin/sh\nexit 3\n", "#!/bin/sh\nsleep 600\n"] {
+    for text in ["exit 3\n", "sleep 600\n"] {
         let env = IsolatedEnv::new();
         let shell = env.tmp.path().join("shell");
-        program(&shell, script);
+        script(&shell, text);
         let began = Instant::now();
         let all = taken(&env, &shell, |_| ());
         assert!(began.elapsed() < Duration::from_secs(12));
-        assert_eq!(value(&all, "FROM"), Some("caller"), "{script}");
+        assert_eq!(value(&all, "FROM"), Some("caller"), "{text}");
         let path = value(&all, "PATH").unwrap();
         assert!(path.starts_with("/usr/bin:/bin:"), "{path}");
     }
@@ -992,8 +988,8 @@ fn req_daemon_015_a_signal_as_it_starts() {
     for (how, code) in [(libc::SIGINT, 130), (libc::SIGTERM, 0)] {
         let env = IsolatedEnv::new();
         let (shell, asked) = (env.tmp.path().join("shell"), env.tmp.path().join("asked"));
-        let text = format!("#!/bin/sh\necho $$ > {}\nexec sleep 600\n", asked.display());
-        program(&shell, &text);
+        let text = format!("echo $$ > {}\nexec sleep 600\n", asked.display());
+        script(&shell, &text);
         let mut command = env.cmd();
         command.arg("run").env("SHELL", &shell);
         command.stdout(Stdio::null()).stderr(Stdio::null());

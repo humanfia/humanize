@@ -1,9 +1,10 @@
 //! A partial clone, and the server it would get what it left out from.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+
+use super::pythons::script;
 
 /// A repository of three commits cloned with the contents of no file but those checked out.
 pub struct Partial {
@@ -37,10 +38,10 @@ impl Partial {
         let asked = beside.join("asked");
         let serves = beside.join("serves");
         let does = format!(
-            "#!/bin/sh\necho asked >>'{}'\nexec git-upload-pack \"$@\"\n",
+            "echo asked >>'{}'\nexec git-upload-pack \"$@\"\n",
             asked.display()
         );
-        program(&serves, &does);
+        script(&serves, &does);
         let url = format!("file://{}", from.display());
         let (at, serves) = (at.to_str().unwrap(), serves.to_str().unwrap());
         run(beside, &["clone", "-q", "--filter=blob:none", &url, at]);
@@ -80,15 +81,14 @@ impl Partial {
 /// what a sparse checkout keeps, as one before 2.41 does not.
 pub fn older(tools: &Path) {
     fs::create_dir_all(tools).unwrap();
-    let does = "#!/bin/sh
-unset GIT_NO_LAZY_FETCH
+    let does = "unset GIT_NO_LAZY_FETCH
 for one do
   [ \"$one\" != --no-lazy-fetch ] || { echo \"unknown option: $one\" >&2; exit 129; }
   [ \"$one\" != check-rules ] || { echo \"unknown subcommand: $one\" >&2; exit 129; }
 done
 PATH=/usr/bin:/bin exec git \"$@\"
 ";
-    program(&tools.join("git"), does);
+    script(&tools.join("git"), does);
 }
 
 /// Whether the git there is here can be told to fetch nothing, as one before 2.45 cannot.
@@ -96,11 +96,6 @@ pub fn is_told_to_fetch_nothing() -> bool {
     let mut asked = Command::new("git");
     let said = asked.args(["--no-lazy-fetch", "version"]).output();
     said.unwrap().status.success()
-}
-
-fn program(at: &Path, does: &str) {
-    fs::write(at, does).unwrap();
-    fs::set_permissions(at, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 fn run(at: &Path, args: &[&str]) -> String {

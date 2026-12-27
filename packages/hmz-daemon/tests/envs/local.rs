@@ -16,6 +16,7 @@ use nix::unistd::Pid;
 use proptest::prelude::*;
 
 use crate::common::processes::APART;
+use crate::common::pythons::copied;
 use crate::home::{Home, ends, is_gone, reads, says, soon};
 
 fn script(said: &str) -> Command {
@@ -81,8 +82,9 @@ async fn a_command_has_the_variables_it_is_given_and_none_that_is_unset() {
 
     assert_eq!(ran.unwrap().stdout, "a b|none");
     // The system is asked to run it, and no shell where it does not.
-    fs::write(here.at("words"), "echo no").unwrap();
-    fs::set_permissions(here.at("words"), fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(here.at("written"), "echo no").unwrap();
+    fs::set_permissions(here.at("written"), fs::Permissions::from_mode(0o755)).unwrap();
+    copied(&here.at("written"), &here.at("words"));
     let words = Command::Argv(vec!["./words".into()]);
     let why = here.env.exec(words, None, &[]).await.unwrap_err();
     assert!(why.message.ends_with("Exec format error"), "{why}");
