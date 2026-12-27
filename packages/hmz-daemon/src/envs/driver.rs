@@ -186,17 +186,17 @@ impl Env {
     }
 
     /// Runs one of the scripts over the worktree the workdir is in, for what it printed; and one
-    /// that takes away what it left, where it is given up.
+    /// that takes away what it left, with what that is given, where it is given up.
     async fn git(
         &self,
-        (git, clears): (&str, Option<&str>),
+        (git, clears): (&str, Option<(&str, &str)>),
         given: &[&str],
         doing: &str,
     ) -> Result<String, Failure> {
         let machine = self.ready().await?.clone();
         let cwd = machine.absolute(&self.workdir).await?;
         let argv = script(git, given);
-        let clears = clears.map(|one| script(one, &[]));
+        let clears = clears.map(|(one, given)| script(one, &[given]));
         let ran = self.begins(false).does(|work| async move {
             let ran = machine::runs_git(&*machine, &work, &argv, &cwd).await;
             // By this daemon, or by somebody else, as the kernel does where there is no room.
@@ -632,8 +632,11 @@ impl EnvDriver for Env {
             let why = format!("{} is not a ref to rewind to", words::repr(git_ref));
             return Err(Failure::new(kind::REWIND, why));
         }
-        let given = [git_ref, if fetches { "fetches" } else { "" }];
-        self.git((scripts::REWIND, Some(scripts::FREES)), &given, "rewind")
+        // By which its end is told from that of another, which nobody may have seen.
+        let asked_as = names::random::<6>();
+        let given = [git_ref, if fetches { "fetches" } else { "" }, &asked_as];
+        let clears = Some((scripts::FREES, asked_as.as_str()));
+        self.git((scripts::REWIND, clears), &given, "rewind")
             .await?;
         Ok(())
     }
