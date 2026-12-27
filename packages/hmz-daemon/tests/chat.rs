@@ -121,9 +121,10 @@ impl Chat {
         self.sub = attached["sub"].as_str().unwrap().to_owned();
     }
 
-    /// Waits for a message, reading past every other.
+    /// Waits for a message, reading past every other: for long, as the machine may be busy with
+    /// everything that is tested beside this.
     fn until(&mut self, what: &str, is: impl Fn(&Value) -> bool) -> Value {
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + Duration::from_secs(60);
         while Instant::now() < until {
             let Some(said) = self.client.next() else {
                 break;

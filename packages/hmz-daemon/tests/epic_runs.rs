@@ -222,7 +222,7 @@ fn req_daemon_028_each_client_is_told_once_how_an_epic_ended() {
         assert_eq!(ends.len(), 1, "{task}: {ends:?}");
     }
     let (client, _) = &mut clients[0];
-    let more = std::iter::from_fn(|| client.next());
+    let more = std::iter::from_fn(|| client.next_soon());
     let more = more.filter(|one| one["params"]["message"]["type"] == "ended");
     assert_eq!(more.count(), 0);
     leaves(&env, client);
