@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from shutil import which
 
 SIDE_BY_SIDE = Path(__file__).resolve().parents[2] / ".github/scripts/side_by_side.py"
 
@@ -93,7 +94,7 @@ def test_each_is_run_where_cargo_runs_it_and_said_whole(tmp_path: Path) -> None:
 def test_one_that_fails_keeps_no_other_from_being_run(tmp_path: Path) -> None:
     scripts = {"a": "echo why; exit 101", "b": "kill -9 $$", "c": "echo fine"}
     status, said = _ran(_asks(tmp_path, scripts, "--jobs", "1", "--first", "one/b"))
-    assert status == 1
+    assert status == 1, said
     assert said.index("Ran one/b in") < said.index("Ran one/a in")
     assert "::error::one/a failed, with 101\n" in said
     assert "::error::one/b failed, with -9\n" in said
@@ -113,7 +114,7 @@ def test_one_run_elsewhere_is_not_run_and_said_to_be_missing(tmp_path: Path) -> 
 
 def test_a_name_that_is_of_none_is_said(tmp_path: Path) -> None:
     status, said = _ran(_asks(tmp_path, {"a": "echo ran"}, "--without", "one/z"))
-    assert status == 2
+    assert status == 2, said
     assert "there is no one/z; there are doc, one/a\n" in said
     assert "ran\n" not in said
 
@@ -175,6 +176,21 @@ def test_interrupted_it_ends_what_runs_and_says_what_that_was(tmp_path: Path) ->
     pid = _until_there(tmp_path / "pid")
     one.send_signal(signal.SIGINT)
     status, said = _ran(one)
-    assert status == 128 + signal.SIGINT
+    assert status == 128 + signal.SIGINT, said
     assert "::error::one/a was still running\nbegun\n" in said
     assert _is_ended(pid)
+
+
+def test_interrupted_as_one_ends_it_says_what_that_had_said(tmp_path: Path) -> None:
+    scripts = {"a": 'echo begun; echo $$ > "$T/pid"; sleep 60', "b": "echo late"}
+    one = _asks(tmp_path, scripts, "--jobs", "1", "--first", "one/a")
+    pid = _until_there(tmp_path / "pid")
+    # It ends between being looked for and being told of, with time for its end to be noticed.
+    looks = tmp_path / "bin/ps"
+    looks.write_text(f'#!/bin/sh\nkill -9 {pid}; sleep 1; exec {which("ps")} "$@"\n')
+    looks.chmod(0o755)
+    one.send_signal(signal.SIGINT)
+    status, said = _ran(one)
+    assert status == 128 + signal.SIGINT, said
+    assert "::error::one/a was still running\nbegun\n" in said
+    assert "Running one/b" not in said

@@ -87,7 +87,8 @@ class Running:
     def __init__(self, limit: float) -> None:
         self.limit = limit
         self.going: dict[int, tuple[Suite, IO[bytes]]] = {}
-        self.printing = threading.Lock()
+        # Held by whoever has one begin, or tells of one that ended.
+        self.changing = threading.Lock()
         self.is_over = False
 
     def runs(self, suite: Suite) -> Ended:
@@ -100,20 +101,20 @@ class Running:
                 "CARGO_MANIFEST_DIR": str(suite.at),
                 "CARGO_PKG_NAME": suite.at.name,
             }
-        with self.printing:
-            prints(f"Running {suite.name}")
         with tempfile.TemporaryFile() as out:
-            began = time.monotonic()
-            one = subprocess.Popen(
-                suite.command,
-                cwd=suite.at,
-                env=env,
-                stdin=subprocess.DEVNULL,
-                stdout=out,
-                stderr=subprocess.STDOUT,
-                process_group=0,
-            )
-            self.going[one.pid] = suite, out
+            with self.changing:
+                prints(f"Running {suite.name}")
+                began = time.monotonic()
+                one = subprocess.Popen(
+                    suite.command,
+                    cwd=suite.at,
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=out,
+                    stderr=subprocess.STDOUT,
+                    process_group=0,
+                )
+                self.going[one.pid] = suite, out
             try:
                 status = one.wait(self.limit)
                 how = "" if status == 0 else f", and ended with {status}"
@@ -125,16 +126,19 @@ class Running:
                 head = (
                     f"::error::{suite.name} did not end within {self.limit:g} seconds"
                 )
-            del self.going[one.pid]
             ended = Ended(suite, status, time.monotonic() - began)
-            with self.printing:
-                if not self.is_over:
-                    prints(head, out)
+            with self.changing:
+                del self.going[one.pid]
+                prints(head, out)
         return ended
 
     def ends(self, number: int, _: object) -> None:
         """Ends what is still running, and says which that is and what it had said."""
+        if self.is_over:
+            return
         self.is_over = True
+        # And never let go of: none begins any more, nor takes what it said away as it ends.
+        self.changing.acquire()
         for pid, (suite, out) in list(self.going.items()):
             kills(pid)
             prints(f"::error::{suite.name} was still running", out)
@@ -184,6 +188,8 @@ def main() -> int:
     began = time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(asked.jobs) as pool:
         ended = list(pool.map(running.runs, suites))
+    for one in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(one, signal.SIG_DFL)
     took = time.monotonic() - began
     prints(f"\n{len(ended)} ran in {took:.1f} s, the longest first:")
     for one in sorted(ended, key=lambda one: -one.seconds)[:15]:
