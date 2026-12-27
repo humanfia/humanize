@@ -128,7 +128,7 @@ _REASON_TEXT = {
     Reason.COPY_FAILED: "copy could not be verified",
     Reason.SOURCE_CHANGED: "source changed since it was verified",
     Reason.PARTLY_REMOVED: "original partly removed. Delete the remainder by hand",
-    Reason.COPY_MISSING: "its verified copy is not there any more, or not all of it",
+    Reason.COPY_MISSING: "its verified copy is not there any more",
     Reason.CLEANUP_FAILED: "source could not be removed",
 }
 
@@ -695,9 +695,9 @@ def _prune(one: Item) -> None:
 
 
 def _is_copied(one: Item) -> bool:
-    """Whether what was copied is still at its destination: of settings, each key converted.
+    """Whether what was copied is still at its destination.
 
-    Their values may have changed since, and so may a file that is no settings.
+    It may have changed since. Settings of which nothing is left there are another file's.
     """
     if one.target is None:
         return True
@@ -705,40 +705,49 @@ def _is_copied(one: Item) -> bool:
         one.source.resolve()
     ):
         return False
-    if one.action is not Action.SETTINGS:
-        return True
-    from hmz.cli._internal.settings import SPELLED
+    return one.action is not Action.SETTINGS or _lost(one) is not None
 
+
+def _lost(one: Item) -> list[str] | None:
+    """The converted settings that are at their destination no more, each by its name.
+
+    None where nothing of them is left there, or what is there cannot be read as settings.
+    """
+    from hmz.cli._internal.settings import SPELLED, migrate_machines
+
+    if one.target is None:
+        return None
     try:
         held, wanted = (
-            _by_machine(tomllib.loads(text))
+            tomllib.loads(text)
             for text in (one.target.read_text(encoding="utf-8"), _settings(one.source))
         )
-    except (TypeError, ValueError):
-        return False
-    # The mark of how the file is spelled is nobody's setting.
-    del wanted[SPELLED]
-    return _has_keys(held, wanted)
-
-
-def _by_machine(settings: dict[str, Any]) -> dict[str, Any]:
-    """Settings with the machines under the one name that a write of them leaves."""
-    machines = {**settings.pop("runtimes", {}), **settings.get("machines", {})}
-    return {**settings, "machines": machines}
-
-
-def _has_keys(held: object, wanted: dict[str, Any]) -> bool:
-    """Whether a table has every key of another, in the tables within too."""
-    if not isinstance(held, dict):
-        return False
-    has = cast("dict[str, object]", held)
-    return all(
-        # An empty table goes with the next write.
-        not value or _has_keys(has.get(key), cast("dict[str, Any]", value))
-        if isinstance(value, dict)
-        else key in has
-        for key, value in wanted.items()
+    except (OSError, TypeError, ValueError):
+        return None
+    for settings in (held, wanted):
+        # A write leaves the machines under one name, and marks how the file is spelled.
+        migrate_machines(settings)
+        settings.pop(SPELLED, None)
+    had = [*_paths(wanted)]
+    there = {path[:end] for path in _paths(held) for end in range(1, len(path) + 1)}
+    lost = [path for path in had if path not in there]
+    if had and len(lost) == len(had):
+        return None
+    names = (
+        next(path[:end] for end in range(1, len(path) + 1) if path[:end] not in there)
+        for path in lost
     )
+    return [*dict.fromkeys(".".join(name) for name in names)]
+
+
+def _paths(settings: dict[str, Any]) -> Iterator[tuple[str, ...]]:
+    """Each setting by the keys to it. A table that holds nothing is none."""
+    for key, value in settings.items():
+        if isinstance(value, dict):
+            for path in _paths(cast("dict[str, Any]", value)):
+                yield key, *path
+        else:
+            yield (key,)
 
 
 def _cleanup(
@@ -759,6 +768,12 @@ def _cleanup(
     if pending:
         say("Verified copies are in place. The following earlier paths can be removed:")
         _show(pending, say)
+        for one in pending:
+            if one.action is Action.SETTINGS and (lost := _lost(one)):
+                say(
+                    f"{str(one.target)!r} no longer has some of these settings, which "
+                    f"cleanup deletes for good: {', '.join(lost)}."
+                )
         say("Cleanup also removes earlier directories that these deletions empty.")
         say(
             "Stop the earlier release on every machine sharing these paths first. "

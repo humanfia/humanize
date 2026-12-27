@@ -173,43 +173,74 @@ def test_settings_another_program_writes_first_are_kept_and_so_are_the_earlier_o
     assert "already exists" in told
 
 
+@pytest.mark.parametrize("named", ["machines", "runtimes"])
 @pytest.mark.parametrize(
-    ("now", "kept"),
+    "now",
     [
-        pytest.param("details = true\n", True, id="of another writer"),
-        pytest.param(
-            "a = 1\n[machines.ssh.box]\nhost = 'b'\n", True, id="a table without one"
-        ),
-        pytest.param("a = 'half", True, id="that cannot be read"),
-        pytest.param("a = 1\nruntimes = 1\n", True, id="that are no settings"),
-        pytest.param(
-            "a = 2\nb = 1\n[machines.ssh.box]\nhost = 'c'\n"
-            "[machines.ssh.gpu]\nhost = 'g'\nuser = 'me'\n",
-            False,
-            id="changed since, and all there",
-        ),
+        pytest.param("details = true\n", id="of another writer"),
+        pytest.param("a = 'half", id="that cannot be read"),
+        pytest.param("machines = 1\n", id="that are no settings"),
     ],
 )
-@pytest.mark.parametrize("named", ["machines", "runtimes"])
-def test_earlier_settings_are_deleted_only_where_the_new_ones_have_all_their_keys(
-    home: Path, monkeypatch: pytest.MonkeyPatch, named: str, now: str, *, kept: bool
+def test_earlier_settings_stay_where_the_new_ones_have_none_of_them(
+    home: Path, monkeypatch: pytest.MonkeyPatch, named: str, now: str
 ) -> None:
-    """hmz-migrate(1): sources whose copies disappeared stay in place.
-
-    A write of the settings leaves `runtimes` under `machines`, and an empty table out.
-    """
+    """hmz-migrate(1): sources whose copies disappeared stay in place."""
     old = put(
-        home / ".hmz/settings.yaml",
-        f"a: 1\ngone: null\nnone: {{}}\n"
-        f"{named}: {{ssh: {{box: {{host: b}}, gpu: {{host: g}}}}}}\n",
+        home / ".hmz/settings.yaml", f"a: 1\n{named}: {{ssh: {{box: {{host: b}}}}}}\n"
     )
     assert migration(monkeypatch, "yes\nno\n")[0] == 0
     put(config() / "settings.toml", now)
 
     _, told = migration(monkeypatch, "yes\n")
 
-    assert old.exists() is kept
-    assert (f"Kept {str(old)!r}. its verified copy" in told) is kept
+    assert old.exists()
+    assert f"Kept {str(old)!r}. its verified copy" in told
+    assert (config() / "settings.toml").read_text() == now
+
+
+BOX = "[machines.ssh.box]\nhost = 'c'\nuser = 'me'\n"
+GPU = "[machines.ssh.gpu]\nhost = 'g'\n"
+
+
+@pytest.mark.parametrize("earlier", ["machines", "runtimes", "both"])
+@pytest.mark.parametrize(
+    ("now", "lost"),
+    [
+        pytest.param(f"a = 2\nb = 1\n{BOX}{GPU}", "", id="none"),
+        pytest.param(f"a = 2\n{BOX}", "machines.ssh.gpu", id="a machine"),
+        pytest.param(
+            f"[a]\nis = 1\n{BOX}[runtimes.ssh.gpu]\nhost = 'g'\n", "", id="moved"
+        ),
+        pytest.param("a = 1\n", "machines", id="the machines"),
+        pytest.param(GPU, "a, machines.ssh.box", id="two"),
+    ],
+)
+def test_settings_gone_since_they_were_converted_are_named_before_the_earlier_ones_go(
+    home: Path, monkeypatch: pytest.MonkeyPatch, earlier: str, now: str, lost: str
+) -> None:
+    """One may be taken out on purpose, and one may be lost: who is asked can tell.
+
+    A write of the settings leaves `runtimes` under `machines`, and an empty table out.
+    """
+    box, gpu = "{ssh: {box: {host: b}}}", "{ssh: {gpu: {host: g}}}"
+    machines = {
+        "both": f"machines: {box}\nruntimes: {gpu}\n",
+    }.get(earlier, f"{earlier}: {{ssh: {{box: {{host: b}}, gpu: {{host: g}}}}}}\n")
+    old = put(home / ".hmz/settings.yaml", f"a: 1\ngone: null\nnone: {{}}\n{machines}")
+    assert migration(monkeypatch, "yes\nno\n")[0] == 0
+    put(config() / "settings.toml", now)
+
+    _, told = migration(monkeypatch, "no\n")
+
+    said = f"cleanup deletes for good: {lost}."
+    assert (said in told) is bool(lost)
+    assert ("no longer has" in told) is bool(lost)
+    assert old.exists()
+
+    migration(monkeypatch, "yes\n")
+
+    assert not old.exists()
     assert (config() / "settings.toml").read_text() == now
 
 
