@@ -13,7 +13,7 @@ import tempfile
 import threading
 import tomllib
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -405,20 +405,24 @@ def test_the_interface_does_not_open_after_copying_was_interrupted(
     assert "`hmz migrate`" in told
 
 
+@pytest.mark.parametrize("declined", [False, True])
 @pytest.mark.parametrize("earlier", ["settings.yaml", "providers/one/key"])
 def test_the_interface_does_not_open_while_another_migration_has_settings_to_convert(
-    home: Path, monkeypatch: pytest.MonkeyPatch, earlier: str
+    home: Path, monkeypatch: pytest.MonkeyPatch, earlier: str, declined: bool
 ) -> None:
+    """Whose user may have declined one before, and think better of it now."""
     put(home / ".hmz" / earlier, "a: 1\n")
     interface = Interface(monkeypatch)
+    if declined:
+        assert migration(monkeypatch, "n\n")[0] == 0
     monkeypatch.setattr("hmz.cli._internal.migration._PATIENCE", 0.05)
-    state().mkdir(parents=True)
+    state().mkdir(parents=True, exist_ok=True)
     with (state() / ".migration.lock").open("w") as at:
         fcntl.flock(at, fcntl.LOCK_EX)
         result, told = interface.starts("y\n")
 
-    assert "nother Humanize migration is running" in told
     opens = earlier != "settings.yaml"
+    assert ("nother Humanize migration" in told) == (not (opens and declined))
     assert (result, interface.opened) == ((0, 1) if opens else (1, 0))
 
     assert interface.starts("n\n")[0] == 0
@@ -488,13 +492,25 @@ def test_what_a_killed_migration_left_is_taken_away_by_the_next(
     assert (data() / "providers/one/key").read_text() == "k"
 
 
+@pytest.mark.parametrize("killed", ["", "before it is moved", "once it is moved"])
 def test_a_directory_nobody_may_write_in_is_copied_as_it_is(
-    home: Path, monkeypatch: pytest.MonkeyPatch
+    home: Path, monkeypatch: pytest.MonkeyPatch, killed: str
 ) -> None:
     kept = put(home / ".hmz/ai/one", "1").parent
     kept.chmod(0o555)
+    renames = os.rename
+
+    def interrupt(*given: Any, **more: Any) -> None:
+        if killed == "once it is moved":
+            renames(*given, **more)
+        raise KeyboardInterrupt
+
     try:
-        assert migration(monkeypatch, "yes\nno\n")[0] == 0
+        if killed:
+            with monkeypatch.context() as patch:
+                patch.setattr(os, "rename", interrupt)
+                assert migration(patch, "yes\n")[0] == 130
+        assert migration(monkeypatch, "no\n" if killed else "yes\nno\n")[0] == 0
         assert (data() / "ai/one").read_text() == "1"
         assert (data() / "ai").stat().st_mode & 0o777 == 0o555
         assert not left_over()

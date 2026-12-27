@@ -648,7 +648,7 @@ def _prepare(at: Path, record: Record, say: Callable[[str], None]) -> None:
     _save(at, record)
 
 
-def _publish_settings(stage: Path, into: Path, inode: int | None) -> None:
+def _publish_settings(one: Item, stage: Path, into: Path) -> None:
     """Puts converted settings in place under the lock that every writer of them holds.
 
     One that read "no file" before renames its own over what is there by then. The lock of the
@@ -663,10 +663,18 @@ def _publish_settings(stage: Path, into: Path, inode: int | None) -> None:
     with locked(into) as alone:
         if not alone:
             raise SettingsHeldError(f"another program is still writing {str(into)!r}")
-        _publish_one(stage, into, inode)
+        _publish_one(one, stage, into)
 
 
-def _publish_one(stage: Path, into: Path, inode: int | None) -> None:
+def _mode(one: Item, copied: os.stat_result) -> int:
+    """What a directory copied is to have, which its copy may lack where a move was cut short."""
+    try:
+        return stat.S_IMODE(one.source.lstat().st_mode)
+    except OSError:
+        return stat.S_IMODE(copied.st_mode)
+
+
+def _publish_one(one: Item, stage: Path, into: Path) -> None:
     with directory(into.parent) as parent:
         try:
             existing = os.stat(into.name, dir_fd=parent, follow_symlinks=False)
@@ -674,12 +682,15 @@ def _publish_one(stage: Path, into: Path, inode: int | None) -> None:
             existing = None
         if existing is not None:
             # A crash after publication may have left the verified inode in place.
-            if existing.st_ino != inode:
+            if existing.st_ino != one.inode:
                 raise FileExistsError(into)
+            if stat.S_ISDIR(existing.st_mode):
+                with directory(into.name, parent=parent) as moved:
+                    os.fchmod(moved, _mode(one, existing))
         else:
             with directory(stage.parent) as holding:
                 ready = os.stat(stage.name, dir_fd=holding, follow_symlinks=False)
-                if ready.st_ino != inode:
+                if ready.st_ino != one.inode:
                     raise OSError(f"the staged copy at {stage} changed")
                 if stat.S_ISDIR(ready.st_mode):
                     # A directory that nobody may write in cannot be moved to another.
@@ -691,7 +702,7 @@ def _publish_one(stage: Path, into: Path, inode: int | None) -> None:
                         os.rename(
                             stage.name, into.name, src_dir_fd=holding, dst_dir_fd=parent
                         )
-                        os.fchmod(moved, stat.S_IMODE(ready.st_mode))
+                        os.fchmod(moved, _mode(one, ready))
                 else:
                     os.link(
                         stage.name,
@@ -712,9 +723,9 @@ def _publish(at: Path, record: Record, say: Callable[[str], None]) -> None:
         stage = _stage(one, record.transaction)
         try:
             if one.action is Action.SETTINGS:
-                _publish_settings(stage, into, one.inode)
+                _publish_settings(one, stage, into)
             else:
-                _publish_one(stage, into, one.inode)
+                _publish_one(one, stage, into)
         except SettingsHeldError:
             raise
         except FileExistsError:
@@ -1046,8 +1057,15 @@ def migrate(
         was interrupted.
     """
     homes = former_homes()
-    if not explicit and not _offers(_record(state()), homes):
-        return
+    if not explicit:
+        kept = _record(state())
+        if not _offers(kept, homes) and (
+            kept is None
+            or kept.phase not in (Phase.PENDING, Phase.DECLINED)
+            or _convertible() is None
+        ):
+            return
+        # Settings are to be converted, if not by this one: another may be doing so just now.
     at = _receipt_dir(state(), say, explicit=explicit)
     if at is None:
         return
@@ -1060,7 +1078,8 @@ def migrate(
             if explicit or (settings := _convertible()) is None:
                 raise
             raise SettingsAwaitedError(
-                f"another Humanize migration is running, and {_STILL.format(str(settings))}"
+                "another Humanize migration, or a check for one, is running, and "
+                f"{_STILL.format(str(settings))}"
             ) from why
         record = existing or Record()
         if not explicit and not _offers(existing, homes):
