@@ -95,3 +95,9 @@ The web server SHALL evaluate loopback client IP checks before `Host` allowlist 
 - **Verification:** `contract`
 
 The web interface SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/web/effects.yaml`.
+
+### Invariant: INV-WEB-004 An installation nobody may write to
+- **Category:** `security`
+- **Verification:** `contract`
+
+IF the user may not write where a module is installed, THEN the web interface SHALL run as it does elsewhere, leave no compiled module and say nothing of it.

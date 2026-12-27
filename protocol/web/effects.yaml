@@ -5,6 +5,9 @@
 # Dialling a route: {route:tmp} each temporary directory the host of an ssh route may name
 # (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp). A p2p route is dialled by
 # hmz-connector, whose effects are in protocol/connector/effects.yaml.
+# {python:hmz} is each directory Humanize's own Python packages are imported from, {python:site}
+# the one the packages of the Python this process runs on are installed in, and {python:stdlib}
+# the one of its standard library.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 version: 1
 unit: web
@@ -27,6 +30,9 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/web-*.html
     - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by the daemon it starts
     - ${TMPDIR}/hmz-{uid}/daemon.log
+    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module, for the next process, where this user may write there
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
   create:
     - ${XDG_STATE_HOME}/hmz/
     - ${XDG_RUNTIME_DIR}/hmz/
@@ -34,6 +40,9 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
+    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module, for the next process, where this user may write there
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
   delete:
     - ${XDG_RUNTIME_DIR}/hmz/web-*.html
     - ${TMPDIR}/hmz-{uid}/web-*.html
