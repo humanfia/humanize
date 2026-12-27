@@ -249,7 +249,7 @@ jobs:
               needs_landlock_kernels: false
               run_musl_release: false
               # The first builds what the others run; these then run so many at a time, in this order.
-              at_once: 3
+              at_once: 2
               tasks:
                 - runtime/macos-build
                 - runtime/macos-rust
