@@ -16,6 +16,9 @@ HELD = -1
 #: What is said where another migration holds the lock, which is a migration that cannot go on.
 _BUSY = "Another Humanize migration is running."
 
+#: What is said of going on with one where nobody can be asked.
+_THERE = "Run `hmz migrate` in a terminal, and unset `CI` there."
+
 
 def migrate(argv: list[str]) -> int:
     """Report migration status and offer to migrate when run in a terminal."""
@@ -31,7 +34,13 @@ def migrate(argv: list[str]) -> int:
 
 def offer(*, explicit: bool = False, terminal: bool = True) -> int:
     """Offer migration before an interactive frontend takes over the terminal."""
-    from hmz.cli._internal.migration import RETRY, SettingsAwaitedError, migrate, notice
+    from hmz.cli._internal.migration import (
+        RETRY,
+        SettingsAwaitedError,
+        migrate,
+        notice,
+        refuse_awaited,
+    )
 
     def say(text: str) -> None:
         print(text, file=sys.stderr, flush=True)
@@ -43,6 +52,14 @@ def offer(*, explicit: bool = False, terminal: bool = True) -> int:
     if not (terminal and sys.stdin.isatty() and sys.stderr.isatty()) or os.environ.get(
         "CI"
     ):
+        if not explicit:
+            try:
+                refuse_awaited()
+            except SettingsAwaitedError as why:
+                say(f"hmz migrate: {why}. {_THERE}")
+                return HELD
+            except (OSError, ValueError):
+                pass  # The notice says so where there is something to look for.
         try:
             notice(say, status=explicit)
         except BlockingIOError:
