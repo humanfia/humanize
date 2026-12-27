@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 from hmz.coganchor import backends
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from hmz.coganchor._internal.model.accounts import Provider, Way
 
@@ -87,6 +87,26 @@ _PARTITIONS: tuple[tuple[str, str], ...] = (
     ("eu-isoe-", "cloud.adc-e.uk"),
 )
 
+#: Any of what an AWS profile holds that has boto3 sign in as it, or fail, and look no further.
+_SIGNS = frozenset(
+    {
+        "aws_access_key_id",
+        "credential_process",
+        "login_session",
+        "role_arn",
+        "sso_account_id",
+        "sso_role_name",
+        "web_identity_token_file",
+    }
+)
+
+#: What boto3 signs in by where a profile holds none of those, the first of them first, if it is
+#: set at all.
+_CONTAINER = (
+    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+    "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+)
+
 #: What a vendor's key way is called after the vendor, which is the provider litellm names.
 _KEYED = "-key"
 
@@ -137,6 +157,7 @@ def outranking(
     environ: Mapping[str, str],
     *,
     responses: bool = False,
+    profile: Collection[str] | None = None,
 ) -> str:
     """The variable litellm puts before the sign-in of an account, which no call sets aside.
 
@@ -146,6 +167,8 @@ def outranking(
       environ: The environment litellm reads.
       responses: Whether litellm calls this model through OpenAI's Responses API, where an
         empty key does not stop it from looking for one of Bedrock's.
+      profile: What the AWS profile of the account holds, by name, or None where that is not
+        known.
 
     Returns:
       Its name, where one is set: the turn would be somebody else's. Empty where none is.
@@ -163,7 +186,11 @@ def outranking(
             names = ("ANTHROPIC_AWS_API_KEY", "AWS_BEARER_TOKEN_BEDROCK")
         elif responses:
             names = ("AWS_BEARER_TOKEN_BEDROCK",)
-    return next((name for name in names if environ.get(name)), "")
+    if name := next((name for name in names if environ.get(name)), ""):
+        return name
+    if provider.way == "bedrock" and profile is not None and _SIGNS.isdisjoint(profile):
+        return next((name for name in _CONTAINER if name in environ), "")
+    return ""
 
 
 def _gemini(model: str) -> str:

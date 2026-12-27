@@ -499,7 +499,11 @@ class LiteLLMSession(SessionBase):
                     f"{provider.name!r} goes to its own provider; unset it, or use no account"
                 )
             if name := litellm_params.outranking(
-                provider, model, os.environ, responses=_responding(module, model)
+                provider,
+                model,
+                os.environ,
+                responses=_responding(module, model),
+                profile=_profiled(provider.env.get("AWS_PROFILE", "")),
             ):
                 raise ValueError(  # noqa: TRY301 -- the same
                     f"{name} has litellm sign in as it names, and not as the account "
@@ -692,6 +696,17 @@ def _responding(module: _LiteLLM, model: str) -> bool:
     except Exception:  # noqa: BLE001 -- how litellm says that it does not know the model
         return False
     return known.get("mode") == "responses"
+
+
+def _profiled(name: str) -> frozenset[str] | None:
+    """What an AWS profile holds, by name, or None where boto3 finds no such profile."""
+    if not name:
+        return None
+    try:
+        session = importlib.import_module("botocore.session")
+        return frozenset(session.Session(profile=name).get_scoped_config())
+    except Exception:  # noqa: BLE001 -- a turn under it fails on the same, and says so
+        return None
 
 
 def _only(held: object) -> property:

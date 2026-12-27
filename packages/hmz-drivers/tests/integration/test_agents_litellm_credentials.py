@@ -9,7 +9,9 @@ import enum
 import json
 import os
 import sys
+import threading
 import types
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
@@ -24,6 +26,8 @@ from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
 from tests.support.litellm_calls import KEY, agent, refusing
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
     import httpx
 
 #: What every credential of somebody else's in the environment has in it.
@@ -167,6 +171,121 @@ def test_a_variable_that_is_empty_refuses_nothing(
 
     (one,) = sent
     assert "Credential=MINEKEY/" in one.headers["authorization"]
+
+
+CONTAINER = (
+    "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+)
+
+_ASSUMED = """<AssumeRoleResponse><AssumeRoleResult><Credentials>
+<AccessKeyId>ROLEKEY</AccessKeyId><SecretAccessKey>fake</SecretAccessKey>
+<SessionToken>fake</SessionToken><Expiration>2099-01-01T00:00:00Z</Expiration>
+</Credentials></AssumeRoleResult></AssumeRoleResponse>"""
+
+
+@pytest.fixture
+def container(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> Iterator[Callable[[str, str], list[str]]]:
+    """Has a variable name a container's sign-in, and `mine` hold what it is told.
+
+    What it answers is each request for that sign-in and for a role, both answered here.
+    """
+    asked: list[str] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def _answers(self, said: str) -> None:
+            asked.append(self.command)
+            self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(said)))
+            self.end_headers()
+            self.wfile.write(said.encode())
+
+        def do_GET(self) -> None:
+            held = {"AccessKeyId": f"KEY-{OTHER}", "SecretAccessKey": "fake"}
+            until = {"Token": "fake", "Expiration": "2099-01-01T00:00:00Z"}
+            self._answers(json.dumps({**held, **until}))
+
+        def do_POST(self) -> None:
+            self._answers(_ASSUMED)
+
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002 -- its name there
+            del format, args
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    where = f"127.0.0.1:{server.server_port}"
+
+    def named(variable: str, profile: str) -> list[str]:
+        (tmp_path / "aws").write_text("[default]\naws_access_key_id = DEFAULTKEY\n")
+        config = tmp_path / "config"
+        config.write_text(f"[profile mine]\nregion = eu-west-1\n{profile}\n")
+        monkeypatch.setenv("AWS_CONFIG_FILE", str(config))
+        monkeypatch.setenv("AWS_ENDPOINT_URL_STS", f"http://{where}")
+        # A machine of Amazon's own has a sign-in too, which no variable names.
+        monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+        fetcher = "botocore.utils.ContainerMetadataFetcher.IP_ADDRESS"
+        monkeypatch.setattr(fetcher, where)
+        said = "/mine" if variable.endswith("RELATIVE_URI") else f"http://{where}/mine"
+        monkeypatch.setenv(variable, said)
+        return asked
+
+    with server:
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        yield named
+        server.shutdown()
+        thread.join()
+
+
+@pytest.mark.parametrize("model", [RUNTIME[0], MANTLE[0], RESPONSES[0]])
+@pytest.mark.parametrize("variable", CONTAINER)
+def test_an_account_whose_profile_has_no_keys_is_not_signed_in_by_a_container(
+    monkeypatch: pytest.MonkeyPatch,
+    sent: list[httpx.Request],
+    container: Callable[[str, str], list[str]],
+    variable: str,
+    model: str,
+) -> None:
+    """REQ-HRNDRV-041, REQ-HRNDRV-042: a variable litellm would sign in with instead."""
+    asked = container(variable, "")
+
+    why = _takes(agent(monkeypatch, "bedrock", model))
+
+    assert variable in why
+    assert sent == []
+    assert asked == []
+
+
+@pytest.mark.parametrize(
+    ("profile", "key"),
+    [
+        ("aws_access_key_id = OWNKEY\naws_secret_access_key = fake", "OWNKEY"),
+        (
+            """role_arn = arn:aws:iam::123456789012:role/x
+credential_source = EcsContainer""",
+            "ROLEKEY",
+        ),
+    ],
+    ids=["keys", "the-container"],
+)
+@pytest.mark.parametrize("variable", CONTAINER)
+def test_an_account_whose_profile_signs_in_goes_on_beside_a_container(
+    monkeypatch: pytest.MonkeyPatch,
+    sent: list[httpx.Request],
+    container: Callable[[str, str], list[str]],
+    variable: str,
+    profile: str,
+    key: str,
+) -> None:
+    """REQ-HRNDRV-041: the profile's own sign-in, a container's where it asks for that."""
+    container(variable, profile)
+
+    _takes(agent(monkeypatch, "bedrock", RUNTIME[0]))
+
+    (one,) = sent
+    assert f"Credential={key}/" in one.headers["authorization"]
 
 
 # -------------------------------------------------------------------------------- a key's

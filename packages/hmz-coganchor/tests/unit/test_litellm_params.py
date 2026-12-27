@@ -219,6 +219,40 @@ def test_no_account_says_nothing_of_where_a_turn_goes() -> None:
     assert litellm_params.credentials(None, "openai/gpt-5") == {}
 
 
+@pytest.mark.parametrize(
+    ("profile", "named"),
+    [
+        ({"region"}, True),
+        (set[str](), True),
+        (None, False),
+        ({"aws_access_key_id", "aws_secret_access_key"}, False),
+        ({"credential_process"}, False),
+        ({"login_session"}, False),
+        ({"role_arn", "credential_source"}, False),
+        ({"sso_session", "sso_account_id", "sso_role_name"}, False),
+        ({"role_arn", "web_identity_token_file"}, False),
+    ],
+)
+def test_a_container_is_named_where_the_profile_has_no_sign_in(
+    profile: set[str] | None, named: bool
+) -> None:
+    full = "AWS_CONTAINER_CREDENTIALS_FULL_URI"
+    relative = "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI"
+
+    def outranks(*names: str) -> str:
+        return litellm_params.outranking(
+            _account("bedrock"),
+            "bedrock/m",
+            dict.fromkeys(names, ""),
+            profile=profile,
+        )
+
+    # boto3 looks at the relative one first, and at each where it is set at all.
+    assert outranks(full, relative) == (relative if named else "")
+    assert outranks(full) == (full if named else "")
+    assert outranks() == ""
+
+
 def test_a_token_is_named_for_a_model_called_through_responses() -> None:
     environ = {"AWS_BEARER_TOKEN_BEDROCK": "x", "ANTHROPIC_AWS_API_KEY": "x"}
 
