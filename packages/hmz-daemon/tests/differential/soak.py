@@ -607,16 +607,17 @@ def lays(on: Side) -> None:
     talks = chat.talker()
     assert said in talks
     talks = talks.replace(said, said + title, 1)
-    # It dies at a file of its own: `go` is for the epics that go on beside it.
-    dies = 'if said == "crash":\n        goes()\n'
-    assert dies in talks, "the stand-in dies some other way"
-    waits = (
-        'if said == "crash":\n'
-        "        import time\n\n"
-        f'        while not pathlib.Path("{DIES}").exists():\n'
-        "            time.sleep(0.02)\n"
-    )
-    on.program("claude", talks.replace(dies, waits, 1))
+    # It dies at a file of its own, and holds a turn for good: `go` is for the epics beside it.
+    for word, file in (("crash", DIES), ("hold", "never")):
+        waits = f'if said == "{word}":\n        goes()\n'
+        assert waits in talks, f"the stand-in told to {word} waits some other way"
+        own = waits.replace("goes()", f'goes("{file}")')
+        talks = talks.replace(waits, own, 1)
+    named = "def goes():\n", 'while not pathlib.Path("go").exists():'
+    assert all(one in talks for one in named), "the stand-in waits some other way"
+    talks = talks.replace(named[0], 'def goes(file="go"):\n', 1)
+    talks = talks.replace(named[1], "while not pathlib.Path(file).exists():", 1)
+    on.program("claude", talks)
     epic.flows(on)
     asked = on.project / "asked"
     asked.mkdir()
