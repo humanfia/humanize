@@ -6,19 +6,11 @@ where it allows none are each refused.
 
 from __future__ import annotations
 
-import threading
-from typing import Annotated, Any, ClassVar, Literal, Self, cast
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import (
-    AfterValidator,
-    BaseModel,
-    ConfigDict,
-    Field,
-    ValidationError,
-    model_validator,
-)
+from pydantic import AfterValidator, Field, model_validator
 
-from hmz.flows.wire import INVALID_PARAMS, Fault
+from .reading import Nothing, Said, read, unread
 
 __all__ = [
     "Account",
@@ -66,39 +58,6 @@ type Hooks = Annotated[
 ]
 
 
-#: Held while a shape is built, which is as the first call of its kind is read (:func:`read`): two
-#: threads building one, or one that another holds, find it half made.
-_BUILDS = threading.Lock()
-
-
-class Said(BaseModel):
-    """An object of the document's: what it names and nothing else.
-
-    Built the first time it is read, since most processes read none but the first few.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid", strict=True, frozen=True, defer_build=True
-    )
-
-    #: The members that may be left out and may not be null.
-    absent: ClassVar[tuple[str, ...]] = ()
-
-    @model_validator(mode="before")
-    @classmethod
-    def _nulls(cls, said: object) -> object:
-        if isinstance(said, dict):
-            given = cast("dict[str, Any]", said)
-            for name in cls.absent:
-                if name in given and given[name] is None:
-                    raise ValueError(f"{name} is left out rather than null")
-        return cast("object", said)
-
-
-class Nothing(Said):
-    """No parameters at all."""
-
-
 class Account(Said):
     """An account of the harness, as the owner's store holds it."""
 
@@ -107,8 +66,8 @@ class Account(Said):
     cli: str
     name: Word
     way: str = "env"
-    env: dict[str, str] = {}
-    args: list[str] = []
+    env: dict[str, str] = {}  # noqa: RUF012 -- pydantic copies it
+    args: list[str] = []  # noqa: RUF012 -- pydantic copies it
     made: str = ""
     directory: At | None = None
 
@@ -150,7 +109,7 @@ class Anchor(Said):
     workspace: str | None = None
     remote_path: str | None = None
     shadow: At | None = None
-    target_paths: list[str] = []
+    target_paths: list[str] = []  # noqa: RUF012 -- pydantic copies it
 
     @model_validator(mode="after")
     def _one(self) -> Self:
@@ -164,7 +123,7 @@ class Runtime(Said):
 
     kind: Literal["auto", "env"]
     on: Placement | None = None
-    env_vars: dict[str, str | None] = {}
+    env_vars: dict[str, str | None] = {}  # noqa: RUF012 -- pydantic copies it
 
 
 class Placement(Said):
@@ -193,7 +152,7 @@ class Permission(Said):
 
     preset: Literal["read-only", "workspace-write", "danger-full-access"]
     network: bool
-    granular: list[Rule] = []
+    granular: list[Rule] = []  # noqa: RUF012 -- pydantic copies it
 
 
 class Kept(Said):
@@ -357,28 +316,3 @@ class TurnSteer(Said):
     session_id: Id
     turn_id: Id
     text: Word
-
-
-def read[T: Said](shape: type[T], params: dict[str, Any]) -> T:
-    """The parameters of a call, as what they are.
-
-    Raises:
-      Fault: InvalidParams, saying what is wrong where, and never what an account holds.
-    """
-    if not shape.__pydantic_complete__:
-        with _BUILDS:
-            shape.model_rebuild()
-    try:
-        return shape.model_validate(params)
-    except ValidationError as why:
-        said = "; ".join(
-            f"{'.'.join(str(part) for part in one['loc']) or 'params'}: {one['msg']}"
-            for one in why.errors(include_url=False, include_input=False)
-        )
-        raise Fault(INVALID_PARAMS, "InvalidParams", said) from None
-
-
-def unread(name: str) -> Fault:
-    """The refusal of a call that does not name what it is about."""
-    said = f"{name}: a string of 1 to 128 characters"
-    return Fault(INVALID_PARAMS, "InvalidParams", said)

@@ -21,15 +21,12 @@ driver asks only this of it.
 from __future__ import annotations
 
 import contextlib
-import ctypes
 import errno
 import hashlib
 import json
 import os
 import platform
 import shutil
-import signal
-import subprocess
 import sys
 import time
 import uuid
@@ -42,6 +39,7 @@ from hmz.drivers.manifest import shown
 from .finding import DIRECTORIES, Driver
 
 if TYPE_CHECKING:
+    import subprocess
     from collections.abc import Callable, Sequence
     from pathlib import Path
 
@@ -134,6 +132,9 @@ def prepared(
             f"{said.id} depends on what cannot be installed: {shown(named[0])!r} may "
             "name no variable of the environment"
         )
+    # Most processes that ask where it is install nothing.
+    import subprocess
+
     uv = shutil.which("uv")
     if uv is None:
         raise OSError(
@@ -253,6 +254,9 @@ def _ends_with(parent: int) -> Callable[[], None] | None:
     """What has a process Linux starts next be killed as its parent dies, however it does."""
     if sys.platform != "linux":
         return None
+    import ctypes
+    import signal
+
     prctl = ctypes.CDLL(None, use_errno=True).prctl
 
     def before() -> None:
@@ -275,6 +279,9 @@ def _run(
       OSError: If it was given up, or cannot be started.
       subprocess.TimeoutExpired: If it took too long.
     """
+    import signal
+    import subprocess
+
     gives_up_at = time.monotonic() + _PATIENCE
     ends_with_us = _ends_with(os.getpid())
     looks = _PATIENCE if given_up is None else _LOOKS

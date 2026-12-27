@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import re
-import subprocess
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
 from hmz.flows.wire import CONFLICT, INVALID_PARAMS, Fault
 
 if TYPE_CHECKING:
+    import subprocess
     from collections.abc import Mapping
 
 __all__ = [
@@ -127,6 +127,8 @@ def raised(error: BaseException, harness: str) -> Fault:
       error: What it raised.
       harness: The CLI, for reading a failure the engine did not classify.
     """
+    import subprocess
+
     from hmz.coganchor.agents import Failed, Stopped, Unfenced
     from hmz.coganchor.anchor import NotInstalled
 

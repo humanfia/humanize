@@ -27,12 +27,12 @@ from hmz.flows.wire import (
 )
 
 from ._internal.compiled import keeps_none_of, keeps_own, keeps_workers
-from ._internal.hello import Hello
 from ._internal.peer import Peer
 
 if TYPE_CHECKING:
     from collections.abc import Buffer
 
+    from ._internal.hello import Hello
     from ._internal.peer import Call
 
 __all__ = ["main"]
@@ -102,6 +102,8 @@ def _hello(params: dict[str, Any]) -> Hello:
     if isinstance(protocol, str) and protocol != "1":
         said = f"This driver speaks protocol 1, not {protocol}."
         raise Fault(PROTOCOL_MISMATCH, "ProtocolMismatch", said)
+    from ._internal.hello import Hello
+
     try:
         return Hello.model_validate(params)
     except ValueError as why:

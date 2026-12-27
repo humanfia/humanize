@@ -3,8 +3,8 @@
 What a call names -- a session, a turn -- is claimed on the thread that reads, in the order the
 calls came, and carried out on a thread of its own.
 
-What drives a session is imported with the first that is opened: most processes are started to say
-what their driver is, and the engine is most of what one imports.
+What drives a session is imported with the first that is opened, and what the parameters of the
+other calls are with the first of those: most processes are started to say what their driver is.
 """
 
 from __future__ import annotations
@@ -15,15 +15,14 @@ import os
 import shutil
 import threading
 from importlib import import_module
-from importlib.resources import files
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hmz.coganchor.providers import lent
+from hmz.drivers import _internal
 from hmz.drivers._internal.peer import Cancelled
 from hmz.flows.wire import METHOD_NOT_FOUND, Fault, Shapes, named
 
-from . import params
 from .faults import (
     conflict,
     raised,
@@ -33,6 +32,7 @@ from .faults import (
     unsupported,
 )
 from .listing import Listing
+from .reading import Nothing, Said, read, unread
 from .served import Served, Unprepared
 from .waiting import Turnstile, waited
 
@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from hmz.drivers._internal.hello import Hello
     from hmz.drivers._internal.peer import Call, Peer
 
+    from . import params
     from .asking import Machines
     from .session import Session
     from .turn import Turn
@@ -91,7 +92,7 @@ class Harness:
 
     def __init__(self, peer: Peer, hello: Hello) -> None:
         self._peer = peer
-        shapes = files("hmz.drivers._internal").joinpath("shapes.json")
+        shapes = Path(_internal.__path__[0], "shapes.json")
         self._shapes = peer.shapes = Shapes(shapes)
         self._served = Served(hello.plugin)
         self._served.registers()
@@ -130,7 +131,8 @@ class Harness:
         if listed is None:
             said = f"There is no method {call.method}."
             raise Fault(METHOD_NOT_FOUND, "MethodNotFound", said)
-        shape, does = listed
+        says, does = listed
+        shape = says()
 
         def answered(asked: Any) -> dict[str, Any]:
             self._served.readies(call.cancelled)
@@ -151,7 +153,7 @@ class Harness:
         """What a call that raised this is answered with."""
         return raised(error, self._served.id)
 
-    def _runs[T: params.Said](
+    def _runs[T: Said](
         self,
         call: Call,
         shape: type[T],
@@ -177,7 +179,7 @@ class Harness:
         ready: T | None = None
         if not named(call.params, whole):
             try:
-                ready = params.read(shape, call.params)
+                ready = read(shape, call.params)
             except Fault:
                 lets_go()
                 answered()
@@ -191,7 +193,7 @@ class Harness:
                     asked = ready
                     if asked is None:
                         self._peer.restores(call.params, whole)
-                        asked = params.read(shape, call.params)
+                        asked = read(shape, call.params)
                     result = does(asked)
                 finally:
                     lets_go()
@@ -208,7 +210,7 @@ class Harness:
         threading.Thread(target=run, name=f"call-{call.method}", daemon=True).start()
 
     def _prepares(self, call: Call) -> None:
-        def does(asked: params.Nothing) -> dict[str, Any]:
+        def does(asked: Nothing) -> dict[str, Any]:
             del asked
             try:
                 self._served.prepares(call.cancelled)
@@ -216,11 +218,13 @@ class Harness:
                 raise unrecoverable(str(why)) from why
             return {}
 
-        self._runs(call, params.Nothing, does)
+        self._runs(call, Nothing, does)
 
     # ---------------------------------------------------------------------- sessions
 
     def _opens(self, call: Call) -> None:
+        from . import params
+
         id_ = _id(call, "session_id")
         held = _Held(busy="being opened")
         with self._lock:
@@ -328,6 +332,7 @@ class Harness:
         self._runs(call, shape, run, lets_go=held.ends)
 
     def _moves(self, call: Call) -> None:
+        from . import params
         from .placing import placed
 
         def does(
@@ -338,6 +343,8 @@ class Harness:
         self._changes(call, params.SessionMove, "being moved", does)
 
     def _keeps(self, call: Call) -> None:
+        from . import params
+
         def does(
             session: Session, asked: params.SessionKeep, given_up: Cancelled
         ) -> dict[str, Any]:
@@ -357,6 +364,8 @@ class Harness:
 
     def _reads(self, call: Call, does: Callable[[Session], dict[str, Any]]) -> None:
         """Runs a call that changes nothing of its session."""
+        from . import params
+
         session = _open(self._held(_id(call, "session_id")))
         self._runs(
             call,
@@ -365,8 +374,10 @@ class Harness:
         )
 
     def _closes(self, call: Call) -> None:
+        from . import params
+
         id_ = _id(call, "session_id")
-        params.read(params.SessionClose, call.params)
+        read(params.SessionClose, call.params)
         with self._lock:
             held = self._sessions.pop(id_, None)
             if held is not None:
@@ -398,6 +409,7 @@ class Harness:
     # ------------------------------------------------------------------------- turns
 
     def _starts(self, call: Call) -> None:
+        from . import params
         from .turn import Turn
 
         turn_id = _id(call, "turn_id")
@@ -419,6 +431,8 @@ class Harness:
         )
 
     def _steers(self, call: Call) -> None:
+        from . import params
+
         if "steering" not in self._served.mixins:
             raise unsupported(f"{self._served.id} cannot be steered")
         turn_id = _id(call, "turn_id")
@@ -438,6 +452,8 @@ class Harness:
         self._runs(call, params.TurnSteer, does, lets_go=passes.lets_go)
 
     def _checks(self, call: Call) -> None:
+        from . import params
+
         def does(asked: params.AgentCheck) -> dict[str, Any]:
             _whole()
             from .checking import checked
@@ -516,5 +532,5 @@ def _id(call: Call, name: str) -> str:
     """An id a call names, which is read before the rest of it is."""
     said = call.params.get(name)
     if not isinstance(said, str) or not said:
-        raise params.unread(name)
+        raise unread(name)
     return said

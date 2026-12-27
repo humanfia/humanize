@@ -169,6 +169,9 @@ def test_a_driver_only_asked_what_it_is_imports_nothing_it_drives_with(
         r"|hmz\.coganchor\.agents\.(?!event$)"
         r"|hmz\.drivers\.harnessdriving\.(opening|session|turn|accounts|adopting)"
         r"|hmz\.harnessdrivers\.builtin\.\w+\.(\w+_)?agent$"
+        # What only another call reads, and what only an install runs.
+        r"|hmz\.drivers\.harnessdriving\.params$|ctypes"
+        r"|importlib\.resources\.readers$"
     )
     assert [one for one in imported if heavy.match(one)] == []
 
