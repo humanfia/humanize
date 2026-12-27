@@ -79,10 +79,10 @@ runtimes (`ubuntu-latest`, `macos-latest`, and `windows-latest`):
 | --- | --- | --- |
 | `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`, `hmz-sdk-javascript`, `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui`, `hmz-drivers`, `integration/core`, `integration/web`, `integration/reach`, `integration/agents`, `integration/anchor` |
 | `ubuntu-1` | `ubuntu-latest` | `hmz-daemon/alone`, `hmz-daemon`, `hmz-daemon/differential`, `integration/daemon`, `integration/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
-| `ubuntu-2` | `ubuntu-latest` | `e2e/machines`: a stand-in agent's coding task on a docker container, a swarm task and a host over ssh, and the two example environment drivers; none of them may be skipped |
+| `ubuntu-2` | `ubuntu-latest` | `e2e/machines`: a stand-in agent's coding task on a docker container, a swarm task and a host over ssh, and the two example environment drivers; none of them may be skipped. `runtime/macos-lint`: `cargo fmt` of every crate and `clippy` of what each is on a Mac (`--target aarch64-apple-darwin`), which needs no Mac |
 | `ubuntu-3`, `ubuntu-4`, `ubuntu-5` | `ubuntu-latest` | `e2e/docs-1-of-3`, `e2e/docs-2-of-3` and `e2e/docs-3-of-3`: the scenes of `tests/e2e/docs/` on the built daemon, a third of the pages each, their pictures drawn and thrown away |
 | `ubuntu-6`, `ubuntu-7`, `ubuntu-8` | `ubuntu-latest` | `e2e/web-chromium`, and `e2e/web-webkit-1-of-2` and `e2e/web-webkit-2-of-2`: the web page over the built daemon, `tests/e2e/web/`, in Chromium, and in WebKit half of the files each; none may be skipped but what WebKit itself does not do |
-| `macos-0` | `macos-latest` | `runtime/macos-build` (the tests and programs of `coganchor`, `hmz-connector`, `hmz-wire` and `hmz-daemon`), and then, several at a time, `runtime/macos-rust` (those tests, each executable in a home of its own), `runtime/macos-desktop` (the tests of `hmz-desktop`, its app and headless DMG), `runtime/macos-lint` (`cargo fmt` and `clippy` of every crate), and all Python package and topic suites |
+| `macos-0` | `macos-latest` | `runtime/macos-build` (the tests and programs of `coganchor`, `hmz-connector`, `hmz-wire` and `hmz-daemon`), and then, several at a time, `runtime/macos-rust` (those tests, each executable in a home of its own), `runtime/macos-desktop` (the tests of `hmz-desktop`, its app and headless DMG), and all Python package and topic suites |
 | `windows-0` | `windows-latest` | `runtime/windows-desktop` (`hmz-desktop` Rust checks + NSIS installer) |
 
 To rebalance runtime durations or add an Ubuntu runtime (for example `ubuntu-9`), edit only the
@@ -99,6 +99,10 @@ A runtime with `at_once` runs its first task by itself, which builds what the ot
 many of the rest at a time, taken in the order they are listed: put the longest first. Each is printed
 whole once it has ended, after a line `Running <task>` as it begins, and is reported by itself.
 `macos-0` alone does so, since all it has must fit into one job on 3 cores.
+
+`runtime/macos-lint` runs its `clippy` through `.github/scripts/for_a_mac.py`, on Linux. `rustc` reads
+the same code for the same target as on a Mac, `cfg` by `cfg`; the C that some build scripts compile is
+stood in for by empty objects, as a check links nothing. That it builds and works `macos-0` tells.
 
 Every task gets an `XDG_RUNTIME_DIR` of its own, and fails if it leaves `/tmp/hmz-<uid>`, the machine
 directory of a Humanize that has none: while it is there, Landlock refuses each fence that writes

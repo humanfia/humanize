@@ -23,6 +23,7 @@ from __future__ import annotations
 import ast
 import re
 import subprocess
+import sys
 import tomllib
 from functools import cache
 from pathlib import Path
@@ -532,6 +533,9 @@ def test_the_mac_runs_every_rust_test_and_lints_every_crate() -> None:
     for told in ("cargo fmt --check", "cargo clippy --locked", "-p hmz-desktop"):
         assert told in lint
     assert '"${MAC_CRATES[@]/#/--package=}"' in lint
+    # On a machine that is no Mac: of a Mac's code all the same, or half of it goes unread.
+    assert "for_a_mac.py" in lint
+    assert "--target aarch64-apple-darwin" in lint
     assert "--all-targets -- -D warnings" in lint
     assert "cargo test --locked -p hmz-desktop" in desktop
 
@@ -661,9 +665,14 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     # `runtime/macos-rust` runs all that `hmz-daemon` does, on Linux tasks of their own.
     for required in ("hmz-daemon", "hmz-daemon/alone", "hmz-daemon/differential"):
         assert required in ubuntu_tasks, f"{required} missing from ubuntu runtimes"
-    for part in ("build", "rust", "lint", "desktop"):
+    for part in ("build", "rust", "desktop"):
         required = f"runtime/macos-{part}"
         assert required in macos_tasks, f"{required} missing from macos runtimes"
+    # It takes no Mac, whose one job has the least room.
+    assert "runtime/macos-lint" in ubuntu_tasks
+    assert "runtime/macos-lint" not in macos_tasks
+    linting = next(r for r in runtimes if "runtime/macos-lint" in r["tasks"])
+    assert linting["needs_rust"]
     # It builds the programs that the others run, several of them at once: nothing runs beside it.
     assert macos_tasks[0] == "runtime/macos-build"
     assert {str(r["id"]) for r in runtimes if "at_once" in r} == {"macos-0"}
@@ -700,3 +709,37 @@ def test_a_skip_passes_the_full_check_for_the_reason_named_alone(
         check=False,
     )
     assert ran.returncode == status, ran.stdout + ran.stderr
+
+
+def test_a_check_for_a_mac_finds_compilers_that_answer_and_compile_nothing(
+    tmp_path: Path,
+) -> None:
+    """What a build script asks of a Mac's compilers, asked where there are none."""
+    asks = """
+    set -e
+    printf 'APPLE=__APPLE_CC__\nMADE=ONE\n' > one.c
+    test "$(command -v cc)" != "$CC_aarch64_apple_darwin"
+    test -d "$(xcrun --show-sdk-path)"
+    "$CC_aarch64_apple_darwin" --version | grep -q 'Apple clang'
+    "$CC_aarch64_apple_darwin" -target arm64-apple-macosx -DONE=2 -E one.c | grep -q MADE=2
+    "$CC_aarch64_apple_darwin" -framework Cocoa -c one.c -o made.o -MF made.d
+    "$CC_aarch64_apple_darwin" -c one.c
+    "$AR_aarch64_apple_darwin" cq libone.a made.o one.o
+    "$RANLIB_aarch64_apple_darwin" libone.a
+    ls
+    exit 7
+    """
+    script = CI_RUN_TASK.with_name("for_a_mac.py")
+
+    ran = subprocess.run(
+        [sys.executable, str(script), "sh", "-c", asks],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert ran.returncode == 7, ran.stderr
+    assert ran.stdout.split() == [
+        *("libone.a", "made.d", "made.o", "one.c", "one.o", "target")
+    ]

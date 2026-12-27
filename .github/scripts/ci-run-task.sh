@@ -563,10 +563,12 @@ task_runtime_macos_build() {
   cargo test --locked --no-run "${MAC_CRATES[@]/#/--package=}"
 }
 
+# Of a Mac's code, on a machine that is none: a check links nothing, and so needs nothing of Apple's.
 task_runtime_macos_lint() {
-  export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}"
+  rustup target add aarch64-apple-darwin
   cargo fmt --check "${MAC_CRATES[@]/#/--package=}" -p hmz-desktop
-  cargo clippy --locked "${MAC_CRATES[@]/#/--package=}" -p hmz-desktop --all-targets -- -D warnings
+  python3 .github/scripts/for_a_mac.py cargo clippy --locked --target aarch64-apple-darwin \
+    "${MAC_CRATES[@]/#/--package=}" -p hmz-desktop --all-targets -- -D warnings
 }
 
 task_runtime_macos_rust() {

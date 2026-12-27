@@ -135,8 +135,8 @@ jobs:
               fetch_depth: 1
               needs_uv: true
               needs_node: false
-              needs_rust: false
-              rust_cache_key: ""
+              needs_rust: true
+              rust_cache_key: macos-lint
               needs_static_caches: false
               needs_debug_bins: true
               needs_bwrap: true
@@ -144,6 +144,7 @@ jobs:
               run_musl_release: false
               tasks:
                 - e2e/machines
+                - runtime/macos-lint
             - id: ubuntu-3
               os: ubuntu-latest
               timeout: 45
@@ -256,7 +257,6 @@ jobs:
                 - hmz-drivers
                 - integration/core
                 - runtime/macos-desktop
-                - runtime/macos-lint
                 - integration/daemon
                 - hmz-flowrt
                 - hmz-coganchor-py
