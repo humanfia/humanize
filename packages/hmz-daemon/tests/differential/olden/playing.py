@@ -166,8 +166,8 @@ def program(on: Side) -> list[str]:
     return [str(beside / "hmz")]
 
 
-def run(on: Side, *argv: str) -> dict[str, Any]:
-    """`hmz` with these words in the project, to its end."""
+def run(on: Side, *argv: str, within: int) -> dict[str, Any]:
+    """`hmz` with these words in the project, to its end by itself or by a budget of so long."""
     said = [one.replace("{root}", str(on.root)) for one in argv]
     ran = subprocess.Popen(
         [*program(on), *said], cwd=on.project, env={**on.env, "COLUMNS": "200"},
@@ -175,7 +175,7 @@ def run(on: Side, *argv: str) -> dict[str, Any]:
         start_new_session=True,
     )  # fmt: skip
     try:
-        out, err = ran.communicate(timeout=2 * PATIENCE)
+        out, err = ran.communicate(timeout=within + 2 * PATIENCE)
         status: object = ran.returncode
     except subprocess.TimeoutExpired:
         os.killpg(ran.pid, signal.SIGKILL)
@@ -278,9 +278,10 @@ def played(
             told["cut"] = dies(on, *line, flow.task, after=after)
             on.start()
             (on.project / "go").touch()
-            told["resumed"] = run(on, *line, "--resume", flow.task)
+            again = (*line, "--resume", flow.task)
+            told["resumed"] = run(on, *again, within=flow.duration)
         else:
-            told["ran"] = run(on, *line, flow.task)
+            told["ran"] = run(on, *line, flow.task, within=flow.duration)
         took = time.monotonic() - began
         closes(on)
         at = on.root / "state/hmz/daemon.log"
