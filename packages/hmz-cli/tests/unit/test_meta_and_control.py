@@ -962,12 +962,12 @@ def test_serve_opens_a_listener_named_twice_once(
 def test_the_daemon_installed_with_hmz_runs_drivers_on_the_python_hmz_runs_on(
     tmp_path: Any, named: str
 ) -> None:
-    """REQ-DAEMON-018: `pip install --user` leaves no `python3` beside `hmz-daemon`."""
+    """REQ-CLI-011: `pip install --user` leaves no `python3` beside `hmz-daemon`."""
     python = tmp_path / "bin" / "python3"
     python.parent.mkdir()
     python.symlink_to(sys.executable)
     daemon = python.with_name("hmz-daemon")
-    daemon.write_text('#!/bin/sh\nprintf %s "$HMZ_PYTHON"\n')
+    daemon.write_text('#!/bin/sh\nprintf %s "$HMZ_PYTHON|$HMZ_PYTHON_FOUND"\n')
     daemon.chmod(0o755)
     ran = subprocess.run(
         [
@@ -987,7 +987,33 @@ def test_the_daemon_installed_with_hmz_runs_drivers_on_the_python_hmz_runs_on(
         text=True,
         check=True,
     )
-    assert ran.stdout == (named or str(python))
+    assert ran.stdout == (f"{named}|" if named else f"|{python}")
+
+
+def test_a_command_tells_nothing_else_it_starts_of_its_python(tmp_path: Any) -> None:
+    """protocol/cli/effects.yaml: `HMZ_PYTHON_FOUND` is for the daemon and the connector alone."""
+    python = tmp_path / "bin" / "python3"
+    python.parent.mkdir()
+    python.symlink_to(sys.executable)
+    daemon = python.with_name("hmz-daemon")
+    daemon.write_text("#!/bin/sh\n")
+    daemon.chmod(0o755)
+    says = (
+        "import os, sys; from hmz.cli import main; main(); "
+        "sys.exit(' '.join(one for one in os.environ if one.startswith('HMZ_PYTHON')))"
+    )
+    ran = subprocess.run(
+        [python, "-c", says, "version"],
+        env={
+            "HOME": str(tmp_path),
+            "PATH": "/usr/bin:/bin",
+            "PYTHONPATH": os.pathsep.join(sys.path),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (ran.returncode, ran.stderr.strip()) == (1, "")
 
 
 @pytest.fixture

@@ -876,6 +876,27 @@ fn req_daemon_018_the_worker_of_humanize_is_the_python_named() {
     }
 }
 
+/// REQ-DAEMON-018 (Filled in by a client, Both set): it is the one a client filled in where the
+/// user names none, and theirs where they do.
+#[test]
+fn req_daemon_018_the_python_filled_in_is_gone_by_where_none_is_named() {
+    for is_named in [false, true] {
+        let (env, named, on_path, mut command) = homes();
+        let found = env.tmp.path().join("found");
+        python(&named);
+        python(&found);
+        command.env("HMZ_PYTHON_FOUND", found.join("python3"));
+        if !is_named {
+            command.env_remove("HMZ_PYTHON");
+        }
+        let ended = ends(&env, &on_path, command, OURS);
+        assert_eq!(ended["how"], "done", "{ended}");
+        let with = Some("-Pm hmz.flows.worker --package .".to_owned());
+        let expected = if is_named { (with, None) } else { (None, with) };
+        assert_eq!((ran(&named), ran(&found)), expected);
+    }
+}
+
 /// REQ-DAEMON-018: a file of that name in the flow's own directory is the flow's own worker.
 #[test]
 fn req_daemon_018_a_worker_of_the_flow_itself_is_its_own() {
