@@ -403,6 +403,21 @@ print(json.dumps({"reached": reached, "held": held, "stood": stood}), flush=True
 one.recv(1)
 "#;
 
+/// Whether bubblewrap holds a fence here, asked of the program: in this process nothing could be
+/// its relay.
+#[cfg(target_os = "linux")]
+fn has_bubblewrap(root: &Path) -> bool {
+    let able = Command::new(env!("CARGO_BIN_EXE_coganchor"))
+        .args(["internal", "able", "--sandbox=bwrap"])
+        .env("XDG_RUNTIME_DIR", root.join("run"))
+        .env("XDG_STATE_HOME", root.join("state"))
+        .env("HOME", root.join("home"))
+        .env("TMPDIR", root.join("tmp"))
+        .output()
+        .unwrap();
+    serde_json::from_slice::<Value>(&able.stdout).unwrap()["fs"] == true
+}
+
 /// The fences a worker is held by here: by what holds it, none that this machine cannot put up.
 #[cfg(target_os = "linux")]
 fn fences(root: &Path) -> Vec<Value> {
@@ -412,7 +427,7 @@ fn fences(root: &Path) -> Vec<Value> {
         json!({"read": ["/"], "online": true}),
         json!({"rules": [["/", "read"], [root.join("tmp"), "write"]], "online": true}),
     ];
-    if coganchor::fence::bubblewrap::available(false) {
+    if has_bubblewrap(root) {
         fences.push(json!({"read": ["/"], "write": [root.join("run")]}));
     }
     fences
@@ -467,7 +482,7 @@ fn is_kept_apart(node: &mut Node, places: &[PathBuf]) {
     }
     let held = |by: &str| backends.contains(&json!(by));
     assert!(held("landlock"), "{backends:?}");
-    if coganchor::fence::bubblewrap::available(false) {
+    if has_bubblewrap(&node.root) {
         assert!(held("bwrap"), "{backends:?}");
     }
 }
