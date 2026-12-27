@@ -171,3 +171,52 @@ async fn one_still_starting_as_they_are_closed_is_ended() {
     }
     std::fs::remove_file(held.path().join("closing")).unwrap();
 }
+
+/// REQ-ENVDRV-020: a sandbox is taken down by a new process where the one that opened it is gone,
+/// though what that one left behind holds its output open still, however many are taken down then.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_sandbox_of_one_that_is_gone_is_closed_by_the_next() {
+    let held = TempDir::new().unwrap();
+    let host = double(&held);
+    std::fs::write(held.path().join("leaves"), "").unwrap();
+    let mut opened = Vec::new();
+    for name in ["one", "two", "three"] {
+        let (opens, given_up) = (config("", &json!(null)), CancellationToken::new());
+        let (asked, hears) = (request(name), Arc::new(|_: &str| ()));
+        let sandbox = host.open(&opens, &asked, hears, &given_up).await;
+        opened.push(sandbox.unwrap());
+    }
+    let heard = || -> Vec<serde_json::Value> {
+        let heard = std::fs::read_to_string(held.path().join("heard.jsonl")).unwrap();
+        let lines = heard.lines().map(serde_json::from_str);
+        lines.map(Result::unwrap).collect()
+    };
+    let pid = i32::try_from(heard()[0]["pid"].as_i64().unwrap()).unwrap();
+    // SAFETY: a plain system call on a process this started, which nothing waited for yet.
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    // SAFETY: a plain query.
+    while unsafe { libc::kill(pid, 0) } == 0 {
+        assert!(std::time::Instant::now() < until, "it was not waited for");
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+
+    // The first finds that it cannot be written to, and the others that it could not.
+    let after = async |lasting: u64, at: usize| {
+        tokio::time::sleep(Duration::from_millis(lasting)).await;
+        host.closes(&opened[at]).await;
+    };
+    tokio::join!(after(0, 0), after(100, 1), after(200, 2));
+
+    let heard = heard().into_iter();
+    let closed = heard.filter(|one| one["method"] == "env.close");
+    let mut closed: Vec<_> = closed
+        .map(|one| {
+            assert_ne!(one["pid"], pid);
+            one["params"]["sandbox"]["handle"].clone()
+        })
+        .collect();
+    closed.sort_by_key(ToString::to_string);
+    assert_eq!(closed, ["one", "three", "two"]);
+    host.drivers.close().await;
+}

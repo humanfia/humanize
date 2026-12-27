@@ -12,7 +12,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 use std::time::Duration;
 
 use serde_json::{Map, Value, json};
@@ -230,6 +230,8 @@ struct Inner {
     /// Less than [`PeerConfig::unread`] is waiting by now.
     reads: Notify,
     closed: CancellationToken,
+    /// Why the other end can be written to no more, which is read for what it said last.
+    unwritable: OnceLock<String>,
     /// Everything of this end is done: `Serve::closed` has returned.
     ended: AtomicBool,
 }
@@ -249,8 +251,6 @@ struct State {
     falls: u64,
     /// Written out, then closed: nothing queued after this was set is sent.
     flushing: bool,
-    /// Why the other end can be written to no more, which is read for what it said last.
-    unwritable: Option<String>,
     why: Option<String>,
 }
 
@@ -281,6 +281,7 @@ impl Peer {
             writes: Notify::new(),
             reads: Notify::new(),
             closed: CancellationToken::new(),
+            unwritable: OnceLock::new(),
             ended: AtomicBool::new(false),
         }));
         tokio::spawn(peer.clone().reads(BufReader::with_capacity(1 << 16, from)));
@@ -293,11 +294,13 @@ impl Peer {
         Arc::ptr_eq(&self.0, &other.0)
     }
 
+    /// Whether nothing can be sent any more, as the session has closed or the other end cannot be
+    /// written to: what that said last may still be read, which [`Self::closed`] waits for.
     pub fn is_closed(&self) -> bool {
-        self.0.closed.is_cancelled()
+        self.0.closed.is_cancelled() || self.0.unwritable.get().is_some()
     }
 
-    /// Waits for the session to close.
+    /// Waits for the session to close, when all the other end said was taken or let go of.
     pub async fn closed(&self) {
         self.0.closed.cancelled().await;
     }
@@ -387,11 +390,11 @@ impl Peer {
     fn closes(&self, why: Option<String>) {
         let (pending, serving) = {
             let mut state = self.0.lock();
-            if self.is_closed() {
+            if self.0.closed.is_cancelled() {
                 return;
             }
             self.0.closed.cancel();
-            state.why = state.unwritable.take().or(why);
+            state.why = self.0.unwritable.get().cloned().or(why);
             state.waiting.clear();
             state.size = 0;
             state.unread = 0;
@@ -424,7 +427,7 @@ impl Peer {
     fn cannot_write(&self, why: String) {
         let mut state = self.0.lock();
         state.flushing = true;
-        state.unwritable = Some(why);
+        let _ = self.0.unwritable.set(why);
         state.waiting.clear();
         state.size = 0;
         state.unread = 0;
@@ -662,7 +665,7 @@ impl Peer {
         let cancelled = CancellationToken::new();
         if let Some(id) = &id {
             let mut state = self.0.lock();
-            if self.is_closed() || state.unwritable.is_some() {
+            if self.is_closed() {
                 return;
             }
             if state.serving.contains_key(&id.to_string()) {
