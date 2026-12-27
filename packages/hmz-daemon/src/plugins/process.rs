@@ -324,8 +324,15 @@ mod tests {
         assert!(waits(|| pid("cli").ends_with('\n')));
         let started = ["child", "cli"].map(|one| pid(one).trim().parse::<i32>().unwrap());
         process.kill();
+        // One that ended is there until whoever took it over asks for it, which may take a while.
+        let ended = |one: &i32| {
+            let said = std::fs::read_to_string(format!("/proc/{one}/stat")).unwrap_or_default();
+            said.rsplit(") ")
+                .next()
+                .is_some_and(|rest| rest.starts_with('Z'))
+        };
         // SAFETY: a plain system call that sends nothing.
-        let gone = |one: &i32| unsafe { libc::kill(*one, 0) } != 0;
+        let gone = |one: &i32| unsafe { libc::kill(*one, 0) } != 0 || ended(one);
         let went = waits(|| started.iter().all(gone));
         for one in started {
             // SAFETY: a plain system call on a process of this test's.
