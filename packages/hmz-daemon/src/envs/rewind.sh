@@ -102,8 +102,23 @@ if [ -z "$head" ] && [ -z "$branch" ]; then
 fi
 
 was=$($git rev-parse -q --verify HEAD) || was=
+# Before anything is changed. No echo, as some take a backslash in a name for more than that.
+refuses() {
+  printf '%s\n' "$*: nothing was rewound" >&2
+  exit 8
+}
 set -- "$index".hmz-rewind.*.kept
 [ -e "$1" ] || set --
+# Of a list the disk may have only the beginning, or nothing, where the machine went down soon after.
+# It names two objects in its first line and has // for its last, which is no edit.
+for one in "$@"; do
+  awk '
+    NR == 1 { is_list = $1 $2 ~ /^[0-9a-f]+$/ && length($1) >= 40 && length($1) == length($2) }
+    { last = $0 }
+    END { exit !(is_list && last == "//") }
+  ' "$one" || refuses "$one is cut short, and was to say what a rewind that ended half way had to" \
+    "leave alone here: copy what is yours and in no commit to elsewhere, and remove that list"
+done
 held=$part.held cleans=$part.cleans
 # With its time, by which git knows a file changed as the index was written.
 if [ -f "$index" ]; then cp -p -- "$index" "$held"
@@ -121,11 +136,6 @@ fi
 
 # Names are a line each as git quotes them, without the quotes: one spelling for each, all ASCII.
 unquotes() { sed 's/^"\(.*\)"$/\1/' "$1"; }
-# Before anything is changed.
-refuses() {
-  echo "$*: nothing was rewound" >&2
-  exit 8
-}
 # What git says of the index $1, asked by the rest.
 lists() {
   by=$1; shift
@@ -170,8 +180,8 @@ is_own='
 # has put there. Of a tree git has thrown away since nothing is told.
 #
 # Where nobody saw that rewind end, somebody may have put there just that as well. Those of it that are
-# in $3, to be spared if they are somebody's, are named in $part.doubts then, but for what is to be
-# there as it is.
+# in $3, to be spared if they are somebody's, are named in $part.doubts then, each after its mode, but
+# for what is to be there as it is.
 wrote() {
   : >"$part.ours"
   wrote=
@@ -193,13 +203,13 @@ wrote() {
     for one do
       if [ -f "$one" ] && [ ! -L "$one" ]; then
         many=$(($(wc -c <"$one")))
-        ! $git cat-file --filters "$wrote:$one" 2>/dev/null | head -c "$many" | cmp -s - "$one" ||
+        ! $git cat-file --filters "$wrote:$one" 2>/dev/null | head -c "$many" | cmp -s - "./$one" ||
           continue
       fi
       printf "%s\0" "$one"
     done' "$part.differ"
   # One may be put there with the time it had elsewhere, but not without its status changed. Where
-  # nothing tells when that was, nobody knows.
+  # nothing tells when that was, nobody knows. A link is asked after itself, not what it leads to.
   ended=$1 untold=$part.untold
   rm -f -- "$untold"
   export ended untold
@@ -207,11 +217,14 @@ wrote() {
     changed() { stat -c %Z -- "$@" 2>/dev/null || stat -f %c -- "$@" 2>/dev/null; }
     end=$(changed "$ended") && all=$(changed "$@") || end= all=
     case $end in "" | *[!0-9]*) end=; : >"$untold" ;; esac
+    is_newer() {
+      if [ -L "$1" ]; then [ -n "$(find "$1" -prune -newer "$ended")" ]; else [ "$1" -nt "$ended" ]; fi
+    }
     for one do
       at=${all%%"
 "*} all=${all#*"
 "}
-      [ -n "$end" ] && [ "$at" -gt "$end" ] || [ "./$one" -nt "$ended" ] || continue
+      [ -n "$end" ] && [ "$at" -gt "$end" ] || is_newer "./$one" || continue
       printf "%s\0" "$one"
     done' "$part.named"
   cat "$part.newer" >>"$part.theirs"
@@ -225,7 +238,7 @@ wrote() {
     FILENAME == ARGV[1] { spared[name]; next }
     FILENAME == ARGV[2] { cut[name]; next }
     FILENAME == ARGV[3] { if (!(name in cut)) will[$1, $3, name]; next }
-    name in spared && !(($1, $2, name) in will) { print name }
+    name in spared && !(($1, $2, name) in will) { print $1 " " name }
   ' "$3" "$part.cut" "$part.will" "$part.ours"
   cat "$part.unsure" >>"$part.doubts"
 }
@@ -252,9 +265,9 @@ disowns() {
   [ "$seen" = "$held" ] || GIT_INDEX_FILE=$seen $git update-index --index-info <"$part.ours"
 }
 # Adds to $part.again what $1 names of what is there still, and to $part.mine what it names, after a
-# slash, as an edit to a file git was told not to look at, where no index has that file any more. Its first line begins with the commit
-# whose index that rewind was to put in place. If it did, what it names may be in that index, and is
-# as it left it where nobody has staged another since.
+# slash, as an edit to a file git was told not to look at, where no index has that file any more. Its
+# first line begins with the commit whose index that rewind was to put in place. If it did, what it
+# names may be in that index, and is as it left it where nobody has staged another since.
 adopts() {
   put=
   read -r put _ <"$1" || :
@@ -281,7 +294,7 @@ adopts() {
   ' "$part.found" "$part.before" "$part.staged" "$part.now" "$part.others"
   cat "$part.more" >>"$part.again"
   [ -z "$is_snapshot" ] || return 0
-  keeps "$part.before" sed -n '1d; s/^\///p' "$1"
+  keeps "$part.before" sed -n '1d; s/^\/\([^/]\)/\1/p' "$1"
   keeps "$part.more" sorts '
     FILENAME == ARGV[1] { before[spells($0)]; next }
     spells($0) in before && !is_own($0)
@@ -375,12 +388,14 @@ stops() {
     }
     for one do
       one=./${one#./}; one=${one%/}
-      if is_closed "${one%/*}"; then echo "${one#./} is not to be removed by this user"; exit 255; fi
+      if is_closed "${one%/*}"; then
+        printf "%s\n" "${one#./} is not to be removed by this user"; exit 255
+      fi
       [ -d "$one" ] && [ ! -L "$one" ] || continue
       if [ ! -r "$one" ] || [ ! -x "$one" ]; then
-        echo "${one#./} is not to be looked into by this user"; exit 255
+        printf "%s\n" "${one#./} is not to be looked into by this user"; exit 255
       elif is_closed "$one"; then
-        echo "${one#./} is not to be emptied by this user"; exit 255
+        printf "%s\n" "${one#./} is not to be emptied by this user"; exit 255
       fi
     done' "$1" 2>/dev/null
 }
@@ -400,6 +415,29 @@ pipes() {
     awk '{ sub(/^.*\t/, ""); sub(/^"/, ""); sub(/"$/, ""); sub(/^\.\//, ""); print }' "$part.raw"
 }
 sorted() { LC_ALL=C sort -ru "$1"; }
+# The names in the list $1 for a person, who is to use them: "a, b and 2 more", each as it is. But one
+# with a line end or the like in it, or a double quote, or that is not UTF-8, is as git shows it, in
+# double quotes. What sed makes of them is a format, which is what every printf reads \ooo in.
+shows() {
+  said=$(LC_ALL=C sort -u "$1" | sed '
+    s/%/%%/g
+    h
+    s/\\\\/x/g
+    s/\\3[0-3][0-7]\\2[0-7][0-7]/x/g
+    s/\\3[45][0-7]\(\\2[0-7][0-7]\)\{2\}/x/g
+    s/\\36[0-7]\(\\2[0-7][0-7]\)\{3\}/x/g
+    /\\/{
+      g
+      s/\\/\\\\/g
+      s/.*/"&"/
+      b
+    }
+    g
+    s/^-/.\/-/' | awk '
+    NR <= 5 { said = said (NR > 1 ? ", " : "") $0 }
+    END { print said (NR > 5 ? " and " NR - 5 " more" : "") }')
+  printf "$said"
+}
 # As an index has $1, any object will do for what is named to be left alone, and a directory is as
 # a submodule is.
 as_entries='
@@ -486,12 +524,13 @@ if [ -z "$lacks" ]; then
     cat "$part.mine" >>"$part.found"
   fi
   if [ -s "$part.doubts" ]; then
-    doubts=$(LC_ALL=C sort -u "$part.doubts" | awk '
-      NR <= 5 { said = said (NR > 1 ? ", " : "") $0 }
-      END { print said (NR > 5 ? " and " NR - 5 " more" : "") }')
+    touch=touch
+    ! grep -q '^120000 ' "$part.doubts" || touch='touch -h'
+    keeps "$part.unsure" sed 's/^[^ ]* //' "$part.doubts"
+    doubts=$(shows "$part.unsure")
     passes
     refuses "$doubts may be yours, or what a rewind wrote that nobody saw end: remove what is not" \
-      "yours, and \`touch\` what is"
+      "yours, and \`$touch\` what is"
   fi
 
   # By an index of what is here and stays, all that git would remove. It has the directories as few
@@ -505,12 +544,13 @@ if [ -z "$lacks" ]; then
   ' "$part.gone" "$part.now" "$part.then" "$part.spared"
   GIT_INDEX_FILE=$part.stay $git $any update-index --index-info <"$part.stays" 2>/dev/null
   keeps "$part.stayed" lists "$part.stay" ls-files
-  unnamed=$(awk '
+  keeps "$part.unnamed" awk '
     { name = $0; sub(/\/$/, "", name) }
     FILENAME == ARGV[1] { stays[name]; next }
     { do if (name in stays) next; while (sub("/[^/]*$", "", name)); print; exit }
-  ' "$part.stayed" "$part.found")
-  [ -z "$unnamed" ] || refuses "$unnamed has a name git takes for none, and could not be left alone"
+  ' "$part.stayed" "$part.found"
+  [ ! -s "$part.unnamed" ] ||
+    refuses "$(shows "$part.unnamed") has a name git takes for none, and could not be left alone"
   GIT_INDEX_FILE=$part.stay $git ls-files -z -o --directory >"$part.going"
   user=$(id -u) failed=
   export user
@@ -626,7 +666,8 @@ if [ -s "$part.ignored" ] || [ -s "$part.raw" ] || [ -s "$part.assumed" ] ||
   cat "$part.then" "$part.now" "$part.status" | grep -qiE '(^|[/ "])\.gitignore"?$'
 then
   keeps "$part.edits" sed 's/^/\//' "$part.mine"
-  { echo "$staged $tree $asked_as"; cat "$part.ignored" "$part.edits"; } >"$part.telling"
+  # Its last line is for the next to know that it has all of it.
+  { echo "$staged $tree $asked_as"; cat "$part.ignored" "$part.edits"; echo //; } >"$part.telling"
   mv -f -- "$part.telling" "$part.kept"
 fi
 # Of a merge or the like under way, each a file, but for some a ref where refs are kept in no files.

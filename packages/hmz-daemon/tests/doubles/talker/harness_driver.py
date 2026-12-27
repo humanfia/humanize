@@ -24,7 +24,8 @@ model `none`, or while there is a file `~/.talker/shut`; at the model `loose` ho
 `~/.talker/slow` it opens no conversation, and while there is one `~/.talker/mute` it lists no
 commands, until that is gone. While there is one `~/.talker/sole` it makes no copy of a
 conversation, and so carries none on, as a harness of Humanize's own that cannot is refused; nor is
-one of a process that is gone at its place. While there is one `~/.talker/cli` it is a CLI, whose
+one of a process that is gone at its place. While there is one `~/.talker/once` it says of itself
+that it goes on with none of such a process. While there is one `~/.talker/cli` it is a CLI, whose
 program is `talker`, or whose package is, where there is one `~/.talker/packaged`; and one
 `~/.talker/missing` has something it needs be missing. While there is one `~/.talker/plain` it lists
 neither `/model` nor `/effort`, and while there is one `~/.talker/unread` it cannot say what
@@ -102,6 +103,7 @@ def info() -> dict[str, Any]:
         "sessions": ["logs/*"],
         "efforts": ["high", "low"],
         "forks": not (HOME / "sole").exists(),
+        "resumes": not (HOME / "once").exists(),
     }
     package = NAME if (HOME / "packaged").exists() else ""
     return {
@@ -161,6 +163,8 @@ def carried_on(params: dict[str, Any]) -> None:
     """Refuses to go on with a conversation of a process that is gone where none is."""
     if params.get("regain") and (HOME / "sole").exists():
         raise base.RefusedError("SessionError", "nothing of it is kept")
+    if params.get("regain") and (HOME / "once").exists():
+        raise base.unsupported("talker cannot go on with a session")
 
 
 def opened(params: dict[str, Any]) -> dict[str, Any]:

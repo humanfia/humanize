@@ -483,7 +483,9 @@ def test_a_long_name_stays_inside_what_shows_it(
         expect(page.locator("[data-hmz=workspace-picker]")).to_have_count(0)
         # What is cut short says itself in full on hover.
         go(page, f"/new?workspace={at.resolve()}&flow=@local/{long}")
-        page.locator("[data-hmz=flow] b").hover()
+        # Once the flow is read, its name is drawn no more: what is pointed at stays.
+        page.locator("[data-hmz=options]:not([aria-busy])").wait_for(state="attached")
+        page.locator("[data-hmz=flow]").hover()
         expect(page.locator(".tip")).to_have_text(f"@local/{long}")
 
 

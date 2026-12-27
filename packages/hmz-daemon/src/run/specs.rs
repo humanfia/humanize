@@ -392,7 +392,7 @@ pub fn candidates(
             continue;
         };
         if driver.is_some_and(|one| *one != kind)
-            || role.is_some_and(|one| found.lacks(one).is_some())
+            || role.is_some_and(|one| found.serves.lacks(&one.capabilities).is_some())
         {
             continue;
         }
