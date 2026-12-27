@@ -687,6 +687,15 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     (mac,) = (r for r in runtimes if "within" in r)
     assert mac["id"] == "macos-0"
     assert int(str(mac["within"])) + 300 == int(str(mac["timeout"])) * 60
+    script = (ROOT / ".github/scripts/ci-run-task.sh").read_text()
+    body = script.split("\nmac_within() {\n")[1].split("\n}\n")[0]
+    limits = dict(re.findall(r"^    (\S+)\) echo (\d+) ;;$", body, re.MULTILINE))
+    # Longer than the 300 seconds pytest gives a test, or that would never name one that hangs.
+    assert int(limits.pop("*")) > 300
+    assert set(limits) < set(macos_tasks)
+    # A test executable that hangs from the start is named before all of them are out of time.
+    (each,) = re.findall(r"^MAC_EACH_WITHIN=(\d+)$", script, re.MULTILINE)
+    assert int(each) + 60 < int(limits["runtime/macos-rust"])
     assert "runtime/windows-desktop" in windows_tasks
 
 
