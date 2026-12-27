@@ -246,7 +246,7 @@ fn is_mirrored(said: &str, words: &[&OsStr]) -> bool {
 fn mirrored(set: &str) -> Vec<String> {
     let is_never = |key: &str| {
         let all = set.lines().filter_map(|line| line.split_once(' '));
-        let last = all.filter(|(one, _)| *one == key).last();
+        let last = all.filter(|(one, _)| *one == key).next_back();
         last.map(|(_, said)| said.eq_ignore_ascii_case("never"))
     };
     let may = |scheme: &&str| {
