@@ -51,8 +51,11 @@ filesystem:
     - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
     - "{arg:destination}/"  # the directories an `output` of `Epics.bundled` or `Epics.traced` is in
     - ${SSLKEYLOGFILE}
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # what settings.toml is written as first, then renamed over it
   delete:
     - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # where writing it fails
   tmpdir: true
 
 network:
