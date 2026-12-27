@@ -3124,6 +3124,48 @@ def test_a_press_on_the_details_of_a_chat_going_is_a_click_however_long_it_is_he
         expect(page).to_have_url(re.compile(r"#/envs"))
 
 
+#: Says a line in the chat in front from beside its box, as another page of it would.
+_SAID_ELSEWHERE = """async ([workspace, slot, text]) => {
+  const { chatAsk } = await import('/held.js')
+  await chatAsk({ workspace, slot }, 'say', { text })
+}"""
+
+
+def test_a_chat_read_at_its_end_follows_what_is_said_while_a_long_line_is_written(
+    project: Path, engine: str
+) -> None:
+    """The box grows over the thread's height, and nobody scrolled by that."""
+    with (
+        served() as site,
+        opened(site, engine=engine, width=390, height=700) as page,
+    ):
+        _start_chat(page, "\n".join(f"line {at}" for at in range(60)))
+        thread = page.locator("[data-hmz=thread]")
+        expect(thread).to_contain_text("did: line 0")
+        # Opened at its end, whose box under it is drawn after it.
+        last = thread.locator(".said").last
+        expect(last).to_be_in_viewport()
+        (chat,) = _call(page, "chat.list")["chats"]
+
+        say = page.locator("[data-hmz=say] textarea")
+        was = settled(say)["height"]
+        say.fill("\n".join(f"written {at}" for at in range(8)))
+        assert settled(say)["height"] > was + 100
+        expect(last).to_be_in_viewport()
+        page.evaluate(
+            _SAID_ELSEWHERE, [chat["workspace"], chat["slot"], "said elsewhere"]
+        )
+        expect(thread).to_contain_text("did: said elsewhere")
+        expect(thread.get_by_text("did: said elsewhere")).to_be_in_viewport()
+
+        # Left for what was said before, it is left there.
+        page.locator(".thread-scroll").evaluate("(el) => { el.scrollTop = 40 }")
+        say.fill("")
+        page.evaluate(_SAID_ELSEWHERE, [chat["workspace"], chat["slot"], "and again"])
+        expect(thread).to_contain_text("did: and again")
+        assert page.locator(".thread-scroll").evaluate("(el) => el.scrollTop") == 40
+
+
 def test_a_row_of_the_sidebar_pressed_as_the_list_is_read_again_is_opened(
     project: Path, engine: str
 ) -> None:

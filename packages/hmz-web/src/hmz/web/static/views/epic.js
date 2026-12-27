@@ -45,6 +45,7 @@ import { composer as composed } from '../composer.js'
 import { archiving, retitling } from '../chat-actions.js'
 import { pathOf, worksIn } from '../chats.js'
 import { chatting as isChat, going as runOf, live, lookedAt, markOf, over, read as markRead, sessionsOf, took, watch, written } from '../epic.js'
+import { atEnd } from '../ends.js'
 import { graph } from '../graph.js'
 import { afterPress, pressing } from '../press.js'
 import { bar, choice, dragged, keep, kept, menu, section as heading, sidePanel, submenu } from '../shell.js'
@@ -586,9 +587,6 @@ export function mount(root, { parts, query }) {
     return keptAs
   }
 
-  /** Whether a thread is read at its end, where it stays as it grows. */
-  const atEnd = (scroller) => scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60
-
   /**
    * Puts a thread just drawn into where it is read from: the first time, where it was left
    * when last read here, else at its end; after that at its end where it was read there, and
@@ -626,7 +624,8 @@ export function mount(root, { parts, query }) {
       // never emptied to be filled a record at a time.
       if (saidFor !== whose && !run.kept && !host.caught && box.querySelector(':scope > .said, :scope > .thread-before')) return
       // A thread read at its end stays at its end as it grows, over it as under it.
-      const stuck = placedFor !== key || atEnd(scroller)
+      const near = atEnd(scroller)
+      const stuck = placedFor !== key || near
       const top = scroller.scrollTop
       if (saidFor !== whose) {
         saidFor = whose
@@ -728,7 +727,8 @@ export function mount(root, { parts, query }) {
       }
       // Opened on what was said last, as one going is, or where it was left; read again behind
       // the reader, the lines drawn stay the lines they were, where they were.
-      const stuck = placedFor !== key || atEnd(scroller)
+      const near = atEnd(scroller)
+      const stuck = placedFor !== key || near
       const top = scroller.scrollTop
       const edge = scroller.getBoundingClientRect().top
       const mark = stuck ? null : lines.find((one) => one.node.getBoundingClientRect().bottom > edge)
