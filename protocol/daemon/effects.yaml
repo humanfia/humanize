@@ -277,6 +277,8 @@ env:
     - GIT_OBJECT_DIRECTORY
     - GIT_COMMON_DIR
     - GIT_NAMESPACE
+    - RIPGREP_CONFIG_PATH  # /dev/stdin, for the ripgrep of a search with a glob in a git repository: the names git ignores, which it leaves out
+    - LC_ALL  # C, for the programs of the same search: a file's name is bytes
 
 subprocess:
   exec:

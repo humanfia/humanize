@@ -1227,6 +1227,20 @@ WHEN it writes `settings.toml`, the daemon SHALL hold an exclusive lock on `.set
 - **WHEN** a client calls `settings.set` with `details` set to `true`
 - **THEN** `settings.toml` and an empty `.settings.toml.lock` are there, each of mode 0600, and nothing else is left beside them
 
+### Requirement: REQ-DAEMON-063 A glob brings back no ignored file
+
+WHERE the workdir is in a git repository, the daemon SHALL answer `env.search` with matches in none but the files `git ls-files -co --exclude-standard` lists, whether a `glob` is given or not.
+
+#### Scenario: A glob that fits an ignored file
+- **GIVEN** a git repository whose `.gitignore` has `dist/`, and the word `needle` in `src/a.js` and in `dist/a.js`
+- **WHEN** a client calls `env.search` with the query `needle` and the glob `*.js`
+- **THEN** the matches name `src/a.js` and not `dist/a.js`
+
+#### Scenario: The name of an ignored file is not UTF-8
+- **GIVEN** a git repository that ignores a file whose name is not UTF-8 and ends with `.js`, with the word `needle` in it alone
+- **WHEN** a client calls `env.search` with the query `needle` and the glob `*.js`
+- **THEN** there are no matches
+
 ## Invariants
 
 ### Invariant: INV-DAEMON-001 Default-deny outbound effects
