@@ -176,7 +176,7 @@ impl Home {
             at["attempt"] = json!(attempt);
         }
         let mut start = self.start.clone();
-        start["sub"] = client.does("epic.attach", at)["sub"].clone();
+        start["sub"] = client.attaches(&at)["sub"].clone();
         start["envs"] = json!({"box": "double@one/~/box"});
         start
     }
@@ -402,10 +402,17 @@ fn cut(step: Step, ends: Ends, usual: &BTreeSet<String>) {
     };
     assert_eq!(state["state"], is_present, "{state} {ended:?}");
 
+    // Its record says so a moment before its host does, which takes no other start until then.
+    if matches!(ends, Ends::Worker | Ends::Driver) && came_to != "nowhere" {
+        assert_eq!(hears(&mut client, "ended")["how"], came_to);
+    }
     if is_left {
         // A host is kept for whoever comes to see how a run ended, and then goes by itself.
+        // Who left before the host says so would not have seen it.
         if came_to != "nowhere" {
-            home.attaches(&mut home.client(), None);
+            let mut comes = home.client();
+            home.attaches(&mut comes, None);
+            assert_eq!(hears(&mut comes, "ended")["how"], came_to);
         }
         within("its host stays", || {
             (other.does("hosts.list", json!({})) == json!({"held": []})).then_some(())
