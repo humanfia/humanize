@@ -684,18 +684,24 @@ _UNDATED = frozenset({"v1", "latest", "preview"})
 def _responding(module: _LiteLLM, model: str) -> bool:
     """Whether litellm calls a model of Bedrock through OpenAI's Responses API.
 
-    As its spelling says, or else as the catalogue does, which litellm asks the same way.
+    Where its spelling or the catalogue asks for that, and the catalogue says that the model is
+    served so: litellm translates the call of any other into one of Bedrock's own.
     """
     provider, _, rest = model.partition("/")
     if provider != "bedrock":
         return False
-    if rest.startswith("responses/"):
-        return True
-    try:
-        known = module.get_model_info(rest, custom_llm_provider=provider)
-    except Exception:  # noqa: BLE001 -- how litellm says that it does not know the model
-        return False
-    return known.get("mode") == "responses"
+    if not rest.startswith("responses/"):
+        try:
+            known = module.get_model_info(rest, custom_llm_provider=provider)
+        except Exception:  # noqa: BLE001 -- how litellm says that it does not know the model
+            return False
+        if known.get("mode") != "responses":
+            return False
+    named = rest.replace("responses/", "").removeprefix("chat_completions/")
+    return any(
+        "/v1/responses" in _listed(_mapping(held).get("supported_endpoints"))
+        for held in map(module.model_cost.get, (named, f"{provider}/{named}"))
+    )
 
 
 def _profiled(name: str) -> frozenset[str] | None:

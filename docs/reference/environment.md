@@ -317,7 +317,7 @@ litellm
 | `USE_LITELLM_PROXY`, at `true` | all: it would send every call to a proxy |
 | `AWS_ROLE_NAME` | `bedrock` |
 | `ANTHROPIC_AWS_API_KEY`, `AWS_BEARER_TOKEN_BEDROCK` | `bedrock`, for a model spelled `bedrock/claude_platform/...` |
-| `AWS_BEARER_TOKEN_BEDROCK` | `bedrock`, for a model LiteLLM calls through OpenAI's Responses API: one spelled `bedrock/responses/...`, and most OpenAI models spelled `bedrock/bedrock_mantle/...` |
+| `AWS_BEARER_TOKEN_BEDROCK` | `bedrock`, for a model LiteLLM calls through OpenAI's Responses API: an OpenAI model spelled `bedrock/responses/...`, and most of them spelled `bedrock/bedrock_mantle/...` |
 | `AWS_CONTAINER_CREDENTIALS_FULL_URI`, `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` | `bedrock`, for an AWS profile that has no sign-in of its own; one with `credential_source = EcsContainer` goes on |
 | `VERTEXAI_CREDENTIALS` | `vertex`: name the file in `GOOGLE_APPLICATION_CREDENTIALS` instead |
 

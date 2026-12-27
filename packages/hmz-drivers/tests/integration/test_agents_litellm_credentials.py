@@ -80,7 +80,10 @@ RESPONSES = ("responses/us.openai.gpt-5.5", "bedrock_mantle/openai.gpt-5.5")
 CORE = "agentcore/arn:aws:bedrock-agentcore:us-west-2:123456789012:runtime/x"
 
 
-@pytest.mark.parametrize("model", [*RUNTIME, "us.openai.gpt-5.5", *MANTLE, CORE])
+@pytest.mark.parametrize(
+    "model",
+    [*RUNTIME, "us.openai.gpt-5.5", "responses/amazon.nova-pro-v1:0", *MANTLE, CORE],
+)
 def test_an_account_signs_as_its_own_aws_profile(
     monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request], model: str
 ) -> None:
