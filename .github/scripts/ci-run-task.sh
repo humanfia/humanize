@@ -187,6 +187,8 @@ task_pkg_coganchor() {
     # Landlock fence tests again where an ordinary user may make namespaces (devpts of its own).
     ensure_linux_userns_open
     HMZ_LANDLOCK_TERMINALS=own cargo test --locked -p coganchor --test unit04_fence
+    cargo test --locked -p coganchor --test flow_worker -- --include-ignored --skip of_root
+    cargo test --locked -p coganchor --config 'target."cfg(unix)".runner = "sudo"' --test flow_worker of_root -- --include-ignored
     HMZ_LANDLOCK_TERMINALS=own cargo test --locked -p coganchor --test shared_cog -- --exact a_fenced_turn_is_answered_nothing_from_beyond_its_fence
 
     if [[ "$run_musl_release" == true ]]; then

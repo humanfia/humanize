@@ -44,6 +44,10 @@ type Listener = Box<dyn Fn(&str, bool) + Send + Sync>;
 /// runs as it is.
 pub const OPEN: &str = "open";
 
+/// What is said on a second line where a flow's worker is not kept from connecting to a socket in
+/// the machine directory whose path it knows.
+pub const UNHIDDEN: &str = "unhidden";
+
 /// Who is told what fenced a turn's program on another machine, and what was told already:
 /// each backend once for the program, and once for the commands it ran.
 #[derive(Default)]
@@ -77,9 +81,11 @@ pub struct Started {
     /// yet known ([`Started::settling`]).
     settling: AtomicBool,
     /// Where that is said once the fence is up, or [`OPEN`] for a fence that holds nothing,
-    /// where its caller named a descriptor for it (`internal fence --fenced-fd`): one line, and
-    /// the descriptor closed.
+    /// where its caller named a descriptor for it (`internal fence --fenced-fd`), and the
+    /// descriptor closed.
     report: Mutex<Option<File>>,
+    /// Whether what put its fence up is said with [`UNHIDDEN`] after it.
+    unhidden: AtomicBool,
     /// Who is told what fenced it, or a command it ran, on another machine.
     reports: Reports,
     /// Whether what it writes is held back until what fenced it on another machine is told
@@ -130,10 +136,22 @@ impl Started {
     /// `None`, not, and then nothing is said, the report closed.
     pub fn settle(&self, backend: Option<Backend>) {
         match backend {
-            Some(backend) if self.backend.set(backend).is_ok() => self.say(backend.name()),
+            Some(backend) if self.backend.set(backend).is_ok() => {
+                if self.unhidden.load(Ordering::SeqCst) {
+                    self.say(&format!("{}\n{UNHIDDEN}", backend.name()));
+                } else {
+                    self.say(backend.name());
+                }
+            }
             _ => drop(self.report.lock().unwrap_or_else(|e| e.into_inner()).take()),
         }
         self.settling.store(false, Ordering::SeqCst);
+    }
+
+    /// Its fence is about to be put up with no mount over the machine directory: said once it is
+    /// ([`UNHIDDEN`]).
+    pub fn unhidden(&self) {
+        self.unhidden.store(true, Ordering::SeqCst);
     }
 
     /// Whether what put its fence up is known, or nothing was to be: false only between
@@ -148,12 +166,13 @@ impl Started {
         self.say(OPEN);
     }
 
-    /// Says on the report, where one is named, what its fence was put up with: one line, and
-    /// then the report is closed, so that nothing the program starts could write to it.
+    /// Says on the report, where one is named, what its fence was put up with, and then the
+    /// report is closed, so that nothing the program starts could write to it.
     fn say(&self, said: &str) {
         let report = self.report.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(mut report) = report {
-            let _ = writeln!(report, "{said}");
+            // In one write, so that who reads its first line has read all of it.
+            let _ = report.write_all(format!("{said}\n").as_bytes());
         }
     }
 
@@ -553,9 +572,26 @@ pub struct Seat {
     /// The socket its turn's callbacks are served on, where it has one, as allocated for it:
     /// the one socket beneath the machine directory a fence on a Mac lets it connect to.
     pub callback: Option<crate::transport::road::Allocated>,
+    /// The machine directory Landlock's fence hides from a flow's worker, but for what it grants
+    /// there, where this machine lends a mount namespace to do it in.
+    pub hide: Option<PathBuf>,
+    /// The directories its node's ssh masters are in, which this process's environment, the
+    /// worker's, need not name.
+    pub ssh_under: Vec<PathBuf>,
 }
 
 impl Seat {
+    /// The directories of this user's ssh masters, those of its node among them.
+    pub fn masters(&self) -> Vec<PathBuf> {
+        let mut found = super::private::masters_in(|name| var_os(name));
+        for one in crate::transport::road::masters_in(self.ssh_under.iter().cloned()) {
+            if !found.contains(&one) {
+                found.push(one);
+            }
+        }
+        found
+    }
+
     /// This process's own streams, environment and directory: the process stands for the
     /// program.
     pub fn own() -> Seat {
@@ -578,6 +614,8 @@ impl Seat {
             cwd,
             started: Some(started),
             callback: None,
+            hide: None,
+            ssh_under: Vec::new(),
         }
     }
 
@@ -593,6 +631,14 @@ impl Seat {
     pub fn settle(&self, backend: Option<Backend>) {
         if let Some(started) = &self.started {
             started.settle(backend);
+        }
+    }
+
+    /// Its fence is about to be put up with no mount over the machine directory
+    /// ([`Started::unhidden`]).
+    pub fn unhidden(&self) {
+        if let Some(started) = &self.started {
+            started.unhidden();
         }
     }
 

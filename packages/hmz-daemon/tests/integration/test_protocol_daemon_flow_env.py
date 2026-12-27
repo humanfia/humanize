@@ -553,6 +553,8 @@ def test_req_daemon_014_remote_flow_worker_bootstrap_cache_and_failure() -> None
     start_params = next(p for m, p in ctrl.calls if m == "flows.start")
     assert start_params["callbacks"] == "cb-handle-1"
     assert result.digest in " ".join(start_params["argv"])
+    # Asked for none, it asks for none: a node takes nothing for a fence that is not one's.
+    assert start_params["fence"] == {}
 
     # Scenario 2: Reusing a cached remote flow worker venv without reinstalling packages
     ctrl_cached = _FakeController(cached_digests={result.digest}, has_uv=True)

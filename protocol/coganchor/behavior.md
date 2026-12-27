@@ -155,12 +155,21 @@ WHEN `coganchor node` with `--cap flow` handles `flow.start`, the node SHALL lau
 #### Scenario: Flow worker starts inside fence with unique callback socket and token
 - **GIVEN** a running `coganchor node --cap flow` receiving `flow.start` with a valid fence and `argv`
 - **WHEN** the node launches the flow worker process
-- **THEN** the node creates a mode `0700` per-flow directory holding socket `s`, injects `HMZ_FLOW_CALLBACK=<token>:<socket>` into the worker environment, and permits the fenced worker to connect only to its own socket `s`
+- **THEN** the node creates a mode `0700` per-flow directory holding socket `s`, injects `HMZ_FLOW_CALLBACK=<token>:<socket>` into the worker environment, and permits the fenced worker to connect only to its own socket `s` of all in the node's machine directory and to none in the directories of this user's shared ssh connections (`hmz-ssh-{uid}`), but where REQ-COGANCHOR-016 has it
 
 #### Scenario: Callback connection with invalid token or mismatched peer UID rejected
 - **GIVEN** a running flow worker with callback socket `s` and ephemeral token `T1`
 - **WHEN** a client connects to `s` presenting token `T2` or a non-matching peer UID
 - **THEN** the node closes the connection without writing any response bytes or forwarding a `flow.callback` call
+
+### Requirement: REQ-COGANCHOR-016 A flow worker's fence where no mount can be made
+
+WHERE Landlock holds the fence of a flow worker and no user namespace lets a mount be made, `coganchor node` SHALL start the worker nonetheless and say once in `node.log` that its fence does not keep it from connecting to a socket whose path it knows.
+
+#### Scenario: A container that lets no mount be made
+- **GIVEN** a machine where Landlock holds a worker's fence and no user namespace lets a mount be made, as in many containers
+- **WHEN** a running `coganchor node --cap flow` launches two flow workers, one after the other
+- **THEN** both run, each fence keeps its worker from listing the node's machine directory and from reading what is in it but for the worker's own directory, neither is kept from connecting to a socket there whose path it knows, `node.sock` among them, and `node.log` says so once
 
 ### Requirement: REQ-COGANCHOR-012 Controller flow lifecycle and scope grant RPCs
 

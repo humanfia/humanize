@@ -45,7 +45,8 @@ filesystem:
     - /proc/self/exe  # Linux, metadata: the file this program runs as, which those paths are told against
     - /proc/self/status  # verify PID numbering before supervision or a callback's ancestor search
     - /proc/sys/kernel/yama/ptrace_scope  # Linux: whether Yama lets the loopback supervisor take a tracee's descriptor, read once per process with Landlock's other probes, where a fence may be put up with Landlock
-    - /proc/self/mountinfo  # bubblewrap: find other procfs mounts, and devpts mounts but where a fence keeps this machine's /dev, under recursive binds; Landlock: find the devpts mounts to carve out
+    - /proc/self/mountinfo  # bubblewrap: find other procfs mounts, and devpts mounts but where a fence keeps this machine's /dev, under recursive binds; Landlock: find the devpts mounts to carve out, and each place a machine directory or a part of it is mounted at, to hide it from a flow's worker
+    - /proc/self/fdinfo/*  # Linux: which mount a machine directory is on, to hide it from a flow's worker
     - "{mount:devpts}"  # Linux, metadata: Landlock, whether this user can reach the mount point by name, as only one it can reach is carved out of a fence's grants; bubblewrap, whether one a grant exposes can be reached and is a directory, to mask it
     - /proc/self/fd/  # bubblewrap: list inherited descriptors when close_range is unavailable
     - /proc/*/environ  # `internal tools|hook|cli`, Linux: HMZ_CALLBACK of the nearest process above that has it
@@ -137,10 +138,16 @@ filesystem:
     - "{target:mirrors}/**"  # an exec:// target's `mirrors`
     - "{client:exports}/**"  # an anchor's writes, by atomic replacement
     - /proc/self/fd/*  # an anchor's mode change, Linux: made through the descriptor it holds of the export's entry, which no link can redirect
-    - /proc/self/setgroups  # Landlock, Linux: denied in the user namespace of a fence's own that holds its pseudo-terminals, and in the child process that checks such a namespace can be made
+    - /proc/self/setgroups  # Landlock, Linux: denied in the user namespace of a fence's own that holds its pseudo-terminals, or in which the machine directory is hidden from a flow's worker, and in the child process that checks such a namespace can be made
     - /proc/self/uid_map  # the same: the user's own uid, mapped in it
     - /proc/self/gid_map  # the same: the user's own gid
     - /dev/pts  # the same: a devpts instance of the fence's own, mounted in that namespace's mount namespace, whose mounts keep receiving what this machine mounts later
+    - ${XDG_RUNTIME_DIR}/hmz  # the same, for a flow's worker: a read-only tmpfs of the fence's own, mounted in that mount namespace alone, holding what the fence grants beneath it, bound where it was; so too at each other place the directory is mounted at, and over each mount of a part of it, or /dev/null bound there where that part is no directory
+    - ${TMPDIR}/hmz-{uid}  # the same
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}  # the same, over this user's shared ssh connections, of which nothing is granted
+    - ${TMPDIR}/hmz-ssh-{uid}  # the same
+    - /tmp/hmz-ssh-{uid}  # the same
+    - /run/user/{uid}/hmz-ssh-{uid}  # the same, where it is there already
     - ${XDG_STATE_HOME}/hmz/machine-id
     - ${XDG_RUNTIME_DIR}/hmz/machine-id
     - ${TMPDIR}/hmz-{uid}/machine-id
@@ -167,7 +174,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/cog.sock
     - ${XDG_RUNTIME_DIR}/hmz/node.sock  # the unified shared node's, mode 0600
     - ${TMPDIR}/hmz-{uid}/node.sock
-    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the shared ssh connections'; each of the three is also made, mode 0700, to keep a fenced program from them: as a non-open bubblewrap or Seatbelt fence is put up, and as bubblewrap's probe of whether it can hold a fence mounts what it would (`fits`)
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the shared ssh connections'; each of the three is also made, mode 0700, to keep a fenced program from them: as a non-open bubblewrap or Seatbelt fence is put up, or a Landlock one of a flow's worker in whose mount namespace they are hidden, and as bubblewrap's probe of whether it can hold a fence mounts what it would (`fits`)
     - ${TMPDIR}/hmz-ssh-{uid}/
     - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
     - ${XDG_RUNTIME_DIR}/hmz/tmp/  # where the directory of a turn with `--callbacks` is made, here or on a native turn's target; mode 0700
@@ -422,7 +429,7 @@ subprocess:
     - "fd://{arg:inward}"  # `internal fence --relay --inward`: each connection to a fence's listen port, handed by the wrapper outside to the relay inside, with the port
     - "fd://{arg:ready}"  # `internal fence --relay --ready`: one byte to the wrapper outside once the relay is set up, closed before the program starts
     - "fd://{arg:seat}"  # `cog --plain --seat` and `internal fence --relay --seat`: the program's working directory and environment, handed by what starts the helper (the controller's `procs.run`, the wrapper outside a bubblewrap fence), the helper (`cog --plain`, bubblewrap) itself started from / with no environment
-    - "fd://{arg:fenced-fd}"  # `internal fence --fenced-fd`: what put the fence up, one line to the anchor that runs it, closed before the program runs
+    - "fd://{arg:fenced-fd}"  # `internal fence --fenced-fd`: what put the fence up, one line to the anchor or the node that runs it, and to the node a second one where Landlock holds a flow's worker and no mount hides the machine directory from it, closed before the program runs
     - unix://{fence:relay}/out-*.sock  # the relay inside a bubblewrap fence that cuts the network, to the wrapper's socket for the proxy
 
 system:

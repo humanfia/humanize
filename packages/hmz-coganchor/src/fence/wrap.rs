@@ -95,10 +95,14 @@ pub fn main(args: FenceArgs) -> i32 {
             return exit::USAGE;
         }
     };
-    // The socket a native turn's relay allocated, refused before anything runs where it is
-    // no socket of a turn's directory here.
+    // The socket a native turn's relay allocated, or a node for a flow's worker, refused before
+    // anything runs where it is no socket of a turn's directory here, or in the machine directory
+    // the node names: this process's environment, the worker's, need not name that one.
     let callback = args.callback.map(|said| {
-        let turns = crate::transport::road::turns()?;
+        let turns = match &args.hide {
+            Some(machine) => std::fs::canonicalize(machine.join(crate::transport::road::TURNS))?,
+            None => crate::transport::road::turns()?,
+        };
         crate::transport::road::allocated(Path::new(&said), &turns)
     });
     let callback = match callback.transpose() {
@@ -111,8 +115,8 @@ pub fn main(args: FenceArgs) -> i32 {
     // What the fence lets through for the turn's callbacks, as a cog does for a turn of its
     // own: the directory the relay made here, which the machine directory's protection
     // otherwise keeps out, and this program, which the directory's `coganchor` is.
-    let reached: Vec<String> = callback
-        .iter()
+    // A flow's worker has its directory by its fence.
+    let reached: Vec<String> = (callback.iter().filter(|_| args.hide.is_none()))
         .filter_map(|allocated| allocated.path().parent())
         .flat_map(|dir| {
             let me = crate::transport::ship::my_path()
@@ -124,6 +128,8 @@ pub fn main(args: FenceArgs) -> i32 {
     let seat = Seat {
         callback,
         started,
+        hide: args.hide,
+        ssh_under: args.ssh_under,
         ..Seat::own()
     };
     // Refused rather than run without it: a program the fence was meant to hold, run
@@ -771,7 +777,8 @@ fn put_up(
         sendmsg, socketpair,
     };
 
-    use crate::fence::landlock::{self, Devpts, Ruleset};
+    use crate::fence::hidden::{self, Hidden};
+    use crate::fence::landlock::{self, Devpts, Namespace, Ruleset};
     use crate::fence::{loopback, netfilter};
 
     landlock::abi();
@@ -790,6 +797,21 @@ fn put_up(
     }
     let env = environ(fence, seat.environ(), &walled.tmp, port);
     let taken = seat.prepared().map_err(|why| spelled(&why))?;
+    let machines = hidden::machines(seat);
+    let hidden = if machines.is_empty() {
+        None
+    } else if landlock::offered() == Terminals::Own {
+        let granted = read.iter().chain(&write).chain([&walled.tmp]);
+        let home = env.iter().find(|(name, _)| *name == "HOME");
+        let home = home.map(|(_, home)| home.as_os_str());
+        // As bubblewrap hides them.
+        let masters = seat.masters();
+        let hidden = Hidden::of(machines, masters, granted, home).map_err(|why| spelled(&why))?;
+        Some((Namespace::of_user(), hidden))
+    } else {
+        seat.unhidden();
+        None
+    };
     let ruleset = Ruleset {
         read: read.iter().map(PathBuf::from).collect(),
         write: held,
@@ -806,6 +828,7 @@ fn put_up(
             .unwrap_or_default(),
         net: port.is_some(),
         devpts: (terminals == Terminals::Own).then(Devpts::of_user),
+        hidden,
     };
     // What the child needs is made before the fork where it can be: a child of a process
     // with threads -- the proxy's -- should do as little as it can before it becomes the
@@ -1008,7 +1031,7 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Resu
         write,
         ..walled.clone()
     };
-    let sockets = seatbelt::Sockets::of(walled, seat.callback.as_ref())?;
+    let sockets = seatbelt::Sockets::of(walled, &seat.masters(), seat.callback.as_ref())?;
     let fds = seat.stdio.unwrap_or([0, 1, 2]);
     let own_terminals = seatbelt::terminals(&fds);
     let line = seatbelt::command_with_terminals(&profiled, port, &sockets, &own_terminals, argv);

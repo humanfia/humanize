@@ -22,6 +22,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use crate::fence::hidden::Hidden;
 use crate::fence::{Able, Terminals, loopback, netfilter};
 
 // One number apiece on every architecture.
@@ -262,7 +263,7 @@ pub fn offered() -> Terminals {
         // fork, and leaves with `_exit`: a process with threads may fork it.
         let pid = unsafe { libc::fork() };
         if pid == 0 {
-            let code = match devpts.mount() {
+            let code = match devpts.namespace.entered().and_then(|()| devpts.mount()) {
                 Ok(()) => 0,
                 Err(_) if nested() => 2,
                 Err(_) => 1,
@@ -330,6 +331,12 @@ fn nested() -> bool {
 #[derive(Debug)]
 pub struct Devpts {
     at: CString,
+    namespace: Namespace,
+}
+
+/// A user and mount namespace a child makes of its own, as [`Devpts`] says of it.
+#[derive(Debug)]
+pub struct Namespace {
     uid_map: CString,
     gid_map: CString,
 }
@@ -337,23 +344,75 @@ pub struct Devpts {
 impl Devpts {
     /// What mounts one for the user this process runs as.
     pub fn of_user() -> Devpts {
-        // SAFETY: neither call has preconditions.
-        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
         Devpts {
             at: CString::new(PTS).expect("a path without NUL"),
+            namespace: Namespace::of_user(),
+        }
+    }
+
+    /// Mounts it in the namespace entered before: raw syscalls on what was made before, which a
+    /// child forked from threads may call. The call that failed, and its errno.
+    fn mount(&self) -> Result<(), Failed> {
+        // SAFETY: NUL-terminated strings alive for the call.
+        let mounted = unsafe {
+            libc::mount(
+                c"devpts".as_ptr(),
+                self.at.as_ptr(),
+                c"devpts".as_ptr(),
+                libc::MS_NOSUID | libc::MS_NOEXEC,
+                DEVPTS_OPTIONS.as_ptr().cast(),
+            )
+        };
+        if mounted != 0 {
+            return Err(("mount devpts", errno()));
+        }
+        Ok(())
+    }
+
+    /// Mounted, and opened as mounted, with no capability left to whatever runs next: what
+    /// the ruleset grants written as the fence's pseudo-terminals.
+    fn made(&self) -> io::Result<OwnedFd> {
+        self.mount().map_err(|failed| said(failed, "a devpts"))?;
+        // SAFETY: NUL-terminated and alive for the call.
+        let fd = unsafe {
+            libc::open(
+                self.at.as_ptr(),
+                libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Err(last_os_error(PTS));
+        }
+        // SAFETY: just opened, owned here.
+        let held = unsafe { OwnedFd::from_raw_fd(fd) };
+        // SAFETY: an all-zero `statfs` is a valid value to be overwritten.
+        let mut seen: libc::statfs = unsafe { std::mem::zeroed() };
+        // SAFETY: `seen` is a valid out-pointer.
+        if unsafe { libc::fstatfs(held.as_raw_fd(), &mut seen) } != 0 {
+            return Err(last_os_error(PTS));
+        }
+        if seen.f_type as libc::c_long != DEVPTS_MAGIC {
+            return Err(io::Error::other(format!(
+                "{PTS} is not the devpts just mounted"
+            )));
+        }
+        Ok(held)
+    }
+}
+
+impl Namespace {
+    /// What makes one for the user this process runs as.
+    pub fn of_user() -> Namespace {
+        // SAFETY: neither call has preconditions.
+        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        Namespace {
             uid_map: CString::new(format!("{uid} {uid} 1")).expect("digits"),
             gid_map: CString::new(format!("{gid} {gid} 1")).expect("digits"),
         }
     }
 
-    /// Makes the namespace and mounts it: raw syscalls on what was made before, which a child
-    /// forked from threads may call. The call that failed, and its errno.
-    fn mount(&self) -> Result<(), (&'static str, i32)> {
-        let errno = || {
-            io::Error::last_os_error()
-                .raw_os_error()
-                .unwrap_or(libc::EIO)
-        };
+    /// Makes it, this thread in it: raw syscalls, as [`Devpts::mount`] makes.
+    fn entered(&self) -> Result<(), Failed> {
         // SAFETY: integer arguments only.
         if unsafe { libc::unshare(libc::CLONE_NEWUSER | libc::CLONE_NEWNS) } != 0 {
             return Err(("unshare(CLONE_NEWUSER | CLONE_NEWNS)", errno()));
@@ -379,61 +438,24 @@ impl Devpts {
                 return Err(("writing the user namespace's maps", why));
             }
         }
-        // SAFETY: NUL-terminated strings alive for the call.
-        let mounted = unsafe {
-            libc::mount(
-                c"devpts".as_ptr(),
-                self.at.as_ptr(),
-                c"devpts".as_ptr(),
-                libc::MS_NOSUID | libc::MS_NOEXEC,
-                DEVPTS_OPTIONS.as_ptr().cast(),
-            )
-        };
-        if mounted != 0 {
-            return Err(("mount devpts", errno()));
-        }
         Ok(())
     }
+}
 
-    /// Mounted, and opened as mounted, with no capability left to whatever runs next: what
-    /// the ruleset grants written as the fence's pseudo-terminals.
-    fn made(&self) -> io::Result<OwnedFd> {
-        self.mount().map_err(|(what, errno)| {
-            crate::fence::policy::os_said(
-                errno,
-                &format!(
-                    "{}, giving the fence a devpts of its own",
-                    nix::errno::Errno::from_raw(errno).desc()
-                ),
-                what,
-            )
-        })?;
-        // SAFETY: NUL-terminated and alive for the call.
-        let fd = unsafe {
-            libc::open(
-                self.at.as_ptr(),
-                libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
-        };
-        if fd < 0 {
-            return Err(last_os_error(PTS));
-        }
-        // SAFETY: just opened, owned here.
-        let held = unsafe { OwnedFd::from_raw_fd(fd) };
-        // SAFETY: an all-zero `statfs` is a valid value to be overwritten.
-        let mut seen: libc::statfs = unsafe { std::mem::zeroed() };
-        // SAFETY: `seen` is a valid out-pointer.
-        if unsafe { libc::fstatfs(held.as_raw_fd(), &mut seen) } != 0 {
-            return Err(last_os_error(PTS));
-        }
-        if seen.f_type as libc::c_long != DEVPTS_MAGIC {
-            return Err(io::Error::other(format!(
-                "{PTS} is not the devpts just mounted"
-            )));
-        }
-        uncapped()?;
-        Ok(held)
-    }
+/// The call that failed, and its errno.
+type Failed = (&'static str, i32);
+
+fn errno() -> i32 {
+    io::Error::last_os_error()
+        .raw_os_error()
+        .unwrap_or(libc::EIO)
+}
+
+/// What failed giving the fence `what` of its own, as it is said.
+fn said((call, errno): Failed, what: &str) -> io::Error {
+    let desc = nix::errno::Errno::from_raw(errno).desc();
+    let why = format!("{desc}, giving the fence {what} of its own");
+    crate::fence::policy::os_said(errno, &why, call)
 }
 
 /// Empties every capability set of this process, which a user namespace of its own filled, and
@@ -494,6 +516,9 @@ pub struct Ruleset {
     /// Where the fence's pseudo-terminals are a `devpts` of its own ([`Terminals::Own`]): what
     /// mounts it, the one more path written.
     pub devpts: Option<Devpts>,
+    /// Where the machine directory and those of ssh masters are hidden from it: the namespace that
+    /// is done in, which its `devpts` is then mounted in too, and what lies over them.
+    pub hidden: Option<(Namespace, Hidden)>,
 }
 
 impl Ruleset {
@@ -552,7 +577,18 @@ impl Ruleset {
         } else {
             8
         };
+        let namespace = self.hidden.as_ref().map(|(namespace, _)| namespace);
+        let namespace = namespace.or(self.devpts.as_ref().map(|one| &one.namespace));
+        if let Some(namespace) = namespace {
+            (namespace.entered()).map_err(|failed| said(failed, "a mount namespace"))?;
+        }
+        if let Some((_, hidden)) = &self.hidden {
+            hidden.mount()?;
+        }
         let own = self.devpts.as_ref().map(Devpts::made).transpose()?;
+        if namespace.is_some() {
+            uncapped()?;
+        }
         // SAFETY: `attr` outlives the call and is at least `size` bytes.
         let done =
             unsafe { libc::syscall(NR_CREATE_RULESET, &attr as *const RulesetAttr, size, 0u32) };

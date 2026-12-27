@@ -412,14 +412,23 @@ pub struct FenceArgs {
     /// (--policy) The descriptor to say what put the fence up on, as one line, once the fence
     /// is up: `landlock`, `bwrap` or `seatbelt` -- on a Mac once `sandbox-exec`, which applies
     /// its profile, has started -- or `open` where the fence holds nothing and the program runs
-    /// as it is. Closed then, and never the program's; nothing is said where no fence could be
-    /// put up.
+    /// as it is. After it `unhidden`, as a second line, where Landlock holds a flow's worker and
+    /// no mount hides the machine directory from it: it can connect to a socket there. Closed
+    /// then, and never the program's; nothing is said where no fence could be put up.
     #[arg(long, value_name = "FD", conflicts_with = "relay")]
     pub fenced_fd: Option<i32>,
-    /// The socket a native turn's relay allocated for its callbacks, which the fence lets the
-    /// program connect to.
+    /// The socket a native turn's relay, or the node of a flow's worker (--hide), allocated for its
+    /// callbacks, which the fence lets the program connect to.
     #[arg(long, value_name = "SOCKET")]
     pub callback: Option<String>,
+    /// (--policy) The machine directory hidden from the program, a flow's worker, but for what the
+    /// fence grants there, where Landlock holds it and a mount can be made.
+    #[arg(long, value_name = "DIR", conflicts_with = "relay")]
+    pub hide: Option<std::path::PathBuf>,
+    /// (--policy) A directory that holds one of the machine's shared ssh connections, which the
+    /// program, a flow's worker, is kept from. Repeatable.
+    #[arg(long, value_name = "DIR", conflicts_with = "relay")]
+    pub ssh_under: Vec<std::path::PathBuf>,
     /// The program to run and its arguments, after --. Not required here: an empty one is
     /// refused by the command itself, with the usage line `hmz internal ...` has always printed.
     #[arg(

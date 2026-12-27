@@ -1212,17 +1212,30 @@ fn mounted(
         .iter()
         .map(|(at, fd)| (at.clone(), fd.as_ref().map(AsRawFd::as_raw_fd)))
         .collect();
-    // This machine's devpts mounts too, but where the fence keeps this machine's `/dev`.
-    let devpts = !machines_dev(walled, &raw);
-    let others = std::fs::read_to_string("/proc/self/mountinfo")
-        .and_then(|info| other_mounts(&info, devpts))
-        .map_err(|why| io::Error::other(format!("cannot read /proc/self/mountinfo: {why}")))?;
     // The directories of Humanize's own ssh masters.
     let masters = if walled.open() {
         Vec::new()
     } else {
-        crate::transport::road::masters()
+        match seat {
+            Some(seat) => seat.masters(),
+            None => super::private::masters_in(|name| super::seat::var_os(name)),
+        }
     };
+    // This machine's devpts mounts too, but where the fence keeps this machine's `/dev`.
+    let devpts = !machines_dev(walled, &raw);
+    let mut others = std::fs::read_to_string("/proc/self/mountinfo")
+        .and_then(|info| other_mounts(&info, devpts))
+        .map_err(|why| io::Error::other(format!("cannot read /proc/self/mountinfo: {why}")))?;
+    if let Some(seat) = seat {
+        let machines = super::hidden::machines(seat);
+        if !machines.is_empty() {
+            let hidden = machines.into_iter().chain(masters.iter().cloned());
+            others.extend(super::hidden::elsewhere(hidden)?);
+        }
+        // As [`other_mounts`] leaves them: an outer one last.
+        others.sort_unstable_by(|a, b| b.cmp(a));
+        others.dedup();
+    }
     let line = command(walled, &raw, info, inner, bwrap, &others, &masters);
     // Refused before anything is started for it, the probe as the program.
     too_old(&line, bwrap).map_err(io::Error::other)?;
