@@ -41,7 +41,8 @@ pub async fn of_an_index(python: &Path) -> Option<String> {
 /// What an interpreter prints, or None where it is not to be had in time.
 async fn asks(python: &Path, what: &str) -> Option<String> {
     let mut command = Command::new(python);
-    command.args(["-Pc", what]).kill_on_drop(true);
+    // Which keeps nothing it compiles.
+    command.args(["-BPc", what]).kill_on_drop(true);
     command.stdin(Stdio::null()).stderr(Stdio::null());
     let said = tokio::time::timeout(ANSWERING, command.output()).await;
     let said = said.ok()?.ok()?;
@@ -73,7 +74,9 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let (python, site) = (root.path().join("python3"), root.path().join("site"));
         let text = format!(
-            "#!/bin/sh\nPYTHONPATH='{}' exec python3 -S \"$@\"\n",
+            "#!/bin/sh\nunset PYTHONDONTWRITEBYTECODE\n\
+             PYTHONPYCACHEPREFIX='{}' PYTHONPATH='{}' exec python3 -S \"$@\"\n",
+            root.path().join("kept").display(),
             site.display()
         );
         fs::write(&python, text).unwrap();
@@ -91,6 +94,8 @@ mod tests {
         assert_eq!(of_an_index(&python).await.as_deref(), Some("1.2.3"));
         fs::write(at.join("direct_url.json"), "{}").unwrap();
         assert_eq!(of_an_index(&python).await, None);
+        // effects.yaml: nothing beside any module, so none of what Python compiled for it.
+        assert!(!root.path().join("kept").exists());
     }
 
     #[test]
