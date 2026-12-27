@@ -43,7 +43,7 @@ export function mount(root, { parts, query }) {
       Object.entries(PAGES)
         .filter(([, one]) => workspace || !one.folder)
         // The dialog opens on the page it shows: its link has the focus.
-        .map(([key, one]) => h('a', { href: hash(workspaceAt(workspace, key)), 'aria-current': key === name ? 'page' : null, autofocus: key === name }, one.label)),
+        .map(([key, one]) => h('a', { href: hash(workspaceAt(workspace, key)), 'aria-current': key === name ? 'page' : null, 'data-first': key === name }, one.label)),
     )
     fill(
       root,
@@ -65,7 +65,7 @@ export function mount(root, { parts, query }) {
         body,
       ),
     )
-    root.querySelector('[autofocus]').focus()
+    root.querySelector('[data-first]').focus()
     // Kept in the address, where the address named none.
     if (workspace && !query.get('workspace')) stays({ workspace })
     page

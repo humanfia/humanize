@@ -343,7 +343,9 @@ async function open(mine, load, parts, query) {
     overlay.hidden = false
     document.body.classList.add('dialog-open')
     closing = module.mount(dialog, { parts, query }) || null
-    ;(dialog.querySelector('[autofocus]') || dialog.querySelector('input, button, a'))?.focus()
+    // Marked by a name of the page's own: at `autofocus` WebKit gives the focus itself, frames
+    // later, out of a menu opened from the dialog meanwhile.
+    ;(dialog.querySelector('[data-first]') || dialog.querySelector('input, button, a'))?.focus()
   } catch (error) {
     console.error(error)
     fill(overlay, h('div', { class: 'dialog-scrim', onclick: shut }), windowStrip(), h('div', { class: 'dialog' }, problem(error)))

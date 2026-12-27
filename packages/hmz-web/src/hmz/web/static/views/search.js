@@ -43,7 +43,7 @@ export function mount(root, { query }) {
     'aria-autocomplete': 'list',
     autocomplete: 'off',
     spellcheck: 'false',
-    autofocus: true,
+    'data-first': true,
   })
   /** What the pointer presses without the focus leaving the field, so that the keys go on. */
   const pressed = (el) => {
