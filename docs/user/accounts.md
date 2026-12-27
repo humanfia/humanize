@@ -78,7 +78,7 @@ Click **More options** on a row, or right-click it, for more actions:
 
 ![The More options menu of the account work: Refresh models, Copy to for each other CLI the key can run, and Remove](/shots/user-accounts-menu.svg)
 
-**Copy to** appears only for CLIs that accept the same credentials; for example, an Anthropic API key also works with Pi or OpenCode. A copy of an account with an address keeps that address, so choose a model that the address serves. Not every copy that is offered can run: OpenCode and MiMo Code cannot use the key of a Qwen `coding-plan` or `token-plan` account under these variables. Subscription sign-ins live in a single CLI's store and cannot be copied. The **Local** row offers only **Refresh models**.
+**Copy to** appears only for CLIs that accept the same credentials; for example, an Anthropic API key also works with Pi or OpenCode. A copy of an account with an address keeps that address, so choose a model that the address serves. Subscription sign-ins live in a single CLI's store and cannot be copied. The **Local** row offers only **Refresh models**.
 
 ## In the terminal
 

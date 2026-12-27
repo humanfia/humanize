@@ -27,6 +27,10 @@ const ALIKE: [&[&str]; 5] = [
     &["XAI_API_KEY", "GROK_CODE_XAI_API_KEY"],
 ];
 
+/// The CLIs that go to an OpenAI address for OpenAI's own models and no other, over an API that few
+/// besides OpenAI speak: an account that holds one cannot be run as either, though they read it.
+const OPENAI_ALONE: [&str; 2] = ["opencode", "mimo"];
+
 /// Whether an effort is one it takes. None at all is taken by every CLI.
 pub fn takes(profile: &Profile, effort: &str) -> bool {
     let swarms = profile.swarms == Some(true);
@@ -76,9 +80,13 @@ fn variables(profile: &Profile) -> BTreeSet<&str> {
 }
 
 /// The variables of an account under the names this CLI reads each by, or None where it does not
-/// read them all, or there are none.
+/// read them all, could not be run at the address among them, or there are none.
 pub fn serves(env: &Variables, profile: &Profile) -> Option<Variables> {
-    let reads = variables(profile);
+    let mut reads = variables(profile);
+    if OPENAI_ALONE.contains(&profile.name.as_str()) {
+        reads.remove("OPENAI_BASE_URL");
+        reads.remove("OPENAI_API_BASE");
+    }
     let mut held = Variables::default();
     for (name, value) in env.iter() {
         let alike = ALIKE.iter().find(|all| all.contains(&name));
