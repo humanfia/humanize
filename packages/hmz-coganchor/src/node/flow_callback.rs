@@ -29,7 +29,10 @@ pub async fn serve(
     caller: Caller,
     notify: Notify,
 ) {
-    if crate::detach::peer_uid(&stream) != Some(nix::unistd::getuid().as_raw()) {
+    let peer = crate::detach::peer_uid(&stream);
+    #[cfg(test)]
+    let peer = tests::OTHER.get().or(peer);
+    if peer != Some(nix::unistd::getuid().as_raw()) {
         return;
     }
     let (read_half, mut write_half) = stream.into_split();
@@ -173,6 +176,48 @@ impl Lines {
                 Ok(ready) if !ready.is_read_closed() => tokio::time::sleep(LOOKING).await,
                 _ => return,
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::sync::Arc;
+
+    use super::*;
+
+    thread_local! {
+        /// Whose what connects to this thread is, where not whoever's it is.
+        pub(super) static OTHER: Cell<Option<u32>> = const { Cell::new(None) };
+    }
+
+    /// REQ-COGANCHOR-011, "Callback connection with invalid token or mismatched peer UID
+    /// rejected": the peer. One that says the token is answered nothing where it is another
+    /// user's, and what this user's is answered where it is not.
+    #[tokio::test]
+    async fn req_coganchor_011_another_user_is_not_answered() {
+        let own = nix::unistd::getuid().as_raw();
+        for (peer, answers) in [(own + 1, false), (own, true)] {
+            OTHER.set(Some(peer));
+            let (mut worker, served) = UnixStream::pair().unwrap();
+            let token = "0123456789abcdef".repeat(2);
+            let hello = json!({"method": "callback.hello", "params": {"token": token}});
+            let long = "x".repeat(FLOW_CALLBACK_MAX_BYTES + 1);
+            let says = tokio::spawn(async move {
+                // One closed already is not written to.
+                let _ = worker
+                    .write_all(format!("{hello}\n{long}\n").as_bytes())
+                    .await;
+                let mut back = Vec::new();
+                let _ = worker.read_to_end(&mut back).await;
+                String::from_utf8(back).unwrap()
+            });
+            let caller: Caller = Arc::new(|method, _| panic!("{method} is called"));
+            serve(served, "one".into(), token, caller, Arc::new(|_, _| {})).await;
+            let back = says.await.unwrap();
+            assert_eq!(back.contains("413"), answers, "{peer}: {back}");
+            assert_eq!(back.is_empty(), !answers, "{peer}: {back}");
         }
     }
 }

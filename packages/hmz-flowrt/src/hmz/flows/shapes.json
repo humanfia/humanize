@@ -536,6 +536,17 @@
     }
    }
   },
+  "env.amount": {
+   "params": {
+    "members": {
+     "env": "text",
+     "of": "text"
+    }
+   },
+   "result": {
+    "members": {}
+   }
+  },
   "env.derive": {
    "params": {
     "members": {

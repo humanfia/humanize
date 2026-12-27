@@ -317,6 +317,10 @@ impl EnvDriver for Env {
         self.machine.hardware(true)
     }
 
+    fn hardware_but_gpus(&self) -> Hardware {
+        self.machine.hardware(false)
+    }
+
     fn available(&self) -> bool {
         let seen = *lock(&self.seen);
         !self.machine.shared().is_closed() && self.machine.available(&self.workdir, seen)

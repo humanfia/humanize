@@ -409,6 +409,70 @@ fn pool(more: Value) -> Value {
     whole
 }
 
+/// The four amounts of an environment, in the order of the text.
+async fn measured(wire: &Wire, env: &Value) -> Result<[u64; 4], hmz_wire::Fault> {
+    let mut all = [0; 4];
+    for (at, of) in ["cpu_count", "memory", "gpu_count", "gpu_memory"]
+        .into_iter()
+        .enumerate()
+    {
+        let said = json!({"env": env["env"], "of": of});
+        let answered = wire.call("env.amount", said).await?;
+        assert_eq!(answered.as_object().unwrap().len(), 1, "{answered}");
+        all[at] = answered["amount"].as_u64().unwrap();
+    }
+    Ok(all)
+}
+
+/// REQ-FLOW-037, scenarios "Machine larger than its role asks for", "Role that asks for nothing"
+/// and "Directory derived from an environment", and one acquired from a pool.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_environment_has_what_its_machine_has_whatever_its_role_asks_for() {
+    for has in [
+        [64, 137_438_953_472, 0, 0],
+        [8, 34_359_738_368, 2, 25_769_803_776],
+    ] {
+        let cpus = json!({"amounts": {"cpu_count": 1}});
+        let bench = Bench::new(json!({
+            "envs": [
+                env("one", &["CPUEnvMixin"], cpus),
+                env("none", &["SubdirEnvMixin"], json!({})),
+            ],
+            "pools": [pool(json!({}))],
+        }));
+        *lock(&bench.envs.hardware) = Hardware {
+            cpus: has[0].try_into().unwrap(),
+            memory: has[1],
+            gpus: has[2].try_into().unwrap(),
+            gpu_memory: has[3],
+        };
+        let spec = bench.launch.spec.clone();
+        let ran = bench.runs(|wire: Wire| async move {
+            let call = wire.begins(&spec).await?;
+            let (one, none) = (&call["envs"]["one"], &call["envs"]["none"]);
+            assert_eq!(measured(&wire, one).await?, has);
+            assert_eq!(measured(&wire, none).await?, has);
+            let how = json!({"env": none["env"], "how": {"kind": "subdir", "subdir": "in"}});
+            let within = wire.call("env.derive", how).await?;
+            assert_eq!(measured(&wire, &within).await?, has);
+            let three = json!({
+                "call": call["call"], "pool": call["pools"]["farm"]["pool"],
+                "amounts": {"cpu_count": 3},
+            });
+            let acquired = wire.call("pool.acquire", three).await?;
+            assert_eq!(measured(&wire, &acquired).await?, has);
+            for of in ["disk", "", "CpuCount"] {
+                let bad = json!({"env": one["env"], "of": of});
+                assert_eq!(kind(wire.call("env.amount", bad)).await, "InvalidParams");
+            }
+            let nowhere = json!({"env": "e999", "of": "memory"});
+            assert_eq!(kind(wire.call("env.amount", nowhere)).await, "NotFound");
+            Ok(json!({"value": null}))
+        });
+        ran.await.unwrap();
+    }
+}
+
 /// An acquire waits until the caps hold with it, and is held to what the role says.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_pool_brings_environments_up_within_its_caps() {
