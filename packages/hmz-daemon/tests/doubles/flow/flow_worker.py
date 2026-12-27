@@ -50,7 +50,11 @@ while os.getppid() == worker:
         time.sleep(0.3)
         os._exit(0)
     time.sleep(0.005)
-    while os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG):
+    try:
+        while os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG):
+            pass
+    except ChildProcessError:
+        # All of them had ended by the time it was run again.
         pass
 """
 
