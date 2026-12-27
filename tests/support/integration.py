@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import functools
 import json
 import os
 import re
@@ -303,6 +304,12 @@ def unsupervised(_machine_temp: None) -> None:
         pytest.skip("this machine can supervise, so the turn would run supervised")
 
 
+@functools.cache
+def _resolved(path: str) -> str:
+    """Where a module is, looked up once: all there are would be, after every test."""
+    return str(Path(path).resolve())
+
+
 def let_go_of_drivers(under: Path) -> None:
     """Lets go of every env driver this process made, and forgets those a test wrote."""
     hosting = sys.modules.get("hmz.drivers.envdriving.hosting")
@@ -312,9 +319,12 @@ def let_go_of_drivers(under: Path) -> None:
     if loaded is not None:
         loaded.forget()
     base = under.resolve()
+    # Of each of some thousand modules, after each test: by a path's parents it would take longer
+    # than most tests do.
+    within = f"{base}{os.sep}"
     for name, module in list(sys.modules.items()):
         where = getattr(module, "__file__", None)
-        if isinstance(where, str) and Path(where).resolve().is_relative_to(base):
+        if isinstance(where, str) and _resolved(where).startswith(within):
             del sys.modules[name]
     sys.path[:] = [
         one
