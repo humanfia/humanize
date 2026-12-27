@@ -709,15 +709,21 @@ impl Drop for Group {
     }
 }
 
-/// A find that says nothing of a directory it cannot read but that it failed, as a Mac's does.
+/// A find that says nothing of a directory it cannot read, where told to begin there, but that it
+/// failed, as a Mac's does.
 const SILENT: &str = r#"
-at=
+many=0 at= failed=0
 for one do
   shift
-  case $at$one in -* | "(") at=x; set -- "$@" "(" -type d ! -readable ")" -o ;; esac
+  case $at$one in
+    -* | "(") at=x ;;
+    x*) ;;
+    *) if [ -d "$one" ] && [ ! -r "$one" ]; then failed=1; continue; fi; many=1 ;;
+  esac
   set -- "$@" "$one"
 done
-exec '$0' "$@""#;
+[ "$many" = 1 ] || exit 1
+'$0' "$@" && exit "$failed""#;
 
 /// An awk that takes no comparison printed as it stands, as a Mac's does not: only in parentheses.
 const OF_A_MAC: &str = "\

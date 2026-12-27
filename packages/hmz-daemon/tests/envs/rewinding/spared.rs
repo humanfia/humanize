@@ -302,16 +302,17 @@ async fn req_daemon_034_a_closed_directory_is_in_the_way_whatever_find_says() {
 
 /// A `.hmz` that is closed is known for one, and left.
 #[tokio::test]
-async fn a_closed_hmz_below_what_goes_is_left_whatever_find_says() {
+async fn a_closed_hmz_is_left_whatever_find_says() {
     for is_silent in [false, true] {
         let afar = Afar::new().await;
         let tree = &afar.tree;
         tree.puts("a", "one\n");
+        tree.puts("other/a", "one\n");
         tree.commits();
         tree.puts("a", "two\n");
         tree.puts("other/f", "mine\n");
-        tree.puts("other/in/.hmz/mine", "mine\n");
-        let at = tree.at.join("other/in/.hmz");
+        tree.puts("other/.hmz/mine", "mine\n");
+        let at = tree.at.join("other/.hmz");
         fs::set_permissions(&at, fs::Permissions::from_mode(0o000)).unwrap();
         if is_silent && !cfg!(target_os = "macos") {
             afar.has("find", SILENT);
@@ -319,7 +320,7 @@ async fn a_closed_hmz_below_what_goes_is_left_whatever_find_says() {
         let said = afar.env.rewind("HEAD", false).await;
         let _ = fs::set_permissions(&at, fs::Permissions::from_mode(0o755));
         assert!(said.is_ok(), "{is_silent}: {said:?}");
-        let mine = tree.reads("other/in/.hmz/mine");
+        let mine = tree.reads("other/.hmz/mine");
         assert_eq!(mine.as_deref(), Some("mine\n"), "{is_silent}");
         assert!(!tree.is_there("other/f") && tree.is_tidy(), "{is_silent}");
         assert_eq!(tree.reads("a").as_deref(), Some("one\n"));
