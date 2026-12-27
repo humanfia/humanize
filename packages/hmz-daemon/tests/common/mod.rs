@@ -478,6 +478,21 @@ impl RpcClient {
         said["result"].clone()
     }
 
+    /// Attaches, for one that may meet a host nobody is on any more as it goes: that one refuses
+    /// it, and it is asked again as a client does, a few times and for no other refusal.
+    pub fn attaches(&mut self, at: &Value) -> Value {
+        for _ in 0..4 {
+            let said = self.call("epic.attach", at.clone());
+            let why = &said["error"];
+            if (&why["code"], &why["message"]) != (&json!(409), &json!("this host has closed")) {
+                assert!(said.get("result").is_some(), "epic.attach: {said}");
+                return said["result"].clone();
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        self.does("epic.attach", at.clone())
+    }
+
     pub fn hello(&mut self) -> Value {
         self.call(
             "session.hello",
