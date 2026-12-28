@@ -272,6 +272,9 @@ jobs:
               - protocol/coganchor/control.openrpc.json
               - docs/**/*.md
               - README.md
+              - '**/package.json'
+              - '**/pnpm-*.yaml'
+              - .github/workflows/docs.yml
               - .github/workflows/pr-check.yml
               - .github/workflows/full-check.yml
               - .github/workflows/publish.yml
@@ -317,9 +320,8 @@ jobs:
               - packages/hmz-web/vendor/**
               - packages/hmz-web/src/hmz/web/static/vendor/**
               - packages/hmz-web/package.json
-              - package.json
-              - pnpm-workspace.yaml
-              - pnpm-lock.yaml
+              - packages/hmz-web/pnpm-workspace.yaml
+              - packages/hmz-web/pnpm-lock.yaml
             js-hmz-sdk-javascript:
               - packages/hmz-sdk-javascript/**
               - protocol/daemon/openrpc.json
@@ -349,9 +351,6 @@ jobs:
               - protocol/connector/**
             docs:
               - docs/**
-              - package.json
-              - pnpm-workspace.yaml
-              - pnpm-lock.yaml
               - packages/hmz/pyproject.toml
             workflow:
               - .github/workflows/pr-check.yml
@@ -449,15 +448,22 @@ jobs:
           fetch-depth: ${{ matrix.fetch_depth }}
           persist-credentials: false
 
+      # The version is the one `packageManager` names, the same in every package.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         if: ${{ matrix.needs_pnpm }}
+        with:
+          package_json_file: packages/hmz-web/package.json
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ matrix.needs_node }}
         with:
           node-version: 24
           cache: ${{ matrix.needs_pnpm && 'pnpm' || '' }}
-          cache-dependency-path: pnpm-lock.yaml
+          # What `main` wrote is found by the hash of all three: the same here as in full-check.yml.
+          cache-dependency-path: |
+            docs/pnpm-lock.yaml
+            packages/hmz-desktop/pnpm-lock.yaml
+            packages/hmz-web/pnpm-lock.yaml
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         if: ${{ matrix.needs_uv }}
@@ -490,7 +496,7 @@ jobs:
         if: ${{ matrix.task == 'docs' }}
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('docs/pnpm-lock.yaml') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ matrix.needs_rust }}

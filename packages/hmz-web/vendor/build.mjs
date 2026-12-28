@@ -1,9 +1,8 @@
-// Builds the page's third-party code into ../static/vendor: one minified ES module each for the
-// editor (codemirror.mjs), the terminal (xterm.mjs), Markdown (markdown.mjs) and charts
-// (vega.mjs), and xterm's stylesheet. Each file opens
-// with the licences of every package bundled into it. The same lockfile builds the same bytes,
-// which CI checks: run `pnpm install --frozen-lockfile && pnpm build` in web/ and commit the
-// result.
+// Builds the page's third-party code into ../src/hmz/web/static/vendor: one minified ES module
+// each for the editor (codemirror.mjs), the terminal (xterm.mjs), Markdown (markdown.mjs) and
+// charts (vega.mjs), and xterm's stylesheet. Each file opens with the licences of every package
+// bundled into it. The same lockfile builds the same bytes, which CI checks: run
+// `pnpm install --frozen-lockfile && pnpm build` in packages/hmz-web/ and commit the result.
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
@@ -15,9 +14,9 @@ const out = resolve(here, '../src/hmz/web/static/vendor');
 
 /**
  * Where the package a bundled file came from lives: the nearest folder with a package.json naming
- * it, below the last `node_modules` of its path. That is pnpm's store at the workspace's root, out
- * of this folder, which esbuild reaches through web/node_modules. A file in no `node_modules` is
- * one of this folder's own entry points, and nobody's package.
+ * it, below the last `node_modules` of its path. That is pnpm's store, `../node_modules/.pnpm`,
+ * which esbuild reaches through the links beside it. A file in no `node_modules` is one of this
+ * folder's own entry points, and nobody's package.
  */
 function packageOf(file) {
   const path = resolve(here, file);

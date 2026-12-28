@@ -2,7 +2,7 @@
 
 The web page has no bundler: it is plain ES modules served as they are. Its only third-party
 code, the editor and the terminal of the env panels, Markdown and charts, is built here into
-`../static/vendor/`, and the page imports it from there and nowhere else:
+`../src/hmz/web/static/vendor/`, and the page imports it from there and nowhere else:
 
 | Served at | Built from | What it exports |
 | --- | --- | --- |
@@ -23,22 +23,22 @@ package bundled into it.
 
 ## Rebuild
 
-Every version is pinned in `web/package.json` and the workspace's `pnpm-lock.yaml` at the root
-of the repository. After changing either, or `build.mjs` or an entry (`*.mjs`):
+Every version is pinned in `packages/hmz-web/package.json` and the `pnpm-lock.yaml` beside it.
+After changing either, or `build.mjs` or an entry (`*.mjs`):
 
 ```sh
-cd web
+cd packages/hmz-web
 pnpm install --frozen-lockfile   # `pnpm install` after editing package.json
 pnpm build
 ```
 
-Commit what it wrote under `web/static/vendor/`. CI's `vendor` job builds it again
+Commit what it wrote under `src/hmz/web/static/vendor/`. CI's `hmz-web` task builds it again
 from the lockfile and fails if the committed files differ. pre-commit leaves that folder
 alone, as its whitespace can be inside strings.
 
 Dependabot (`.github/dependabot.yml`) proposes no version update for these packages, as one
-without this rebuild only fails that job; a security update still comes as a pull request, and
+without this rebuild only fails that task; a security update still comes as a pull request, and
 needs the rebuild pushed to its branch before it can merge.
 
-A release copies `web/static/` into the wheel, the built files with it; this folder ships in
+A release copies `src/hmz/web/static/` into the wheel, the built files with it; this folder ships in
 neither the wheel nor the sdist.

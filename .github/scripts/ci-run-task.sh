@@ -102,7 +102,7 @@ task_static() {
 task_docs() {
   (
     cd docs
-    pnpm install --frozen-lockfile --filter @humanfia/hmz-docs
+    pnpm install --frozen-lockfile
     pnpm check:pictures
     pnpm check:words
     pnpm build
@@ -146,7 +146,7 @@ task_pkg_web() {
   if [[ "$run_vendor" == true ]]; then
     (
       cd packages/hmz-web
-      pnpm install --frozen-lockfile --filter @humanfia/hmz-web...
+      pnpm install --frozen-lockfile
       pnpm build
       git add --intent-to-add src/hmz/web/static/vendor
       git diff --exit-code --stat src/hmz/web/static/vendor \
@@ -585,7 +585,7 @@ task_runtime_macos_desktop() {
   builds_for_this_mac
   (
     cd packages/hmz-desktop
-    pnpm install --frozen-lockfile --filter @humanfia/hmz-desktop...
+    pnpm install --frozen-lockfile
     pnpm tauri build --debug --bundles app
     local named dmg_out mount_dir
     named="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' ../../target/debug/bundle/macos/*.app/Contents/Info.plist)"
@@ -613,7 +613,7 @@ task_runtime_windows_lint() {
 task_runtime_windows_desktop() {
   (
     cd packages/hmz-desktop
-    pnpm install --frozen-lockfile --filter @humanfia/hmz-desktop...
+    pnpm install --frozen-lockfile
     pnpm tauri build --debug --bundles nsis
   )
   pwsh -NoProfile -File .github/scripts/windows-installs.ps1

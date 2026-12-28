@@ -229,8 +229,7 @@ __marimo__/
 .claude/*
 !.claude/skills/
 
-# What pnpm installs for the workspace of pnpm-workspace.yaml: its store at the root, and each
-# package's links into it.
+# What pnpm installs, in each package that has a pnpm-lock.yaml.
 node_modules/
 
 # The macOS app: the schemas and the permissions of its own commands tauri-build writes on

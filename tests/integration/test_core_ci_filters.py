@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -55,6 +56,19 @@ FULL_CHECK = ROOT / ".github/workflows/full-check.yml"
 
 #: What runs one check, here as on a runner.
 CI_RUN_TASK = ROOT / ".github/scripts/ci-run-task.sh"
+
+#: What pnpm installs packages for, each from the lock beside it.
+INSTALLED = (
+    ROOT / "docs/package.json",
+    ROOT / "packages/hmz-desktop/package.json",
+    ROOT / "packages/hmz-web/package.json",
+)
+
+#: A file of pnpm's, or a glob of them, as a workflow names it from the root.
+PNPM_FILE = re.compile(r"[\w./*-]*(?:package\.json|pnpm-[\w*-]+\.yaml)")
+
+#: What a package needs of others, as its `package.json` and an importer of a lock both say.
+NEEDS = ("dependencies", "devDependencies", "optionalDependencies")
 
 #: Cross-package integration topics, as `tests/integration/test_<topic>_*.py` names them.
 TOPICS = tuple(sorted({p.name.split("_")[1] for p in HERE.glob("test_*_*.py")}))
@@ -759,6 +773,91 @@ def test_a_workflow_holds_no_long_script(workflow: Path) -> None:
         if len((script := step.get("run", "")).splitlines()) > 8
     }
     assert not long
+
+
+def test_every_lock_of_pnpm_is_read_by_the_same_pnpm() -> None:
+    """Each package names the version for itself, and `pnpm/action-setup` reads one of them."""
+    listed = [ROOT / "docs/package.json", *ROOT.glob("packages/*/package.json")]
+    read = {at: json.loads(at.read_text()) for at in listed}
+    assert {at for at, said in read.items() if {*NEEDS} & {*said}} == {*INSTALLED}
+    locks = {
+        ROOT / "pnpm-lock.yaml",
+        *(at.with_name("pnpm-lock.yaml") for at in listed),
+    }
+    assert {at for at in locks if at.is_file()} == {
+        at.with_name("pnpm-lock.yaml") for at in INSTALLED
+    }
+    pins = {
+        at.relative_to(ROOT).as_posix(): read[at].get("packageManager")
+        for at in INSTALLED
+    }
+    assert re.fullmatch(r"pnpm@\d+\.\d+\.\d+", pins["docs/package.json"] or ""), pins
+    assert len({*pins.values()}) == 1, pins
+
+
+@pytest.mark.parametrize("package", INSTALLED, ids=lambda at: at.parent.name)
+def test_a_lock_of_pnpm_is_of_the_package_beside_it(package: Path) -> None:
+    """What `pnpm install --frozen-lockfile` refuses: no pull request installs the desktop's."""
+    # pnpm looks for this file upwards, and with none here takes that of a checkout around this one.
+    settings = yaml.safe_load(package.with_name("pnpm-workspace.yaml").read_text())
+    lock = yaml.safe_load(package.with_name("pnpm-lock.yaml").read_text())
+    manifest = json.loads(package.read_text())
+
+    assert lock.get("overrides") == settings.get("overrides")
+    assert [*lock["importers"]] == ["."]
+    locked = {
+        kind: {name: one["specifier"] for name, one in needs.items()}
+        for kind, needs in lock["importers"]["."].items()
+    }
+    assert locked == {kind: manifest[kind] for kind in NEEDS if kind in manifest}
+
+
+def test_the_core_topic_runs_when_a_file_of_pnpm_is_added_at_the_root() -> None:
+    """Where there is none: every package would be installed from it."""
+    assert not (ROOT / "pnpm-workspace.yaml").exists()
+    filters = _filters()["integration-core"]
+    for name in ("package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml"):
+        assert any(one.fullmatch(name) for one in filters), name
+
+
+@pytest.mark.parametrize(
+    "workflow", sorted(WORKFLOWS.glob("*.yml")), ids=lambda at: at.name
+)
+def test_a_workflow_names_files_of_pnpm_that_are_there(workflow: Path) -> None:
+    """A filter of one that is gone never matches, and a cache's key of one is always the same."""
+    text = workflow.read_text()
+    said = re.sub(r"(?m)^\s*#.*$", "", text)
+    kept = subprocess.run(
+        ["git", "ls-files"], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout.splitlines()
+    gone = {
+        name
+        for name in PNPM_FILE.findall(said)
+        if not any(_pattern(name).fullmatch(one) for one in kept)
+    }
+    assert not gone
+    installed = {at.relative_to(ROOT).as_posix() for at in INSTALLED}
+    for job in yaml.safe_load(text)["jobs"].values():
+        for step in job.get("steps", []):
+            if step.get("uses", "").startswith("pnpm/action-setup@"):
+                # Unsaid, it is the root's, which is not there.
+                assert step.get("with", {}).get("package_json_file") in installed
+
+
+def test_a_pull_request_reads_the_store_of_pnpm_that_main_wrote() -> None:
+    """`actions/setup-node` restores it by its whole key, the hash of these files in turn."""
+    keyed = [
+        step["with"]["cache-dependency-path"].split()
+        for workflow in (PR_CHECK, FULL_CHECK)
+        for job in yaml.safe_load(workflow.read_text())["jobs"].values()
+        for step in job.get("steps", [])
+        if "cache-dependency-path" in step.get("with", {})
+    ]
+    locks = [
+        at.with_name("pnpm-lock.yaml").relative_to(ROOT).as_posix() for at in INSTALLED
+    ]
+    assert len(keyed) >= 2
+    assert all(one == locks for one in keyed), keyed
 
 
 def test_no_check_is_merged_without() -> None:

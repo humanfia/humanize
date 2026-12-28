@@ -22,9 +22,9 @@ every matched item 1-to-1, each a check of the name below:
 | Task | Runs | Selected when the change touched |
 | --- | --- | --- |
 | `static` | every pre-commit hook, the specs of `protocol/` through their validators, and the wheel and sdist of every PyPI package but `hmz-daemon` checked with `twine` | always |
-| `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/`, `packages/hmz/pyproject.toml`, or workspace pnpm files |
+| `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/` or `packages/hmz/pyproject.toml` |
 | `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui` | each pure/lightweight Python package's unit (and package-integration, for `hmz-cli`) tests | that package or what its tests import |
-| `hmz-web` | `hmz-web` Python unit tests, browser ES module tests (`node --test`), and vendored bundle verification (`pnpm build`) | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, `protocol/daemon/openrpc.json`, or workspace pnpm files |
+| `hmz-web` | `hmz-web` Python unit tests, browser ES module tests (`node --test`), and vendored bundle verification (`pnpm build`) | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, or `protocol/daemon/openrpc.json` |
 | `hmz-sdk-javascript` | `hmz-sdk-javascript` ES module tests (`node --test`) | `packages/hmz-sdk-javascript/`, `protocol/sdk-js/**` or `protocol/daemon/openrpc.json` |
 | `hmz-connector` | `cargo fmt`, `clippy`, and `cargo test` for `hmz-connector` | `packages/hmz-connector/`, `Cargo.toml`/`Cargo.lock`, or `protocol/connector/**` |
 | `hmz-coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals), Python unit tests, and Python integration tests (Landlock without userns + AppArmor bubblewrap) | `packages/hmz-coganchor/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
@@ -150,8 +150,8 @@ built from, and a run that hits a cache writes nothing:
 | the debug `coganchor`, `hmz-connector` and `hmz-daemon` the Linux integration tests run | the system, the workspace's Cargo files and the crates' sources; `debug-bins` (in `full-check.yml`, `dispatch`) warms them once on miss before matrix jobs restore them |
 | Rust's `target/` (`rust-cache`) | the workspace's lockfile and the toolchain |
 | all 5 Landlock kernels | the kernel versions, `ci/kernel.config` and `ci/landlock-kernel-matrix.sh` |
-| pnpm's store | the workspace's `pnpm-lock.yaml` |
-| the docs' Chromium (`docs` task) | `pnpm-lock.yaml` |
+| pnpm's store | the `pnpm-lock.yaml` of `docs/`, `packages/hmz-desktop/` and `packages/hmz-web/` together; in `docs.yml`, that of `docs/` alone |
+| the docs' Chromium (`docs` task) | `docs/pnpm-lock.yaml` |
 
 ## Following a failure
 

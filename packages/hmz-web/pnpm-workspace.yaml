@@ -1,0 +1,3 @@
+overrides:
+  # One d3-array in the page's vega.js, where vega's packages would otherwise each bring their own.
+  d3-array: 3.2.5

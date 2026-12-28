@@ -1,0 +1,4 @@
+overrides:
+  # One vite, the patched 6.4.6 (GHSA-p4f5-76q4-ffq7, GHSA-587h-7wmj-h5pm): vitepress 1.6 asks for vite 5,
+  # which has no fix.
+  vite: 6.4.6

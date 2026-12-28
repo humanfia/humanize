@@ -1,0 +1,4 @@
+# This package alone. With no file of this name here, pnpm looks for one upwards, and installs
+# from that of a checkout around this one, where a worktree is inside another.
+packages:
+  - .

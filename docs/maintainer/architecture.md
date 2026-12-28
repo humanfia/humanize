@@ -27,11 +27,10 @@ have the rest.
 | `packages/hmz-desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on `packages/hmz-web/src/hmz/web/static/` beside the splash of `packages/hmz-desktop/ui/app`, and the pipes (`packages/hmz-desktop/src-tauri/`) that reach daemons by spawning `hmz connector stdio` |
 | `tests/` | The single root test directory ([where a test goes](tests.md)): `tests/support/` holds shared test infrastructure (`suite.py`, `daemons.py`, `homes.py`, `standing.py`, `held.py`, `unit.py`, `integration.py`, `flows/`, doubles); `tests/integration/` holds cross-package integration tests and workspace-level governance tests; `tests/e2e/` holds end-to-end tests (real agents on real tasks, Playwright web tests in `tests/e2e/web/`, docs picture scenes in `tests/e2e/docs/`, example drivers in `tests/e2e/envdrivers/` and `tests/e2e/harnessdrivers/`), some of which run in `full-check.yml` ([which](tests.md)) and none on a pull request. Single-package unit and integration tests live inside each `packages/<pkg>/tests/` |
 | `Cargo.toml` | The Cargo workspace of `packages/hmz-coganchor`, `packages/hmz-connector`, `packages/hmz-daemon`, `packages/hmz-wire` and `packages/hmz-desktop/src-tauri`: one `Cargo.lock`, one `target/`, and the profiles each is released with |
-| `docs/` | The documentation site |
+| `docs/` | The documentation site. pnpm installs what it, `packages/hmz-web/` and `packages/hmz-desktop/` need, each from a `pnpm-lock.yaml` of its own; the `package.json` of each names the pnpm, the same in all three |
 | `packages/*/scripts/` | What is run by hand or by a release for the package it is in, which does not ship it: `cli_reference.py` of `hmz-cli`, the CLI reference's writer; `wire_shapes.py` of `hmz-flowrt`, which writes what stands where in a contract's messages into the Python that speaks it; `daemon_wheel.py` of `hmz-daemon`, which puts a built `hmz-daemon` into its platform's wheel; and those that build the installers of `hmz-desktop` |
 | `.github/scripts/` | What CI and a release run, and `protocol_versions.py`, protocol version sync, whose protocols are of no one package |
 | `pyproject.toml`, `uv.lock` | The uv workspace of the 9 PyPI packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree. Its `addopts` load `tests/support/suite.py`, and so `tests/support/{daemons,homes,unit,integration}.py`, for `packages/*/tests/` and `tests/` |
-| `package.json`, `pnpm-workspace.yaml` | The pnpm workspace of `packages/hmz-sdk-javascript`, `packages/hmz-web`, `packages/hmz-desktop` and `docs/`, on one `pnpm-lock.yaml` |
 
 Humanize ships no flow. Every flow lives in a repository of its own, listed in
 [humanfia/flowverse](https://github.com/humanfia/flowverse); the stand-ins the integration
@@ -386,8 +385,8 @@ stylesheets, served as they are, speaking JSON-RPC to daemons over WebSocket or 
   in Latin script: Humanize, Ai-chan, Nous, Epic, Flow, Flowverse, Harness, Daemon, Exomyth,
   Agent, Worktree, and every harness and model. `packages/hmz-web/tests/i18n.test.mjs` holds
   the catalogs to the source.
-- **Third-party code.** `packages/hmz-web/package.json` pins it, in the workspace's one
-  `pnpm-lock.yaml`, and `packages/hmz-web/vendor/` bundles it with esbuild into
+- **Third-party code.** `packages/hmz-web/package.json` pins it, with the
+  `pnpm-lock.yaml` beside it, and `packages/hmz-web/vendor/` bundles it with esbuild into
   `packages/hmz-web/src/hmz/web/static/vendor/`, which is committed; the page imports it from `/vendor/`
   only. After changing a version, run `pnpm install && pnpm build` in `packages/hmz-web/` and
   commit what it wrote.

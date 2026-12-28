@@ -9,10 +9,6 @@ on:
     paths:
       - .github/workflows/docs.yml
       - docs/**
-      # The workspace docs/ is installed from.
-      - package.json
-      - pnpm-workspace.yaml
-      - pnpm-lock.yaml
       # The package's metadata, which the site reads during the build.
       - packages/hmz/pyproject.toml
   workflow_dispatch:
@@ -41,18 +37,19 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The version is the one package.json's `packageManager` names.
+      # The version is the one that file's `packageManager` names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: docs/package.json
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
+          cache-dependency-path: docs/pnpm-lock.yaml
 
-      # The site's packages alone, out of the workspace's lockfile.
       - name: Install
-        run: pnpm install --frozen-lockfile --filter @humanfia/hmz-docs
+        run: pnpm install --frozen-lockfile
 
       - name: Build
         run: pnpm build

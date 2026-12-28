@@ -15,7 +15,7 @@ never replaced: a broken one is yanked, and the next one fixes it.
 
 `main`'s `packages/hmz*/pyproject.toml`, `packages/hmz-desktop/src-tauri/tauri.conf.json`, the
 `Cargo.toml` of `packages/hmz-coganchor`, `packages/hmz-connector` and `packages/hmz-daemon`, and
-the JS workspace `package.json` files say `0.0.0`. A release run releases the commit `release/X.Y` is
+the `package.json` of `packages/hmz-web` and `packages/hmz-sdk-javascript` say `0.0.0`. A release run releases the commit `release/X.Y` is
 at when it is dispatched, as the version given in lockstep; every job stamps that version where
 it builds and pins `hmz`'s first-party subpackage dependencies to `==X.Y.Z`.
 
