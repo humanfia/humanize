@@ -8,23 +8,31 @@ use serde_json::{Map, json};
 use super::epic::Epic;
 use super::failing::failure;
 use crate::lifecycle::logs;
+use crate::plugins::waited;
 use crate::seam::Failure;
 use crate::seam::money::Counting;
 use crate::session::lock;
 
 impl Epic {
-    /// Writes down that a turn begins; false where what it spends could not be told of after.
+    /// Writes down that a turn begins; false where what it spends could not be told of after, or
+    /// what one before it spent could not.
     pub fn turn_begins(&self) -> bool {
-        let mut turning = lock(&self.turning);
-        *turning += 1;
-        *turning > 1 || self.says_spent("spending", false)
+        // With the lock: whoever has it may be waiting for the disk.
+        waited(|| {
+            let mut turning = lock(&self.turning);
+            *turning += 1;
+            let told = *turning > 1 || self.says_spent("spending", false);
+            // Another may have failed to be written down while this one waited for it.
+            told && !self.unaccounted.load(Ordering::Relaxed)
+        })
     }
 
     pub fn turn_ends(&self) -> bool {
-        let mut turning = lock(&self.turning);
-        *turning -= 1;
-        let told = self.says_spent("spending", *turning == 0);
-        drop(turning);
+        let told = waited(|| {
+            let mut turning = lock(&self.turning);
+            *turning -= 1;
+            self.says_spent("spending", *turning == 0)
+        });
         self.reaped.notify_waiters();
         told
     }
@@ -54,6 +62,8 @@ impl Epic {
         match record.keep(event, said) {
             Ok(()) => true,
             Err(why) => {
+                // At once, for a turn that waits to begin until this is over.
+                self.unaccounted.store(true, Ordering::Relaxed);
                 logs(format_args!(
                     "what the run has spent could not be written down: {why}"
                 ));

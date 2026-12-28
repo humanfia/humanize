@@ -293,8 +293,9 @@ pub fn discover_plugins(places: &Places, kind: Kind) -> BTreeMap<String, Discove
     found
 }
 
-/// Does what opens archives, reads whole packages or looks for a Python where whoever asks may be a
-/// thread that serves, whose other work is taken over meanwhile.
+/// Does what waits for the disk or for a program, as opening archives, reading whole packages, an
+/// fsync or looking for a Python do, where whoever asks may be a thread that serves, whose other work
+/// is taken over meanwhile.
 pub(crate) fn waited<T>(does: impl FnOnce() -> T) -> T {
     use tokio::runtime::{Handle, RuntimeFlavor};
     match Handle::try_current().map(|one| one.runtime_flavor()) {

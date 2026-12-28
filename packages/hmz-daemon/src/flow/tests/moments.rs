@@ -297,7 +297,8 @@ async fn a_word_said_at_any_moment_is_taken_or_refused() {
         let steps = steps(&mut bench, &making);
         let (home, told) = (bench.launch.flow.at.clone(), bench.told.clone());
         steps.at(move |moment, of| {
-            if at[of.parse::<usize>().unwrap()] != moment {
+            // What is about to be written down is of no one turn.
+            if moment == Moment::Keeping || at[of.parse::<usize>().unwrap()] != moment {
                 return Then::GoesOn;
             }
             std::fs::write(home.join(format!("steer-{of}")), "").unwrap();
