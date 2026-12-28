@@ -10,6 +10,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use crate::catalog::git::mirrored;
+use crate::catalog::source::protects_skills;
 use crate::places::Places;
 use crate::store::backups::Target;
 use crate::store::bundle::plain;
@@ -57,7 +58,11 @@ impl Clone {
     }
 
     /// The same, whose git ends as soon as `left` is set.
+    ///
+    /// None is started for a target whose URL is of a scheme nothing protects. It is the URL alone
+    /// that is looked at: the user's own settings may lead git on from it to wherever they say.
     pub fn until(places: &Places, target: &Target, left: &Arc<AtomicBool>) -> io::Result<Self> {
+        protects_skills(&target.url).map_err(io::Error::other)?;
         let kept = places.machine.join("backup");
         let at = kept.join(&target.name);
         std::fs::create_dir_all(&at)?;

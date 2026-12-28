@@ -518,8 +518,8 @@ fn req_daemon_059_nothing_is_fetched_over_http_by_a_redirect() {
 }
 
 /// REQ-DAEMON-059: nor is a backup fetched or pushed over http that a server asked over https sends git
-/// on to, whatever the user's git allows; while a target is backed up to over https, and over http
-/// where the user's own git leads there.
+/// on to, whatever the user's git allows; while a target is backed up to over https, and, by
+/// REQ-DAEMON-074 (A mirror of the user's own), over http where the user's own git leads there.
 #[test]
 fn req_daemon_059_no_backup_goes_over_http_by_a_redirect() {
     const EPIC: &str = "20260102T000000.000Z-aaaaaa";
