@@ -765,10 +765,10 @@ pub fn temporary() -> PathBuf {
 
 /// The machine directory, without creating it when drawing a fence.
 pub(crate) fn machine_path() -> PathBuf {
-    let uid = nix::unistd::getuid().as_raw();
-    match running(uid) {
+    let user = nix::unistd::getuid().as_raw();
+    match running(user) {
         Some(run) => run.join("hmz"),
-        None => temporary().join(format!("hmz-{uid}")),
+        None => temporary().join(format!("hmz-{user}")),
     }
 }
 
