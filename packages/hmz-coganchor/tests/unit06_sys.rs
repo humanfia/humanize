@@ -16,6 +16,9 @@ use nix::sys::signal::{Signal, kill};
 use nix::sys::wait::{WaitPidFlag, WaitStatus, waitpid};
 use nix::unistd::{ForkResult, Pid, fork};
 
+#[path = "common/alone.rs"]
+mod alone;
+
 /// A pid no process has: above any `pid_max` the kernel allows.
 const NOBODY: Pid = Pid::from_raw(1 << 30);
 

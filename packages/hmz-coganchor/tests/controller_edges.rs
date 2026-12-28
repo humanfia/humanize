@@ -24,6 +24,9 @@ use tokio::sync::oneshot;
 use clap::Parser as _;
 use coganchor::cli::{Attach, Cli, Mode};
 
+#[path = "common/alone.rs"]
+mod alone;
+
 fn main() {
     if std::env::args()
         .any(|arg| arg == "--control" || arg == "attach" || arg.starts_with("--listen"))

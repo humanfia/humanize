@@ -7,6 +7,9 @@ use coganchor::client::{Edge, RemoteClient};
 use coganchor::node::edges::{Delivered, Role, Scopes, Side, Way};
 use tokio::sync::oneshot;
 
+#[path = "common/alone.rs"]
+mod alone;
+
 #[test]
 fn a_cog_serves_its_state_directories_by_s3() {
     let root = std::env::temp_dir().join(format!("hmz.cogstate.{}", std::process::id()));

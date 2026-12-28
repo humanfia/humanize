@@ -10,6 +10,9 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::Command;
 
+#[path = "common/alone.rs"]
+mod alone;
+
 /// What the traced program is told to do, by the test re-running itself.
 const STEP: &str = "COGANCHOR_TEST_ACROSS_HOME";
 

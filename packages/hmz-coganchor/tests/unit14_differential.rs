@@ -16,6 +16,9 @@ use coganchor::cog::homes::{Options, Virtual, build_with};
 use rusqlite::{Connection, OpenFlags, types::ValueRef};
 use serde_json::{Map, Value, json};
 
+#[path = "common/alone.rs"]
+mod alone;
+
 const BEFORE: i64 = 1_600_000_000;
 const AFTER: i64 = 1_700_000_000;
 

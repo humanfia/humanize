@@ -28,6 +28,9 @@ changed:
 | packaging or `README.md` | `uv build --package <name> --no-sources` for the package, then `uvx twine check --strict dist/*`; for `hmz-daemon`, [its wheel](releasing.md#hmz-daemon-s-wheels) |
 | a path an end-to-end test covers | that one file, such as `uv run pytest tests/e2e/test_flows_ralph.py` |
 
+`cargo test` reaches no Humanize that runs on your machine: the tests of each crate start what they
+drive in [directories of their own](tests.md).
+
 Much of `coganchor` (the supervisor, Landlock, seccomp) runs only on Linux. CI runs its tests on clean
 machines: `packages/hmz-coganchor/ci/in-container.sh` runs a command in a new Docker container, which is
 gone when the command has ended. On a Linux machine with Docker, run them as CI does, each Rust test

@@ -14,6 +14,8 @@ use coganchor::cog::homes::{BACK, Home, Options, SCRIPT, Virtual, build_with, wo
 use coganchor::cog::mergers;
 use serde_json::{Value, json};
 
+#[path = "common/alone.rs"]
+mod alone;
 mod common;
 
 fn s(one: &str) -> String {

@@ -9,6 +9,8 @@ use std::process::{Command, Output};
 
 use coganchor::fence::{landlock, loopback, netfilter};
 
+#[path = "common/alone.rs"]
+mod alone;
 mod common;
 
 fn fence(policy: &str, argv: &[&str]) -> Output {

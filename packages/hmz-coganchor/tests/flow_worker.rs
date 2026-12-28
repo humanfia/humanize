@@ -13,6 +13,8 @@ use std::time::Duration;
 use base64::Engine as _;
 use serde_json::{Value, json};
 
+#[path = "common/alone.rs"]
+mod alone;
 mod common;
 
 const NODE_PROTOCOL: &str = "3.7.0";

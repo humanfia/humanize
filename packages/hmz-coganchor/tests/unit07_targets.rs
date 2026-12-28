@@ -10,6 +10,9 @@ use std::process::Command;
 use coganchor::transport::{Road, Target};
 use serde_json::Value;
 
+#[path = "common/alone.rs"]
+mod alone;
+
 #[test]
 fn targets_read_as_python_reads_them() {
     // As the fixture was made: no connection reuse, whose control path is this machine's.

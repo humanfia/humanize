@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 use coganchor::fence::relay;
 use nix::sys::socket::{ControlMessage, MsgFlags, sendmsg};
 
+#[path = "common/alone.rs"]
+mod alone;
+
 /// More than a socket pair holds with nobody reading, and less than what the program's own
 /// connection holds with it: the program can say it all and end, and some is still on its way.
 const LONG: usize = 400_000;
