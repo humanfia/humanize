@@ -22,6 +22,7 @@ and platform check is assigned across its Ubuntu, macOS, and Windows runtimes.
 from __future__ import annotations
 
 import ast
+import fnmatch
 import importlib.util
 import json
 import os
@@ -923,6 +924,50 @@ def test_a_pull_request_reads_the_store_of_pnpm_that_main_wrote() -> None:
     ]
     assert len(keyed) >= 2
     assert all(one == locks for one in keyed), keyed
+
+
+def test_a_machine_keeps_the_store_of_pnpm_where_its_tasks_fill_it() -> None:
+    """One whose tasks install nothing of the locks has no store, and fails to save it.
+
+    Or it has what a test of its own fetched, which the others would then find by the same key.
+    """
+    functions = dict(
+        re.findall(
+            r"^(\w+)\(\) \{\n(.*?)^\}",
+            CI_RUN_TASK.read_text(),
+            re.MULTILINE | re.DOTALL,
+        )
+    )
+    cases = [
+        (pattern.strip(), functions[done[1]])
+        for patterns, run in re.findall(
+            r"^    ([^\s#*(][^)\n]*)\)(.*?);;",
+            functions["dispatch_task"],
+            re.MULTILINE | re.DOTALL,
+        )
+        if (done := re.search(r"\b(task_\w+)", run))
+        for pattern in patterns.split("|")
+    ]
+    jobs = yaml.safe_load(FULL_CHECK.read_text())["jobs"]
+    plan = next(s for s in jobs["dispatch"]["steps"] if s.get("id") == "plan")
+
+    fill = {}
+    for runtime in yaml.safe_load(plan["env"]["RUNTIMES"]):
+        ran = [
+            next(body for pattern, body in cases if fnmatch.fnmatchcase(task, pattern))
+            for task in runtime["tasks"]
+        ]
+        installs = any("pnpm install --frozen-lockfile" in body for body in ran)
+        assert runtime["keeps_pnpm_store"] is installs, runtime["id"]
+        fill[runtime["id"]] = installs
+    assert fill["ubuntu-0"]
+    assert not all(fill.values())
+    (node,) = (
+        step
+        for step in jobs["run"]["steps"]
+        if step.get("uses", "").startswith("actions/setup-node@")
+    )
+    assert node["with"]["cache"] == "${{ matrix.keeps_pnpm_store && 'pnpm' || '' }}"
 
 
 def test_no_check_is_merged_without() -> None:
