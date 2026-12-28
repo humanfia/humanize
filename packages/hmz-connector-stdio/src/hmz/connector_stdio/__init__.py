@@ -106,8 +106,8 @@ def main(argv: Sequence[str] | None = None) -> int:
       argv: Arguments following `hmz connector stdio`; defaults to `sys.argv[1:]`.
 
     Returns:
-      Exit status: `0` on clean end or `--help`, `1` on refusal or transport failure, `2` on
-      usage error, `130` on `SIGINT`.
+      Exit status: `0` on clean end, `SIGTERM` or `--help`, `1` on refusal or transport
+      failure, `2` on usage error, `130` on `SIGINT`.
     """
     parser = _parser()
     try:
@@ -123,6 +123,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     def terminate(_signum: int, _frame: object) -> None:
         nonlocal terminated
+        if not active:
+            # The secret line is still awaited or the route still opening, which would go on
+            # once this returns. Nothing has been written, and what the route has opened is
+            # closed with this process: an `ssh` started then ends with its standard input.
+            os._exit(0)
         terminated = True
         for one in active:
             with contextlib.suppress(OSError):
@@ -143,8 +148,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         from hmz.reach import SYNC, Route, dial, local, splice, stdio
         from hmz.reach.daemons import secured
 
-        if terminated:
-            return 0
         try:
             parsed = Route.parse(line.route or "unix:")
             if parsed == Route("unix"):
