@@ -20,7 +20,7 @@ toolchain() {
     sudo apt-get update -qq
     sudo apt-get install -y -qq --no-install-recommends perl make
     uv venv "$RUNNER_TEMP/zig"
-    uv pip install --python "$RUNNER_TEMP/zig" cargo-zigbuild==0.24.1 ziglang==0.15.2
+    uv pip install --python "$RUNNER_TEMP/zig" cargo-zigbuild==0.25.1 ziglang==0.15.2
     echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
   fi
 }
