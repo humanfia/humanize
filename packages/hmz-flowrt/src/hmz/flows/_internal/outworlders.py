@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-from importlib import import_module
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 from hmz.flows.agents import HarnessKind, Permission
@@ -338,7 +337,9 @@ class OutworlderView:
             )
         if fn is not None:
             # As for a hook of an agent.
-            import_module("hmz.flows.hooks")
+            from hmz.flows.hooks import OutworlderRunHookParams
+
+            del OutworlderRunHookParams
         if made.node is None:
             made.node = self.node or CALLING.get()
         made.hook = fn

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextvars
 from dataclasses import dataclass
-from importlib import import_module
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 from hmz.flows.agents import (
@@ -366,7 +365,9 @@ class AgentView:
             self._need(mixin, f"a {kind} hook")
         if fn is not None:
             # Now rather than as one is run: an upgrade may replace its file until then.
-            import_module("hmz.flows.hooks")
+            from hmz.flows.hooks import HOOK_TYPES
+
+            del HOOK_TYPES
         hooks = self._line.hooks
         if (fn is not None) != (kind in hooks):
             said = {"agent": self.id, "hook": str(kind), "hung": fn is not None}
