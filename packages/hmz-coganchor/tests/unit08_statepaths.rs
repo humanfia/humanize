@@ -11,6 +11,9 @@ use coganchor::cog::statepaths::{
     AgentProfile, COMMON_STATE_PATHS, PROFILES, Resolved, XDG_HOMES, profile_for, resolve,
 };
 
+#[path = "common/alone.rs"]
+mod alone;
+
 static ENV: Mutex<()> = Mutex::new(());
 
 /// A resolved scratch root with its own `HOME` and an empty `PATH`, held for the case.

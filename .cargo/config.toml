@@ -1,3 +1,0 @@
-# coganchor's tests run under a runtime and a temporary directory of their own per executable.
-[target.'cfg(unix)']
-runner = "packages/hmz-coganchor/ci/test-runner.sh"

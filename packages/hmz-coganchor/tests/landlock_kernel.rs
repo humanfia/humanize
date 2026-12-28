@@ -3,6 +3,9 @@
 //! The harness runs no test unless `HMZ_LANDLOCK_MATRIX_ABI` names the ABI the kernel must
 //! provide. The QEMU matrix sets it, and every prerequisite is then required rather than
 //! skipped: the kernel, its LSM list and seccomp user notifications are the subject here.
+//!
+//! It alone does not take in `common/alone.rs`: the machine it runs in is nobody else's, and the
+//! directories of its fences are those it names itself.
 
 #[cfg(not(target_os = "linux"))]
 fn main() {}

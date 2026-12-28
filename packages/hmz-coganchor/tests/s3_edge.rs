@@ -20,6 +20,9 @@ use rusty_s3::{Bucket, S3Action, UrlStyle};
 use tokio::task::JoinHandle;
 use url::Url;
 
+#[path = "common/alone.rs"]
+mod alone;
+
 const HOUR: Duration = Duration::from_secs(3600);
 
 /// A client end of one edge, and the task serving the other end.

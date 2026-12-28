@@ -21,6 +21,9 @@ use tokio_stream::StreamExt;
 use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status, Streaming};
 
+#[path = "common/alone.rs"]
+mod alone;
+
 /// A gRPC failure as an anchor spells one: the OS description, `x-errno`, `x-filename`.
 fn os_error(errno: i32, path: &str) -> Status {
     let mut status = Status::unknown(std::io::Error::from_raw_os_error(errno).to_string());

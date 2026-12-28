@@ -2,6 +2,9 @@
 
 use coganchor::cog::router::{Layout, Place, Router, RouterConfig};
 
+#[path = "common/alone.rs"]
+mod alone;
+
 fn s(all: &[&str]) -> Vec<String> {
     all.iter().map(|one| (*one).to_owned()).collect()
 }

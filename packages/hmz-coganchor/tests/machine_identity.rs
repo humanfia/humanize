@@ -18,6 +18,9 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
+#[path = "common/alone.rs"]
+mod alone;
+
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
 const NODE_PROTOCOL: &str = "3.7.0";
 

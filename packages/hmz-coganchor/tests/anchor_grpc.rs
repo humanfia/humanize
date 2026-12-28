@@ -20,6 +20,9 @@ use pb::fs_client::FsClient;
 use pb::node_client::NodeClient;
 use pb::tunnel_client::TunnelClient;
 
+#[path = "common/alone.rs"]
+mod alone;
+
 /// A client channel to services over `real` exported as `/w`, on an in-memory connection.
 async fn anchor(real: &Path) -> Channel {
     let exports = ExportTable::parse(&[format!("/w:{}", real.display())]).unwrap();

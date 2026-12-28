@@ -7,6 +7,9 @@ use coganchor::fence::seatbelt::{
     SANDBOX_EXEC, Sockets, command, profile, realpath, rules, rules_with_terminals, security,
 };
 
+#[path = "common/alone.rs"]
+mod alone;
+
 fn strings(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| (*s).to_owned()).collect()
 }

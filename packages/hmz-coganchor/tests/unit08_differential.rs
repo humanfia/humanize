@@ -4,6 +4,9 @@
 use coganchor::cog::router::{Layout, Router, RouterConfig};
 use serde_json::Value;
 
+#[path = "common/alone.rs"]
+mod alone;
+
 fn strings(value: &Value) -> Vec<String> {
     value
         .as_array()

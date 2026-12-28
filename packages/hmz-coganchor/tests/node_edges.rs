@@ -19,6 +19,9 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::timeout;
 
+#[path = "common/alone.rs"]
+mod alone;
+
 const WAIT: Duration = Duration::from_secs(20);
 
 /// TLS-PSK's shape: the client names the identity and proves the secret; the server looks the

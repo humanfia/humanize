@@ -15,6 +15,9 @@
 //! Linux-only parts (ptrace, seccomp, Landlock) are compiled only for Linux; the anchor builds
 //! for macOS as well.
 
+#[cfg(test)]
+#[path = "../tests/common/alone.rs"]
+mod alone;
 pub mod anchor;
 mod beneath;
 pub mod callbacks;

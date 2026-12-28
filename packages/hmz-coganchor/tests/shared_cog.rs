@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use serde_json::{Value, json};
 
+#[path = "common/alone.rs"]
+mod alone;
 mod common;
 
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");

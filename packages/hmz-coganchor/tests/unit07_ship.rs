@@ -14,6 +14,8 @@ use std::time::{Duration, SystemTime};
 
 use coganchor::transport::{Road, Target, ship};
 
+#[path = "common/alone.rs"]
+mod alone;
 mod common;
 
 /// The scratch world every test here shares: the fake `ssh` first on `PATH`, `$HOME` for the

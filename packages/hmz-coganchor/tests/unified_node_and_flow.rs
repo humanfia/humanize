@@ -22,6 +22,9 @@ use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use serde_json::{Value, json};
 
+#[path = "common/alone.rs"]
+mod alone;
+
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
 const NODE_PROTOCOL: &str = "3.7.0";
 const FLOW_CALLBACK_MAX_BYTES: usize = 65536;

@@ -8,6 +8,9 @@ use std::time::Duration;
 
 use coganchor::fence::proxy::{PORTS, Proxy, Upstream, permits};
 
+#[path = "common/alone.rs"]
+mod alone;
+
 fn hosts(list: &[&str]) -> Vec<String> {
     list.iter().map(|s| (*s).to_owned()).collect()
 }

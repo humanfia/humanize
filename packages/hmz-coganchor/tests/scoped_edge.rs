@@ -14,6 +14,9 @@ use coganchor::node::edges::Scopes;
 use coganchor::node::http::serve_scoped;
 use serde_json::{Value, json};
 
+#[path = "common/alone.rs"]
+mod alone;
+
 fn table(virtual_path: &str, real: &std::path::Path) -> Option<Arc<ExportTable>> {
     let spec = format!("{virtual_path}:{}", real.display());
     Some(Arc::new(ExportTable::parse(&[spec]).unwrap()))
