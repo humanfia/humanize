@@ -80,8 +80,8 @@ struct Pool {
     told: Mutex<HashMap<PathBuf, Telling>>,
     /// What each that was usable said it is, whatever became of its package since.
     kept: Mutex<HashMap<PathBuf, Arc<DriverInfo>>>,
-    /// What those edited where they are say they are, each as the package it was asked of.
-    edited: tokio::sync::Mutex<HashMap<PathBuf, (Stamp, Answer)>>,
+    /// What those edited where they are say they are.
+    edited: Mutex<HashMap<PathBuf, Arc<Edited>>>,
     /// The packages another was driven in place of, and why.
     passed: Mutex<HashSet<(PathBuf, String)>>,
     loading: Semaphore,
@@ -134,6 +134,10 @@ impl Stamp {
         )
     }
 }
+
+/// What one edited where it is says it is, as the package it was asked of, which whoever needs that
+/// asked waits at.
+type Edited = tokio::sync::Mutex<Option<(Stamp, Arc<Answer>)>>;
 
 /// Where the process of one package is held, which whoever needs it started waits at.
 #[derive(Default)]
@@ -317,7 +321,7 @@ impl Drivers {
             started: Mutex::default(),
             told: Mutex::default(),
             kept: Mutex::default(),
-            edited: tokio::sync::Mutex::default(),
+            edited: Mutex::default(),
             passed: Mutex::default(),
             // Loading one keeps a core busy, and waits for nothing else.
             loading: Semaphore::new(
@@ -478,6 +482,7 @@ impl Drivers {
     /// Lets go of the process of a package put in its place or taken away.
     pub async fn forget(&self, root: &Path) {
         lock(&self.0.told).remove(root);
+        lock(&self.0.edited).remove(root);
         let slot = lock(&self.0.held).remove(root);
         if let Some(slot) = slot {
             let process = slot.process.lock().await.take();
