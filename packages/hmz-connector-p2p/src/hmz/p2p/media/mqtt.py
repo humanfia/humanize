@@ -62,9 +62,9 @@ class Mqtt:
     ) -> None:
         """Answers every offer published to a room on any broker, until cancelled."""
         del seed  # a topic is named by the room alone
-        await asyncio.gather(
-            *(self._serve(host, port, room, answer) for host, port in self.brokers)
-        )
+        async with asyncio.TaskGroup() as tasks:
+            for host, port in self.brokers:
+                tasks.create_task(self._serve(host, port, room, answer))
 
     async def ask(
         self,
