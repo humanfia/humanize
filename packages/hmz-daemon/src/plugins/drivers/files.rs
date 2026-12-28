@@ -20,11 +20,11 @@ use crate::walking::walk;
 
 /// Each by where it is, which file it is, how long, and when it was last written: another where the
 /// package was installed again, or edited where it is.
-pub(super) type Files = HashMap<PathBuf, FileStamp>;
+pub(crate) type Files = HashMap<PathBuf, FileStamp>;
 type FileStamp = (u64, u64, (i64, i64));
 
 /// How a file stands, or what a link leads to; None where nothing is there.
-pub(super) fn stamp(at: &Path) -> Option<FileStamp> {
+pub(crate) fn stamp(at: &Path) -> Option<FileStamp> {
     let said = at.metadata().ok()?;
     Some(if said.is_dir() {
         (said.ino(), 0, (0, 0))
@@ -45,7 +45,7 @@ pub(super) fn written(was: &Files, now: &Files) -> HashSet<PathBuf> {
 
 /// The files of the package in a directory, but for what Python makes of it as it runs, and for its
 /// manifest: one of another manifest is another package, which a [`Stamp`](super::Stamp) tells.
-pub(super) fn files(root: &Path) -> Files {
+pub(crate) fn files(root: &Path) -> Files {
     let within = walk(root).into_iter();
     let within = within.filter_entry(|one| one.file_name() != "__pycache__");
     let manifest = root.join(FILE);

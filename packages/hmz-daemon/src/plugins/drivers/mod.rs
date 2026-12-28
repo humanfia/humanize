@@ -23,6 +23,7 @@ use tokio::runtime::Handle;
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
+pub(crate) use files::{Files, files, stamp};
 use telling::{Answer, Telling};
 
 use super::finding::Driver;
