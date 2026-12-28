@@ -21,13 +21,14 @@
 use std::io;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use openssl::ssl::{
-    AlpnError, Ssl, SslContext, SslContextBuilder, SslMethod, SslOptions, SslVerifyMode,
+    AlpnError, Ssl, SslContext, SslContextBuilder, SslMethod, SslOptions, SslRef, SslVerifyMode,
     SslVersion, select_next_proto,
 };
-use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio_openssl::SslStream;
 
 use super::secret::Secret;
@@ -45,7 +46,20 @@ pub const HANDSHAKING: Duration = Duration::from_secs(30);
 const ALPN_WIRE: &[u8] = b"\x03hmz";
 
 /// A session inside TLS-PSK: a carrier itself, of the same reads and writes.
-pub type Secured<S> = SslStream<S>;
+#[derive(Debug)]
+pub struct Secured<S>(SslStream<Under<S>>);
+
+/// What carries a session. Once it cannot be written to, OpenSSL, that would from 4.0 on read
+/// nothing more of it either, is not told, but [`Secured`] says so: who reads no more may have said
+/// something before that.
+#[derive(Debug)]
+struct Under<S> {
+    carrier: S,
+    /// Whether the handshake is over, which fails with the carrier.
+    is_shaken: bool,
+    /// Why nothing more is written.
+    failed: Option<io::Error>,
+}
 
 /// Opens TLS-PSK as the client, offering one secret.
 ///
@@ -73,13 +87,13 @@ where
         psk[..key.len()].copy_from_slice(&key);
         Ok(key.len())
     });
-    let mut stream =
-        SslStream::new(Ssl::new(&context.build()).map_err(failed)?, io).map_err(failed)?;
+    let mut stream = under(io, context)?;
     shaken(
         Pin::new(&mut stream).connect(),
         "the other end did not accept this secret",
     )
     .await?;
+    let stream = Secured::over(stream);
     spoken(&stream)?;
     Ok(stream)
 }
@@ -121,18 +135,129 @@ where
         *named.lock().unwrap() = Some(name);
         Ok(key.len())
     });
-    let mut stream =
-        SslStream::new(Ssl::new(&context.build()).map_err(failed)?, io).map_err(failed)?;
+    let mut stream = under(io, context)?;
     shaken(
         Pin::new(&mut stream).accept(),
         "the client offered no secret held here",
     )
     .await?;
+    let stream = Secured::over(stream);
     spoken(&stream)?;
     let name = found.lock().unwrap().take();
     match name {
         Some(name) => Ok((stream, name)),
         None => Err(refused("the client offered no secret held here")),
+    }
+}
+
+/// What is to be a session once it has shaken hands.
+fn under<S>(carrier: S, context: SslContextBuilder) -> io::Result<SslStream<Under<S>>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let under = Under {
+        carrier,
+        is_shaken: false,
+        failed: None,
+    };
+    SslStream::new(Ssl::new(&context.build()).map_err(failed)?, under).map_err(failed)
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> Secured<S> {
+    /// The session of a handshake that is over.
+    fn over(mut stream: SslStream<Under<S>>) -> Self {
+        stream.get_mut().is_shaken = true;
+        Self(stream)
+    }
+
+    /// What was agreed on.
+    pub fn ssl(&self) -> &SslRef {
+        self.0.ssl()
+    }
+
+    /// What carries it.
+    pub fn get_ref(&self) -> &S {
+        &self.0.get_ref().carrier
+    }
+
+    /// An error once the carrier could not be written to.
+    fn is_written(&self) -> io::Result<()> {
+        match &self.0.get_ref().failed {
+            None => Ok(()),
+            Some(why) => Err(match why.raw_os_error() {
+                Some(code) => io::Error::from_raw_os_error(code),
+                None => io::Error::new(why.kind(), why.to_string()),
+            }),
+        }
+    }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for Secured<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.0).poll_read(cx, buf)
+    }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for Secured<S> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        self.is_written()?;
+        let written = ready!(Pin::new(&mut self.0).poll_write(cx, buf));
+        self.is_written()?;
+        Poll::Ready(written)
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.is_written()?;
+        Pin::new(&mut self.0).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.is_written()?;
+        let shut = ready!(Pin::new(&mut self.0).poll_shutdown(cx));
+        self.is_written()?;
+        Poll::Ready(shut)
+    }
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Under<S> {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.carrier).poll_read(cx, buf)
+    }
+}
+
+impl<S: AsyncWrite + Unpin> AsyncWrite for Under<S> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        if self.failed.is_none() {
+            match ready!(Pin::new(&mut self.carrier).poll_write(cx, buf)) {
+                Err(why) if self.is_shaken => self.failed = Some(why),
+                written => return Poll::Ready(written),
+            }
+        }
+        Poll::Ready(Ok(buf.len()))
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.carrier).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.carrier).poll_shutdown(cx)
     }
 }
 
@@ -184,7 +309,10 @@ async fn shaken(
 }
 
 /// Refuses a session that agreed on another application protocol or cipher suite.
-fn spoken<S>(stream: &Secured<S>) -> io::Result<()> {
+fn spoken<S>(stream: &Secured<S>) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
     let ssl = stream.ssl();
     let alpn = ssl.selected_alpn_protocol() == Some(ALPN.as_bytes());
     let suite = ssl
@@ -281,6 +409,38 @@ mod tests {
         let ssl = stream.ssl();
         assert_eq!(ssl.version_str(), "TLSv1.3");
         assert!(ssl.peer_certificate().is_none());
+    }
+
+    /// Who reads no more has said something before that: it is read though nothing can be told it.
+    #[tokio::test]
+    async fn what_was_said_last_is_read_after_a_write_failed() {
+        let secret = Secret::generate();
+        let (a, b) = std::os::unix::net::UnixStream::pair().unwrap();
+        let ends = a.try_clone().unwrap();
+        let [a, b] = [a, b].map(|one| {
+            one.set_nonblocking(true).unwrap();
+            tokio::net::UnixStream::from_std(one).unwrap()
+        });
+        let held = secret.clone();
+        let find = move |_: &str| Some(("laptop".to_owned(), held.clone()));
+        let (client, server) = tokio::join!(dial(a, &secret), answer(b, find));
+        let (mut client, (mut server, _)) = (client.unwrap(), server.unwrap());
+        client.write_all(b"the last").await.unwrap();
+        ends.shutdown(std::net::Shutdown::Read).unwrap();
+        let kind = io::ErrorKind::BrokenPipe;
+        for _ in 0..2 {
+            assert_eq!(server.write_all(b"x").await.unwrap_err().kind(), kind);
+        }
+        let mut said = [0; 8];
+        server.read_exact(&mut said).await.unwrap();
+        assert_eq!(&said, b"the last");
+        // That nothing more is there yet is no error either.
+        let more = tokio::time::timeout(Duration::from_millis(50), server.read(&mut said)).await;
+        assert!(more.is_err(), "{more:?}");
+        client.write_all(b"and more").await.unwrap();
+        server.read_exact(&mut said).await.unwrap();
+        assert_eq!(&said, b"and more");
+        assert_eq!(server.shutdown().await.unwrap_err().kind(), kind);
     }
 
     #[tokio::test]
