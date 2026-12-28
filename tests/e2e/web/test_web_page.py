@@ -3283,6 +3283,10 @@ def test_a_row_of_the_sidebar_pressed_as_the_list_is_read_again_is_opened(
         first = page.evaluate("location.hash")
         _start_chat(page, "the second one")
         expect(page.locator("[data-hmz=thread]")).to_contain_text("did: the second one")
+        # Listed over the first, which stands lower from then on: not once it is pointed at.
+        expect(page.locator(".side-item")).to_have_text(
+            [re.compile("the second one"), re.compile("the first one")]
+        )
         row = page.locator(".side-item", has_text="the first one").locator("a").first
         settled(row)
         row.hover()
