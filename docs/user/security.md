@@ -72,7 +72,13 @@ Make one secret for each machine or browser, so you can cut one off without the 
 - **Rotate** a secret that may have leaked: the old one stops working, its sessions close, and you type the new one into the machine.
 - **Revoke** a secret to cut its machine off: its sessions close, and it cannot reconnect.
 
-A machine with a secret has the same access you do, except it cannot open a terminal in an environment. Set `envs.paired_terminals` to `true` in `settings.toml` to allow terminal access. Secrets are made, rotated and revoked only from a trusted connection: the app, terminal or command line on the daemon's machine, or over SSH or WSL. See [Connect to other machines](daemons.md) to add a machine.
+Either cuts the connection. Neither undoes what was done with the secret. If somebody else may have used it, rotate every secret, change the credentials of your accounts, and look for what may have been left behind, such as in `~/.ssh/authorized_keys`.
+
+A secret gives whoever holds it your access to this machine. They can start agents and flows, run commands, read and change every file you can, use your accounts and install packages, all as the daemon's user. Give one only to a machine and a person you would let log in as you.
+
+Two things are kept back: a machine with a secret cannot list, make, rotate or revoke secrets, and cannot open a terminal in an environment unless you set `envs.paired_terminals` to `true` in `settings.toml`. They guard against a slip, not against somebody who means harm, who can reach the same ends by an agent, a flow or a file.
+
+Secrets are made, rotated and revoked only from a trusted connection: the app, terminal or command line on the daemon's machine, or over SSH or WSL. See [Connect to other machines](daemons.md) to add a machine.
 
 ### In the app
 
@@ -132,7 +138,9 @@ Configure these keys in `settings.toml`. See [settings.toml](../reference/settin
 
 - Humanize runs git outside the sandbox to clone the flows, flowverses and env drivers you name, and to back up and download epics. A local repository that a sandboxed agent could write can make that git run commands: cloning it with a git that lacks the fix for CVE-2024-32004 (2.45.1, and the maintenance releases back to 2.39.4) can run commands the repository names, and pushing a backup to it runs its hooks. Keep git up to date, and never name a repository that a sandboxed agent can write as the source of a flow, flowverse or env driver, or as a backup target or a target you download from. An up-to-date git does not make such a repository safe to use.
 - Humanize's daemon, its flow runners and `coganchor` drop the empty and relative entries of their `PATH` as they start. Unless it runs as root, `coganchor` runs `bwrap` only where your user can neither write nor own it, nor any directory above it; the other programs Humanize runs outside the sandbox, such as `git`, come from the directories its `PATH` lists, and an agent's CLI also from `~/.local/bin` where `PATH` does not name it. Keep directories a sandboxed agent can write off the `PATH` Humanize runs with, and do not let one write `~/.local/bin`.
-- A flow is Python code that runs as your user outside the sandbox. Install only flows you trust. A checkout or an agent with workspace write access can change `.hmz/flows/`. Review the code before showing, checking, setting up or running a project flow by `@local/<id>` or path. The terminal can also load a previously saved flow at startup or when you open `/flow`.
+- Flows, env drivers and harness drivers are programs that run as your user, outside the sandbox. Each runs in a process of its own, so that one that crashes does not take the daemon with it. That is no limit on what it may do: it can read and change every file you can, and reach the network. The sandbox holds coding agents, not packages.
+- Installing or updating a package can run code before you ever use it: a package may name a set-up command, and the Python packages a driver depends on may be built as they are installed. Install only packages you trust.
+- A checkout or an agent with workspace write access can change `.hmz/flows/`. Review the code before showing, checking, setting up or running a project flow by `@local/<id>` or path. The terminal can also load a previously saved flow at startup or when you open `/flow`.
 - **Full access** imposes no file limits. Use it only when you accept the risk of losing files on the machine.
 - The sandbox does not block access to Unix sockets such as Docker's, or to Mach services on macOS.
 - When the CLI and its workspace are on different machines, Humanize refuses the session if [project settings](sandbox.md#project-settings-on-a-different-machine) such as HTTP hooks would act on the CLI's machine.

@@ -132,7 +132,7 @@ An untrusted session proves it holds one of the daemon's named secrets. Make the
 | Time | 30 seconds from the daemon taking the connection to a complete handshake, or it is closed |
 | At once | At most 64 handshakes; a connection beyond them is closed |
 
-A daemon that holds no matching secret refuses the handshake, and the client says `<name> did not accept this secret.` A session over a secret runs as the device named after that secret, and may do everything a session over a trusted carrier may, except manage secrets.
+A daemon that holds no matching secret refuses the handshake, and the client says `<name> did not accept this secret.` A session over a secret runs as the device named after that secret, and may do everything a session over a trusted carrier may, except manage secrets, and open or type into a terminal while `envs.paired_terminals` is not `true`.
 
 ## Lines
 

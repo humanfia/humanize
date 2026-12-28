@@ -21,10 +21,10 @@ Every form also takes global options *-t*/*--target* _NAME_, *--json*,
 
 A group of declared commands (see *hmz*(1)) on the secrets that authenticate
 remote clients to the target controller's network connectors (*tcp* or *p2p*).
-A secret's _NAME_ is a lower-case letter or digit followed by up to 31
-lower-case letters, digits and *-*, and must not be *local*. Over an untrusted
-route each command is refused with code *403*; an invalid name is refused
-(*400*).
+Whoever holds a secret acts on that controller as its user. A secret's _NAME_ is
+a lower-case letter or digit followed by up to 31 lower-case letters, digits and
+*-*, and must not be *local*. Over an untrusted route each command is refused
+with code *403*; an invalid name is refused (*400*).
 
 *list*
 	Lists each secret with its creation time and last recorded session
