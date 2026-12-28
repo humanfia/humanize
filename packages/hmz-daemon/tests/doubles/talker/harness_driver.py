@@ -56,6 +56,10 @@ NAME = tomllib.loads(Path(__file__).with_name("hmz.toml").read_text())["id"]
 HOME = Path.home() / f".{NAME}"
 
 
+#: The sessions whose process ends once their commands were listed, the last its owner asks.
+leaving: set[str] = set()
+
+
 def waits(name: str) -> None:
     """Waits for as long as a file is there."""
     while (HOME / name).exists():
@@ -240,6 +244,8 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
                 session |= {"conversation": f"{session['conversation']}-on", "turns": 0}
             return {"renamed": renamed}
         case "session.natives":
+            if params["session_id"] in leaving:
+                threading.Timer(0.2, os._exit, (3,)).start()
             waits("mute")
             return natives()
         case "turn.steer":
@@ -276,7 +282,7 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
         HOME.mkdir(exist_ok=True)
         (HOME / "pid").write_text(str(os.getpid()))
         waits("busy")
-        threading.Timer(0.2, os._exit, (3,)).start()
+        leaving.add(whose[0])
         return "gone"
     if does == "where":
         return session["placement"]["workdir"]
