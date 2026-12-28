@@ -43,8 +43,13 @@ const HELLO: Duration = Duration::from_secs(60);
 pub(super) const PREPARING: Duration = Duration::from_secs(900);
 /// How long one that was told to give a call up is given to answer it.
 const GIVING_UP: Duration = Duration::from_secs(5);
-/// How long a process nobody asks anything is kept.
-const IDLE: Duration = Duration::from_secs(60);
+/// How long a process nobody uses any more is kept: whoever goes on with an agent mostly does within
+/// that, and finds it running.
+pub(crate) const IDLE: Duration = Duration::from_secs(60);
+/// How long one that was only asked what it is is kept. What it said is known from then on, so only
+/// what a page asks next of the harness it shows, its accounts and models, finds it running: a list
+/// of all of them would otherwise keep a process of each for as long as one in use.
+const KNOWN: Duration = Duration::from_secs(5);
 /// How many drivers are loaded at once: as many as there are cores, within these, as each is a
 /// process with memory of its own.
 const LOADING: (usize, usize) = (4, 8);
@@ -82,6 +87,8 @@ struct Pool {
     loading: Semaphore,
     /// How long a process nobody uses is kept, or None for as long as this one runs.
     idle: Option<Duration>,
+    /// The same of one that was last only asked what it is.
+    known: Option<Duration>,
     /// Whether they were closed: none is started any more, and one that starts is given up.
     over: CancellationToken,
 }
@@ -132,6 +139,8 @@ impl Stamp {
 #[derive(Default)]
 struct Slot {
     process: tokio::sync::Mutex<Option<(Stamp, Arc<Driving>)>>,
+    /// Held while one that nobody used is ending.
+    ending: tokio::sync::Mutex<()>,
     /// How many use it, and how many did before.
     using: AtomicUsize,
     used: AtomicU64,
@@ -141,7 +150,7 @@ struct Slot {
 
 impl Part for Drivers {
     fn new(app: &DaemonApp) -> Self {
-        Self::of(owner(&app.places), Some(IDLE))
+        Self::keeping(owner(&app.places), Some(IDLE), Some(KNOWN))
     }
 }
 
@@ -258,6 +267,7 @@ impl Drop for Used {
             let mut held = slot.process.lock().await;
             if slot.using.load(Ordering::SeqCst) == 0 {
                 let process = held.take();
+                let _ending = slot.ending.lock().await;
                 drop(held);
                 ends(process).await;
             }
@@ -272,9 +282,35 @@ async fn ends(process: Option<(Stamp, Arc<Driving>)>) {
     }
 }
 
+/// Asks one thing of the process of the driver `id`, and has it give up what it does not answer in
+/// time.
+async fn calls<T: DeserializeOwned>(
+    process: &Driving,
+    id: &str,
+    method: &'static str,
+    params: &impl Serialize,
+    patience: Duration,
+) -> Result<T, Failure> {
+    let mut asked = process.ask(method, params).await?;
+    let answer = tokio::time::timeout(patience, process.answer(&mut asked)).await;
+    if let Ok(answer) = answer {
+        return answer;
+    }
+    asked.cancel();
+    let ended = process.answer::<Value>(&mut asked);
+    let _ = tokio::time::timeout(GIVING_UP, ended).await;
+    let why = unanswered(id, method, patience);
+    Err(Failure::new(ErrorKind::HarnessDropped.as_str(), why))
+}
+
 impl Drivers {
     /// Those of one process of Humanize's, which is their `owner`.
     pub fn of(owner: Owner, idle: Option<Duration>) -> Self {
+        Self::keeping(owner, idle, idle)
+    }
+
+    /// As [`Self::of`] does, `known` being how long one that was only asked what it is is kept.
+    fn keeping(owner: Owner, idle: Option<Duration>, known: Option<Duration>) -> Self {
         Self(Arc::new(Pool {
             owner,
             held: Mutex::default(),
@@ -289,6 +325,7 @@ impl Drivers {
                     .map_or(LOADING.0, |cores| cores.get().clamp(LOADING.0, LOADING.1)),
             ),
             idle,
+            known,
             over: CancellationToken::new(),
         }))
     }
@@ -307,11 +344,20 @@ impl Drivers {
     /// The process of a package: the one there is, or a new one where there is none, it ended, or
     /// its package changed.
     pub async fn using(&self, plugin: &DiscoveredPlugin) -> Result<Using, Failure> {
+        self.using_for(plugin, self.0.idle).await
+    }
+
+    /// As [`Self::using`] does, the process being kept for `idle` where this is its last use.
+    async fn using_for(
+        &self,
+        plugin: &DiscoveredPlugin,
+        idle: Option<Duration>,
+    ) -> Result<Using, Failure> {
         let slot = lock(&self.0.held)
             .entry(plugin.root.clone())
             .or_default()
             .clone();
-        let used = Arc::new(Used::new(slot.clone(), self.0.idle));
+        let used = Arc::new(Used::new(slot.clone(), idle));
         let mut held = slot.process.lock().await;
         let now = Stamp::of(&plugin.root);
         let usable = held
@@ -321,6 +367,7 @@ impl Drivers {
             Some((_, process)) => process.clone(),
             None => {
                 // Never beside one that is still ending, whose sessions go on in the new one.
+                drop(slot.ending.lock().await);
                 if let Some((_, ending)) = held.as_ref().filter(|(_, one)| one.is_closed()) {
                     ending.ends().await;
                 }
@@ -343,6 +390,15 @@ impl Drivers {
         })
     }
 
+    /// Whether there is a process of a package, or one is being started or ended.
+    fn runs(&self, root: &Path) -> bool {
+        let slot = lock(&self.0.held).get(root).cloned();
+        slot.is_some_and(|slot| match slot.process.try_lock() {
+            Ok(held) => held.as_ref().is_some_and(|(_, one)| !one.is_closed()),
+            Err(_) => true,
+        })
+    }
+
     /// Asks something of a driver that is of no session.
     pub async fn call<T: DeserializeOwned>(
         &self,
@@ -352,16 +408,7 @@ impl Drivers {
         patience: Duration,
     ) -> Result<T, Failure> {
         let process = self.using(plugin).await?;
-        let mut asked = process.ask(method, params).await?;
-        let answer = tokio::time::timeout(patience, process.answer(&mut asked)).await;
-        if let Ok(answer) = answer {
-            return answer;
-        }
-        asked.cancel();
-        let ended = process.answer::<Value>(&mut asked);
-        let _ = tokio::time::timeout(GIVING_UP, ended).await;
-        let why = unanswered(&plugin.manifest.id, method, patience);
-        Err(Failure::new(ErrorKind::HarnessDropped.as_str(), why))
+        calls(&process, &plugin.manifest.id, method, params, patience).await
     }
 
     /// Has a driver install what its package depends on, in a process of its own: the package is
