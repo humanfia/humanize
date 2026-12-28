@@ -21,6 +21,7 @@ and platform check is assigned across its Ubuntu, macOS, and Windows runtimes.
 from __future__ import annotations
 
 import ast
+import importlib.util
 import re
 import subprocess
 import sys
@@ -512,39 +513,119 @@ def test_what_the_daemon_s_check_leaves_out_is_a_check_beside_it() -> None:
     assert '"$scripts/chance"' in body
 
 
-def test_the_mac_runs_every_rust_test_and_lints_every_crate() -> None:
-    """One machine for all of them: what a task of it leaves out no other has."""
+def test_a_mac_and_windows_run_nothing_that_linux_runs_too() -> None:
+    """Their tests are what they alone have, and some from end to end; Ubuntu lints for a Mac."""
     run = CI_RUN_TASK.read_text()
-    tests, lint, desktop = (
-        run.split(f"task_runtime_macos_{one}() {{", 1)[1].split("\n}\n", 1)[0]
-        for one in ("rust", "lint", "desktop")
-    )
-    crates = re.search(r"^MAC_CRATES=\((.*)\)$", run, re.MULTILINE)
-    assert crates
-    named = {
-        tomllib.loads((ROOT / one / "Cargo.toml").read_text())["package"]["name"]
-        for one in tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"][
-            "members"
-        ]
+    tasks = {
+        one: run.split(f"\ntask_{one}() {{\n", 1)[1].split("\n}\n", 1)[0]
+        for one in (
+            *("runtime_macos_build", "runtime_macos_tests", "runtime_macos_desktop"),
+            *("runtime_macos_lint", "runtime_windows_lint", "runtime_windows_desktop"),
+            "e2e_macos",
+        )
     }
-    assert {*crates[1].split(), "hmz-desktop"} == named
-    assert "--without" not in tests
-    assert '"${MAC_CRATES[@]}"' in tests
-    for told in ("cargo fmt --check", "cargo clippy --locked", "-p hmz-desktop"):
-        assert told in lint
-    assert '"${MAC_CRATES[@]/#/--package=}"' in lint
+    lint = tasks.pop("runtime_macos_lint")
+    assert "cargo fmt --check --all" in lint
     # On a machine that is no Mac: of a Mac's code all the same, or half of it goes unread.
-    assert "for_a_mac.py" in lint
-    assert "--target aarch64-apple-darwin" in lint
-    assert "--all-targets -- -D warnings" in lint
-    assert "cargo test --locked -p hmz-desktop" in desktop
+    assert "for_a_mac.py cargo clippy --locked --target aarch64-apple-darwin" in lint
+    assert "--workspace --all-targets -- -D warnings" in lint
+    # The one way to a test there is what finds a Mac's own.
+    for name, body in tasks.items():
+        assert not re.search(r"cargo test|pytest|side_by_side", body), name
+    assert "mac_tests.py --build" in tasks["runtime_macos_build"]
+    assert tasks["runtime_macos_tests"].endswith("python3 .github/scripts/mac_tests.py")
     # All with one profile, or what one has built another builds again.
     alike = run.split("builds_for_this_mac() {", 1)[1].split("\n}\n", 1)[0]
     assert "export CARGO_PROFILE_DEV_DEBUG=0" in alike
     assert run.count("CARGO_PROFILE_") == 1
-    build = run.split("task_runtime_macos_build() {", 1)[1].split("\n}\n", 1)[0]
-    for one in (build, tests, desktop):
-        assert one.startswith("\n  builds_for_this_mac\n")
+    for name in ("runtime_macos_build", "runtime_macos_tests", "runtime_macos_desktop"):
+        assert tasks[name].startswith("  builds_for_this_mac\n")
+    scenes = re.search(r"^MAC_SCENES=\((.*)\)$", run, re.MULTILINE)
+    assert scenes
+    for scene in scenes[1].split():
+        assert (ROOT / f"tests/e2e/docs/test_docs_{scene}.py").is_file()
+
+
+def test_the_tests_a_mac_alone_has_are_found_in_the_source(tmp_path: Path) -> None:
+    """By what leaves them out elsewhere: a `cfg` of one, of its module or file, or a skip."""
+    files = {
+        "Cargo.toml": '[workspace]\nmembers = ["packages/one"]\n',
+        "packages/one/Cargo.toml": '[package]\nname = "one"\n',
+        "packages/one/src/lib.rs": """
+#[cfg(target_os = "macos")]
+mod own;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod both {
+    #[test]
+    fn both_have() {}
+}
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn no_mac_has() {}
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    /// What it holds.
+    #[test]
+    fn in_a_module() {}
+}
+#[test]
+fn everybody_has() {}
+""",
+        "packages/one/src/own.rs": "#[test]\nfn in_a_file_of_its_own() {}\n",
+        "packages/one/tests/two.rs": """
+#[cfg(target_vendor = "apple")]
+#[tokio::test]
+async fn by_itself() {}
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "of nobody"]
+fn ignored() {}
+#[test]
+fn everybody_has() {}
+""",
+        "packages/one/tests/three.rs": """#![cfg(target_os = "macos")]
+#[test]
+fn in_a_whole_file() {}
+""",
+        "packages/one/tests/unit/test_one.py": """
+@pytest.mark.skipif(sys.platform != "darwin", reason="a Mac's")
+@pytest.mark.parametrize("one", [1])
+def test_of_a_mac(one): ...
+@pytest.mark.skipif(sys.platform == "darwin", reason="no Mac's")
+def test_of_no_mac(): ...
+def test_of_all(): ...
+""",
+    }
+    for at, text in files.items():
+        (tmp_path / at).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / at).write_text(text)
+    spec = importlib.util.spec_from_file_location(
+        "mac_tests", CI_RUN_TASK.with_name("mac_tests.py")
+    )
+    assert spec
+    assert spec.loader
+    mac_tests = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mac_tests)
+    assert {tuple(one) for one in mac_tests.found(tmp_path)} == {
+        ("one", "--lib", "in_a_file_of_its_own"),
+        ("one", "--lib", "in_a_module"),
+        ("one", "--test=two", "by_itself"),
+        ("one", "--test=three", "in_a_whole_file"),
+        ("python", "packages/one/tests/unit/test_one.py", "test_of_a_mac"),
+    }
+    # There are some here, the fence's among them, which no other machine tries.
+    here = {one.name for one in mac_tests.found()}
+    assert "sandbox_holds_writes_to_the_fence" in here
+    # Whichever ran, and none that Linux has.
+    said = "test a::b::one ... ok\ntest two ... FAILED\ntest three ... ignored\n"
+    said += "tests/test_a.py::test_four[x] PASSED [ 50%]\ntests/test_a.py::test_five FAILED\n"
+    assert mac_tests.passed(said) == {"one", "test_four"}
+
+
+def test_the_desktop_has_no_unit_tests() -> None:
+    """It is built, installed and started, and not tested piece by piece."""
+    for source in (ROOT / "packages/hmz-desktop/src-tauri/src").rglob("*.rs"):
+        assert not re.search(r"#\[(?:\w+::)?test\b|cfg\(.*\btest\b", source.read_text())
 
 
 def test_a_script_of_ci_is_not_changed_without_a_check() -> None:
@@ -649,8 +730,6 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     expected_py_pkgs = set(UNIT_PACKAGES) | set(PKG_INTEGRATION)
     assert not (expected_py_pkgs - _normalize_pkgs(ubuntu_tasks))
     assert not (set(TOPICS) - _normalize_topics(ubuntu_tasks))
-    assert not (expected_py_pkgs - _normalize_pkgs(macos_tasks))
-    assert not (set(TOPICS) - _normalize_topics(macos_tasks))
 
     for required in (
         "static",
@@ -672,31 +751,34 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     # `runtime/macos-rust` runs all that `hmz-daemon` does, on Linux tasks of their own.
     for required in ("hmz-daemon", "hmz-daemon/alone", "hmz-daemon/differential"):
         assert required in ubuntu_tasks, f"{required} missing from ubuntu runtimes"
-    for part in ("build", "rust", "desktop"):
-        required = f"runtime/macos-{part}"
-        assert required in macos_tasks, f"{required} missing from macos runtimes"
-    # It takes no Mac, whose one job has the least room.
+    # What they alone can: the rest is Ubuntu's, whatever it is.
+    assert set(macos_tasks) == {
+        "runtime/macos-build",
+        "runtime/macos-tests",
+        "runtime/macos-desktop",
+        "e2e/macos",
+    }
+    assert set(windows_tasks) == {"runtime/windows-lint", "runtime/windows-desktop"}
+    # It takes no Mac.
     assert "runtime/macos-lint" in ubuntu_tasks
-    assert "runtime/macos-lint" not in macos_tasks
     linting = next(r for r in runtimes if "runtime/macos-lint" in r["tasks"])
     assert linting["needs_rust"]
-    # It builds the programs that the others run, several of them at once: nothing runs beside it.
-    assert macos_tasks[0] == "runtime/macos-build"
-    assert {str(r["id"]) for r in runtimes if "at_once" in r} == {"macos-0"}
+    # Whatever has several runs some of them at once.
+    for rt in runtimes:
+        beside = len(rt["tasks"]) - rt.get("alone", 0)
+        assert (rt.get("at_once", 1) > 1) == (len(rt["tasks"]) > 1), rt["id"]
+        assert len(rt["tasks"]) == 1 or beside > 1, rt["id"]
+    alone = {rt["id"]: rt["tasks"][: rt["alone"]] for rt in runtimes if "alone" in rt}
+    assert alone == {
+        # They build programs in place of those that others run, or write to the checkout.
+        "ubuntu-0": ["hmz-connector", "hmz-coganchor", "hmz-web"],
+        "ubuntu-1": ["hmz-daemon/alone", "hmz-daemon"],
+        "macos-0": ["runtime/macos-build"],
+    }
     # What hangs there is named by the task's end, which the job's would take away.
     (mac,) = (r for r in runtimes if "within" in r)
     assert mac["id"] == "macos-0"
     assert int(str(mac["within"])) + 300 == int(str(mac["timeout"])) * 60
-    script = (ROOT / ".github/scripts/ci-run-task.sh").read_text()
-    body = script.split("\nmac_within() {\n")[1].split("\n}\n")[0]
-    limits = dict(re.findall(r"^    (\S+)\) echo (\d+) ;;$", body, re.MULTILINE))
-    # Longer than the 300 seconds pytest gives a test, or that would never name one that hangs.
-    assert int(limits.pop("*")) > 300
-    assert set(limits) < set(macos_tasks)
-    # A test executable that hangs from the start is named before all of them are out of time.
-    (each,) = re.findall(r"^MAC_EACH_WITHIN=(\d+)$", script, re.MULTILINE)
-    assert int(each) + 60 < int(limits["runtime/macos-rust"])
-    assert "runtime/windows-desktop" in windows_tasks
 
 
 @pytest.mark.parametrize("colored", [False, True], ids=["plain", "colored"])

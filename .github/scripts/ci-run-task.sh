@@ -4,13 +4,13 @@
 # Usage:
 #   .github/scripts/ci-run-task.sh run <task>
 #   .github/scripts/ci-run-task.sh report --runtime <id> --os <os> --out <json> [--at-once <1-9>]
-#     [--within <seconds>] <task>...
+#     [--alone <number>] [--within <seconds>] <task>...
 #
 # In `run` mode, executes one atomic task and exits with its exit code.
-# In `report` mode, executes every task in order WITHOUT stopping on failure (`set +e`),
+# In `report` mode, executes every task WITHOUT stopping on failure (`set +e`),
 # emits a structured JSON report at `--out`, and exits non-zero only after every task finishes
-# if at least one task failed. With `--at-once` above 1 the first task runs by itself, and then so
-# many of the others at a time. With `--within` whatever runs once that is over is ended, with what it
+# if at least one task failed. With `--at-once` above 1 so many run at a time, but for the first
+# `--alone` of them, which run before the rest, one after another. With `--within` whatever runs once that is over is ended, with what it
 # had said in the report: the job's own limit would keep nothing of it.
 
 set -euo pipefail
@@ -288,6 +288,12 @@ task_daemon_alone() {
   cargo clippy --locked -p hmz-wire -p hmz-daemon --all-targets -- -D warnings || status=1
   leaving_nothing limited "$EACH_WITHIN" \
     cargo test --locked --no-fail-fast -p hmz-daemon "${ALONE[@]/#/--test=}" || status=1
+  # Some records want the machine changed for them, which is done to none but a runner.
+  if [[ "${GITHUB_ACTIONS:-}" == true && "$(uname -s)" == Linux ]]; then
+    export PYTHONDONTWRITEBYTECODE=1 HMZ_DAEMON="$PWD/target/debug/hmz-daemon"
+    [[ ! -x /usr/bin/rg ]] || searches_without_rg || status=1
+    goes_on_with_a_full_disk || status=1
+  fi
   return "$status"
 }
 
@@ -317,13 +323,6 @@ task_daemon_differential() {
   [[ -z "${CI:-}" || "$said" != skipped* ]] || status=1
   if ((status != 0)); then
     return 1
-  fi
-  # Some want the machine changed for them, which is done to none but a runner.
-  if [[ "${GITHUB_ACTIONS:-}" == true && -x /usr/bin/rg ]]; then
-    searches_without_rg
-  fi
-  if [[ "${GITHUB_ACTIONS:-}" == true && "$(uname -s)" == Linux ]]; then
-    goes_on_with_a_full_disk
   fi
 }
 
@@ -480,7 +479,6 @@ whole() {
 # of a Mac.
 task_e2e_docs() {
   local part="${1%-of-*}" of="${1#*-of-}" files=(tests/e2e/docs/test_docs_*.py) mine=() at
-  test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
   for ((at = part - 1; at < ${#files[@]}; at += of)); do
     [[ ! -f "${files[at]}" ]] || mine+=("${files[at]}")
   done
@@ -488,16 +486,21 @@ task_e2e_docs() {
     echo "::error::no scene of the documentation is in part $1" >&2
     return 1
   fi
+  runs_scenes "${mine[@]}"
+}
+
+runs_scenes() {
+  test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
   ensure_linux_userns_open
   # The folder that a Mac lets every user write, where a scene shows the fence refusing to.
-  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  if [[ "${GITHUB_ACTIONS:-}" == true && "$(uname -s)" == Linux ]]; then
     sudo install -d -m 1777 /Users/Shared
   fi
   browsers chromium
   _SHOTS_DIR="$(mktemp -d "${RUNNER_TEMP:-/tmp}/hmz-shots.XXXXXX")"
   trap 'trap - RETURN; rm -rf "${_SHOTS_DIR:-}"' RETURN
   # A worker a processor and no more: each has a browser and a daemon, and drawing takes both.
-  HMZ_SHOTS_TO="$_SHOTS_DIR" whole "${mine[@]}" --daemon=rust -n "$(getconf _NPROCESSORS_ONLN)" \
+  HMZ_SHOTS_TO="$_SHOTS_DIR" whole "$@" --daemon=rust -n "$(getconf _NPROCESSORS_ONLN)" \
     -rfEs --timeout 300 --durations=25
 }
 
@@ -550,16 +553,6 @@ task_runtime_linux_landlock() {
   return "$status"
 }
 
-# The crates whose tests a Mac runs by themselves; `hmz-desktop` has a task of its own.
-MAC_CRATES=(coganchor hmz-connector hmz-wire hmz-daemon)
-# As above, of a Mac, whose job has no other machine: `envs` runs beside others here.
-MAC_SIDE_BY_SIDE=4
-MAC_LONGEST=(hmz-daemon/envs hmz-daemon/golden hmz-daemon/lib hmz-daemon/epic_backups
-  hmz-daemon/epic_runs hmz-daemon/epic_admitted hmz-daemon/chats hmz-daemon/desk
-  hmz-connector/leaving)
-# The longest of them, `golden`, takes 2750 there.
-MAC_EACH_WITHIN=4100
-
 # What each of them has cargo build with, which is one thing or each builds all of it again. A backtrace
 # names its functions and no lines: those are a seventh of the work, and a panic says its own line.
 builds_for_this_mac() {
@@ -567,47 +560,29 @@ builds_for_this_mac() {
   export CARGO_PROFILE_DEV_DEBUG=0
 }
 
-# The tests of the crates, and with them the programs that they and the Python suites run.
+# The programs that the end-to-end tests run, and the tests that a Mac alone has.
 task_runtime_macos_build() {
   builds_for_this_mac
-  cargo test --locked --no-run "${MAC_CRATES[@]/#/--package=}"
+  cargo build --locked -p coganchor -p hmz-connector -p hmz-daemon
+  python3 .github/scripts/mac_tests.py --build
+}
+
+# What a Mac alone has: nothing that Linux runs too.
+task_runtime_macos_tests() {
+  builds_for_this_mac
+  python3 .github/scripts/mac_tests.py
 }
 
 # Of a Mac's code, on a machine that is none: a check links nothing, and so needs nothing of Apple's.
 task_runtime_macos_lint() {
   rustup target add aarch64-apple-darwin
-  cargo fmt --check "${MAC_CRATES[@]/#/--package=}" -p hmz-desktop
+  cargo fmt --check --all
   python3 .github/scripts/for_a_mac.py cargo clippy --locked --target aarch64-apple-darwin \
-    "${MAC_CRATES[@]/#/--package=}" -p hmz-desktop --all-targets -- -D warnings
-}
-
-task_runtime_macos_rust() {
-  builds_for_this_mac
-  # The runner is a machine somebody uses: no test finds their home, their keychain or a daemon
-  # of theirs. In /private/tmp, for the length of a socket's path and as no link leads there.
-  export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
-  _MAC_HOMES="$(mktemp -d /private/tmp/hmz.XXXXXX)"
-  trap 'rm -rf "$_MAC_HOMES"' EXIT
-  # Of the length the homes of the recorded cases had, which the sizes they hold depend on.
-  export HMZ_TEST_HOMES="$_MAC_HOMES"
-  # The doubles are written for the project's Python, which that of macOS is too old for. It is on
-  # PATH alone: with the `hmz` beside it Humanize's own drivers would be found too.
-  mkdir "$_MAC_HOMES/bin"
-  ln -s "$(.venv/bin/python3 -c 'import sys; print(sys._base_executable)')" "$_MAC_HOMES/bin/python3"
-  export PATH="$_MAC_HOMES/bin:$PATH"
-  unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME CLAUDE_CONFIG_DIR
-  # Before the task's own time is over, which would end this and take along what each had said.
-  local within="${CI_TASK_WITHIN:-7200}"
-  within="$((within > 90 ? within - 60 : within / 3))"
-  python3 .github/scripts/side_by_side.py --jobs "$MAC_SIDE_BY_SIDE" --limit "$MAC_EACH_WITHIN" \
-    --within "$within" \
-    --apart "$_MAC_HOMES" "${MAC_LONGEST[@]/#/--first=}" "${MAC_CRATES[@]}"
+    --workspace --all-targets -- -D warnings
 }
 
 task_runtime_macos_desktop() {
   builds_for_this_mac
-  cargo test --locked -p hmz-desktop
-
   (
     cd packages/hmz-desktop
     pnpm install --frozen-lockfile --filter @humanfia/hmz-desktop...
@@ -630,16 +605,25 @@ task_runtime_macos_desktop() {
   )
 }
 
-task_runtime_windows_desktop() {
-  cargo fmt --check -p hmz-desktop
+task_runtime_windows_lint() {
   cargo clippy --locked -p hmz-desktop --all-targets -- -D warnings
-  cargo test --locked -p hmz-desktop
+}
 
+# The app's installer, and that what it installs starts.
+task_runtime_windows_desktop() {
   (
     cd packages/hmz-desktop
     pnpm install --frozen-lockfile --filter @humanfia/hmz-desktop...
     pnpm tauri build --debug --bundles nsis
   )
+  pwsh -NoProfile -File .github/scripts/windows-installs.ps1
+}
+
+# A stand-in agent's work from end to end on a Mac: flows run, are stopped, are put back and share a repository,
+# through the built daemon and in a browser.
+MAC_SCENES=(home_run user_stopping user_snapshots user_environment_panels tutorials_parallel_worktrees)
+task_e2e_macos() {
+  runs_scenes "${MAC_SCENES[@]/#/tests/e2e/docs/test_docs_}"
 }
 
 # Each is run in a shell of its own. What one puts back it puts back as that shell ends (`EXIT`): the
@@ -665,19 +649,21 @@ dispatch_task() {
     integration/*) task_topic "${task#integration/}" ;;
     e2e/machines) task_e2e_machines ;;
     e2e/web-chromium | e2e/web-webkit | e2e/web-webkit-[1-9]-of-[1-9]) task_e2e_web "${task#e2e/web-}" ;;
+    e2e/macos) task_e2e_macos ;;
     e2e/docs-[1-9]-of-[1-9]) task_e2e_docs "${task#e2e/docs-}" ;;
     runtime/linux-landlock) task_runtime_linux_landlock ;;
     runtime/macos-build) task_runtime_macos_build ;;
     runtime/macos-lint) task_runtime_macos_lint ;;
-    runtime/macos-rust) task_runtime_macos_rust ;;
+    runtime/macos-tests) task_runtime_macos_tests ;;
     runtime/macos-desktop) task_runtime_macos_desktop ;;
+    runtime/windows-lint) task_runtime_windows_lint ;;
     runtime/windows-desktop) task_runtime_windows_desktop ;;
     # Test hooks for unit-testing report mode locally.
     __test/pass) echo "test task passed" ;;
     __test/fail) echo "simulated failure output"; return 42 ;;
     __test/garbled) printf 'no text: \377\n'; return 1 ;;
     __test/runtime) stat -c '%a %n' "$XDG_RUNTIME_DIR" ;;
-    __test/first) sleep 1; ! compgen -G "$CI_TEST_MEETS/is.*" ;;
+    __test/alone) sleep 1; ! compgen -G "$CI_TEST_MEETS/is.*" ;;
     __test/meets/*) meets "${task#__test/meets/}" ;;
     __test/shared) mkdir "$CI_SHARED_DIRECTORY" ;;
     *)
@@ -742,21 +728,22 @@ watched_task() {
 }
 
 cmd_report() {
-  local runtime_id="" os_name="" out_path="" at_once=1 within=""
+  local runtime_id="" os_name="" out_path="" at_once=1 alone=0 within=""
   while (($# > 0)); do
     case "$1" in
       --runtime) runtime_id="$2"; shift 2 ;;
       --os) os_name="$2"; shift 2 ;;
       --out) out_path="$2"; shift 2 ;;
       --at-once) at_once="$2"; shift 2 ;;
+      --alone) alone="$2"; shift 2 ;;
       --within) within="$2"; shift 2 ;;
       --) shift; break ;;
       -*) echo "Unknown option: $1" >&2; exit 2 ;;
       *) break ;;
     esac
   done
-  if [[ -z "$runtime_id" || -z "$os_name" || -z "$out_path" || ! "$at_once" =~ ^[1-9]$ || ! "$within" =~ ^[0-9]*$ || $# -eq 0 ]]; then
-    echo "Usage: $0 report --runtime <id> --os <os> --out <json> [--at-once <1-9>] [--within <seconds>] <task>..." >&2
+  if [[ -z "$runtime_id" || -z "$os_name" || -z "$out_path" || ! "$at_once" =~ ^[1-9]$ || ! "$alone" =~ ^[0-9]+$ || ! "$within" =~ ^[0-9]*$ || $# -eq 0 ]]; then
+    echo "Usage: $0 report --runtime <id> --os <os> --out <json> [--at-once <1-9>] [--alone <number>] [--within <seconds>] <task>..." >&2
     exit 2
   fi
 
@@ -773,21 +760,20 @@ cmd_report() {
 
   local -a tasks=("${@%$'\r'}")
   local at started rc lane lanes=() is_going=1
-  if ((at_once == 1)); then
-    for at in "${!tasks[@]}"; do
-      echo "::group::${tasks[at]}"
-      started="$(date +%s)"
-      set +e
-      runs_task "${tasks[at]}" 2>&1 | tee "$log_dir/$at.log"
-      rc="${PIPESTATUS[0]}"
-      set -e
-      tells_task "$at" "$rc" "$(($(date +%s) - started))"
-    done
-  else
+  # What takes no other beside it is printed as it goes.
+  ((at_once > 1)) || alone="${#tasks[@]}"
+  for ((at = 0; at < alone && at < ${#tasks[@]}; at++)); do
+    echo "::group::${tasks[at]}"
+    : >"$log_dir/$at.taken"
+    started="$(date +%s)"
+    set +e
+    runs_task "${tasks[at]}" 2>&1 | tee "$log_dir/$at.log"
+    rc="${PIPESTATUS[0]}"
+    set -e
+    tells_task "$at" "$rc" "$(($(date +%s) - started))"
+  done
+  if ((alone < ${#tasks[@]})); then
     export CI_AT_ONCE="$at_once"
-    # The first is what the others need: nothing runs beside it.
-    takes_tasks 0
-    tells_ended
     for ((at = 0; at < at_once; at++)); do
       takes_tasks "${!tasks[@]}" </dev/null &
       lanes+=("$!")
@@ -880,37 +866,16 @@ os.replace(out + ".part", out)
 PY
 }
 
-# How long a task may take on the one Mac, which has them all: half as long again as it does there, and
-# then the 300 seconds after which pytest names a test that hangs.
-mac_within() {
-  case "$1" in
-    runtime/macos-build) echo 1100 ;;
-    runtime/macos-rust) echo 4400 ;;
-    runtime/macos-desktop) echo 900 ;;
-    integration/tui) echo 5200 ;;
-    integration/core) echo 1450 ;;
-    integration/daemon) echo 850 ;;
-    hmz-drivers) echo 2300 ;;
-    *) echo 600 ;;
-  esac
-}
-
 runs_task() (
   set -euo pipefail
-  local seconds="" left
-  if [[ "$(uname -s)" == Darwin && "$1" != __test/* ]]; then
-    seconds="$(mac_within "$1")"
-  fi
+  local left
   if [[ -n "${CI_OVER_AT:-}" ]]; then
     left="$((CI_OVER_AT - $(date +%s)))"
     if ((left < 1)); then
       echo "::error::$1 never ran: no time was left"
       return 124
     fi
-    [[ -n "$seconds" ]] && ((seconds < left)) || seconds="$left"
-  fi
-  if [[ -n "$seconds" ]]; then
-    CI_TASK_WITHIN="$seconds" limited "$seconds" "$0" run "$1"
+    limited "$left" "$0" run "$1"
   else
     watched_task "$1"
   fi

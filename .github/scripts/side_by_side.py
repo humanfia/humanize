@@ -1,21 +1,16 @@
 #!/usr/bin/env python3
 """Runs the tests of cargo packages as `cargo test` does, several of their executables at once.
 
-    side_by_side.py [--jobs N] [--limit SECONDS] [--within SECONDS] [--first NAME]...
-                    [--without NAME]... [--apart DIRECTORY] PACKAGE...
+    side_by_side.py [--jobs N] [--limit SECONDS] [--first NAME]... [--without NAME]...
+                    PACKAGE...
 
 `cargo test` runs one executable after another, however little each asks of the machine. Here each
 is run where cargo runs it, and what it says is printed once it has ended, whole and by itself.
 One that has not ended within the limit is ended with all it started, and has failed: a job whose
 time is over tells the shell of its step alone, and nobody would say which of them hung.
-`--within` is for all of it, the build too: whoever ends this one after so long is given less, for
-one that begins late and hangs. What then still runs is ended and has failed, and so has what never
-ran; both are named.
 Those named `--first` are started first, in that order: the longest, for none to be left over at
 the end. Those named `--without` are not run, for whoever asks for that runs them elsewhere, and are
-said at the end. With `--apart` each has in that directory a home, a runtime directory and a
-temporary one of its own: what there is one of on a machine is then one of each. A name is
-`PACKAGE/TARGET`, as `hmz-daemon/golden`; the library of a package is `PACKAGE/lib`, and the
+said at the end. A name is `PACKAGE/TARGET`, as `hmz-daemon/golden`; the library of a package is `PACKAGE/lib`, and the
 documentation tests of all of them are `doc`.
 
 Exit status: 0 where every one of them passed, 1 where any did not, 2 where a name is of none.
@@ -27,9 +22,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import contextlib
-import itertools
 import json
-import math
 import os
 import signal
 import subprocess
@@ -62,7 +55,7 @@ class Ended:
     """
 
     suite: Suite
-    status: int | None
+    status: int
     seconds: float
 
 
@@ -98,18 +91,8 @@ def built(packages: list[str]) -> list[Suite]:
 class Running:
     """Suites as they are run, and what each has said, for whoever ends this one to be told."""
 
-    def __init__(
-        self,
-        limit: float,
-        apart: Path | None = None,
-        within: float = math.inf,
-        began: float = 0,
-    ) -> None:
+    def __init__(self, limit: float) -> None:
         self.limit = limit
-        self.within = within
-        self.over_at = began + within
-        self.apart = apart
-        self.numbers = itertools.count()
         self.going: dict[int, tuple[Suite, IO[bytes]]] = {}
         # Held by whoever has one begin, or tells of one that ended.
         self.changing = threading.Lock()
@@ -117,8 +100,6 @@ class Running:
 
     def runs(self, suite: Suite) -> Ended:
         """Runs one to its end, and prints what it said."""
-        if time.monotonic() >= self.over_at:
-            return Ended(suite, None, 0)
         env = dict(os.environ)
         # As cargo has them for an executable. Told them itself, it builds what has a build script
         # that reads them again, and all that is built on it.
@@ -127,17 +108,6 @@ class Running:
                 "CARGO_MANIFEST_DIR": str(suite.at),
                 "CARGO_PKG_NAME": suite.package,
             }
-        if self.apart:
-            # Short: a socket's path has a length it may not pass.
-            number = next(self.numbers)
-            for name, kind in (
-                ("HOME", "h"),
-                ("XDG_RUNTIME_DIR", "r"),
-                ("TMPDIR", "t"),
-            ):
-                own = self.apart / f"{kind}{number}"
-                own.mkdir(mode=0o700)
-                env[name] = str(own)
         with tempfile.TemporaryFile() as out:
             with self.changing:
                 prints(f"Running {suite.name}")
@@ -152,20 +122,17 @@ class Running:
                     process_group=0,
                 )
                 self.going[one.pid] = suite, out
-            left = self.over_at - began
             try:
-                status = one.wait(min(self.limit, max(left, 0)))
+                status = one.wait(self.limit)
                 how = "" if status == 0 else f", and ended with {status}"
                 head = f"     Ran {suite.name} in {time.monotonic() - began:.1f} s{how}"
             except subprocess.TimeoutExpired:
                 kills(one.pid)
                 one.wait()
                 status = 124
-                head = f"::error::{suite.name} "
-                if left < self.limit:
-                    head += f"was still running when the {self.within:g} seconds for all were over"
-                else:
-                    head += f"did not end within {self.limit:g} seconds"
+                head = (
+                    f"::error::{suite.name} did not end within {self.limit:g} seconds"
+                )
             ended = Ended(suite, status, time.monotonic() - began)
             with self.changing:
                 del self.going[one.pid]
@@ -204,14 +171,11 @@ def prints(line: str, said: IO[bytes] | None = None) -> None:
 
 def main() -> int:
     """Runs what the arguments say, and gives the status to end with."""
-    started = time.monotonic()
     asked = argparse.ArgumentParser(description=__doc__)
     asked.add_argument("--jobs", type=int, default=4)
     asked.add_argument("--limit", type=float, default=900)
-    asked.add_argument("--within", type=float, default=math.inf)
     asked.add_argument("--first", action="append", default=[])
     asked.add_argument("--without", action="append", default=[])
-    asked.add_argument("--apart", type=Path)
     asked.add_argument("packages", nargs="+")
     asked = asked.parse_args()
     suites = built(asked.packages)
@@ -225,7 +189,7 @@ def main() -> int:
     suites = [one for one in suites if one.name not in asked.without]
     first = {name: at for at, name in enumerate(asked.first)}
     suites.sort(key=lambda one: first.get(one.name, len(first)))
-    running = Running(asked.limit, asked.apart, asked.within, started)
+    running = Running(asked.limit)
     for one in (signal.SIGTERM, signal.SIGINT):
         signal.signal(one, running.ends)
     began = time.monotonic()
@@ -239,8 +203,6 @@ def main() -> int:
     for one in (signal.SIGTERM, signal.SIGINT):
         signal.signal(one, signal.SIG_DFL)
     took = time.monotonic() - began
-    late = [one.suite.name for one in ended if one.status is None]
-    ended = [one for one in ended if one.status is not None]
     prints(f"\n{len(ended)} ran in {took:.1f} s, the longest first:")
     for one in sorted(ended, key=lambda one: -one.seconds)[:15]:
         prints(f"  {one.seconds:6.1f} s  {one.suite.name}")
@@ -249,9 +211,7 @@ def main() -> int:
     failed = [one for one in ended if one.status]
     for one in failed:
         prints(f"::error::{one.suite.name} failed, with {one.status}")
-    for one in late:
-        prints(f"::error::{one} never ran: there was no time left")
-    return 1 if failed or late else 0
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

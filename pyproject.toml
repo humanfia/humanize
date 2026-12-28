@@ -167,6 +167,7 @@ ignore = [
 "packages/hmz-coganchor/src/hmz/harnessdrivers/profile.py" = ["INP001"]
 # A script is a file run by its path, and says what it did on the terminal it was run in.
 "tools/*.py" = ["INP001", "T201"]
+".github/scripts/mac_tests.py" = ["T201"]
 "packages/hmz-daemon/tests/differential/*.py" = ["INP001", "T201"]
 # What every drawn flow begins with: a flow as somebody writes one, copied and never imported.
 "packages/hmz-daemon/tests/differential/olden/drawn_head.py" = [

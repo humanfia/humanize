@@ -532,8 +532,10 @@ def _reports(at: Path, *asked: str) -> subprocess.Popen[str]:
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 def test_tasks_run_at_once_are_each_reported_by_itself(tmp_path: Path) -> None:
     """The first is what the others need, and nothing runs beside it."""
-    tasks = ["first", "meets/a/b", "fail", "meets/b/a", "pass"]
-    ran = _reports(tmp_path, "--at-once", "2", *(f"__test/{one}" for one in tasks))
+    tasks = ["alone", "meets/a/b", "fail", "meets/b/a", "pass"]
+    ran = _reports(
+        tmp_path, "--at-once", "2", "--alone", "1", *(f"__test/{one}" for one in tasks)
+    )
     printed, _ = ran.communicate(timeout=60)
     assert ran.returncode == 1, printed
     said = json.loads((tmp_path / "out.json").read_text())
@@ -565,8 +567,8 @@ def _lanes(of: int) -> list[int]:
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
 def test_a_task_whose_lane_is_killed_is_reported_as_failed(tmp_path: Path) -> None:
     """What nobody could tell of has not passed, and keeps no other from being told of."""
-    tasks = ("__test/first", "__test/meets/a/nobody", "__test/pass", "__test/pass")
-    ran = _reports(tmp_path, "--at-once", "2", *tasks)
+    tasks = ("__test/alone", "__test/meets/a/nobody", "__test/pass", "__test/pass")
+    ran = _reports(tmp_path, "--at-once", "2", "--alone", "1", *tasks)
     try:
         until = time.monotonic() + 15
         # The other has nothing left to run, and ends.
@@ -597,8 +599,8 @@ def test_a_task_whose_lane_is_killed_is_reported_as_failed(tmp_path: Path) -> No
 @pytest.mark.parametrize("at_once", ["1", "2"])
 def test_a_report_cut_off_holds_what_had_ended(tmp_path: Path, at_once: str) -> None:
     """A job whose time is over is ended as it stands, and its report is still sent."""
-    tasks = ("__test/first", "__test/pass", "__test/meets/a/nobody")
-    ran = _reports(tmp_path, "--at-once", at_once, *tasks)
+    tasks = ("__test/alone", "__test/pass", "__test/meets/a/nobody")
+    ran = _reports(tmp_path, "--at-once", at_once, "--alone", "1", *tasks)
     out = tmp_path / "out.json"
     try:
         said: list[dict[str, Any]] = []
@@ -622,7 +624,7 @@ def test_what_hangs_is_reported_before_the_job_s_time_is_over(
     """With what it said, and so is each task there was no time left for."""
     tasks = ("__test/pass", "__test/meets/a/nobody", "__test/meets/b/nobody")
     tasks += ("__test/pass",)
-    asked = ("--within", "4", "--at-once", at_once, *tasks)
+    asked = ("--within", "4", "--at-once", at_once, "--alone", "1", *tasks)
     began = time.monotonic()
     printed, _ = (ran := _reports(tmp_path, *asked)).communicate(timeout=60)
     assert time.monotonic() - began < 15

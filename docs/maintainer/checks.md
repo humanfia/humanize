@@ -20,7 +20,7 @@ changed:
 | `packages/hmz-coganchor/` | `cargo fmt --check -p coganchor`, `cargo clippy --locked -p coganchor --all-targets -- -D warnings`, `cargo test --locked -p coganchor` |
 | `packages/hmz-daemon/` or `packages/hmz-wire/` | the same three with `-p hmz-wire -p hmz-daemon` |
 | `packages/hmz-connector/` | the same three with `-p hmz-connector` |
-| `packages/hmz-desktop/` | the same three with `-p hmz-desktop`; then in `packages/hmz-desktop/`: `pnpm install` and `pnpm tauri build --debug --bundles app,dmg` (`--bundles nsis` on Windows) |
+| `packages/hmz-desktop/` | the first two with `-p hmz-desktop`, which has no unit tests; then in `packages/hmz-desktop/`: `pnpm install` and `pnpm tauri build --debug --bundles app,dmg` (`--bundles nsis` on Windows) |
 | `packages/hmz-sdk-javascript/` | `node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'` |
 | `packages/hmz-web/` | `node --test 'packages/hmz-web/tests/*.test.mjs'`, and the files of `tests/e2e/web/` that cover it |
 | `packages/hmz-web/vendor/` or `packages/hmz-web/package.json` | in `packages/hmz-web/`: `pnpm install && pnpm build`, and commit what it wrote to `packages/hmz-web/src/hmz/web/static/vendor/` |

@@ -95,24 +95,6 @@ def test_each_is_run_where_cargo_runs_it_and_said_whole(tmp_path: Path) -> None:
     assert "\n4 ran in " in said
 
 
-def test_each_has_directories_of_its_own_where_that_is_asked(tmp_path: Path) -> None:
-    """What one keeps for the machine, a controller or a socket, is not what another finds."""
-    says = 'for at in "$HOME" "$XDG_RUNTIME_DIR" "$TMPDIR"; do echo "at $at"; echo > "$at/x"; done'
-    scripts: dict[str, str] = dict.fromkeys(("a", "b", "c"), says)
-    apart = tmp_path / "apart"
-    apart.mkdir()
-    status, said = _ran(_asks(tmp_path, scripts, "--apart", str(apart)))
-    assert status == 0, said
-    given = [
-        Path(line.removeprefix("at "))
-        for line in said.splitlines()
-        if line.startswith("at ")
-    ]
-    assert len(set(given)) == 9
-    assert {at.parent for at in given} == {apart}
-    assert {at.stat().st_mode & 0o777 for at in given} == {0o700}
-
-
 def test_one_that_fails_keeps_no_other_from_being_run(tmp_path: Path) -> None:
     scripts = {"a": "echo why; exit 101", "b": "kill -9 $$", "c": "echo fine"}
     status, said = _ran(_asks(tmp_path, scripts, "--jobs", "1", "--first", "one/b"))
@@ -177,33 +159,6 @@ def test_one_that_hangs_in_a_step_is_named_with_what_it_said(tmp_path: Path) -> 
     assert "::error::one/a failed, with 124\n" in said
     assert "fine\n" in said
     assert "last\n" in said
-    assert _is_ended(_until_there(tmp_path / "pid"))
-
-
-def test_out_of_time_for_all_it_names_what_hangs_and_what_never_ran(
-    tmp_path: Path,
-) -> None:
-    """One that begins late has less than its own limit, and whoever runs this has none for it."""
-    scripts = {
-        "a": "sleep 1; echo fine",
-        "b": 'echo begun; echo $$ > "$T/pid"; sleep 600',
-        "c": "echo last",
-    }
-    asked = ["--limit", "60", "--within", "4", "--jobs", "1", "--first", "one/a"]
-    began = time.monotonic()
-    status, said = _ran(_asks(tmp_path, scripts, *asked, by=STEP))
-    assert time.monotonic() - began < 30
-    assert status == 1, said
-    assert "fine\n" in said
-    assert (
-        "::error::one/b was still running when the 4 seconds for all were over\nbegun\n"
-        in said
-    )
-    assert "::error::one/b failed, with 124\n" in said
-    assert "last\n" not in said
-    for one in ("one/c", "doc"):
-        assert f"::error::{one} never ran: there was no time left\n" in said
-    assert "\n2 ran in " in said
     assert _is_ended(_until_there(tmp_path / "pid"))
 
 

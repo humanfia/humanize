@@ -30,7 +30,7 @@ every matched item 1-to-1, each a check of the name below:
 | `hmz-coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals), Python unit tests, and Python integration tests (Landlock without userns + AppArmor bubblewrap) | `packages/hmz-coganchor/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
 | `hmz-daemon` | the tests of `hmz-wire` and `hmz-daemon` but for those next, several test executables at once | `packages/hmz-daemon/`, `packages/hmz-wire/`, `packages/hmz-flowrt/src/`, `Cargo.toml`/`Cargo.lock`, or `protocol/{daemon,envdriver,flow,harnessdriver}/**` |
 | `hmz-daemon/differential` | the golden records and the requests by chance of `packages/hmz-daemon/tests/differential`, asked of the static musl debug `hmz-daemon` | the same as `hmz-daemon` |
-| `hmz-daemon/alone` | `cargo fmt` and `clippy` for `hmz-wire` and `hmz-daemon`, and then the test executables of the daemon that are run with nothing beside them | the same as `hmz-daemon` |
+| `hmz-daemon/alone` | `cargo fmt` and `clippy` for `hmz-wire` and `hmz-daemon`, and then the test executables of the daemon that are run with nothing beside them; on a runner also the golden records that want the machine changed for them, without ripgrep and on a full disk | the same as `hmz-daemon` |
 | `hmz-drivers` | `hmz-drivers` unit and package-integration tests | `packages/hmz-drivers/`, its runtime dependencies, or the daemon's crates |
 | `integration/core`, `integration/daemon`, `integration/tui`, `integration/web`, `integration/anchor`, `integration/agents`, `integration/reach` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
 
@@ -77,17 +77,22 @@ runtimes (`ubuntu-latest`, `macos-latest`, and `windows-latest`):
 
 | Runtime | Runner | Assigned tasks |
 | --- | --- | --- |
-| `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`, `hmz-sdk-javascript`, `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui`, `hmz-drivers`, `integration/core`, `integration/web`, `integration/reach`, `integration/agents`, `integration/anchor` |
-| `ubuntu-1` | `ubuntu-latest` | `hmz-daemon/alone`, `hmz-daemon`, `hmz-daemon/differential`, `integration/daemon`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
-| `ubuntu-2` | `ubuntu-latest` | `e2e/machines`: a stand-in agent's coding task on a docker container, a swarm task and a host over ssh, and the two example environment drivers; none of them may be skipped. `runtime/macos-lint`: `cargo fmt` of every crate and `clippy` of what each is on a Mac (`--target aarch64-apple-darwin`), which needs no Mac. `integration/tui` |
+| `ubuntu-0` | `ubuntu-latest` | alone: `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`; at once: `hmz-drivers`, `integration/core`, `static`, `hmz-flowrt`, `docs`, `hmz-cli`, `integration/reach`, `integration/anchor`, `hmz-tui`, `hmz-sdk-python`, `integration/web`, `integration/agents`, `hmz-sdk-javascript` |
+| `ubuntu-1` | `ubuntu-latest` | alone: `hmz-daemon/alone`, `hmz-daemon`; at once: `hmz-daemon/differential`, `integration/daemon`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
+| `ubuntu-2` | `ubuntu-latest` | at once: `e2e/machines`: a stand-in agent's coding task on a docker container, a swarm task and a host over ssh, and the two example environment drivers; none of them may be skipped. `runtime/macos-lint`: `cargo fmt` of every crate and `clippy` of what each is on a Mac (`--target aarch64-apple-darwin`), which needs no Mac. `integration/tui` |
 | `ubuntu-3`, `ubuntu-4`, `ubuntu-5` | `ubuntu-latest` | `e2e/docs-1-of-3`, `e2e/docs-2-of-3` and `e2e/docs-3-of-3`: the scenes of `tests/e2e/docs/` on the built daemon, a third of the pages each, their pictures drawn and thrown away |
 | `ubuntu-6`, `ubuntu-7`, `ubuntu-8` | `ubuntu-latest` | `e2e/web-chromium`, and `e2e/web-webkit-1-of-2` and `e2e/web-webkit-2-of-2`: the web page over the built daemon, `tests/e2e/web/`, in Chromium, and in WebKit half of the files each; none may be skipped but what WebKit itself does not do |
-| `macos-0` | `macos-latest` | `runtime/macos-build` (the tests and programs of `coganchor`, `hmz-connector`, `hmz-wire` and `hmz-daemon`), and then, several at a time, `runtime/macos-rust` (those tests, each executable in a home of its own), `runtime/macos-desktop` (the tests of `hmz-desktop`, its app and headless DMG), and all Python package and topic suites |
-| `windows-0` | `windows-latest` | `runtime/windows-desktop` (`hmz-desktop` Rust checks + NSIS installer) |
+| `macos-0` | `macos-latest` | alone: `runtime/macos-build` (the programs and tests that the others run); at once: `e2e/macos` (the scenes of `tests/e2e/docs/` named in `MAC_SCENES`: a stand-in agent's work is run, stopped, put back and shared between worktrees), `runtime/macos-desktop` (the app and its headless DMG), `runtime/macos-tests` (what a Mac alone has: Seatbelt, how its processes end, a second launch of the app) |
+| `windows-0` | `windows-latest` | at once: `runtime/windows-desktop` (the NSIS installer; what it installs is started, shows its page and is uninstalled) and `runtime/windows-lint` (`clippy` of `hmz-desktop`) |
+
+macOS and Windows run what is theirs alone, and some tests from end to end. **What Linux runs too, unit
+and integration tests above all, is not run there.** `.github/scripts/mac_tests.py` finds a Mac's own tests in
+the source: Rust ones that a `cfg` leaves out everywhere else, and Python ones that are skipped
+everywhere else. Write one like that and it is run. `hmz-desktop` has no unit tests.
 
 To rebalance runtime durations or add an Ubuntu runtime (for example `ubuntu-9`), edit only the
 `RUNTIMES` map in `full-check.yml`'s `dispatch` job; `run` and `analyze` pick up the change
-automatically and `test_core_ci_filters.py` verifies complete coverage across Ubuntu and macOS.
+automatically and `test_core_ci_filters.py` verifies complete coverage by Ubuntu.
 macOS and Windows keep one runtime each, which the same test holds.
 
 Inside each `run (<id>)` job, `.github/scripts/ci-run-task.sh report` runs every assigned task to
@@ -95,19 +100,15 @@ completion without early-stop (`set +e`), writes `results/<id>.json` (per-task s
 duration, and bounded failure log tail), and uploads it (`if: always()`). The JSON is written anew after
 each task, so that a job cut off by its limit still reports what had ended.
 
-A runtime with `at_once` runs its first task by itself, which builds what the others run, and then so
-many of the rest at a time, taken in the order they are listed: put the longest first. Each is printed
-whole once it has ended, after a line `Running <task>` as it begins, and is reported by itself.
-`macos-0` alone does so, since all it has must fit into one job on 3 cores.
+Every runtime with several tasks runs `at_once` of them at a time, in the order they are listed: put the
+longest first. The first `alone` of them run before that, one after another: name one there only where it
+changes the machine, the checkout or the programs that others run. Each of the others is printed whole
+once it has ended, after a line `Running <task>` as it begins, and every one is reported by itself.
 
-What hangs on `macos-0` is named, with what it had printed, by three limits, each before the next:
+What hangs on `macos-0` is named, with what it had printed, once `within` seconds are over, 5 minutes
+before the job's `timeout`. A task there is no time left for fails with `never ran`.
 
-- `MAC_EACH_WITHIN` for one test executable of `runtime/macos-rust`, and pytest's 300 seconds for one
-  test of a Python suite;
-- `mac_within` of `ci-run-task.sh` for a task. The executables of `runtime/macos-rust` get a minute less
-  between them, after which what still runs is ended and what never began is listed;
-- `within` of the runtime for all its tasks, 5 minutes less than the job's `timeout`. A task there is no
-  time left for fails with `never ran`.
+The scripts of the workflows are in `.github/scripts/`, and no step of a workflow holds one.
 
 `runtime/macos-lint` runs its `clippy` through `.github/scripts/for_a_mac.py`, on Linux. `rustc` reads
 the same code for the same target as on a Mac, `cfg` by `cfg`; the C that some build scripts compile is
