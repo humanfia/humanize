@@ -359,7 +359,7 @@ def test_her_conversations_are_listed_as_a_chat_app_lists_them(
         expect(menu.get_by_role("menuitem")).to_have_text(
             ["Pin", "Mark as unread", "Delete"]
         )
-        assert menu.evaluate("(el) => getComputedStyle(el).boxShadow") == "none"
+        expect(menu).to_have_css("box-shadow", "none")
         menu.get_by_role("menuitem", name="Pin").click()
         # Pinned, it is first, and says so.
         assert _titles(drawer)[0] == "Stop the refactor"
