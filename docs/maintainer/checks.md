@@ -28,9 +28,28 @@ changed:
 | packaging or `README.md` | `uv build --package <name> --no-sources` for the package, then `uvx twine check --strict dist/*`; for `hmz-daemon`, [its wheel](releasing.md#hmz-daemon-s-wheels) |
 | a path an end-to-end test covers | that one file, such as `uv run pytest tests/e2e/test_flows_ralph.py` |
 
-Much of `coganchor` (the supervisor, Landlock, seccomp) runs only on Linux. From a Mac, or any
-machine with Docker, `packages/hmz-coganchor/dev/linux-test.sh [pytest arguments]` runs the crate's
-checks in a Linux container, then pytest against the binary it built.
+Much of `coganchor` (the supervisor, Landlock, seccomp) runs only on Linux. CI runs its tests on clean
+machines: `packages/hmz-coganchor/ci/in-container.sh` runs a command in a new Docker container, which is
+gone when the command has ended. On a Linux machine with Docker, run them as CI does, each Rust test
+executable in a container of its own, and a run of pytest in one. A container has the kernel of your
+machine, and some tests want of it what the first line says, which is there on Ubuntu alone:
+
+```sh
+sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0  # until you restart it
+uv sync --all-extras --managed-python
+cargo build --locked -p coganchor -p hmz-connector -p hmz-daemon
+clean=packages/hmz-coganchor/ci/in-container.sh
+cargo test --locked -p coganchor --config "target.'cfg(unix)'.runner = '$clean'"
+"$clean" uv run pytest packages/hmz-coganchor/tests/unit packages/hmz-coganchor/tests/integration
+```
+
+What is built outside has to start inside, so your glibc may be no newer than that of the image, which
+is Ubuntu's of `packages/hmz-coganchor/ci/Dockerfile`; building the image says so. A container is
+refused where a test would be skipped in it, with what is missing.
+
+On a Mac this does not work: what cargo builds there does not run in a Linux container. A Mac runs the
+tests that it can by `cargo test` alone, and those of Linux are run by CI, or in a Linux virtual machine
+with Docker, by the commands above.
 
 To open the desktop app from a checkout, with this checkout's `hmz` named as the key `hmz` of the
 app's `config.json` (on macOS; it names the `hmz` of an installed app too, until you delete it):

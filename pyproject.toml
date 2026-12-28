@@ -179,6 +179,7 @@ ignore = [
 "packages/hmz-daemon/tests/differential/olden/drawn_head.py" = [
     "ANN", "ASYNC240", "BLE001", "F401", "N818", "PTH123",
 ]
+"packages/hmz-coganchor/ci/*.py" = ["INP001", "T201"]
 # What the old daemon's own functions say, the private ones too, of random input that is no secret.
 "packages/hmz-daemon/tests/catalogue/oracle.py" = ["INP001", "S311", "SLF001", "T201"]
 # Humanize's own env drivers are packages of their own, each loaded from its directory by the

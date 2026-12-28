@@ -103,9 +103,9 @@ jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" \
       | (hit("debug-bins") or hit("pkg-hmz-coganchor")) as $i
       | if ($rs or $u or $i) then
           [item("hmz-coganchor"; "hmz-coganchor"; {
-            timeout: 30, needs_uv: ($u or $i), needs_rust: $rs,
+            timeout: 30, needs_uv: true, needs_rust: $rs,
             rust_cache_key: "coganchor-native",
-            needs_debug_bins: $i, needs_bwrap: $i,
+            needs_debug_bins: $i,
             run_rust: $rs, run_unit: $u, run_int: $i
           })]
         else [] end)
