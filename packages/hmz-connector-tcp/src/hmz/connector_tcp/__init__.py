@@ -363,8 +363,6 @@ class TcpConnector:
                 daemon=True,
             ).start()
             splice(secured, SocketPipe(ingress, trusted=False))
-            secured = None
-            ingress = None
         except (OSError, RuntimeError) as why:
             _log.warning("a TCP client could not be carried to ingress: %s", why)
         finally:
