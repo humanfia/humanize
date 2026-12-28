@@ -18,32 +18,32 @@ anyhow = "1"
 async-trait = "0.1"
 base64 = "0.23"
 bytes = "1"
-chacha20poly1305 = "0.10"
+chacha20poly1305 = "0.11"
 ciborium = "0.2"
 clap = { version = "4", features = ["derive"] }
 data-encoding = "2"
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 hex = "0.4"
 hkdf = "0.13"
 hmac = "0.13"
-k256 = { version = "0.13", features = ["schnorr"] }
+k256 = { version = "0.14", features = ["schnorr"] }
 nix = { version = "0.32", features = ["fs", "net", "signal", "socket", "user"] }
 openssl = { version = "0.10", features = ["vendored"] }
 rand = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
-rumqttc = { version = "0.24", default-features = false, features = ["use-rustls"] }
+rumqttc = { version = "0.25", default-features = false, features = ["use-rustls"] }
 rustls-native-certs = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha1 = "0.10"
+sha1 = "0.11"
 sha2 = "0.11"
 socket2 = { version = "0.6", features = ["all"] }
 time = { version = "0.3", features = ["macros", "parsing"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "io-std", "fs", "process", "macros", "sync", "time", "signal"] }
 tokio-openssl = "0.6"
-tokio-tungstenite = { version = "0.26", features = ["rustls-tls-native-roots"] }
-toml = "0.8"
+tokio-tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
+toml = "1.1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }
 webrtc = "0.21"
