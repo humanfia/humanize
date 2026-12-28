@@ -176,7 +176,10 @@ class Shape:
 
 
 class Shapes:
-    """What a contract says of every message, out of the file `tools/wire_shapes.py` writes."""
+    """What a contract says of every message.
+
+    Out of the file `packages/hmz-flowrt/scripts/wire_shapes.py` writes.
+    """
 
     def __init__(self, at: Traversable) -> None:
         self._said: dict[str, Any] = json.loads(at.read_text(encoding="utf-8"))

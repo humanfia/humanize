@@ -61,7 +61,8 @@ wheels() {
   for platform in linux-x86_64 linux-aarch64 darwin-x86_64 darwin-aarch64; do
     mkdir "daemons/$platform"
     tar -C "daemons/$platform" -xzf "daemons/hmz-daemon-$VERSION-$platform.tar.gz"
-    python3 tools/daemon_wheel.py --out-dir dist "daemons/$platform/hmz-daemon"
+    python3 packages/hmz-daemon/scripts/daemon_wheel.py --out-dir dist \
+      "daemons/$platform/hmz-daemon"
   done
 }
 

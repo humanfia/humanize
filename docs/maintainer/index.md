@@ -28,8 +28,9 @@ maintainer asked for that change.
 
 ## What the code is held to
 
-- `pyright` in strict mode over `packages/`, `tests/` and `tools/`. `# type: ignore` is switched off: a
-  suppression names a pyright rule.
+- `pyright` in strict mode over what `[tool.pyright]` in `pyproject.toml` lists: nearly all the
+  Python of `packages/` and `tests/`. `# type: ignore` is switched off: a suppression names a
+  pyright rule.
 - `ruff` with every rule on, less the ones `pyproject.toml` gives a written reason for.
 - Google-style docstrings, and type annotations everywhere.
 - Popular, well-maintained libraries before a custom implementation.

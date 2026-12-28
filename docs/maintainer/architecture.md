@@ -28,7 +28,8 @@ have the rest.
 | `tests/` | The single root test directory ([where a test goes](tests.md)): `tests/support/` holds shared test infrastructure (`suite.py`, `daemons.py`, `homes.py`, `standing.py`, `held.py`, `unit.py`, `integration.py`, `flows/`, doubles); `tests/integration/` holds cross-package integration tests and workspace-level governance tests; `tests/e2e/` holds end-to-end tests (real agents on real tasks, Playwright web tests in `tests/e2e/web/`, docs picture scenes in `tests/e2e/docs/`, example drivers in `tests/e2e/envdrivers/` and `tests/e2e/harnessdrivers/`), some of which run in `full-check.yml` ([which](tests.md)) and none on a pull request. Single-package unit and integration tests live inside each `packages/<pkg>/tests/` |
 | `Cargo.toml` | The Cargo workspace of `packages/hmz-coganchor`, `packages/hmz-connector`, `packages/hmz-daemon`, `packages/hmz-wire` and `packages/hmz-desktop/src-tauri`: one `Cargo.lock`, one `target/`, and the profiles each is released with |
 | `docs/` | The documentation site |
-| `tools/` | Scripts: `cli_reference.py`, the CLI reference's writer; `protocol_versions.py`, protocol version sync; `wire_shapes.py`, which writes what stands where in a contract's messages into the Python that speaks it; and `daemon_wheel.py`, which puts a built `hmz-daemon` into its platform's wheel |
+| `packages/*/scripts/` | What is run by hand or by a release for the package it is in, which does not ship it: `cli_reference.py` of `hmz-cli`, the CLI reference's writer; `wire_shapes.py` of `hmz-flowrt`, which writes what stands where in a contract's messages into the Python that speaks it; `daemon_wheel.py` of `hmz-daemon`, which puts a built `hmz-daemon` into its platform's wheel; and those that build the installers of `hmz-desktop` |
+| `.github/scripts/` | What CI and a release run, and `protocol_versions.py`, protocol version sync, whose protocols are of no one package |
 | `pyproject.toml`, `uv.lock` | The uv workspace of the 9 PyPI packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree. Its `addopts` load `tests/support/suite.py`, and so `tests/support/{daemons,homes,unit,integration}.py`, for `packages/*/tests/` and `tests/` |
 | `package.json`, `pnpm-workspace.yaml` | The pnpm workspace of `packages/hmz-sdk-javascript`, `packages/hmz-web`, `packages/hmz-desktop` and `docs/`, on one `pnpm-lock.yaml` |
 
@@ -71,10 +72,10 @@ build reads it.
 Each protocol's version is said once, by what answers to it: the daemon's in
 `packages/hmz-daemon/src/rpc/mod.rs`, the controller's in
 `packages/hmz-coganchor/src/controller/mod.rs`, the node channel's in
-`packages/hmz-coganchor/src/node/control.rs`. `tools/protocol_versions.py` writes it wherever
-else it is stated: the protocol documents, `@humanfia/hmz-sdk`, the Python packages,
-and the docs. Change the owner's line, run the tool, and
-`tests/integration/test_core_protocol_versions.py` holds every copy to it.
+`packages/hmz-coganchor/src/node/control.rs`.
+`.github/scripts/protocol_versions.py` writes it wherever else it is stated: the protocol
+documents, `@humanfia/hmz-sdk`, the Python packages, and the docs. Change the owner's line, run
+the script, and `tests/integration/test_core_protocol_versions.py` holds every copy to it.
 
 ### coganchor
 

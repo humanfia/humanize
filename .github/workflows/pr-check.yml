@@ -263,10 +263,8 @@ jobs:
               - packages/hmz-connector/src/**
               - packages/hmz-desktop/src-tauri/src/**
               - packages/hmz-desktop/src-tauri/tauri.conf.json
-              - tools/cli_reference.py
-              - tools/daemon_wheel.py
-              - tools/protocol_versions.py
-              - tools/wire_shapes.py
+              - packages/hmz-cli/scripts/cli_reference.py
+              - packages/hmz-flowrt/scripts/wire_shapes.py
               - protocol/daemon/asyncapi.yaml
               - protocol/connector/asyncapi.yaml
               - protocol/web/openapi.yaml
@@ -290,6 +288,7 @@ jobs:
               - .github/scripts/limited.py
               - .github/scripts/linux-tools.sh
               - .github/scripts/mac_tests.py
+              - .github/scripts/protocol_versions.py
               - .github/scripts/shared_directory.py
               - .github/scripts/side_by_side.py
               - .github/scripts/static-program.sh

@@ -1,6 +1,7 @@
 # The wheel `hmz-daemon` is installed from: the one program, put with the other programs of the
 # environment, beside the `python3` that has the flows and drivers it runs. There is no module in
-# it, and the drivers come with `hmz`: `hmz-drivers` depends on this one, not the reverse. `tools/daemon_wheel.py` builds the wheel of a platform around the program built for it; one
+# it, and the drivers come with `hmz`: `hmz-drivers` depends on this one, not the reverse.
+# `scripts/daemon_wheel.py` builds the wheel of a platform around the program built for it; one
 # built from here alone has no program, and is what a checkout installs, whose own is in `target/`.
 [project]
 name = "hmz-daemon"
