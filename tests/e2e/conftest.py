@@ -5,9 +5,9 @@ and left out of a plain `uv run pytest`; run one by naming it, e.g.
 `uv run pytest tests/e2e/test_flows_ralph.py`. A test skips, saying why, where what it
 needs -- a CLI, its sign-in, docker, ssh -- is not on this machine.
 
-`hmz/tests/homes.py` still keeps each test's Humanize home, daemon and temp dir its own,
-as the root conftest loads it; the CLIs' own sign-ins are used in place, never copied. Humanize
-ships no flow, so the loops the tests run are installed into that home out of the real
+`tests/support/homes.py` still keeps each test's Humanize home, daemon and temp dir its own,
+as `tests/support/suite.py` loads it; the CLIs' own sign-ins are used in place, never copied.
+Humanize ships no flow, so the loops the tests run are installed into that home out of the real
 official index, as anybody's are.
 """
 

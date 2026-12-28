@@ -70,7 +70,7 @@ jobs:
               - uv.lock
               - packages/hmz/src/hmz/*
               - packages/hmz-web/src/hmz/web/static/i18n/**
-              - conftest.py
+              - tests/support/suite.py
               - tests/support/homes.py
               - tests/support/integration.py
               - tests/support/flows/**
@@ -246,6 +246,9 @@ jobs:
               - packages/hmz-sdk-javascript/**
               - packages/hmz*/tests/**
               - tests/**
+              - "**/{pyproject,pytest,.pytest}.toml"
+              - "**/{pytest,.pytest,tox}.ini"
+              - "**/setup.cfg"
               - protocol/*/behavior.md
               - protocol/cli/**
               - protocol/daemon/schemas/settings.schema.json

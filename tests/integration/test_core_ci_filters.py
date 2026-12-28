@@ -265,11 +265,24 @@ def test_the_core_topic_runs_when_a_file_its_tests_name_changed() -> None:
     assert sorted(n for n in named if not any(f.fullmatch(n) for f in filters)) == []
 
 
+def test_the_core_topic_runs_when_pytest_is_configured_anywhere() -> None:
+    """`test_core_suite.py` finds a second configuration, which would leave its guard out."""
+    filters = _filters()["integration-core"]
+    names = (
+        *("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini"),
+        *("pyproject.toml", "tox.ini", "setup.cfg"),
+    )
+    places = ("", "packages/", "packages/hmz-cli/", "docs/deeper/")
+    added = [f"{place}{name}" for place in places for name in names]
+
+    assert [one for one in added if not any(f.fullmatch(one) for f in filters)] == []
+
+
 @pytest.mark.parametrize("topic", TOPICS)
 def test_a_topic_runs_when_what_its_tests_import_changed(topic: str) -> None:
     filters = _filters()[f"integration-{topic}"]
     runs = {
-        "conftest.py",
+        "tests/support/suite.py",
         "tests/support/homes.py",
         "tests/support/integration.py",
         "tests/support/flows/loop/__init__.py",
@@ -292,7 +305,7 @@ def test_a_package_integration_suite_runs_when_what_it_imports_changed(
 ) -> None:
     filters = _filters()[f"pkg-{package}"]
     runs = {
-        "conftest.py",
+        "tests/support/suite.py",
         "tests/support/homes.py",
         "tests/support/integration.py",
         "tests/support/flows/loop/__init__.py",
@@ -317,7 +330,7 @@ def test_a_package_runs_when_what_every_unit_test_starts_from_changed(
 ) -> None:
     filters = _filters()[f"unit-{package}"]
     runs = {
-        "conftest.py",
+        "tests/support/suite.py",
         "tests/support/homes.py",
         "tests/support/unit.py",
         "tests/support/standing.py",

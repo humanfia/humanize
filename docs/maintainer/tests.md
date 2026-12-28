@@ -27,8 +27,8 @@ directory. The directory decides when a test runs; there is no marker to write.
   daemon's tests drive the built `hmz-daemon` over its socket.
 - JavaScript tests live in `packages/hmz-web/tests/` (`node --test 'packages/hmz-web/tests/*.test.mjs'`)
   and `packages/hmz-sdk-javascript/tests/` (`node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'`).
-- Shared Python test infrastructure (`daemons.py`, `homes.py`, `standing.py`, `held.py`, `unit.py`,
-  `integration.py`, `flows/`, doubles) lives in `tests/support/`.
+- Shared Python test infrastructure (`suite.py`, `daemons.py`, `homes.py`, `standing.py`,
+  `held.py`, `unit.py`, `integration.py`, `flows/`, doubles) lives in `tests/support/`.
 - The tests of `tests/` reach the daemon through its clients, its socket and its files, and run
   this checkout's Rust one. Pass `--daemon=python` to run the Python one of `target/oracle`,
   which says what the Rust one is to do. `tests/support/due.tsv` names the tests the Rust daemon
@@ -43,9 +43,15 @@ directory. The directory decides when a test runs; there is no marker to write.
   read, or package dependency boundary is violated.
 - Every test runs with its own `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`,
   `XDG_CACHE_HOME`, `HOME` and `TMPDIR`. A test that writes into your real Humanize directories
-  or `~/.hmz` fails the run: `tests/support/homes.py`, which the root `conftest.py` loads for
-  every test tree, sees to it. A scratch script outside `tests/` and `packages/*/tests/` sets
+  or `~/.hmz` fails the run: `tests/support/homes.py`, which `tests/support/suite.py` loads
+  for every test tree, sees to it. A scratch script outside `tests/` and `packages/*/tests/` sets
   them itself.
+- `addopts` of the root `pyproject.toml` is all that loads `tests/support/suite.py`
+  (`-p tests.support.suite`), so never run pytest with `-o addopts=` or with `-c` and another
+  file: either takes the guard away, and the tests can reach your real home, runtime directory and
+  daemon. For the same reason no package or subdirectory has a pytest configuration of its own
+  (`[tool.pytest]`, `pytest.ini`, `pytest.toml`, `tox.ini`, `setup.cfg`), which
+  `tests/integration/test_core_suite.py` holds.
 - The TCP fixtures use `doubles_daemon.serve_tcp` to run `hmz ctl run` with a standalone TCP
   connector (`hmz-connector tcp`) without a controlling terminal and with a stand-in login shell.
   The daemon environment test supplies a profile of its own and checks its exports.
