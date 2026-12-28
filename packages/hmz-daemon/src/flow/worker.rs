@@ -23,7 +23,7 @@ use crate::going::Held;
 use crate::lifecycle::logs;
 use crate::places::Places;
 pub use crate::plugins::WORKS as PYTHON;
-use crate::plugins::{python as interpreter, started};
+use crate::plugins::{Python, is_our_worker, python as interpreter, started};
 use crate::seam::Failure;
 use crate::seam::flow::Found;
 use crate::seam::reach::Clock;
@@ -62,8 +62,10 @@ pub struct Worker {
     clock: Arc<dyn Clock>,
     /// Shut before the worker is waited for where it is to have no further answer.
     socket: Option<Socket>,
+    /// What it was started with, of one on this machine.
+    launch: Option<Launch>,
     /// Has this process stay for it.
-    _held: Held,
+    held: Held,
     /// What asks whether all it printed was passed on, of one on this machine.
     catches: Option<mpsc::UnboundedSender<oneshot::Sender<()>>>,
 }
@@ -75,31 +77,41 @@ enum Process {
 }
 
 /// What is run for a flow, and in which directory.
-struct Launch {
-    program: PathBuf,
-    args: Vec<String>,
-    cwd: Option<PathBuf>,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Launch {
+    pub program: PathBuf,
+    pub args: Vec<String>,
+    pub cwd: Option<PathBuf>,
+    /// The interpreter, where it is the worker Humanize brings.
+    pub ours: Option<Python>,
 }
 
-async fn launch(flow: &Found, workspace: Option<&Path>) -> Result<Launch, Failure> {
+pub async fn launch(flow: &Found, workspace: Option<&Path>) -> Result<Launch, Failure> {
     if flow.format == "0" {
         // The first time it is looked for, one or more are started to ask.
         let python = tokio::task::spawn_blocking(interpreter).await;
         let python = python.map_err(unstarted)?.map_err(unstarted)?;
         return Ok(Launch {
-            program: python.program,
+            program: python.program.clone(),
             args: PYTHON.map(str::to_owned).into(),
             cwd: workspace.map(Path::to_owned),
+            ours: Some(python),
         });
     }
     let (home, command) = (flow.at.clone(), command(flow)?.to_vec());
     // An interpreter may be looked for here too.
-    let started = tokio::task::spawn_blocking(move || started(&home, &command)).await;
-    let (program, args) = started.map_err(unstarted)?.map_err(unstarted)?;
+    let started = tokio::task::spawn_blocking(move || {
+        let is_ours = is_our_worker(&home, &command);
+        let (program, args) = started(&home, &command)?;
+        let ours = is_ours.then(interpreter).transpose()?;
+        Ok::<_, String>((program, args, ours))
+    });
+    let (program, args, ours) = started.await.map_err(unstarted)?.map_err(unstarted)?;
     Ok(Launch {
         program,
         args,
         cwd: Some(flow.at.clone()),
+        ours,
     })
 }
 
@@ -117,8 +129,8 @@ impl Worker {
     pub async fn here(
         flow: &Found,
         workspace: Option<&Path>,
-        (places, clock): (&Places, Arc<dyn Clock>),
-        (talk, dispatch): (Arc<Talk>, Arc<dyn Dispatch>),
+        with: (&Places, Arc<dyn Clock>),
+        serves: (Arc<Talk>, Arc<dyn Dispatch>),
         prints: Prints,
         workers: &Workers,
     ) -> Result<Self, Failure> {
@@ -128,7 +140,19 @@ impl Worker {
             () = workers.over() => return Err(over()),
             launch = launch(flow, workspace) => launch?,
         };
-        let socket = Socket::open(&places.machine, &workers.whose, talk.clone(), dispatch);
+        let held = (workers.whose.as_str(), held);
+        Self::starts((&flow.named, &launch), with, serves, prints, held)
+    }
+
+    /// Starts one for the flow it is `named` by, its socket `whose` and counted by `held`.
+    pub(super) fn starts(
+        (named, launch): (&str, &Launch),
+        (places, clock): (&Places, Arc<dyn Clock>),
+        (talk, dispatch): (Arc<Talk>, Arc<dyn Dispatch>),
+        prints: Prints,
+        (whose, held): (&str, Held),
+    ) -> Result<Self, Failure> {
+        let socket = Socket::open(&places.machine, whose, talk.clone(), dispatch);
         let socket = socket.map_err(|why| {
             unstarted(format!(
                 "The socket of the flow's worker cannot be made: {why}"
@@ -153,8 +177,7 @@ impl Worker {
         let (mut child, own) = own::starts(&mut command).map_err(|why| {
             let program = launch.program.display();
             unstarted(format!(
-                "The worker of {} cannot be started: {program}: {why}",
-                flow.named
+                "The worker of {named} cannot be started: {program}: {why}"
             ))
         })?;
         let pid = child.id().and_then(|one| i32::try_from(one).ok());
@@ -173,7 +196,8 @@ impl Worker {
             clock,
             socket: Some(socket),
             catches: Some(catches),
-            _held: held,
+            launch: Some(launch.clone()),
+            held,
         })
     }
 
@@ -192,8 +216,20 @@ impl Worker {
             clock,
             socket: None,
             catches: None,
-            _held: held,
+            launch: None,
+            held,
         }
+    }
+
+    /// What another is started with that is to be as this one, where that is the worker Humanize
+    /// brings, on this machine: any other may do whatever its flow has it do as it starts.
+    pub fn again(&self) -> Option<Launch> {
+        self.launch.clone().filter(|one| one.ours.is_some())
+    }
+
+    /// Has it counted by this in place of what it was by.
+    pub fn counts_as(&mut self, held: Held) {
+        self.held = held;
     }
 
     /// Waits for it to take its first call: refused where it never does.

@@ -25,10 +25,11 @@ const ANSWERING: Duration = Duration::from_secs(20);
 /// short enough for whoever installs the packages into one, which leaves its file as it was.
 const AGAIN: Duration = Duration::from_secs(10);
 
-/// Prints where Humanize's own drivers are, where both packages are installed, and which Python it
-/// is.
+/// Prints where Humanize's own drivers are, where both packages are installed and where packages are
+/// looked for, and which Python it is. Of the last it says all or nothing: those directories of its
+/// own that it would look in were they there are among them, and one that is no text is told nobody.
 const ASKS: &str = r#"
-import importlib.util as u, json, platform, sys
+import importlib.util as u, json, platform, site, sys
 def at(name):
     try:
         one = u.find_spec(name)
@@ -36,6 +37,11 @@ def at(name):
         return None
     return next(iter(one.submodule_search_locations or []), None) if one else None
 said = {one: at(one) for one in ("hmz.flows", "hmz.drivers", "hmz.harnessdrivers", "hmz.envdrivers")}
+try:
+    own = site.getsitepackages() + [site.getusersitepackages()] * bool(site.ENABLE_USER_SITE)
+    said["path"] = [one.encode().decode() for one in sys.path + own]
+except (AttributeError, UnicodeError):
+    pass
 said["version"] = platform.python_version()
 said["implementation"] = sys.implementation.name
 said["platform"] = f"{sys.platform}-{platform.machine()}"
@@ -46,6 +52,10 @@ json.dump(said, sys.stdout)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Python {
     pub program: PathBuf,
+    /// The directory of the package `hmz.flows`, and those it looks for packages in, whether or not
+    /// they are there: none where it did not say.
+    pub flows: PathBuf,
+    pub path: Vec<PathBuf>,
     /// The directories of the packages `hmz.harnessdrivers` and `hmz.envdrivers`.
     pub harnessdrivers: PathBuf,
     pub envdrivers: PathBuf,
@@ -218,11 +228,14 @@ fn asked(program: &Path) -> Result<Python, Unstarted> {
         let at = text(name).map(PathBuf::from);
         at.ok_or_else(|| format!("it has no {package}"))
     };
-    at("hmz.flows", "hmz-flowrt")?;
+    let flows = at("hmz.flows", "hmz-flowrt")?;
     at("hmz.drivers", "hmz-drivers")?;
     let which = |name: &str| text(name).ok_or_else(|| format!("it did not say its {name}"));
+    let path = answer["path"].as_array().into_iter().flatten();
     Ok(Python {
         program: program.to_owned(),
+        flows,
+        path: path.filter_map(Value::as_str).map(PathBuf::from).collect(),
         harnessdrivers: at("hmz.harnessdrivers", "hmz-drivers")?,
         envdrivers: at("hmz.envdrivers", "hmz-drivers")?,
         version: which("version")?,

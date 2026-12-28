@@ -52,6 +52,8 @@ mod tests {
     fn a_site_is_named_as_the_host_names_it() {
         let python = Python {
             program: PathBuf::new(),
+            flows: PathBuf::new(),
+            path: Vec::new(),
             harnessdrivers: PathBuf::new(),
             envdrivers: PathBuf::new(),
             version: "3.12.7".into(),

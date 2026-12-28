@@ -19,7 +19,7 @@ use serde_json::Value;
 
 pub use driven::{Unusable, Wanted, is_unprepared};
 pub use process::Process;
-pub use programs::{WORKS, started};
+pub use programs::{WORKS, is_our_worker, started};
 pub use python::{FILLED_IN, NAMED, Python, fills_in, find as python, takes_filled_in};
 pub use shipped::{lacks, missing_envs};
 

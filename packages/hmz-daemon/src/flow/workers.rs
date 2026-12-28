@@ -6,6 +6,7 @@ use hmz_wire::flow::ErrorKind;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 use super::failing::failure;
+use super::spare::{After, Ahead};
 use crate::api::{DaemonApp, Part};
 use crate::going::{Going, Held};
 use crate::seam::Failure;
@@ -21,11 +22,13 @@ pub struct Workers {
     /// What the sockets they call back on are named by, so that those of a process that was killed
     /// are known for its own.
     pub whose: String,
+    /// Those started before anybody asked anything of one, which are none of `there`.
+    pub(super) ahead: Ahead,
 }
 
 impl Part for Workers {
     fn new(_app: &DaemonApp) -> Self {
-        Self::of(DAEMON)
+        Self::of(DAEMON).ahead_after(After::Questions)
     }
 }
 
@@ -37,17 +40,32 @@ impl Workers {
         }
     }
 
+    /// The same, which start the next one ahead after something.
+    pub fn ahead_after(mut self, after: After) -> Self {
+        self.ahead.after = after;
+        self
+    }
+
+    pub(super) fn starts_after(&self, what: After) -> bool {
+        self.ahead.after == what
+    }
+
     /// Counts one, for as long as this is held: refused once they are over.
     pub fn hold(&self) -> Result<Held, Failure> {
         // Counted first, so that whoever ends them waits for it or this sees that they are over.
         let held = self.there.hold();
-        if self.over.is_cancelled() {
+        if self.is_over() {
             return Err(over());
         }
         Ok(held)
     }
 
-    /// For how long each has been gone, or None while one is there.
+    pub(super) fn is_over(&self) -> bool {
+        self.over.is_cancelled()
+    }
+
+    /// For how long each has been gone, or None while one is there. One that was started ahead and
+    /// is asked nothing yet is none to stay for.
     pub fn gone(&self) -> Option<Duration> {
         self.there.over()
     }
@@ -61,7 +79,7 @@ impl Workers {
     /// is killed that is still there 20 s after.
     pub async fn end(&self) {
         self.over.cancel();
-        self.there.ended().await;
+        tokio::join!(self.there.ended(), self.ahead.there.ended());
     }
 }
 

@@ -9,6 +9,13 @@ const WORKER: &str = "hmz-flowrt-worker";
 /// What an interpreter that has `hmz-flowrt` is that worker by.
 pub const WORKS: [&str; 2] = ["-Pm", "hmz.flows.worker"];
 
+/// Whether a command of the package kept in `home` is Humanize's own worker, and no program of the
+/// package's by that name.
+pub fn is_our_worker(home: &Path, command: &[String]) -> bool {
+    let named = command.first();
+    named.is_some_and(|named| named == WORKER && !home.join(named).is_file())
+}
+
 /// The program and the arguments a command of the package kept in `home` is started by: a program
 /// of the package's own, or else one on `PATH`.
 ///
@@ -21,7 +28,7 @@ pub fn started(home: &Path, command: &[String]) -> Result<(PathBuf, Vec<String>)
     if own.is_file() {
         return Ok((own, args.to_vec()));
     }
-    if named != WORKER {
+    if !is_our_worker(home, command) {
         return Ok((named.into(), args.to_vec()));
     }
     let works = WORKS.map(str::to_owned).into_iter();

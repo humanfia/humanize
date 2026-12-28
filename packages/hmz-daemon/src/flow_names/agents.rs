@@ -205,6 +205,8 @@ mod tests {
     fn python() -> Python {
         Python {
             program: PathBuf::from("/a venv/bin/python3"),
+            flows: PathBuf::new(),
+            path: Vec::new(),
             harnessdrivers: PathBuf::new(),
             envdrivers: PathBuf::new(),
             version: String::new(),

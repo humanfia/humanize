@@ -35,6 +35,7 @@ mod scan;
 mod sessions;
 mod skills;
 mod socket;
+mod spare;
 mod speaker;
 mod spending;
 mod starting;
@@ -51,6 +52,7 @@ pub use declares::Declaring;
 pub use loading::Epics;
 pub use ready::{Printed, Ready};
 pub use socket::left as sockets_left;
+pub use spare::After;
 pub use workers::{DAEMON, Workers};
 
 #[cfg(test)]
