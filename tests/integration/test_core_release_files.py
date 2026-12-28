@@ -22,6 +22,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 
+SCRIPTS = ROOT / ".github/scripts"
+
 _PROJECTS = [
     tomllib.loads(one.read_text())["project"]
     for one in (ROOT / "packages").glob("*/pyproject.toml")
@@ -76,10 +78,25 @@ def _jobs() -> dict[str, Any]:
     return cast("dict[str, Any]", workflow["jobs"])
 
 
-def _script(job: str, step: str) -> str:
-    """What a named step of a job runs."""
+def _runs(job: str, step: str) -> str:
+    """The line a named step of a job is."""
     (found,) = (one for one in _jobs()[job]["steps"] if one.get("name") == step)
     return cast("str", found["run"])
+
+
+def _whole(run: str) -> str:
+    """What a step runs, with that of each command of `.github/scripts` it is."""
+    for script, command in re.findall(
+        r"\.github/scripts/(release-(?:build|publish)\.sh) ([\w-]+)", run
+    ):
+        said = (SCRIPTS / script).read_text()
+        (does,) = re.findall(
+            rf"^{command.replace('-', '_')}\(\) \{{\n(.*?)^\}}$",
+            said,
+            re.MULTILINE | re.DOTALL,
+        )
+        run += does
+    return run
 
 
 def _named(script: str) -> set[str]:
@@ -111,11 +128,13 @@ def test_every_package_is_uploaded_once_and_after_what_it_depends_on() -> None:
 
 
 def test_every_package_is_built_and_pinned_to_the_release() -> None:
-    script = _script("build", "Build the wheels and the sdists")
+    script = _whole(_runs("build", "Build the wheels and the sdists"))
     # The daemon's wheels are of programs already built, and no sdist could hold one.
     assert _named(script) == PACKAGES - {"hmz-daemon"}
     assert "tools/daemon_wheel.py" in script
-    (first_party,) = re.findall(r"first_party = \{([^}]*)\}", script)
+    assert ".github/scripts/release-stamp.py" in script
+    stamp = (SCRIPTS / "release-stamp.py").read_text()
+    (first_party,) = re.findall(r"first_party = \{([^}]*)\}", stamp)
     # Every one but `hmz`, which no other needs.
     assert set(re.findall(r'"([\w-]+)"', first_party)) == PACKAGES - {"hmz"}
 
@@ -135,7 +154,7 @@ def test_what_is_built_on_a_mac_runs_from_the_oldest_macos_there_is_a_wheel_for(
         rows = job.get("strategy", {}).get("matrix", {}).get("include", [])
         if not any("macos" in on for on in (job.get("runs-on", ""), *map(str, rows))):
             continue
-        script = "\n".join(step.get("run", "") for step in job["steps"])
+        script = "\n".join(_whole(step.get("run", "")) for step in job["steps"])
         if "cargo build" in script:
             oldest[name] = job.get("env", {}).get("MACOSX_DEPLOYMENT_TARGET")
         elif "tauri build" in script:
@@ -157,11 +176,71 @@ def test_what_is_built_on_a_mac_runs_from_the_oldest_macos_there_is_a_wheel_for(
         ("daemon", "hmz-daemon"),
     ],
 )
-def test_a_linux_program_is_checked_before_it_is_kept(job: str, program: str) -> None:
-    script = _script(job, "Build")
-    built = f"CARGO_PROFILE_RELEASE_STRIP=none cargo zigbuild --locked --release -p {program} "
-    checked = f'.github/scripts/static-program.sh "target/$TARGET/release/{program}"'
-    assert script.index(built) < script.index(checked) < script.index("mkdir -p")
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="the script is of the programs for Linux"
+)
+@pytest.mark.parametrize("passes", [True, False])
+def test_a_linux_program_is_checked_before_it_is_kept(
+    tmp_path: Path, job: str, program: str, passes: bool
+) -> None:
+    (manifest,) = (
+        one.relative_to(ROOT)
+        for one in (ROOT / "packages").glob("*/Cargo.toml")
+        if tomllib.loads(one.read_text())["package"]["name"] == program
+    )
+    crate, tools = (tmp_path / manifest).parent, tmp_path / "bin"
+    scripts, kept = tmp_path / ".github/scripts", tmp_path / "temp"
+    for made in (crate, tools, scripts, kept):
+        made.mkdir(parents=True)
+    for told in (manifest, Path("Cargo.lock")):
+        (tmp_path / told).write_text((ROOT / told).read_text())
+    (scripts / "release-build.sh").symlink_to(SCRIPTS / "release-build.sh")
+    for tool, does in (
+        (
+            tools / "cargo",
+            f"""echo "strip=$CARGO_PROFILE_RELEASE_STRIP cargo $*" >> did
+mkdir -p "target/$TARGET/release"
+echo it > "target/$TARGET/release/{program}\"""",
+        ),
+        (
+            scripts / "static-program.sh",
+            f'echo "checked $*" >> did; [ -z "$(ls temp)" ] && {str(passes).lower()}',
+        ),
+    ):
+        tool.write_text(f"#!/bin/sh\n{does}\n")
+        tool.chmod(0o755)
+    ran = subprocess.run(
+        ["bash", "-e", "-c", _runs(job, "Build")],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": f"{tools}:{os.environ['PATH']}",
+            "RUNNER_OS": "Linux",
+            "RUNNER_TEMP": str(kept),
+            "VERSION": VERSION,
+            "TARGET": "x86_64-unknown-linux-musl",
+            "PLATFORM": "linux-x86_64",
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    target = "x86_64-unknown-linux-musl"
+    assert (tmp_path / "did").read_text().splitlines() == [
+        f"strip=none cargo zigbuild --locked --release -p {program} --target {target}",
+        f"checked target/{target}/release/{program}",
+    ]
+    assert (ran.returncode == 0) == passes, ran.stderr
+    for told in (tmp_path / manifest, tmp_path / "Cargo.lock"):
+        assert f'name = "{program}"\nversion = "{VERSION}"\n' in told.read_text()
+    held = {one.relative_to(kept).as_posix() for one in kept.rglob("*.*")}
+    held |= {one.relative_to(kept).as_posix() for one in kept.rglob("coganchor/*/*")}
+    if program == "coganchor":
+        assert held == ({"coganchor/linux-x86_64/coganchor"} if passes else set())
+    else:
+        tarball = f"{job}-dist/{program}-{VERSION}-linux-x86_64.tar.gz"
+        assert held == ({tarball} if passes else set())
 
 
 #: What `nm` says of a program's allocator: musl's own, the one Zig puts in its place from 0.16
@@ -242,8 +321,9 @@ def _checked(
         (tmp_path / kind).mkdir()
         for name in names:
             (tmp_path / kind / name).write_text(name)
+    (tmp_path / ".github").symlink_to(ROOT / ".github")
     return subprocess.run(
-        ["bash", "-eo", "pipefail", "-c", _script("assemble", "The release's files")],
+        ["bash", "-e", "-c", _runs("assemble", "The release's files")],
         cwd=tmp_path,
         env={**os.environ, "VERSION": VERSION, "PEP440": PEP440},
         capture_output=True,
@@ -314,6 +394,9 @@ class TestAnUpload:
                 "".join(listed[name] for name in sorted(held) if name.startswith(stem))
                 + (f"{'0' * 64}  {stem}{PEP440}.tar.gz\n" * (package == foreign))
             )
+        does = tmp_path / ".github/scripts/release-publish.sh"
+        if not does.exists():
+            does.symlink_to(SCRIPTS / does.name)
         asked = tmp_path / ".github/scripts/release-line.sh"
         asked.write_text(
             "#!/bin/sh\n"
@@ -330,7 +413,7 @@ class TestAnUpload:
         sleep.write_text("#!/bin/sh\n")
         sleep.chmod(0o755)
         return subprocess.run(
-            ["bash", "-eo", "pipefail", "-c", _script("publish", step)],
+            ["bash", "-e", "-c", _runs("publish", step)],
             cwd=tmp_path,
             env={
                 **os.environ,
@@ -392,3 +475,45 @@ class TestAnUpload:
         assert done.returncode == 0, done.stdout + done.stderr
         done = self._run(tmp_path, step, upload, own - {min(own)})
         assert done.returncode == 1
+
+    def test_it_asks_again_where_pypi_does_not_say(self, tmp_path: Path) -> None:
+        """Its last lookup too, whose failure alone the shell would end the step for."""
+        step, upload = "PyPI holds this run's files", _uploads()[0]
+        own = self._files(upload["packages"])
+        assert self._run(tmp_path, step, upload, own).returncode == 0
+        asked = tmp_path / ".github/scripts/release-line.sh"
+        asked.write_text(
+            "#!/bin/sh\n"
+            '[ -e "asked.$3" ] || { : > "asked.$3"; echo "::error::unsaid"; exit 1; }\n'
+            'cat "pypi/$3"\n'
+        )
+        done = subprocess.run(
+            ["bash", "-e", "-c", _runs("publish", step)],
+            cwd=tmp_path,
+            env={
+                **os.environ,
+                "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+                "VERSION": VERSION,
+                "PACKAGES": upload["packages"],
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+        assert "Attempt 1:" in done.stdout
+        assert "Attempt 2:" not in done.stdout
+
+
+def test_a_job_that_runs_a_script_of_the_repository_has_it() -> None:
+    """At the commit released, before anything else is there for a checkout to clear away."""
+    for name, job in _jobs().items():
+        steps = job.get("steps", [])
+        if not any(".github/scripts/" in step.get("run", "") for step in steps):
+            continue
+        uses = [step.get("uses", "").split("@")[0] for step in steps]
+        at = uses.index("actions/checkout")
+        assert "actions/download-artifact" not in uses[:at], name
+        assert not any("run" in step for step in steps[:at]), name
+        assert "ref" not in steps[at]["with"], name

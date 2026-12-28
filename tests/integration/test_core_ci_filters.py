@@ -38,8 +38,14 @@ ROOT = Path(__file__).resolve().parents[2]
 #: The cross-package integration tests.
 HERE = Path(__file__).parent
 
+#: Every workflow, each a file.
+WORKFLOWS = ROOT / ".github/workflows"
+
 #: The standalone PR check workflow holding path filters and 1-to-1 PR inventory.
 PR_CHECK = ROOT / ".github/workflows/pr-check.yml"
+
+#: What plans it, by the filters that match.
+PR_CHECK_PLAN = ROOT / ".github/scripts/pr-check-plan.sh"
 
 #: The full cross-platform verification workflow holding the configurable runtime map.
 FULL_CHECK = ROOT / ".github/workflows/full-check.yml"
@@ -454,13 +460,19 @@ def test_only_the_checks_that_run_the_debug_binaries_wait_for_them() -> None:
     assert matrix("run") == "${{ fromJSON(needs.dispatch.outputs.matrix) }}"
     assert matrix("run-built") == "${{ fromJSON(needs.dispatch.outputs.built_matrix) }}"
 
-    plan = next(s for s in jobs["dispatch"]["steps"] if s.get("id") == "plan")["run"]
+    (planned,) = (s for s in jobs["dispatch"]["steps"] if s.get("id") == "plan")
+    assert planned["run"] == ".github/scripts/pr-check-plan.sh"
+    plan = PR_CHECK_PLAN.read_text()
     whole = r'"matrix=\($matrix | map(select(.needs_debug_bins | not)) | tojson)"'
     assert whole in plan
     assert (
         r'"built_matrix=\($matrix | map(select(.needs_debug_bins)) | tojson)"' in plan
     )
-    # A change to any of them runs every check.
+    # A change to any of them runs every check, as one to the plan itself does.
+    task_runner = _filters()["task-runner"]
+    for script in (CI_RUN_TASK, PR_CHECK_PLAN):
+        at = script.relative_to(ROOT).as_posix()
+        assert any(one.fullmatch(at) for one in task_runner)
     for job in ('.jobs["debug-bins"]', ".jobs.run", '.jobs["run-built"]'):
         assert f"same '{job}'" in plan
 
@@ -489,8 +501,7 @@ def test_what_is_compiled_into_a_debug_binary_is_in_the_key_of_their_cache() -> 
 
 def test_what_the_daemon_s_check_leaves_out_is_a_check_beside_it() -> None:
     """Whatever selects `hmz-daemon` selects all that its tests and its lint are."""
-    steps = yaml.safe_load(PR_CHECK.read_text())["jobs"]["dispatch"]["steps"]
-    plan = next(step for step in steps if step.get("id") == "plan")["run"]
+    plan = PR_CHECK_PLAN.read_text()
     after = plan.split('hit("rust-hmz-daemon")', 1)[1].split("else []", 1)[0]
     for check in ("hmz-daemon", "hmz-daemon/alone", "hmz-daemon/differential"):
         assert f'item("{check}"; "{check}"; {{' in after
@@ -571,6 +582,20 @@ def test_a_script_of_ci_is_not_changed_without_a_check() -> None:
     # What the daemon's tests are run by is tried by running them.
     runner = ".github/scripts/side_by_side.py"
     assert any(one.fullmatch(runner) for one in filters["rust-hmz-daemon"])
+
+
+@pytest.mark.parametrize(
+    "workflow", sorted(WORKFLOWS.glob("*.yml")), ids=lambda at: at.name
+)
+def test_a_workflow_holds_no_long_script(workflow: Path) -> None:
+    """A script is one of `.github/scripts`, where it can be run, linted and tested."""
+    long = {
+        f"{name}: {step.get('name') or step.get('id')}": len(script.splitlines())
+        for name, job in yaml.safe_load(workflow.read_text())["jobs"].items()
+        for step in job.get("steps", [])
+        if len((script := step.get("run", "")).splitlines()) > 8
+    }
+    assert not long
 
 
 def test_no_check_is_merged_without() -> None:
