@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.cli._internal import settings, where
-from hmz.cli._internal.atomic import creates, writes
+from hmz.cli._internal.atomic import appended, creates, writes
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -38,6 +38,28 @@ def test_a_missing_directory_is_an_os_error(
     with pytest.raises(FileNotFoundError):
         makes(tmp_path / "gone" / "file", "x")
     assert not list(tmp_path.iterdir())
+
+
+def test_a_line_is_appended_to_no_record_that_is_not_there(tmp_path: Path) -> None:
+    """A record gone meanwhile is not made anew, of that one line and as the umask has it."""
+    with pytest.raises(FileNotFoundError):
+        appended(tmp_path / "epic.jsonl", {"event": "migrated"})
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("cut", "held"),
+    [(True, b'{"a": 1}\n{"b": 2}\n'), (False, b'{"a": 1}\n{"ha\n{"b": 2}\n')],
+)
+def test_a_line_is_appended_whole_after_one_left_half_written(
+    tmp_path: Path, cut: bool, held: bytes
+) -> None:
+    at = tmp_path / "epic.jsonl"
+    at.write_bytes(b'{"a": 1}\n{"ha')
+    at.chmod(0o640)
+    appended(at, {"b": 2}, cut=cut)
+    assert at.read_bytes() == held
+    assert at.stat().st_mode & 0o7777 == 0o640
 
 
 # ------------------------------------------------------------------ an earlier settings.yaml
