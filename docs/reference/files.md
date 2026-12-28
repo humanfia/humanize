@@ -458,4 +458,4 @@ Humanize never prunes these paths; delete them manually when you no longer need 
 
 Humanize reads `~/.ssh/config` and its included files, and never writes to them.
 
-`hmz service install` writes one file outside these places: `~/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist` on macOS, or `$XDG_CONFIG_HOME/systemd/user/hmz-daemon.service` on Linux, with the `XDG_CONFIG_HOME` of your systemd user manager (`~/.config/systemd/user/hmz-daemon.service` when it is unset or relative). `hmz service uninstall` removes it. See [Daemon and wire](daemon.md).
+`hmz service install` writes one file outside these places: `~/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist` on macOS, or `$XDG_CONFIG_HOME/systemd/user/hmz-daemon.service` on Linux, with the `XDG_CONFIG_HOME` of your systemd user manager (`~/.config/systemd/user/hmz-daemon.service` when it is unset or relative). A new one has mode `0600`; one already there keeps its own. `hmz service uninstall` removes it. See [Daemon and wire](daemon.md).
