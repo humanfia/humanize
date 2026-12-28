@@ -18,6 +18,7 @@ import os
 import shutil
 import ssl
 import subprocess
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any, Self, cast
@@ -664,6 +665,45 @@ def test_req_daemon_053_the_files_of_a_skill_on_github_are_asked_of_github(
         git(skills, "commit", "--quiet", "-am", "y")
 
 
+def test_req_daemon_053_the_files_of_a_skill_are_not_led_by_the_workspace(
+    home: Home,
+) -> None:
+    # As a clone is not, which a setting of the repository it is started in says nothing of.
+    helper = _program(
+        home.at / "helper", "echo username=x", 'echo "password=$GITHUB_TOKEN"'
+    )
+    asked = home.at / "asked"
+    lfs = _program(home.at / "lfs", f"git config lfs.url >> '{asked}'", "exec cat")
+    home.configures(
+        f"[credential]\n\thelper = {helper}\n"
+        f'[filter "lfs"]\n\tsmudge = {lfs}\n\tclean = cat\n',
+        github=True,
+    )
+    home.given(GITHUB_TOKEN="token")
+    skills = _skills(home.other.root / "me" / "private")
+    (skills / ".gitattributes").write_text("*.bin filter=lfs\n")
+    (skills / "a.bin").write_text("1")
+    committed(skills)
+    git(home.project, "init", "--quiet")
+    # More of the URL than the user's own settings lead on, so that it would come before them.
+    leads = "url.git@github.com:me/.insteadOf"
+    git(home.project, "config", leads, "https://github.com/me/")
+
+    # As a run does, in its workspace.
+    fetches = "import sys; from hmz.runtime.flowing.skills import fetched as f; f(sys.argv[1])"
+    done = subprocess.run(
+        [sys.executable, "-c", fetches, "https://github.com/me/private"],
+        cwd=home.project,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert done.returncode == 0, done.stderr
+    to = "https://github.com/me/private.git/info/lfs"
+    assert set(asked.read_text().splitlines()) == {to}
+
+
 @pytest.mark.parametrize("to", ["ssh://git@github.com", "git@github.com:"])
 @pytest.mark.parametrize("end", ["", ".git"])
 def test_req_daemon_053_the_files_of_a_skill_asked_of_github_over_ssh_are_too(
@@ -924,6 +964,11 @@ def test_req_daemon_070_a_private_dependency_is_installed_by_a_saved_sign_in(
         (("git+https://github.com/a", "git+https://elsewhere.example/a"), False),
         (("git+https://github.com.example/a",), False),
         (("https://github.com/a.zip",), False),
+        # `uv` starts git for these as well, and sends a sign-in in the clear.
+        (("git+https://github.com/a", "https://elsewhere.example/a.git"), False),
+        (("git+https://github.com/a", "https://elsewhere.example/a.GIT/#x=y"), False),
+        (("git+http://github.com/a",), False),
+        (("git+https://github.com/a", "https://elsewhere.example/a.zip"), True),
     ],
 )
 def test_req_daemon_070_what_installs_dependencies_is_told_by_their_hosts(

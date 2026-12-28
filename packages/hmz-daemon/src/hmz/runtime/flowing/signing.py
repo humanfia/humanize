@@ -131,10 +131,12 @@ def _files(url: str) -> str:
 
     LFS leads it on by the user's `insteadOf`, as git does the URL. Below the repository there
     is something over http alone: over ssh, or on this machine, LFS is told the repository.
+    Asked from no repository, as the settings of the one this process is in lead no clone.
     """
     try:
         leads = subprocess.run(
             [*_ASKS_NOBODY, "ls-remote", "--get-url", url],
+            cwd=os.sep,
             stdin=subprocess.DEVNULL,
             env=narrowed(github=True),
             capture_output=True,

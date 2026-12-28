@@ -98,7 +98,7 @@ The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds 
 
 The refs of a directory or an archive on this machine that you added as a flowverse are yours, and so is a `git+` flow you start.
 
-For a repository somebody else names, `git` runs with `core.askPass` empty and without the variables above, except that it still gets `GH_TOKEN` and `GITHUB_TOKEN` for an `https` URL on GitHub's own hosts, where Git LFS then asks for the files of the repository as well, whatever its `.lfsconfig` says. The `uv` that installs a driver's `dependencies` gets the same environment where one of them has a URL, with those two only where GitHub has every repository they name by a `git+` URL; they are then there for the submodules of those too. These work for every repository:
+For a repository somebody else names, `git` runs with `core.askPass` empty and without the variables above, except that it still gets `GH_TOKEN` and `GITHUB_TOKEN` for an `https` URL on GitHub's own hosts, where Git LFS then asks for the files of the repository as well, whatever its `.lfsconfig` says. The `uv` that installs a driver's `dependencies` gets the same environment where one of them has a URL, with those two only where every repository they name is at a `git+https` or `git+ssh` URL on GitHub's own hosts; they are then there for the submodules of those too. These work for every repository:
 
 - a credential helper or a proxy set in a git configuration file, and the proxy variables;
 - `ssh`, with a key that has no passphrase or is in your agent.

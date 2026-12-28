@@ -22,6 +22,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -43,6 +44,12 @@ __all__ = ["prepared", "site"]
 #: How long installing what a driver depends on is given: wheels of a few hundred
 #: megabytes, over a slow link, and never forever.
 _PATIENCE = 900.0
+
+#: What `uv` takes for a repository, and starts git for, though its URL does not begin `git+`.
+_CLONED = re.compile(r"\.git(?:[/\\?#]|$)", re.IGNORECASE)
+
+#: The URLs of a repository at which a sign-in is not sent in the clear.
+_SIGNED = re.compile(r"git\+(?:https|ssh)://", re.IGNORECASE)
 
 
 def site(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
@@ -93,7 +100,8 @@ def _around(said: EnvDriver | HarnessDriver) -> tuple[dict[str, str], str]:
 
     A driver's author names that, not the user, so the git `uv` starts for a `git+` URL is told
     what any is of a repository somebody else named (:func:`hmz.runtime.flowing.signing.told`).
-    One `uv` fetches them all, so a token of GitHub's is there only where GitHub has each.
+    One `uv` fetches them all, so a token of GitHub's is there only where GitHub has each
+    repository, and none is asked for in the clear.
     Where none has a URL no git is started, and all come from an index the user's settings name:
     `uv` is started as this process was.
     """
@@ -104,8 +112,10 @@ def _around(said: EnvDriver | HarnessDriver) -> tuple[dict[str, str], str]:
     urls = [url for one in said.dependencies if (url := Requirement(one).url)]
     if not urls:
         return dict(os.environ), ""
-    of_git = [url.removeprefix("git+") for url in urls if url.startswith("git+")]
-    github = bool(of_git) and all(is_github(one) for one in of_git)
+    of_git = [url for url in urls if url.startswith("git+") or _CLONED.search(url)]
+    github = bool(of_git) and all(
+        _SIGNED.match(one) and is_github(one.removeprefix("git+")) for one in of_git
+    )
     # In place of `-c core.askPass=`, which is nothing `uv` could be given for its git. One
     # before 2.31 takes no setting so, and asks nobody by an empty `GIT_ASKPASS`.
     asks_nobody = {
