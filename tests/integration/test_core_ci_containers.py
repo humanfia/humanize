@@ -94,6 +94,9 @@ def test_every_test_of_coganchor_runs_in_a_container(tmp_path: Path) -> None:
             "RUNNER_TEMP": str(tmp_path),
             "CI_SHARED_DIRECTORY": str(tmp_path / "shared"),
             "GITHUB_ACTIONS": "",
+            # Not what the run that this test is part of was told, which would build a release too.
+            **dict.fromkeys(("RUN_RUST", "RUN_UNIT", "RUN_INT"), "true"),
+            "RUN_MUSL_RELEASE": "false",
         },
         check=False,
         capture_output=True,
