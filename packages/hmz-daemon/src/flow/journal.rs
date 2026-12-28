@@ -1,8 +1,9 @@
 //! What a resumable epic keeps of its flow calls, which one picking it up goes on from.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
@@ -24,6 +25,43 @@ const HEADER: &str = r#"{"t":"journal","v":1}"#;
 /// How long what is no state write may wait to be written.
 const BATCH: Duration = Duration::from_millis(100);
 
+/// The JSON text of each value a call kept, and when its key was first set of all there are.
+///
+/// Sorted only as it is asked for: a flow may keep as many keys as it has items, and forget each.
+#[derive(Debug, Clone, Default)]
+struct State {
+    held: HashMap<String, (u64, String)>,
+    set: u64,
+}
+
+impl State {
+    /// A key set again keeps its place, and one forgotten meanwhile comes last.
+    fn sets(&mut self, key: String, value: String) {
+        match self.held.entry(key) {
+            Entry::Occupied(mut held) => held.get_mut().1 = value,
+            Entry::Vacant(none) => {
+                none.insert((self.set, value));
+                self.set += 1;
+            }
+        }
+    }
+
+    fn in_order(&self) -> Vec<(&str, &str)> {
+        let mut all: Vec<_> = self.held.iter().collect();
+        all.sort_unstable_by_key(|(_, (at, _))| *at);
+        let all = all.into_iter();
+        all.map(|(key, (_, value))| (key.as_str(), value.as_str()))
+            .collect()
+    }
+}
+
+/// The same keys in the same order, whatever was forgotten between them.
+impl PartialEq for State {
+    fn eq(&self, other: &Self) -> bool {
+        self.in_order() == other.in_order()
+    }
+}
+
 /// One call as a journal left it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Kept {
@@ -32,8 +70,7 @@ pub struct Kept {
     digest: String,
     seq: u64,
     canonical: String,
-    /// The JSON text of each value, in the order the keys were first set.
-    pub state: Vec<(String, String)>,
+    state: State,
     ended: Option<bool>,
     /// The sessions and temporary directories written down of it, as they stand.
     notes: Vec<String>,
@@ -126,11 +163,11 @@ impl Past {
             "set" => {
                 let key = text("key")?;
                 let value = value.ok_or("it has no value")?;
-                kept.sets(&key, value.to_owned());
+                kept.state.sets(key, value.to_owned());
             }
             "del" => {
                 let key = text("key")?;
-                kept.state.retain(|one| one.0 != key);
+                kept.state.held.remove(&key);
             }
             "end" => match said.get("ok") {
                 None => kept.ended = Some(true),
@@ -149,35 +186,54 @@ impl Past {
         Ok(())
     }
 
-    /// Reads a journal: one of no line, or of no call, holds nothing to go on from.
-    pub fn read(journal: &[u8]) -> Result<Self, String> {
-        let complete = journal.iter().rposition(|one| *one == b'\n').unwrap_or(0);
+    /// Replays a line, which so many came before.
+    fn takes(&mut self, line: &[u8], at: u64) -> Result<(), String> {
+        let line = std::str::from_utf8(line).map_err(|_| "a line is not a record")?;
+        let (said, value) = scan::record(line).ok_or("a line is not a record")?;
+        if at == 0 {
+            let is = |name: &str, value: Value| said.get(name) == Some(&value);
+            if said.len() != 2 || !is("t", json!("journal")) || !is("v", json!(1)) {
+                return Err("it does not begin as a journal of version 1 does".to_owned());
+            }
+            return Ok(());
+        }
+        self.replays(line, &said, value).map_err(|why| {
+            let kind = match said.get("t") {
+                Some(Value::String(kind)) => hmz_wire::pyjson::quoted(kind),
+                Some(other) => other.to_string(),
+                None => "None".to_owned(),
+            };
+            format!("record {at} ({kind}) is no record replay takes ({why})")
+        })
+    }
+
+    /// Reads a journal, a line of it held at a time: one of no line, or of no call, holds nothing
+    /// to go on from. A last line without its newline was being written, and is none.
+    fn reads(mut journal: impl BufRead) -> io::Result<Result<Self, String>> {
         let mut past = Self::default();
         let mut at = 0;
-        for line in journal[..complete].split(|one| *one == b'\n') {
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            journal.read_until(b'\n', &mut line)?;
+            let Some(line) = line.strip_suffix(b"\n") else {
+                return Ok(Ok(past));
+            };
             if line.is_empty() {
                 continue;
             }
-            let line = std::str::from_utf8(line).map_err(|_| "a line is not a record")?;
-            let (said, value) = scan::record(line).ok_or("a line is not a record")?;
-            if at == 0 {
-                let is = |name: &str, value: Value| said.get(name) == Some(&value);
-                if said.len() != 2 || !is("t", json!("journal")) || !is("v", json!(1)) {
-                    return Err("it does not begin as a journal of version 1 does".to_owned());
-                }
-            } else {
-                past.replays(line, &said, value).map_err(|why| {
-                    let kind = match said.get("t") {
-                        Some(Value::String(kind)) => hmz_wire::pyjson::quoted(kind),
-                        Some(other) => other.to_string(),
-                        None => "None".to_owned(),
-                    };
-                    format!("record {at} ({kind}) is no record replay takes ({why})")
-                })?;
+            if let Err(why) = past.takes(line, at) {
+                // One that cannot be read to its end is said to be that, whatever it holds.
+                io::copy(&mut journal, &mut io::sink())?;
+                return Ok(Err(why));
             }
             at += 1;
         }
-        Ok(past)
+    }
+
+    #[cfg(test)]
+    pub fn read(journal: &[u8]) -> Result<Self, String> {
+        Self::reads(journal).unwrap()
     }
 
     /// Reads the journal of an epic to be picked up.
@@ -185,46 +241,44 @@ impl Past {
         let at = epic.join(RESUME);
         let shown = at.display();
         let refused = |why: String| Failure::refused(400, why);
-        let held = std::fs::read(&at).map_err(|why| {
+        let read = File::open(&at).and_then(|held| Self::reads(BufReader::new(held)));
+        let read = read.map_err(|why| {
             refused(format!(
                 "{shown} cannot be read ({why}), so nothing goes on from it"
             ))
         })?;
-        let past = Self::read(&held)
-            .map_err(|why| refused(format!("{shown} is no journal to go on from: {why}")))?;
+        let past =
+            read.map_err(|why| refused(format!("{shown} is no journal to go on from: {why}")))?;
         if past.root.is_none() {
             return Err(refused(format!("{shown} holds no call to go on from")));
         }
         Ok(past)
     }
 
-    /// The fewest lines that say the same.
-    fn compacted(&self) -> String {
-        let mut out = String::new();
+    /// Writes the fewest lines that say the same.
+    fn compacts(&self, to: &mut impl Write) -> io::Result<()> {
         for kept in self.order.iter().filter_map(|id| self.calls.get(id)) {
             let id = kept.id;
-            out += &called(id, kept.parent, &kept.digest, kept.seq, &kept.canonical);
-            for (key, value) in &kept.state {
-                out += &set(id, key, value);
+            let call = called(id, kept.parent, &kept.digest, kept.seq, &kept.canonical);
+            to.write_all(call.as_bytes())?;
+            for (key, value) in kept.state() {
+                to.write_all(set(id, key, value).as_bytes())?;
             }
             for note in &kept.notes {
-                out += note;
-                out.push('\n');
+                writeln!(to, "{note}")?;
             }
             if let Some(ok) = kept.ended {
-                out += &ended(id, ok);
+                to.write_all(ended(id, ok).as_bytes())?;
             }
         }
-        out
+        Ok(())
     }
 }
 
 impl Kept {
-    fn sets(&mut self, key: &str, value: String) {
-        match self.state.iter_mut().find(|one| one.0 == key) {
-            Some(held) => held.1 = value,
-            None => self.state.push((key.to_owned(), value)),
-        }
+    /// The JSON text of each value, in the order the keys were first set.
+    pub fn state(&self) -> Vec<(&str, &str)> {
+        self.state.in_order()
     }
 }
 
@@ -263,13 +317,17 @@ struct Writing {
 }
 
 /// Writes a file whole, read by whom the umask lets, as every other of an epic is.
-fn written(at: &Path, held: &[u8]) -> io::Result<()> {
+fn written(
+    at: &Path,
+    writes: impl FnOnce(&mut BufWriter<File>) -> io::Result<()>,
+) -> io::Result<()> {
     let beside = format!(".{RESUME}.{}.hmz-tmp", uuid::Uuid::new_v4().simple());
     let beside = at.with_file_name(beside);
     let made = File::create_new(&beside)
-        .and_then(|mut to| {
-            to.write_all(held)?;
-            to.sync_all()
+        .and_then(|to| {
+            let mut to = BufWriter::new(to);
+            writes(&mut to)?;
+            to.into_inner()?.sync_all()
         })
         .and_then(|()| std::fs::rename(&beside, at));
     if made.is_err() {
@@ -286,8 +344,10 @@ impl Journal {
     /// Begins the journal of an epic, with what one it picks up kept.
     pub fn open(epic: &Path, past: Option<&Past>) -> io::Result<Arc<Self>> {
         let path = epic.join(RESUME);
-        let held = format!("{HEADER}\n{}", past.map_or(String::new(), Past::compacted));
-        written(&path, held.as_bytes())?;
+        written(&path, |to| {
+            writeln!(to, "{HEADER}")?;
+            past.map_or(Ok(()), |past| past.compacts(to))
+        })?;
         synced(epic)?;
         let file = OpenOptions::new().append(true).open(&path)?;
         Ok(Arc::new_cyclic(|me| Self {
@@ -461,6 +521,23 @@ mod tests {
         written.expect("it is written though nothing else is");
         let past = Past::read(&read()).unwrap();
         assert_eq!(past.call(1).unwrap().notes.len(), 1);
+    }
+
+    /// A disk that fails partway says nothing of what the journal holds, a line that is none
+    /// before that included.
+    #[test]
+    fn a_journal_not_read_to_its_end_is_not_judged_by_its_beginning() {
+        struct Fails;
+        impl io::Read for Fails {
+            fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::other("the disk is gone"))
+            }
+        }
+        for held in [format!("{HEADER}\n"), "journal\n".to_owned()] {
+            let journal = io::Read::chain(held.as_bytes(), BufReader::new(Fails));
+            let why = Past::reads(journal).unwrap_err();
+            assert_eq!(why.to_string(), "the disk is gone");
+        }
     }
 
     #[tokio::test]

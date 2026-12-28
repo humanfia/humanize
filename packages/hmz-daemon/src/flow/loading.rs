@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use hmz_wire::flow::ErrorKind;
 
+use super::calls::away;
 use super::epic::{Epic, Loaded};
 use super::journal::Past;
 use super::resolving::Installed;
@@ -85,7 +86,10 @@ impl Epics {
         let places: Vec<&str> = envs.iter().map(|one| one.0.as_str()).collect();
         let drawn: Vec<&str> = drawn.iter().map(|one| one.0.as_str()).collect();
         are_given(spec, &agents, &places, &drawn)?;
-        let past = launch.resume.as_deref().map(Past::of).transpose()?;
+        let past = match launch.resume.clone() {
+            Some(epic) => Some(away(move || Past::of(&epic)).await??),
+            None => None,
+        };
         let agents = self.agents(launch, opened).await?;
         Ok(Loaded { agents, past })
     }
