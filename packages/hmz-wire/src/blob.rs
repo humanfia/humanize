@@ -3,10 +3,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tokio::sync::Notify;
 
 use crate::fault::{Fault, code};
 use crate::line;
@@ -31,6 +33,8 @@ struct Held {
     /// Whether the bytes are what the hash says, once that was asked of all of them: nothing is
     /// written over any, so it stays so.
     sound: Option<bool>,
+    /// Whether this side made it, and the other is to let go of it.
+    own: bool,
 }
 
 impl Held {
@@ -57,6 +61,8 @@ struct Store {
     held: HashMap<String, Held>,
     /// The bytes of them all, written yet or not.
     sum: u64,
+    /// The bytes of those this side made, and the other is to let go of.
+    own: u64,
 }
 
 impl Store {
@@ -67,8 +73,20 @@ impl Store {
     fn puts(&mut self, one: Held) -> String {
         let id = hex::encode(rand::random::<[u8; 16]>());
         self.sum += one.size;
+        if one.own {
+            self.own += one.size;
+        }
         self.held.insert(id.clone(), one);
         id
+    }
+
+    /// Refuses one more where there are as many as may be.
+    fn has_place(&self) -> Result<(), Fault> {
+        if self.held.len() < MOST_HELD {
+            return Ok(());
+        }
+        let said = format!("There are {MOST_HELD} blobs already, which is the most kept here.");
+        Err(Fault::of(code::TOO_LARGE, "TooLarge", said))
     }
 }
 
@@ -102,6 +120,8 @@ impl Taken {
 /// The blobs of one process, whichever side of its conversation made them.
 pub struct Blobs {
     store: Mutex<Store>,
+    /// Told of each piece the other side reads of what this one made, and of all that makes room.
+    read: Notify,
     /// The most bytes one process may have kept at once, and have one message name.
     most: u64,
 }
@@ -137,6 +157,7 @@ impl Blobs {
     pub fn new(most: u64) -> Self {
         Self {
             store: Mutex::default(),
+            read: Notify::new(),
             most,
         }
     }
@@ -153,16 +174,14 @@ impl Blobs {
             let said = format!("A blob of {size} bytes is more than is kept here.");
             return Err(Fault::of(code::TOO_LARGE, "TooLarge", said));
         }
-        if store.held.len() >= MOST_HELD {
-            let said = format!("There are {MOST_HELD} blobs already, which is the most kept here.");
-            return Err(Fault::of(code::TOO_LARGE, "TooLarge", said));
-        }
+        store.has_place()?;
         Ok(store.puts(Held {
             size,
             sha256: sha256.to_owned(),
             data: Vec::new(),
             pieces: BTreeMap::new(),
             sound: None,
+            own: false,
         }))
     }
 
@@ -210,6 +229,9 @@ impl Blobs {
         let mut store = self.lock();
         let one = store.one(id)?;
         one.checked(id)?;
+        if one.own {
+            self.read.notify_waiters();
+        }
         let from = usize::try_from(offset)
             .unwrap_or(usize::MAX)
             .min(one.data.len());
@@ -222,9 +244,62 @@ impl Blobs {
     /// `blob.close`: lets a blob go. One there is none of is let go of already.
     pub fn close(&self, id: &str) {
         let mut store = self.lock();
+        let was_full = store.has_place().is_err();
         if let Some(one) = store.held.remove(id) {
             store.sum -= one.size;
+            if one.own {
+                store.own -= one.size;
+            }
+            if one.own || was_full {
+                self.read.notify_waiters();
+            }
         }
+    }
+
+    /// Refuses, as `TooLarge`, while what this side keeps and the other has yet to let go of comes
+    /// to the most that may be kept.
+    ///
+    /// For whoever is about to do what may bring more, before it is done: [`Blobs::keep`] itself
+    /// refuses nothing, since what was done cannot be told of otherwise.
+    pub fn has_room(&self) -> Result<(), Fault> {
+        let store = self.lock();
+        store.has_place()?;
+        if store.own < self.most {
+            return Ok(());
+        }
+        let said = format!(
+            "Blobs of {} bytes wait to be read and closed, and no more are kept meanwhile.",
+            store.own
+        );
+        Err(Fault::of(code::TOO_LARGE, "TooLarge", said))
+    }
+
+    /// As [`Blobs::has_room`], once there is, waited for as long as the other side goes on reading:
+    /// refused where it neither read a piece nor closed a blob for so long.
+    pub async fn room(&self, patience: Duration) -> Result<(), Fault> {
+        loop {
+            let read = self.read.notified();
+            tokio::pin!(read);
+            read.as_mut().enable();
+            if self.has_room().is_ok() {
+                return Ok(());
+            }
+            if tokio::time::timeout(patience, read).await.is_err() {
+                return self.has_room();
+            }
+        }
+    }
+
+    /// Has one of this side's own be no longer counted to what the other has to let go of, as this
+    /// side does that itself.
+    pub fn lends(&self, id: &str) {
+        let mut store = self.lock();
+        let lent = store.held.get_mut(id).filter(|one| one.own).map(|one| {
+            one.own = false;
+            one.size
+        });
+        store.own -= lent.unwrap_or(0);
+        self.read.notify_waiters();
     }
 
     /// Keeps bytes of this side's own, and answers what stands in their place.
@@ -236,6 +311,7 @@ impl Blobs {
             data,
             pieces: BTreeMap::from([(0, size)]),
             sound: Some(true),
+            own: true,
         });
         json!({ KEY: {"id": id, "size": size, "sha256": sha256} })
     }

@@ -285,6 +285,101 @@ fn a_closed_blob_gives_its_room_back() {
     blobs.create(1000, "").unwrap();
 }
 
+/// REQ-FLOW-018: there is no room for more of this side's own while the other has yet to let go of
+/// as much as may be kept, however few these are, and what the other makes counts to its own.
+#[test]
+fn there_is_no_room_while_too_much_is_unread() {
+    let blobs = Blobs::new(1000);
+    let id = |name: &Value| name[KEY]["id"].as_str().unwrap().to_owned();
+    blobs.create(1000, "").unwrap();
+    blobs.has_room().unwrap();
+    let first = blobs.keep(vec![0; 600]);
+    blobs.has_room().unwrap();
+    let second = blobs.keep(vec![0; 600]);
+    assert_eq!(kind(blobs.has_room()), "TooLarge");
+    blobs.close(&id(&first));
+    blobs.close(&id(&first));
+    blobs.has_room().unwrap();
+    blobs.close(&id(&second));
+    let huge = blobs.keep(vec![0; 5000]);
+    assert_eq!(kind(blobs.has_room()), "TooLarge");
+    // What this side lets go of itself is not waited for, and is read as any other.
+    let lent = blobs.keep(vec![0; 5000]);
+    blobs.lends(&id(&lent));
+    blobs.lends(&id(&lent));
+    blobs.read(&id(&lent), 0, 1).unwrap();
+    blobs.close(&id(&huge));
+    blobs.has_room().unwrap();
+    blobs.close(&id(&lent));
+    let huge = blobs.keep(vec![0; 5000]);
+    assert_eq!(kind(blobs.has_room()), "TooLarge");
+    blobs.close(&id(&huge));
+    blobs.has_room().unwrap();
+    while blobs.create(0, "").is_ok() {}
+    assert_eq!(kind(blobs.has_room()), "TooLarge");
+}
+
+/// REQ-FLOW-018: room is waited for while the other side goes on reading, and no longer.
+#[tokio::test(start_paused = true)]
+async fn room_is_waited_for_while_anything_is_read() {
+    use std::time::Duration;
+    let blobs = Blobs::new(1000);
+    let name = blobs.keep(vec![0; 5000]);
+    let id = name[KEY]["id"].as_str().unwrap();
+    let patience = Duration::from_secs(30);
+    let began = tokio::time::Instant::now();
+    assert_eq!(kind(blobs.room(patience).await), "TooLarge");
+    assert!((30..31).contains(&began.elapsed().as_secs()));
+    let reads = async {
+        for at in 0..10 {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            blobs.read(id, at, 1).unwrap();
+        }
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        blobs.close(id);
+    };
+    let (room, ()) = tokio::join!(blobs.room(patience), reads);
+    room.unwrap();
+    // What the other side makes and closes itself says nothing of what it reads.
+    let theirs: Vec<String> = (0..3).map(|_| blobs.create(10, "").unwrap()).collect();
+    let name = blobs.keep(vec![0; 5000]);
+    let began = tokio::time::Instant::now();
+    let closes = async {
+        for one in &theirs {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            blobs.close(one);
+        }
+    };
+    let (room, ()) = tokio::join!(
+        async {
+            let room = blobs.room(patience).await;
+            (room, began.elapsed().as_secs())
+        },
+        closes
+    );
+    assert_eq!((kind(room.0).as_str(), room.1), ("TooLarge", 30));
+    // One this side turns out to let go of itself makes room at once.
+    let began = tokio::time::Instant::now();
+    let (room, ()) = tokio::join!(blobs.room(patience), async {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        blobs.lends(name[KEY]["id"].as_str().unwrap());
+    });
+    room.unwrap();
+    assert_eq!(began.elapsed().as_secs(), 5);
+}
+
+/// REQ-FLOW-018: what holds text, or whatever a flow likes, may be long, and nothing else.
+#[test]
+fn what_is_never_long_is_told_by_the_contract() {
+    let flow = Contract::flow();
+    for method in ["call.end", "env.release", "session.close", "call.status"] {
+        assert!(flow.result(method).is_short(), "{method}");
+    }
+    for method in ["env.read", "env.exec", "agent.run", "call.begin", "none"] {
+        assert!(!flow.result(method).is_short(), "{method}");
+    }
+}
+
 /// What CPython 3.14's `json.dumps` writes for the same values.
 #[test]
 fn json_is_written_as_python_writes_it() {

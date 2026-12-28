@@ -10,7 +10,7 @@ use super::tree::Turning;
 use crate::session::lock;
 
 /// How long the blobs of an answer are waited for: a worker is not bound to close them.
-const READING: Duration = Duration::from_secs(30);
+pub(super) const READING: Duration = Duration::from_secs(30);
 
 /// What one connection was used for, and what goes on until its worker has the answer it waits
 /// for on it.
