@@ -951,7 +951,7 @@ def test_a_machine_keeps_the_store_of_pnpm_where_its_tasks_fill_it() -> None:
     jobs = yaml.safe_load(FULL_CHECK.read_text())["jobs"]
     plan = next(s for s in jobs["dispatch"]["steps"] if s.get("id") == "plan")
 
-    fill = {}
+    fill: dict[str, bool] = {}
     for runtime in yaml.safe_load(plan["env"]["RUNTIMES"]):
         ran = [
             next(body for pattern, body in cases if fnmatch.fnmatchcase(task, pattern))
