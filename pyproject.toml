@@ -45,7 +45,8 @@ dev = [
     # 2, which is where it began to bring a layout model and its runtime along.
     "pymupdf>=1.26,<2",
     "pyright>=1.1.414",
-    "pytest>=8",
+    # From 8.4 on `pythonpath` is applied before a `-p` plugin is loaded, as `addopts` needs.
+    "pytest>=8.4",
     "pytest-asyncio>=1.4.0",
     "pytest-timeout>=2.3",
     "pytest-xdist>=3.8.0",
@@ -89,6 +90,10 @@ addopts = [
     "-ra",
     "-n",
     "auto",
+    # What keeps every test off the real home and runtime directory: nothing else loads it, so
+    # no package has a pytest configuration of its own, which would be read instead of this one.
+    "-p",
+    "tests.support.suite",
 ]
 # A ceiling on any one test that did not ask for its own with `@pytest.mark.timeout`.
 timeout = 300
@@ -238,7 +243,6 @@ known-first-party = ["hmz", "tests"]
 
 [tool.pyright]
 include = [
-    "conftest.py",
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
     "packages/hmz-coganchor/src",

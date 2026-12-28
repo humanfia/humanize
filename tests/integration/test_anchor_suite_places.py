@@ -89,7 +89,7 @@ def test_a_test_is_not_told_the_no_that_another_was(tmp_path: Path) -> None:
         [
             *(sys.executable, "-m", "pytest", "-q", "-n", "0", str(module)),
             *("-c", str(ROOT / "pyproject.toml"), "--rootdir", str(ROOT)),
-            *("-p", "conftest", "-p", "no:randomly", "-p", "no:cacheprovider"),
+            *("-p", "no:randomly", "-p", "no:cacheprovider"),
         ],
         cwd=ROOT,
         env=_outside(),

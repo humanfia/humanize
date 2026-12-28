@@ -1,5 +1,9 @@
 """What every test of the repository starts from: package-local, integration, and e2e alike.
 
+`addopts` of the root `pyproject.toml` loads it, by `-p`, for every pytest started in the
+repository and each of its workers. Nothing else keeps a test off the real home and runtime
+directory of whoever runs it, which `tests/integration/test_core_suite.py` holds.
+
 `tests/support/daemons.py` says which daemon is run; `tests/support/homes.py` keeps a test's
 home, temp dir and sign-ins its own;
 `tests/support/unit.py` applies offline stand-ins to every `tests/unit/` tree; and

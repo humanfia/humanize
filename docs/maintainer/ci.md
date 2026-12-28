@@ -45,7 +45,7 @@ steps. Where no check needs the binaries, `debug-bins` and `run-built` are skipp
 passes; it fails where they are skipped for any other reason.
 
 `pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`, `tests/support/homes.py`,
-`tests/support/integration.py`, or root `conftest.py` run every package and topic. A change to
+`tests/support/integration.py`, or `tests/support/suite.py` run every package and topic. A change to
 `pr-check.yml` runs every check only if `.env`, `.permissions`, `.on`, or a job between `dispatch`
 and `merge-ready` changed;
 editing filters runs only `integration/core` (where `tests/integration/test_core_ci_filters.py` verifies
