@@ -1046,9 +1046,9 @@
    "text": "Fetches the flowverse again -- a repository pulled, an archive downloaded -- and asks its refs' repositories for their tags again, so that `hmz flowverse list` shows the newer versions. Fetching resets anything written into a clone."
   },
   {
-   "wants": "Installs the newest `v<semver>` version of a flow that is not a prerelease, or the version `--version` names: a tag, or `current` for a flow the flowverse holds. For a flow already installed this updates it or switches its version. Refused while an epic is running. (keep the backticks)",
+   "wants": "Installs the newest `v<semver>` version of a flow that is not a prerelease, or the version `--version` names: a tag, or `current` for a flow the flowverse holds. For a flow already installed this updates it or switches its version. Refused while an epic is running. A package may run a command of its own as it is installed or updated, with all your rights and outside the sandbox. Install only what you trust. (keep the backticks)",
    "where": "paragraph of `hmz flow --help`, sentences with full stops",
-   "text": "Installs the newest `v<semver>` version of a flow that is not a prerelease, or the version `--version` names: a tag, or `current` for a flow the flowverse holds. For a flow already installed this updates it or switches its version. Refused while an epic is running."
+   "text": "Installs the newest `v<semver>` version of a flow that is not a prerelease, or the version `--version` names: a tag, or `current` for a flow the flowverse holds. For a flow already installed this updates it or switches its version. Refused while an epic is running. A package may run a command of its own as it is installed or updated, with all your rights and outside the sandbox. Install only what you trust."
   },
   {
    "wants": "Prints the flowverse's name, URL and who named it, or why it lists nothing, then one line per version under each flow, the `v<semver>` ones newest first and the rest marked `*`: the flow as `hmz flow install` takes it, the version, whether it is installed, and its description; then each entry point, and what it skipped and why. (keep the backticks)",

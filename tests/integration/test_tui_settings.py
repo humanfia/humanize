@@ -42,6 +42,7 @@ from tests.support.doubles_tui import (
     typed,
     until,
     worked,
+    wrapped,
 )
 from tests.support.records import Epic
 
@@ -727,6 +728,12 @@ async def test_an_env_driver_is_installed_and_removed_from_its_page(
 
         await pilot.click("#act-add")
         await on(pilot, Installing)
+        await wrapped(
+            pilot,
+            "Runtimes of it are added on the Runtimes page.",
+            "A package may run a command of its own as it is installed or updated, with "
+            "all your rights and outside the sandbox. Install only what you trust.",
+        )
         await onto(pilot, "source")
         await pilot.press(*str(package), "enter")
         await pilot.click("#act-done")

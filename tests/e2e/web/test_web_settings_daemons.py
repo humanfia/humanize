@@ -358,6 +358,9 @@ def test_local_secrets_are_generated_rotated_and_revoked(
             "[data-hmz=daemon-own][data-name=local] [data-hmz=daemon-secrets]"
         )
         expect(panel.locator("h3")).to_have_text("Secrets")
+        expect(panel.locator("[data-hmz=secrets-give]")).to_have_text(
+            "Whoever holds a secret can do on this machine what you can."
+        )
         listed = panel.locator("[data-hmz=secret]")
         expect(listed).to_have_count(1)
         expect(listed.first).to_contain_text("laptop")

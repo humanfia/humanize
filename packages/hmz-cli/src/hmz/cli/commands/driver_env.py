@@ -231,7 +231,9 @@ ENV: Final = Command(
             says="Copies the env driver into your own, or, for "
             "`@FLOWVERSE/ID`, into that flowverse's, and installs the Python "
             "packages it depends on with uv. An installed one of the same id "
-            "is replaced. Refused while an epic is running.",
+            "is replaced. Refused while an epic is running. A package may run a "
+            "command of its own as it is installed or updated, with all your "
+            "rights and outside the sandbox. Install only what you trust.",
             args=(
                 Arg(
                     ("source",),

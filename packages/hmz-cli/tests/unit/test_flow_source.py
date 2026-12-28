@@ -15,6 +15,12 @@ from hmz.cli import main, tree
 
 ANSWER: dict[str, list[Any]] = {"verses": [], "installed": [], "updates": []}
 
+#: What an install says of what a package may do.
+RUNS = (
+    "A package may run a command of its own as it is installed or updated, with all your "
+    "rights and outside the sandbox. Install only what you trust."
+)
+
 
 @pytest.fixture
 def verses(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
@@ -318,3 +324,15 @@ def test_nobody_at_a_terminal_is_not_asked_and_nothing_is_removed(
     assert said.err == ""
     verses.remove.assert_not_called()
     verses.uninstall.assert_not_called()
+
+
+def test_the_help_of_install_says_what_a_package_may_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """REQ-CLI-001: the help, on standard output, says what installing one gives it."""
+    with pytest.raises(SystemExit) as ended:
+        main(["flow", "install", "--help"])
+    assert ended.value.code == 0
+    said = capsys.readouterr()
+    assert RUNS in " ".join(said.out.split())
+    assert said.err == ""

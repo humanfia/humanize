@@ -256,7 +256,9 @@ HARNESS: Final = Command(
             says="Copies the harness driver package into your own and installs "
             "the Python packages it depends on with uv. An installed one of the "
             "same id is replaced. The response loads the installed driver. "
-            "Refused while an epic is running.",
+            "Refused while an epic is running. A package may run a command of its "
+            "own as it is installed or updated, with all your rights and outside "
+            "the sandbox. Install only what you trust.",
             args=(
                 Arg(
                     ("source",),

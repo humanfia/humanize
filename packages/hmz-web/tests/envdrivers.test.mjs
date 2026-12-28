@@ -85,3 +85,12 @@ test('why a driver cannot be started is said in its row, by the last answer aske
   await sleep(5)
   assert.equal(row('toy')?.querySelector('[data-hmz=env-driver-error]')?.textContent, 'no such region')
 })
+
+test('the form installing one says what a package may run', async () => {
+  const { holder } = await drawn()
+  const form = holder.querySelector('[data-hmz=install-env-driver]')
+  assert.equal(
+    form.querySelector('[data-hmz=install-runs]')?.textContent,
+    'A package may run a command of its own as it is installed or updated, with all your rights and outside the sandbox. Install only what you trust.',
+  )
+})

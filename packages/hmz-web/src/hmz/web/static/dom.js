@@ -160,6 +160,11 @@ export function problem(error) {
   return h('p', { class: 'error', role: 'alert' }, error instanceof Error ? error.message : String(error))
 }
 
+/** What installing or updating a package may do, said where that is done. */
+export function runsAsYou() {
+  return h('p', { class: 'note', 'data-hmz': 'install-runs' }, t('A package may run a command of its own as it is installed or updated, with all your rights and outside the sandbox. Install only what you trust.'))
+}
+
 /** Nothing to show yet, and what to do about it. */
 export function empty(title, text, ...actions) {
   return h('div', { class: 'empty' }, h('strong', {}, title), text, actions.length ? h('p', { class: 'row' }, actions) : null)

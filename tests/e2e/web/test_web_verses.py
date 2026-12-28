@@ -348,6 +348,11 @@ def test_the_flows_page_installs_out_of_a_flowverse_and_says_what_is_newer(
         expect(shown.locator("[data-hmz=verse-whence]")).to_contain_text(
             "named in your flows"
         )
+        # What installing one may run is said once, over all of them.
+        expect(shown.locator("[data-hmz=install-runs]")).to_have_text(
+            "A package may run a command of its own as it is installed or updated, with "
+            "all your rights and outside the sandbox. Install only what you trust."
+        )
         # A flow not installed names the entry points its hmz.toml declares.
         expect(
             page.locator(
@@ -481,6 +486,7 @@ def test_the_flows_page_installs_out_of_a_flowverse_and_says_what_is_newer(
         expect(
             page.locator(".flow-detail").get_by_role("button", name="Update to v1.1.0")
         ).to_be_visible()
+        expect(page.locator(".flow-detail [data-hmz=install-runs]")).to_be_visible()
         wire.holds("flowverses.install")
         page.locator(".card[data-flow='@theirs/demo:y']").click(button="right")
         page.get_by_role("menuitem", name="Update to v1.1.0").click()
