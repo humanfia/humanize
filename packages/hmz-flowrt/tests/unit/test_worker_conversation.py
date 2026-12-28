@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import socket
 import threading
@@ -633,6 +634,100 @@ for start in range(0, 100, 5):
         assert run.result(120) == {"value": None}, seed
         assert daemon.blobs
         assert all(one.get("closed") for one in daemon.blobs.values())
+
+
+def test_a_call_given_up_leaves_no_blob_behind(tmp_path: Path) -> None:
+    """REQ-FLOW-017, REQ-FLOW-018: read in part, answered as it is given up, or written in part."""
+    at = flow(
+        tmp_path,
+        """
+async def gives_up(waiting):
+    task = asyncio.ensure_future(waiting)
+    await asyncio.sleep(0.3)
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        return True
+    return False
+return [
+    await gives_up(work.read("read in part")),
+    await gives_up(work.read("crossing")),
+    await gives_up(work.write("written in part", b"x" * 100_000)),
+]
+""",
+    )
+
+    def reads(ask: Ask) -> Any:
+        if ask.params["path"] == "crossing":
+            assert ask.cancelled.wait(30)
+        return {"data": base64.b64encode(b"x" * 100_000).decode()}
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["env.read"] = reads
+        daemon.on["blob.read"] = Ask.held
+        daemon.on["blob.write"] = Ask.held
+        run = started(daemon, at, agents={"coder": "a0"})
+        assert run.result() == {"value": [True] * 3}
+        assert len(daemon.blobs) == 3
+        assert all(one.get("closed") for one in daemon.blobs.values())
+
+
+@pytest.mark.parametrize("held", ["blob.create", "blob.close"])
+def test_a_call_given_up_between_its_lines_leaves_no_blob_behind(
+    tmp_path: Path, held: str
+) -> None:
+    """REQ-FLOW-017, REQ-FLOW-018: as its first blob is made, or let go of with its answer here."""
+    at = flow(
+        tmp_path,
+        """
+task = asyncio.ensure_future(work.exec(["x" * 100_000]))
+await asyncio.sleep(0.3)
+task.cancel()
+try:
+    await task
+except asyncio.CancelledError:
+    return True
+""",
+    )
+    crossed: list[str] = []
+
+    def crosses(ask: Ask) -> Any:
+        if not crossed:
+            crossed.append(ask.method)
+            assert ask.cancelled.wait(30)
+        return daemon._blobs(ask.method, ask.params)  # noqa: SLF001 -- as it does itself
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        daemon.on["env.exec"] = lambda _: {
+            "returncode": 0,
+            "stdout": "x" * 100_000,
+            "stderr": "",
+        }
+        daemon.on[held] = crosses
+        run = started(daemon, at, agents={"coder": "a0"})
+        assert run.result() == {"value": True}
+        assert crossed == [held]
+        assert len(daemon.blobs) == (1 if held == "blob.create" else 2)
+        assert all(one.get("closed") for one in daemon.blobs.values())
+
+
+def test_a_long_call_given_up_before_it_begins_leaves_no_blob_behind(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-017, REQ-FLOW-018."""
+    at = flow(tmp_path, "print('ran')")
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        with daemon.lock:
+            run = started(daemon, at, task="x" * 100_000, agents={"coder": "a0"})
+            daemon.tells("rpc.cancel", id=run.id)
+        with pytest.raises(Failed) as failed:
+            run.result()
+        assert failed.value.kind == "Cancelled"
+        daemon.call("flow.describe", at=str(at), entry="main").result()
+        assert daemon.blobs
+        waited(lambda: all(one.get("closed") for one in daemon.blobs.values()))
+        assert "ran" not in worker.log
 
 
 def test_a_blob_that_is_not_what_it_is_called_is_refused(tmp_path: Path) -> None:
