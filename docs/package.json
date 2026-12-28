@@ -2,6 +2,7 @@
   "name": "@humanfia/hmz-docs",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.18.0",
   "devDependencies": {
     "playwright": "^1.66.0",
     "vitepress": "^1.6.4"

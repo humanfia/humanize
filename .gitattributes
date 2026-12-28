@@ -1,5 +1,0 @@
-# What packages/hmz-web/vendor builds: committed so the page needs no build, and held by CI to be
-# what the lockfile builds. Generated, so reviews and language stats pass over it.
-packages/hmz-web/src/hmz/web/static/vendor/** linguist-generated=true
-# What pnpm writes for the workspace, as generated.
-/pnpm-lock.yaml linguist-generated=true

@@ -357,8 +357,10 @@ jobs:
 
       # No cache, here or below: nothing restored from what another run wrote goes into what
       # is published.
-      # The version is the one package.json's `packageManager` names.
+      # The version is the one that file's `packageManager` names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: packages/hmz-desktop/package.json
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -373,7 +375,7 @@ jobs:
       - name: Install
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          pnpm install --frozen-lockfile --filter @humanfia/hmz-desktop...
+          pnpm install --frozen-lockfile
 
       # The version is the one released. A pre-release's bundle version is its X.Y.Z alone:
       # macOS reads that as numbers.
@@ -422,8 +424,10 @@ jobs:
           persist-credentials: false
 
       # No cache, here or below, as for macOS.
-      # The version is the one package.json's `packageManager` names.
+      # The version is the one that file's `packageManager` names.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: packages/hmz-desktop/package.json
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -431,7 +435,7 @@ jobs:
           package-manager-cache: false
 
       - name: Install
-        run: pnpm install --frozen-lockfile --filter @humanfia/hmz-desktop...
+        run: pnpm install --frozen-lockfile
 
       # The version is the one released; NSIS takes a pre-release's, and gives the installer's
       # file version its X.Y.Z alone.

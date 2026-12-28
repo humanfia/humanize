@@ -237,6 +237,9 @@ def shown() -> dict[str, Shown]:
     """Every module of a flow the docs show whole, by the page and the last flow it defines."""
     found: dict[str, Shown] = {}
     for page in sorted((ROOT / "docs").rglob("*.md")):
+        # Another's page, and one that pnpm may be moving while this reads.
+        if "node_modules" in page.parts:
+            continue
         for one in re.finditer(
             r"^( *)```python[^\n]*\n(.*?)^\1```",
             page.read_text("utf-8"),
