@@ -62,7 +62,7 @@ pub use listing::{
 };
 pub use making::Making;
 pub use reading::{
-    Agent, Called, Event, Had, Kept, events, first_line, historical, read, read_chat,
+    Agent, Called, Event, Had, Kept, events, first_line, historical, is_record, read, read_chat,
     read_chat_some, read_some, recorded, records, session, sessions, tree, where_kept,
 };
 pub use replay::{

@@ -16,7 +16,7 @@ use tar::EntryType;
 
 use super::EXTENSION;
 use super::staging::{Arriving, Member, Refused, one, places, unfilled, unread, unwalked};
-use crate::epic::{CHATTED, JOURNAL, MANIFEST, loads, why_not};
+use crate::epic::{CHATTED, JOURNAL, MANIFEST, is_record, loads, why_not};
 use crate::places::Places;
 use crate::store::artifacts::{ARTIFACTS, MOST, MOST_BYTES, MOST_TOTAL, hashed, is_digest};
 use crate::store::epics::{Kind, name_of};
@@ -24,8 +24,11 @@ use crate::store::epics::{Kind, name_of};
 /// The most of a manifest, and of a record, that is read of an archive somebody sent.
 const MANIFEST_MOST: u64 = 64 << 20;
 const RECORD_MOST: u64 = 512 << 20;
+/// The most an archive unpacks to in all: what one as long as a client may send, 2 GiB, comes to
+/// where logs are what it holds.
+const UNPACKED_MOST: u64 = 16 << 30;
 /// The most of an archive that is read before a member's own bytes: its header, a name too long
-/// for that, and whatever else is said of it.
+/// for that, and whatever else is said of it. Also the most that comes after the last of them.
 const SAID_MOST: u64 = 1 << 20;
 /// The longest name in an archive, which is what a path here may be, and the most of all of them
 /// that is held at once, each with what is kept beside it.
@@ -159,7 +162,8 @@ type Entry<'a> = tar::Entry<'a, Metered>;
 /// it was written.
 ///
 /// One with holes in it is refused where it is met: neither daemon writes one, and it may say
-/// it is longer than any disk while it takes nothing here.
+/// it is longer than any disk while it takes nothing here. So is one that, by what it says of
+/// its size, makes the whole longer than an epic is.
 fn each<E>(
     archive: &Path,
     bad: impl Fn(io::Error) -> E,
@@ -173,23 +177,34 @@ fn each<E>(
     });
     let mut entries = reading.entries().map_err(&bad)?;
     let mut names = 0;
+    let mut unpacked: u64 = 0;
     loop {
         // Held in memory by what reads it, until a member is told from what is said of one.
         left.set(SAID_MOST);
         let Some(entry) = entries.next() else { break };
         let mut entry = entry.map_err(&bad)?;
         let (named, kind) = member(&mut entry).map_err(&bad)?;
-        left.set(u64::MAX);
+        // What is said of it is unpacked as well.
+        let said = SAID_MOST - left.replace(u64::MAX);
         names += named.len() + BESIDE_NAME;
         if names > NAMES_MOST {
             let why = "it holds more files than an epic has";
+            return Err(bad(io::Error::other(why)));
+        }
+        unpacked = unpacked.saturating_add(said).saturating_add(entry.size());
+        if unpacked > UNPACKED_MOST {
+            let why = format!("it holds more than {} MiB unpacked", UNPACKED_MOST >> 20);
             return Err(bad(io::Error::other(why)));
         }
         visit(&mut entry, named, kind)?;
         io::copy(&mut entry, &mut io::sink()).map_err(&bad)?;
     }
     left.set(u64::MAX);
-    io::copy(&mut reading.into_inner(), &mut io::sink()).map_err(&bad)?;
+    let mut after = reading.into_inner().take(SAID_MOST + 1);
+    if io::copy(&mut after, &mut io::sink()).map_err(&bad)? > SAID_MOST {
+        let why = "it goes on long after its last member";
+        return Err(bad(io::Error::other(why)));
+    }
     Ok(())
 }
 
@@ -204,10 +219,13 @@ pub fn whole(from: impl Read, what: &str) -> io::Result<Vec<u8>> {
     let mut said = Vec::new();
     from.take(most + 1).read_to_end(&mut said)?;
     if said.len() as u64 > most {
-        let why = format!("its {what} is larger than a run's");
-        return Err(io::Error::other(why));
+        return Err(too_long(what));
     }
     Ok(said)
+}
+
+fn too_long(what: &str) -> io::Error {
+    io::Error::other(format!("its {what} is larger than a run's"))
 }
 
 /// Where a member lands, whatever its name repeats or says of where it is already.
@@ -284,6 +302,10 @@ impl Opened {
                 match at.split_once('/') {
                     Some((_, MANIFEST)) => manifest = whole(entry, MANIFEST).map_err(bad)?,
                     Some((_, JOURNAL)) => record = whole(entry, JOURNAL).map_err(bad)?,
+                    // Read whole too, once it is in place.
+                    Some((_, called)) if is_record(called) && entry.size() > RECORD_MOST => {
+                        return Err(bad(too_long(called)));
+                    }
                     _ => {}
                 }
             }
