@@ -8,6 +8,7 @@ mod mirrors;
 mod others;
 #[path = "repositories/refs.rs"]
 mod refs;
+mod written;
 
 use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};

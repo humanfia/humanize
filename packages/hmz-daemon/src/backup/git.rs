@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
+use crate::catalog::git::mirrored;
 use crate::places::Places;
 use crate::store::backups::Target;
 use crate::store::bundle::plain;
@@ -43,6 +44,9 @@ pub struct Clone {
     branch: String,
     /// Where hooks are run from instead, where git would run those the repository holds.
     hooks: Option<String>,
+    /// What keeps a server from sending a fetch, and a push, on to where nothing protects it.
+    fetching: Vec<String>,
+    pushing: Vec<String>,
     left: Arc<AtomicBool>,
     _held: File,
 }
@@ -67,6 +71,8 @@ impl Clone {
             at: at.canonicalize()?,
             branch: target.branch.clone(),
             hooks: None,
+            fetching: Vec::new(),
+            pushing: Vec::new(),
             left: left.clone(),
             _held: held,
         };
@@ -75,7 +81,31 @@ impl Clone {
         clone.git(&["config", "remote.origin.url", &target.url])?;
         let all = "+refs/heads/*:refs/remotes/origin/*";
         clone.git(&["config", "remote.origin.fetch", all])?;
+        clone.fetching = clone.stays(&["remote", "get-url", "--all", "origin"])?;
+        clone.pushing = clone.stays(&["remote", "get-url", "--push", "--all", "origin"])?;
         Ok(clone)
+    }
+
+    /// What a git is told besides where it goes by https to what this says, which is where the
+    /// user's settings lead it. Nothing where they lead it elsewhere: an older libcurl could not
+    /// sign in to a plain http mirror of theirs.
+    fn stays(&self, asks: &[&str]) -> io::Result<Vec<String>> {
+        let Ended::Done(led, _) = self.runs(asks)? else {
+            return Err(io::Error::other("git does not say where the backup is"));
+        };
+        let is_secure = |one: &str| {
+            // By a remote helper, its name comes first.
+            let helped = one.split_once("::").filter(|(name, _)| !name.contains('/'));
+            let scheme = helped.map_or(one, |(_, at)| at).split_once("://");
+            scheme.is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("https"))
+        };
+        if !String::from_utf8_lossy(&led).lines().any(is_secure) {
+            return Ok(Vec::new());
+        }
+        // It fails where nothing of the kind is set.
+        let (Ended::Done(set, _) | Ended::Failed(set, _)) =
+            self.runs(&["config", "--get-regexp", r"^protocol\.(.*\.)?allow$"])?;
+        Ok(mirrored(&String::from_utf8_lossy(&set)))
     }
 
     /// Takes the clone to what the remote's branch holds, or to nothing where it has none.
@@ -153,7 +183,12 @@ impl Clone {
         } else {
             self.hooks.as_deref()
         };
-        gits(&self.at, hooks, &self.left, said)
+        let stays: &[String] = match said[0] {
+            "fetch" => &self.fetching,
+            "push" => &self.pushing,
+            _ => &[],
+        };
+        gits(&self.at, hooks, stays, &self.left, said)
     }
 }
 
@@ -170,7 +205,13 @@ fn unlocks(git: &Path) {
 /// here. None where it looks elsewhere.
 fn hooks(clone: &Path, left: &Arc<AtomicBool>) -> io::Result<Option<String>> {
     let own = clone.join(".git");
-    let Ended::Done(said, _) = gits(clone, None, left, &["rev-parse", "--git-path", "hooks"])?
+    let Ended::Done(said, _) = gits(
+        clone,
+        None,
+        &[],
+        left,
+        &["rev-parse", "--git-path", "hooks"],
+    )?
     else {
         return Err(io::Error::other("git does not say where its hooks are"));
     };
@@ -191,11 +232,13 @@ fn hooks(clone: &Path, left: &Arc<AtomicBool>) -> io::Result<Option<String>> {
     Ok((there || theirs(&at)).then(instead))
 }
 
-/// Runs git in a clone, its hooks where `hooks` says or else the user's git does, which never
-/// asks anybody anything and ends once `left` is set, or with this process's group.
+/// Runs git in a clone, its hooks where `hooks` says or else the user's git does, told what
+/// [`mirrored`] says too where that `stays`, which never asks anybody anything and ends once `left`
+/// is set, or with this process's group.
 fn gits(
     at: &Path,
     hooks: Option<&str>,
+    stays: &[String],
     left: &Arc<AtomicBool>,
     said: &[&str],
 ) -> io::Result<Ended> {
@@ -204,6 +247,7 @@ fn gits(
         .told(&WHOSE)
         .args(OWN)
         .args(hooks.map_or_else(Vec::new, |hooks| vec!["-c", hooks]))
+        .args(stays)
         .args(said);
     if std::env::var_os("GIT_SSH_COMMAND").is_none() && std::env::var_os("GIT_SSH").is_none() {
         let asks = "ssh -o BatchMode=yes -o ConnectTimeout=20";
@@ -235,7 +279,7 @@ mod tests {
     }
 
     fn says(at: &Path, said: &[&str]) -> String {
-        match gits(at, None, &Arc::default(), said).unwrap() {
+        match gits(at, None, &[], &Arc::default(), said).unwrap() {
             Ended::Done(said, _) => String::from_utf8(said).unwrap(),
             Ended::Failed(_, why) => panic!("{}", String::from_utf8_lossy(&why)),
         }
