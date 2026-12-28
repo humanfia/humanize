@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from hmz.drivers.tracing.session import Session
 
     from . import params
-    from .reading import Said
+    from .reading import Shape
     from .served import Served
 
     type Answers = Callable[[Any, Cancelled], Mapping[str, Any]]
@@ -36,7 +36,7 @@ class Listing:
     def __init__(self, served: Served) -> None:
         self._served = served
         #: Each method, with what says the shape of its parameters and what carries it out.
-        self.methods: dict[str, tuple[Callable[[], type[Said]], Answers]] = {
+        self.methods: dict[str, tuple[Callable[[], type[Shape]], Answers]] = {
             "driver.info": (lambda: Nothing, self._info),
             "install.check": (lambda: _params().InstallCheck, self._installed),
             "account.check": (lambda: _params().AccountCheck, self._account),
