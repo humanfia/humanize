@@ -8,7 +8,8 @@ import subprocess
 import pytest
 
 import hmz.coganchor
-from tests.support.coganchor.machines import Handshake, Runs
+
+from .doubles_machines import Handshake, Runs
 
 
 @pytest.fixture

@@ -38,7 +38,7 @@ __all__ = [
 #: How long anything here may take before it is a hang.
 PATIENCE = 60.0
 
-_CONTRACT = Path(__file__).parents[2] / "protocol" / "envdriver" / "openrpc.json"
+_CONTRACT = Path(__file__).parents[4] / "protocol" / "envdriver" / "openrpc.json"
 
 
 @cache

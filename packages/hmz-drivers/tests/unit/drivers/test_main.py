@@ -19,8 +19,9 @@ from typing import Any
 import pytest
 
 from hmz.drivers.harnessdriving import params
-from tests.support.harness_owner import SCRIPTED
-from tests.support.harness_talk import agent, allowed
+
+from ...support.harness_owner import SCRIPTED
+from ...support.harness_talk import agent, allowed
 
 KINDS = ("harness-driver", "env-driver")
 

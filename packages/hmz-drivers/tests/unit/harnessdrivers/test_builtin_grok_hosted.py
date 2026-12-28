@@ -10,7 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from hmz.harnessdrivers.builtin.grok import hosted, reader
-from tests.support.daemon.logs import ALL
+
+from .logs import ALL
 
 T0 = 1_796_861_770
 WORKSPACE = "/work/repo"

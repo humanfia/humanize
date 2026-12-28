@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from tests.support.harness_owner import SCRIPTED, Owner, Pending
-from tests.support.harness_talk import Talk, homed
+from ..support.harness_owner import SCRIPTED, Owner, Pending
+from ..support.harness_talk import Talk, homed
 
 if TYPE_CHECKING:
     from pathlib import Path

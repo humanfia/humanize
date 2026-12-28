@@ -461,7 +461,7 @@ KEPT = (
 )
 def told_what_takes_no_word(on: Side) -> None:
     """A line said to a turn of a CLI that takes none as it works: refused, and the next turn's."""
-    source = _constants("doubles_acp")["_PLAIN"]
+    source = _constants("tests/support/doubles_acp.py")["_PLAIN"]
     says = '        answer = {"stopReason": "end_turn"}\n'
     assert says in source, "the stand-in ends its turns some other way"
     holds_on = '        while said == "hold" and not pathlib.Path("go").exists():\n'

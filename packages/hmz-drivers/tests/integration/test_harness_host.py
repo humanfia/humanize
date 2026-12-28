@@ -2,7 +2,7 @@
 
 Against a harness that runs no CLI and does what its prompt says, so that what a turn does is
 the test's to say. Every line either side sends is held to `protocol/harnessdriver/openrpc.json`
-by :class:`~tests.support.harness_owner.Owner`.
+by the `Owner` of `packages/hmz-drivers/tests/support/harness_owner.py`.
 """
 
 from __future__ import annotations
@@ -18,8 +18,8 @@ from typing import TYPE_CHECKING, Any
 import psutil
 import pytest
 
-from tests.support.harness_owner import SCRIPTED, Owner, unchanged
-from tests.support.harness_talk import Talk, agent, homed, opening, placement
+from ..support.harness_owner import SCRIPTED, Owner, unchanged
+from ..support.harness_talk import Talk, agent, homed, opening, placement
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

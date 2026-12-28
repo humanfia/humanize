@@ -10,8 +10,9 @@ import psutil
 import pytest
 
 from tests.support import doubles_agents, doubles_core
-from tests.support.harness_owner import BUILTIN, ROOT, Owner
-from tests.support.harness_talk import Talk, agent, homed, opening, placement
+
+from ..support.harness_owner import BUILTIN, ROOT, Owner
+from ..support.harness_talk import Talk, agent, homed, opening, placement
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

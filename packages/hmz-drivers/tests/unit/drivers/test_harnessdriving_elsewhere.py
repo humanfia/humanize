@@ -24,7 +24,10 @@ from hmz.drivers.harnessdriving.asking import Machines
 from hmz.drivers.harnessdriving.served import Served
 from hmz.drivers.harnessdriving.turn import Turn
 from hmz.flows.wire import Fault
-from tests.support.harness_here import (
+
+from ...support.harness_owner import BUILTIN
+from ...support.harness_talk import homed, opening
+from .harness_here import (
     AFAR,
     AUTO,
     BOX,
@@ -45,8 +48,6 @@ from tests.support.harness_here import (
     serving,
     there,
 )
-from tests.support.harness_owner import BUILTIN
-from tests.support.harness_talk import homed, opening
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

@@ -23,7 +23,8 @@ from hmz.sdk._internal.reach import (
     stdio,
 )
 from tests.support import held
-from tests.support.core.memory import Memory
+
+from .memory import Memory
 
 if TYPE_CHECKING:
     import subprocess

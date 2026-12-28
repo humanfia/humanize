@@ -12,7 +12,8 @@ import pytest
 
 from hmz.sdk._internal.trust import psk
 from hmz.sdk._internal.trust.secrets import Secret
-from tests.support.core.doubles_trust import End, pipe
+
+from .doubles_trust import End, pipe
 
 if TYPE_CHECKING:
     from collections.abc import Callable

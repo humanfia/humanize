@@ -10,7 +10,8 @@ from pathlib import Path
 import pytest
 
 from hmz.harnessdrivers.builtin.opencode.opencode_driver import DATABASE, OpencodeDriver
-from tests.support.daemon.logs import ALL
+
+from .logs import ALL
 
 WORKSPACE = Path("/work/repo")
 USAGE = {"input": 20, "output": 3, "reasoning": 0, "cache": {"read": 2, "write": 1}}

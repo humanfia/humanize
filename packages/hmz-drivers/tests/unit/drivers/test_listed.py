@@ -17,8 +17,9 @@ from hmz.drivers.harnessdriving.listing import Listing
 from hmz.drivers.tracing.session import Action
 from hmz.drivers.tracing.session import Session as Traced
 from hmz.harnessdrivers import Installing, Mirroring, Tallying
-from tests.support.harness_here import Host, refusal, scripted, serving
-from tests.support.harness_owner import BUILTIN
+
+from ...support.harness_owner import BUILTIN
+from .harness_here import Host, refusal, scripted, serving
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

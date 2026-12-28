@@ -13,7 +13,9 @@ from hmz.coganchor.agents import ToolFailed
 from hmz.drivers.harnessdriving import landing, moments, params, placing
 from hmz.drivers.harnessdriving.faults import told
 from hmz.flows.wire import Fault
-from tests.support.harness_here import (
+
+from ...support.harness_talk import agent, steps
+from .harness_here import (
     AUTO,
     BOX,
     ENV,
@@ -29,7 +31,6 @@ from tests.support.harness_here import (
     serving,
     there,
 )
-from tests.support.harness_talk import agent, steps
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

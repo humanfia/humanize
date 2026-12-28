@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any
 
 from hmz.harnessdrivers import engine
 from hmz.harnessdrivers.builtin.kimi import kimi_traces as kimi
-from tests.support.daemon.logs import ALL, jsonl
+
+from .logs import ALL, jsonl
 
 if TYPE_CHECKING:
     import pytest

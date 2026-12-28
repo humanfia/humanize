@@ -126,7 +126,6 @@ jobs:
               - packages/hmz-flowrt/tests/unit/**
               - tests/support/core/doubles_callback.py
               - tests/support/core/doubles_drivers.py
-              - tests/support/core/doubles_flows.py
               - protocol/flow/**
               - docs/**/*.md
             unit-hmz-drivers:
@@ -135,11 +134,9 @@ jobs:
               - packages/hmz-flowrt/src/hmz/**
               - packages/hmz-coganchor/src/hmz/**
               - packages/hmz-drivers/tests/unit/**
+              - packages/hmz-drivers/tests/support/**
               - protocol/harnessdriver/openrpc.json
-              - tests/support/harness_owner.py
-              - tests/support/harness_talk.py
               - tests/support/doubles_agents.py
-              - tests/support/harness_here.py
               - tests/support/installed.py
               - tests/support/harnessdrivers/**
               - tests/support/daemon/**
@@ -149,13 +146,10 @@ jobs:
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - packages/hmz-sdk-python/tests/unit/**
               - protocol/daemon/openrpc.json
-              - tests/support/core/doubles_trust.py
-              - tests/support/core/memory.py
             unit-hmz-tui:
               - *unit
               - packages/hmz-tui/src/hmz/tui/**
               - packages/hmz-tui/tests/unit/**
-              - tests/support/tui/**
             unit-hmz-web:
               - *unit
               - packages/hmz-web/src/hmz/web/**
@@ -180,6 +174,7 @@ jobs:
               - packages/hmz-wire/**
               - packages/hmz-drivers/src/hmz/**
               - packages/hmz-drivers/tests/integration/**
+              - packages/hmz-drivers/tests/support/**
               - packages/hmz-cli/src/hmz/cli/**
               - packages/hmz-flowrt/src/hmz/**
               - packages/hmz-sdk-python/src/hmz/sdk/module.py
@@ -188,21 +183,16 @@ jobs:
               - Cargo.lock
               - protocol/harnessdriver/openrpc.json
               - tests/support/doubles_daemon.py
-              - tests/support/harness_owner.py
-              - tests/support/harness_talk.py
               - tests/support/doubles_agents.py
-              - tests/support/harness_here.py
               - tests/support/harnessdrivers/**
               - tests/support/doubles_core.py
               - tests/support/records.py
               - tests/support/standing.py
               - tests/support/coganchor/**
-              - tests/support/litellm_calls.py
               - tests/support/loopback.py
               - tests/support/daemon/**
               - tests/support/doubles_agents.py
               - tests/support/doubles_anchor.py
-              - tests/support/envdriver_process.py
               - protocol/envdriver/openrpc.json
               - tests/e2e/harnessdrivers/**
               - docs/builder/harness-drivers.md
@@ -344,6 +334,13 @@ jobs:
               - Cargo.toml
               - Cargo.lock
               - protocol/daemon/**
+              # What the scripts of its differential read of the doubles, importing none.
+              - tests/support/daemon/agents_helpers.py
+              - tests/support/doubles_acp.py
+              - tests/support/doubles_agents.py
+              - tests/support/doubles_core.py
+              - tests/support/doubles_ssh.py
+              - tests/support/harnessdrivers/scripted/**
             rust-hmz-connector:
               - packages/hmz-connector/**
               - Cargo.toml

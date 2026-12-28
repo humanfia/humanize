@@ -30,8 +30,9 @@ from hmz.drivers.manifest import HarnessDriver, scan
 from hmz.flows import (
     HarnessKind,
 )
-from tests.support.daemon.placing import placed
 from tests.support.doubles_agents import kinds, standins
+
+from .placing import placed
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

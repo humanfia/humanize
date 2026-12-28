@@ -16,10 +16,11 @@ from hmz.coganchor.machines.apple_container import (
 )
 from hmz.coganchor.machines.docker import CPUS, MEMORY
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE, SUPERVISED
-from tests.support.coganchor.machines import operands
+
+from .doubles_machines import operands
 
 if TYPE_CHECKING:
-    from tests.support.coganchor.machines import Handshake, Runs
+    from .doubles_machines import Handshake, Runs
 
 MIB = 1 << 20
 

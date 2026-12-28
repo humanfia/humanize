@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from tests.support.core import doubles_flows as doubles
+from . import doubles_flows as doubles
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

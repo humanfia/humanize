@@ -32,7 +32,8 @@ from hmz.drivers.manifest import (
     Ref,
     loads,
 )
-from tests.support.daemon.doubles_u10 import settle
+
+from .doubles_u10 import settle
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

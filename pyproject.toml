@@ -232,6 +232,9 @@ ignore = [
     "S106",
     "S108",    # and a fake temp path
 ]
+# What both the unit and the integration tests of one package share is in a directory beside the
+# two, and its name has a hyphen, so no absolute import can say where that is.
+"packages/hmz-drivers/tests/**" = ["TID252"]
 
 [tool.ruff.lint.pycodestyle]
 max-line-length = 100

@@ -18,9 +18,10 @@ from hmz.harnessdrivers.builtin.claude import claude_agent as driver
 from hmz.harnessdrivers.builtin.claude import claude_reading
 from hmz.harnessdrivers.builtin.claude.background import Background
 from tests.support.doubles_agents import Standins, standins
-from tests.support.harness_owner import BUILTIN, Owner
-from tests.support.harness_talk import Talk, agent
 from tests.support.homes import setting
+
+from ..support.harness_owner import BUILTIN, Owner
+from ..support.harness_talk import Talk, agent
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping

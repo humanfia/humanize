@@ -28,8 +28,9 @@ from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
     LiteLLMAgentConfig,
 )
 from hmz.harnessdrivers.engine import litellm_params
-from tests.support.litellm_calls import KEY, agent, refusing
 from tests.support.loopback import Bound
+
+from .litellm_calls import KEY, agent, refusing
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

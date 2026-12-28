@@ -5,7 +5,8 @@ from pathlib import Path
 from typing import Any
 
 from hmz.harnessdrivers.builtin.dsh import traces as dsh
-from tests.support.daemon.logs import ALL, jsonl
+
+from .logs import ALL, jsonl
 
 T0 = 1_767_225_600
 WORKSPACE = "/work/repo"

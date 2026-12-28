@@ -6,7 +6,8 @@ from typing import Any
 
 from hmz.harnessdrivers.builtin.omp.omp_driver import OmpDriver
 from hmz.harnessdrivers.builtin.pi import traces as pi
-from tests.support.daemon.logs import ALL, jsonl
+
+from .logs import ALL, jsonl
 
 #: omp's driver, whose sessions pi's reader reads under omp's name.
 omp = OmpDriver()

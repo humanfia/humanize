@@ -4,7 +4,8 @@ from pathlib import Path
 from typing import Any
 
 from hmz.harnessdrivers.builtin.litellm import litellm_traces as litellm
-from tests.support.daemon.logs import ALL, jsonl
+
+from .logs import ALL, jsonl
 
 T0 = 1_767_225_600
 WORKSPACE = "/work/repo"

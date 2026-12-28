@@ -21,8 +21,9 @@ import psutil
 import pytest
 
 from tests.support import doubles_agents, doubles_core
-from tests.support.harness_owner import BUILTIN, SCRIPTED, Owner
-from tests.support.harness_talk import Talk, agent, homed
+
+from ..support.harness_owner import BUILTIN, SCRIPTED, Owner
+from ..support.harness_talk import Talk, agent, homed
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
