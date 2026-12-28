@@ -8,7 +8,8 @@
 mod chatting;
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
+use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
@@ -155,6 +156,57 @@ fn req_daemon_001_a_conversation_is_made_listed_renamed_and_forgotten() {
         let said = home.client().call(method, given);
         assert_eq!(refused(&said), (404, "There is no Ai-chan #1.".to_owned()));
     }
+}
+
+/// openrpc.json `aichan.forget`, `aichan.rename`: a disk that is slow to forget a conversation, and
+/// another one renamed meanwhile, keep nobody else from being answered.
+#[test]
+fn a_conversation_slowly_forgotten_keeps_nobody_waiting() {
+    let mut home = Home::new();
+    let mut both = [made(&home, json!({})), made(&home, json!({}))];
+    let at = PathBuf::from(&both[0].chat.workspace);
+    // With no host left, nothing but the two calls writes any of them down.
+    for one in &mut both {
+        one.chat.ends();
+        one.chat.client = home.client();
+    }
+    both[1].chat.leaves(&home);
+    home.serves_on_one_thread();
+    let sends = |method: &str, given: Value| {
+        let mut client = home.client();
+        let sent = json!({"jsonrpc": "2.0", "id": 77, "method": method, "params": given});
+        client.send_raw(&sent.to_string());
+        client
+    };
+    // What is read of it is waited for until something is written.
+    let forgotten = at.join("forgotten.yaml");
+    nix::unistd::mkfifo(&forgotten, nix::sys::stat::Mode::S_IRWXU).unwrap();
+    let mut forgets = sends("aichan.forget", json!({"id": both[0].id}));
+    let mut disk = eventually("being forgotten", || {
+        let mut opens = std::fs::OpenOptions::new();
+        let opens = opens.write(true).custom_flags(libc::O_NONBLOCK);
+        // Refused for as long as nobody reads it.
+        opens.open(&forgotten).ok()
+    });
+    let (served, first) = home.is_served();
+    let title = json!({"id": both[1].id, "title": "Another"});
+    // Only one who is answered first can ask for more.
+    let renames = served.then(|| sends("aichan.rename", title));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let (still_served, second) = home.is_served();
+    disk.write_all(b"[]\n").unwrap();
+    drop(disk);
+    first.join().unwrap();
+    second.join().unwrap();
+    assert!(served, "nobody else is served");
+    assert!(still_served, "nobody else is served as another is renamed");
+    assert_eq!(forgets.read_json()["result"], json!({}));
+    assert_eq!(renames.unwrap().read_json()["result"], json!({}));
+    let [left] = &listed(&home)[..] else {
+        panic!("one is left");
+    };
+    assert_eq!(left["title"], json!("Another"));
+    assert!(!at.join(both[0].id.to_string()).exists());
 }
 
 /// openrpc.json `aichan.forget`: a conversation forgotten at a daemon its runner has yet to dial
