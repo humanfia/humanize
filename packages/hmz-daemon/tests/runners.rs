@@ -1307,6 +1307,40 @@ fn req_daemon_025_a_runner_has_the_temporary_directory_of_its_daemon() {
     assert_eq!(said, Some(&format!("TMPDIR={}", temporary.display())));
 }
 
+/// REQ-DAEMON-015: no variable of the async runtime's is among those effects.yaml has read: neither
+/// a daemon nor its runner minds what one of them says, be it no number at all.
+#[test]
+fn req_daemon_015_a_variable_nobody_declared_is_not_read() {
+    let env = IsolatedEnv::new();
+    let mut command = env.cmd();
+    command.env("TOKIO_WORKER_THREADS", "none");
+    let daemon = Some(env.spawns(command));
+    let home = Home { daemon, env };
+    let given = json!({"workspace": home.workspace()});
+    let said = home.client().call("hosts.open", given);
+    assert!(said["result"]["pid"].is_number(), "{said}");
+}
+
+/// REQ-DAEMON-015: a runner has few threads, however many processors there are and whatever that
+/// variable says. A machine has as many runners as hosts are open on it.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_daemon_015_a_runner_has_few_threads() {
+    let env = IsolatedEnv::new();
+    let mut command = env.cmd();
+    command.env("TOKIO_WORKER_THREADS", "32");
+    let daemon = Some(env.spawns(command));
+    let home = Home { daemon, env };
+    let given = json!({"workspace": home.workspace()});
+    let pid = home.client().does("hosts.open", given)["pid"].clone();
+    // Four that work, the first, and the one or two that wait for something. Those that only read
+    // a file as it came up end once they have had nothing to do for ten seconds.
+    waits("a runner of eight threads at most", || {
+        let tasks = std::fs::read_dir(format!("/proc/{pid}/task")).unwrap();
+        tasks.count() <= 8
+    });
+}
+
 /// What figures say was spent on each of `models` models, once they say so: of a run whose one
 /// turn still goes, and whose session's log has these rows, by the prices this machine keeps.
 fn figured(prices: Value, rows: &[Value], models: usize) -> Value {

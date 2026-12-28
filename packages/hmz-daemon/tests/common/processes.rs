@@ -100,6 +100,36 @@ pub fn ends_those_of(text: &str) {
     }
 }
 
+/// Has what a command starts run on one processor alone, and count no other. A Mac has no way to: it
+/// runs there on all there are.
+pub fn on_one_processor(command: &mut std::process::Command) {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        let size = size_of::<libc::cpu_set_t>();
+        // SAFETY: no bit set is a set of processors, and both calls are handed one of that size.
+        let one = unsafe {
+            let (mut all, mut one): (libc::cpu_set_t, libc::cpu_set_t) = std::mem::zeroed();
+            assert_eq!(libc::sched_getaffinity(0, size, &raw mut all), 0);
+            let mut numbers = 0..libc::CPU_SETSIZE as usize;
+            let first = numbers.find(|nth| libc::CPU_ISSET(*nth, &all));
+            libc::CPU_SET(first.expect("this runs on one"), &mut one);
+            one
+        };
+        // SAFETY: one async-signal-safe call between the fork and the exec.
+        unsafe {
+            command.pre_exec(
+                move || match libc::sched_setaffinity(0, size, &raw const one) {
+                    0 => Ok(()),
+                    _ => Err(std::io::Error::last_os_error()),
+                },
+            );
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = command;
+}
+
 /// The numbers of the processes a process has, each with its command line.
 pub fn children(parent: i32) -> Vec<(i32, String)> {
     let all = std::process::Command::new("ps")
