@@ -545,15 +545,13 @@ impl AgentSession for Talk {
         Some(self.placement())
     }
 
-    async fn natives(&self) -> Vec<NativeCommand> {
-        let Ok(live) = self.current().opens().await else {
-            return Vec::new();
-        };
+    async fn natives(&self) -> Result<Vec<NativeCommand>, Failure> {
+        let live = self.current().opens().await?;
         let asked = SessionNativesParams {
             session_id: live.id,
         };
         let said = live.driving.call(method::SESSION_NATIVES, &asked).await;
-        said.map_or_else(|_| Vec::new(), |said: SessionNativesResult| said.commands)
+        said.map(|said: SessionNativesResult| said.commands)
     }
 
     fn runs_at(&self) -> (String, String) {

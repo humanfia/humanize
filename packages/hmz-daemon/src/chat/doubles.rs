@@ -51,8 +51,8 @@ impl AgentSession for Fenced {
     fn placement(&self) -> Option<Placement> {
         None
     }
-    async fn natives(&self) -> Vec<NativeCommand> {
-        Vec::new()
+    async fn natives(&self) -> Result<Vec<NativeCommand>, Failure> {
+        Ok(Vec::new())
     }
     fn runs_at(&self) -> (String, String) {
         <(String, String)>::default()
