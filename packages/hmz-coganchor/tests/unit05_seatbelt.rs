@@ -140,6 +140,14 @@ fn sandboxed(fence: &Fence, port: Option<u16>, script: &str) -> (bool, String) {
     let line = command(fence, port, &Sockets::default(), &argv);
     let out = std::process::Command::new(&line[0])
         .args(&line[1..])
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .env_remove("HTTP_PROXY")
+        .env_remove("http_proxy")
+        .env_remove("HTTPS_PROXY")
+        .env_remove("https_proxy")
+        .env_remove("ALL_PROXY")
+        .env_remove("all_proxy")
         .output()
         .unwrap();
     (
@@ -219,7 +227,10 @@ fn offline_sandbox_reaches_only_the_proxy() {
     let (ok, why) = sandboxed(
         &fence,
         Some(proxy.port),
-        &format!("{curl} --proxy http://127.0.0.1:{} {url}", proxy.port),
+        &format!(
+            "{curl} --noproxy '' --proxy http://127.0.0.1:{} {url}",
+            proxy.port
+        ),
     );
     assert!(ok, "{why}");
     proxy.stop();
