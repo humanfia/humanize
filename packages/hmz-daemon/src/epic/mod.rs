@@ -20,7 +20,7 @@
 //!   be read; [`sessions`], [`tree`], [`where_kept`] and [`logs`]: what it opened and called.
 //! - [`epics`], [`every`], [`chats`], [`looked_up`], [`find_chat`]: which there are; [`found`]
 //!   and [`ending`]: which of them a search finds.
-//! - [`liveness`], [`going`]: whether one goes.
+//! - [`liveness`], [`going`], and [`still_held`] of one whose end is written: whether one goes.
 //! - [`line`](fn@line), [`outlay`], [`spending`]: how epics follow one another, and what a line of
 //!   them, or any others, spent.
 //! - [`checked`], [`picks_up`], [`foreign`], [`resumed`], [`attempted`]: what a run can pick up.
@@ -53,7 +53,9 @@ use crate::session::lock;
 
 pub use copying::{adopted, forked, logs, opened, reached};
 pub use files::{appended, creates, makes, numbered, strerror, synced, unwritten, whole};
-pub use going::{Alone, Liveness, Unsettled, alone, going, liveness, note, settled, settles};
+pub use going::{
+    Alone, Liveness, Unsettled, alone, going, liveness, note, settled, settles, still_held,
+};
 pub use json::{DEEPEST, loads, text, why_not};
 pub use lineage::{ACCOUNTING, certified, first, line, outlay, predecessor};
 pub use listing::{
