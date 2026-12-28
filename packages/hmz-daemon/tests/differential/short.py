@@ -148,7 +148,9 @@ class Daemon(Side):
         """Calls a method, and gives its result; what is refused fails."""
         said = self.client.call(method, **params)
         if "error" in said:
-            raise AssertionError(f"{method} was refused: {said['error']}")
+            raise AssertionError(
+                f"{self.describes()}: {method} was refused: {said['error']}"
+            )
         return said
 
     def attaches(self, slot: str = "") -> str:
@@ -178,7 +180,9 @@ class Daemon(Side):
         ended = self.client.until(chat.ended, on)
         took["ended"] = time.perf_counter() - since
         if ended["how"] != "done":
-            raise AssertionError(f"an epic ended otherwise: {ended}")
+            raise AssertionError(
+                f"{self.describes()}: an epic ended otherwise: {ended}"
+            )
         if not sub:
             self.asks("epic.detach", sub=on)
         # Nothing is compared here, and what is kept would only grow.
