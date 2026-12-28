@@ -1,5 +1,5 @@
 //! Black-box tests of the flow worker started ahead of any call (REQ-DAEMON-072, REQ-DAEMON-073):
-//! by the daemon once it answered a question.
+//! by the daemon once it answered a question, and by a runner once an epic of its was over.
 
 mod common;
 
@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use common::flows::{offered, tasked};
+use common::flows::{hears, leaves, offered, tasked};
 use common::processes::{children, directory, runs};
 use common::pythons::{python_with, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
@@ -310,6 +310,48 @@ fn req_daemon_073_a_daemon_that_stops_leaves_none() {
     unsafe { libc::kill(home.daemon.0.id() as i32, libc::SIGTERM) };
     assert_eq!(home.daemon.ends().code(), Some(0));
     assert!(!runs(waits));
+}
+
+/// REQ-DAEMON-072: an epic runs in the worker its runner started once the one before was over, and
+/// in no other; and its host leaves none.
+#[test]
+fn req_daemon_072_the_next_epic_runs_in_the_worker_started_ahead() {
+    let mut home = Home::new();
+    let at = json!({"workspace": home.env.workspace});
+    let sub = home.client.does("epic.attach", at)["sub"].clone();
+    let start = json!({
+        "sub": sub, "flow": "@local/tasked", "task": "return", "agents": {"worker": "double/m"},
+        "budget": {"duration": 60},
+    });
+    for round in 1..=2 {
+        home.client.does("epic.start", start.clone());
+        assert_eq!(hears(&mut home.client, "ended")["how"], "done");
+        let waits = home.is_started(round + 1);
+        let answered = home.answered(3 * round);
+        let ran: Vec<_> = answered.iter().filter(|one| one.0 == "run").collect();
+        assert_eq!(ran.len(), round, "{answered:?}");
+        assert_eq!(ran[round - 1].1, home.started()[round - 1]);
+        assert!(runs(waits));
+    }
+    leaves(&home.env, &mut home.client);
+    assert_eq!(home.started().len(), 3);
+    assert!(!home.started().into_iter().any(runs));
+}
+
+/// REQ-DAEMON-072: the runner of a slot that takes one epic starts none for another.
+#[test]
+fn req_daemon_072_a_runner_of_one_epic_starts_none_ahead() {
+    let mut home = Home::new();
+    let at = json!({"workspace": home.env.workspace, "slot": "exec:"});
+    let sub = home.client.does("epic.attach", at)["sub"].clone();
+    let start = json!({
+        "sub": sub, "flow": "@local/tasked", "task": "return", "agents": {"worker": "double/m"},
+        "budget": {"duration": 60},
+    });
+    home.client.does("epic.start", start);
+    assert_eq!(hears(&mut home.client, "ended")["how"], "done");
+    std::thread::sleep(NONE_COMES);
+    assert_eq!(home.started().len(), 1);
 }
 
 /// The interpreter of this repository without its environment: what that has is found by `PYTHONPATH`,
