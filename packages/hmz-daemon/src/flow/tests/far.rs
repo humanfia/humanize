@@ -264,6 +264,28 @@ async fn a_flow_is_put_on_a_machine_however_it_decodes() {
     }
 }
 
+/// REQ-DAEMON-017: a link of a flow leads there where it does here, though what it leads to reads
+/// as an option of the program that makes it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_is_put_there_whatever_it_leads_to() {
+    let mut bench = Bench::new(json!({}));
+    afar(&mut bench);
+    let at = bench.home.path().join("one");
+    std::fs::create_dir_all(at.join("tt")).unwrap();
+    // Made after the directory, which is there by then for one to go into.
+    let links = [("x1", "-nfoo"), ("x2", "-ttt"), ("x3", "--help")];
+    for (name, to) in links {
+        std::os::unix::fs::symlink(to, at.join(name)).unwrap();
+    }
+    let env = bench.envs.open("base").await.unwrap();
+    let put = Far::new(env, CancellationToken::new()).puts(&at).await;
+    let put = PathBuf::from(put.unwrap());
+    for (name, to) in links {
+        assert_eq!(std::fs::read_link(put.join(name)).unwrap(), Path::new(to));
+    }
+    assert!(names(&put.join("tt")).is_empty());
+}
+
 /// REQ-DAEMON-014, REQ-DAEMON-017: a stop does not wait for what takes minutes there.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_cuts_short_what_is_put_there() {
