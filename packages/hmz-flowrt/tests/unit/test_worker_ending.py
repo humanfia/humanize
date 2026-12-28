@@ -771,3 +771,68 @@ await cleaning.wait()
         started(daemon, at, **GIVEN).result()
         assert daemon.kept[None] == {"accepted": "true"}
         assert worker.log == ""
+
+
+# --------------------------------------------------------------------- the end of the process
+
+
+def test_what_a_worker_imported_itself_is_left_out_of_every_collection(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-016: so that its end does not wait for all of it to be gone through."""
+    at = flow(tmp_path, "import gc\nreturn gc.get_freeze_count() > 0")
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        assert started(daemon, at, **GIVEN).result() == {"value": True}
+
+
+def test_what_a_flow_leaves_behind_is_still_let_go_of_as_its_worker_ends(
+    tmp_path: Path,
+) -> None:
+    """REQ-FLOW-016: as at the end of any other Python program."""
+    at = flow(
+        tmp_path,
+        """
+LEFT.append(open(Path(task, "unflushed"), "w"))
+LEFT[0].write("gone")
+Agent.unflushed = open(Path(task, "unflushed on a class of hmz.flows"), "w")
+Agent.unflushed.write("gone")
+Agent.kept = Tells(task, "class of hmz.flows")
+one = Tells(task, "cycle")
+one.itself = one
+Held.kept = Tells(task, "class")
+atexit.register(Path(task, "atexit").write_text, "gone")
+""",
+        """
+import atexit, os
+from pathlib import Path
+LEFT = []
+class Tells:
+    def __init__(self, *at):
+        self.file = os.open(Path(*at), os.O_WRONLY | os.O_CREAT)
+    # What it needs is its own, since the names of a module go before what they name.
+    def __del__(self, write=os.write):
+        write(self.file, b"gone")
+class Held(FlowParams):
+    pass
+""",
+    )
+    left = tmp_path / "left"
+    left.mkdir()
+
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home") as worker:
+        started(daemon, at, **GIVEN, task=str(left)).result()
+        daemon.stop()
+        assert worker.ends() == 0
+
+    assert {one.name: one.read_text() for one in left.iterdir()} == dict.fromkeys(
+        (
+            "unflushed",
+            "unflushed on a class of hmz.flows",
+            "cycle",
+            "class",
+            "class of hmz.flows",
+            "atexit",
+        ),
+        "gone",
+    )

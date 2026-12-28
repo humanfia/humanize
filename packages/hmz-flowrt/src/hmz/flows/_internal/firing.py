@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pydantic
 
-from hmz.flows.hooks import HOOK_TYPES, HookKind
 from hmz.flows.wire import Fault
 
 from .faults import errors_of, plainly, words
+from .kinds import HookKind
 from .leaving import Left, joined, stays
 from .nodes import CALLING
 
@@ -90,6 +90,8 @@ async def fired(run: Run, session: str, moment: Mapping[str, Any]) -> dict[str, 
     Raises:
       BaseException: What the hook raised.
     """
+    from hmz.flows.hooks import HOOK_TYPES
+
     opened = _opened(run, session)
     kind = HookKind(moment["hook"])
     if kind is HookKind.SESSION_END:

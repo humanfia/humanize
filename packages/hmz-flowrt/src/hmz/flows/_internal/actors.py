@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextvars
 from dataclasses import dataclass
+from importlib import import_module
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 from hmz.flows.agents import (
@@ -19,12 +20,12 @@ from hmz.flows.agents import (
     SubagentStopHookAgentMixin,
 )
 from hmz.flows.errors import CapabilityNotGranted, SessionError
-from hmz.flows.hooks import HookKind
 
 from . import link
 from .answers import read_answer, schema_of
 from .capabilities import mixins_named
 from .environments import EnvView
+from .kinds import HookKind
 from .nodes import CALLING, default_env
 from .saying import budget_said, permission_of, permission_said
 from .sessions import Line, Opened, SessionView
@@ -363,6 +364,9 @@ class AgentView:
     def _hang(self, kind: HookKind, fn: Hook | None, mixin: type | None = None) -> None:
         if mixin is not None:
             self._need(mixin, f"a {kind} hook")
+        if fn is not None:
+            # Now rather than as one is run: an upgrade may replace its file until then.
+            import_module("hmz.flows.hooks")
         hooks = self._line.hooks
         if (fn is not None) != (kind in hooks):
             said = {"agent": self.id, "hook": str(kind), "hung": fn is not None}
