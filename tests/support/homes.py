@@ -1,6 +1,6 @@
 """What every test shares: a run that stays on the machine it was started on.
 
-A plugin, which the repository's root `conftest.py` loads for every tree below.
+A plugin, which `suite.py` beside it loads for every tree below.
 
 Three trees, one rule each:
 
