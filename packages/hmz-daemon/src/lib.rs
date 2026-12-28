@@ -38,4 +38,5 @@ pub mod store;
 mod strerror;
 pub mod trace;
 pub mod users;
+mod walking;
 pub mod watch;

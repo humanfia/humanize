@@ -394,7 +394,9 @@ fn processes() -> Vec<Pid> {
 
 #[cfg(not(target_os = "linux"))]
 fn processes() -> Vec<Pid> {
-    let mut system = sysinfo::System::new();
+    let Ok(mut system) = sysinfo::System::new() else {
+        return Vec::new();
+    };
     system.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
     let there = system.processes().keys();
     there

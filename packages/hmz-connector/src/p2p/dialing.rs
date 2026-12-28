@@ -10,12 +10,13 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use reqwest::Url;
 use rumqttc::tokio_rustls::TlsConnector;
+use rumqttc::tokio_rustls::rustls::crypto::{CryptoProvider, ring};
 use rumqttc::tokio_rustls::rustls::pki_types::ServerName;
 use rumqttc::tokio_rustls::rustls::{ClientConfig, RootCertStore};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::time::{Instant, timeout_at};
-use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+use tokio_tungstenite::{Connector, MaybeTlsStream, WebSocketStream, client_async_tls_with_config};
 
 /// How long a server that was not reached is left alone.
 const AGAIN_AFTER: Duration = Duration::from_secs(5);
@@ -57,7 +58,9 @@ pub async fn dialed(url: &str) -> anyhow::Result<Socket> {
             Box::new(reached.with_context(|| format!("{url}: timed out connecting"))??)
         }
     };
-    let greeted = timeout_at(until, tokio_tungstenite::client_async_tls(url, stream)).await;
+    let secured_by = Some(Connector::Rustls(trusting()));
+    let greeted = client_async_tls_with_config(url, stream, None, secured_by);
+    let greeted = timeout_at(until, greeted).await;
     let (socket, _) = greeted.with_context(|| format!("{url}: timed out connecting"))??;
     Ok(socket)
 }
@@ -249,6 +252,14 @@ async fn secured(stream: TcpStream, host: &str) -> anyhow::Result<impl Io + 'sta
     Ok(connector.connect(name, stream).await?)
 }
 
+/// What TLS is done by, which is what `reqwest` does it by as well: `aws-lc-rs`, that `rustls` would
+/// rather have for its post-quantum algorithms, is a C library more to build for each target. It is
+/// named wherever there is TLS: left to find one, `rustls` panics in a program that has both.
+#[expect(deprecated, reason = "it has no post-quantum algorithms, as before")]
+fn provider() -> CryptoProvider {
+    ring::default_provider()
+}
+
 /// A TLS client that trusts the authorities the system does. One it cannot make out is passed
 /// over: `TlsConfiguration::default` panics over it.
 pub fn trusting() -> Arc<ClientConfig> {
@@ -258,7 +269,10 @@ pub fn trusting() -> Arc<ClientConfig> {
     }
     let mut trusted = RootCertStore::empty();
     trusted.add_parsable_certificates(found.certs);
-    let config = ClientConfig::builder().with_root_certificates(trusted);
+    let config = ClientConfig::builder_with_provider(Arc::new(provider()))
+        .with_safe_default_protocol_versions()
+        .expect("ring has ciphers of each version")
+        .with_root_certificates(trusted);
     Arc::new(config.with_no_client_auth())
 }
 

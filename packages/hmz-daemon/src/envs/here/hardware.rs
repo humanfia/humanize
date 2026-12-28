@@ -19,9 +19,11 @@ const WITHIN: Duration = Duration::from_secs(30);
 /// CPUs this process may run on, and bytes of memory.
 pub fn cpus_and_memory() -> (u32, u64) {
     static READ: LazyLock<(u32, u64)> = LazyLock::new(|| {
-        let mut system = sysinfo::System::new();
-        system.refresh_memory();
-        (cpus().max(1), system.total_memory())
+        let memory = sysinfo::System::new().map_or(0, |mut system| {
+            system.refresh_memory();
+            system.total_memory()
+        });
+        (cpus().max(1), memory)
     });
     *READ
 }

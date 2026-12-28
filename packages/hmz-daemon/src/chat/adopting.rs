@@ -21,6 +21,7 @@ use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::plugins::drivers::Drivers;
 use crate::seam::Failure;
+use crate::walking::walk;
 
 /// How long one harness is given to say what it has, once its driver has come up.
 const SAYING: Duration = Duration::from_mins(1);
@@ -235,10 +236,7 @@ pub fn adopt(
 fn files(home: &Path, sessions: &[String], ident: &str) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for at in sessions.iter().flat_map(|one| globbed(home, one)) {
-        let held = walkdir::WalkDir::new(&at)
-            .follow_root_links(false)
-            .into_iter()
-            .flatten();
+        let held = walk(&at).follow_root_links(false).into_iter().flatten();
         for one in held.filter(|one| one.file_type().is_file()) {
             let Ok(file) = one.path().strip_prefix(home) else {
                 continue;

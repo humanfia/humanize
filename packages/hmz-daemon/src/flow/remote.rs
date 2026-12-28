@@ -16,7 +16,6 @@ use sha2::{Digest, Sha256};
 use tokio::runtime::Handle;
 use tokio::sync::{Mutex, OnceCell, watch};
 use tokio_util::sync::CancellationToken;
-use walkdir::WalkDir;
 
 use super::failing::failure;
 use super::talk::{Dispatch, Speaker, Talk};
@@ -27,6 +26,7 @@ use crate::seam::Failure;
 use crate::seam::env::{Command, EnvDriver};
 use crate::seam::flow::Found;
 use crate::seam::reach::{Answers, Asked, Clock, Controller};
+use crate::walking::{unwalkable, walk};
 
 /// The Python a flow written in it runs on there, and the release of its package.
 const VERSION: &str = "3.13";
@@ -317,9 +317,9 @@ impl Packed {
         let kept = |one: &walkdir::DirEntry| {
             one.depth() == 0 || (one.file_name() != ".git" && one.file_name() != "__pycache__")
         };
-        let entries = WalkDir::new(home).min_depth(1).sort_by_file_name();
+        let entries = walk(home).min_depth(1).sort_by_file_name();
         for one in entries.into_iter().filter_entry(kept) {
-            let one = one?;
+            let one = one.map_err(|why| std::io::Error::other(unwalkable(&why)))?;
             let name = one.path().strip_prefix(home).expect("under it");
             let name = name.to_string_lossy().into_owned();
             // A path is never taken for an option.
@@ -341,7 +341,7 @@ impl Packed {
                 adds(format!("ln -s {} {at}\n", quoted(&to)));
             } else if kind.is_file() {
                 let held = std::fs::read(one.path())?;
-                let runs = one.metadata()?.permissions().mode() & 0o111 != 0;
+                let runs = std::fs::symlink_metadata(one.path())?.permissions().mode() & 0o111 != 0;
                 said(if runs { "program" } else { "file" }, &held);
                 adds(format!(": > {at}\n"));
                 for some in held.chunks(PIECE) {

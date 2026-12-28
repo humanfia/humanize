@@ -16,6 +16,7 @@ use crate::plugins::DiscoveredPlugin;
 use crate::plugins::driven::agrees;
 use crate::seam::Failure;
 use crate::session::lock;
+use crate::walking::walk;
 
 /// Each by where it is, which file it is, how long, and when it was last written: another where the
 /// package was installed again, or edited where it is.
@@ -45,7 +46,7 @@ pub(super) fn written(was: &Files, now: &Files) -> HashSet<PathBuf> {
 /// The files of the package in a directory, but for what Python makes of it as it runs, and for its
 /// manifest: one of another manifest is another package, which a [`Stamp`](super::Stamp) tells.
 pub(super) fn files(root: &Path) -> Files {
-    let within = walkdir::WalkDir::new(root).into_iter();
+    let within = walk(root).into_iter();
     let within = within.filter_entry(|one| one.file_name() != "__pycache__");
     let manifest = root.join(FILE);
     let files = within

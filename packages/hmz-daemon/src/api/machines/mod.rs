@@ -81,7 +81,7 @@ fn local() -> Value {
         "system": text(&named.sysname),
         "machine": text(&named.machine),
         "cpus": cpus.max(0),
-        "memory": System::new_with_specifics(memory).total_memory(),
+        "memory": System::new_with_specifics(memory).map_or(0, |one| one.total_memory()),
     })
 }
 

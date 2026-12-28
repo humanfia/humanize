@@ -11,8 +11,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
-use walkdir::WalkDir;
-
 use super::digest::blake2b;
 use super::names::plain;
 use super::placing::{Holding, Turn, keeps_private, put, unmoved};
@@ -20,6 +18,7 @@ use super::program::{run, told, wanted};
 use super::source::{host_of, protects_skills};
 use crate::epic::whole;
 use crate::lifecycle::{apart, logs};
+use crate::walking::walk;
 
 /// How long one command is given. A repository of text files takes seconds.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -723,7 +722,7 @@ fn unlocks(clone: &Path, old: Duration) {
 
 /// Every lock there is in the directory git keeps a repository in.
 pub fn locks(git: &Path) -> impl Iterator<Item = PathBuf> {
-    let within = WalkDir::new(git).into_iter();
+    let within = walk(git).into_iter();
     let within = within.filter_entry(|one| one.file_name() != "objects");
     let files = within.flatten().filter(|one| one.file_type().is_file());
     let files = files.map(walkdir::DirEntry::into_path);

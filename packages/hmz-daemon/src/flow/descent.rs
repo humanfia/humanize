@@ -182,7 +182,7 @@ mod asked {
     }
 
     pub fn processes() -> Option<Vec<Process>> {
-        let mut system = System::new();
+        let mut system = System::new().ok()?;
         let nothing_more = ProcessRefreshKind::nothing();
         system.refresh_processes_specifics(ProcessesToUpdate::All, true, nothing_more);
         let all = system.processes().iter();
@@ -195,7 +195,9 @@ mod asked {
         let Ok(pid) = u32::try_from(pid).map(Pid::from_u32) else {
             return Vec::new();
         };
-        let mut system = System::new();
+        let Ok(mut system) = System::new() else {
+            return Vec::new();
+        };
         let its = ProcessRefreshKind::nothing().with_environ(UpdateKind::Always);
         system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, its);
         let all = system.process(pid).map(|one| one.environ());

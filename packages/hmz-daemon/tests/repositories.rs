@@ -731,7 +731,7 @@ fn shown_to_others(at: &Path, says: &str) -> Vec<PathBuf> {
         } else {
             0o044
         };
-        one.metadata().unwrap().permissions().mode() & needs != 0
+        one.path().symlink_metadata().unwrap().permissions().mode() & needs != 0
     };
     let all = walkdir::WalkDir::new(at).into_iter().filter_entry(opens);
     let files = all.flatten().filter(|one| one.file_type().is_file());

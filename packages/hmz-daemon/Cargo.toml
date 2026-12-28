@@ -47,8 +47,8 @@ tar = "0.4"
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "io-std", "fs", "process", "macros", "sync", "time", "signal"] }
 tokio-util = "0.7"
-toml = "1.1"
-toml_edit = "0.25"
+toml = "0.8"
+toml_edit = "0.22"
 unicode-general-category = "1"
 unicode-normalization = "0.1"
 url = "2"

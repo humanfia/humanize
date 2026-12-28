@@ -21,7 +21,7 @@ struct WireSignal {
 pub fn seal(key: &[u8; 32], kind: &str, sdp: &str, aad: &[u8]) -> Vec<u8> {
     let cipher = ChaCha20Poly1305::new(key.into());
     let nonce_bytes: [u8; NONCE_LEN] = rand::random();
-    let nonce = Nonce::from_slice(&nonce_bytes);
+    let nonce = Nonce::from(nonce_bytes);
     let plaintext = serde_json::to_vec(&WireSignal {
         v: VERSION,
         kind: kind.to_owned(),
@@ -30,7 +30,7 @@ pub fn seal(key: &[u8; 32], kind: &str, sdp: &str, aad: &[u8]) -> Vec<u8> {
     .expect("JSON serialization of signal");
     let ciphertext = cipher
         .encrypt(
-            nonce,
+            &nonce,
             Payload {
                 msg: &plaintext,
                 aad,
@@ -45,19 +45,13 @@ pub fn seal(key: &[u8; 32], kind: &str, sdp: &str, aad: &[u8]) -> Vec<u8> {
 
 /// Unseals a blob and returns its `sdp` iff it matches `key`, `aad`, `v == 1`, and `type == kind`.
 pub fn signal(key: &[u8; 32], blob: &[u8], kind: &str, aad: &[u8]) -> Option<String> {
-    if blob.len() <= NONCE_LEN {
+    let (nonce, sealed) = blob.split_first_chunk::<NONCE_LEN>()?;
+    if sealed.is_empty() {
         return None;
     }
     let cipher = ChaCha20Poly1305::new(key.into());
-    let nonce = Nonce::from_slice(&blob[..NONCE_LEN]);
     let plaintext = cipher
-        .decrypt(
-            nonce,
-            Payload {
-                msg: &blob[NONCE_LEN..],
-                aad,
-            },
-        )
+        .decrypt(&Nonce::from(*nonce), Payload { msg: sealed, aad })
         .ok()?;
     let parsed: WireSignal = serde_json::from_slice(&plaintext).ok()?;
     if parsed.v == VERSION && parsed.kind == kind {
@@ -73,4 +67,28 @@ pub fn offer_id(blob: &[u8]) -> [u8; 16] {
     let mut id = [0u8; 16];
     id.copy_from_slice(&digest[..16]);
     id
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sealed by the `chacha20poly1305` 0.10 of the releases before this.
+    const SEALED: &str = "9734f3d8f8c6dd65701a0990b8e025316c28db7bf31690c0c1f428aa6377c63c86285ea599a1\
+         e23e553cab23434bfeaf515a058886902d8ba9ac48196ede";
+
+    #[test]
+    fn what_an_earlier_release_sealed_is_opened() {
+        let blob = hex::decode(SEALED).unwrap();
+        let opened = signal(&[7; 32], &blob, "offer", b"room");
+        assert_eq!(opened.as_deref(), Some("v=0"));
+        assert_eq!(signal(&[7; 32], &blob, "offer", b"moor"), None);
+    }
+
+    #[test]
+    fn what_is_too_short_to_be_sealed_opens_to_nothing() {
+        for length in 0..NONCE_LEN + 17 {
+            assert_eq!(signal(&[7; 32], &vec![0; length], "offer", b"room"), None);
+        }
+    }
 }

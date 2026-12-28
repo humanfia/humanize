@@ -226,6 +226,36 @@ fn what_is_no_plain_tree_of_files_is_refused() {
     held.refused(&held.file("x.zip", &twice), "holds 'one' twice");
     let link = zip_link();
     held.refused(&held.file("x.zip", &link), "holds a link, link");
+    // Said to be made on Unix, and on OS X.
+    held.refused(
+        &held.file("x.zip", &listed(&link, 5, 19)),
+        "holds a link, link",
+    );
+}
+
+/// Names that are not said to be UTF-8, as many programs write them, and are, or are not.
+#[test]
+fn a_name_in_a_zip_is_utf8_where_it_can_be() {
+    let held = Fixture::new();
+    for (name, written, read) in [
+        ("utf8.zip", "\u{e9}t\u{e9}".as_bytes(), "\u{e9}t\u{e9}"),
+        ("cp437.zip", b"\x82t\x82xx", "\u{e9}t\u{e9}xx"),
+    ] {
+        let bytes = replaced(&zipped(&[(FILE, TEXT), ("a_day", "1")]), b"a_day", written);
+        let at = opened(&held.places, &held.file(name, &bytes)).unwrap();
+        assert_eq!(fs::read_to_string(at.join(read)).unwrap(), "1", "{name}");
+    }
+}
+
+/// A zip whose list of files has one byte of each of its entries as this (APPNOTE.TXT, 4.3.12).
+fn listed(bytes: &[u8], at: usize, to: u8) -> Vec<u8> {
+    let mut held = bytes.to_vec();
+    for start in 0..held.len() - at {
+        if held[start..].starts_with(b"PK\x01\x02") {
+            held[start + at] = to;
+        }
+    }
+    held
 }
 
 fn zip_link() -> Vec<u8> {

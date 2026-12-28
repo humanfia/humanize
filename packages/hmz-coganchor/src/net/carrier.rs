@@ -72,8 +72,7 @@ impl Carried {
 
     /// A child's standard output and input, the child started by this side: trusted.
     ///
-    /// Shutting its writing half down closes nothing (tokio's `ChildStdin` has no shutdown);
-    /// the child sees its input end once the carrier is dropped.
+    /// The child sees its input end once the writing half is shut down, or the carrier dropped.
     pub fn child(stdout: ChildStdout, stdin: ChildStdin) -> Carried {
         Carried::new(tokio::io::join(stdout, stdin), true)
     }
@@ -117,8 +116,9 @@ mod tests {
         let mut back = [0u8; 5];
         io.read_exact(&mut back).await.unwrap();
         assert_eq!(&back, b"echo\n");
-        // Shutting a child's stdin down closes nothing; dropping it is what the child sees end.
-        drop(io);
+        // What the child sees end, and answers by its own.
+        io.shutdown().await.unwrap();
+        assert_eq!(io.read(&mut back).await.unwrap(), 0);
         assert!(child.wait().await.unwrap().success());
     }
 

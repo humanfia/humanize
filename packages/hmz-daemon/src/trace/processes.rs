@@ -187,8 +187,14 @@ mod portable {
 
     use super::{About, Running, Table};
 
-    #[derive(Default)]
-    pub struct System(sysinfo::System);
+    /// None where the system says nothing of them.
+    pub struct System(Option<sysinfo::System>);
+
+    impl Default for System {
+        fn default() -> Self {
+            Self(sysinfo::System::new().ok())
+        }
+    }
 
     /// What one is that is there no more but to who waits for it, which macOS tells apart.
     #[cfg(target_vendor = "apple")]
@@ -233,18 +239,20 @@ mod portable {
     impl Table for System {
         fn running(&mut self) -> Vec<Running> {
             let how = ProcessRefreshKind::nothing().without_tasks();
-            self.0
-                .refresh_processes_specifics(ProcessesToUpdate::All, true, how);
-            let held = self.0.processes().values().filter_map(told);
+            let Some(now) = &mut self.0 else {
+                return Vec::new();
+            };
+            now.refresh_processes_specifics(ProcessesToUpdate::All, true, how);
+            let held = now.processes().values().filter_map(told);
             held.collect()
         }
 
         fn one(&mut self, pid: i32) -> Option<Running> {
             let pid = Pid::from_u32(u32::try_from(pid).ok()?);
             let how = ProcessRefreshKind::nothing().without_tasks();
-            self.0
-                .refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, how);
-            self.0.process(pid).and_then(told)
+            let now = self.0.as_mut()?;
+            now.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, how);
+            now.process(pid).and_then(told)
         }
 
         fn about(&mut self, one: &Running) -> Option<About> {
@@ -254,7 +262,7 @@ mod portable {
                 .with_cmd(UpdateKind::Always);
             // Anew: of one it has seen before it says the name of what that was then, though it
             // has become another program since.
-            let mut now = sysinfo::System::new();
+            let mut now = sysinfo::System::new().ok()?;
             now.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, how);
             let Some(held) = now.process(pid) else {
                 return ended(one);

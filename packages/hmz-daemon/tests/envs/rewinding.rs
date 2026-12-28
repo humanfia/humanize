@@ -1849,7 +1849,7 @@ impl Tree {
             .filter(|one| one.file_type().is_file() || one.path_is_symlink());
         files
             .map(|one| {
-                let mode = one.metadata().unwrap().permissions().mode();
+                let mode = one.path().symlink_metadata().unwrap().permissions().mode();
                 let name = one.path().strip_prefix(&self.at).unwrap().to_owned();
                 let led = self.leads(&name).map(|to| to.into_os_string().into_vec());
                 let held = led.unwrap_or_else(|| fs::read(one.path()).unwrap());

@@ -363,3 +363,28 @@ impl Medium for Ipns {
         board::ask(self, room, offer, seed, opens, board::POLL).await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A record signed by the `ed25519-dalek` 2 of the releases before this.
+    const RECORD: &str = "4240f52b27ed7d6a50d3468de76c89e320b854a33e7fa5b7c186ff670f9c664fd5836263e7c6\
+         97c279f9571229c02e0b27ae8d908e7f41c93609dc222f4c65efc4064a74a56354544c1b0000\
+         00012a05f2006556616c7565562f697066732f6261666b7161626c696d767767793379685365\
+         7175656e63651b000001a2bcceaabf6856616c6964697479581e323032362d31322d32385431\
+         343a31393a35302e3030303030303030305a6c56616c69646974795479706500";
+
+    #[test]
+    fn what_an_earlier_release_published_is_found_by_its_name_and_opened() {
+        let key = SigningKey::from_bytes(&[7; 32]).verifying_key();
+        assert_eq!(
+            ipns_name(&key),
+            "bafzaajaiaejcb2sknrr6fhcsbk7pkud3cmxml6mvi53k5pv6pojeehxknekenurm"
+        );
+        let mut record = hex::decode(RECORD).unwrap();
+        assert_eq!(open_record(&key, &record).as_deref(), Some(&b"hello"[..]));
+        *record.last_mut().unwrap() ^= 1;
+        assert_eq!(open_record(&key, &record), None);
+    }
+}
