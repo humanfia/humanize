@@ -68,6 +68,9 @@ class Case:
       differs: What is meant to differ, a pattern of where to why, the requirement that says so,
         and to what is said there instead. What it is not is a difference like any other, and so
         is one that is declared and is not there.
+      reorders: What is meant to be told in the other order: a pattern of where the first of the
+        two records is, as `/told/0/records/7`, and why. Only that order is let differ: each of
+        the two is held to the other's place whole. One that is not so is a difference too.
       due: What is still to be done before it is the same, whose differences are said and pass.
       unrecorded: Why it is only compared with Python: what it does is another on each machine.
       reads: The case whose golden it lays out and reads, and is recorded with.
@@ -77,6 +80,7 @@ class Case:
     does: Callable[[Side], None]
     drives: bool = False
     differs: dict[str, Meant] = field(default_factory=dict)
+    reorders: tuple[tuple[str, str], ...] = ()
     due: str = ""
     unrecorded: str = ""
     reads: str = ""
@@ -95,6 +99,11 @@ class Case:
                 return pattern, why
         return None
 
+    def reordered(self, at: str) -> tuple[str, str] | None:
+        """Which declaration says that the record there and the next change places, and why."""
+        found = (one for one in self.reorders if re.fullmatch(one[0], at))
+        return next(found, None)
+
 
 def _said(value: object) -> str:
     return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
@@ -107,6 +116,7 @@ def case(
     *,
     drives: bool = False,
     differs: dict[str, Meant] | None = None,
+    reorders: tuple[tuple[str, str], ...] = (),
     due: str = "",
     unrecorded: str = "",
     reads: str = "",
@@ -116,7 +126,9 @@ def case(
     def names(does: Callable[[Side], None]) -> Callable[[Side], None]:
         family = does.__module__.rpartition(".")[2]
         name = f"{family}-{does.__name__.replace('_', '-')}"
-        _CASES[name] = Case(name, does, drives, differs or {}, due, unrecorded, reads)
+        _CASES[name] = Case(
+            name, does, drives, differs or {}, reorders, due, unrecorded, reads
+        )
         return does
 
     return names

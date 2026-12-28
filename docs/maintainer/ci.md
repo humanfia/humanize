@@ -178,7 +178,9 @@ built from, and a run that hits a cache writes nothing:
   named in the last lines. Run one alone with `cargo test -p hmz-daemon --test <target>`. The second
   runs those named in `ALONE` of `ci-run-task.sh` one after another, once its lint is done: name a
   target there that holds a clock or a load to a bound, or that takes much longer than any other. The
-  third prints `DIFFERS` before each record that is not met; go through one alone with
+  third says first what of `protocol/daemon` no record holds (`covered.py` there: record a case of it,
+  or say in its `NEVER` why none can be had), and prints `DIFFERS` before each record that is not
+  met; go through one alone with
   `python3 packages/hmz-daemon/tests/differential --left golden <case>`. A process that a test
   leaves running fails any of them.
 - `gh pr checks --watch` follows a PR run, and `gh run view --log-failed` prints what failed. In

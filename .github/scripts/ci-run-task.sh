@@ -317,6 +317,8 @@ task_daemon_differential() {
   local scripts=packages/hmz-daemon/tests/differential status=0 said
   export PYTHONDONTWRITEBYTECODE=1 HMZ_DAEMON="$PWD/target/debug/hmz-daemon"
   [[ -x target/debug/coganchor && -x target/debug/hmz-daemon ]]
+  # Whether the records hold all of the contract that they can, which needs no daemon.
+  python3 "$scripts/covered.py" || status=1
   # The records were made where bubblewrap works: without it a permission that Landlock alone cannot
   # hold is refused, as Python's daemon refuses it too.
   ensure_linux_userns_open
