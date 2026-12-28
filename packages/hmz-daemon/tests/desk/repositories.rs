@@ -1567,6 +1567,136 @@ async fn a_discard_puts_back_what_is_assumed_to_be_unchanged() {
     assert!(work.join("theirs").is_dir());
 }
 
+/// A file git is told to leave out of the worktree is put back all the same where it is there and is
+/// named, or a directory it is in; and git is told of it what it was.
+#[tokio::test]
+async fn a_discard_puts_back_what_git_is_told_to_skip() {
+    let root = tempfile::tempdir().unwrap();
+    let was = [
+        "dir/one",
+        "dir/both",
+        "dir/new\nline",
+        "dir/link",
+        "dir/gone",
+        "dir/stands",
+        "two",
+        "other/one",
+    ];
+    for has_xargs in [true, false] {
+        let root = root.path().join(has_xargs.to_string());
+        let work = root.join("work");
+        committed(&work, &was.map(|name| (name, "kept\n")));
+        git(&work, &["update-index", "--assume-unchanged", "dir/both"]);
+        let skips = ["update-index", "--skip-worktree"];
+        git(&work, &[&skips[..], &was].concat());
+        let marks = git(&work, &["ls-files", "-v"]);
+        for name in was {
+            put(&work, name, "lost\n");
+        }
+        for name in ["dir/link", "dir/gone", "dir/stands"] {
+            std::fs::remove_file(work.join(name)).unwrap();
+        }
+        std::os::unix::fs::symlink("nowhere", work.join("dir/link")).unwrap();
+        put(&work, "dir/stands/new", "mine\n");
+        let tools = TOOLS.iter().copied();
+        let tools: Vec<&str> = tools.filter(|one| has_xargs || *one != "xargs").collect();
+        let (_doing, client) = going(bare(&work, &root.join("tools"), &tools)).await;
+        let holds = |name: &str| std::fs::read_to_string(work.join(name)).ok();
+
+        let paths = json!({"paths": ["two"]});
+        client.asks("env.git.discard", paths).await;
+        assert_eq!(holds("two").as_deref(), Some("kept\n"));
+        assert_eq!(holds("dir/one").as_deref(), Some("lost\n"));
+        client.told(|one| one["what"] == "discarded").await;
+
+        let paths = json!({"paths": ["dir"]});
+        client.asks("env.git.discard", paths).await;
+        for name in &was[..4] {
+            assert_eq!(holds(name).as_deref(), Some("kept\n"), "{name}");
+        }
+        assert!(!work.join("dir/link").is_symlink());
+        // What is not there stays away, be there a directory in its place or not.
+        for name in ["dir/gone", "dir/stands"] {
+            assert!(!work.join(name).is_file(), "{name}");
+        }
+        assert_eq!(holds("other/one").as_deref(), Some("lost\n"));
+        assert_eq!(git(&work, &["ls-files", "-v"]), marks);
+    }
+}
+
+/// A discard of such files that ends early is told where some may have been put back, and not where
+/// git did not begin.
+#[tokio::test]
+async fn a_discard_of_what_git_is_told_to_skip_that_ends_early_is_told() {
+    let root = tempfile::tempdir().unwrap();
+    for (is_locked, one, why) in [(true, "lost\n", "index.lock"), (false, "kept\n", "smudge")] {
+        let work = root.path().join(is_locked.to_string());
+        committed(&work, &[("one", "kept\n"), ("two", "kept\n")]);
+        git(&work, &["update-index", "--skip-worktree", "one", "two"]);
+        for name in ["one", "two"] {
+            put(&work, name, "lost\n");
+        }
+        if is_locked {
+            put(&work, ".git/index.lock", "");
+        }
+        put(&work, ".git/info/attributes", "two filter=fails\n");
+        git(&work, &["config", "filter.fails.required", "true"]);
+        git(&work, &["config", "filter.fails.clean", "cat"]);
+        git(&work, &["config", "filter.fails.smudge", "false"]);
+        let (_doing, client) = going(Machine::at(&work)).await;
+        let paths = json!({"paths": ["."]});
+        let no = client.refused("env.git.discard", paths).await;
+        assert!(no.contains(why), "{no}");
+        let holds = std::fs::read_to_string(work.join("one")).unwrap();
+        assert_eq!(holds, one, "{why}");
+        // Whatever was told of it is heard before the answer to what is asked next.
+        client.asks("env.git.status", json!({})).await;
+        let is_told = client.heard().iter().any(|one| one["what"] == "discarded");
+        assert_eq!(is_told, !is_locked, "{why}");
+    }
+}
+
+/// A sparse checkout gains no file by a discard of all of it, not even one that a link leads to
+/// another of. Of a file that is there though it is left out, git forgets that but where it is told
+/// to expect such files.
+#[tokio::test]
+async fn a_discard_does_not_fill_a_sparse_checkout() {
+    let root = tempfile::tempdir().unwrap();
+    for expects in [false, true] {
+        let root = root.path().join(expects.to_string());
+        let (work, beside) = (root.join("work"), root.join("beside"));
+        let mut files = vec![(".gitignore", "/ignored\n")];
+        let names = ["in/one", "out/one", "out/two", "linked/one", "ignored/one"];
+        files.extend(names.map(|name| (name, "kept\n")));
+        committed(&work, &files);
+        let only = ["/in/", "/.gitignore"];
+        let set = ["sparse-checkout", "set", "--no-cone"];
+        git(&work, &[&set[..], &only].concat());
+        let expected = expects.to_string();
+        let name = "sparse.expectFilesOutsideOfPatterns";
+        git(&work, &["config", name, &expected]);
+        put(&beside, "one", "theirs\n");
+        for name in ["linked", "ignored"].iter().filter(|_| expects) {
+            std::os::unix::fs::symlink(&beside, work.join(name)).unwrap();
+        }
+        put(&work, "in/one", "lost\n");
+        put(&work, "out/one", "lost\n");
+        let (_doing, client) = going(Machine::at(&work)).await;
+        let paths = json!({"paths": ["."]});
+        client.asks("env.git.discard", paths).await;
+        let holds = |at: &std::path::Path| std::fs::read_to_string(at).unwrap();
+        for name in ["in/one", "out/one"] {
+            assert_eq!(holds(&work.join(name)), "kept\n", "{expects}: {name}");
+        }
+        assert!(!work.join("out/two").exists(), "{expects}");
+        let linked = work.join("linked");
+        assert!(!linked.is_symlink() && !linked.exists(), "{expects}");
+        // What git ignores stays.
+        assert_eq!(work.join("ignored").is_symlink(), expects);
+        assert_eq!(holds(&beside.join("one")), "theirs\n");
+    }
+}
+
 /// Where git will not remove what is new, or say what that is, what is changed is put back all the
 /// same, and told.
 #[tokio::test]

@@ -19,7 +19,13 @@ use others::{Submodules, around};
 mod named;
 mod others;
 
-const LOOKS: &str = concat!(include_str!("changes.sh"), include_str!("looks.sh"));
+const LOOKS: &str = concat!(
+    include_str!("changes.sh"),
+    include_str!("needs.sh"),
+    include_str!("looks.sh")
+);
+/// Whether what git is told to leave out of the worktree can be put back.
+const SKIPPED: &str = concat!(include_str!("needs.sh"), include_str!("skipped.sh"));
 const CHANGES: &str = concat!(
     include_str!("changes.sh"),
     "changes \"$@\" && printf '//\\0'"
@@ -29,6 +35,10 @@ const WITHIN: &str = include_str!("within.sh");
 const CLEANS: &str = "g clean -f -d -- \"$@\"";
 /// What is not committed within a repository tracked as one stays, whatever the settings say.
 const RESTORES: &str = "g -c submodule.recurse=false restore --worktree -- \"$@\"";
+/// The same of files git is told to leave out of the worktree, which it goes on being told. Of a
+/// directory it would put back those too that are not there.
+const RESTORES_SKIPPED: &str = "g -c submodule.recurse=false restore \
+                                --ignore-skip-worktree-bits --worktree -- \"$@\"";
 /// What is new, in which git lists as a directory only a repository: that it does not clean away.
 const NEW: &str = "g ls-files -o --exclude-standard -z -- \"$@\" && printf '//\\0'";
 
@@ -137,10 +147,15 @@ async fn discards(env: &Env, top: &str, named: &Named, did: &mut bool) -> Result
         return Err(in_the_way(way, named.beneath(way).unwrap_or_default()));
     }
     let assumed = of_kind(&entries, "h");
-    let back: Vec<&str> = in_the_worktree(&changed)
+    let shown: Vec<&str> = in_the_worktree(&changed)
         .map(path_of)
         .chain(assumed)
         .collect();
+    // One that a link in place of its directory leads to is not there itself.
+    let links: BTreeSet<&str> = new.iter().chain(&ignored).copied().collect();
+    let is_there = |one: &&str| !ways(one).skip(1).any(|way| links.contains(way));
+    let skipped: Vec<&str> = of_kind(&entries, "k").filter(is_there).collect();
+    let back: Vec<&str> = shown.iter().chain(&skipped).copied().collect();
     // What was named by a name that is not its own is not found by it.
     let found: BTreeSet<&str> = back.iter().chain(&new).flat_map(|one| ways(one)).collect();
     let unknown = named.all().filter(|one| !found.contains(one));
@@ -159,14 +174,18 @@ async fn discards(env: &Env, top: &str, named: &Named, did: &mut bool) -> Result
     }
     let stand: BTreeSet<&str> = of_kind(&entries, "d").collect();
     // These are named to git one by one; what is new is, where other rules may have some of it stay.
-    sayable(stand.iter().copied())?;
+    sayable(stand.iter().chain(&skipped).copied())?;
     sayable(new.iter().copied().filter(|_| rules_change))?;
     if !stand.is_empty() {
         looks_within(env, top, named, &stand, rules_change).await?;
     }
+    let skipped = loads(skipped);
+    for load in &skipped {
+        env.gits(top, SKIPPED, load).await?;
+    }
     let submodules = Submodules::new(env, top, &paths, &entries).await?;
     let mut left = around(env, top, named, &unknown).await?;
-    let covers: BTreeSet<&str> = back.iter().flat_map(|one| named.of(one)).collect();
+    let covers: BTreeSet<&str> = shown.iter().flat_map(|one| named.of(one)).collect();
     let covers: Vec<&str> = covers.into_iter().map(as_said).collect();
     if !covers.is_empty()
         && let Err(why) = env.gits(top, RESTORES, &covers).await
@@ -174,7 +193,13 @@ async fn discards(env: &Env, top: &str, named: &Named, did: &mut bool) -> Result
         *did = stands_otherwise(env, top, &paths, &changed).await;
         return Err(why);
     }
-    *did = back.iter().any(|one| !submodules.has(one));
+    *did = shown.iter().any(|one| !submodules.has(one));
+    for load in &skipped {
+        let done = env.gits(top, RESTORES_SKIPPED, load).await;
+        // Git shows nothing of these, so whether some were put back is not known where it began.
+        *did |= !matches!(&done, Err(why) if why.message.contains("index.lock"));
+        done?;
+    }
     let changed = submodules.changed(env, top, &paths).await?;
     *did |= back.iter().any(|one| !changed.contains(*one));
     left.extend(submodules.left(env, top, (named, &paths), &changed).await?);

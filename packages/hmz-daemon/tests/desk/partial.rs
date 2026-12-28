@@ -97,6 +97,19 @@ async fn nothing_is_fetched_to_show_or_change_a_partial_clone() {
         assert!(refused.contains("is without what a were in"), "{refused}");
         assert_eq!(clone.reads("a"), "mine\n");
         clone.git(&["update-index", "--no-assume-unchanged", "a"]);
+        // Nor is anything lost of one it is told to leave out of the worktree. `b`, which it is told
+        // so of too, is not there and stays away.
+        clone.git(&["update-index", "--skip-worktree", "a", "b"]);
+        put(&clone.at, "d", "mine\n");
+        let whole = json!({"paths": ["."]});
+        let refused = client.refused("env.git.discard", whole).await;
+        assert!(refused.contains("is without what a were in"), "{refused}");
+        assert!(refused.contains("`git show :FILE`"), "{refused}");
+        assert_eq!(clone.reads("a") + &clone.reads("d"), "mine\nmine\n");
+        let gone = json!({"paths": ["b", "d"]});
+        client.asks("env.git.discard", gone).await;
+        assert!(!clone.at.join("b").exists() && !clone.at.join("d").exists());
+        clone.git(&["update-index", "--no-skip-worktree", "a", "b"]);
         let refused = client
             .refused("env.git.commit", json!({"message": "four"}))
             .await;
