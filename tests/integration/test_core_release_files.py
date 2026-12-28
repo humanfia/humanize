@@ -45,7 +45,8 @@ VERSION, PEP440 = "1.2.0-beta.3", "1.2.0b3"
 
 UNIX = ("linux-x86_64", "linux-aarch64", "darwin-x86_64", "darwin-aarch64")
 
-#: What `tools/daemon_wheel.py` names the wheels of the programs the `daemon` job builds.
+#: What `packages/hmz-daemon/scripts/daemon_wheel.py` names the wheels of the programs the `daemon`
+#: job builds.
 DAEMONS = {
     f"hmz_daemon-{PEP440}-py3-none-{platform}.whl"
     for platform in (
@@ -131,7 +132,7 @@ def test_every_package_is_built_and_pinned_to_the_release() -> None:
     script = _whole(_runs("build", "Build the wheels and the sdists"))
     # The daemon's wheels are of programs already built, and no sdist could hold one.
     assert _named(script) == PACKAGES - {"hmz-daemon"}
-    assert "tools/daemon_wheel.py" in script
+    assert "packages/hmz-daemon/scripts/daemon_wheel.py" in script
     assert ".github/scripts/release-stamp.py" in script
     stamp = (SCRIPTS / "release-stamp.py").read_text()
     (first_party,) = re.findall(r"first_party = \{([^}]*)\}", stamp)

@@ -137,19 +137,20 @@ before a change to either needs those commits backported in a pull request again
 
 ### hmz-daemon's wheels {#hmz-daemon-s-wheels}
 
-`tools/daemon_wheel.py` puts a built `hmz-daemon` into the wheel of the platform the program says
-it is for, and prints the wheel's path. On Linux it takes a static build alone, so that one wheel
-runs on every distribution. It is linked with the Zig `publish.yml` pins: from 0.16 on, Zig puts an
-allocator of its own in the place of musl's, which gives no memory back, and
-`.github/scripts/static-program.sh` refuses a program that has it. `hmz-daemon` has no sdist: what an install built from one would be is
-a Rust build on the person's machine. So `hmz` installs only where one of the four wheels fits.
+`packages/hmz-daemon/scripts/daemon_wheel.py` puts a built `hmz-daemon` into the wheel of the
+platform the program says it is for, and prints the wheel's path. On Linux it takes a static build
+alone, so that one wheel runs on every distribution. It is linked with the Zig `publish.yml` pins:
+from 0.16 on, Zig puts an allocator of its own in the place of musl's, which gives no memory back,
+and `.github/scripts/static-program.sh` refuses a program that has it. `hmz-daemon` has no sdist:
+what an install built from one would be is a Rust build on the person's machine. So `hmz` installs only where one of the four wheels fits.
 
 **Checking the packages without releasing**, on Linux:
 
 ```sh
 rustup target add x86_64-unknown-linux-musl
 cargo zigbuild --locked --release -p hmz-daemon --target x86_64-unknown-linux-musl
-python3 tools/daemon_wheel.py --out-dir dist target/x86_64-unknown-linux-musl/release/hmz-daemon
+python3 packages/hmz-daemon/scripts/daemon_wheel.py --out-dir dist \
+  target/x86_64-unknown-linux-musl/release/hmz-daemon
 for package in hmz hmz-cli hmz-sdk hmz-flowrt hmz-drivers hmz-coganchor hmz-tui hmz-web; do
   uv build --package "$package" --no-sources --out-dir dist
 done

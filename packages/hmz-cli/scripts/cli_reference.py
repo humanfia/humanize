@@ -7,10 +7,12 @@ beside them, between two marker comments, and so is the list of every command th
 what each is about, as `hmz --help` lists them. Everything outside the markers -- the commands
 that read their own line, the conventions -- stays as somebody wrote it.
 
-    uv run python tools/cli_reference.py            # rewrite the part between the markers
-    uv run python tools/cli_reference.py --check    # exit 1 where it is stale
+    # Rewrite the part between the markers.
+    uv run python packages/hmz-cli/scripts/cli_reference.py
+    # Exit 1 where it is stale.
+    uv run python packages/hmz-cli/scripts/cli_reference.py --check
 
-`hmz/tests/integration/test_core_cli_reference.py` holds the page to what this writes.
+`tests/integration/test_core_cli_reference.py` holds the page to what this writes.
 """
 
 from __future__ import annotations
@@ -23,21 +25,21 @@ from hmz.cli import tree
 from hmz.cli._internal.words import t
 from hmz.cli.commands import help as top
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 PAGE = ROOT / "docs/reference/cli.md"
 
 #: Each part written here: the comment it begins after, and the one it ends before.
 LISTED = (
     (
-        "<!-- command list: written by tools/cli_reference.py from the commands there "
-        "are; do not edit by hand -->"
+        "<!-- command list: written by packages/hmz-cli/scripts/cli_reference.py from "
+        "the commands there are; do not edit by hand -->"
     ),
     "<!-- command list: end -->",
 )
 DECLARED = (
     (
-        "<!-- declared commands: written by tools/cli_reference.py from "
-        "packages/hmz-cli/src/hmz/cli/commands; do not edit by hand -->"
+        "<!-- declared commands: written by packages/hmz-cli/scripts/cli_reference.py "
+        "from packages/hmz-cli/src/hmz/cli/commands; do not edit by hand -->"
     ),
     "<!-- declared commands: end -->",
 )
@@ -202,7 +204,7 @@ def main(argv: list[str]) -> int:
     if "--check" in argv:
         print(
             f"{PAGE.relative_to(ROOT)} is stale: "
-            "run `uv run python tools/cli_reference.py`",
+            "run `uv run python packages/hmz-cli/scripts/cli_reference.py`",
             file=sys.stderr,
         )
         return 1

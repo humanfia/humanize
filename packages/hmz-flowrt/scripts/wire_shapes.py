@@ -5,8 +5,10 @@ a string, the bytes of base64, the JSON of anything else -- is told by the schem
 stands in. The contracts are in `protocol/`, which no package ships, so what of them decides that
 is written into the packages that need it:
 
-    uv run python tools/wire_shapes.py            # write every copy from its contract
-    uv run python tools/wire_shapes.py --check    # exit 1 where a copy is stale
+    # Write every copy from its contract.
+    uv run python packages/hmz-flowrt/scripts/wire_shapes.py
+    # Exit 1 where a copy is stale.
+    uv run python packages/hmz-flowrt/scripts/wire_shapes.py --check
 
 A place is `"text"`, `"bytes"`, or an object of its `members`, the `rest` of them and its `item`s,
 with `holds` where it may be a string as well; `as` names one of `shapes`, which a contract states
@@ -20,9 +22,9 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[3]
 
 #: Each contract, and the copy written from it.
 COPIES = {
@@ -50,8 +52,9 @@ class _Contract:
             if isinstance(one, list):
                 left += one
             elif isinstance(one, dict):
-                left += one.values()
-                to = str(one.get("$ref", "")).rsplit("/", 1)[-1]
+                held = cast("dict[str, Any]", one)
+                left += held.values()
+                to = str(held.get("$ref", "")).rsplit("/", 1)[-1]
                 if to and to not in found:
                     found.add(to)
                     left.append(self._schemas[to])
@@ -69,10 +72,11 @@ class _Contract:
             ]
         return found[0] if len(found) == 1 and found[0] in self._looped else ""
 
-    def _branches(self, schema: Any) -> list[dict[str, Any]]:
+    def _branches(self, said: Any) -> list[dict[str, Any]]:
         """The schemas one is any of, its references followed, in the order they are written."""
-        if not isinstance(schema, dict):
+        if not isinstance(said, dict):
             return []
+        schema = cast("dict[str, Any]", said)
         if "$ref" in schema:
             return self._branches(self._schemas[schema["$ref"].rsplit("/", 1)[-1]])
         split = [

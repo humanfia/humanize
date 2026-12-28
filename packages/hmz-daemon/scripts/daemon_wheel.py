@@ -5,10 +5,11 @@ install puts with the environment's other programs: beside the `python3` that ha
 the drivers it runs. What the wheel says of itself is `packages/hmz-daemon/pyproject.toml`'s, and
 which platform it is for is read from the program itself, so that no wheel is for another:
 
-    uv run python tools/daemon_wheel.py --out-dir dist target/<target>/release/hmz-daemon
+    uv run python packages/hmz-daemon/scripts/daemon_wheel.py --out-dir dist PROGRAM
 
-It prints the wheel it wrote. A program no platform of a release runs, or a Linux one that needs
-a libc of the machine's, is refused.
+`PROGRAM` is a build's, `target/<target>/release/hmz-daemon`. It prints the wheel it wrote. A
+program no platform of a release runs, or a Linux one that needs a libc of the machine's, is
+refused.
 
 `tests/integration/test_core_daemon_wheel.py` holds the wheels to this.
 """
@@ -26,7 +27,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
-PACKAGE = Path(__file__).resolve().parent.parent / "packages/hmz-daemon"
+PACKAGE = Path(__file__).resolve().parents[1]
 PROGRAM = "hmz-daemon"
 
 #: The machines a Linux program is released for, by ELF's number for each.

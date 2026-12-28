@@ -8,10 +8,12 @@ channel's (`node.hello`). Each version is said once, by the implementation that 
 rather than beside it, so that moving a protocol to another version is its owner's one line,
 and then this:
 
-    uv run python tools/protocol_versions.py            # write every copy from its owner
-    uv run python tools/protocol_versions.py --check    # exit 1 where a copy is stale
+    # Write every copy from its owner.
+    uv run python .github/scripts/protocol_versions.py
+    # Exit 1 where a copy is stale.
+    uv run python .github/scripts/protocol_versions.py --check
 
-`hmz/tests/integration/test_core_protocol_versions.py` holds the copies to what this writes.
+`tests/integration/test_core_protocol_versions.py` holds the copies to what this writes.
 A test says what it compares against by importing the owner, not by copying it.
 """
 
@@ -22,7 +24,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
 
 #: A version, as every protocol here spells one.
 _VERSION = r"\d+\.\d+\.\d+"
@@ -48,7 +50,7 @@ class Stated(NamedTuple):
         if len(found) != self.times:
             raise SystemExit(
                 f"{self.path}: states the version {len(found)} times, not {self.times}; "
-                "update tools/protocol_versions.py with the file"
+                "update .github/scripts/protocol_versions.py with the file"
             )
         return found
 

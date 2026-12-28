@@ -1,9 +1,9 @@
 """The wheels `hmz-daemon` is installed from, one for each platform it is built for.
 
-`tools/daemon_wheel.py` puts a built `hmz-daemon` in a wheel as a program of the environment,
-beside the `python3` that has the flows and drivers it runs (REQ-DAEMON-015, REQ-DAEMON-018),
-and reads off the program which platform the wheel is for. The programs here are headers of one,
-but for the last test, which installs this checkout's own.
+`packages/hmz-daemon/scripts/daemon_wheel.py` puts a built `hmz-daemon` in a wheel as a program of
+the environment, beside the `python3` that has the flows and drivers it runs (REQ-DAEMON-015,
+REQ-DAEMON-018), and reads off the program which platform the wheel is for. The programs here are
+headers of one, but for the last test, which installs this checkout's own.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-TOOL = ROOT / "tools/daemon_wheel.py"
+TOOL = ROOT / "packages/hmz-daemon/scripts/daemon_wheel.py"
 
 X86_64, AARCH64, RISCV64 = 62, 183, 243
 MAC_X86_64, MAC_ARM64 = 0x01000007, 0x0100000C
