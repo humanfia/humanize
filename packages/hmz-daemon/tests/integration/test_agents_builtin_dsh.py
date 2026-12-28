@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import sys
 import types
 from dataclasses import dataclass, field
@@ -736,7 +735,7 @@ def test_credentials_others_can_read_are_not_trusted(
     monkeypatch.delenv("DEEPSEEK_API_KEY")
     saved = dsh_home / ".credentials.yaml"
     saved.write_text("DEEPSEEK_API_KEY: saved\n")
-    os.chmod(saved, 0o644)  # noqa: PTH101 -- the mode is the point
+    saved.chmod(0o644)
     assert not native_ready(tmp_path)
 
 
