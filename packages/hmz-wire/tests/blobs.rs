@@ -29,8 +29,26 @@ fn values() -> impl Strategy<Value = Value> {
     })
 }
 
+/// Those, and the numbers and texts that JSON writes in more than one way.
+fn written() -> impl Strategy<Value = Value> {
+    let one = prop_oneof![
+        values(),
+        any::<u64>().prop_map(Value::from),
+        any::<f64>().prop_map(Value::from),
+        prop::collection::vec(any::<char>(), 0..40)
+            .prop_map(|text| Value::from(text.into_iter().collect::<String>())),
+    ];
+    prop::collection::vec(one, 0..5).prop_map(Value::from)
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(200))]
+
+    /// A value takes up as many bytes in a line as it has once written out.
+    #[test]
+    fn a_size_is_that_of_what_is_written(value in written()) {
+        prop_assert_eq!(line::size(&value), value.to_string().len());
+    }
 
     /// Any params fit their line once shrunk, and are the same once restored: text, bytes and
     /// values of any shape alike, the text of one that is JSON itself among them.
