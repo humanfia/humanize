@@ -229,6 +229,46 @@ def test_v2_missing_session_is_not_created(current: Standins) -> None:
     assert current.said() == ["first"]
 
 
+@pytest.mark.parametrize("version", ["", "sideways"])
+def test_a_chat_outlives_a_version_that_cannot_be_read(
+    current: Standins, version: str
+) -> None:
+    """REQ-HRNDRV-005: a line of a chat asks for the catalog outside any turn."""
+    (current.bin / "opencode.version").write_text(version)
+    session = OpencodeAgent(OpencodeAgentConfig(model="vendor/m", effort="")).new()
+    assert [one.sigil + one.name for one in session.natives()] == [
+        "/init",
+        "/review",
+        "@",
+    ]
+    (current.bin / "opencode.version").write_text("opencode v2.6.7")
+    assert [one.sigil for one in session.natives()] == ["@"]
+
+
+def test_an_opencode_that_is_not_installed_is_said_to_be_missing(
+    current: Standins,
+) -> None:
+    """REQ-HRNDRV-005: not as an incompatible version, which no other agent may take over."""
+    (current.bin / "opencode").unlink()
+    session = OpencodeAgent(OpencodeAgentConfig(model="vendor/m", effort="")).new()
+    with pytest.raises(Failed) as caught:
+        session("not sent")
+    assert not isinstance(caught.value, Unrecoverable)
+    assert (caught.value.returncode, caught.value.fault) == (127, "missing")
+
+
+def test_a_version_that_could_not_be_asked_fails_as_the_cli_did(
+    current: Standins,
+) -> None:
+    """REQ-HRNDRV-005: one failed probe says nothing of what the CLI supports."""
+    (current.bin / "opencode").write_text("#!/bin/sh\necho disk full >&2\nexit 3\n")
+    session = OpencodeAgent(OpencodeAgentConfig(model="vendor/m", effort="")).new()
+    with pytest.raises(Failed, match="disk full") as caught:
+        session("not sent")
+    assert not isinstance(caught.value, Unrecoverable)
+    assert caught.value.returncode == 3
+
+
 def test_v2_no_silent_pure_downgrade(current: Standins) -> None:
     """REQ-HRNDRV-005: don't load plugins after an explicit request not to."""
     session = OpencodeAgent(
