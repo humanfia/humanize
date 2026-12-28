@@ -188,6 +188,103 @@ fn a_blob_holds_what_the_contract_says_stands_there() {
     assert_eq!(kind(refused), "InvalidParams");
 }
 
+/// REQ-FLOW-018, INV-FLOW-009: the hash of a blob is made once, not again for every piece read.
+#[test]
+fn a_large_blob_is_read_in_many_pieces() {
+    let blobs = Blobs::new(1 << 30);
+    let data: Vec<u8> = (0..8usize << 20).map(|at| (at % 251) as u8).collect();
+    let hash = hex::encode(Sha256::digest(&data));
+    let id = blobs.create(data.len() as u64, &hash).unwrap();
+    for (at, some) in data.chunks(1 << 20).enumerate() {
+        blobs
+            .write(&id, (at as u64) << 20, &STANDARD.encode(some))
+            .unwrap();
+    }
+    let began = std::time::Instant::now();
+    let mut read = Vec::new();
+    while read.len() < data.len() {
+        let some = blobs.read(&id, read.len() as u64, 1024).unwrap();
+        read.extend(STANDARD.decode(some).unwrap());
+        // Hashed again for each of the 8192 pieces, it takes minutes.
+        assert!(began.elapsed() < std::time::Duration::from_secs(30));
+    }
+    assert!(read == data);
+}
+
+/// INV-FLOW-009.
+#[test]
+fn a_blob_that_is_not_its_hash_is_refused_each_time() {
+    let blobs = Blobs::new(100);
+    let sha256 = hex::encode(Sha256::digest(b"abc"));
+    let id = blobs.create(3, &sha256).unwrap();
+    blobs.write(&id, 0, "YWJk").unwrap();
+    let name = json!({"id": id, "size": 3, "sha256": sha256});
+    for _ in 0..3 {
+        assert_eq!(kind(blobs.read(&id, 0, 3)), "Conflict");
+        assert_eq!(kind(blobs.bytes(&name)), "Conflict");
+    }
+}
+
+/// REQ-FLOW-018: what the blobs a message names come to is held to what may be kept, each counted
+/// as often as it is named.
+#[test]
+fn a_message_unpacks_to_no_more_than_may_be_kept() {
+    let blobs = Blobs::new(1000);
+    let shape = Contract::flow().params("flow.run");
+    let restored = |names: &[&Value]| {
+        let mut said = json!({"flow": "f", "task": "", "params": {"all": names}});
+        blobs.restore(&mut said, shape).map(|()| said)
+    };
+    let large = blobs.keep(vec![b'x'; 600]);
+    assert_eq!(kind(restored(&[&large, &large])), "TooLarge");
+    // Another message may name it again.
+    for _ in 0..3 {
+        let said = restored(&[&large]).unwrap();
+        assert_eq!(said["params"]["all"][0], json!("x".repeat(600)));
+    }
+    blobs.close(large[KEY]["id"].as_str().unwrap());
+    let small = blobs.keep(vec![b'y'; 400]);
+    let said = restored(&[&small, &small]).unwrap();
+    assert_eq!(said["params"]["all"][1], json!("y".repeat(400)));
+    assert_eq!(kind(restored(&[&small, &small, &small])), "TooLarge");
+    // One alone is let by whatever its size: this side may keep one that is larger.
+    blobs.close(small[KEY]["id"].as_str().unwrap());
+    let huge = blobs.keep(vec![b'z'; 5000]);
+    let said = restored(&[&huge]).unwrap();
+    assert_eq!(said["params"]["all"][0], json!("z".repeat(5000)));
+}
+
+/// REQ-FLOW-018: blobs of no bytes take room too.
+#[test]
+fn only_so_many_blobs_are_kept_at_once() {
+    let blobs = Blobs::new(1000);
+    let first = blobs.create(0, "").unwrap();
+    for _ in 1..65_536 {
+        blobs.create(0, "").unwrap();
+    }
+    assert_eq!(kind(blobs.create(0, "")), "TooLarge");
+    blobs.close(&first);
+    // Closed again, it makes no more room.
+    blobs.close(&first);
+    blobs.create(0, "").unwrap();
+    assert_eq!(kind(blobs.create(0, "")), "TooLarge");
+}
+
+/// REQ-FLOW-018: what closes gives back the room it took, and no more.
+#[test]
+fn a_closed_blob_gives_its_room_back() {
+    let blobs = Blobs::new(1000);
+    let first = blobs.create(600, "").unwrap();
+    assert_eq!(kind(blobs.create(401, "")), "TooLarge");
+    let second = blobs.create(400, "").unwrap();
+    assert_eq!(kind(blobs.create(1, "")), "TooLarge");
+    blobs.close(&second);
+    blobs.close(&second);
+    assert_eq!(kind(blobs.create(401, "")), "TooLarge");
+    blobs.close(&first);
+    blobs.create(1000, "").unwrap();
+}
+
 /// What CPython 3.14's `json.dumps` writes for the same values.
 #[test]
 fn json_is_written_as_python_writes_it() {
