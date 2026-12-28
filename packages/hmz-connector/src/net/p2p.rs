@@ -46,9 +46,13 @@ pub const CHUNK: usize = 16384;
 /// How long a carrier may take to open, from the call that starts it.
 pub const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// How long closing may wait for the other side before the connection is closed anyway: for it to
-/// take a message of what is left, and to close.
+/// How long closing may wait for the other side, while that takes nothing of what is left and does
+/// not close, before the connection is closed anyway.
 const CLOSING: Duration = Duration::from_secs(5);
+
+/// How long closing may wait for the other side while that still takes something: for what is left
+/// to go out, and then for it to arrive.
+const CLOSING_AT_MOST: Duration = Duration::from_secs(60);
 
 /// How often it is looked whether the other side has closed the channel.
 const LOOKS: Duration = Duration::from_millis(50);
@@ -496,6 +500,20 @@ async fn closed(channel: &Arc<dyn DataChannel>) {
     }
 }
 
+/// Ends once the other side has taken nothing for [`CLOSING`] of what was sent to it: over a slow
+/// link, what is left takes longer than that to arrive.
+async fn stalled(channel: &Arc<dyn DataChannel>) {
+    let mut left = usize::MAX;
+    let mut since = Instant::now();
+    while since.elapsed() < CLOSING {
+        let now = channel.outstanding_bytes().await.unwrap_or(0);
+        if now < left {
+            (left, since) = (now, Instant::now());
+        }
+        tokio::time::sleep(LOOKS).await;
+    }
+}
+
 /// An open `p2p` carrier: bytes each way until either side closes it.
 ///
 /// Shutting the stream down or dropping it closes the carrier both ways, as a text message on
@@ -538,7 +556,8 @@ impl P2pStream {
 
 /// Carries bytes between the stream and the channel until either ends, or until the other side is
 /// given up for lost, which the channel itself never says; then closes both. Once nothing is `held`
-/// any more, the stream was dropped, and the other side is waited for no longer than [`CLOSING`].
+/// any more, the stream was dropped, and the other side is waited for only while it takes what is
+/// left ([`stalled`]), and no longer than [`CLOSING_AT_MOST`] for either step.
 async fn carry(
     peer: Arc<dyn PeerConnection>,
     channel: Arc<dyn DataChannel>,
@@ -547,6 +566,7 @@ async fn carry(
     pump: DuplexStream,
 ) {
     let (mut from_stream, mut to_stream) = tokio::io::split(pump);
+    let mut gone = held.clone();
     let inbound = async {
         let mut is_read = true;
         loop {
@@ -576,7 +596,7 @@ async fn carry(
                     // The channel waits for as long as the other side is there and takes nothing.
                     let given_up = async {
                         let _ = held.wait_for(|()| false).await;
-                        tokio::time::sleep(CLOSING).await;
+                        stalled(&channel).await;
                     };
                     let sent = tokio::select! {
                         sent = channel.send(BytesMut::from(&buffer[..n])) => sent.is_ok(),
@@ -589,20 +609,29 @@ async fn carry(
             }
         }
     };
+    let overdue = async {
+        let _ = gone.wait_for(|()| false).await;
+        tokio::time::sleep(CLOSING_AT_MOST).await;
+    };
     let is_all_sent = tokio::select! {
         () = inbound => false,
         is_all_sent = outbound => is_all_sent,
+        () = overdue => false,
     };
     // Both halves go: what is read ends after the bytes already buffered, and writing fails.
     drop((from_stream, to_stream));
     if is_all_sent {
         // The other side closes its channel once it reads the text, after every byte before it.
-        let _ = tokio::time::timeout(CLOSING, async {
+        let told = async {
             if channel.send_text(CLOSE).await.is_ok() {
                 closed(&channel).await;
             }
-        })
-        .await;
+        };
+        tokio::select! {
+            () = told => {}
+            () = stalled(&channel) => {}
+            () = tokio::time::sleep(CLOSING_AT_MOST) => {}
+        }
     }
     let _ = channel.close().await;
     let _ = peer.close().await;
@@ -641,7 +670,8 @@ mod tests {
     use super::*;
     use futures_util::stream;
     use sha2::{Digest, Sha256};
-    use tokio::sync::mpsc::UnboundedReceiver;
+    use tokio::net::UdpSocket;
+    use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
     const LOOPBACK: [&str; 1] = ["127.0.0.1:0"];
 
@@ -740,6 +770,96 @@ mod tests {
         assert_eq!(got, data);
     }
 
+    /// Two sides whose datagrams go by way of here, those of the first at `rate` bytes a second.
+    async fn slow_pair(rate: f64) -> (P2pStream, P2pStream) {
+        let (to_answerer, from_offerer) = mpsc::unbounded_channel();
+        let (to_offerer, from_answerer) = mpsc::unbounded_channel();
+        let bind = || async { Arc::new(UdpSocket::bind(LOOPBACK[0]).await.unwrap()) };
+        // Each stands in for one side: what comes to it is sent on, as from it, to the other.
+        let (as_first, as_second) = (bind().await, bind().await);
+        let (first_at, second_at) = (watch::channel(0), watch::channel(0));
+        for (at, by, mut to, rate) in [
+            (as_second.clone(), as_first.clone(), second_at.1, rate),
+            (
+                as_first.clone(),
+                as_second.clone(),
+                first_at.1,
+                f64::INFINITY,
+            ),
+        ] {
+            let (queue, mut queued) = mpsc::unbounded_channel();
+            tokio::spawn(async move {
+                let mut buffer = vec![0; 65536];
+                while let Ok(n) = at.recv(&mut buffer).await {
+                    let _ = queue.send(buffer[..n].to_vec());
+                }
+            });
+            tokio::spawn(async move {
+                let to = *to.wait_for(|port| *port != 0).await.unwrap();
+                let mut free = Instant::now();
+                while let Some(datagram) = queued.recv().await {
+                    let takes = Duration::from_secs_f64(datagram.len() as f64 / rate);
+                    free = free.max(Instant::now()) + takes;
+                    tokio::time::sleep_until(free).await;
+                    let _ = by.send_to(&datagram, ("127.0.0.1", to)).await;
+                }
+            });
+        }
+        let tells = |at: watch::Sender<u16>, stand_in: &UdpSocket, to: UnboundedSender<Signal>| {
+            let stand_in = stand_in.local_addr().unwrap().port();
+            move |mut signal: Signal| {
+                let found = signal.sdp.lines().find(|l| l.starts_with("a=candidate:"));
+                let port = found.unwrap().split(' ').nth(5).unwrap().to_owned();
+                let (own, instead) = (format!(" {port} typ"), format!(" {stand_in} typ"));
+                signal.sdp = signal.sdp.replace(&own, &instead);
+                at.send_replace(port.parse().unwrap());
+                let _ = to.send(signal);
+            }
+        };
+        let none = IceServers::none();
+        let first = open(
+            Side::Offer,
+            &none,
+            &LOOPBACK,
+            tells(first_at.0, &as_first, to_answerer),
+            signals(from_answerer),
+        );
+        let second = open(
+            Side::Answer,
+            &none,
+            &LOOPBACK,
+            tells(second_at.0, &as_second, to_offerer),
+            signals(from_offerer),
+        );
+        let (first, second) = tokio::join!(first, second);
+        (first.expect("offer"), second.expect("answer"))
+    }
+
+    /// All there is to read until the end, which may take long but not stand still.
+    async fn read_to_end(from: &mut (impl AsyncRead + Unpin)) -> Vec<u8> {
+        let mut got = Vec::new();
+        loop {
+            let read = tokio::time::timeout(Duration::from_secs(30), from.read_buf(&mut got)).await;
+            match read {
+                Ok(Ok(0)) => return got,
+                Ok(read) => drop(read.unwrap()),
+                Err(_) => panic!("nothing came after {} bytes, nor the end", got.len()),
+            }
+        }
+    }
+
+    /// A side that goes says all it had said first, however long the way there takes for it.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn bytes_written_before_close_arrive_over_a_slow_link() {
+        let (mut a, mut b) = slow_pair(64.0 * 1024.0).await;
+        let data: Vec<u8> = (0..SEND_LIMIT).map(|i| (i * 31 % 251) as u8).collect();
+        a.write_all(&data).await.unwrap();
+        drop(a);
+        let got = read_to_end(&mut b).await;
+        assert_eq!(got.len(), data.len());
+        assert!(got == data);
+    }
+
     /// A side that goes while more is still sent to it says all it had said first.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn bytes_written_before_close_arrive_though_more_is_sent_here() {
@@ -756,11 +876,7 @@ mod tests {
             a.write_all(&said).await.unwrap();
             drop(a);
         });
-        let mut got = Vec::new();
-        tokio::time::timeout(Duration::from_secs(20), b_read.read_to_end(&mut got))
-            .await
-            .expect("EOF in time")
-            .unwrap();
+        let got = read_to_end(&mut b_read).await;
         assert_eq!(got.len(), data.len());
         assert!(got == data);
         saying.await.unwrap();
