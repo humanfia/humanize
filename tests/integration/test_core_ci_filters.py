@@ -7,12 +7,13 @@ to touch for:
 - `tests/integration/test_<topic>_*.py` (`integration-<topic>`)
 
 Read here against what those tests import, with `ast`: the `hmz` packages they name, the
-doubles and support modules under `tests/`, and what those helpers import in turn. A path a
-filter leaves out is a change that merges with the suite's tests never run on it.
+doubles and support modules under `tests/` or beside them in the package, and what those
+helpers import in turn. A path a filter leaves out is a change that merges with the suite's
+tests never run on it.
 
-Every package-local test under `packages/<pkg>/tests/{unit,integration}/` is also held to that
-package's declared dependency boundary in `packages/<pkg>/pyproject.toml`: it may import only
-`hmz.*` modules owned by `<pkg>` or its transitive declared dependencies.
+Every package-local test under `packages/<pkg>/tests/{unit,integration,support}/` is also
+held to that package's declared dependency boundary in `packages/<pkg>/pyproject.toml`: it may
+import only `hmz.*` modules owned by `<pkg>` or its transitive declared dependencies.
 
 `.github/workflows/full-check.yml`'s `dispatch` job is likewise checked so every package, topic,
 and platform check is assigned across its Ubuntu, macOS, and Windows runtimes.
@@ -191,7 +192,7 @@ def _package_closure() -> dict[str, set[str]]:
 
 
 def _imported(file: Path, seen: set[Path]) -> set[str]:
-    """The paths `file` runs: an `hmz` package's directory, or a helper under `tests/`."""
+    """The paths `file` runs: an `hmz` package's directory, or a helper of the tests' own."""
     if file in seen:
         return set()
     seen.add(file)
@@ -199,7 +200,7 @@ def _imported(file: Path, seen: set[Path]) -> set[str]:
     for node in ast.walk(ast.parse(file.read_text())):
         names: list[str] = []
         if isinstance(node, ast.ImportFrom):
-            if node.level and file.is_relative_to(ROOT / "tests"):
+            if node.level:
                 rel = file.relative_to(ROOT).parent.parts
                 base = ".".join(rel[: len(rel) - node.level + 1])
                 module = f"{base}.{node.module}" if node.module else base
@@ -216,12 +217,15 @@ def _imported(file: Path, seen: set[Path]) -> set[str]:
                 for pkg_dir in (ROOT / "packages").glob(f"hmz*/src/hmz/{parts[1]}"):
                     if pkg_dir.is_dir():
                         paths.add(f"{pkg_dir.relative_to(ROOT).as_posix()}/module.py")
-            # Any helper of the tests' own under `tests/` (except `tests.support.homes`,
-            # `tests.support.unit`, and `tests.support.integration`, which are checked
-            # directly as shared fixtures).
+            # Any helper of the tests' own, under `tests/` or a package's (except
+            # `tests.support.homes`, `tests.support.unit`, and `tests.support.integration`,
+            # which are checked directly as shared fixtures).
             beside = ROOT / Path(*parts).with_suffix(".py")
             if (
-                parts[0] == "tests"
+                (
+                    parts[0] == "tests"
+                    or (parts[0], *parts[2:3]) == ("packages", "tests")
+                )
                 and parts[:3]
                 not in (
                     ["tests", "support", "homes"],
@@ -290,6 +294,51 @@ def test_the_core_topic_runs_when_pytest_is_configured_anywhere() -> None:
     added = [f"{place}{name}" for place in places for name in names]
 
     assert [one for one in added if not any(f.fullmatch(one) for f in filters)] == []
+
+
+def test_a_helper_kept_beside_a_package_s_tests_is_followed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A package's name is no word of Python, so its tests name their helpers relatively."""
+    tests = tmp_path / "packages/hmz-one/tests"
+    for at, source in {
+        tests / "unit/deep/test_it.py": "from . import beside",
+        tests / "unit/deep/beside.py": "from ...support.kept import x",
+        tests / "support/kept.py": "import hmz.two\nfrom tests.support.shared import y",
+        tmp_path / "tests/support/shared.py": "",
+        tmp_path / "packages/hmz-two/src/hmz/two/__init__.py": "",
+    }.items():
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.write_text(source)
+    monkeypatch.setitem(globals(), "ROOT", tmp_path)
+
+    assert _imported(tests / "unit/deep/test_it.py", set()) == {
+        "packages/hmz-one/tests/unit/deep/beside.py",
+        "packages/hmz-one/tests/support/kept.py",
+        "packages/hmz-two/src/hmz/two/module.py",
+        "tests/support/shared.py",
+    }
+
+
+def test_the_daemon_runs_when_a_double_its_differential_reads_changed() -> None:
+    """Its scripts read the stand-ins as files, each named by its whole path, and import none."""
+    filters = _filters()["rust-hmz-daemon"]
+    named = {
+        name
+        for script in (ROOT / "packages/hmz-daemon/tests").rglob("*.py")
+        for name in re.findall(r'"(tests/support/[^"]*)"', script.read_text())
+    }
+    assert "tests/support/doubles_core.py" in named
+    assert [name for name in sorted(named) if not (ROOT / name).exists()] == []
+
+    # A directory is read whole, so what is in it counts and not its own name.
+    read = {
+        file.relative_to(ROOT).as_posix()
+        for at in (ROOT / name for name in named)
+        for file in (at.rglob("*") if at.is_dir() else (at,))
+        if file.is_file() and "__pycache__" not in file.parts
+    }
+    assert sorted(n for n in read if not any(f.fullmatch(n) for f in filters)) == []
 
 
 @pytest.mark.parametrize("topic", TOPICS)
@@ -366,7 +415,7 @@ def test_package_local_tests_stay_within_declared_dependencies(package: str) -> 
     allowed = _package_closure()[package]
     owners = _module_owners()
     violations: list[str] = []
-    for kind in ("unit", "integration"):
+    for kind in ("unit", "integration", "support"):
         tree = ROOT / "packages" / package / "tests" / kind
         if not tree.is_dir():
             continue
@@ -419,7 +468,9 @@ def test_a_package_integration_runs_when_the_prot_its_tests_read_changed(
 
 @pytest.mark.parametrize("package", UNIT_PACKAGES)
 def test_a_package_runs_when_the_prot_its_tests_read_changed(package: str) -> None:
-    files = set((ROOT / "packages" / package / "tests" / "unit").rglob("*.py"))
+    files: set[Path] = set()
+    for test in (ROOT / "packages" / package / "tests" / "unit").rglob("*.py"):
+        _imported(test, files)
 
     skipped = _unheld(files, _filters()[f"unit-{package}"])
 

@@ -344,6 +344,13 @@ jobs:
               - Cargo.toml
               - Cargo.lock
               - protocol/daemon/**
+              # What the scripts of its differential read of the doubles, importing none.
+              - tests/support/daemon/agents_helpers.py
+              - tests/support/doubles_acp.py
+              - tests/support/doubles_agents.py
+              - tests/support/doubles_core.py
+              - tests/support/doubles_ssh.py
+              - tests/support/harnessdrivers/scripted/**
             rust-hmz-connector:
               - packages/hmz-connector/**
               - Cargo.toml

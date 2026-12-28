@@ -24,19 +24,19 @@ AGENT = "claude/claude-haiku-4-5"
 OTHER = "claude/claude-opus-4-5"
 
 
-def _constants(name: str) -> dict[str, Any]:
+def _constants(at: str) -> dict[str, Any]:
     """The constants of a module of the integration tests' own, and no more of it."""
-    said = ast.parse((REPO / f"tests/support/{name}.py").read_text())
+    said = ast.parse((REPO / at).read_text())
     said.body = [one for one in said.body if isinstance(one, ast.Assign)]
     held: dict[str, Any] = {"sys": sys}
     # The repo's own test source.
-    exec(compile(said, name, "exec"), held)  # noqa: S102
+    exec(compile(said, at, "exec"), held)  # noqa: S102
     return held
 
 
 def standin() -> str:
     """The source of a stand-in `claude`."""
-    return _constants("doubles_core")["CLAUDE"]
+    return _constants("tests/support/doubles_core.py")["CLAUDE"]
 
 
 #: What a stand-in `codex` answers with beside what it was told: which conversation it opened or
@@ -58,7 +58,7 @@ def note(said=""):
 
 def codex() -> str:
     """The source of a stand-in `codex`, which says how it was asked."""
-    held = _constants("doubles_agents")
+    held = _constants("tests/support/doubles_agents.py")
     began = held["_PRELUDE"].format(log="", watched=(), name="codex")
     says = 'if asked.get("outputSchema") else said'
     if says not in held["CODEX"]:
