@@ -125,6 +125,7 @@ class Own(BaseRequestHandler):
 
 
 trusts = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+trusts.minimum_version = ssl.TLSVersion.TLSv1_2
 trusts.load_cert_chain(sys.argv[2], sys.argv[3])
 plain = Bound(("127.0.0.1", 0), Asked)
 secure = Protected(("127.0.0.1", 0), Asked)
