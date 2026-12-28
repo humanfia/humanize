@@ -2,13 +2,15 @@
 
 A variable of the environment is written down with its name, in the source of a program or in a
 shell script it holds, so that every name one asks for is one that
-`protocol/<unit>/effects.yaml` declares, and every one it sets is one declared as written. What a
-run does is held where each unit runs.
+`protocol/<unit>/effects.yaml` declares, and every one it sets is one declared as written. So is a
+program the daemon starts, where its name is written out as it is started. What a run does is held
+where each unit runs.
 """
 
 from __future__ import annotations
 
 import ast
+import re
 from functools import cache
 from pathlib import Path
 
@@ -89,6 +91,10 @@ TOLD = {
         ),
     },
 }
+
+#: What a Rust source starts by a name written out there: with `Command` of the standard library or
+#: of tokio, or with the daemon's own `Program`, which wraps one.
+STARTED = re.compile(r"\b(?:Command|Program)::new\(\s*\"([^\"]*)\"")
 
 _SUITES = "the names of two TLS suites"
 _DROPPED = "left out of what is handed on, by its name, and neither read nor set"
@@ -606,3 +612,46 @@ def test_a_function_of_a_copied_module_is_seen_where_it_is_called() -> None:
     assert _calls("hmz-sdk-python", "unix", COPIED["unix"]["HUMANIZE_AICHAN_LINK"]) == {
         "packages/hmz-sdk-python/src/hmz/sdk/client.py"
     }
+
+
+def _started(source: str) -> set[str]:
+    """The programs Rust source starts by a name written out, those of tests left out."""
+    return {*STARTED.findall(built(source)[0])}
+
+
+def test_a_program_a_rust_source_starts_is_found() -> None:
+    rust = """
+        // Command::new("told") is not one.
+        let mut one = Command::new("one");
+        let two = std::process::Command::new(
+            "/usr/bin/two",
+        );
+        Program::new("three").args(["four"]).runs(PATIENCE);
+        Command::new(program); Command::new(&argv[0]);
+        #[cfg(test)]
+        mod tests {
+            fn runs() {
+                Command::new("tested");
+            }
+        }
+    """
+    assert _started(rust) == {"one", "/usr/bin/two", "three"}
+
+
+def test_the_daemon_starts_no_program_its_manifest_does_not_name() -> None:
+    """INV-DAEMON-001, of the programs its Rust source starts by a name written out.
+
+    One started by what a variable or a constant holds is not seen here. What the daemon's shell
+    scripts start is held in `test_core_scripts.py`.
+    """
+    manifest = yaml.safe_load((ROOT / "protocol/daemon/effects.yaml").read_text())
+    started = {
+        (program, path.relative_to(ROOT).as_posix())
+        for path in sources("hmz-daemon")
+        if path.suffix == ".rs"
+        for program in _started(path.read_text())
+    }
+    left = {one for one in started if one[0] not in manifest["subprocess"]["exec"]}
+
+    assert {"git", "getent", "wslpath"} <= {program for program, _ in started}
+    assert not left, "\n".join(f"{program}: {at}" for program, at in sorted(left))
