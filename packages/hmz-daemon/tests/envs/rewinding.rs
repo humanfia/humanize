@@ -1800,8 +1800,12 @@ impl Tree {
         if self.leads(name).is_none() {
             self.puts(name, "");
         }
-        fs::remove_file(self.at.join(name)).unwrap();
-        std::os::unix::fs::symlink(self.at.join(to), self.at.join(name)).unwrap();
+        // Where it is itself, for it may be behind the very link that it takes the place of.
+        let at = self.at.join(name);
+        let above = fs::canonicalize(at.parent().unwrap()).unwrap();
+        let at = above.join(at.file_name().unwrap());
+        fs::remove_file(&at).unwrap();
+        std::os::unix::fs::symlink(self.at.join(to), at).unwrap();
     }
 
     /// Where a link leads, and nothing for what is none.
@@ -1860,6 +1864,16 @@ impl Tree {
         let all = all.map(|one| one.path().strip_prefix(&self.at).unwrap().to_owned());
         all.collect()
     }
+}
+
+/// A link put where one is, behind another that leads to where it is itself, takes its place.
+#[test]
+fn a_link_is_put_in_place_of_the_one_it_is_behind() {
+    let tree = Tree::new();
+    let leads = |name: &str| Does::Leads(name.to_owned(), "a".to_owned());
+    tree.does(&[leads("a"), leads("a/.hmz")], "now");
+    assert_eq!(tree.leads("a/.hmz"), Some(tree.at.join("a")));
+    assert_eq!(tree.reads("a/f").as_deref(), Some("now 1\n"));
 }
 
 /// Whether a file is in a `.hmz/`, whosever it is.
