@@ -18,6 +18,7 @@ Write flows in Python with this guide. Humanize is the infrastructure a flow run
 - [Params](params.md): declare typed parameters that render as a form in the app and `-p` flags on the CLI.
 - [Context, errors and cleanup](context.md): read `ctx`, catch errors, and clean up when a run stops.
 - [Budgets in a flow](budgets.md): read the epic budget, set call or turn budgets, and stop cleanly.
+- [Workload flows](workloads.md): agree on roles, inputs, deliverables, previews, budgets, stages, acceptance and recovery for flows that produce files.
 
 ## What you can ask an agent
 
