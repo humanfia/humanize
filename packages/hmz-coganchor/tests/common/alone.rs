@@ -138,7 +138,8 @@ fn arguments() -> io::Result<Vec<OsString>> {
 }
 
 /// Ends every process that was started with the directory in its environment, and those they start
-/// meanwhile.
+/// meanwhile. One that is just becoming another program shows none, so there are none only once
+/// there were none twice.
 #[cfg(target_os = "linux")]
 fn ends_what_is_left(directory: &Path) {
     use std::os::unix::ffi::OsStrExt as _;
@@ -146,8 +147,9 @@ fn ends_what_is_left(directory: &Path) {
 
     let named = directory.as_os_str().as_bytes();
     let until = Instant::now() + Duration::from_secs(5);
-    while Instant::now() < until {
-        let mut found = false;
+    let mut none = 0;
+    while none < 2 && Instant::now() < until {
+        none += 1;
         for process in fs::read_dir("/proc").into_iter().flatten().flatten() {
             let pid = process
                 .file_name()
@@ -158,13 +160,10 @@ fn ends_what_is_left(directory: &Path) {
             if let Some(pid) = pid
                 && given.windows(named.len()).any(|one| one == named)
             {
-                found = true;
+                none = 0;
                 // SAFETY: a plain system call.
                 unsafe { libc::kill(pid, libc::SIGKILL) };
             }
-        }
-        if !found {
-            return;
         }
         std::thread::sleep(Duration::from_millis(5));
     }
