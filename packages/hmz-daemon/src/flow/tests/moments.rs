@@ -347,17 +347,24 @@ async fn a_flow_that_is_forced_hears_that_it_is_to_stop_first() {
         if sees.load(Ordering::SeqCst) {
             asks.store(true, Ordering::SeqCst);
         } else {
-            // What runs it is woken on this thread, and on no other while this one is busy.
-            forces.force();
-            sees.store(true, Ordering::SeqCst);
+            let (forces, sees, asks) = (forces.clone(), sees.clone(), asks.clone());
             let runtime = tokio::runtime::Handle::current();
-            // Another thread is to look for what comes in, as this one did last.
-            std::thread::spawn(move || drop(runtime.spawn(async {})));
-            let began = Instant::now();
-            // Another turn is asked for before it looks, too.
-            while !asks.load(Ordering::SeqCst) && began.elapsed() < Duration::from_secs(10) {
-                std::thread::sleep(Duration::from_millis(1));
-            }
+            let nudges = runtime.clone();
+            // By a task of its own, whatever thread the turn is on, and one that no other task of
+            // the runtime began. What runs the flow is woken by it, and is then the next on the
+            // thread of this task: no other thread takes it while this one is busy.
+            let forces = async move {
+                forces.force();
+                sees.store(true, Ordering::SeqCst);
+                // Another thread is to look for what comes in, where this one did last.
+                std::thread::spawn(move || drop(nudges.spawn(async {})));
+                let began = Instant::now();
+                // Another turn is asked for before it looks, too.
+                while !asks.load(Ordering::SeqCst) && began.elapsed() < Duration::from_secs(10) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            };
+            std::thread::spawn(move || drop(runtime.spawn(forces)));
         }
         Then::Holds
     });
