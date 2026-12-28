@@ -105,7 +105,7 @@ and both survive *hmz ctl* restarts.
 
 # ENVIRONMENT
 
-*HUMANIZE_HOME*, *XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_STATE_HOME*, *XDG_CACHE_HOME*, *XDG_RUNTIME_DIR*
+*XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_STATE_HOME*, *XDG_CACHE_HOME*, *XDG_RUNTIME_DIR*
 	Select this machine's configuration directory _CONFIG_, data directory
 	_DATA_, and machine directory _MDIR_.
 
@@ -116,17 +116,25 @@ and both survive *hmz ctl* restarts.
 *HOME*, *PATH*, *SHELL*, *WSL_DISTRO_NAME*
 	Base directory for default XDG paths and locating *ssh*, *wsl.exe*, and
 	*hmz* when starting the local daemon on demand.
+	Where *HOME* is unset, the home of the user's entry in _/etc/passwd_
+	counts; an empty one, and none, is _/_.
 
 *HMZ_PYTHON*
 	Optional Python executable path used by *stdio* when starting the local
 	*hmz ctl* daemon on demand.
+
+*HMZ_PYTHON_FOUND*
+	The same, as *hmz connector* and *hmz serve* fill it in where the user named
+	none. Used where *HMZ_PYTHON* is unset.
 
 *SSL_CERT_FILE*, *SSL_CERT_DIR*, *SSLKEYLOGFILE*
 	Certificate trust store and optional TLS key log for signaling media and
 	session TLS 1.3 External PSK.
 
 *HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
-	Proxy settings respected by signaling medium HTTP/WebSocket clients.
+	Proxy settings respected by signaling medium HTTP/WebSocket clients. The
+	same names in small letters are read where these are not set; one of those
+	that names neither an http nor an https proxy is left aside with a warning.
 
 # FILES
 

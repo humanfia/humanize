@@ -1,0 +1,306 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.add",
+   "params": {
+    "url": "git+file://<root>/srv/theirs"
+   },
+   "result": {
+    "installed": [],
+    "said": "added theirs",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "theirs",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/x"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "<hex 2>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "v1.0.0"
+     }
+    ],
+    "said": "@theirs/x v1.0.0",
+    "skipped": [],
+    "touched": [
+     {
+      "commit": "<hex 2>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "v1.0.0"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "envdrivers.install",
+   "found": {
+    "id": "one",
+    "installed": {
+     "commit": "",
+     "path": "",
+     "url": "<root>/one",
+     "version": "current"
+    },
+    "site": ""
+   }
+  },
+  {
+   "method": "flowverses.fetch",
+   "params": {
+    "name": "theirs"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "<hex 2>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "v1.0.0"
+     }
+    ],
+    "said": "fetched theirs",
+    "skipped": [],
+    "updates": [
+     {
+      "flow": "@theirs/x",
+      "from": "v1.0.0",
+      "to": "v2.0.0"
+     }
+    ],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "flowverses.install",
+   "found": "[Errno 13] Permission denied: '<root>/data/hmz/flowverses/theirs/installed/.x.<other>'"
+  },
+  {
+   "case": "flowverses.uninstall",
+   "found": "[Errno 13] Permission denied: '<root>/data/hmz/flowverses/theirs/installed/.x.<other>'"
+  },
+  {
+   "case": "envdrivers.install",
+   "found": "[Errno 13] Permission denied: '<root>/data/hmz/envdrivers/.one.<other>'"
+  },
+  {
+   "case": "envdrivers.remove",
+   "found": "[Errno 13] Permission denied: '<root>/data/hmz/envdrivers/.one.<other>'"
+  },
+  {
+   "case": "flowverses.add",
+   "found": "[Errno 13] Permission denied: '<root>/data/hmz/flowverses/other'"
+  },
+  {
+   "case": "flowverses.remove",
+   "found": "[Errno 13] Permission denied: '<root>/data/hmz/flows/theirs/hmz.toml'"
+  },
+  {
+   "method": "flowverses.list",
+   "params": {},
+   "result": {
+    "installed": [
+     {
+      "commit": "<hex 2>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "v1.0.0"
+     }
+    ],
+    "skipped": [],
+    "updates": [
+     {
+      "flow": "@theirs/x",
+      "from": "v1.0.0",
+      "to": "v2.0.0"
+     }
+    ],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.remove",
+   "params": {
+    "name": "theirs"
+   },
+   "result": {
+    "installed": [],
+    "said": "removed theirs",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "envdrivers.remove",
+   "found": {
+    "removed": true
+   }
+  },
+  {
+   "case": "left beside",
+   "found": []
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

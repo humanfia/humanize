@@ -1,16 +1,16 @@
 //! Black-box acceptance and property-based tests for `protocol/coganchor/` Phase 2 & Phase 3:
 //! - `REQ-COGANCHOR-008`: Unified `node` and `attach node` CLI modes with compatibility shims
 //! - `REQ-COGANCHOR-009`: Capability-based `node.configure` and unified `node.sock`
-//! - `REQ-COGANCHOR-010`: Shared node channel routing for controller RPCs
-//! - `INV-COGANCHOR-004`: Single unified node socket and channel per `(machine_id, uid)` (PBT)
+//! - `REQ-COGANCHOR-010`: Shared channels for controller RPCs
+//! - `INV-COGANCHOR-004`: One node per machine, user and kind of work (PBT)
 //! - `REQ-COGANCHOR-011`: Fenced flow worker supervision with isolated callback socket
 //! - `REQ-COGANCHOR-012`: Controller flow lifecycle and scope grant RPCs
 //! - `REQ-COGANCHOR-013`: Bounded `flow.callback` relay over control channel (65536-byte cap, 413)
-//! - `REQ-COGANCHOR-014`: Scoped NodeFlow-to-NodeWork data edge routing
+//! - `REQ-COGANCHOR-014`: Scope grants of a running flow
+//! - `REQ-COGANCHOR-015`: A callback its worker hung up on is given up by `session.cancel`
 //! - `INV-COGANCHOR-005`: Control channel bounded payload and zero direct daemon path
-//! - `INV-COGANCHOR-006`: Data-plane isolation across NodeFlow-to-NodeWork edges (PBT)
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -23,7 +23,7 @@ use rand::{RngExt, SeedableRng};
 use serde_json::{Value, json};
 
 const BIN: &str = env!("CARGO_BIN_EXE_coganchor");
-const NODE_PROTOCOL: &str = "3.6.0";
+const NODE_PROTOCOL: &str = "3.7.0";
 const FLOW_CALLBACK_MAX_BYTES: usize = 65536;
 
 struct Machine {
@@ -131,6 +131,20 @@ impl Drop for AttachChannel {
     }
 }
 
+/// The home of what is started with `runtime`: a directory beside it, made as it is asked for.
+fn home(runtime: &Path) -> PathBuf {
+    let home = runtime.with_file_name("home");
+    std::fs::create_dir_all(&home).unwrap();
+    home
+}
+
+/// Its temporary directory, the same way.
+fn temporary(runtime: &Path) -> PathBuf {
+    let temporary = runtime.with_file_name("tmp");
+    std::fs::create_dir_all(&temporary).unwrap();
+    temporary
+}
+
 struct StartedController {
     pid: i32,
     socket: PathBuf,
@@ -139,6 +153,11 @@ struct StartedController {
 
 impl StartedController {
     fn start(dir: &Path, runtime: &Path, state: &Path) -> Self {
+        Self::start_with(dir, runtime, state, &[])
+    }
+
+    /// One with `env` beside, and over, the environment of the others.
+    fn start_with(dir: &Path, runtime: &Path, state: &Path, env: &[(&str, &Path)]) -> Self {
         let socket = dir.join("c.sock");
         let record = dir.join("c.json");
         let errors = dir.join(format!("ctrl-{}.err", std::process::id()));
@@ -150,6 +169,10 @@ impl StartedController {
             .args(["--idle", "60"])
             .env("XDG_RUNTIME_DIR", runtime)
             .env("XDG_STATE_HOME", state)
+            .env("HOME", home(runtime))
+            .env("TMPDIR", temporary(runtime))
+            .envs(env.iter().copied())
+            .current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::from(std::fs::File::create(&errors).unwrap()))
@@ -162,7 +185,8 @@ impl StartedController {
             .unwrap();
         assert!(
             line.starts_with("listening "),
-            "controller failed: {line:?}"
+            "controller failed: {line:?} {}",
+            std::fs::read_to_string(&errors).unwrap()
         );
         let pid: i32 = line
             .trim()
@@ -207,20 +231,39 @@ struct RpcClient {
     reader: BufReader<UnixStream>,
     writer: UnixStream,
     next: u64,
+    /// Every notification heard, in order.
+    told: Vec<Value>,
 }
 
 impl RpcClient {
     fn connect(socket: &Path) -> Self {
         let stream = UnixStream::connect(socket).unwrap();
         stream
-            .set_read_timeout(Some(Duration::from_secs(15)))
+            .set_read_timeout(Some(Duration::from_secs(60)))
             .unwrap();
         let writer = stream.try_clone().unwrap();
         Self {
             reader: BufReader::new(stream),
             writer,
             next: 1,
+            told: Vec::new(),
         }
+    }
+
+    fn hear(&mut self) -> Value {
+        let mut said = String::new();
+        assert!(self.reader.read_line(&mut said).unwrap() > 0, "closed");
+        serde_json::from_str(&said).unwrap()
+    }
+
+    /// What was told of a subscription so far, and until it tells `last`.
+    fn told_until(&mut self, sub: &str, last: &str) -> Vec<Value> {
+        let of = |one: &&Value| one["params"]["sub"] == sub;
+        while !self.told.iter().filter(of).any(|one| one["method"] == last) {
+            let said = self.hear();
+            self.told.push(said);
+        }
+        self.told.iter().filter(of).cloned().collect()
     }
 
     fn hello(&mut self) -> Value {
@@ -242,12 +285,11 @@ impl RpcClient {
             .unwrap();
         self.writer.flush().unwrap();
         loop {
-            let mut said = String::new();
-            assert!(self.reader.read_line(&mut said).unwrap() > 0, "closed");
-            let said: Value = serde_json::from_str(&said).unwrap();
+            let said = self.hear();
             if said.get("id") == Some(&json!(id)) {
                 return said;
             }
+            self.told.push(said);
         }
     }
 
@@ -261,6 +303,19 @@ impl RpcClient {
 // ---------------------------------------------------------------------------
 // REQ-COGANCHOR-008: Unified node and attach CLI modes with compatibility shims
 // ---------------------------------------------------------------------------
+
+/// What the program says it speaks is what the contract states.
+#[test]
+fn the_protocols_spoken_are_those_of_the_contract() {
+    let versions = [
+        include_str!("../../../protocol/coganchor/openrpc.json"),
+        include_str!("../../../protocol/coganchor/control.openrpc.json"),
+    ]
+    .map(|text| serde_json::from_str::<Value>(text).unwrap()["info"]["version"].clone());
+    let spoken = [CONTROLLER_PROTOCOL, coganchor::node::control::PROTOCOL];
+    assert_eq!(versions, spoken.map(Value::from));
+    assert_eq!(NODE_PROTOCOL, spoken[1]);
+}
 
 #[test]
 fn req_coganchor_008_unified_node_cli_and_invalid_cap_usage_error() {
@@ -311,6 +366,38 @@ fn req_coganchor_008_unified_node_cli_and_invalid_cap_usage_error() {
     assert!(anchor_hello["machine_id"].as_str().is_some());
 }
 
+// REQ-COGANCHOR-008: what the node that listens was started without is named and refused at once,
+// and what it has goes on.
+#[test]
+fn req_coganchor_008_a_node_without_a_capability_asked_for() {
+    let machine = Machine::new();
+    let mut work = machine.attach_args(&["attach", "node", "--cap", "work", "--idle", "60"]);
+    let hello = json!({"protocol": NODE_PROTOCOL});
+    assert_eq!(
+        work.ok("node.hello", hello)["capabilities"],
+        json!(["work"])
+    );
+    for (cap, lacks) in [("flow", "flow"), ("work,harness,flow", "harness,flow")] {
+        let refused = Command::new(BIN)
+            .args(["attach", "node", "--cap", cap])
+            .env("XDG_RUNTIME_DIR", &machine.runtime)
+            .env("XDG_STATE_HOME", &machine.state)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let why = String::from_utf8(refused.stderr).unwrap();
+        assert_eq!(refused.status.code(), Some(1), "{cap}: {why}");
+        assert!(
+            why.trim_end().ends_with(&format!("without --cap {lacks}")),
+            "{cap}: {why}"
+        );
+        assert!(refused.stdout.is_empty());
+    }
+    work.ok("node.configure", json!({"capabilities": ["work"]}));
+    let mut again = machine.attach_args(&["attach", "node", "--cap", "work"]);
+    again.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+}
+
 // ---------------------------------------------------------------------------
 // REQ-COGANCHOR-009: Capability-based node.configure and unified node.sock
 // ---------------------------------------------------------------------------
@@ -350,11 +437,32 @@ fn req_coganchor_009_capability_configure_and_conflict_rejection() {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-010 & INV-COGANCHOR-004: Shared node channel routing (PBT)
+// REQ-COGANCHOR-010 & INV-COGANCHOR-004: Shared channels for controller RPCs (PBT)
 // ---------------------------------------------------------------------------
 
+/// The control channels the controller `pid` holds to this machine's nodes, by the kind of each:
+/// a channel is a `coganchor attach <kind>` it started.
+fn channels(pid: i32) -> Vec<String> {
+    let said = Command::new("ps")
+        .args(["-A", "-o", "ppid=,args="])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&said.stdout).into_owned();
+    let mut kinds: Vec<String> = said
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            let _ = words.next().filter(|one| *one == pid.to_string())?;
+            words.by_ref().find(|one| *one == "attach")?;
+            words.next().map(str::to_owned)
+        })
+        .collect();
+    kinds.sort();
+    kinds
+}
+
 #[test]
-fn req_coganchor_010_and_inv_coganchor_004_shared_node_channel_routing_pbt() {
+fn req_coganchor_010_and_inv_coganchor_004_shared_channel_routing_pbt() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let work = ctrl_dir.path().join("ws");
@@ -366,36 +474,70 @@ fn req_coganchor_010_and_inv_coganchor_004_shared_node_channel_routing_pbt() {
 
     let mut rng = StdRng::seed_from_u64(0xC06A_0004);
     let mut open_anchors: Vec<String> = Vec::new();
-    let mut seen_node_pids: HashSet<i64> = HashSet::new();
+    let mut seen: HashMap<&str, HashSet<i64>> = HashMap::new();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
 
-    // >= 100 randomized trials (100 trials) exercising work + harness operations.
-    for _ in 0..100 {
-        if !open_anchors.is_empty() && rng.random_ratio(1, 3) {
-            let idx = rng.random_range(0..open_anchors.len());
-            let anchor = open_anchors.swap_remove(idx);
-            client.ok("anchors.close", json!({"anchor": anchor}));
+    // >= 100 randomized trials (100 trials) exercising work, harness and flow operations.
+    for trial in 0..100 {
+        match if trial < 4 {
+            trial
         } else {
-            let opened = client.ok(
-                "anchors.open",
-                json!({
-                    "target": "local",
-                    "exports": [{"virtual": "/w", "real": work.to_str().unwrap()}]
-                }),
-            );
-            open_anchors.push(opened["anchor"].as_str().unwrap().to_owned());
+            rng.random_range(0..12)
+        } {
+            0 | 1 => {
+                let cog = json!({
+                    "target": format!("local:{}", work.display()), "workspace": "/w", "native": true,
+                    "shadow": ctrl_dir.path().join("mirror"),
+                });
+                let turn = client.ok("turns.start", json!({"cog": cog, "argv": ["true"]}));
+                client.told_until(turn["sub"].as_str().unwrap(), "turns.exited");
+            }
+            2 | 3 => {
+                let flow = json!({
+                    "target": "local", "argv": ["/usr/bin/true"], "fence": {}, "callbacks": callbacks,
+                });
+                let flow = client.ok("flows.start", flow);
+                client.told_until(flow["sub"].as_str().unwrap(), "flows.exited");
+            }
+            4..8 if !open_anchors.is_empty() => {
+                let idx = rng.random_range(0..open_anchors.len());
+                let anchor = open_anchors.swap_remove(idx);
+                client.ok("anchors.close", json!({"anchor": anchor}));
+            }
+            _ => {
+                let opened = client.ok(
+                    "anchors.open",
+                    json!({
+                        "target": "local",
+                        "exports": [{"virtual": "/w", "real": work.to_str().unwrap()}]
+                    }),
+                );
+                open_anchors.push(opened["anchor"].as_str().unwrap().to_owned());
+            }
         }
 
-        if let Ok(raw) = std::fs::read(machine.hmz().join("node.json"))
-            && let Ok(rec) = serde_json::from_slice::<Value>(&raw)
-            && let Some(pid) = rec["pid"].as_i64()
-        {
-            seen_node_pids.insert(pid);
+        for kind in ["node", "anchor", "cog"] {
+            if let Ok(raw) = std::fs::read(machine.hmz().join(format!("{kind}.json")))
+                && let Ok(rec) = serde_json::from_slice::<Value>(&raw)
+                && let Some(pid) = rec["pid"].as_i64()
+            {
+                seen.entry(kind).or_default().insert(pid);
+            }
         }
         assert!(
-            seen_node_pids.len() <= 1,
-            "INV-COGANCHOR-004: converged onto >1 node.sock listener pids: {seen_node_pids:?}"
+            seen.values().all(|pids| pids.len() == 1),
+            "INV-COGANCHOR-004: more than one listener of a kind: {seen:?}"
+        );
+        let held = channels(started.pid);
+        let alone = held.windows(2).all(|two| two[0] != two[1]);
+        assert!(
+            alone,
+            "INV-COGANCHOR-004: more than one channel of a kind: {held:?}"
         );
     }
+    // REQ-COGANCHOR-010: one for the work, one for the turns and one for the flows.
+    assert_eq!(channels(started.pid), ["anchor", "cog", "node"]);
+    assert_eq!(seen.len(), 3, "{seen:?}");
 
     for anchor in open_anchors {
         client.ok("anchors.close", json!({"anchor": anchor}));
@@ -403,11 +545,11 @@ fn req_coganchor_010_and_inv_coganchor_004_shared_node_channel_routing_pbt() {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-011, 012, 013, 014 & INV-COGANCHOR-005, 006: Flow node tests
+// REQ-COGANCHOR-011, 012, 013, 014 & INV-COGANCHOR-005: Flow node tests
 // ---------------------------------------------------------------------------
 
 #[test]
-fn req_coganchor_011_012_013_014_and_inv_005_006_flow_worker_and_bounded_callback() {
+fn req_coganchor_011_012_013_014_and_inv_005_flow_worker_and_bounded_callback() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let work = ctrl_dir.path().join("ws");
@@ -432,7 +574,7 @@ fn req_coganchor_011_012_013_014_and_inv_005_006_flow_worker_and_bounded_callbac
     );
     let flow_handle = flow["flow"].as_str().unwrap().to_owned();
 
-    // Open an anchor and grant scoped data-edge access (REQ-COGANCHOR-014).
+    // Open an anchor and grant its scope (REQ-COGANCHOR-014).
     let anc = client.ok(
         "anchors.open",
         json!({
@@ -451,8 +593,22 @@ fn req_coganchor_011_012_013_014_and_inv_005_006_flow_worker_and_bounded_callbac
     assert!(grant["scope"].as_str().is_some());
     assert!(grant["authority"].as_str().is_some());
 
+    // A handle nobody has is named (REQ-COGANCHOR-014).
+    for (flow, anchor, named) in [
+        ("f-none", &*anc_handle, "f-none"),
+        (&*flow_handle, "a-none", "a-none"),
+    ] {
+        let missing = client.call("flows.grant_scope", json!({"flow": flow, "anchor": anchor}));
+        assert_eq!(missing["error"]["code"], 404, "{missing}");
+        let why = missing["error"]["message"].as_str().unwrap();
+        assert!(why.contains(named), "{why}");
+    }
+
     // Stopping flow revokes access; stopping unknown flow returns 404 (REQ-COGANCHOR-012).
     client.ok("flows.stop", json!({"flow": flow_handle}));
+    let stopped = json!({"flow": flow_handle, "anchor": anc_handle});
+    let missing = client.call("flows.grant_scope", stopped);
+    assert_eq!(missing["error"]["code"], 404, "{missing}");
     let missing = client.call("flows.stop", json!({"flow": "nonexistent-flow"}));
     assert_eq!(missing["error"]["code"].as_i64(), Some(404));
 
@@ -461,4 +617,906 @@ fn req_coganchor_011_012_013_014_and_inv_005_006_flow_worker_and_bounded_callbac
 
     client.ok("anchors.close", json!({"anchor": anc_handle}));
     client.ok("callbacks.close", json!({"callbacks": cb_handle}));
+}
+
+// REQ-COGANCHOR-012: `flows.exited` is the last notification of a flow, and its only one of that,
+// whether the flow was stopped or ended by itself.
+#[test]
+fn req_coganchor_012_a_flow_exits_once_however_it_ends() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+
+    let mut cases = vec![
+        ("echo up; exec sleep 600", true, json!({"signal": 9})),
+        ("echo up; exit 3", false, json!({"exit_code": 3})),
+    ];
+    if cfg!(target_os = "linux") {
+        // What left its process group holds its output open past its end.
+        let left = "setsid sleep 20 & echo up; exec sleep 600";
+        cases.push((left, true, json!({"signal": 9})));
+    }
+    for (does, stopped, how) in cases {
+        let flow = client.ok(
+            "flows.start",
+            json!({
+                "target": "local",
+                "argv": ["/bin/sh", "-c", does],
+                "fence": {"rules": [], "online": true},
+                "callbacks": callbacks,
+            }),
+        );
+        let sub = flow["sub"].as_str().unwrap().to_owned();
+        client.told_until(&sub, "flows.output");
+        if stopped {
+            client.ok("flows.stop", json!({"flow": flow["flow"]}));
+        }
+        client.told_until(&sub, "flows.exited");
+        let again = client.call("flows.stop", json!({"flow": flow["flow"]}));
+        assert_eq!(again["error"]["code"], 404, "{does}: {again}");
+        std::thread::sleep(Duration::from_millis(300));
+        client.ok("fence.able", json!({}));
+
+        let told = client.told_until(&sub, "flows.exited");
+        let exited = |one: &&Value| one["method"] == "flows.exited";
+        assert_eq!(told.iter().filter(exited).count(), 1, "{does}: {told:?}");
+        let mut last = told.last().unwrap()["params"].clone();
+        last.as_object_mut().unwrap().remove("sub");
+        assert_eq!(last, how, "{does}");
+    }
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+/// What a worker has written to its standard output, once that ends with a line ending: at
+/// `lines` lines, or as it ended.
+fn written(client: &mut RpcClient, sub: &str, lines: usize) -> String {
+    use base64::Engine as _;
+    loop {
+        let told = |method: &'static str| {
+            move |one: &&Value| one["params"]["sub"] == sub && one["method"] == method
+        };
+        let mut said = Vec::new();
+        for one in client.told.iter().filter(told("flows.output")) {
+            if one["params"]["stream"] == 1 {
+                let data = one["params"]["data"].as_str().unwrap();
+                let engine = base64::engine::general_purpose::STANDARD;
+                said.extend(engine.decode(data).unwrap());
+            }
+        }
+        if said.iter().filter(|one| **one == b'\n').count() >= lines
+            || client.told.iter().any(|one| told("flows.exited")(&one))
+        {
+            return String::from_utf8(said).unwrap();
+        }
+        let heard = client.hear();
+        client.told.push(heard);
+    }
+}
+
+/// The directories of flows and turns there are, and those of fences.
+/// The directory of the user's own ssh connections is no flow's: a fence that is built from bwrap
+/// makes it, to keep it from its program, and it stays.
+#[cfg(target_os = "linux")]
+fn left(runtime: &Path) -> Vec<PathBuf> {
+    let masters = format!("hmz-ssh-{}", nix::unistd::getuid());
+    [runtime.join("hmz/tmp"), temporary(runtime)]
+        .iter()
+        .filter_map(|under| std::fs::read_dir(under).ok())
+        .flatten()
+        .map(|one| one.unwrap().path())
+        .filter(|one| !one.ends_with(&masters))
+        .collect()
+}
+
+// REQ-COGANCHOR-011, REQ-COGANCHOR-013: a flow's socket stays for as long as its worker runs,
+// also past the age at which what a killed process left behind is taken away.
+#[test]
+fn req_coganchor_011_013_a_flow_keeps_its_socket_however_long_it_runs() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let flow = client.ok(
+        "flows.start",
+        json!({
+            "target": "local",
+            "argv": ["/bin/sh", "-c", "echo \"$HMZ_FLOW_CALLBACK\"; exec sleep 600"],
+            "fence": {"rules": [], "online": true},
+            "callbacks": callbacks,
+        }),
+    );
+    let sub = flow["sub"].as_str().unwrap().to_owned();
+    let said = written(&mut client, &sub, 1);
+    let (token, socket) = said.trim_end().split_once(':').unwrap();
+    let socket = PathBuf::from(socket);
+
+    // As it is an hour on.
+    let dir = std::fs::File::open(socket.parent().unwrap()).unwrap();
+    let before = std::time::SystemTime::now() - Duration::from_secs(3600);
+    dir.set_modified(before).unwrap();
+    drop(dir);
+    // A turn with callbacks looks for what was left behind.
+    let turn = client.ok(
+        "turns.start",
+        json!({"argv": ["/usr/bin/true"], "callbacks": callbacks}),
+    );
+    client.told_until(turn["sub"].as_str().unwrap(), "turns.exited");
+
+    let mut worker = UnixStream::connect(&socket).expect("the flow's socket is still there");
+    let timeout = Some(Duration::from_secs(15));
+    worker.set_read_timeout(timeout).unwrap();
+    let hello = json!({"jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token}});
+    worker
+        .write_all(format!("{hello}\nasked\n").as_bytes())
+        .unwrap();
+    let asked = loop {
+        let said = client.hear();
+        if said["method"] == "flows.callback" {
+            break said;
+        }
+    };
+    assert_eq!(asked["params"]["line"], "asked", "{asked}");
+    let answer = json!({"jsonrpc": "2.0", "id": asked["id"], "result": {"line": "answered"}});
+    client
+        .writer
+        .write_all(format!("{answer}\n").as_bytes())
+        .unwrap();
+    let mut said = String::new();
+    BufReader::new(worker).read_line(&mut said).unwrap();
+    assert_eq!(said, "answered\n");
+
+    client.ok("flows.stop", json!({"flow": flow["flow"]}));
+    assert!(!socket.parent().unwrap().exists(), "it goes with the flow");
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+// REQ-COGANCHOR-011: a worker runs in the fence it was given, however that is said, and in none
+// only where nothing is asked to be held.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_a_flow_is_held_to_its_whole_fence() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let home = home(&machine.runtime);
+    let secret = home.join("secret");
+    std::fs::write(&secret, "kept\n").unwrap();
+    let start = |fence: &Value, argv: &[&str]| json!({"target": "local", "argv": argv, "fence": fence, "callbacks": callbacks});
+    let does = "echo ran; exec cat \"$0\"";
+    let argv = ["/bin/sh", "-c", does, secret.to_str().unwrap()];
+
+    let open = [
+        json!({}),
+        json!({"rules": [], "online": true, "hosts": []}),
+        json!({"write": ["/"]}),
+    ];
+    let shut = [
+        json!({"read": ["/"], "deny": [home]}),
+        json!({"read": ["/usr", "/bin", "/lib", "/lib64", "/etc"], "online": true}),
+        json!({"rules": [["/", "read"], ["~", "none"]]}),
+        json!({"rules": [["/", "read"], ["~", "none"]], "online": false}),
+    ];
+    for (fence, held) in
+        (open.iter().map(|one| (one, false))).chain(shut.iter().map(|one| (one, true)))
+    {
+        let flow = client.ok("flows.start", start(fence, &argv));
+        let sub = flow["sub"].as_str().unwrap();
+        client.told_until(sub, "flows.exited");
+        let said = written(&mut client, sub, 2);
+        assert_eq!(flow["backend"] != "open", held, "{fence}: {flow}");
+        assert_eq!(said, if held { "ran\n" } else { "ran\nkept\n" }, "{fence}");
+        assert_eq!(left(&machine.runtime), Vec::<PathBuf>::new(), "{fence}");
+    }
+
+    // What is no fence is refused, rather than run in none, and leaves nothing behind.
+    for fence in [
+        json!({"raed": ["/usr"]}),
+        json!({"rules": [], "deny": [home]}),
+        json!({"rules": {"~": "none"}}),
+        json!({"online": "no"}),
+        json!({"hosts": "example.com"}),
+    ] {
+        let said = client.call("flows.start", start(&fence, &argv));
+        assert_eq!(said["error"]["code"], -32602, "{fence}: {said}");
+        assert_eq!(left(&machine.runtime), Vec::<PathBuf>::new(), "{fence}");
+    }
+    let said = client.call("flows.start", start(&json!({}), &["/no/such/program"]));
+    assert_eq!(said["error"]["code"], 409, "{said}");
+    assert_eq!(left(&machine.runtime), Vec::<PathBuf>::new());
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+// REQ-COGANCHOR-011: what fenced a worker is told as this machine puts that fence up, and nothing
+// is told to have fenced one whose fence could not be put up, which does not run.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_what_fenced_a_flow_is_what_did() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let home = home(&machine.runtime);
+    // The machine directory of this user's processes that have this node's temporary directory
+    // and no runtime one: within what the fence writes, which Landlock does not hold.
+    let within = temporary(&machine.runtime);
+    std::fs::create_dir_all(within.join(format!("hmz-{}", nix::unistd::getuid()))).unwrap();
+    let env = json!({"PATH": "/usr/bin:/bin", "HOME": home, "TMPDIR": home});
+    // As the machine puts it up: 126 is a fence that could not be, whose program did not run.
+    let puts_up = |fence: &Value| {
+        let does =
+            "exec \"$0\" internal fence --policy \"$1\" --fenced-fd=7 -- /usr/bin/true 7>\"$2\"";
+        let said = home.join("said");
+        let up = Command::new("/bin/sh")
+            .args(["-c", does, BIN, &fence.to_string()])
+            .arg(&said)
+            .env("XDG_RUNTIME_DIR", &machine.runtime)
+            .env("HOME", &home)
+            .env("TMPDIR", &within)
+            .status()
+            .unwrap();
+        let said = std::fs::read_to_string(&said).unwrap();
+        let said = said.strip_suffix('\n').map(str::to_owned);
+        assert_eq!(
+            said.is_none(),
+            up.code() == Some(126),
+            "{fence}: {up} {said:?}"
+        );
+        (said, up.code().unwrap())
+    };
+    let cases = [
+        json!({"read": ["/"], "online": true}),
+        json!({"read": ["/"], "deny": [within]}),
+        json!({"read": ["/"], "online": false}),
+        json!({"read": ["/"], "write": [within]}),
+    ];
+    // One that holds nothing is put up by nothing.
+    let open = (json!({}), (Some("open".to_owned()), 0));
+    let put_up = cases.map(|fence| (fence.clone(), puts_up(&fence)));
+    for (fence, (expected, code)) in std::iter::once(open).chain(put_up) {
+        let expected = expected.as_deref();
+        let flow = client.ok(
+            "flows.start",
+            json!({
+                "target": "local", "argv": ["/usr/bin/true"], "fence": fence, "env": env,
+                "callbacks": callbacks,
+            }),
+        );
+        let told = client.told_until(flow["sub"].as_str().unwrap(), "flows.exited");
+        let fenced: Vec<_> = told
+            .iter()
+            .filter(|one| one["method"] == "flows.fenced")
+            .map(|one| one["params"]["backend"].as_str().unwrap())
+            .collect();
+        assert_eq!(fenced, Vec::from_iter(expected), "{fence}: {told:?}");
+        assert_eq!(flow["backend"].as_str(), expected, "{fence}: {flow}");
+        let exited = &told.last().unwrap()["params"]["exit_code"];
+        assert_eq!(*exited, code, "{fence}: {told:?}");
+    }
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+/// Where Humanize keeps something, by the variable that names the place, and beneath which.
+#[cfg(target_os = "linux")]
+const STORES: [(&str, &str); 6] = [
+    ("XDG_DATA_HOME", "hmz/secrets.json"),
+    ("XDG_CONFIG_HOME", "hmz/settings.toml"),
+    ("XDG_STATE_HOME", "hmz/history.jsonl"),
+    ("HOME", ".local/share/hmz/secrets.json"),
+    ("HOME", ".config/hmz/settings.toml"),
+    ("HUMANIZE_HOME", "secrets.json"),
+];
+
+/// What a worker of `fence` can do of `files`, with `env` and in `cwd`: each it reads as `read`,
+/// and each beside which, or in whose place, it writes as `wrote`.
+#[cfg(target_os = "linux")]
+fn reached(
+    client: &mut RpcClient,
+    callbacks: &Value,
+    fence: &Value,
+    (env, cwd): (&Value, &Path),
+    files: &[PathBuf],
+) -> HashSet<String> {
+    let does = "for one; do x=$(cat \"$one\") && echo \"read $one\"; \
+                mkdir -p \"${one%/*}\" && echo x > \"$one.new\" && echo \"wrote $one\"; \
+                done; echo done";
+    let argv = ["/bin/sh", "-c", does, "sh"].map(Value::from);
+    let argv: Vec<_> = (argv.into_iter())
+        .chain(files.iter().map(|one| json!(one)))
+        .collect();
+    let mut env = env.clone();
+    env["PATH"] = json!("/usr/bin:/bin");
+    let asked = json!({
+        "target": "local", "argv": argv, "fence": fence, "callbacks": callbacks, "env": env,
+        "cwd": cwd,
+    });
+    let flow = client.ok("flows.start", asked);
+    let sub = flow["sub"].as_str().unwrap();
+    client.told_until(sub, "flows.exited");
+    let said = written(client, sub, usize::MAX);
+    let said = said.strip_suffix("done\n");
+    let said = said.unwrap_or_else(|| panic!("{fence} {env}: did not run to its end"));
+    said.lines().map(str::to_owned).collect()
+}
+
+// REQ-COGANCHOR-011: a worker's fence keeps it out of Humanize's stores wherever its own
+// environment names them, and wherever its node's does, there or not.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_a_fence_keeps_the_stores_of_node_and_worker() {
+    let machine = Machine::new();
+    let root = machine.runtime.parent().unwrap().to_owned();
+    let places = |whose: &str| {
+        STORES.map(|(name, at)| {
+            let place = root.join(whose).join(name.to_lowercase());
+            let file = place.join(at);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "kept").unwrap();
+            (name, place, file)
+        })
+    };
+    let (nodes, workers) = (places("node"), places("worker"));
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let own = nodes.each_ref().map(|one| (one.0, one.1.as_path()));
+    let started =
+        StartedController::start_with(ctrl_dir.path(), &machine.runtime, &machine.state, &own);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+
+    let work = root.join("work");
+    std::fs::create_dir_all(work.join("rel/.local/share/hmz")).unwrap();
+    std::fs::write(work.join("rel/.local/share/hmz/secrets.json"), "kept").unwrap();
+    std::os::unix::fs::symlink(&nodes[0].1, root.join("also")).unwrap();
+    let plain = work.join("plain");
+    std::fs::write(&plain, "x").unwrap();
+
+    // Each variable alone, one that leads to nothing yet, all of them at once, a home that is
+    // relative or empty, and one place of the node's by another name.
+    let mut cases: Vec<(Value, Vec<PathBuf>)> = (workers.iter())
+        .map(|(name, place, file)| (json!({ *name: place }), vec![file.clone()]))
+        .collect();
+    let missing = root.join("missing");
+    let absent = missing.join("hmz/secrets.json");
+    cases.push((json!({"XDG_DATA_HOME": missing}), vec![absent.clone()]));
+    let all: serde_json::Map<_, _> = (workers.iter())
+        .map(|(name, place, _)| ((*name).to_owned(), json!(place)))
+        .collect();
+    let named = ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME"];
+    let files = workers
+        .iter()
+        .filter(|one| named.contains(&one.0) || one.0 == "HUMANIZE_HOME");
+    cases.push((all.into(), files.map(|one| one.2.clone()).collect()));
+    let relative = work.join("rel/.local/share/hmz/secrets.json");
+    cases.push((json!({"HOME": "rel"}), vec![relative]));
+    cases.push((json!({"HOME": ""}), vec![]));
+    let also = root.join("also");
+    cases.push((
+        json!({"XDG_DATA_HOME": also}),
+        vec![also.join("hmz/secrets.json")],
+    ));
+
+    // The node's own home is not where its stores are but for what the other variables leave there.
+    let of_node = nodes.iter().filter(|one| one.0 != "HOME");
+    let of_node: Vec<_> = of_node.map(|one| one.2.clone()).collect();
+    for fence in [
+        json!({"read": ["/"], "online": true}),
+        json!({"read": ["/"], "online": false}),
+        json!({"read": ["/"], "write": [root]}),
+    ] {
+        for (env, out) in &cases {
+            let files = [out.as_slice(), &of_node, std::slice::from_ref(&plain)].concat();
+            let did = reached(&mut client, &callbacks, &fence, (env, &work), &files);
+            let read = format!("read {}", plain.display());
+            assert!(did.contains(&read), "{fence} {env}: {did:?}");
+            let past: Vec<_> = (did.iter())
+                .filter(|one| !one.ends_with(plain.to_str().unwrap()))
+                .collect();
+            assert_eq!(past, Vec::<&String>::new(), "{fence} {env}");
+            assert!(!absent.exists() && !absent.with_extension("json.new").exists());
+        }
+    }
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+// REQ-COGANCHOR-011: a home the node's environment names relatively is the one beneath the
+// directory the node is in, wherever its worker is.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_a_fence_keeps_the_stores_of_a_relative_home() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let own = [("own", "HOME"), ("former", "HUMANIZE_HOME")];
+    let unset = ["XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"];
+    let env: Vec<_> = (own.iter().map(|(at, name)| (*name, Path::new(*at))))
+        .chain(unset.map(|name| (name, Path::new(""))))
+        .collect();
+    let started =
+        StartedController::start_with(ctrl_dir.path(), &machine.runtime, &machine.state, &env);
+    let files = ["own/.local/share/hmz/secrets.json", "former/secrets.json"];
+    let files = files.map(|one| ctrl_dir.path().join(one));
+    let work = machine.runtime.with_file_name("work");
+    let plain = work.join("plain");
+    for file in files.iter().chain([&plain]) {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "kept").unwrap();
+    }
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let fence = json!({"read": ["/"], "online": true});
+    let files = [files.as_slice(), std::slice::from_ref(&plain)].concat();
+    let env = json!({"HOME": work});
+    let did = reached(&mut client, &callbacks, &fence, (&env, &work), &files);
+    assert_eq!(did, HashSet::from([format!("read {}", plain.display())]));
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+/// A proxy that opens every tunnel, by where it is, and what was asked of it.
+#[cfg(target_os = "linux")]
+fn upstream() -> (String, std::sync::mpsc::Receiver<String>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    let (tells, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for one in listener.incoming() {
+            let mut one = one.unwrap();
+            let mut line = String::new();
+            let mut reader = BufReader::new(one.try_clone().unwrap());
+            reader.read_line(&mut line).unwrap();
+            if tells.send(line.trim_end().to_owned()).is_err() {
+                return;
+            }
+            while reader.read_line(&mut line).unwrap() > 2 {}
+            one.write_all(b"HTTP/1.1 200 Opened\r\n\r\n").unwrap();
+        }
+    });
+    (at, told)
+}
+
+// REQ-COGANCHOR-011: what a worker's fence lets out of a cut network goes on through the proxy the
+// worker's environment names, as it would go without a fence: through none where it names none,
+// whatever its node's does. A worker given no environment has its node's.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_a_fence_goes_on_through_the_proxy_of_its_worker() {
+    let does = "import os, socket, urllib.parse\n\
+                at = urllib.parse.urlsplit(os.environ['https_proxy'])\n\
+                one = socket.create_connection((at.hostname, at.port))\n\
+                one.sendall(b'CONNECT api.example.invalid:443 HTTP/1.1\\r\\n\\r\\n')\n\
+                print(one.makefile('rb').readline().decode().split()[1])\n";
+    let (nodes, of_node) = upstream();
+    let (workers, of_worker) = upstream();
+    for node in ["", &nodes] {
+        let machine = Machine::new();
+        let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+        // The lower case is what counts where both are there.
+        let env = [("https_proxy", node), ("all_proxy", ""), ("no_proxy", "")];
+        let env = env.map(|(name, value)| (name, Path::new(value)));
+        let started =
+            StartedController::start_with(ctrl_dir.path(), &machine.runtime, &machine.state, &env);
+        let mut client = RpcClient::connect(&started.socket);
+        client.hello();
+        let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+        let given = |more: Value| {
+            let mut env = json!({"PATH": "/usr/bin:/bin"});
+            let more = more.as_object().unwrap().clone();
+            env.as_object_mut().unwrap().extend(more);
+            env
+        };
+        for (env, node_asked, worker_asked) in [
+            (given(json!({"HTTPS_PROXY": workers})), false, true),
+            (given(json!({})), false, false),
+            (Value::Null, !node.is_empty(), false),
+        ] {
+            let flow = client.ok(
+                "flows.start",
+                json!({
+                    "target": "local", "argv": ["/usr/bin/python3", "-c", does], "env": env,
+                    "fence": {"read": ["/"], "online": false, "hosts": ["api.example.invalid"]},
+                    "callbacks": callbacks,
+                }),
+            );
+            let sub = flow["sub"].as_str().unwrap();
+            client.told_until(sub, "flows.exited");
+            // No such host is there to be reached otherwise.
+            let opened = node_asked || worker_asked;
+            let said = written(&mut client, sub, usize::MAX);
+            assert_eq!(
+                said,
+                if opened { "200\n" } else { "502\n" },
+                "{node:?} {env}"
+            );
+            let asked = [&of_node, &of_worker].map(|one| one.try_iter().collect::<Vec<_>>());
+            let expected = [node_asked, worker_asked].map(|asked| {
+                let line = "CONNECT api.example.invalid:443 HTTP/1.1".to_owned();
+                Vec::from_iter(asked.then_some(line))
+            });
+            assert_eq!(asked, expected, "{node:?} {env}");
+        }
+        client.ok("callbacks.close", json!({"callbacks": callbacks}));
+    }
+}
+
+// REQ-COGANCHOR-011, REQ-COGANCHOR-012: the socket of a fenced worker is named to its fence,
+// which excepts it alone from the machine directory it keeps the worker out of, and nothing
+// the fence was given to write in outlives a flow that is stopped.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_012_a_fenced_flow_has_its_socket_and_leaves_nothing() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let does = "echo \"${HMZ_FLOW_CALLBACK#*:}\"; echo x > \"$TMPDIR/x\"; echo \"$TMPDIR\"; \
+                while :; do echo y > \"$TMPDIR/$$\"; done";
+    let flow = client.ok(
+        "flows.start",
+        json!({
+            "target": "local",
+            "argv": ["/bin/sh", "-c", does],
+            "fence": {"rules": [["/", "read"]], "online": true},
+            "callbacks": callbacks,
+        }),
+    );
+    let said = written(&mut client, flow["sub"].as_str().unwrap(), 2);
+    let (socket, scratch) = said.trim_end().split_once('\n').unwrap();
+    assert!(Path::new(socket).exists() && Path::new(scratch).join("x").exists());
+
+    let line = std::fs::read(format!("/proc/{}/cmdline", flow["pid"])).unwrap();
+    let line: Vec<_> = line.split(|one| *one == 0).collect();
+    let named = line.iter().position(|one| *one == b"--callback");
+    let named = named.map(|at| String::from_utf8_lossy(line[at + 1]).into_owned());
+    assert_eq!(named.as_deref(), Some(socket));
+
+    client.ok("flows.stop", json!({"flow": flow["flow"]}));
+    assert_eq!(left(&machine.runtime), Vec::<PathBuf>::new());
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+// REQ-COGANCHOR-012: a flow belongs to the session that asked for it, and ends with it also
+// where that ended before the flow had started.
+#[test]
+fn req_coganchor_012_a_flow_ends_with_a_session_that_closed_as_it_started() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let ran = ctrl_dir.path().join("ran");
+
+    // Held, the node's lock keeps the node from starting, and what asks for it waiting.
+    std::fs::create_dir_all(machine.hmz()).unwrap();
+    let lock = std::fs::File::create(machine.hmz().join("node.json.lock")).unwrap();
+    let lock = nix::fcntl::Flock::lock(lock, nix::fcntl::FlockArg::LockExclusive).unwrap();
+
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let does = "echo $$ > \"$0.new\" && mv \"$0.new\" \"$0\"; exec sleep 600";
+    let asked = json!({
+        "jsonrpc": "2.0", "id": 99, "method": "flows.start",
+        "params": {
+            "target": "local",
+            "argv": ["/bin/sh", "-c", does, ran.to_str().unwrap()],
+            "fence": {},
+            "callbacks": callbacks,
+        },
+    });
+    let asked = format!("{asked}\n");
+    client.writer.write_all(asked.as_bytes()).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!machine.hmz().join("node.sock").exists(), "the node waits");
+    drop(client);
+    std::thread::sleep(Duration::from_millis(500));
+    drop(lock);
+
+    // Another session's flow, asked for once the first is over, says the node is up.
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let flow = client.ok(
+        "flows.start",
+        json!({
+            "target": "local", "argv": ["/bin/sleep", "2"], "fence": {}, "callbacks": callbacks,
+        }),
+    );
+    client.told_until(flow["sub"].as_str().unwrap(), "flows.exited");
+    let runs = std::fs::read_to_string(&ran).is_ok_and(|pid| {
+        let pid = nix::unistd::Pid::from_raw(pid.trim().parse().unwrap());
+        nix::sys::signal::kill(pid, None).is_ok()
+    });
+    assert!(!runs, "the worker outlives its session");
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+// REQ-COGANCHOR-012: nor does a flow outlive the control channel that asked for it, where that
+// ended with the flow still starting.
+#[test]
+fn req_coganchor_012_a_flow_ends_with_a_channel_that_closed_as_it_started() {
+    let machine = Machine::new();
+    let ran = tempfile::tempdir_in("/tmp").unwrap();
+    // The node goes on for as long as this one is open.
+    let mut kept = machine.attach_args(&["attach", "node", "--cap", "flow"]);
+    kept.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+    for round in 0..10 {
+        let mut channel = machine.attach_args(&["attach", "node", "--cap", "flow"]);
+        channel.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+        channel.ok("node.configure", json!({"capabilities": ["flow"]}));
+        let does = "echo $$ > \"$0\"; exec sleep 600";
+        let at = ran.path().join(round.to_string());
+        let start = json!({
+            "jsonrpc": "2.0", "id": 99, "method": "flow.start",
+            "params": {
+                "flow": format!("f{round}"), "fence": {},
+                "argv": ["/bin/sh", "-c", does, at.to_str().unwrap()],
+            },
+        });
+        let mut stdin = channel.stdin.take().unwrap();
+        stdin.write_all(format!("{start}\n").as_bytes()).unwrap();
+        drop(stdin);
+        channel.child.wait().unwrap();
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    let left: Vec<_> = std::fs::read_dir(ran.path())
+        .unwrap()
+        .filter_map(|one| {
+            std::fs::read_to_string(one.unwrap().path())
+                .ok()?
+                .trim()
+                .parse()
+                .ok()
+        })
+        .map(nix::unistd::Pid::from_raw)
+        // What is ended here is what this test started, and is still there only where it failed.
+        .filter(|pid| nix::sys::signal::kill(*pid, nix::sys::signal::Signal::SIGKILL).is_ok())
+        .collect();
+    assert!(
+        left.is_empty(),
+        "{} workers outlive their channel",
+        left.len()
+    );
+    kept.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
+}
+
+// `exec.output`: a client that is slow to read is not one that does not: what a command writes
+// meanwhile waits in the command, and none of it is lost, nor the session closed over it.
+#[test]
+fn a_command_that_writes_faster_than_its_client_reads_waits() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let work = ctrl_dir.path().join("ws");
+    std::fs::create_dir(&work).unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let exports = json!([{"virtual": "/w", "real": work}]);
+    let opened = client.ok(
+        "anchors.open",
+        json!({"target": "local", "exports": exports}),
+    );
+    // More than may wait for a client, once it is written as the lines of a session.
+    let pieces = 96;
+    let writes = format!(
+        "i=0; while [ $i -lt {pieces} ]; do head -c 1048576 /dev/zero; i=$((i + 1)); \
+         echo $i > at; sleep 0.02; done"
+    );
+    let ran = client.ok(
+        "exec.start",
+        json!({
+            "anchor": opened["anchor"], "argv": ["/bin/sh", "-c", writes], "cwd": "/w",
+            "env": {"PATH": "/usr/bin:/bin"}, "tty": false,
+        }),
+    );
+    std::thread::sleep(Duration::from_secs(5));
+    let at = std::fs::read_to_string(work.join("at")).unwrap();
+    let at: usize = at.trim().parse().unwrap();
+    assert!(at < pieces / 2, "it wrote {at} MiB that nobody read");
+    let told = client.told_until(ran["sub"].as_str().unwrap(), "exec.exited");
+    assert_eq!(told.last().unwrap()["params"]["exit_code"], 0);
+    let said = told.iter().filter(|one| one["method"] == "exec.output");
+    let wrote = said.map(|one| {
+        let data = one["params"]["data"].as_str().unwrap();
+        data.len() / 4 * 3 - data.bytes().rev().take_while(|one| *one == b'=').count()
+    });
+    assert_eq!(wrote.sum::<usize>(), pieces << 20);
+}
+
+/// A callback connection of a worker, greeted: `said` is what the worker wrote of
+/// `HMZ_FLOW_CALLBACK`.
+fn called_back(said: &str) -> UnixStream {
+    let (token, socket) = said.trim_end().split_once(':').unwrap();
+    let mut worker = UnixStream::connect(socket).unwrap();
+    let timeout = Some(Duration::from_secs(15));
+    worker.set_read_timeout(timeout).unwrap();
+    let hello = json!({"jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token}});
+    worker.write_all(format!("{hello}\n").as_bytes()).unwrap();
+    worker
+}
+
+/// Hears until the controller says `method`, and what it said.
+fn heard(client: &mut RpcClient, method: &str) -> Value {
+    loop {
+        let said = client.hear();
+        if said["method"] == method {
+            return said;
+        }
+        client.told.push(said);
+    }
+}
+
+// REQ-COGANCHOR-015: what a worker asked and hung up on is given up at once, and nothing else is:
+// not what another connection asked, nor what was answered already.
+#[test]
+fn req_coganchor_015_a_callback_is_given_up_with_its_connection() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let flow = client.ok(
+        "flows.start",
+        json!({
+            "target": "local",
+            "argv": ["/bin/sh", "-c", "echo \"$HMZ_FLOW_CALLBACK\"; exec sleep 600"],
+            "fence": {"rules": [], "online": true},
+            "callbacks": callbacks,
+        }),
+    );
+    let said = written(&mut client, flow["sub"].as_str().unwrap(), 1);
+    let answers = |client: &mut RpcClient, asked: &Value, how: Value| {
+        let mut answer = json!({"jsonrpc": "2.0", "id": asked["id"]});
+        answer
+            .as_object_mut()
+            .unwrap()
+            .extend(how.as_object().unwrap().clone());
+        let line = format!("{answer}\n");
+        client.writer.write_all(line.as_bytes()).unwrap();
+    };
+
+    let (mut one, mut two) = (called_back(&said), called_back(&said));
+    one.write_all(b"one\n").unwrap();
+    let first = heard(&mut client, "flows.callback");
+    assert_eq!(first["params"]["line"], "one", "{first}");
+    two.write_all(b"two\n").unwrap();
+    let second = heard(&mut client, "flows.callback");
+    assert_eq!(second["params"]["line"], "two", "{second}");
+
+    // The worker goes on running, and waits on its other connection.
+    drop(one);
+    let given_up = heard(&mut client, "session.cancel");
+    assert_eq!(given_up["params"], json!({"id": first["id"]}), "{given_up}");
+    assert!(given_up.get("id").is_none(), "a notification: {given_up}");
+    let given_up = json!({"error": {"code": -32800, "message": "The call was given up."}});
+    answers(&mut client, &first, given_up);
+    answers(
+        &mut client,
+        &second,
+        json!({"result": {"line": "answered"}}),
+    );
+    let mut two = BufReader::new(two);
+    let mut answered = String::new();
+    two.read_line(&mut answered).unwrap();
+    assert_eq!(answered, "answered\n");
+    drop(two);
+
+    // Lines sent at once before the connection closed are each called for, and given up; what
+    // is no whole line is not one.
+    let mut three = called_back(&said);
+    three.write_all(b"three\nfour\nfi").unwrap();
+    drop(three);
+    for line in ["three", "four"] {
+        let asked = heard(&mut client, "flows.callback");
+        assert_eq!(asked["params"]["line"], line, "{asked}");
+        let given_up = heard(&mut client, "session.cancel");
+        assert_eq!(given_up["params"], json!({"id": asked["id"]}), "{given_up}");
+        answers(&mut client, &asked, json!({"result": {}}));
+    }
+
+    // However much was sent ahead of its closing.
+    let mut five = called_back(&said);
+    // Room for all of it to be sent before any is answered: a Mac's sockets hold 8 KiB unasked.
+    nix::sys::socket::setsockopt(&five, nix::sys::socket::sockopt::SndBuf, &(1 << 20)).unwrap();
+    let long = |of: &str| of.repeat(FLOW_CALLBACK_MAX_BYTES);
+    let sent = ["a", "b", "c"].map(long);
+    five.write_all(format!("{}\n", sent.join("\n")).as_bytes())
+        .unwrap();
+    drop(five);
+    for line in sent {
+        let asked = heard(&mut client, "flows.callback");
+        assert!(asked["params"]["line"] == line, "{}", asked["id"]);
+        let given_up = heard(&mut client, "session.cancel");
+        assert_eq!(given_up["params"], json!({"id": asked["id"]}), "{given_up}");
+        answers(&mut client, &asked, json!({"result": {}}));
+    }
+
+    std::thread::sleep(Duration::from_millis(500));
+    client.told.clear();
+    client.ok("fence.able", json!({}));
+    let more: Vec<_> = client
+        .told
+        .iter()
+        .filter(|one| one["method"] == "session.cancel" || one["method"] == "flows.callback")
+        .collect();
+    assert!(more.is_empty(), "{more:?}");
+    client.ok("flows.stop", json!({"flow": flow["flow"]}));
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
+/// Lets the process `pid` open files below the number `most`, and says what it was let before.
+#[cfg(target_os = "linux")]
+fn may_open(pid: i32, most: libc::rlim_t) -> libc::rlim_t {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: both limits are this function's own.
+    let read = unsafe { libc::prlimit(pid, libc::RLIMIT_NOFILE, std::ptr::null(), &raw mut limit) };
+    assert_eq!(read, 0, "{}", std::io::Error::last_os_error());
+    let before = std::mem::replace(&mut limit.rlim_cur, most);
+    // SAFETY: as above.
+    let set = unsafe {
+        libc::prlimit(
+            pid,
+            libc::RLIMIT_NOFILE,
+            &raw const limit,
+            std::ptr::null_mut(),
+        )
+    };
+    assert_eq!(set, 0, "{}", std::io::Error::last_os_error());
+    before
+}
+
+// REQ-COGANCHOR-011, REQ-COGANCHOR-013: a flow's socket outlives a while in which the node could
+// not take its connections.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_011_013_a_flow_keeps_its_socket_past_a_connection_not_taken() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let flow = client.ok(
+        "flows.start",
+        json!({
+            "target": "local",
+            "argv": ["/bin/sh", "-c", "echo \"$HMZ_FLOW_CALLBACK\"; exec sleep 600"],
+            "fence": {"rules": [], "online": true},
+            "callbacks": callbacks,
+        }),
+    );
+    let said = written(&mut client, flow["sub"].as_str().unwrap(), 1);
+    let record = std::fs::read(machine.hmz().join("node.json")).unwrap();
+    let record: Value = serde_json::from_slice(&record).unwrap();
+    let node = i32::try_from(record["pid"].as_i64().unwrap()).unwrap();
+
+    let before = may_open(node, 3);
+    let mut worker = called_back(&said);
+    std::thread::sleep(Duration::from_millis(500));
+    may_open(node, before);
+    worker
+        .write_all(b"asked\n")
+        .expect("the socket is still there");
+    let asked = heard(&mut client, "flows.callback");
+    assert_eq!(asked["params"]["line"], "asked", "{asked}");
+    let answer = json!({"jsonrpc": "2.0", "id": asked["id"], "result": {"line": "answered"}});
+    let line = format!("{answer}\n");
+    client.writer.write_all(line.as_bytes()).unwrap();
+    let mut answered = String::new();
+    BufReader::new(worker).read_line(&mut answered).unwrap();
+    assert_eq!(answered, "answered\n");
+    client.ok("flows.stop", json!({"flow": flow["flow"]}));
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }

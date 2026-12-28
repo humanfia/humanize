@@ -9,11 +9,10 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import pytest
 from pydantic import BaseModel, Field
 
-from hmz.runtime import Hmz
-from hmz.runtime.epic import JOURNAL, epics
 from hmz.tui import Humanize
 from hmz.tui._internal.model.agents import Runs
 from hmz.tui._internal.reach import local
+from hmz.tui._internal.reach.link import Link
 from hmz.tui.asking import Asks
 from hmz.tui.flows.menu import Flows
 from tests.support.doubles_core import declare
@@ -40,11 +39,13 @@ from tests.support.doubles_tui import (
     typed,
     until,
 )
+from tests.support.kept import Settings
+from tests.support.records import JOURNAL, epics
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon")
 
 
@@ -84,11 +85,52 @@ async def writes(task: str, *, agents: Agents, envs: Envs, params: FlowParams,
 """
 
 
+#: A flow that is told to stop between two turns, and unwinds no sooner than it finds a file.
+LINGERS = """
+import asyncio
+from pathlib import Path
+
+from hmz.flows import Agent, AgentCollection, EnvCollection, FlowContext, FlowParams
+from hmz.flows import LocalEnv, flow
+
+
+class Agents(AgentCollection):
+    coder: Agent
+
+
+class Envs(EnvCollection):
+    workspace: LocalEnv
+
+
+@flow(agents=Agents, envs=Envs, params=FlowParams)
+async def writes(task: str, *, agents: Agents, envs: Envs, params: FlowParams,
+                 ctx: FlowContext) -> None:
+    coder = agents["coder"]
+    await coder.run(task, session=await coder.spawn(), env=envs["workspace"])
+    try:
+        Path("waits").touch()
+        await asyncio.sleep(600)
+    finally:
+        Path("unwinds").touch()
+        while not Path("goes").exists():
+            await asyncio.sleep(0.05)
+"""
+
+
+def all_ended(workspace: Path) -> list[str]:
+    """How each run in the workspace ended, as its record says, or "" while it has not."""
+    records = [(epic / JOURNAL).read_text().splitlines() for epic in epics(workspace)]
+    ends = [
+        [one for one in map(json.loads, said) if one.get("event") == "ended"]
+        for said in records
+    ]
+    return [str(said[0]["how"]) if said else "" for said in ends]
+
+
 def ended(workspace: Path) -> str:
-    """How the one run in the workspace ended, as its record says, or "" while it has not."""
-    (epic,) = epics(workspace)
-    said = [json.loads(one) for one in (epic / JOURNAL).read_text().splitlines()]
-    return next((str(one["how"]) for one in said if one.get("event") == "ended"), "")
+    """How the one run in the workspace ended, or "" while it has not."""
+    (how,) = all_ended(workspace)
+    return how
 
 
 async def test_a_line_is_the_task_and_the_agent_s_answer_is_drawn(
@@ -157,6 +199,76 @@ async def test_two_ctrl_c_cut_the_turn_off_and_end_the_run_as_stopped(
         assert app.is_running  # the interface stays, for the next run
 
 
+async def test_a_flow_forced_is_stopping_until_it_has_unwound(workspace: Path) -> None:
+    """REQ-DAEMON-028: so that nobody starts the next one believing that it is over."""
+    own_flow(workspace, LINGERS)
+    app = Humanize(flow=OWN)
+    async with app.run_test(size=SIZE) as pilot:
+        await set_up_own_flow(pilot)
+        await typed(pilot, f"/flow {OWN} hello")
+        await shows(pilot, "heard hello")
+        await until(pilot, (workspace / "waits").exists, "the flow to wait")
+        await pilot.press("ctrl+c", "ctrl+c")
+        await until(pilot, (workspace / "unwinds").exists, "the flow to unwind")
+        await shows(pilot, "Stopping…", "ctrl+c Force stop")
+
+        asks = Link.asked
+
+        def lost(link: Link, request: dict[str, Any], **said: Any) -> dict[str, Any]:
+            if request["do"] == "force":
+                raise ConnectionError("it was not heard")
+            return asks(link, request, **said)
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(Link, "asked", lost)
+            await pilot.press("ctrl+c")
+            await shows(pilot, "hmz: it was not heard", "ctrl+c Force stop")
+
+        await pilot.press("ctrl+c")
+        await shows(pilot, "Stopping…", "ctrl+c Exit")
+        await asyncio.sleep(1)  # What the daemon says of it has come by then.
+        await pilot.press("left")
+        await shows(pilot, "epic · stopping")
+        assert "still stopping" in app.refused_resume()
+        assert ended(workspace) == ""
+
+        (workspace / "goes").touch()
+        await until(pilot, lambda: ended(workspace) == "stopped", "the run to end")
+        await until(pilot, lambda: app.refused_resume() == "", "the epic to be over")
+        await until(pilot, lambda: "epic · ended" in screen(app), "that to be drawn")
+
+
+async def test_a_flow_started_while_another_unwinds_is_the_one_that_is_shown(
+    workspace: Path,
+) -> None:
+    """REQ-DAEMON-028: what is stopping holds up no other, and is not taken for it."""
+    own_flow(workspace, LINGERS)
+    app = Humanize(flow=OWN)
+    async with app.run_test(size=SIZE) as pilot:
+        await set_up_own_flow(pilot)
+        await typed(pilot, f"/flow {OWN} hello")
+        await shows(pilot, "heard hello")
+        await until(pilot, (workspace / "waits").exists, "the flow to wait")
+        await pilot.press("ctrl+c", "ctrl+c")
+        await until(pilot, (workspace / "unwinds").exists, "the flow to unwind")
+        await shows(pilot, "Stopping…")
+        (workspace / "waits").unlink()
+
+        await typed(pilot, f"/flow {OWN} again")
+        await shows(pilot, "heard again")
+        await until(pilot, (workspace / "waits").exists, "the next to wait")
+        # The one before is still stopping: it goes only after what comes here.
+        await shows(pilot, "s · ctrl+c twice to stop")
+        assert "Stopping…" not in screen(app)
+        assert "writes ▸ writes" not in screen(app), "neither called the other"
+
+        (workspace / "goes").touch()
+        await pilot.press("ctrl+c", "ctrl+c")
+        await until(
+            pilot, lambda: all_ended(workspace) == ["stopped"] * 2, "both to end"
+        )
+
+
 async def test_stop_ends_a_run_waiting_on_you_without_asking(workspace: Path) -> None:
     async with Humanize(flow=TALKS).run_test(size=SIZE) as pilot:
         await opened(pilot)
@@ -195,7 +307,8 @@ async def test_a_line_typed_reading_the_conversation_between_turns_is_its_next_t
         # Read already: a run lands on the agent of the first conversation it opens.
         await shows(pilot, "still on it", "─ Reading ")
         await typed(pilot, "more")
-        await shows(pilot, "heard wait first then more")
+        # Between turns only once the flow asks what is next, which is after the answer is drawn.
+        await shows(pilot, "heard wait first then more", "Waiting for you")
 
         await typed(pilot, "second")
 
@@ -555,6 +668,9 @@ async def test_flow_opens_on_the_roles_of_an_epic_another_frontend_started(
             await gives_a_budget(pilot)
             await leaves(pilot)
             await shows(pilot, "changes apply to the next epic")
+            # Which is said as soon as the daemon is asked to write it down.
+            await until(
+                pilot, lambda: Settings(workspace).flow == OWN, "it to be saved"
+            )
         finally:
             link.close()
-    assert Hmz(workspace).settings.flow == OWN

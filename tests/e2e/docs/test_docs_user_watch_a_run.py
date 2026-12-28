@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING
 
 from playwright.sync_api import expect
 
-from hmz.runtime.kept import Runs
 from tests.e2e.docs import shots
 from tests.e2e.docs.conftest import (
     AGENT,
@@ -26,6 +25,7 @@ from tests.e2e.docs.conftest import (
 )
 from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import shows
+from tests.support.kept import Runs
 
 if TYPE_CHECKING:
     from textual.pilot import Pilot
@@ -172,7 +172,7 @@ def test_the_epic_view_of_a_run_under_way(world: World) -> None:
     name = _started(world)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         graph = page.locator("[data-hmz=graph]")
         # The second round: the actor is at its second turn, the reviewer has read once.
         expect(graph.get_by_text("2 turns")).to_be_visible(timeout=60_000)
@@ -230,7 +230,7 @@ async def test_the_log_and_the_monitor_in_the_terminal(world: World) -> None:
         # Set up as its `/flow rlar` page would leave it: an agent a role, and a budget.
         from pathlib import Path
 
-        from hmz.runtime.settings import Settings
+        from tests.support.kept import Settings
 
         Settings(Path.cwd()).remember(
             "rlar",

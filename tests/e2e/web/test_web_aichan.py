@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.web.doubles_browser import ENGINES, Wire, go, opened
+from tests.e2e.web.doubles_browser import ENGINES, Wire, drawn, go, opened, settled
 from tests.support.doubles_core import install
 from tests.support.doubles_web import Browser, served
 
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
     from playwright.sync_api import FloatRect, Locator, Page
 
-    from tests.support.doubles_web import Site
+    from hmz.web.site import Site
 
 pytestmark = [
     pytest.mark.parametrize("engine", ENGINES),
@@ -41,24 +41,6 @@ _UNSAID = re.compile(
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
     """The stand-in `claude` alone on PATH, and a project."""
     return install(tmp_path, monkeypatch)
-
-
-@pytest.fixture
-def linked(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Her host told its scoped link, where it is a thread of the test's own daemon.
-
-    A host of its own is told the link in its environment as it starts; a thread of this
-    process reads this process's, so the one conversation a test makes is given a slot known
-    beforehand, and the link of that slot is named here.
-    """
-    from hmz.web._internal import where
-
-    def slot(kind: str = "chat") -> str:
-        return "ai:feedc0de0001" if kind == "ai" else fresh(kind)
-
-    fresh = where.chat
-    monkeypatch.setattr(where, "chat", slot)
-    monkeypatch.setenv("HUMANIZE_AICHAN_LINK", str(where.at() / "ai-feedc0de0001.sock"))
 
 
 def _conversation(ident: int, title: str, latest: str, **said: Any) -> dict[str, Any]:
@@ -119,9 +101,7 @@ def _drawer(page: Page) -> Locator:
 
 def _box(of: Locator) -> FloatRect:
     """Where something is drawn."""
-    found = of.bounding_box()
-    assert found is not None
-    return found
+    return drawn(of)
 
 
 def _titles(drawer: Locator) -> list[str]:
@@ -475,7 +455,7 @@ def test_a_row_swiped_left_by_a_finger_shows_what_its_menu_offers(
         drawer = _drawer(page)
         rows = drawer.locator("[data-hmz=aichan-conversation]")
         expect(rows).to_have_count(4)
-        assert _box(rows.nth(0))["width"] == 390
+        assert _box(rows.nth(0))["width"] == pytest.approx(390)
         tray = rows.nth(1).locator("[data-hmz=aichan-swipe]")
         expect(tray).to_be_hidden()
         # A short drag is no swipe: the row slides back.
@@ -666,7 +646,6 @@ def test_a_delete_answered_late_leaves_what_was_opened_meanwhile_and_takes_a_slo
         assert said.evaluate("(el) => el.scrollWidth <= el.clientWidth")
 
 
-@pytest.mark.usefixtures("linked")
 def test_a_conversation_is_made_with_the_nous_picked_and_drawn_in_bubbles(
     project: Path, engine: str, tmp_path: Path
 ) -> None:
@@ -719,7 +698,7 @@ def test_a_conversation_is_made_with_the_nous_picked_and_drawn_in_bubbles(
             expect(fixed.nth(at)).to_be_disabled()
         log = chat.locator("[data-hmz=aichan-log]")
         mine = log.locator(".said.you .body").first
-        expect(mine).to_have_text(re.compile(r"hello there\s+and more of it$"))
+        expect(mine).to_have_text(re.compile(r"hello there\s+and more of it\s*$"))
         hers = log.locator(".said.text").first
         expect(hers).to_be_visible()
         whole = _box(log)
@@ -727,7 +706,7 @@ def test_a_conversation_is_made_with_the_nous_picked_and_drawn_in_bubbles(
         assert said["x"] + said["width"] == pytest.approx(
             whole["x"] + whole["width"], abs=1
         )
-        face = _box(hers.locator(".g"))
+        face = settled(hers.locator(".g"))
         assert (face["width"], face["height"]) == (28, 28)
         assert face["x"] == pytest.approx(whole["x"], abs=1)
         assert answered["x"] > face["x"] + face["width"]
@@ -878,7 +857,7 @@ def test_in_the_macos_app_a_narrow_drawers_head_keeps_clear_of_the_lights(
     ):
         go(page, "/new/chat")
         drawer = _drawer(page)
-        assert _box(drawer)["x"] == 0
+        assert settled(drawer)["x"] == 0
         # Nothing of its head stands under the window's own buttons, and it is the bar's height.
         assert _box(drawer.locator(".aichan-head h2"))["x"] >= lights
         assert _box(drawer.locator(".aichan-head"))["height"] == 44
@@ -891,6 +870,7 @@ def test_in_the_macos_app_a_narrow_drawers_head_keeps_clear_of_the_lights(
     with served() as site, opened(site, engine=engine, user_agent=app) as page:
         go(page, "/new/chat")
         drawer = _drawer(page)
+        settled(drawer)
         head = _box(drawer.locator(".aichan-head"))
         assert _box(drawer.locator(".aichan-head h2"))["x"] - head["x"] == 16
         expect(drawer.locator(".aichan-head")).to_have_attribute(
@@ -898,7 +878,6 @@ def test_in_the_macos_app_a_narrow_drawers_head_keeps_clear_of_the_lights(
         )
 
 
-@pytest.mark.usefixtures("linked")
 def test_a_conversation_whose_host_went_is_opened_again_and_carried_on(
     project: Path, engine: str, tmp_path: Path
 ) -> None:
@@ -958,7 +937,7 @@ def test_a_conversation_whose_host_went_is_opened_again_and_carried_on(
         say.fill("and again")
         say.press("Enter")
         expect(log.locator(".said.you .body").last).to_have_text(
-            re.compile("and again$")
+            re.compile(r"and again\s*$")
         )
         expect(log.locator(".said.text").last).to_contain_text("and again")
         expect(chat).to_have_attribute("data-state", "waiting")

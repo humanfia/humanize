@@ -8,27 +8,24 @@ where the later run keeps its sessions, and carried it to the directory that tur
 Where a run keeps no sessions of its own (`HUMANIZE_SESSIONS=off`), that is the CLI's home, whose
 conversation is never put back to a copy of it.
 
-A chat (`hmz.runtime.chatting.Chat`) keeps its conversation the same way and nothing else: a
+A chat keeps its conversation the same way and nothing else: a
 chat carried on is the same record opened again, its conversation carried on from the files of it
 the chat's directory already holds.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.daemon._internal.model import Refused
-from hmz.daemon._internal.places import data, state
-from hmz.flows import HarnessError
-from hmz.runtime.chatting import Chat, ChatEnd, ChatSpec
-from hmz.runtime.epic import CHATTED, SESSIONS, epics, forked, note, read, under
-from hmz.runtime.epic import chats as held_in
 from hmz.sdk import Hmz
+from hmz.sdk._internal.model import Refused
+from hmz.sdk._internal.places import data, state
+from hmz.sdk.client import Client
+from tests.support.chatting import had
 from tests.support.doubles_core import (
     AGENT,
     MODEL,
@@ -39,12 +36,14 @@ from tests.support.doubles_core import (
     write_flow,
 )
 from tests.support.homes import setting
+from tests.support.records import CHATTED, SESSIONS, epics, note, read, under
+from tests.support.records import chats as held_in
+from tests.support.unfenced import cannot_fence
 
 if TYPE_CHECKING:
     import subprocess
-    from collections.abc import Sequence
 
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon")
 
 #: A flow that keeps its session in its state, and goes on with it as `then` says; a run picking
@@ -176,39 +175,12 @@ def test_a_kept_session_the_clis_home_went_on_with_is_not_put_back(
 # ------------------------------------------------------------------------------------ chats
 
 
-class Person:
-    """Says each line in turn, then nothing; shows nothing, asked nothing."""
-
-    def __init__(self, *says: str) -> None:
-        self.says = list(says)
-        self.shown: list[str] = []
-
-    async def next(self, answered: str) -> str:
-        self.shown.append(answered)
-        return self.says.pop(0) if self.says else ""
-
-    async def ask(self, question: str, options: Sequence[str]) -> str | None:
-        return None
-
-    def shell(self, command: str, out: str, err: str, status: int) -> None:
-        return
-
-
-def _chat(
-    project: Path, person: Person, task: str, agent: str = AGENT, **said: object
-) -> ChatEnd:
-    spec = ChatSpec(workspace=project, agent=agent, task=task, **said)  # pyright: ignore[reportArgumentType]
-    return asyncio.run(Chat(spec, person=person).run())
-
-
 def test_a_chat_talks_in_the_project_and_is_written_down_as_one(
     tmp_path: Path, project: Path
 ) -> None:
-    person = Person("and then?")
+    ended = had(project, "hello there", "and then?", agent=f"{AGENT}:high")
 
-    ended = _chat(project, person, "hello there", f"{AGENT}:high")
-
-    assert person.shown == ["did: hello there", "did: and then?"]
+    assert ended.shown == ["did: hello there", "did: and then?"]
     assert (project / "landed.txt").read_text() == "hello there\nand then?\n"
     (start,) = started(tmp_path)
     assert start["cwd"] == str(project.resolve())
@@ -246,7 +218,7 @@ def test_a_chat_talks_in_the_project_and_is_written_down_as_one(
 def test_a_chat_session_is_written_down_with_the_fence_that_held_it(
     project: Path,
 ) -> None:
-    ended = _chat(project, Person(), "hello there")
+    ended = had(project, "hello there")
 
     lines = (ended.at / CHATTED).read_text().splitlines()
     (opened,) = [one for one in map(json.loads, lines) if one["event"] == "opened"]
@@ -264,8 +236,10 @@ def test_a_chat_session_is_written_down_with_the_fence_that_held_it(
 def test_a_chat_whose_first_turn_fails_ends_failed_with_what_the_cli_said(
     project: Path,
 ) -> None:
-    with pytest.raises(HarnessError, match="it broke"):
-        _chat(project, Person(), "fail: it broke")
+    ended = had(project, "fail: it broke")
+
+    assert ended.how == "failed"
+    assert "it broke" in ended.why
 
     (at,) = held_in(project)
     ran = read(at)
@@ -276,42 +250,29 @@ def test_a_chat_whose_first_turn_fails_ends_failed_with_what_the_cli_said(
 def test_a_later_turn_that_fails_is_shown_as_failed_to_whoever_watches_the_chat(
     project: Path,
 ) -> None:
-    first = _chat(project, Person(), "hello there")
-    person = Person()
-    spec = ChatSpec(
-        workspace=project, agent=AGENT, task="fail: it broke", resume=first.at
-    )
-    chat = Chat(spec, person=person)
-    failed: list[str] = []
-    chat.watch(
-        lambda _agent, _session, event: (
-            failed.append(event.text) if event.kind == "failed" else None
-        )
-    )
+    first = had(project, "hello there")
 
-    asyncio.run(chat.run())
+    again = had(project, "fail: it broke", resume=first.at)
 
     # Said in the conversation, the chat going on, and shown once as the failure it is:
     # which is what `hmz chat` exits 1 on.
-    (said,) = person.shown
+    (said,) = again.shown
     assert said.startswith("That turn could not be taken: ")
-    (why,) = failed
-    assert "it broke" in why
-    assert said.endswith(why)
+    (failed,) = [one for one in again.heard.of("event") if one["kind"] == "failed"]
+    assert "it broke" in failed["text"]
+    assert said.endswith(failed["text"])
 
 
 def test_a_chat_carried_on_is_the_same_chat_and_the_same_conversation(
     tmp_path: Path, project: Path
 ) -> None:
-    first = _chat(project, Person(), "the word is papaya")
+    first = had(project, "the word is papaya")
     (told,) = started(tmp_path)
-    person = Person()
-
-    again = _chat(project, person, "what was the word?", resume=first.at)
+    again = had(project, "what was the word?", resume=first.at)
 
     assert again.at == first.at
     assert (held_in(project), epics(project)) == ([first.at], [])
-    assert person.shown == ["did: what was the word?"]
+    assert again.shown == ["did: what was the word?"]
     _, carried = started(tmp_path)
     argv = carried["argv"]
     assert argv[argv.index("--resume") + 1] == told["session"]
@@ -331,13 +292,13 @@ def test_a_chat_carried_on_is_the_same_chat_and_the_same_conversation(
 
 
 def test_a_chat_renamed_keeps_its_title_as_it_is_carried_on(project: Path) -> None:
-    first = _chat(project, Person(), "the word is papaya\nand nothing else")
+    first = had(project, "the word is papaya\nand nothing else")
     ran = read(first.at)
     assert ran is not None
     assert ran.title == "the word is papaya"
 
     note(first.at, "set", title="Fruit")
-    _chat(project, Person(), "what was the word?", resume=first.at)
+    had(project, "what was the word?", resume=first.at)
 
     ran = read(first.at)
     assert ran is not None
@@ -347,14 +308,16 @@ def test_a_chat_renamed_keeps_its_title_as_it_is_carried_on(project: Path) -> No
 def test_a_chat_forked_goes_on_from_a_copy_and_leaves_the_original_as_it_was(
     tmp_path: Path, project: Path
 ) -> None:
-    first = _chat(project, Person(), "the word is papaya")
+    first = had(project, "the word is papaya")
     (told,) = started(tmp_path)
     before = (first.at / CHATTED).read_bytes()
     kept = sorted(
         one.relative_to(first.at) for one in (first.at / SESSIONS).rglob("*.jsonl")
     )
 
-    at = forked(first.at)
+    with Client.local() as hmz:
+        name = hmz.chats.fork(first.at.name)
+    at = first.at.parent / name
 
     assert held_in(project) == [first.at, at]
     fork = read(at)
@@ -370,11 +333,10 @@ def test_a_chat_forked_goes_on_from_a_copy_and_leaves_the_original_as_it_was(
     )
 
     # Carried on, the fork goes on in the conversation as it was copied, in its own files.
-    person = Person()
-    again = _chat(project, person, "what was the word?", resume=at)
+    again = had(project, "what was the word?", resume=at)
 
     assert again.at == at
-    assert person.shown == ["did: what was the word?"]
+    assert again.shown == ["did: what was the word?"]
     _, carried = started(tmp_path)
     argv = carried["argv"]
     assert argv[argv.index("--resume") + 1] == told["session"]
@@ -419,7 +381,7 @@ def test_a_chat_started_in_a_worktree_works_there_and_returns_there_carried_on(
     _git(project, "commit", "-q", "-m", "one")
     head = _git(project, "rev-parse", "HEAD")
 
-    ended = _chat(project, Person(), "hello there", worktree=True)
+    ended = had(project, "hello there", worktree=True)
 
     ran = read(ended.at)
     assert ran is not None
@@ -440,7 +402,7 @@ def test_a_chat_started_in_a_worktree_works_there_and_returns_there_carried_on(
     assert not (project / "landed.txt").exists()
 
     # Carried on, it works where it worked: no second worktree is made.
-    again = _chat(project, Person(), "and then?", resume=ended.at)
+    again = had(project, "and then?", resume=ended.at)
 
     assert again.at == ended.at
     _, carried = started(tmp_path)
@@ -459,7 +421,7 @@ def test_a_worktree_asked_for_where_there_is_no_repository_refuses_the_chat(
     tmp_path: Path, project: Path
 ) -> None:
     with pytest.raises(Refused, match="git"):
-        _chat(project, Person(), "hello there", worktree=True)
+        had(project, "hello there", worktree=True)
 
     # Refused before anything was written down or started.
     assert held_in(project) == []
@@ -470,18 +432,14 @@ def test_a_worktree_asked_for_where_there_is_no_repository_refuses_the_chat(
 def test_a_chat_nothing_here_can_hold_is_refused_before_anything_is_made(
     tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return False
-
     # A machine that cannot fence: no Landlock, no bubblewrap.
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
+    cannot_fence(tmp_path, monkeypatch)
 
     # Before the worktree it asks for, which this project, being no repository, would refuse.
     with pytest.raises(
         Refused, match="cannot be held to its permission on this machine"
     ):
-        _chat(project, Person(), "hello there", worktree=True)
+        had(project, "hello there", worktree=True)
 
     assert held_in(project) == []
     assert started(tmp_path) == []
@@ -490,27 +448,29 @@ def test_a_chat_nothing_here_can_hold_is_refused_before_anything_is_made(
 def test_a_chat_carried_on_with_nothing_said_stands_by_until_something_carries_it_on(
     tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    first = _chat(project, Person(), "hello there", permission="read-only")
-
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return False
-
+    first = had(project, "hello there", permission="read-only")
     # A machine that cannot fence: no Landlock, no bubblewrap.
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
+    cannot_fence(tmp_path, monkeypatch)
 
     # Standing by runs nothing and writes nothing, and what it may touch can be set yet.
-    assert _chat(project, Person(), "", resume=first.at).state == "stopped"
+    before = (first.at / CHATTED).read_bytes()
+    assert had(project, "", resume=first.at).how == "stopped"
+    assert (first.at / CHATTED).read_bytes() == before
     # What carries it on is decided first: under a permission nothing here could hold, it is
     # refused before anything is written; under one that holds nothing, it goes on.
     with pytest.raises(
         Refused, match="cannot be held to its permission on this machine"
     ):
-        _chat(project, Person("carry on"), "", resume=first.at)
+        had(project, "", "carry on", resume=first.at)
     assert len(started(tmp_path)) == 1
-    person = Person("carry on")
-    _chat(project, person, "", resume=first.at, permission="danger-full-access")
-    assert person.shown == ["", "did: carry on"]
+    again = had(
+        project,
+        "",
+        "carry on",
+        resume=first.at,
+        permission="danger-full-access",
+    )
+    assert again.shown == ["", "did: carry on"]
 
 
 # ------------------------------------------------------------------- a chat's permission
@@ -536,12 +496,12 @@ def _withheld(start: dict[str, Any]) -> bool:
 def test_a_chat_tells_its_harness_what_its_permission_grants(
     permission: str | None, writes: bool, tmp_path: Path, project: Path
 ) -> None:
-    said = {} if permission is None else {"permission": permission}
+    said: dict[str, Any] = {} if permission is None else {"permission": permission}
     # The user's own home, as one who has signed in has it: an assistant held to nothing is
     # put in no fence, which is what makes it for the stand-in to log its start in.
     (tmp_path / "claude").mkdir(exist_ok=True)
 
-    ended = _chat(project, Person(), "hello there", **said)
+    ended = had(project, "hello there", **said)
 
     (start,) = started(tmp_path)
     assert _withheld(start) is not writes
@@ -555,21 +515,14 @@ def test_a_chat_tells_its_harness_what_its_permission_grants(
 def test_a_chat_set_to_another_permission_goes_on_under_it_in_its_conversation(
     tmp_path: Path, project: Path
 ) -> None:
-    class Sets(Person):
-        async def next(self, answered: str) -> str:
-            if not self.shown:
-                chat.permits("read-only")
-            return await super().next(answered)
-
-    person = Sets("what was the word?")
-    chat = Chat(
-        ChatSpec(workspace=project, agent=AGENT, task="the word is papaya"),
-        person=person,
+    ended = had(
+        project,
+        "the word is papaya",
+        "what was the word?",
+        between=lambda link: link.chat_set(permission="read-only"),
     )
 
-    ended = asyncio.run(chat.run())
-
-    assert person.shown == ["did: the word is papaya", "did: what was the word?"]
+    assert ended.shown == ["did: the word is papaya", "did: what was the word?"]
     first, second = started(tmp_path)
     assert (_withheld(first), _withheld(second)) == (False, True)
     argv = second["argv"]

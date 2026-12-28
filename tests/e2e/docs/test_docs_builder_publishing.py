@@ -171,9 +171,11 @@ def test_a_script_installs_a_version_and_copies_it(
     (world.workspace / "install.py").write_text(_INSTALL)
     (world.workspace / "fork.py").write_text(_FORK)
     shots.cli(["python", "install.py"], f"{_PAGE}-install", columns=96)
-    from hmz.runtime.flowing.index import installed
-
-    held = {one.called: one.version for one in installed(_VERSE)}
+    held = {
+        one["flow"]: one["version"]
+        for one in world.call("flowverses.list")["installed"]
+        if one["verse"] == _VERSE
+    }
     assert held == {"@team/review": "v0.2.0"}
     shots.cli(["python", "fork.py"], f"{_PAGE}-fork", columns=64)
     assert (world.workspace / ".hmz" / "flows" / "review" / "hmz.toml").is_file()

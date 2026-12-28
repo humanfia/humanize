@@ -65,7 +65,7 @@ hmz chat start -a litellm/anthropic/claude-haiku-4-5:low "Summarise this plan in
 
 The `litellm` harness runs a bare model without a coding CLI. Each turn sends the conversation history as a chat completion. The model reads no files and runs no commands, which fits roles like a reviewer; its only tools are a flow's `mcp`-mode reflective tools, each answered by a request of its own. It needs the `litellm` extra of the `hmz` package.
 
-Supported efforts are `high`, `medium`, `low`, `minimal` and `none`. Without an account, it reads the vendor's standard environment variable, such as `ANTHROPIC_API_KEY`. With an account, write `litellm@NAME/MODEL`. In chat, every line is sent as plain text, so `/`, `!` and `@` have no special meaning. Humanize never picks `litellm` as the default agent.
+Supported efforts are `high`, `medium`, `low`, `minimal` and `none`. Without an account, it reads the vendor's standard environment variables, such as `ANTHROPIC_API_KEY`, and sends the key to the address a variable such as `ANTHROPIC_BASE_URL` names, where one is exported. It reads no `.env` file: export the variables, or save the key as an account. With an account, write `litellm@NAME/MODEL`: the key goes to that account's own provider or gateway, whatever address the environment names, and goes alone: an exported `OPENAI_ORGANIZATION`, `OPENAI_PROJECT_ID` or `OPENAI_CUSTOM_HEADERS` is not used. To bill an organization or a project, save a key created in it. The [environment variables reference](../reference/environment.md#removed-under-an-account) lists the variables that make such a turn fail instead. In chat, every line is sent as plain text, so `/`, `!` and `@` have no special meaning. Humanize never picks `litellm` as the default agent.
 
 See [Agent roles](../builder/agents.md) to declare a bare-model role in a flow.
 
@@ -100,7 +100,7 @@ state = ["~/.my-agent"]
 | `hosts` | Hosts it may reach when a flow cuts the network, each a host name, an IP address or a URL. With none declared, such a flow refuses to run it. |
 | `state` | Paths it writes its own state to, which stay writable under any permission. Its own program stays read-only there, as every CLI's does (see [What the fence holds](/user/sandbox#what-the-fence-holds)). |
 
-An entry with only a command can be written as a list, `my-agent: [my-agent, --acp]`, which is what the terminal form saves. To remove a custom CLI, delete its entry under `clis`. A mistyped key such as `host`, and a `hosts` or `state` written as one string, are read fixed, and fixed in the file by its next write. Other mistakes are not fixed: choosing that CLI fails with an error naming the entry and what is wrong (see [`clis`](../reference/settings.md#clis)).
+An entry with only a command can be written as a list, `my-agent = ["my-agent", "--acp"]`, which is what the terminal form saves. To remove a custom CLI, delete its entry under `clis`. A mistyped key such as `host`, and a `hosts` or `state` written as one string, are read fixed, and fixed in the file by its next write. Other mistakes are not fixed: choosing that CLI fails with an error naming the entry and what is wrong (see [`clis`](../reference/settings.md#clis)).
 
 ### Use it
 

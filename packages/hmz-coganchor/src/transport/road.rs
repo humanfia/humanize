@@ -637,20 +637,16 @@ fn owned(found: &fs::Metadata) -> bool {
 /// directory the fence grants -- and is left alone. Not where the user's own ssh configuration or
 /// a target's options have ssh keep a socket (`ControlPath`): those are not Humanize's.
 pub fn masters() -> Vec<PathBuf> {
-    masters_in(masters_under())
-}
-
-/// The directories [`masters`] are in, by this process's environment.
-pub fn masters_under() -> Vec<PathBuf> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
-    runtime
-        .into_iter()
-        .chain([temporary(), PathBuf::from("/tmp")])
-        .collect()
+    masters_in(
+        runtime
+            .into_iter()
+            .chain([temporary(), PathBuf::from("/tmp")]),
+    )
 }
 
 /// [`masters`], of the directories `under` it may be in.
-pub fn masters_in(under: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
+fn masters_in(under: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = Vec::new();
     for under in under {
         let one = under.join(controls_named());
@@ -665,7 +661,8 @@ pub fn masters_in(under: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     found
 }
 
-/// Whether the directory `under` holds one of [`masters`] already: that one.
+/// Whether the directory `under` holds one of [`masters`] already, though none is made there: that
+/// one.
 pub(crate) fn master_there(under: &Path) -> Option<PathBuf> {
     let one = under.join(controls_named());
     let there = fs::symlink_metadata(&one).is_ok_and(|held| owned(&held));

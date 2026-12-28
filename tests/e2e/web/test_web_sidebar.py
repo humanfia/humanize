@@ -15,7 +15,16 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.web.doubles_browser import ENGINES, Wire, again, go, opened
+from tests.e2e.web.doubles_browser import (
+    ENGINES,
+    Wire,
+    again,
+    drawn,
+    go,
+    opened,
+    settled,
+    toasted,
+)
 from tests.support.doubles_web import served
 
 if TYPE_CHECKING:
@@ -220,8 +229,7 @@ def test_a_flow_epic_its_host_is_stopping_says_stopping_in_its_row(engine: str) 
 
 def _box(target: Locator) -> tuple[int, int, int, int]:
     """Where something is drawn: its left, top, width and height, in whole pixels."""
-    box = target.bounding_box()
-    assert box
+    box = drawn(target)
     return (
         round(box["x"]),
         round(box["y"]),
@@ -279,20 +287,21 @@ def test_what_the_sidebar_sends_off_says_it_is_going(engine: str) -> None:
         row.locator("[data-hmz=epic]").click(button="right")
         page.get_by_role("menuitem", name="Upload").click()
         expect(working).to_have_text("Uploading…")
-        wire.answer(page, "runs.backup", {"queued": ["s3"]})
-        expect(working).to_have_count(0)
-        expect(page.locator(".toast")).to_have_text("Uploading to s3")
+        with toasted(page, "Uploading to s3"):
+            wire.answer(page, "runs.backup", {"queued": ["s3"]})
+            expect(working).to_have_count(0)
 
         # Brought into view first: a list that scrolls takes down the menu open over it.
         empty = page.locator("[data-hmz=workspace][data-path='/empty'] .side-folder")
-        empty.scroll_into_view_if_needed()
+        # At once: the list may be drawn anew at any moment.
+        empty.evaluate("(el) => el.scrollIntoView({ block: 'center' })")
         page.wait_for_timeout(200)
         empty.click(button="right")
         page.get_by_role("menuitem", name="Forget").click()
         expect(working).to_have_text("Forgetting…")
-        wire.answer(page, "workspaces.forget", {})
-        expect(working).to_have_count(0)
-        expect(page.locator(".toast")).to_have_text("Forgotten")
+        with toasted(page, "Forgotten"):
+            wire.answer(page, "workspaces.forget", {})
+            expect(working).to_have_count(0)
 
         # The group shows its first twenty rows, and brings the rest where asked: those read
         # at once, and a page more of the list, said to be read until it is.
@@ -309,7 +318,9 @@ def test_what_the_sidebar_sends_off_says_it_is_going(engine: str) -> None:
         expect(rows).to_have_count(22)
         expect(more).to_have_text("Loading…")
         expect(more).to_be_disabled()
-        assert wire.params("chat.list")[-1] == {"limit": 120}
+        # The form in front reads the chats for itself, again and again, by a limit of its own.
+        listed = [one for one in wire.params("chat.list") if one != {"limit": 200}]
+        assert listed[-1] == {"limit": 120}
         assert wire.params("runs.list")[-1] == {"limit": 120}
         wire.answer(page, "chat.list", _listed(_MANY, 23)["chat.list"])
         expect(more).to_have_count(0)
@@ -393,7 +404,7 @@ def test_the_sidebar_is_laid_out_as_a_desktop_chat_apps(engine: str) -> None:
         assert _box(head.locator(".side-toggle")) == (8, 202, 206, 32)
         assert _box(sort) == (214, 206, 24, 24)
         assert _box(add) == (238, 206, 24, 24)
-        expect(add).to_have_attribute("aria-label", "New chat in w")
+        expect(add).to_have_attribute("aria-label", "New chat or epic in w")
 
         # A chat says how it stands in a quiet word straight after its title, and no more:
         # no glyph, no flow, nothing that opens it out. One that waits on its person says
@@ -496,7 +507,7 @@ def test_the_sidebar_is_sized_by_its_splitter_and_stays_so(engine: str) -> None:
         expect(side.locator("[data-hmz=epic]")).to_have_count(6)
         # A press that goes nowhere sizes nothing, wherever on the splitter it lands.
         page.mouse.click(279, 400)
-        assert _box(side)[2] == 275
+        assert settled(side)["width"] == 275
         assert page.evaluate("localStorage.getItem('hmz-side-wide')") is None
         # Dragged, it moves by as far as the pointer went.
         page.mouse.move(279, 400)
@@ -504,27 +515,27 @@ def test_the_sidebar_is_sized_by_its_splitter_and_stays_so(engine: str) -> None:
         page.mouse.move(344, 400, steps=4)
         page.mouse.up()
         expect(split).to_have_attribute("aria-valuenow", "340")
-        assert _box(side)[2] == 340
-        assert _box(page.locator("[data-hmz=page]"))[0] == 340
+        assert settled(side)["width"] == 340
+        assert settled(page.locator("[data-hmz=page]"))["x"] == 340
         # A theme painted again leaves it as wide.
         page.evaluate("window.hmzPaint()")
-        assert _box(side)[2] == 340
+        assert settled(side)["width"] == 340
         # Kept for the next visit.
         again(page)
-        assert _box(side)[2] == 340
+        assert settled(side)["width"] == 340
         # By the keyboard, within its bounds: on a view that takes the focus for nothing of
         # its own, as a new chat does for its box once it is drawn.
         go(page, "#/flows")
         split.focus()
         page.keyboard.press("ArrowLeft")
-        assert _box(side)[2] == 324
+        assert settled(side)["width"] == 324
         page.keyboard.press("Home")
-        assert _box(side)[2] == 200
+        assert settled(side)["width"] == 200
         page.keyboard.press("End")
-        assert _box(side)[2] == 480
+        assert settled(side)["width"] == 480
         # Double-clicked, it is as wide as it usually is, and nothing is kept.
         split.dblclick()
-        assert _box(side)[2] == 275
+        assert settled(side)["width"] == 275
         assert page.evaluate("localStorage.getItem('hmz-side-wide')") is None
 
     # A phone's drawer has none.
@@ -748,6 +759,9 @@ def test_a_list_by_folder_with_nothing_to_show_keeps_a_heading(engine: str) -> N
         page.get_by_role("menuitemcheckbox", name="Chats").click()
         page.keyboard.press("Escape")
         page.locator("[data-hmz=epics] [data-hmz=group-add]").click()
+        page.get_by_role("menu", name="New").get_by_role(
+            "menuitem", name="New chat"
+        ).click()
         # In no folder, as the heading it stands on says.
         expect(page).to_have_url(re.compile(r"#/new/chat\?scratch=1$"))
 
@@ -805,8 +819,8 @@ def test_the_folders_are_rows_of_their_own_where_the_list_is_not_grouped_by_them
         empty.locator("[data-hmz=row-menu]").click()
         page.get_by_role("menuitem", name="Forget").click()
         expect(page.locator("[data-hmz=working]")).to_have_text("Forgetting…")
-        wire.answer(page, "workspaces.forget", {})
-        expect(page.locator(".toast")).to_have_text("Forgotten")
+        with toasted(page, "Forgotten"):
+            wire.answer(page, "workspaces.forget", {})
 
 
 def test_more_options_is_a_popup_button_that_keeps_the_focus(engine: str) -> None:

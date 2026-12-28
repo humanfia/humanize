@@ -133,7 +133,10 @@ def test_the_sidebar_is_a_folder_of_epics_per_workspace(
             expect(second.locator("[data-hmz=epic]")).to_have_text(
                 [re.compile("second task")]
             )
-            second.get_by_role("button", name="New chat in other").click()
+            second.get_by_role("button", name="New chat or epic in other").click()
+            page.get_by_role("menu", name="New").get_by_role(
+                "menuitem", name="New chat"
+            ).click()
             expect(page.locator(_FOLDER["/new/chat"]).locator("b")).to_have_text(
                 "other"
             )
@@ -255,6 +258,9 @@ def test_a_folder_that_is_gone_is_never_opened_on_and_says_so_where_it_is_named(
             go(page, f"/new/chat?workspace={other}")
             chip = page.locator(_FOLDER["/new/chat"])
             expect(chip.locator("b")).to_have_text("other")
+            expect(
+                page.locator("[data-role=assistant] [data-hmz=pick-model]")
+            ).to_have_attribute("data-value", "claude-haiku-4-5")
             page.locator("[data-hmz=composer-text]").fill("anything")
             shutil.rmtree(other)
             page.locator("[data-hmz=composer-text]").press("Enter")
@@ -463,7 +469,7 @@ def test_a_long_name_stays_inside_what_shows_it(
     at = tmp_path / "a-workspace-whose-name-runs-on-and-on-with-nowhere-to-break"
     write_flow(at / ".hmz" / "flows", long, _OWN)
     # The same under the user's own flows, which the flows list whatever the workspace.
-    write_flow(tmp_path / "home" / ".hmz" / "flows", long, _OWN)
+    write_flow(_hmz_places.data() / "flows", long, _OWN)
     with served() as site, opened(site, engine=engine, width=390, height=844) as page:
         go(page, f"/flows?flow=@user/{long}")
         expect(page.locator(".flow-detail h2")).to_have_text(f"@user/{long}")
@@ -477,7 +483,9 @@ def test_a_long_name_stays_inside_what_shows_it(
         expect(page.locator("[data-hmz=workspace-picker]")).to_have_count(0)
         # What is cut short says itself in full on hover.
         go(page, f"/new?workspace={at.resolve()}&flow=@local/{long}")
-        page.locator("[data-hmz=flow] b").hover()
+        # Once the flow is read, its name is drawn no more: what is pointed at stays.
+        page.locator("[data-hmz=options]:not([aria-busy])").wait_for(state="attached")
+        page.locator("[data-hmz=flow]").hover()
         expect(page.locator(".tip")).to_have_text(f"@local/{long}")
 
 

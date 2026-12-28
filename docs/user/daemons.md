@@ -13,21 +13,21 @@ Every machine running Humanize has its own [daemon](daemon.md). Add another mach
 
 | Way | The other machine needs | Use it when |
 | --- | --- | --- |
-| SSH | Nothing. Your `ssh` keys must already work. | You can `ssh` to it. |
-| WSL | Nothing. | The daemon runs in a WSL distribution on this Windows machine. |
+| SSH | [`hmz-connector`](install.md#install-the-connector). Your `ssh` keys must already work. | You can `ssh` to it. |
+| WSL | [`hmz-connector`](install.md#install-the-connector). | The daemon runs in a WSL distribution on this Windows machine. |
 | TCP | A `tcp://` listener and a named secret. | You can reach a port on it, such as [over Tailscale](#over-tailscale). |
 | P2P | A `p2p` listener and a named secret. | Neither machine can reach a port on the other, and there is no SSH. |
 
 Over SSH and WSL, Humanize starts the remote daemon itself and needs no secret: whoever can log in there can already run `hmz`. TCP and P2P carry TLS 1.3 keyed by a secret you make on the other machine and type into this one.
 
-Over SSH, if the remote machine has no `hmz`, a dialog asks `hmz is not installed on <name>. Install it?`: click **Install** to install it, or **Not now** to leave the machine `failed` until you click **Connect** again. After you click **Install** for a machine, Humanize does not ask about it again until you reload the page or change the machine's routes. If the remote `hmz` is a different version, Humanize replaces it without asking, but never while its daemon has running epics. It never asks for a password.
+Over SSH, if the remote machine has no `hmz`, a dialog asks `hmz is not installed on <name>. Install it?`: click **Install** to install it, or **Not now** to leave the machine `failed` until you click **Connect** again. After you click **Install** for a machine, Humanize does not ask about it again until you reload the page or change the machine's routes. If the remote `hmz` is a different version, Humanize replaces it without asking, but never while its daemon has running epics. `hmz doctor -t NAME` replaces nothing, and says which version is there. Humanize never asks for a password.
 
 ## Make a secret
 
 On the machine you want to reach, start the daemon with a listener, then make a named secret from another terminal there:
 
 ```sh
-hmz daemon serve --listen tcp://0.0.0.0:41817
+hmz serve --listen tcp://0.0.0.0:41817
 ```
 
 ```sh
@@ -45,7 +45,7 @@ hmz secret create laptop
 
 A name is up to 32 lowercase letters, digits and `-`, starting with a letter or digit. Secrets are managed only from the machine itself, or over SSH or WSL: a session opened with a secret cannot list or change them.
 
-A `tcp` or `p2p` listener opens only while at least one secret exists; until then, `hmz daemon serve` says why on its standard error. Only `hmz daemon serve` opens listeners: a daemon another command starts on demand opens none, so keep `hmz daemon serve` running there, or install it as a service with `hmz daemon install`. If a daemon is already running there, `hmz daemon serve` exits with `hmz: a daemon is already running (pid …)`. Set the `listen` key in [settings.toml](../reference/settings.md) to keep listeners every time `hmz daemon serve` starts: it opens and closes them as the setting changes.
+A `tcp` or `p2p` listener needs the [`hmz-connector`](install.md#install-the-connector) program, and opens only while at least one secret exists. Only `hmz serve` opens listeners: a daemon another command starts on demand opens none, so keep `hmz serve` running there, or install it as a service with `hmz service install`. If a daemon is already running there, `hmz serve` opens the listeners for that one. Set the `listen` key in [settings.toml](../reference/settings.md) to open the same listeners every time `hmz serve` starts:
 
 ```toml
 listen = ["tcp://0.0.0.0:41817", "p2p"]
@@ -61,7 +61,7 @@ make the secret from another terminal. Put that address, which `tailscale ip -4`
 Tailscale app's menu shows, in place of `100.101.102.103` below:
 
 ```sh
-hmz daemon serve --listen tcp://100.101.102.103:41817
+hmz serve --listen tcp://100.101.102.103:41817
 ```
 
 The `listen` key takes the same `tcp://` address. If the daemon starts before Tailscale is up,
@@ -147,7 +147,7 @@ Run `/settings daemons`.
 
 | Action | What it does |
 | --- | --- |
-| `New daemon` | Opens a form with a `Name` and a `Mode`: `SSH config` (a host from your ssh config), `Custom` (host, user, port, identity file, proxy jump, options), or `Routes` (comma-separated routes in order, and a `Secret` for a `tcp` or `p2p` route, shown as bullets). |
+| `New daemon` | Opens a form with a `Name` and a `Mode`: `SSH Config` (a host from your ssh config), `Custom` (host, user, port, identity file, proxy jump, options), or `Routes` (comma-separated routes in order, and a `Secret` for a `tcp` or `p2p` route, shown as bullets). |
 | `Import…` | Adds hosts from your ssh config, with one toggle per host. |
 | `Batch apply…` | Copies this machine's `general`, `nous`, `runtimes`, and `backup` settings to the selected machines. |
 
@@ -169,15 +169,15 @@ Run `hmz secret` on the machine you want to reach, as in [Make a secret](#make-a
 ```sh
 hmz remote add devbox ssh://devbox
 hmz remote add server tcp://server.example:41817 p2p
-hmz runtime list --daemon devbox
+hmz machine list --target devbox
 ```
 
-A secret is never taken on the command line, where other users of the machine could read it. Add `--daemon NAME` to a command that asks a daemon, such as `hmz runtime`, to ask that machine's daemon instead of the local one. The command connects over the machine's routes. It does not install `hmz` on a machine that has none: if `hmz` is missing on an SSH machine, connect to it once from the app or the terminal interface first. See the [CLI reference](../reference/cli.md#hmz-remote).
+A secret is never taken on the command line, where other users of the machine could read it. Add `--target NAME`, or `-t NAME`, to a command that asks a daemon, such as `hmz machine`, to ask that machine's daemon instead of the local one. The command connects over the machine's routes. It does not install `hmz` on a machine that has none: if `hmz` is missing on an SSH machine, connect to it once from the app or the terminal interface first. See the [CLI reference](../reference/cli.md#hmz-remote).
 
-The commands that write settings take `--daemon` more than once, which is **Batch apply** from the command line: `hmz settings set …`, `hmz settings forget`, `hmz nous set`, `hmz runtime add` and `hmz runtime import` write the same thing to each machine named, in order, and keep going past one that refuses or cannot be reached. Each machine gets a line saying `Saved.` or why it failed; with `--json`, one `daemons` list holds an entry per machine. The command exits with 3 if any machine could not be reached, else 2 if the line could not be read, else 1 if any refused.
+The commands that write settings take `--target` more than once, which is **Batch apply** from the command line: `hmz config set …`, `hmz config forget`, `hmz agent set`, `hmz machine add` and `hmz machine import` write the same thing to each machine named, in order, and keep going past one that refuses or cannot be reached. Each machine gets a line saying `Saved.` or why it failed; with `--json`, one `targets` list holds an entry per machine. The command exits with 3 if any machine could not be reached, else 2 if the line could not be read, else 1 if any refused.
 
 ```sh
-hmz settings set details on --daemon local --daemon devbox
+hmz config set details on --target local --target devbox
 ```
 
 ## How routes connect
@@ -192,7 +192,7 @@ A `p2p` route needs no address. Your machine and the daemon find each other thro
 
 ## Good to know
 
-- The desktop app, each browser, and the terminal each keep a separate machine list. The terminal stores its list under the `daemons` key in `settings.toml`; `hmz remote` and `--daemon` use that same list.
+- The desktop app, each browser, and the terminal each keep a separate machine list. The terminal stores its list under the `daemons` key in `settings.toml`; `hmz remote` and `--target` use that same list.
 - Machine names must start with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. The name `local` is reserved.
 - SSH connections never prompt. Hosts that require a password or have an unknown host key fail.
 - A route that is `tcp` or `p2p` and has no secret is refused: `<route> needs the secret of the daemon it reaches.`

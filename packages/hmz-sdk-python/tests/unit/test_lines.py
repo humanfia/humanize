@@ -1,7 +1,7 @@
 """An `hmz run` line, as `Hmz.read` reads it: the options here, `-a` and `-e` by the daemon.
 
 This machine's daemon is stood in at its calls: what `flows.parse` is asked, and what it answers
-or refuses. How a daemon reads an `-a` or an `-e` is its own (`hmz.runtime.flowing.specs`).
+or refuses. How a daemon reads an `-a` or an `-e` is its own.
 """
 
 from __future__ import annotations

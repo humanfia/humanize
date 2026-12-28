@@ -17,12 +17,14 @@ use super::policy::{last_os_error, unescaped};
 use super::seat::Seat;
 
 /// The machine directories to hide from the program of `seat`, where it is a flow's worker: the
-/// one its node names beside those the stores' protection does, by its environment alone.
+/// one its socket is in beside those the stores' protection names, which passes over a runtime
+/// directory that is a link.
 pub fn machines(seat: &Seat) -> Vec<PathBuf> {
-    let Some(own) = &seat.hide else {
+    if !seat.worker {
         return Vec::new();
-    };
-    std::iter::once(own.clone())
+    }
+    let own = (seat.callback.iter()).filter_map(|one| one.path().ancestors().nth(3));
+    (own.map(PathBuf::from))
         .chain(super::private::machines_in(|name| {
             super::seat::var_os(name)
         }))

@@ -25,6 +25,7 @@ from hmz.flows import (
     EnvPool,
     FilesEnvMixin,
     GitEnvMixin,
+    GitWorktreeEnvMixin,
     GPUEnvMixin,
     GPUEnvPoolMixin,
     ImageEnvMixin,
@@ -87,6 +88,13 @@ def _mro(protocol: object) -> tuple[type, ...]:
     """A protocol class's bases, which a type checker does not let it be asked for."""
     assert isinstance(protocol, type)
     return protocol.__mro__
+
+
+@pytest.mark.parametrize(
+    "mixin", [ScratchDirEnvMixin, TemporaryClonedDirEnvMixin, GitWorktreeEnvMixin]
+)
+def test_what_makes_a_directory_makes_those_in_it_too(mixin: object) -> None:
+    assert SubdirEnvMixin in _mro(mixin)
 
 
 #: Each of Humanize's own drivers' environment types.

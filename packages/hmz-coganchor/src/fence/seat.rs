@@ -25,7 +25,7 @@ use std::ffi::{CString, OsStr, OsString};
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::{BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd as _, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -34,6 +34,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use crate::fence::Backend;
+use crate::killing::kill_group;
 
 /// Told what fenced a turn's program on another machine, as that machine said it --
 /// `landlock`, `bwrap`, `seatbelt`, or [`OPEN`] -- and whether it was a command the program ran
@@ -276,6 +277,9 @@ impl Started {
 
 /// Signal the whole group where it exists, otherwise the program alone.
 fn send(group: i32, pid: i32, signal: i32) {
+    if signal == libc::SIGKILL && kill_group(group) {
+        return;
+    }
     // SAFETY: kill with integer arguments.
     unsafe {
         if libc::kill(-group, signal) != 0 {
@@ -284,18 +288,31 @@ fn send(group: i32, pid: i32, signal: i32) {
     }
 }
 
-/// The environment and working directory held for this thread, while a turn is set up on it.
-type Held = (Option<Vec<(OsString, OsString)>>, Option<PathBuf>);
+/// The environment and working directory held for this thread, while a turn is set up on it, and
+/// whether this process's own environment counts beside that one ([`hold_beside`]).
+type Held = (Option<Vec<(OsString, OsString)>>, Option<PathBuf>, bool);
 
 thread_local! {
-    static HELD: RefCell<Held> = const { RefCell::new((None, None)) };
+    static HELD: RefCell<Held> = const { RefCell::new((None, None, false)) };
 }
 
 /// Holds `env` and `cwd`, where given, as this thread's environment and working directory for
 /// [`var_os`], [`vars_os`] and [`current_dir`], until what this returns is dropped.
 pub fn hold(env: Option<Vec<(OsString, OsString)>>, cwd: Option<PathBuf>) -> Holding {
-    let was = HELD.with(|held| held.replace((env, cwd)));
+    let was = HELD.with(|held| held.replace((env, cwd, false)));
     Holding(Some(was))
+}
+
+/// [`hold`], for a process whose own environment names places of the same user's too, as a node's
+/// does beside a worker's: what a fence keeps its program out of is by both ([`beside`]).
+pub fn hold_beside(env: Vec<(OsString, OsString)>, cwd: PathBuf) -> Holding {
+    let was = HELD.with(|held| held.replace((Some(env), Some(cwd), true)));
+    Holding(Some(was))
+}
+
+/// Whether what is held for this thread is held beside this process's own ([`hold_beside`]).
+pub(crate) fn beside() -> bool {
+    HELD.with(|held| held.borrow().2)
 }
 
 /// An environment and working directory held for this thread.
@@ -440,6 +457,31 @@ pub fn hand(to: OwnedFd, env: &[(OsString, OsString)], cwd: &Path) -> io::Result
     Ok(())
 }
 
+/// Hands `env` and `cwd` ([`hand`]) to the helper `command` starts, which alone inherits the end
+/// of the pipe this returns: to be named to it (`--seat FD`), and closed once it is started.
+///
+/// # Errors
+/// As [`pipe`] and [`hand`].
+pub fn handing(
+    command: &mut tokio::process::Command,
+    env: &[(OsString, OsString)],
+    cwd: &Path,
+) -> io::Result<OwnedFd> {
+    let (theirs, ours) = pipe()?;
+    let fd = theirs.as_raw_fd();
+    hand(ours, env, cwd)?;
+    // SAFETY: fcntl is async-signal-safe, on a descriptor the caller holds open until then.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    Ok(theirs)
+}
+
 /// Writes `said` on `to`, giving up once its reader has taken nothing for [`HANDING`], or is
 /// gone: either is no error here, the helper saying so itself.
 fn written(to: OwnedFd, said: &[u8]) {
@@ -572,26 +614,12 @@ pub struct Seat {
     /// The socket its turn's callbacks are served on, where it has one, as allocated for it:
     /// the one socket beneath the machine directory a fence on a Mac lets it connect to.
     pub callback: Option<crate::transport::road::Allocated>,
-    /// The machine directory Landlock's fence hides from a flow's worker, but for what it grants
-    /// there, where this machine lends a mount namespace to do it in.
-    pub hide: Option<PathBuf>,
-    /// The directories its node's ssh masters are in, which this process's environment, the
-    /// worker's, need not name.
-    pub ssh_under: Vec<PathBuf>,
+    /// Whether it is a flow's worker, from which Landlock's fence hides the machine directory
+    /// but for what it grants there, where this machine lends a mount namespace to do it in.
+    pub worker: bool,
 }
 
 impl Seat {
-    /// The directories of this user's ssh masters, those of its node among them.
-    pub fn masters(&self) -> Vec<PathBuf> {
-        let mut found = super::private::masters_in(|name| var_os(name));
-        for one in crate::transport::road::masters_in(self.ssh_under.iter().cloned()) {
-            if !found.contains(&one) {
-                found.push(one);
-            }
-        }
-        found
-    }
-
     /// This process's own streams, environment and directory: the process stands for the
     /// program.
     pub fn own() -> Seat {
@@ -614,8 +642,7 @@ impl Seat {
             cwd,
             started: Some(started),
             callback: None,
-            hide: None,
-            ssh_under: Vec::new(),
+            worker: false,
         }
     }
 

@@ -102,13 +102,13 @@ Use `hmz backup` to back up, list, and download runs. The daemon does the upload
 
 | Command | What it does |
 | --- | --- |
-| `hmz backup run EPIC` | Backs up one epic now and waits to say how each target went. `EPIC` is an epic's name, as `hmz epic list` prints it. |
+| `hmz backup run EPIC` | Backs up one epic now and waits to say how each target went. `EPIC` is an epic's name, as `hmz run list` prints it. |
 | `hmz backup run EPIC --to NAME` | Backs it up to this target instead. Repeatable. |
 | `hmz backup list` | Lists the targets: name, URL, branch, policies, and `default` for a default target. |
-| `hmz backup list --target NAME` | Lists the epics and chats the target holds, from every machine: key, status, flow, `here` if this machine holds it, and task. |
-| `hmz backup pull KEY --target NAME` | Downloads an epic or chat from the target and prints its name. `KEY` is `<machine>/<workspace>/<epic>`, or the name alone. |
+| `hmz backup list --from NAME` | Lists the epics and chats the target holds, from every machine: key, status, flow, `here` if this machine holds it, and task. |
+| `hmz backup pull KEY --from NAME` | Downloads an epic or chat from the target and prints its name. `KEY` is `<machine>/<workspace>/<epic>`, or the name alone. |
 
-![hmz backup run with an epic name answers lab: uploaded and when; list --target shows two epics and a chat by key, ending, flow and task; pull prints the name of the downloaded epic](/shots/user-backups-cli.svg)
+![hmz backup run with an epic name answers lab: uploaded and when; list --from shows two epics and a chat by key, ending, flow and task; pull prints the name of the downloaded epic](/shots/user-backups-cli.svg)
 
 Without `--to`, `hmz backup run EPIC` uses the targets the epic started with, or the defaults. Pass `--no-wait` to return as soon as the daemon has queued the uploads. If two machines backed up an epic with the same name, `pull` by name lists both keys. Specify the one you want as `<machine>/<workspace>/<epic>`.
 
@@ -151,4 +151,4 @@ Humanize replaces secrets with `[redacted]` before committing, matching the beha
 - Starting an epic with an unknown target name fails immediately before the epic runs.
 - Never name a repository that a sandboxed agent can write as a target, or download from one: pushing to it runs its hooks, and cloning or fetching from it with a git that lacks the fix for CVE-2024-32004 can run commands it names. See [Security](security.md#good-to-know).
 - Every git command times out after 120 seconds and never prompts. An error like `Permission denied (publickey)` means git could not authenticate; check that `git ls-remote` succeeds on the URL without prompting.
-- If a backup is still running on exit, `hmz run` waits up to 60 seconds and `hmz` waits up to 15 seconds. Run `hmz backup run EPIC` to retry an interrupted backup.
+- If a backup is still running as an epic is left, `hmz run` waits for it for up to 60 seconds, and the daemon for up to 15. Run `hmz backup run EPIC` to retry an interrupted backup.

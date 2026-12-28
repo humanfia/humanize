@@ -1,76 +1,52 @@
-"""The daemon's flows family served over a real socket pair, as a client calls it.
+"""The daemon's flows family over its socket, as a client calls it.
 
-`flows.*`, `paths.*` and `notices.*` registered on an `hmz.rpc.Dispatcher` the way the daemon
-discovers them, each family's `METHODS`, and called from a `Peer` at the other end of a
-`socket.socketpair()`: the flows and backends of a workspace, `flows.check` refusing what
-`hmz run` refuses in the same words, `-a` and `-e` read in the workspace named, a directory
-listed, and notices followed, dropped and taken up again from the last one heard.
+`flows.*`, `paths.*` and `notices.*`: the flows and backends of a workspace, `flows.check`
+refusing what `hmz run` refuses in the same words, `-a` and `-e` read in the workspace named,
+a directory listed, and notices followed, dropped and taken up again from the last one heard.
 """
 
 from __future__ import annotations
 
 import contextlib
+import os
 import shlex
-import socket
 import threading
-import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-import hmz.daemon._internal.reach.local as _hmz_reach_local
 from hmz.cli import main
-from hmz.daemon._internal.rpc import (
-    PROTOCOL,
+from hmz.sdk import Hmz
+from hmz.sdk._internal.errors import FlowException
+from hmz.sdk._internal.rpc import (
     Call,
     Code,
     Dispatcher,
-    Peer,
     RpcError,
-    admit,
-    hello,
 )
-from hmz.daemon.api import flows, flowverses, notices, paths, workspaces
-from hmz.runtime import envdriving
 from tests.support.doubles_core import AGENT, MODEL, declare, install, started
+from tests.support.doubles_daemon import dialed, until, written
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
 
-pytestmark = pytest.mark.usefixtures("loops")
+pytestmark = pytest.mark.usefixtures("daemon", "loops")
 
 #: An agent run as an account nobody made.
 NOBODY = f"claude@nobody/{MODEL}"
 
 
-class Shut(socket.socket):
-    """A stream socket shut down before it is closed, so that closing it wakes its reader."""
-
-    def close(self) -> None:
-        with contextlib.suppress(OSError):
-            self.shutdown(socket.SHUT_RDWR)
-        super().close()
-
-
 class Client:
-    """A session with a daemon end serving the flows family, and what it was sent."""
+    """A session with the daemon, and what it was sent."""
 
     def __init__(self) -> None:
         self.told: list[dict[str, Any]] = []
         self.heard = threading.Condition()
-        daemon_end, client_end = socket.socketpair()
-        serving = Dispatcher()
-        serving.register("session.hello", self._hello)
-        for family in (flows, flowverses, workspaces, paths, notices):
-            for name, handler in family.METHODS.items():
-                serving.register(name, handler)
         listening = Dispatcher()
         listening.register("notices.event", self._told)
-        self.daemon = Peer(Shut(fileno=daemon_end.detach()), serving, name="daemon")
-        self.peer = Peer(client_end, listening, name="client")
-        hello(self.peer, "test", "cli", timeout=10)
+        self.peer = dialed(serving=listening)
 
     def call(self, method: str, **params: Any) -> Any:
         return self.peer.call(method, params, timeout=30)
@@ -88,11 +64,6 @@ class Client:
 
     def close(self) -> None:
         self.peer.close()
-        self.daemon.close()
-
-    def _hello(self, call: Call) -> dict[str, Any]:
-        admit(call.params["protocol"])
-        return {"protocol": PROTOCOL, "device": "local"}
 
     def _told(self, call: Call) -> None:
         with self.heard:
@@ -300,6 +271,66 @@ def test_flows_are_read_with_no_workspace_and_for_one_since_removed(
         assert missing.message == f"There is no directory {gone}."
 
 
+#: A flow whose param, and what it writes down as it runs, are of a module beside it.
+_EDITED = """
+from pathlib import Path
+
+from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
+
+from .words import SIZE
+
+
+class Params(FlowParams):
+    size: int = SIZE
+
+
+@flow(agents=AgentCollection, envs=EnvCollection, params=Params)
+async def edited(task, *, agents, envs, params, ctx):
+    \"\"\"It is number 1.\"\"\"
+    Path("ran").write_text(f"{SIZE} {params.size}")
+"""
+
+
+def test_a_flow_edited_between_two_questions_is_asked_as_it_is_now(
+    client: Client, project: Path
+) -> None:
+    flows = project / ".hmz" / "flows"
+    flows.mkdir(parents=True)
+    written(flows, "edited", _EDITED)
+    at = flows / "edited"
+    manifest = at / "hmz.toml"
+    said = manifest.read_text().splitlines()
+    # Described by its function alone.
+    kept = [one for one in said if not one.startswith("description")]
+    manifest.write_text("\n".join(kept))
+
+    def edits(number: int) -> None:
+        # Of one length and one time each, as two edits within a second are.
+        for name, text in (
+            ("words.py", f"SIZE = {number}\n"),
+            ("__init__.py", _EDITED.replace("number 1", f"number {number}")),
+        ):
+            (at / name).write_text(text)
+            os.utime(at / name, (1_000_000_000, 1_000_000_000))
+
+    named = {"workspace": str(project), "flow": "@local/edited"}
+    for number in (1, 2, 3):
+        edits(number)
+        got = client.call("flows.get", workspace=str(project), name="@local/edited")
+        assert got["description"] == f"It is number {number}."
+        assert got["params"]["properties"]["size"]["default"] == number
+        assert client.call("flows.params", **named, params={})["params"] == {
+            "size": number
+        }
+        checked = client.call("flows.check", **named, budget={"cost": 1})
+        assert checked["declared"]["description"] == f"It is number {number}."
+
+    # What a check was told is not gone by once the flow is another.
+    edits(4)
+    Hmz(project).run("@local/edited", "x", budget={"cost": 1}).run()
+    assert (project / "ran").read_text() == "4 4"
+
+
 def test_a_line_checks_as_hmz_run_would_without_starting_anything(
     client: Client, project: Path, tmp_path: Path
 ) -> None:
@@ -432,7 +463,7 @@ def test_specs_use_the_named_workspace_for_install_hints_and_require_an_active_d
     assert home.code == Code.REFUSED
     assert path not in home.message
 
-    envdriving.install(path)
+    client.call("envdrivers.install", source=path)
     read = client.call("flows.parse", workspace=str(project), **line)
 
     assert [one["role"] for one in read["agents"]] == ["worker"]
@@ -490,59 +521,59 @@ def test_a_workspace_is_written_down_and_forgotten(
     assert unknown.message == "There is no flowverse nowhere."
 
 
-class Host:
-    """A host of this machine as the daemon lists it, saying whatever it is told to."""
+#: A flow of no agents, which ends done, or failed where its task says to.
+_QUICK = """
+from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
 
-    def __init__(self, workspace: Path) -> None:
-        self.workspace = str(workspace)
-        self.slot = ""
-        self.said: dict[str, Any] = {"pending": [], "ended": None, "state": "idle"}
 
-    def status(self) -> dict[str, Any]:
-        return {**self.said, "pid": 1, "started": "then"}
+@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)
+async def quick(task, *, agents, envs, params, ctx):
+    if task.startswith("fail"):
+        raise RuntimeError("it broke")
+"""
 
-    def ends(self, epic: str, how: str) -> None:
-        self.said = {
-            **self.said,
-            "ended": {"how": how, "epic": epic, "flow": "chat", "at": time.time()},
-        }
-        notices.watched().look()
+
+def _ran(project: Path, task: str) -> str:
+    """Runs `quick` on a task to its end, and names its epic."""
+    run = Hmz(project).run("./quick", task, budget={"cost": 1})
+    with contextlib.suppress(FlowException, RuntimeError):
+        run.run()
+    assert run.epic is not None
+    return run.epic
 
 
 def test_notices_are_followed_dropped_and_taken_up_after_the_last_heard(
-    project: Path, monkeypatch: pytest.MonkeyPatch
+    project: Path,
 ) -> None:
-    host = Host(project)
-    monkeypatch.setattr(_hmz_reach_local, "daemons", lambda: [host])
-    notices.watched().look()
+    written(project, "quick", _QUICK)
     first = Client()
     try:
         opened = first.call("notices.subscribe")
-        host.ends("e1", "done")
-        host.ends("e2", "failed")
+        epics = [_ran(project, "win"), _ran(project, "fail it")]
         told = first.notices(2)
     finally:
         first.close()
 
     assert [one["sub"] for one in told] == [opened["sub"]] * 2
     assert [(one["notice"]["epic"], one["notice"]["kind"]) for one in told] == [
-        ("e1", "done"),
-        ("e2", "failed"),
+        (epics[0], "done"),
+        (epics[1], "failed"),
     ]
     assert opened["last"] < told[0]["notice"]["id"] < told[1]["notice"]["id"]
 
     # Said while nobody follows, and sent first to whoever takes it up after the last heard.
-    host.ends("e3", "stopped")
+    epics.append(_ran(project, "win again"))
     again = Client()
     try:
         heard = told[1]["notice"]["id"]
+        assert until(lambda: again.call("notices.list", after=heard)["notices"])
         resumed = again.call("notices.subscribe", after=heard)
         (third,) = again.notices(1)
         assert third["sub"] == resumed["sub"]
-        assert third["notice"]["epic"] == "e3"
+        assert third["notice"]["epic"] == epics[2]
         assert resumed["last"] == third["notice"]["id"]
         kept = again.call("notices.list", after=told[0]["notice"]["id"])
-        assert [one["epic"] for one in kept["notices"]] == ["e2", "e3"]
+        assert [one["epic"] for one in kept["notices"]] == epics[1:]
 
         assert again.call("notices.unsubscribe", sub=resumed["sub"]) == {}
         unknown = again.refused("notices.unsubscribe", sub=resumed["sub"])

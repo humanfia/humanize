@@ -18,6 +18,11 @@
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
 
+  /* What the view is of keeps its floor over a question, long as it is, which scrolls under it. */
+  :root:not([data-keyboard='open']) .view-epic.chat-view:has(> .work > .dock > .questions) {
+    grid-template-rows: auto minmax(min(260px, 45%), 1fr) minmax(0, auto);
+  }
+
   .chat-view > .work {
     display: contents;
   }
@@ -42,6 +47,10 @@
      left, over the graph, the session or the log shown and the box that says a line to it. */
   .view-epic.flow-view {
     grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+
+  :root:not([data-keyboard='open']) .view-epic.flow-view:has(> .work > .dock > .questions) {
+    grid-template-rows: auto auto minmax(min(260px, 45%), 1fr) minmax(0, auto);
   }
 
   .flow-view > .work {

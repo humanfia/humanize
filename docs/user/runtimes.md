@@ -110,7 +110,7 @@ In the form, enter a comma-separated list in `Falls back to`, such as `ssh:build
 
 ## From the command line
 
-Pass the machine name after `@` using the unified spec grammar `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR`. Use `-e ROLE=SPEC` for environment roles (including overriding a flow's `LocalEnv` role), `--flow-env SPEC` to place the flow's own execution environment, and `-e SPEC` with `hmz chat`.
+Pass the machine name after `@` using the unified spec grammar `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR`. Use `-e ROLE=SPEC` for environment roles, `--flow-env SPEC` to place the flow's own execution environment, which its `LocalEnv` roles are unless `-e` names them, and `-e SPEC` with `hmz chat`.
 
 ```sh
 hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box --flow-env ssh@gpu-box/srv/work -p budget.output_tokens=20000 "Add a discount code to checkout"
@@ -161,7 +161,7 @@ Each value is read by the type the driver's schema gives its field. Repeat a fie
 
 Each driver, such as `docker` or `ssh`, is an env driver package: a folder whose `hmz.toml`
 says `type = "env-driver"`. Humanize ships its own (`hmz driver env list` shows `ssh` as
-`builtin`; it also reads the hosts `hmz runtime discover ssh` lists from your SSH config, and checks
+`builtin`; it also reads the hosts `hmz machine discover ssh` lists from your SSH config, and checks
 an SSH host), and you can add others, such as one for a cloud sandbox service:
 
 ```sh
@@ -284,7 +284,7 @@ that machine in place of this one. See
 
 ## Clean up after a killed run
 
-When a run closes its environment, Humanize removes the container, swarm service, Apple container, or Slurm job it started. If a run is killed outright, those resources and the local mirror of the work directory stay behind. Start another run on this machine on the same `docker`, `swarm`, `apple-container`, or `slurm` runtime to remove them automatically.
+When a run closes its environment, Humanize removes the container, swarm service, Apple container, or Slurm job it started. If a run is killed outright, those resources and the local mirror of the work directory stay behind. Start another run on this machine on the same `docker`, `swarm`, `apple-container`, or `slurm` runtime to remove the container, service, or job automatically. On a `slurm` runtime that also removes the local mirror. On the others the mirror stays if it holds any file: delete its directory under `${XDG_STATE_HOME:-~/.local/state}/hmz/envs/mirrors/` once no epic or chat is active.
 
 Humanize checks its labels (`humanize=<uid>`, `humanize.host`, `humanize.pid`) and removes only resources that you started on this host from a process that is no longer running. It never removes resources for another user or host, or a running container named in **Container** on a Docker runtime.
 
@@ -307,6 +307,6 @@ Find Apple container IDs with `container list --all` and your `humanize-…` Slu
 - Apple containers do not support GPUs and refuse roles that request one.
 - On a Mac, the CLI cannot run on this machine for work on a runtime, because its local copy of the project needs Linux: install the CLI on the runtime. For an Apple container, use an image with the CLI installed.
 - Every container, swarm task and Apple container Humanize starts gets the `SYS_PTRACE` capability, so that a fence can cut the network inside it. See [The sandbox](sandbox.md).
-- In the app, **Falls back to** edits the list a row at a time: **Add** offers every other saved runtime of any driver as `DRIVER:NAME`, and each row has **Move down** and **Remove**. To name a runtime that is not saved yet, use the terminal's `falls back to` row or `settings.toml`.
+- In the app, **Falls back to** edits the list a row at a time: **Add** offers every other saved runtime of any driver as `DRIVER:NAME`, and each row has **Move down** and **Remove**. To name a runtime that is not saved yet, use the terminal's `Falls back to` row or `settings.toml`.
 - Runtimes with invalid `settings.toml` entries are hidden from lists and rejected by `-e`.
 - For a full walkthrough, see [Run the work on a server or in a container](../tutorials/work-on-a-server.md).

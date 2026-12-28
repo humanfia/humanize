@@ -10,6 +10,7 @@ supervise -- that nothing of a turn's processes outlives it.
 from __future__ import annotations
 
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -54,7 +55,9 @@ def test_swaps_are_the_cred_the_turn_is_held_under() -> None:
     }
 
 
-@pytest.mark.usefixtures("unsupervised")
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="a Linux machine can supervise the turn"
+)
 def test_a_machine_that_cannot_supervise_refuses_the_turn_rather_than_run_it_unswapped(
     tmp_path: Path,
 ) -> None:

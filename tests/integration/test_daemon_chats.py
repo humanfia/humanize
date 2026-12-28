@@ -7,10 +7,7 @@ with `resume` carries it on in the same chat, by its name. It is written down in
 its own, which `chat.*` lists, reads, renames, forks, archives, backs up and deletes by that
 name, and which `runs.*` knows nothing of.
 
-Where what is tested is the host and the daemon around a chat, the chat itself is stood in
-for (`doubles_daemon.CHAT`); where it is the chat's own record, its turns and where it works,
-it is the chat itself, driving the stand-in `claude`. Either way over real processes and real
-RPC.
+Every chat here drives the stand-in `claude`, over real processes and real RPC.
 """
 
 from __future__ import annotations
@@ -18,53 +15,62 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 import tomlkit
 
-from hmz.daemon._internal import where
-from hmz.daemon._internal.model import Refused
-from hmz.daemon._internal.model.epics import Drove, Liveness
-from hmz.daemon._internal.places import config, data, state
-from hmz.daemon._internal.reach import local
-from hmz.daemon._internal.reach.link import Link, dialed, reached
-from hmz.daemon._internal.rpc import RpcError
-from hmz.runtime import Hmz, backing
-from hmz.runtime.chatting import STOPPED, TURN_OPEN
-from hmz.runtime.epic import (
-    CHATTED,
-    JOURNAL,
-    SESSIONS,
-    Epic,
-    every,
-    going,
-    liveness,
-    under,
-)
-from hmz.runtime.epic import chats as written_chats
-from hmz.runtime.epic.lines import HELD
+from hmz.sdk._internal import where
+from hmz.sdk._internal.model import Refused
+from hmz.sdk._internal.model.epics import Drove
+from hmz.sdk._internal.places import config, data, state
+from hmz.sdk._internal.reach import local
+from hmz.sdk._internal.reach.link import Link, dialed, reached
+from hmz.sdk._internal.rpc import RpcError
 from tests.support.doubles_core import AGENT, MODEL, install, started
 from tests.support.doubles_daemon import (
     WAITS,
     Heard,
-    chats,
     hosting,
     old_chat,
     until,
     written,
 )
 from tests.support.homes import QUIET, setting
+from tests.support.kept import Settings
+from tests.support.records import (
+    CHATTED,
+    HELD,
+    JOURNAL,
+    SESSIONS,
+    Epic,
+    every,
+    going,
+    pushed_as,
+    read,
+    under,
+)
+from tests.support.records import chats as written_chats
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-    from hmz.daemon._internal.rpc import Peer
+    from hmz.sdk._internal.rpc import Peer
 
 pytestmark = [
     pytest.mark.timeout(180),
 ]
+
+#: How long a chat nobody reads is held between turns, in seconds.
+_FOLDS = 60.0
+
+#: What a chat waits with once its turn was stopped.
+STOPPED = "That turn was stopped."
+
+#: What setting where a chat works is refused with while it answers.
+TURN_OPEN = "a turn is open; move the chat once it is done"
 
 #: Every key of a chat row (`#/components/schemas/Chat`).
 ROW = {
@@ -91,17 +97,19 @@ SLOW = 'run: [["sleep", "20"]]'
 
 
 @pytest.fixture
-def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+def workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folds_fast: None
+) -> Iterator[Path]:
+    """A project whose chats fold in a moment once nobody reads them."""
+    del folds_fast
     at = install(tmp_path, monkeypatch)
-    # A chat nobody reads folds in a moment.
-    chats(1.0, monkeypatch)
     with hosting():
         yield at
 
 
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
-    """A project whose chats are the chat itself, with the stand-in `claude` as assistant."""
+    """A project whose chats fold when a chat does, a minute after its last turn."""
     at = install(tmp_path, monkeypatch)
     with hosting():
         local.start()
@@ -135,10 +143,7 @@ def _chat(
     heard = Heard()
     link.heard(heard)
     started = link.chat(agent, said, **given)  # pyright: ignore[reportArgumentType]
-    # The stand-in chat says what it was told; the chat itself what the stand-in CLI did.
-    assert until(
-        lambda: _asked(heard, f"you said: {said}")() or _asked(heard, f"did: {said}")()
-    )
+    assert until(_asked(heard, f"did: {said}"))
     return link, heard, str(started["slot"]), str(started["chat"])
 
 
@@ -229,17 +234,43 @@ def test_two_chats_and_a_flow_go_at_once_in_one_workspace(workspace: Path) -> No
             flow.stop()
 
 
+def test_a_chat_nobody_reads_is_held_for_a_minute_and_then_folds_away_by_itself(
+    project: Path, user: Peer
+) -> None:
+    """REQ-DAEMON-032: as its host times it, which every other test here does not wait for."""
+    link, _, slot, _ = _chat(project, "remember teal")
+    link.close()
+    left = time.monotonic()
+
+    while (gone := time.monotonic() - left) < _FOLDS - 5:
+        assert local.running(project, slot=slot) is not None, gone
+        time.sleep(1)
+
+    assert until(lambda: local.running(project, slot=slot) is None, 30)
+    with pytest.raises(RpcError) as folded:
+        user.call(
+            "chat.say",
+            {"workspace": str(project), "slot": slot, "text": "again"},
+            timeout=10,
+        )
+    assert folded.value.code == 409
+    assert "folded away" in folded.value.message
+
+
 def test_a_chat_is_said_to_set_and_folds_away_to_be_carried_on_by_its_name(
     workspace: Path,
 ) -> None:
+    offered = workspace / ".hmz" / "flows"
+    offered.mkdir(parents=True)
+    written(offered, "waits", WAITS)
     link, heard, slot, name = _chat(workspace, "remember teal")
     assert name
 
     link.chat_say("and blue")
-    assert until(_asked(heard, "you said: and blue"))
+    assert until(_asked(heard, "did: and blue"))
     # A native line is said to the chat as it is, for its harness to serve.
     link.chat_say("/compact")
-    assert until(_asked(heard, "you said: /compact"))
+    assert until(_asked(heard, "did: /compact"))
     # What the frontend serves is not said to the chat.
     with pytest.raises(Refused, match=r"/clear is served by the frontend"):
         link.chat_say("/clear")
@@ -250,10 +281,18 @@ def test_a_chat_is_said_to_set_and_folds_away_to_be_carried_on_by_its_name(
 
     commands = link.chat_commands()
     entries = commands["entries"]
-    assert [(one["sigil"], one["name"], one["source"]) for one in entries[:2]] == [
+    named = [(one["sigil"], one["name"], one["source"]) for one in entries]
+    # The harness's own first, as it lists them, then what hmz serves, then the flows.
+    kinds = [source for _, _, source in named]
+    assert kinds == sorted(kinds, key=("native", "hmz", "flow").index)
+    assert ("$", "@local/waits", "flow") in named
+    natives = named[: kinds.count("native")]
+    assert natives[:3] == [
         ("/", "compact", "native"),
-        ("!", "", "native"),
+        ("/", "model", "native"),
+        ("/", "effort", "native"),
     ]
+    assert natives[-2:] == [("!", "", "native"), ("@", "", "native")]
     assert {"clear", "resume", "prefer"} <= {
         one["name"] for one in entries if one["source"] == "hmz"
     }
@@ -339,7 +378,7 @@ def test_a_chat_started_remembering_its_agent_is_offered_it_next_time(
 ) -> None:
     link, _, _, _ = _chat(workspace, "hello", remember=True)
     try:
-        remembered = Hmz(workspace).settings.chat_agent
+        remembered = Settings(workspace).chat_agent
         assert remembered is not None
         assert remembered.spec.startswith("claude/")
     finally:
@@ -363,13 +402,12 @@ def test_a_chat_that_cannot_be_started_is_refused_before_anything_starts(
 
     assert every() == []
     assert written_chats() == []
-    assert Hmz(workspace).settings.chat_agent is None
+    assert Settings(workspace).chat_agent is None
 
 
 def test_a_chat_carried_on_while_it_is_going_elsewhere_is_refused_saying_so(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The chat itself, not its stand-in: it is the chat that looks at what it carries on.
     at = install(tmp_path, monkeypatch)
     backend, _, model = AGENT.partition("/")
     drove = Drove("assistant", backend, model.partition(":")[0], "")
@@ -409,12 +447,12 @@ def test_a_chat_nothing_can_tell_goes_is_carried_on_by_the_process_that_takes_it
     (at / CHATTED).write_text(
         "".join(one for one in lines if json.loads(one)["event"] != "ended")
     )
-    assert liveness(at) is Liveness.UNKNOWN
+    assert not going(at)
 
     again, _, _, carried = _chat(project, "what was the word?", agent="", resume=name)
     try:
         assert carried == name
-        assert liveness(at) is Liveness.RUNNING
+        assert going(at)
     finally:
         again.close()
 
@@ -613,9 +651,10 @@ def test_a_turn_is_stopped_and_the_chat_stays_to_take_the_next_message(
         # It takes another message, in the conversation it was having.
         link.chat_say("and after?")
         assert until(_asked(heard, "did: and after?"))
-        ran = Hmz(project).epics.read(_directory(name))
+        (kept,) = written_chats()
+        ran = read(kept)
         assert ran is not None
-        assert (ran.how, ran.ended) == ("", "")
+        assert (kept.name, ran.how, ran.ended) == (name, "", "")
         assert user.call("hosts.status", host, timeout=30)["state"] == "running"
     finally:
         link.close()
@@ -993,7 +1032,7 @@ def test_a_chat_is_backed_up_as_a_run_is(
         text=True,
         check=True,
     ).stdout.splitlines()
-    key = backing.where(_directory(name))
+    key = pushed_as(_directory(name))
     assert f"{key}/{CHATTED}" in held
     assert any(one.startswith(f"{key}/{SESSIONS}/") for one in held)
     assert _refused(user, "chat.backup", chat="20200101-none") == (
@@ -1390,7 +1429,7 @@ def _dialed() -> Peer:
 def test_daemon_leaves_legacy_chats_in_place_until_migration(
     legacy: Path,
 ) -> None:
-    from hmz.daemon._internal.migration import migrate
+    from hmz.cli._internal.migration import migrate
 
     old = old_chat(legacy, "old words")
     before = (old / JOURNAL).read_bytes()

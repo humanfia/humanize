@@ -84,11 +84,19 @@ from hmz.tui.views.navigator import told as lists_told
 
 from .interface.chats import _PATIENCE, _prefer_of
 from .interface.flows import _Flows
-from .interface.prompt import _AGAIN, _BY_NAME, _COMMANDS, _REFRESH, Editor, _viewed
+from .interface.prompt import (
+    _AGAIN,
+    _BY_NAME,
+    _COMMANDS,
+    _REFRESH,
+    Editor,
+    _clipped,
+    _viewed,
+)
 from .interface.state import _DOT, _OUTWORLDER, _YOURS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
     from typing import Any, ClassVar
 
     from textual import events
@@ -96,6 +104,8 @@ if TYPE_CHECKING:
 
     from hmz.tui.complete import Command
     from hmz.tui.monitoring.model import BoardSeen
+
+    from .interface.requests import Asked
 
 
 # Once, and before any terminal is read: an input method commits what was composed as one key
@@ -128,6 +138,12 @@ _GLANCE = 2.0
 #: How many cells the bar opencode spins in its status line is wide. Blocks, not braille --
 #: watching it run is what says so.
 _BLOCKS = 8
+
+
+#: How long the card telling that a chat left meanwhile refused something is up, in seconds:
+#: it is told nowhere else. And how much of what was said to it the card names it by.
+_TOLD_LATE = 20.0
+_ABOUT = 40
 
 
 def _told(kind: str) -> str:
@@ -381,10 +397,10 @@ class Humanize(_Flows):
                 self.show(f"[dim]— {t('Press ctrl+c again to exit')} —[/dim]")
         elif self._run is not None:
             self._interrupts()
-        elif self._stopping is not None:
+        elif self._forceable():
             # A flow told to stop and not yet gone. However long ago it was told: this is
             # the one thing left that a key can do about it, and asking for it twice over
-            # would be asking twice about a run that is already over.
+            # would be asking twice about a run that ends by itself in a moment.
             self._forces()
         elif self._presses > 1:
             self.action_quit()
@@ -518,7 +534,7 @@ class Humanize(_Flows):
         In the background and one at a time, because asking means starting a coding agent,
         or reaching the endpoint an account points one at: a prompt cannot wait on either, and
         six at once is six of them. A backend that will not answer is left alone rather than
-        retried -- the `check again` button under its models is what asks again.
+        retried -- the `Refresh models` button under its models is what asks again.
 
         All of it of this machine's daemon: `flows.backends` for when each was last asked,
         `accounts.models` to ask one. A daemon asks the stale ones itself as it starts, so each
@@ -711,11 +727,11 @@ class Humanize(_Flows):
         )
         return {
             **self._epic_as,
-            # And over once forced, as the status line has it, however long it unwinds.
+            # And stopping until it has ended, forced or not.
             "state": "running"
             if self._run is not None
             else "stopping"
-            if self._stopping is not None and self._stopping not in self._forcing
+            if self._stopping is not None
             else "",
             "usage": spent.get("usage"),
             "api_equivalent": spent.get("api_equivalent"),
@@ -1140,27 +1156,49 @@ class Humanize(_Flows):
 
     def _requested(self) -> None:
         """Asks every request put in, in order, until the interface goes: the one thread."""
-        while (asked := self._requests.get()) is not None:
-            if callable(asked):
-                asked()
-                continue
-            request, answered, refused, hushed, failed = asked
-            try:
-                answer = (
-                    self._chat_asked(request)
-                    if str(request["do"]).startswith("chat.")
-                    else self._link.asked(request)
-                )
-            except Exception as why:  # noqa: BLE001 -- a refusal, or runs gone: said either way
-                if not hushed:
-                    self._on_screen(self.show, f"hmz: {why}", "red")
-                if refused is not None:
-                    self._on_screen(cast("Callable[..., None]", refused))
-                if failed is not None:
-                    self._on_screen(cast("Callable[..., None]", failed), why)
-                continue
-            if answered is not None:
-                self._on_screen(cast("Callable[..., None]", answered), answer)
+        self._requests.asks(self._does)
+
+    def _does(self, asked: Asked) -> None:
+        """Asks one request, off the screen's thread, and hands the screen what came of it."""
+        try:
+            answer = (
+                self._chat_asked(asked.request, asked.afar)
+                if asked.do.startswith("chat.")
+                else self._link.asked(asked.request)
+            )
+        except Exception as why:  # noqa: BLE001 -- a refusal, or runs gone: said either way
+            self._on_screen(self._turned_down, asked, why)
+        else:
+            self._on_screen(self._answered_with, asked, answer)
+
+    def _has_left(self, asked: Asked) -> bool:
+        """Whether the screen has gone on to another host than that of the chat asked."""
+        return asked.place not in (None, (self._afar, self._slot))
+
+    def _answered_with(self, asked: Asked, answer: dict[str, Any]) -> None:
+        """Does what is to be done with an answer, unless it is of a chat the screen left."""
+        if asked.then is not None and (asked.late or not self._has_left(asked)):
+            asked.then(answer)
+
+    def _turned_down(self, asked: Asked, why: Exception) -> None:
+        """Says a refusal: in the transcript, or in a card where that is another chat's."""
+        left = self._has_left(asked)
+        if left and not asked.quiet:
+            # By what was said, which is all this chat may have to be known by.
+            line = str(asked.request.get("task") or asked.request.get("text") or "")
+            about = _DOT.join(one for one in (_clipped(line, _ABOUT), str(why)) if one)
+            self.notify(
+                escape(about),
+                title=_told("failed"),
+                severity="error",
+                timeout=_TOLD_LATE,
+            )
+        elif not asked.quiet:
+            self.show(f"hmz: {why}", "red")
+        if asked.refused is not None and (asked.late or not left):
+            asked.refused()
+        if asked.failed is not None and not left:
+            asked.failed(why)
 
     def _asks_to_install(self) -> None:
         """Asks whether to install hmz where a daemon asks it, over whatever is on the screen.

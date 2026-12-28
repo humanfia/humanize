@@ -8,6 +8,7 @@ import { call, hash, refresh } from '../api.js'
 import { acting, fill, h, headline, problem, when } from '../dom.js'
 import { t } from '../i18n.js'
 import { harnessName } from '../names.js'
+import { readHarnesses } from '../pickers.js'
 import { nameOf } from '../places.js'
 import { bar } from '../shell.js'
 import { saidTraced, walked } from '../transcript.js'
@@ -35,19 +36,34 @@ export function mount(root, { parts, query }) {
   )
   adopt.dataset.hmz = 'harness-adopt'
 
+  let read = null
+  let called = ''
+  /** What names the harness: the head and the foot, drawn again once the daemon has said its name. */
+  function names() {
+    const one = read
+    called = harnessName(one.harness)
+    const sub = [h('span', { class: 'harness-tag', 'data-hmz': 'harness-name', 'data-harness': one.harness }, called), h('span', {}, nameOf(one.workspace)), h('span', {}, when(one.updated))]
+    fill(head, bar({ title: headline(one.title || one.id), sub }))
+    const note = one.continuable ? t('Read-only. Continuing copies it into a chat here; the {harness} session stays as it is.', { harness: called }) : t('Read-only. A session of {harness} cannot be continued in a chat.', { harness: called })
+    fill(dock, h('p', { class: 'dock-note harness-note', 'data-hmz': 'harness-note' }, h('span', {}, note), one.continuable ? adopt : null))
+  }
+  const heard = () => read && harnessName(read.harness) !== called && names()
+  window.addEventListener('hmz:harnesses', heard)
+  // Opened by its address, before any picker has asked what the harnesses are called.
+  if (harnessName(harness) === harness) readHarnesses()
+
   call('chat.harness.get', { ...named, trace: true }).then(
     (one) => {
       if (gone) return
-      const sub = [h('span', { class: 'harness-tag', 'data-hmz': 'harness-name', 'data-harness': one.harness }, harnessName(one.harness)), h('span', {}, nameOf(one.workspace)), h('span', {}, when(one.updated))]
-      fill(head, bar({ title: headline(one.title || one.id), sub }))
-      const read = one.trace.filter((each) => each.actions.length)
-      fill(box, read.length ? saidTraced(...read.map((each) => ({ ...each, label: each.key }))) : h('p', { class: 'dim' }, t('Its logs held nothing said.')))
-      const note = one.continuable ? t('Read-only. Continuing copies it into a chat here; the {harness} session stays as it is.', { harness: harnessName(one.harness) }) : t('Read-only. A session of {harness} cannot be continued in a chat.', { harness: harnessName(one.harness) })
-      fill(dock, h('p', { class: 'dock-note harness-note', 'data-hmz': 'harness-note' }, h('span', {}, note), one.continuable ? adopt : null))
+      read = one
+      names()
+      const said = one.trace.filter((each) => each.actions.length)
+      fill(box, said.length ? saidTraced(...said.map((each) => ({ ...each, label: each.key }))) : h('p', { class: 'dim' }, t('Its logs held nothing said.')))
     },
     (error) => !gone && fill(box, problem(error)),
   )
   return () => {
     gone = true
+    window.removeEventListener('hmz:harnesses', heard)
   }
 }

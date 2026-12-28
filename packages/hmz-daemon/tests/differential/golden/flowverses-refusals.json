@@ -1,0 +1,607 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "no flowverse to add"
+   },
+   "method": "flowverses.add",
+   "params": {
+    "name": "",
+    "url": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'ftp://x.test/v' is not git+<url>[@<ref>][#<dir>], an https:// archive, or a path"
+   },
+   "method": "flowverses.add",
+   "params": {
+    "name": "",
+    "url": "ftp://x.test/v"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'owner/repo' is a relative path; name it whole"
+   },
+   "method": "flowverses.add",
+   "params": {
+    "name": "",
+    "url": "owner/repo"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'https://x.test/v.rar' is not an archive: .zip, .tar, .tar.gz, .tgz, .tar.xz"
+   },
+   "method": "flowverses.add",
+   "params": {
+    "name": "",
+    "url": "https://x.test/v.rar"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "official is always listed; pick another name"
+   },
+   "method": "flowverses.add",
+   "params": {
+    "name": "official",
+    "url": "git+file:///srv/x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "local is always listed; pick another name"
+   },
+   "method": "flowverses.add",
+   "params": {
+    "name": "local",
+    "url": "git+file:///srv/x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'../up' is not a flowverse name: letters, digits, dot, dash and underscore, starting with a letter or a digit"
+   },
+   "method": "flowverses.add",
+   "params": {
+    "name": "../up",
+    "url": "git+file:///srv/x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'no name' is not a flowverse name: letters, digits, dot, dash and underscore, starting with a letter or a digit"
+   },
+   "method": "flowverses.add",
+   "params": {
+    "name": "no name",
+    "url": "git+file:///srv/x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "git+file://<root>/srv/flow is no flowverse: the hmz.toml of git+file://<root>/srv/flow is a flow, not a flowverse"
+   },
+   "method": "flowverses.add",
+   "params": {
+    "name": "",
+    "url": "git+file://<root>/srv/flow"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "git+file://<root>/srv/flow#sub is no flowverse: git+file://<root>/srv/flow#sub has no directory sub"
+   },
+   "method": "flowverses.add",
+   "params": {
+    "name": "",
+    "url": "git+file://<root>/srv/flow#sub"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'git+file://<root>/srv/flow#../up': '../up' is not a directory inside the root"
+   },
+   "method": "flowverses.add",
+   "params": {
+    "name": "",
+    "url": "git+file://<root>/srv/flow#../up"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<root>/nowhere is no flowverse: there is nothing at <root>/nowhere"
+   },
+   "method": "flowverses.add",
+   "params": {
+    "name": "",
+    "url": "<root>/nowhere"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "official"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": false,
+    "fixed": true,
+    "flows": [],
+    "name": "official",
+    "origin": "builtin",
+    "skipped": [],
+    "source": "git",
+    "url": "git+https://github.com/humanfia/flowverse"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "official is always here; it is not one to take away"
+   },
+   "method": "flowverses.remove",
+   "params": {
+    "name": "official"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "local"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": true,
+    "flows": [],
+    "name": "local",
+    "origin": "",
+    "skipped": [],
+    "source": "",
+    "url": "your own flows in .hmz/flows"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "local is always here; it is not one to take away"
+   },
+   "method": "flowverses.remove",
+   "params": {
+    "name": "local"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "user"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": true,
+    "flows": [],
+    "name": "user",
+    "origin": "",
+    "skipped": [],
+    "source": "",
+    "url": "your own flows in <root>/data/hmz/flows"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "user is always here; it is not one to take away"
+   },
+   "method": "flowverses.remove",
+   "params": {
+    "name": "user"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no flowverse none."
+   },
+   "method": "flowverses.get",
+   "params": {
+    "name": "none"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.remove",
+   "params": {
+    "name": "none"
+   },
+   "result": {
+    "installed": [],
+    "said": "there was no none",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "local is a directory of flows of your own, .hmz/flows; there is nothing to fetch"
+   },
+   "method": "flowverses.fetch",
+   "params": {
+    "name": "local"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "user is a directory of flows of your own, <root>/data/hmz/flows; there is nothing to fetch"
+   },
+   "method": "flowverses.fetch",
+   "params": {
+    "name": "user"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "no flowverse called 'none'"
+   },
+   "method": "flowverses.fetch",
+   "params": {
+    "name": "none"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "official has not been fetched yet; fetch it first"
+   },
+   "method": "flowverses.install",
+   "params": {
+    "flow": "x"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.uninstall",
+   "params": {
+    "flow": "x"
+   },
+   "result": {
+    "installed": [],
+    "said": "x was not installed",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "local is a directory of your own flows, not a flowverse"
+   },
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@local/x"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.uninstall",
+   "params": {
+    "flow": "@local/x"
+   },
+   "result": {
+    "installed": [],
+    "said": "@local/x was not installed",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "no flowverse called 'none'"
+   },
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@none/x"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.uninstall",
+   "params": {
+    "flow": "@none/x"
+   },
+   "result": {
+    "installed": [],
+    "said": "@none/x was not installed",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'@' is not a flow's name, [@<flowverse>/]<flow>"
+   },
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'@' is not a flow's name, [@<flowverse>/]<flow>"
+   },
+   "method": "flowverses.uninstall",
+   "params": {
+    "flow": "@"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'@x' is not a flow's name, [@<flowverse>/]<flow>"
+   },
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'@x' is not a flow's name, [@<flowverse>/]<flow>"
+   },
+   "method": "flowverses.uninstall",
+   "params": {
+    "flow": "@x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'../x' is not a flow's name, [@<flowverse>/]<flow>"
+   },
+   "method": "flowverses.install",
+   "params": {
+    "flow": "../x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'../x' is not a flow's name, [@<flowverse>/]<flow>"
+   },
+   "method": "flowverses.uninstall",
+   "params": {
+    "flow": "../x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'a/b' is not a flow's name, [@<flowverse>/]<flow>"
+   },
+   "method": "flowverses.install",
+   "params": {
+    "flow": "a/b"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'a/b' is not a flow's name, [@<flowverse>/]<flow>"
+   },
+   "method": "flowverses.uninstall",
+   "params": {
+    "flow": "a/b"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "official has not been fetched yet; fetch it first"
+   },
+   "method": "flowverses.install",
+   "params": {
+    "flow": "X"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.uninstall",
+   "params": {
+    "flow": "X"
+   },
+   "result": {
+    "installed": [],
+    "said": "X was not installed",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say the workspace as a whole path, not not/whole."
+   },
+   "method": "flowverses.list",
+   "params": {
+    "workspace": "not/whole"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.list",
+   "params": {
+    "workspace": "<root>/gone"
+   },
+   "result": {
+    "installed": [],
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     }
+    ]
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

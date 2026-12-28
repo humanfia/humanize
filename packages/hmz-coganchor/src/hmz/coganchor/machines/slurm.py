@@ -24,7 +24,6 @@ cluster's jobs hold is read back the same way.
 
 from __future__ import annotations
 
-import contextlib
 import errno
 import logging
 import math
@@ -35,13 +34,14 @@ import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qsl, quote, urlencode
 
 from hmz.coganchor import AnchorConfig
 from hmz.coganchor.places import MANAGED, REMOTE
 from hmz.coganchor.transport import SLURM, Target
 
+from . import asking
 from .base import MachineBase, MachineConfig
 from .docker import CPUS, GPUS, MEMORY, Allocation
 
@@ -209,7 +209,7 @@ def jobs(
     Raises:
       OSError: If there is no `squeue` here, or it could not answer in time.
     """
-    said = _asked(["squeue", "--me", "--noheader", "--format", _FIELDS], seconds)
+    said = asking.run(["squeue", "--me", "--noheader", "--format", _FIELDS], seconds)
     if said.returncode != 0:
         raise OSError(f"could not ask Slurm for its jobs: {said.stderr.strip()}")
     wanted = {_LABEL: "", **(labels or {})}
@@ -250,6 +250,20 @@ def _allocation(ident: str, said: Mapping[str, str]) -> Allocation:
         gpus=tuple(one for one in gpus.split(",") if one),
         labels=dict(said),
     )
+
+
+def cancelled(job: str, **more: Any) -> str | None:
+    """Cancels a job.
+
+    Args:
+      job: Its id.
+      more: What else :func:`subprocess.run` takes.
+
+    Returns:
+      None where it is over, or why it may still be there.
+    """
+    over = (_GONE.lower(), "already completing or completed")
+    return asking.removed(["scancel", job], _ASKING, over, **more)
 
 
 def _asked(
@@ -387,16 +401,22 @@ class Slurm(MachineBase):
             raise
         return anchor
 
-    def stop(self) -> None:
-        """Cancels the job, and only the one it submitted, leaving the workspace as it was."""
-        if self._mirror is None:
-            return
-        if self.job:
-            with contextlib.suppress(OSError):
-                _asked(["scancel", self.job], _ASKING)
+    def stop(self) -> str | None:
+        """Cancels the job, and only the one it submitted, leaving the workspace as it was.
+
+        Returns:
+          None, or why the job may still be there: the cluster did not cancel it within a
+          minute, or would not.
+        """
+        if self._mirror is not None:
+            self._mirror.cleanup()
+            self._mirror = None
+        if not self.job:
+            return None
+        why = cancelled(self.job)
+        if why is None:
             self.job = ""
-        self._mirror.cleanup()
-        self._mirror = None
+        return why
 
     def poll(self) -> tuple[str, str, str] | None:
         """Asks the cluster once how the submitted job is: its state, why, and its node.
@@ -409,12 +429,15 @@ class Slurm(MachineBase):
 
         Raises:
           RuntimeError: If the job ended, or went, before it ran.
+          GivenUpError: If the question was given up.
         """
         try:
-            said = _asked(
+            said = asking.run(
                 ["squeue", "--noheader", "--jobs", self.job, "--format", _FIELDS],
                 _ASKING,
             )
+        except asking.GivenUpError:
+            raise
         except OSError:
             return None
         if said.returncode != 0 and _GONE not in said.stderr:

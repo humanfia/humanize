@@ -192,9 +192,9 @@
    "text": "read back an epic's task, agents, sessions, spend and backups"
   },
   {
-   "wants": "the NAME argument of the `hmz epic` commands: the epic's name, as `hmz epic list` prints it; keep the backticks",
+   "wants": "the NAME argument of the `hmz epic` commands: the epic's name, as `hmz run list` prints it; keep the backticks",
    "where": "argument or option description in --help, lower case start, no full stop",
-   "text": "the epic's name, as `hmz epic list` prints it"
+   "text": "the epic's name, as `hmz run list` prints it"
   },
   {
    "wants": "what `hmz epic show 20261012T091500.123Z-1a2b3c` does: prints what was written down of that epic",
@@ -782,9 +782,9 @@
    "text": "Uploads the epic to the targets it was started with, else the default targets, and waits to say how each went. Interrupting this command does not stop the upload."
   },
   {
-   "wants": "the EPIC argument of `hmz backup run`: the epic's name, as `hmz epic list` prints it; keep the backticks",
+   "wants": "the EPIC argument of `hmz backup run`: the epic's name, as `hmz run list` prints it; keep the backticks",
    "where": "argument or option description in --help, lower case start, no full stop",
-   "text": "the epic's name, as `hmz epic list` prints it"
+   "text": "the epic's name, as `hmz run list` prints it"
   },
   {
    "wants": "the --to NAME option of `hmz backup run`: a backup target to upload to, as `hmz backup list` prints it; when not given, the targets the epic was started with, else the default targets. Keep the backticks",

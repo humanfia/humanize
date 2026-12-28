@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from hmz.coganchor import __version__
 from hmz.coganchor._internal.model.reflective import ReflectiveTool
-from hmz.coganchor.agents.tools import PROTOCOL, Toolbox, serve
+from hmz.coganchor.agents.tools import PROTOCOL, Toolbox, ToolFailed, serve
 
 
 class _Task(BaseModel):
@@ -34,6 +34,10 @@ def _broken() -> NoReturn:
     raise KeyError("task")
 
 
+def _failed() -> NoReturn:
+    raise ToolFailed("ValueError: elsewhere")
+
+
 def _plain_broken() -> NoReturn:
     raise ValueError
 
@@ -44,6 +48,7 @@ _TOOLS = (
     ReflectiveTool(name="data", about="answers data", call=_listed),
     ReflectiveTool(name="broken", about="fails", call=_broken),
     ReflectiveTool(name="plain", about="fails plainly", call=_plain_broken),
+    ReflectiveTool(name="failed", about="failed elsewhere", call=_failed),
 )
 
 
@@ -106,6 +111,7 @@ def test_serve_lists_the_tools_as_offered_now() -> None:
         ({"name": "noop"}, "done", False),
         ({"name": "broken"}, "KeyError: 'task'", True),
         ({"name": "plain"}, "ValueError", True),
+        ({"name": "failed"}, "ValueError: elsewhere", True),
         ({"name": "echo", "arguments": {}}, "ValidationError", True),
     ],
 )
@@ -116,6 +122,7 @@ def test_serve_calls_a_tool(params: dict[str, Any], text: str, error: bool) -> N
     assert result["isError"] is error
     assert result["content"][0]["type"] == "text"
     assert text in result["content"][0]["text"]
+    assert "ToolFailed" not in result["content"][0]["text"]
 
 
 @pytest.mark.parametrize(

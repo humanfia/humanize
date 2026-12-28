@@ -15,6 +15,12 @@ import subprocess
 import sys
 from importlib.metadata import PackageNotFoundError, distribution
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from importlib.metadata import Distribution
+
+    from packaging.requirements import Requirement
 
 __all__ = ["update"]
 
@@ -32,12 +38,12 @@ def update(argv: list[str]) -> int:
     Returns:
       Zero once it is the newest release; three if unreachable; one on failure.
     """
-    import argparse
     import json
 
+    from .parsing import Parser
     from .tree import DONE, REFUSED, UNREACHED
 
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz update",
         allow_abbrev=False,
         description="Update hmz to its newest release, preserving installed extras.",
@@ -54,6 +60,20 @@ def update(argv: list[str]) -> int:
 
     from packaging.version import Version
 
+    def _tells(previous: str, current: str, installer: str) -> None:
+        """Writes what `--json` is told, whether or not there was anything to update."""
+        print(
+            json.dumps(
+                {
+                    "previous": previous,
+                    "current": current,
+                    "updated": current != previous,
+                    "installer": installer,
+                },
+                ensure_ascii=False,
+            )
+        )
+
     def _fail(code: int, message: str, status: int = REFUSED) -> int:
         if args.json:
             print(
@@ -66,9 +86,10 @@ def update(argv: list[str]) -> int:
             print(f"hmz update: {message}", file=sys.stderr)
         return status
 
-    how = _how()
-    if isinstance(how, str):
-        return _fail(400, how)
+    chosen = _how()
+    if isinstance(chosen, str):
+        return _fail(0, chosen)
+    installer, how = chosen
     # Installed, as `_how` found: its metadata says which release this is.
     running = _running()
     if args.json or args.quiet:
@@ -87,12 +108,7 @@ def update(argv: list[str]) -> int:
         )
     if not newest or Version(newest) <= Version(running):
         if args.json:
-            print(
-                json.dumps(
-                    {"updated": False, "version": running, "newest": running},
-                    ensure_ascii=False,
-                )
-            )
+            _tells(running, running, installer)
         else:
             print(f"hmz {running} is the newest release")
         return DONE
@@ -105,29 +121,23 @@ def update(argv: list[str]) -> int:
         stderr=subprocess.DEVNULL if args.json else None,
     )
     if done.returncode:
-        return _fail(500, f"{how[0]} exited {done.returncode}")
-    now = _installed()
+        return _fail(0, f"{how[0]} exited {done.returncode}")
+    now, mends = _installed()
     if now != newest:
         return _fail(
-            500,
+            0,
             f"{how[0]} left hmz at {now or 'an unknown version'}, not {newest}",
         )
-    pid = _daemon()
-    if args.json:
-        print(
-            json.dumps(
-                {
-                    "updated": True,
-                    "previous": running,
-                    "version": newest,
-                    "controller_pid": pid,
-                },
-                ensure_ascii=False,
-            )
+    if mends:
+        return _fail(
+            0,
+            f"{how[0]} left files of hmz {newest} missing; put them back with: {mends}",
         )
+    if args.json:
+        _tells(running, newest, installer)
     else:
         print(f"Updated hmz to {newest}")
-        if pid is not None:
+        if (pid := _daemon()) is not None:
             print(
                 f"Runs active on this machine keep hmz {running} until they end; "
                 f"the controller (pid {pid}) moves to hmz {newest} once it restarts"
@@ -171,8 +181,8 @@ def _daemon() -> int | None:
     return pid
 
 
-def _how() -> list[str] | str:
-    """The line that moves this install to the newest release, or why there is none."""
+def _how() -> tuple[str, list[str]] | str:
+    """What installed this, and its line to the newest release; or why there is none."""
     try:
         installed = distribution("hmz")
     except PackageNotFoundError:
@@ -185,7 +195,7 @@ def _how() -> list[str] | str:
         return f"hmz was installed from {url}, not PyPI; update it there"
     prefix = Path(sys.prefix)
     if (prefix / _UV_TOOL).is_file():
-        return _found("uv", "tool", "upgrade", "hmz")
+        return _found("uv tool", "upgrade", "hmz")
     if (prefix / _PIPX).is_file():
         return _found("pipx", "upgrade", "hmz")
     extras = _extras()
@@ -193,10 +203,9 @@ def _how() -> list[str] | str:
     import importlib.util
 
     if importlib.util.find_spec("pip") is not None:
-        return [sys.executable, "-Pm", "pip", "install", "--upgrade", wanted]
-    return _found(
-        "uv", "pip", "install", "--python", sys.executable, "--upgrade", wanted
-    )
+        line = [sys.executable, "-Pm", "pip", "install", "--upgrade", wanted]
+        return "pip", line
+    return _found("uv pip", "install", "--python", sys.executable, "--upgrade", wanted)
 
 
 def _bare(url: str) -> str:
@@ -219,12 +228,13 @@ def _bare(url: str) -> str:
     return urlunsplit((split.scheme, where, split.path, "", ""))
 
 
-def _found(program: str, *args: str) -> list[str] | str:
-    """A line running a program on `PATH`, or why it cannot be run."""
+def _found(installer: str, *args: str) -> tuple[str, list[str]] | str:
+    """An installer and its line, run off `PATH`; or why it cannot be run."""
+    program, *command = installer.split()
     at = shutil.which(program)
     if at is None:
         return f"{program} installed hmz but is not on PATH"
-    return [at, *args]
+    return installer, [at, *command, *args]
 
 
 def _extras() -> list[str]:
@@ -233,33 +243,47 @@ def _extras() -> list[str]:
     pip writes down no extras, so they are read off what is there: `all` is `hmz[...]` of
     the others, and is taken by taking them.
     """
-    from packaging.requirements import Requirement
     from packaging.utils import canonicalize_name
 
     installed = distribution("hmz")
-    needs = [Requirement(one) for one in installed.requires or []]
     found: list[str] = []
     for extra in installed.metadata.get_all("Provides-Extra") or []:
         theirs = [
             one
-            for one in needs
-            if one.marker is not None
-            and one.marker.evaluate({"extra": extra})
-            and not one.marker.evaluate({"extra": ""})
-            and canonicalize_name(one.name) != "hmz"
+            for one in _brings(installed, extra)
+            if canonicalize_name(one.name) != "hmz"
         ]
-        if theirs and all(_there(one.name) for one in theirs):
+        if theirs and all(_there(one) for one in theirs):
             found.append(extra)
     return found
 
 
-def _there(name: str) -> bool:
-    """Whether a distribution is installed beside this one."""
+def _brings(installed: Distribution, extra: str) -> list[Requirement]:
+    """What a distribution needs for an extra, and not without it."""
+    from packaging.requirements import Requirement
+
+    return [
+        one
+        for one in map(Requirement, installed.requires or [])
+        if one.marker is not None
+        and one.marker.evaluate({"extra": extra})
+        and not one.marker.evaluate({"extra": ""})
+    ]
+
+
+def _there(need: Requirement) -> bool:
+    """Whether what is needed is installed beside this, with what each extra it names brings.
+
+    An extra of hmz may be another package's: `dsh` is `hmz-drivers[dsh]`, and `hmz-drivers` is
+    always there.
+    """
     try:
-        distribution(name)
+        installed = distribution(need.name)
     except PackageNotFoundError:
         return False
-    return True
+    return all(
+        _there(one) for extra in need.extras for one in _brings(installed, extra)
+    )
 
 
 def _running() -> str:
@@ -273,16 +297,26 @@ def _running() -> str:
     return version("hmz")
 
 
-def _installed() -> str:
-    """The version of hmz installed now, asked of a fresh interpreter, or "" where none says."""
+#: Asked of the release that was just installed: what it is, and what puts back the files of it
+#: that are missing, which it says itself (`hmz.__main__`).
+_ASKS = """
+from importlib.metadata import version
+print(version("hmz"))
+from hmz.__main__ import lost, mends
+broken = lost()
+print(mends(broken) if broken else "")
+"""
+
+
+def _installed() -> tuple[str, str]:
+    """What a fresh interpreter says is installed now.
+
+    Returns:
+      The version of hmz, "" where none says; and the line that puts back files it has lost, ""
+      where it has them all.
+    """
     said = subprocess.run(
-        [
-            sys.executable,
-            "-Pc",
-            "from importlib.metadata import version; print(version('hmz'))",
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
+        [sys.executable, "-Pc", _ASKS], capture_output=True, text=True, check=False
     )
-    return said.stdout.strip() if said.returncode == 0 else ""
+    now, _, mends = said.stdout.partition("\n")
+    return now.strip(), mends.strip()

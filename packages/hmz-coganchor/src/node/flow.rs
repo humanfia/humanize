@@ -15,31 +15,40 @@
 //! gRPC (`coganchor.v1`) + S3 data edge.
 
 use std::collections::HashMap;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::ffi::OsString;
+use std::os::fd::AsRawFd as _;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rand::RngExt;
 use serde_json::{Map, Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::AsyncReadExt as _;
+use tokio::net::UnixListener;
 use tokio::net::unix::pipe::Receiver;
-use tokio::net::{UnixListener, UnixStream};
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 
 use crate::anchor::{ExportTable, server as anchor_server};
 use crate::cli::{NodeArgs, parse_capabilities};
+use crate::cog::callbacks::{Dir, SOCKET};
 use crate::exit;
-use crate::fence::seat::UNHIDDEN;
+use crate::fence::seat::{self, UNHIDDEN};
+use crate::fence::wrap::Scratch;
+use crate::killing::kill_group;
 use crate::node::control::{Context, Many, Notify, Ops, Refusal, Start, refuse};
 use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
 use crate::node::edges::{BoxFuture, Delivered, Role, Wiring};
 use crate::node::ops::AnchorOps;
-use crate::node::{flow_fence, flow_report, wiring};
+use crate::node::wiring;
+use crate::node::{flow_callback, flow_fence, flow_report};
 use crate::transport::road;
 
 /// Strict maximum payload size in bytes for `flow.callback` control messages (`REQ-COGANCHOR-013`).
 pub const FLOW_CALLBACK_MAX_BYTES: usize = 65536;
+
+/// How long a flow's callback socket waits after a connection it could not accept.
+const ACCEPTING: std::time::Duration = std::time::Duration::from_millis(100);
 
 /// A granted `NodeFlow <-> NodeWork` data-edge scope bound to a running flow worker.
 #[derive(Clone, Debug)]
@@ -53,7 +62,12 @@ pub struct ScopeGrant {
 
 struct RunningFlow {
     pid: i32,
-    dir: PathBuf,
+    /// Held for as long as the worker runs: a sweep of what killed processes left behind takes
+    /// away a directory that nothing holds.
+    dir: Dir,
+    /// The temporary directory of the worker's fence, where it has one. It is removed here:
+    /// what put the fence up is killed with the worker as the flow is stopped.
+    scratch: Option<Scratch>,
     grants: HashMap<String, ScopeGrant>,
     stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
 }
@@ -62,13 +76,21 @@ struct RunningFlow {
 /// resolves where that does, else through the machine directory as this node was given it,
 /// `machine`, which may be a short link to a long path.
 fn addressed(dir: &Path, machine: &Path) -> PathBuf {
-    let socket = dir.join("s");
+    let socket = dir.join(SOCKET);
     match dir.file_name() {
         Some(own) if socket.as_os_str().len() > road::LONGEST => {
-            machine.join("tmp").join(own).join("s")
+            machine.join(road::TURNS).join(own).join(SOCKET)
         }
         _ => socket,
     }
+}
+
+/// What `internal fence` says on its report that it put the worker's fence up with, and whether
+/// nothing hides the machine directory from the worker; None where it ended with none up.
+async fn fenced_by(report: Receiver, worker: &mut Child) -> Option<(String, bool)> {
+    let said = flow_report::said(report, worker).await;
+    let (backend, more) = said.split_once('\n')?;
+    Some((backend.to_owned(), more.lines().any(|one| one == UNHIDDEN)))
 }
 
 /// Says once, for as long as this node runs, that the fence of its workers does not keep them from
@@ -85,21 +107,17 @@ fn say_unhidden() {
 }
 
 /// Operations for `--cap flow`: `flow.start`, `flow.stop`, and `flow.grant_scope`.
+#[derive(Clone, Default)]
 pub struct FlowOps {
     flows: Arc<Mutex<HashMap<String, RunningFlow>>>,
-}
-
-impl Default for FlowOps {
-    fn default() -> Self {
-        Self::new()
-    }
+    /// Set as the control channel ends, with `flows` locked: what is started then stays with
+    /// nobody who could stop it.
+    ended: Arc<AtomicBool>,
 }
 
 impl FlowOps {
     pub fn new() -> Self {
-        Self {
-            flows: Arc::new(Mutex::new(HashMap::new())),
-        }
+        Self::default()
     }
 
     fn locked(&self) -> std::sync::MutexGuard<'_, HashMap<String, RunningFlow>> {
@@ -163,31 +181,14 @@ impl FlowOps {
             return Err(refuse(409, format!("There is a flow {flow} already.")));
         }
 
-        // Allocate mode 0700 per-flow directory under <machine>/tmp/<6-char-id> holding socket `s`.
-        let given = road::machine()
-            .map_err(|e| refuse(-32603, format!("cannot locate machine directory: {e}")))?;
-        let machine = std::fs::canonicalize(&given)
-            .map_err(|e| refuse(-32603, format!("cannot locate machine directory: {e}")))?;
-        let tmp_root = machine.join("tmp");
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&tmp_root)
-            .map_err(|e| refuse(-32603, format!("cannot create flow tmp directory: {e}")))?;
-
-        let suffix = random_hex(3);
-        let flow_dir = tmp_root.join(format!("fl{suffix}"));
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&flow_dir)
+        // Allocate mode 0700 per-flow directory under <machine>/tmp/<6-char-id> holding socket `s`,
+        // taken away again wherever the worker is not started.
+        let dir = Dir::made()
             .map_err(|e| refuse(-32603, format!("cannot create per-flow fence dir: {e}")))?;
 
-        // A fence refused leaves nothing behind.
-        let sock_path = addressed(&flow_dir, &given);
-        let own = flow_dir.to_string_lossy();
-        let held = flow_fence::held(&fence, &own, &sock_path, &given, cwd.as_deref())
-            .inspect_err(|_| drop(std::fs::remove_dir(&flow_dir)))?;
-
+        let machine = road::machine()
+            .map_err(|e| refuse(-32603, format!("cannot locate machine directory: {e}")))?;
+        let sock_path = addressed(dir.path(), &machine);
         let listener = UnixListener::bind(&sock_path)
             .map_err(|e| refuse(-32603, format!("cannot bind flow callback socket: {e}")))?;
         let _ = std::fs::set_permissions(&sock_path, std::fs::Permissions::from_mode(0o600));
@@ -201,6 +202,7 @@ impl FlowOps {
         let cb_flow = flow.clone();
         let cb_token = token.clone();
         let cb_caller = context.call.clone();
+        let cb_notify = Arc::clone(&notify);
         tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -209,12 +211,21 @@ impl FlowOps {
                         Ok((stream, _)) => {
                             let flow_id = cb_flow.clone();
                             let expected_token = cb_token.clone();
-                            let caller = cb_caller.clone();
+                            let Some(caller) = cb_caller.clone() else { continue };
+                            let notify = Arc::clone(&cb_notify);
                             tokio::spawn(async move {
-                                serve_flow_callback(stream, flow_id, expected_token, caller).await;
+                                flow_callback::serve(
+                                    stream,
+                                    flow_id,
+                                    expected_token,
+                                    caller,
+                                    notify,
+                                )
+                                .await;
                             });
                         }
-                        Err(_) => break,
+                        // Too many files are open, say: the socket goes on once fewer are.
+                        Err(_) => tokio::time::sleep(ACCEPTING).await,
                     }
                 }
             }
@@ -222,40 +233,62 @@ impl FlowOps {
 
         // Launch the flow worker inside its own process group, using `coganchor internal fence`
         // wherever its fence holds anything.
-        let use_fence = held.is_some();
+        let own = dir.path().to_string_lossy();
+        let mut env: HashMap<OsString, OsString> = match env_map {
+            Some(env) => (env
+                .into_iter()
+                .map(|(name, value)| (name.into(), value.into())))
+            .collect(),
+            None => std::env::vars_os().collect(),
+        };
+        env.insert("HMZ_FLOW_CALLBACK".into(), callback_env.into());
+        let started = |e: std::io::Error| refuse(409, format!("cannot start flow worker: {e}"));
         let mut report = None;
-        let mut cmd = if let Some(held) = held {
-            let exe = crate::transport::ship::myself()
-                .map_err(|e| refuse(-32603, format!("cannot locate coganchor binary: {e}")))?;
-            let mut c = Command::new(exe);
-            // What puts the fence up says what it is held by on a pipe of its own.
-            let (says, said) = crate::fence::seat::pipe()
-                .and_then(|(read, write)| Ok((write, Receiver::from_owned_fd(read)?)))
-                .map_err(|e| refuse(-32603, format!("cannot create fence report: {e}")))?;
-            c.args(["internal", "fence", "--policy", &held.dumps()]);
-            c.arg("--callback").arg(flow_dir.join("s"));
-            c.arg("--hide").arg(&machine);
-            for under in crate::transport::road::masters_under() {
-                c.arg("--ssh-under").arg(under);
+        let held = flow_fence::held(&fence, &own, &sock_path, &machine, cwd.as_deref())?;
+        let (mut cmd, scratch, handing) = match held {
+            Some(mut fence) => {
+                let scratch = Scratch::of(&fence)
+                    .map_err(|e| refuse(-32603, format!("cannot create fence scratch: {e}")))?;
+                fence.tmp.clone_from(&scratch.path);
+                let exe = crate::transport::ship::myself()
+                    .map_err(|e| refuse(-32603, format!("cannot locate coganchor binary: {e}")))?;
+                let mut c = Command::new(exe);
+                // Started in the worker's directory, where what is relative would lead elsewhere.
+                for name in ["HOME", "HUMANIZE_HOME"] {
+                    let own = std::env::var_os(name).filter(|own| !own.is_empty());
+                    if let Some(own) = own.map(PathBuf::from).filter(|own| own.is_relative()) {
+                        c.env(name, std::path::absolute(own).map_err(started)?);
+                    }
+                }
+                // What puts the fence up keeps this node's own environment, by which it finds what
+                // the fence keeps out, beside what the worker's names.
+                let at = std::path::absolute(cwd.as_deref().unwrap_or(".")).map_err(started)?;
+                let env: Vec<_> = env.into_iter().collect();
+                let handing = seat::handing(&mut c, &env, &at).map_err(started)?;
+                // What puts the fence up says so on a pipe of its own.
+                let (says, said) = crate::fence::seat::pipe()
+                    .and_then(|(read, write)| Ok((write, Receiver::from_owned_fd(read)?)))
+                    .map_err(|e| refuse(-32603, format!("cannot create fence report: {e}")))?;
+                c.args(["internal", "fence", "--policy", &fence.dumps()])
+                    .arg(format!("--seat={}", handing.as_raw_fd()))
+                    .arg(format!("--fenced-fd={}", says.as_raw_fd()))
+                    .arg("--callback")
+                    .arg(dir.path().join(SOCKET))
+                    .arg("--")
+                    .args(&argv);
+                report = Some((says, said));
+                (c, Some(scratch), Some(handing))
             }
-            c.arg(format!("--fenced-fd={}", says.as_raw_fd()));
-            c.arg("--").args(&argv);
-            report = Some((says, said));
-            c
-        } else {
-            let mut c = Command::new(&argv[0]);
-            c.args(&argv[1..]);
-            c
+            None => {
+                let mut c = Command::new(&argv[0]);
+                c.args(&argv[1..]).env_clear().envs(env);
+                (c, None, None)
+            }
         };
 
-        if let Some(dir) = cwd {
-            cmd.current_dir(dir);
+        if let Some(cwd) = cwd {
+            cmd.current_dir(cwd);
         }
-        if let Some(env) = env_map {
-            cmd.env_clear();
-            cmd.envs(env);
-        }
-        cmd.env("HMZ_FLOW_CALLBACK", &callback_env);
         cmd.stdin(std::process::Stdio::null());
         cmd.stdout(std::process::Stdio::piped());
         cmd.stderr(std::process::Stdio::piped());
@@ -277,56 +310,68 @@ impl FlowOps {
         }
 
         // Apart from another's report being made, of which no copy is to go to this worker.
-        let forking = crate::fence::seat::forking();
+        let forking = seat::forking();
         let child = cmd.spawn();
         drop(forking);
-        let mut child = child.map_err(|e| refuse(409, format!("cannot start flow worker: {e}")))?;
+        let mut child = child.map_err(started)?;
+        drop(handing);
+        let pid = child.id().unwrap_or(0) as i32;
         // Closed here, the report ends with whatever is to write it.
         let report = report.map(|(_, said)| said);
-        let pid = child.id().unwrap_or(0) as i32;
-        let backend = if use_fence {
-            if cfg!(target_os = "macos") {
-                "seatbelt"
-            } else {
-                "landlock"
-            }
-        } else {
-            "open"
-        };
-
-        notify("flow.fenced", json!({"flow": flow, "backend": backend}));
 
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
 
-        {
+        let refused = {
             let mut guard = self.locked();
-            guard.insert(
-                flow.clone(),
-                RunningFlow {
+            let taken = guard.contains_key(&flow);
+            if !taken && !self.ended.load(Ordering::SeqCst) {
+                let running = RunningFlow {
                     pid,
-                    dir: flow_dir.clone(),
+                    dir,
+                    scratch,
                     grants: HashMap::new(),
                     stop_tx: Some(stop_tx),
-                },
-            );
+                };
+                guard.insert(flow.clone(), running);
+                None
+            } else {
+                Some((dir, scratch, taken))
+            }
+        };
+        if let Some((dir, scratch, taken)) = refused {
+            kill_group(pid);
+            let _ = child.wait().await;
+            taken_away(dir, scratch).await;
+            return Err(if taken {
+                refuse(409, format!("There is a flow {flow} already."))
+            } else {
+                refuse(503, "The control channel has ended.")
+            });
         }
 
         // Stream stdout/stderr and emit `flow.exited` when the worker terminates.
         let flows_ref = Arc::clone(&self.flows);
         let flow_id = flow.clone();
         let notify_out = Arc::clone(&notify);
+        let (tells, told) = tokio::sync::oneshot::channel();
         tokio::spawn(async move {
             use base64::Engine as _;
 
-            // Before anything of its output.
-            if let Some(report) = report
-                && (flow_report::said(report, &mut child).await)
-                    .lines()
-                    .any(|one| one == UNHIDDEN)
-            {
+            // Before anything of its output. A fence that did not go up is told of by nothing,
+            // and by how what was to put it up ends.
+            let fenced = match report {
+                Some(report) => fenced_by(report, &mut child).await,
+                None => Some(("open".to_owned(), false)),
+            };
+            if fenced.as_ref().is_some_and(|(_, unhidden)| *unhidden) {
                 say_unhidden();
             }
+            let backend = fenced.map(|(backend, _)| backend);
+            if let Some(backend) = &backend {
+                notify_out("flow.fenced", json!({"flow": flow_id, "backend": backend}));
+            }
+            let _ = tells.send(backend);
 
             let pump = |stream_no: u8,
                         reader: Option<tokio::process::ChildStdout>,
@@ -369,15 +414,15 @@ impl FlowOps {
             );
 
             // Clean up flow registration and per-flow socket directory.
-            if let Some(mut entry) = flows_ref
+            let ended = flows_ref
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .remove(&flow_id)
-            {
+                .remove(&flow_id);
+            if let Some(mut entry) = ended {
                 if let Some(tx) = entry.stop_tx.take() {
                     let _ = tx.send(());
                 }
-                let _ = std::fs::remove_dir_all(&entry.dir);
+                taken_away(entry.dir, entry.scratch).await;
             }
 
             let mut exited = json!({"flow": flow_id});
@@ -396,13 +441,14 @@ impl FlowOps {
             notify_out("flow.exited", exited);
         });
 
-        Ok(json!({
-            "pid": pid,
-            "backend": backend,
-        }))
+        let mut started = json!({"pid": pid});
+        if let Ok(Some(backend)) = told.await {
+            started["backend"] = Value::from(backend);
+        }
+        Ok(started)
     }
 
-    fn stop_flow(&self, params: &Map<String, Value>) -> Result<Value, Refusal> {
+    async fn stop_flow(&self, params: Map<String, Value>) -> Result<Value, Refusal> {
         let flow = params
             .get("flow")
             .and_then(Value::as_str)
@@ -416,13 +462,8 @@ impl FlowOps {
         if let Some(tx) = entry.stop_tx.take() {
             let _ = tx.send(());
         }
-        if entry.pid > 1 {
-            let _ = nix::sys::signal::killpg(
-                nix::unistd::Pid::from_raw(entry.pid),
-                nix::sys::signal::Signal::SIGKILL,
-            );
-        }
-        let _ = std::fs::remove_dir_all(&entry.dir);
+        kill_group(entry.pid);
+        taken_away(entry.dir, entry.scratch).await;
         Ok(json!({}))
     }
 
@@ -482,15 +523,12 @@ impl Ops for FlowOps {
     ) -> BoxFuture<Result<Value, Refusal>> {
         match method {
             "flow.start" => {
-                let flows = Arc::clone(&self.flows);
-                Box::pin(async move {
-                    let ops = FlowOps { flows };
-                    ops.start_flow(params, notify, context).await
-                })
+                let ops = self.clone();
+                Box::pin(async move { ops.start_flow(params, notify, context).await })
             }
             "flow.stop" => {
-                let res = self.stop_flow(&params);
-                Box::pin(async move { res })
+                let ops = self.clone();
+                Box::pin(async move { ops.stop_flow(params).await })
             }
             "flow.grant_scope" => {
                 let res = self.grant_scope(&params);
@@ -504,119 +542,25 @@ impl Ops for FlowOps {
     }
 
     fn end(&self) {
-        let entries: Vec<RunningFlow> = self.locked().drain().map(|(_, v)| v).collect();
+        let entries: Vec<RunningFlow> = {
+            let mut flows = self.locked();
+            self.ended.store(true, Ordering::SeqCst);
+            flows.drain().map(|(_, v)| v).collect()
+        };
         for mut entry in entries {
             entry.grants.clear();
             if let Some(tx) = entry.stop_tx.take() {
                 let _ = tx.send(());
             }
-            if entry.pid > 1 {
-                let _ = nix::sys::signal::killpg(
-                    nix::unistd::Pid::from_raw(entry.pid),
-                    nix::sys::signal::Signal::SIGKILL,
-                );
-            }
-            let _ = std::fs::remove_dir_all(&entry.dir);
+            kill_group(entry.pid);
+            drop((entry.dir, entry.scratch));
         }
     }
 }
 
-/// Serve one connection to a flow worker's isolated callback socket `s`.
-///
-/// Enforces:
-/// 1. Peer UID matches this node process's effective UID (`REQ-COGANCHOR-011`).
-/// 2. First line is `callback.hello` with exact ephemeral 128-bit token; otherwise closes with
-///    zero bytes written (`REQ-COGANCHOR-011`).
-/// 3. Every subsequent line is <= [`FLOW_CALLBACK_MAX_BYTES`] (`65536` bytes); oversized lines
-///    are rejected with JSON-RPC error `413` and never forwarded onto the control channel
-///    (`REQ-COGANCHOR-013`, `INV-COGANCHOR-005`).
-async fn serve_flow_callback(
-    stream: UnixStream,
-    flow: String,
-    expected_token: String,
-    caller: Option<crate::node::control::Caller>,
-) {
-    if crate::detach::peer_uid(&stream) != Some(nix::unistd::getuid().as_raw()) {
-        return;
-    }
-    let Some(caller) = caller else {
-        return;
-    };
-    let (read_half, mut write_half) = stream.into_split();
-    let mut reader = BufReader::new(read_half);
-
-    // 1. Authenticate with `callback.hello` and ephemeral token.
-    let mut hello_line = Vec::new();
-    match tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        reader.read_until(b'\n', &mut hello_line),
-    )
-    .await
-    {
-        Ok(Ok(n)) if n > 0 && hello_line.len() <= FLOW_CALLBACK_MAX_BYTES => {}
-        _ => return,
-    }
-    let Ok(hello) = serde_json::from_slice::<Value>(&hello_line) else {
-        return;
-    };
-    let method_ok = hello.get("method").and_then(Value::as_str) == Some("callback.hello");
-    let token_ok = hello
-        .get("params")
-        .and_then(|p| p.get("token"))
-        .and_then(Value::as_str)
-        == Some(expected_token.as_str());
-    if !method_ok || !token_ok {
-        return;
-    }
-
-    // 2. Relay bounded control lines as `flow.callback` over the existing control channel.
-    loop {
-        let mut buf = Vec::new();
-        let Ok(n) = reader.read_until(b'\n', &mut buf).await else {
-            break;
-        };
-        if n == 0 {
-            break;
-        }
-        while matches!(buf.last(), Some(b'\n' | b'\r')) {
-            buf.pop();
-        }
-        if buf.len() > FLOW_CALLBACK_MAX_BYTES {
-            let err_line = json!({
-                "jsonrpc": "2.0",
-                "error": {
-                    "code": 413,
-                    "message": "flow.callback payload exceeds 65536 bytes."
-                }
-            });
-            let _ = write_half
-                .write_all(format!("{err_line}\n").as_bytes())
-                .await;
-            let _ = write_half.flush().await;
-            break;
-        }
-        let Ok(line) = String::from_utf8(buf) else {
-            break;
-        };
-        match caller("flow.callback", json!({"flow": flow, "line": line})).await {
-            Ok(answered) => {
-                if let Some(reply) = answered.get("line").and_then(Value::as_str) {
-                    if reply.len() > FLOW_CALLBACK_MAX_BYTES {
-                        break;
-                    }
-                    if write_half
-                        .write_all(format!("{reply}\n").as_bytes())
-                        .await
-                        .is_err()
-                    {
-                        break;
-                    }
-                    let _ = write_half.flush().await;
-                }
-            }
-            Err(_) => break,
-        }
-    }
+/// Takes away a flow's directories, which waits where it must for what ends with the flow.
+async fn taken_away(dir: Dir, scratch: Option<Scratch>) {
+    let _ = tokio::task::spawn_blocking(move || drop((dir, scratch))).await;
 }
 
 fn random_hex(bytes: usize) -> String {

@@ -2,48 +2,41 @@
 
 An epic of specs is held by this machine's daemon -- stood in by one of the test's own,
 listening on the test's socket -- on an exec slot of its own, so that `hmz run` killed outright
-leaves it going. An epic of driver objects is held by a private daemon of the calling process,
-which leaves nothing behind in this machine's daemon directory and goes as the epic ends.
+leaves it going.
 """
 
 from __future__ import annotations
 
-import asyncio
 import json
 import signal
 import subprocess
 import sys
-import tempfile
-import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from jsonschema import Draft7Validator, Draft202012Validator
 from referencing import Registry
 from referencing.jsonschema import DRAFT7
 
-import hmz.daemon._internal.places as _hmz_places
-from hmz.daemon._internal import where
-from hmz.flows import (
-    HarnessKind,
-    OutworlderAway,
-    ParamsError,
-)
-from hmz.sdk import Hmz, Refused
+import hmz.sdk._internal.places as _hmz_places
+from hmz.sdk import Ask, Hmz, Refused
 from hmz.sdk._internal.errors import (
     CostExceeded,
     DurationExceeded,
     EnvCommandFailed,
     HarnessThrottled,
+    OutworlderAway,
 )
 from hmz.sdk.client import Client
-from tests.support import fakes
 from tests.support.doubles_core import AGENT, install, write_flow
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+#: What a run here may spend, which none does.
+_BUDGET = {"cost": 1}
 
 #: Waits for a file `go`, then writes `done` and returns what it was asked.
 WAITS = """
@@ -153,29 +146,6 @@ async def unskilled(task, *, agents, envs, params, ctx):
 """
 
 
-#: A flow on fakes: asks its coder once and returns an object of its own, or raises.
-FAKED = """
-from hmz.flows import Agent, AgentCollection, EnvCollection, FlowParams, flow
-
-
-class Made:
-    def __init__(self, said):
-        self.said = said
-
-
-class Agents(AgentCollection):
-    coder: Agent
-
-
-@flow(agents=Agents, envs=EnvCollection, params=FlowParams)
-async def faked(task, *, agents, envs, params, ctx):
-    said = await agents["coder"].run(task, session=await agents["coder"].spawn())
-    if said == "break":
-        raise KeyError(said)
-    return Made(said)
-"""
-
-
 #: The lines of an epic's record, as prot states them.
 RECORD = (
     Path(__file__).resolve().parents[2]
@@ -210,31 +180,6 @@ def _recorded(epic: Path) -> list[dict[str, Any]]:
     return lines
 
 
-#: Writes `entered` as it is called, and returns.
-ENTERS = """
-from pathlib import Path
-
-from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
-
-
-@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)
-async def enters(task, *, agents, envs, params, ctx):
-    Path("entered").write_text(task)
-    return task
-"""
-
-#: Raises a cancellation of its own, saying the task.
-CANCELS = """
-import asyncio
-
-from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
-
-
-@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)
-async def cancels(task, *, agents, envs, params, ctx):
-    raise asyncio.CancelledError(task)
-"""
-
 #: A flow with a pool, whose params need a whole number.
 POOLED = """
 from hmz.flows import (
@@ -265,35 +210,6 @@ async def pooled(task, *, agents, envs, params, pools, ctx):
     return params.rounds
 """
 
-#: Writes `started` as it is called, then waits for a `go` nobody writes.
-STARTS = """
-import asyncio
-from pathlib import Path
-
-from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
-
-
-@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)
-async def starts(task, *, agents, envs, params, ctx):
-    Path("started").write_text(task)
-    while not Path("go").exists():
-        await asyncio.sleep(0.02)
-    Path("done").write_text(task)
-"""
-
-
-class _Held:
-    """Params whose reading, as an epic is checked, waits until it is let go of."""
-
-    def __init__(self) -> None:
-        self.read = threading.Event()
-        self.going = threading.Event()
-
-    def model_dump_json(self) -> str:
-        self.read.set()
-        self.going.wait(30)
-        return "{}"
-
 
 def _until(what: Callable[[], object], seconds: float = 30.0) -> bool:
     deadline = time.monotonic() + seconds
@@ -317,11 +233,6 @@ def _exec(flow: str, task: str) -> list[str]:
         "budget.cost=1",
         task,
     ]
-
-
-def _temporaries() -> set[str]:
-    """What is in this test's temporary directory, which a private daemon makes its own in."""
-    return {one.name for one in Path(tempfile.gettempdir()).iterdir()}
 
 
 def _running() -> list[dict[str, Any]]:
@@ -525,9 +436,14 @@ def test_hmz_run_killed_outright_leaves_its_epic_going_in_the_daemon(
         stderr=subprocess.PIPE,
     )
     try:
-        assert _until(
-            lambda: any(one["slot"].startswith("exec:") for one in _running())
+        held = _until(
+            lambda: (
+                going.poll() is not None
+                or any(one["slot"].startswith("exec:") for one in _running())
+            )
         )
+        assert going.poll() is None, going.communicate()
+        assert held
         going.send_signal(signal.SIGKILL)
         going.wait(30)
     finally:
@@ -594,149 +510,21 @@ def test_hmz_run_with_no_daemon_to_be_had_says_so(
         unwritable.chmod(0o700)
     del monkeypatch
 
-    assert ran.returncode == 1
-    assert ran.stderr.startswith("hmz: the daemon cannot be reached: ")
+    assert ran.returncode == 3
+    assert ran.stderr.startswith("hmz run: the daemon cannot be reached: ")
 
 
-async def test_run_fake_runs_through_a_private_daemon_that_leaves_nothing_behind(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_a_run_of_a_pooled_flow_refuses_params_that_are_not_its_own(
+    project: Path,
 ) -> None:
-    project = install(tmp_path, monkeypatch)
-    write_flow(project / ".hmz" / "flows", "faked", FAKED)
-    machine = where.at()
-    before = _temporaries()
-    coder = fakes.FakeAgentDriver(HarnessKind.CLAUDE, reply="built")
-
-    returned = await fakes.run_fake(
-        "@local/faked:faked", "build it", agents={"coder": coder}
-    )
-
-    # The object itself, not its JSON: the private daemon is in this process.
-    assert (type(returned).__name__, returned.said) == ("Made", "built")
-    assert coder.prompts == ["build it"]
-    with pytest.raises(KeyError):
-        await fakes.run_fake(
-            "@local/faked:faked",
-            "x",
-            agents={"coder": fakes.FakeAgentDriver(HarnessKind.CLAUDE, reply="break")},
-        )
-    # Nothing of this machine's daemon, and nothing of the private one's, is left.
-    assert not (machine / where.SOCKET).exists()
-    assert _temporaries() == before
-    assert Hmz(project).epics.all() == []
-
-
-def test_run_fake_given_up_on_as_it_is_checked_never_starts_its_flow(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = install(tmp_path, monkeypatch)
-    write_flow(project / ".hmz" / "flows", "enters", ENTERS)
-    where.at()
-    before = _temporaries()
-    held = _Held()
-
-    async def gives_up() -> None:
-        running = asyncio.create_task(
-            fakes.run_fake("@local/enters:enters", "x", params=cast("Any", held))
-        )
-        assert await asyncio.to_thread(held.read.wait, 30)
-        running.cancel()
-        # Its cancellation is taken up before the check is let go of: the loop runs what
-        # is ready in the order it was made ready, and the task was woken before this was.
-        await asyncio.sleep(0)
-        held.going.set()
-        with pytest.raises(asyncio.CancelledError):
-            await running
-
-    asyncio.run(gives_up())
-
-    # The program's executor drained as it ended, and still nothing entered the flow.
-    assert not (project / "entered").exists()
-    assert not [one for one in threading.enumerate() if one.name == "hmz-host"]
-    assert _temporaries() == before
-
-
-async def test_run_fake_of_a_pooled_flow_refuses_params_that_are_not_its_own(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = install(tmp_path, monkeypatch)
     write_flow(project / ".hmz" / "flows", "pooled", POOLED)
+    said: dict[str, Any] = {"envs": {"boxes": f"local/{project}"}, "budget": _BUDGET}
+    hmz = Hmz(project)
 
     # As the params it was given, and not its pool as an environment nobody declared.
-    with pytest.raises(ParamsError):
-        await fakes.run_fake("@local/pooled:pooled", "x", params={"rounds": "many"})
-    assert await fakes.run_fake("@local/pooled:pooled", "x", params={"rounds": 2}) == 2
-
-
-async def test_run_fake_raises_a_cancellation_its_flow_raised_as_the_flow_raised_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = install(tmp_path, monkeypatch)
-    write_flow(project / ".hmz" / "flows", "cancels", CANCELS)
-
-    with pytest.raises(asyncio.CancelledError, match="its own word"):
-        await fakes.run_fake("@local/cancels:cancels", "its own word")
-
-
-async def test_run_fake_given_up_on_as_its_flow_runs_forces_it_before_returning(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = install(tmp_path, monkeypatch)
-    write_flow(project / ".hmz" / "flows", "starts", STARTS)
-    where.at()
-    before = _temporaries()
-    running = asyncio.create_task(fakes.run_fake("@local/starts:starts", "x"))
-    assert await asyncio.to_thread(_until, (project / "started").exists)
-
-    running.cancel()
-
-    with pytest.raises(asyncio.CancelledError):
-        await running
-    assert not (project / "done").exists()
-    assert not [one for one in threading.enumerate() if one.name == "hmz-host"]
-    assert _temporaries() == before
-
-
-#: A flow whose one role asks for a mixin not every CLI serves, and whose params are typed.
-AIMS = """
-from hmz.flows import (
-    Agent,
-    AgentCollection,
-    EnvCollection,
-    FlowParams,
-    GoalCommandAgentMixin,
-    flow,
-)
-
-
-class Goaler(Agent, GoalCommandAgentMixin):
-    pass
-
-
-class Agents(AgentCollection):
-    worker: Goaler
-
-
-class Rounds(FlowParams):
-    rounds: int = 1
-
-
-@flow(agents=Agents, envs=EnvCollection, params=Rounds)
-async def aims(task, *, agents, envs, params, ctx):
-    return params.rounds
-"""
-
-
-async def test_run_fake_returns_once_no_host_of_its_private_daemon_is_left_on_a_thread(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = install(tmp_path, monkeypatch)
-    write_flow(project / ".hmz" / "flows", "aims", AIMS)
-
-    for _ in range(5):
-        assert await fakes.run_fake("@local/aims:aims", params={"rounds": 1}) == 1
-        # One left would read this machine's directory as the program's own again.
-        assert not [one for one in threading.enumerate() if one.name == "hmz-host"]
+    with pytest.raises(Refused, match="rounds"):
+        hmz.run("@local/pooled:pooled", "x", params={"rounds": "many"}, **said)
+    assert hmz.run("@local/pooled:pooled", "x", params={"rounds": 2}, **said).run() == 2
 
 
 #: A flow that asks its one `Outworlder` role for a review, which has a field with no default.
@@ -763,30 +551,61 @@ async def reviewed(task, *, agents, envs, params, ctx):
 """
 
 
-async def test_run_fake_tells_a_fake_outworlders_function_that_a_schema_is_asked(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+class _Reviewer:
+    """Somebody outside the run, who refuses whatever they are asked to review."""
+
+    def __init__(self) -> None:
+        self.asks: list[Ask] = []
+
+    def away_for(self, role: str) -> bool:
+        del role
+        return False
+
+    async def run(self, ask: Ask, role: str) -> dict[str, Any]:
+        del role
+        self.asks.append(ask)
+        return {"ok": False, "notes": f"not {ask.prompt}"}
+
+
+def test_an_outworlder_is_told_the_schema_its_answer_is_a_value_of(
+    project: Path,
 ) -> None:
-    project = install(tmp_path, monkeypatch)
     write_flow(project / ".hmz" / "flows", "reviewed", REVIEWED)
-    given: list[Any] = []
+    human = _Reviewer()
 
-    def reply(prompt: str, *, output_schema: Any = None) -> dict[str, Any] | str:
-        given.append(output_schema)
-        if output_schema is not None:
-            return {"ok": False, "notes": f"not {prompt}"}
-        return "fine"
-
-    human = fakes.FakeOutworlder(reply)
-    nobody = fakes.FakeOutworlder()
-
-    said = await fakes.run_fake("@local/reviewed:reviewed", "this", outworlder=human)
-    # Nothing scripted answers a schema with nothing, at once, rather than three times over
-    # with text that is no value of it.
-    with pytest.raises(OutworlderAway, match="a Review"):
-        await fakes.run_fake("@local/reviewed:reviewed", "this", outworlder=nobody)
+    said = (
+        Hmz(project)
+        .run("@local/reviewed:reviewed", "this", outworlder=human, budget=_BUDGET)
+        .run()
+    )
 
     assert said == {"ok": False, "notes": "not this"}
     # The schema itself: the model is the flow's, which only the host holds.
-    assert given == [human.asks[0].schema]
-    assert given[0]["title"] == "Review"
-    assert [ask.errors for ask in nobody.asks] == [()]
+    (ask,) = human.asks
+    assert ask.schema is not None
+    assert ask.schema["title"] == "Review"
+
+
+class _Leaves(_Reviewer):
+    """Somebody who is asked, and goes away over it."""
+
+    async def run(self, ask: Ask, role: str) -> dict[str, Any]:
+        await super().run(ask, role)
+        raise OutworlderAway
+
+
+@pytest.mark.usefixtures("daemon")
+def test_an_outworlder_who_leaves_is_asked_once_and_named_what_was_asked(
+    project: Path,
+) -> None:
+    write_flow(project / ".hmz" / "flows", "reviewed", REVIEWED)
+    human = _Leaves()
+
+    with pytest.raises(OutworlderAway, match="a Review"):
+        (
+            Hmz(project)
+            .run("@local/reviewed:reviewed", "this", outworlder=human, budget=_BUDGET)
+            .run()
+        )
+
+    assert [ask.errors for ask in human.asks] == [()]

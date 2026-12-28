@@ -12,6 +12,7 @@ from hmz.coganchor.machines.docker import CPUS, GPUS, MEMORY, bound
 from hmz.coganchor.machines.swarm import Node, Unplaced, nodes, services, swarm_of
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE, SUPERVISED
 from hmz.coganchor.transport import Endpoint
+from tests.support.coganchor.machines import operands
 
 if TYPE_CHECKING:
     from tests.support.coganchor.machines import Handshake, Runs
@@ -324,6 +325,18 @@ def test_a_service_of_one_task_is_created_and_reached_where_it_landed(
     assert handshake.asked == [anchor]
 
 
+@pytest.mark.parametrize("image", ["--quiet", "--replicas=9", "--mount"])
+def test_an_image_is_never_read_as_an_option(
+    runs: Runs, handshake: Handshake, image: str
+) -> None:
+    a_swarm(runs, task("running"))
+
+    SwarmConfig(image=image, workspace="/srv/w").create().start()
+
+    (made,) = runs.called("service", "create")
+    assert operands(made, "service", "create")[:2] == [image, "/bin/sh"]
+
+
 def test_a_task_with_no_gpus_is_handed_none_by_the_runtime(
     runs: Runs, handshake: Handshake
 ) -> None:
@@ -520,6 +533,22 @@ def test_a_task_stopped_and_started_again_is_a_service_of_its_own(
     assert len(runs.called("service", "create")) == 2
     assert first.shadow != second.shadow
     machine.stop()
+
+
+def test_a_service_that_is_not_removed_is_told_of_and_removed_again(
+    runs: Runs, handshake: Handshake
+) -> None:
+    a_swarm(runs, task("running"))
+    machine = SwarmConfig(workspace="/w").create()
+    machine.start()
+    runs.on("service", "rm", status=1, err="rpc error: the swarm has no leader")
+
+    assert "has no leader" in (machine.stop() or "")
+
+    runs.on("service", "rm", status=1, err="Error: No such service: svc")
+    assert machine.stop() is None
+    assert machine.stop() is None
+    assert len(runs.called("service", "rm", "svc")) == 2
 
 
 def test_stopping_removes_the_service_once(runs: Runs, handshake: Handshake) -> None:

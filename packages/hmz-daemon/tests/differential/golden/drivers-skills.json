@@ -1,0 +1,239 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "harnesses.skills",
+   "params": {},
+   "result": {
+    "harnesses": [
+     {
+      "aliases": [
+       "claude",
+       "claude-code"
+      ],
+      "folders": [
+       "<root>/claude/skills"
+      ],
+      "harness": "claude",
+      "installed": true
+     },
+     {
+      "aliases": [
+       "agy",
+       "antigravity"
+      ],
+      "folders": [
+       "<root>/home/.gemini/antigravity-cli/skills"
+      ],
+      "harness": "agy",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "codex"
+      ],
+      "folders": [
+       "<root>/home/.codex/skills",
+       "<root>/home/.agents/skills"
+      ],
+      "harness": "codex",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "dsh",
+       "deepseek-harness"
+      ],
+      "folders": [],
+      "harness": "dsh",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "grok",
+       "grok-build",
+       "grokbuild"
+      ],
+      "folders": [
+       "<root>/home/.grok/skills",
+       "<root>/home/.agents/skills",
+       "<root>/home/.claude/skills",
+       "<root>/home/.cursor/skills"
+      ],
+      "harness": "grok",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "kimi",
+       "kimi-code"
+      ],
+      "folders": [
+       "<root>/home/.kimi-code/skills",
+       "<root>/home/.agents/skills"
+      ],
+      "harness": "kimi",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "pi"
+      ],
+      "folders": [
+       "<root>/home/.pi/agent/skills",
+       "<root>/home/.agents/skills"
+      ],
+      "harness": "pi",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "omp",
+       "oh-my-pi"
+      ],
+      "folders": [
+       "<root>/home/.omp/agent/skills",
+       "<root>/home/.agents/skills"
+      ],
+      "harness": "omp",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "qwen",
+       "qwen-code"
+      ],
+      "folders": [
+       "<root>/home/.qwen/skills",
+       "<root>/home/.agents/skills"
+      ],
+      "harness": "qwen",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "opencode"
+      ],
+      "folders": [
+       "<root>/config/opencode/skills",
+       "<root>/config/opencode/skill",
+       "<root>/home/.agents/skills",
+       "<root>/home/.claude/skills"
+      ],
+      "harness": "opencode",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "mimo",
+       "mimocode",
+       "mimo-code"
+      ],
+      "folders": [
+       "<root>/config/mimocode/skills",
+       "<root>/config/mimocode/skill",
+       "<root>/home/.agents/skills"
+      ],
+      "harness": "mimo",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "cursor-agent",
+       "cursor-cli"
+      ],
+      "folders": [
+       "<root>/home/.cursor/skills",
+       "<root>/config/cursor/skills"
+      ],
+      "harness": "cursor-agent",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "mcode",
+       "minimax",
+       "minimax-code"
+      ],
+      "folders": [
+       "<root>/home/.minimax/skills",
+       "<root>/home/.agents/skills",
+       "<root>/home/.claude/skills",
+       "<root>/home/.codex/skills"
+      ],
+      "harness": "mcode",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "devin",
+       "devin-cli"
+      ],
+      "folders": [
+       "<root>/config/devin/skills",
+       "<root>/home/.agents/skills",
+       "<root>/home/.codeium/*/skills",
+       "<root>/home/.claude/skills",
+       "<root>/home/.copilot/skills",
+       "<root>/home/.codex/skills",
+       "<root>/home/.kiro/skills"
+      ],
+      "harness": "devin",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "litellm"
+      ],
+      "folders": [],
+      "harness": "litellm",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "acp"
+      ],
+      "folders": [],
+      "harness": "acp",
+      "installed": false
+     },
+     {
+      "aliases": [
+       "mine"
+      ],
+      "folders": [],
+      "harness": "mine",
+      "installed": false
+     }
+    ]
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n[clis]\nmine = [\"mine\", \"--acp\"]\nclaude = [\"x\"]\nbad = \"x\"\n"
+  }
+ },
+ "told": []
+}

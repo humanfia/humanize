@@ -1,17 +1,17 @@
 """`settings.toml` against `protocol/daemon/schemas/settings.schema.json`, which is normative.
 
-The schema is checked as a schema; the file every writer of the settings writes, into a home
-of the test's own, is checked against it; and the keys the schema names are checked against the
-keys the code reads and writes, in both directions: a key one side has and the other has not is
-a defect of the schema.
+The schema is checked as a schema; the file the daemon and each program beside it writes, into
+a home of the test's own, is checked against it; and the keys the schema names are checked
+against the keys written and the ones a person alone writes, in both directions: a key one side
+has and the other has not is a defect of the schema.
 """
 
 from __future__ import annotations
 
+import ast
 import dataclasses
-import importlib
-import inspect
 import json
+import re
 import tomllib
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -19,48 +19,116 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from jsonschema import Draft202012Validator
 
-from hmz.coganchor import backends, nous
-from hmz.coganchor.machines import store
-from hmz.daemon._internal import settings as kept
-from hmz.daemon._internal.model import machines
-from hmz.daemon._internal.model.look import APPEARANCES
-from hmz.daemon._internal.model.notices import KINDS
-from hmz.daemon._internal.model.nous import POLICIES as WAITS
-from hmz.daemon._internal.model.nous import Graph, Node, Nous, chain
-from hmz.daemon._internal.places import config
-from hmz.daemon._internal.reach.daemons import Daemons
-from hmz.daemon._internal.words import LANGUAGES
-from hmz.daemon.api import settings as written
-from hmz.runtime import Hmz
-from hmz.runtime.kept import Runs
-from hmz.runtime.settings import POLICIES, Settings, Target
+from hmz.coganchor import backends
+from hmz.sdk._internal import settings as kept
+from hmz.sdk._internal.model.notices import KINDS
+from hmz.sdk._internal.model.nous import POLICIES as WAITS
+from hmz.sdk._internal.places import config
+from hmz.sdk._internal.reach.daemons import Daemons
+from hmz.sdk.client import Client
+from hmz.sdk.families.settings import Target
 from hmz.tui import own
+from hmz.tui._internal.model.look import APPEARANCES
+from hmz.tui._internal.words import LANGUAGES
+from tests.support.doubles_core import AGENT, install, write_flow
+from tests.support.homes import QUIET
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-#: The schema, as prot publishes it.
-SCHEMA = (
-    Path(__file__).resolve().parents[2] / "protocol/daemon/schemas/settings.schema.json"
-)
+pytestmark = pytest.mark.usefixtures("daemon")
 
-#: The top-level keys hmz reads and never writes -- `sandbox` and `envs`, and `fallbacks`, which
-#: an earlier release wrote -- each with the module that reads it.
+#: The checkout this is in.
+ROOT = Path(__file__).resolve().parents[2]
+
+#: The schema, as prot publishes it.
+SCHEMA = ROOT / "protocol/daemon/schemas/settings.schema.json"
+
+#: The top-level keys Humanize reads and never writes, `fallbacks` one an earlier release
+#: wrote, each with the file and the test that hold what is read of it.
 UNWRITTEN = {
-    "sandbox": "hmz.coganchor.fence",
-    "envs": "hmz.daemon.methods",
-    "fallbacks": "hmz.coganchor.nous",
-    "releases": "hmz.coganchor.releases",
-    "prices": "hmz.coganchor.prices",
-    "strict_cost_caps": "hmz.runtime.runner",
-    "scan_harnesses": "hmz.daemon.api.nous",
-    "sessions_in_epic": "hmz.coganchor.agents.base",
-    "watchdog": "hmz.coganchor.agents.watchdog",
-    "name": "hmz.daemon._internal.reach.link",
-    "ssh_reuse": "hmz.daemon._internal.reach.ssh",
-    "coganchor": "hmz.coganchor.binary",
-    "runtimes": "hmz.daemon._internal.settings",
+    "sandbox": (
+        "tests/integration/test_daemon_cli_notices.py",
+        "test_ai_chan_is_talked_to_renamed_and_forgotten",
+    ),
+    "envs": (
+        "tests/integration/test_core_settings_read.py",
+        "test_a_session_admitted_by_a_secret_has_a_terminal_only_where_the_setting_is_true",
+    ),
+    "fallbacks": (
+        "packages/hmz-coganchor/tests/unit/test_nous.py",
+        "test_the_old_fallbacks_are_read_as_then_and_dropped_at_the_next_write",
+    ),
+    "releases": (
+        "tests/integration/test_daemon_cli.py",
+        "test_a_daemon_asked_for_the_newest_release_learns_it_before_it_says_hello",
+    ),
+    "prices": (
+        "tests/integration/test_core_exec.py",
+        "test_a_price_that_is_not_a_number_refuses_the_run_before_its_first_turn",
+    ),
+    "strict_cost_caps": (
+        "tests/integration/test_core_exec.py",
+        "test_strict_cost_caps_refuse_a_route_nobody_prices_before_any_agent_starts",
+    ),
+    "scan_harnesses": (
+        "tests/integration/test_core_settings_read.py",
+        "test_a_daemon_asks_each_harness_what_it_runs_as_it_starts_unless_told_not_to",
+    ),
+    "sessions_in_epic": (
+        "tests/integration/test_core_conversations.py",
+        "test_a_kept_session_the_clis_home_went_on_with_is_not_put_back",
+    ),
+    "watchdog": (
+        "packages/hmz-drivers/tests/integration/test_agents_codex.py",
+        "test_a_turn_that_has_gone_silent_is_ended_by_the_watchdog",
+    ),
+    "name": (
+        "tests/integration/test_core_settings_read.py",
+        "test_a_client_that_gives_no_name_goes_by_the_one_set_or_the_login_name",
+    ),
+    "ssh_reuse": (
+        "tests/integration/test_reach_carriers.py",
+        "test_ssh_reaches_connect_stdio_spliced_to_the_daemon_there",
+    ),
+    "connector": (
+        "packages/hmz-cli/tests/unit/test_meta_and_control.py",
+        "test_the_setting_connector_names_the_program_before_the_path_does",
+    ),
+    "coganchor": (
+        "packages/hmz-coganchor/tests/unit/test_binary.py",
+        "test_the_variable_chooses_a_file",
+    ),
+    "runtimes": (
+        "tests/integration/test_core_settings_read.py",
+        "test_a_runtime_written_under_the_old_name_of_the_table_is_read",
+    ),
 }
+
+#: When an epic may go to a backup target unasked.
+WHEN = {"session", "interval", "end"}
+
+#: A flow of one agent and a parameter, for the workspace to be set up with.
+GOES = """
+from hmz.flows import Agent, AgentCollection, Env, EnvCollection, FlowParams, flow
+
+
+class Agents(AgentCollection):
+    builder: Agent
+
+
+class Envs(EnvCollection):
+    work: Env
+
+
+class Params(FlowParams):
+    rounds: int = 1
+
+
+@flow(agents=Agents, envs=Envs, params=Params)
+async def goes(task, *, agents, envs, params, ctx):
+    return task
+"""
 
 #: The documents the suite writes by hand as fixtures, beside what the writers write.
 FIXTURES = (
@@ -88,51 +156,107 @@ def _props(node: Mapping[str, Any]) -> set[str]:
     return set(cast("dict[str, Any]", node["properties"]))
 
 
+@pytest.fixture
+def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    return install(tmp_path, monkeypatch)
+
+
 def _written(workspace: Path) -> dict[str, Any]:
     """The file once every writer of the settings has written what it writes."""
-    here = Settings(workspace)
-    here.detailing(on=True)
-    here.answers(enable_sentry=False)
-    here.ai_chan = "claude/opus"
-    here.every_epic = True
-    here.harness_sessions = True
-    here.chat_prefer = "flow"
-    here.chat_agent = Runs("claude/opus:high", "work")
-    here.back_up_to(
-        [Target("main", "git@example.com:me/epics.git", policies=("session", "end"))],
-        ["main"],
-    )
-    here.remember(
-        "goal",
-        {"builder": Runs("codex/gpt-5:auto")},
-        {"work": "local/x"},
-        {"rounds": 3},
-        {"duration": "PT1H", "cost": 5.0, "output_tokens": 1000, "graceful": True},
-        profile_flow=True,
-        profile_environment=True,
-        backup=["main"],
-    )
-    other = workspace.parent / "other"
-    other.mkdir()
-    Settings(other).keeps()
-    nous.put(Nous("claude/opus", tries=2, then=chain(["codex/gpt-5"])))
-    nous.put(
-        Nous(
-            "pool",
-            graph=Graph(
-                "a",
-                (
-                    Node(
-                        "a",
-                        balance="shuffle",
-                        among=(("claude/opus", 2), ("codex/gpt-5", 1)),
-                        on=(("*", "b"),),
-                    ),
-                    Node("b", use="claude/sonnet"),
-                ),
-            ),
+    write_flow(workspace / ".hmz" / "flows", "goes", GOES)
+    at = str(workspace.resolve())
+    with Client.local() as hmz:
+        hmz.settings.set(
+            workspace=at,
+            chat=f"{AGENT}:high",
+            prefer="flow",
+            details=True,
+            harness_sessions=True,
+            reports=False,
+            backup={
+                "targets": [
+                    Target(
+                        "main",
+                        "git@example.com:me/epics.git",
+                        "main",
+                        ("session", "end"),
+                        30,
+                    ).sent()
+                ],
+                "defaults": ["main"],
+            },
+            listen=["tcp://127.0.0.1:0", "p2p"],
+            ice_servers=[
+                {"urls": ["stun:stun.example.com:3478"]},
+                {
+                    "urls": ["turn:turn.example.com"],
+                    "username": "u",
+                    "credential": "c",
+                },
+            ],
         )
-    )
+        # What a frontend keeps of its own, through the daemon: its notices and its look; and
+        # how a flow given by its path is set up, which only the daemon writes for it.
+        hmz.call(
+            "settings.set",
+            {
+                "workspace": at,
+                "every_epic": True,
+                "ai_chan": AGENT,
+                "notifications": {"kinds": {"done": False}, "system": True},
+                "look": {"theme": "humanize", "appearance": "dark", "language": "en"},
+                "flow": "./flows/review.py:main",
+                "remembered": {
+                    "agents": {"coder": f"{AGENT}:high"},
+                    "envs": {"box": "local/srv"},
+                    "params": {"rounds": 2},
+                    "budget": {"duration": "PT30M", "cost": "Infinity"},
+                    "profile_environment": True,
+                    "backup": [],
+                },
+            },
+        )
+        # And how a flow on offer is.
+        hmz.call(
+            "flows.setup",
+            {
+                "workspace": at,
+                "flow": "@local/goes",
+                "agents": {"builder": "codex/gpt-5:auto"},
+                "envs": {"work": "local/x"},
+                "params": {"rounds": 3},
+                "budget": {"cost": 5, "duration": 3600},
+                "profile_flow": True,
+                "backup": ["main"],
+            },
+        )
+        hmz.nous.set("claude/opus", tries=2, then=["codex/gpt-5"])
+        hmz.nous.set(
+            "pool",
+            graph={
+                "start": "a",
+                "nodes": [
+                    {
+                        "id": "a",
+                        "balance": "shuffle",
+                        "among": [
+                            {"nous": "claude/opus", "weight": 2},
+                            {"nous": "codex/gpt-5", "weight": 1},
+                        ],
+                        "on": {"*": "b"},
+                    },
+                    {"id": "b", "use": "claude/sonnet"},
+                ],
+            },
+        )
+        for driver, fields in (
+            ("ssh", {"host": "gpu.example", "user": "me", "port": 22}),
+            ("docker", {"image": "python:3.12", "gpus": ["0"]}),
+            ("swarm", {"image": "python:3.12", "constraints": ["node.role==worker"]}),
+            ("slurm", {"partition": "gpu", "time": "1:00:00"}),
+            ("apple-container", {"image": "python:3.12"}),
+        ):
+            hmz.runtimes.set(driver, "r1", fields)
     # An added harness that declared what it needs is kept as a mapping by the next write.
     kept.changes(
         lambda held: held.update(
@@ -146,50 +270,12 @@ def _written(workspace: Path) -> dict[str, Any]:
         )
     )
     backends.remember("", ["my-agent", "--acp"])
-    for driver, fields in (
-        (machines.SSH, {"host": "gpu.example", "user": "me", "port": 22}),
-        (machines.DOCKER, {"image": "python:3.12", "gpus": ["0"]}),
-        (
-            machines.SWARM,
-            {"image": "python:3.12", "constraints": ["node.role==worker"]},
-        ),
-        (machines.APPLE_CONTAINER, {"image": "python:3.12"}),
-        (machines.SLURM, {"partition": "gpu", "time": "1:00:00"}),
-    ):
-        store.add(machines.new(driver, "r1", **fields))
     Daemons().write(
         "box",
         {
             "routes": ["ssh://box", "tcp://box:7000"],
             "secret": "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567",
         },
-    )
-    # What a frontend keeps of its own, through the daemon: its notices and its look; and
-    # how a flow given by its path is set up, which only the daemon writes for it.
-    written.write(
-        Hmz(workspace),
-        {
-            "notifications": {"kinds": {"done": False}, "system": True},
-            "look": {"theme": "humanize", "appearance": "dark", "language": "en"},
-            "flow": "./flows/review.py:main",
-            "remembered": {
-                "agents": {"coder": "claude@work/opus:high"},
-                "envs": {"box": "local/srv"},
-                "params": {"rounds": 2},
-                "budget": {"duration": "PT30M", "cost": "Infinity"},
-                "profile_environment": True,
-                "backup": [],
-            },
-        },
-    )
-    kept.changes(
-        lambda held: held.update(
-            listen=["tcp://127.0.0.1:0", "p2p"],
-            ice_servers=[
-                {"urls": "stun:stun.example.com:3478"},
-                {"urls": ["turn:turn.example.com"], "username": "u", "credential": "c"},
-            ],
-        )
     )
     with (config() / "settings.toml").open("rb") as file:
         return tomllib.load(file)
@@ -203,10 +289,7 @@ def test_the_schema_is_a_2020_12_schema() -> None:
     assert schema["$schema"] == "https://json-schema.org/draft/2020-12/schema"
 
 
-def test_what_every_writer_writes_is_valid(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    workspace.mkdir()
-
+def test_what_every_writer_writes_is_valid(workspace: Path) -> None:
     assert _errors(_written(workspace)) == []
 
 
@@ -215,17 +298,25 @@ def test_what_the_suite_writes_by_hand_is_valid(fixture: str) -> None:
     assert _errors(tomllib.loads(fixture)) == []
 
 
-def test_the_schema_names_the_top_level_keys_the_code_has(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    workspace.mkdir()
-    read = {
-        key
-        for key, module in UNWRITTEN.items()
-        if f'"{key}"' in inspect.getsource(importlib.import_module(module))
-    }
+def test_the_schema_names_the_top_level_keys_there_are(workspace: Path) -> None:
+    written = set(_written(workspace))
 
-    assert read == set(UNWRITTEN)
-    assert _props(_schema()) == set(_written(workspace)) | read
+    assert _props(_schema()) == written | set(UNWRITTEN)
+    # But for what the suite itself writes, so that the daemon fetches nothing.
+    assert written & set(UNWRITTEN) <= {"runtimes", *tomllib.loads(QUIET)}
+
+
+@pytest.mark.parametrize("key", UNWRITTEN)
+def test_a_key_nothing_writes_is_held_by_the_test_named_beside_it(key: str) -> None:
+    file, name = UNWRITTEN[key]
+    source = (ROOT / file).read_text(encoding="utf-8")
+    (held,) = (
+        one
+        for one in ast.parse(source).body
+        if isinstance(one, ast.FunctionDef) and one.name == name
+    )
+
+    assert re.search(rf"\b{key}\b", ast.get_source_segment(source, held) or "")
 
 
 #: A settings file an earlier release wrote, each runtime as its driver's own record held it.
@@ -270,9 +361,7 @@ def test_a_runtime_of_any_driver_is_its_config_beside_humanizes_own() -> None:
     assert _errors({"runtimes": {"toy": {"t": {"workdir": "relative"}}}}) != []
 
 
-def test_the_nested_keys_are_the_codes(tmp_path: Path) -> None:
-    workspace = tmp_path / "ws"
-    workspace.mkdir()
+def test_the_nested_keys_are_the_codes(workspace: Path) -> None:
     written = _written(workspace)
     schema = _schema()
     top, defs = schema["properties"], schema["$defs"]
@@ -285,8 +374,6 @@ def test_the_nested_keys_are_the_codes(tmp_path: Path) -> None:
     assert set(top["tui"]["properties"]["appearance"]["enum"]) == set(APPEARANCES)
     assert set(top["tui"]["properties"]["language"]["enum"]) == {"", *LANGUAGES}
     assert set(defs["policy"]["enum"]) == {one.name for one in WAITS}
-    assert set(defs["target"]["properties"]["policies"]["items"]["enum"]) == set(
-        POLICIES
-    )
-    assert _props(defs["target"]) == set(Target._fields)
+    assert set(defs["target"]["properties"]["policies"]["items"]["enum"]) == WHEN
+    assert _props(defs["target"]) == {one.name for one in dataclasses.fields(Target)}
     assert "machines.drivers" in top["machines"]["description"]

@@ -37,10 +37,6 @@ linux = pytest.mark.skipif(
     sys.platform != "linux",
     reason="a fake container is this machine, which says it is not the linux one promised",
 )
-not_linux = pytest.mark.skipif(
-    sys.platform == "linux",
-    reason="a fake container on linux says linux, as promised, so it is not refused",
-)
 
 
 @pytest.fixture
@@ -232,7 +228,10 @@ def test_a_container_is_started_reached_and_removed(
     assert ["rm", "--force", "cid-held"] in far.calls("docker")
 
 
-@not_linux
+@pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="a fake container on linux says linux, as promised, so it is not refused",
+)
 def test_a_container_that_is_not_linux_is_refused_and_removed(
     far: Fakes, workspace: Path
 ) -> None:
@@ -375,7 +374,10 @@ def test_a_swarm_task_is_created_reached_on_its_node_and_removed(
     assert ["service", "rm", "svc-1"] in far.calls("docker")
 
 
-@not_linux
+@pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="a fake container on linux says linux, as promised, so it is not refused",
+)
 def test_a_swarm_task_that_is_not_linux_is_refused_and_removed(
     far: Fakes, workspace: Path
 ) -> None:
@@ -507,7 +509,10 @@ def test_an_apple_container_is_started_reached_and_deleted(
     assert not far.calls("docker")
 
 
-@not_linux
+@pytest.mark.skipif(
+    sys.platform != "darwin",
+    reason="a fake container on linux says linux, as promised, so it is not refused",
+)
 def test_an_apple_container_that_is_not_linux_is_refused_and_deleted(
     far: Fakes, workspace: Path
 ) -> None:

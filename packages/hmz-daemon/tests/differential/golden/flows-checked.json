@@ -1,0 +1,405 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "flows.check takes no task."
+   },
+   "method": "flows.check",
+   "params": {
+    "flow": "@local/one",
+    "task": "t",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/one needs an agent for 'worker'; specify each with -a ROLE=CLI/MODEL:EFFORT"
+   },
+   "method": "flows.check",
+   "params": {
+    "flow": "@local/one",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/one requires a budget: specify with -p budget.cost=...,budget.duration=...,budget.output_tokens=..."
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "dsh/deepseek-v4-pro:max"
+    },
+    "flow": "@local/one",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "dsh/deepseek-v4-pro:max"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "flow": "@local/one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "backup": [],
+    "budget": {
+     "cost": null,
+     "duration": "PT1M",
+     "graceful": true,
+     "output_tokens": null
+    },
+    "declared": {
+     "agents": [
+      {
+       "auto": false,
+       "clis": [
+        "dsh",
+        "litellm"
+       ],
+       "harness": "",
+       "multiple": false,
+       "name": "worker",
+       "permission": {
+        "granular": [],
+        "network": true,
+        "preset": "workspace-write"
+       },
+       "required": true,
+       "skills": []
+      }
+     ],
+     "description": "all of one",
+     "envs": [
+      {
+       "auto": true,
+       "capabilities": [
+        "FilesEnvMixin",
+        "ScratchDirEnvMixin",
+        "ShellEnvMixin",
+        "SubdirEnvMixin",
+        "TemporaryClonedDirEnvMixin"
+       ],
+       "cpu": 0,
+       "driver": "",
+       "gpu": 0,
+       "gpu_memory": 0,
+       "image": "",
+       "memory": "<int>",
+       "name": "repo",
+       "pool": false,
+       "required": true
+      }
+     ],
+     "name": "@local/one",
+     "params": {
+      "additionalProperties": false,
+      "description": "What it takes.",
+      "properties": {
+       "rounds": {
+        "default": 3,
+        "description": "how many rounds",
+        "minimum": 1,
+        "type": "integer"
+       },
+       "title": {
+        "default": "none",
+        "type": "string"
+       }
+      },
+      "title": "Params",
+      "type": "object"
+     },
+     "ref": "one:main",
+     "remembered": {
+      "agents": {},
+      "backup": null,
+      "budget": {},
+      "envs": {},
+      "params": {},
+      "profile_environment": false,
+      "profile_flow": false
+     },
+     "resumable": false,
+     "resumed": "",
+     "resumes": false
+    },
+    "flow": "@local/one",
+    "holders": {
+     "worker": [
+      {
+       "holder": "start",
+       "route": "dsh/deepseek-v4-pro:max (via worker)"
+      }
+     ]
+    },
+    "names": {
+     "worker": "<agent 1>"
+    },
+    "ref": "one:main",
+    "strict_cost_caps": {
+     "accounted": false,
+     "by": "default",
+     "on": false
+    },
+    "unreadable": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "one:main: 1 validation error for Params\nrounds\n  Input should be greater than or equal to 1 [type=greater_than_equal, input_value=0, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/greater_than_equal"
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "dsh/deepseek-v4-pro:max"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "flow": "@local/one",
+    "params": {
+     "rounds": 0
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/one: 'repo' is the workspace the run started in and cannot be set with -e"
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "dsh/deepseek-v4-pro:max"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "envs": {
+     "repo": "local"
+    },
+    "flow": "@local/one",
+    "params": {
+     "rounds": 2
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/one does not support resuming, so there is no run to resume"
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "dsh/deepseek-v4-pro:max"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "flow": "@local/one",
+    "resume": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "claude/x"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "flow": "@local/one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "backup": [],
+    "budget": {
+     "cost": null,
+     "duration": "PT1M",
+     "graceful": true,
+     "output_tokens": null
+    },
+    "declared": {
+     "agents": [
+      {
+       "auto": false,
+       "clis": [
+        "dsh",
+        "litellm"
+       ],
+       "harness": "",
+       "multiple": false,
+       "name": "worker",
+       "permission": {
+        "granular": [],
+        "network": true,
+        "preset": "workspace-write"
+       },
+       "required": true,
+       "skills": []
+      }
+     ],
+     "description": "all of one",
+     "envs": [
+      {
+       "auto": true,
+       "capabilities": [
+        "FilesEnvMixin",
+        "ScratchDirEnvMixin",
+        "ShellEnvMixin",
+        "SubdirEnvMixin",
+        "TemporaryClonedDirEnvMixin"
+       ],
+       "cpu": 0,
+       "driver": "",
+       "gpu": 0,
+       "gpu_memory": 0,
+       "image": "",
+       "memory": "<int>",
+       "name": "repo",
+       "pool": false,
+       "required": true
+      }
+     ],
+     "name": "@local/one",
+     "params": {
+      "additionalProperties": false,
+      "description": "What it takes.",
+      "properties": {
+       "rounds": {
+        "default": 3,
+        "description": "how many rounds",
+        "minimum": 1,
+        "type": "integer"
+       },
+       "title": {
+        "default": "none",
+        "type": "string"
+       }
+      },
+      "title": "Params",
+      "type": "object"
+     },
+     "ref": "one:main",
+     "remembered": {
+      "agents": {},
+      "backup": null,
+      "budget": {},
+      "envs": {},
+      "params": {},
+      "profile_environment": false,
+      "profile_flow": false
+     },
+     "resumable": false,
+     "resumed": "",
+     "resumes": false
+    },
+    "flow": "@local/one",
+    "holders": {
+     "worker": [
+      {
+       "holder": "start",
+       "route": "claude/x (via worker)"
+      }
+     ]
+    },
+    "names": {
+     "worker": "<agent 2>"
+    },
+    "ref": "one:main",
+    "strict_cost_caps": {
+     "accounted": false,
+     "by": "default",
+     "on": false
+    },
+    "unreadable": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/one has no agent role 'nobody'; available roles are 'worker'"
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "nobody": "dsh/deepseek-v4-pro"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "flow": "@local/one",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/one: 'worker' names no dsh account called 'work'; make it on the accounts page of /settings"
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "dsh@work/deepseek-v4-pro"
+    },
+    "budget": {
+     "duration": "<int>"
+    },
+    "flow": "@local/one",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

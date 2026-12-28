@@ -78,6 +78,7 @@ __all__ = [
     "due",
     "placed",
     "price",
+    "published",
     "read",
     "ready",
     "refresh",
@@ -797,6 +798,19 @@ def _dollars(tokens: float, rate: float) -> float:
     return tokens * (rate / _MILLION)
 
 
+def published(document: Mapping[str, Any]) -> Listing:
+    """The prices of a list in the form its source publishes it, read from no file.
+
+    Args:
+      document: The whole document. One that is no price list, an empty one among them,
+        prices nothing.
+
+    Raises:
+      PriceError: If it prices a model at something not a finite number.
+    """
+    return Listing(_index_of(_trim(dict(document), "", "") or {}))
+
+
 def read() -> Listing:
     """The price list as it is kept now, read once: what a run prices by for its whole life.
 
@@ -1481,7 +1495,15 @@ def _read(kept: pathlib.Path) -> Mapping[str, Price]:
       PriceError: If it prices a model at something not a finite number, which a list kept
         before such a list was refused may.
     """
-    held = _held(kept)
+    try:
+        return _index_of(_held(kept))
+    except PriceError as why:
+        msg = f"the price list kept at {kept} {why}, or delete it"
+        raise PriceError(msg) from None
+
+
+def _index_of(held: Mapping[str, Any]) -> Mapping[str, Price]:
+    """The lookup of a price list as it is kept, every model under every spelling of it."""
     models: object = held.get("models")
     if not isinstance(models, dict):
         return _NOTHING
@@ -1492,16 +1514,12 @@ def _read(kept: pathlib.Path) -> Mapping[str, Price]:
         model = cast("dict[str, Any]", one)
         said: object = model.get("tiers")
         lines = cast("dict[str, Any]", said) if isinstance(said, dict) else {}
-        try:
-            rates = _rates_of(named, model.get("per_million"))
-            tiers = {
-                int(line): tier
-                for line, one in lines.items()
-                if line.isdigit() and int(line) > 0 and (tier := _rates_of(named, one))
-            }
-        except PriceError as why:
-            msg = f"the price list kept at {kept} {why}, or delete it"
-            raise PriceError(msg) from None
+        rates = _rates_of(named, model.get("per_million"))
+        tiers = {
+            int(line): tier
+            for line, one in lines.items()
+            if line.isdigit() and int(line) > 0 and (tier := _rates_of(named, one))
+        }
         if not rates:
             continue
         priced = Price(

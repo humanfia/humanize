@@ -5,7 +5,7 @@ description: "Find your way around `hmz`, the full-screen terminal interface: it
 
 # The terminal interface
 
-Run `hmz` in a project folder to open the terminal interface. It opens on a new chat with the folder's last agent. You do everything from one prompt: type a line to talk, or type a `/` command to open a menu.
+Run `hmz tui` in a project folder to open the terminal interface, which [installing `hmz[tui]`](install.md#install-the-cli) installs. It opens on a new chat with the folder's last agent. You do everything from one prompt: type a line to talk, or type a `/` command to open a menu.
 
 ![The terminal interface as it opens: the banner, an agent line above the prompt, and the status line with its key hints](/shots/user-terminal-home.svg)
 
@@ -144,7 +144,7 @@ Drag across the transcript to copy from press to release. Double-click to copy a
 By default, the interface uses the web page's colours: dark, or light where your terminal reports a white background in `COLORFGBG`. Set `TEXTUAL_THEME` to use another theme instead:
 
 ```sh
-TEXTUAL_THEME=nord hmz
+TEXTUAL_THEME=nord hmz tui
 ```
 
 `TEXTUAL_THEME=terminal` uses your terminal's own 16 colours and background. Unknown theme names are ignored. Set `NO_COLOR=1` for the terminal's own colours too. See [Themes and language](themes.md).
@@ -170,7 +170,9 @@ To search instead, press <kbd>ctrl+k</kbd> and type. <kbd>tab</kbd> switches bet
 Press <kbd>ctrl+l</kbd> to open the Flows page over the whole screen. **Installed** lists the flows you can run, with any that has a newer release first and marked `↑`. **Flowverses** lists the indexes more flows are installed from, with when each was fetched. <kbd>tab</kbd> turns from one to the other, the bottom line lists the keys of the list you are in, and <kbd>esc</kbd> goes back one list and then closes the page. See [Find and install flows](flows.md#the-flows-page).
 
 The Download, Import and Export pages move epics between machines. A transfer goes on when you close its page with <kbd>esc</kbd>; open any of the three again to see where it stands. See [Export and import a run](export.md) and [Back up to git](backups.md).
+
 Press <kbd>f5</kbd>, <kbd>f6</kbd> or <kbd>f7</kbd> to open the Files, Changes or Terminal of the environment you are working in beside the log, and <kbd>ctrl+w</kbd> inside one to widen it. The pane stays open while you type at the prompt. See [Files, changes and terminal](environment-panels.md#keep-a-pane-open-beside-the-chat).
+
 Press <kbd>ctrl+g</kbd> for **Details** of the open chat: its model, effort, permissions and environment, each changed with <kbd>enter</kbd>, its usage, and **Rename…**, **Fork**, **Archive** and **Delete chat**.
 
 ## Pages over the log

@@ -30,6 +30,7 @@ from referencing.jsonschema import DRAFT7
 
 import hmz.coganchor._internal.places as _hmz_places
 from hmz.coganchor import binary, controller
+from hmz.coganchor._internal.rpc import admit
 from hmz.coganchor.fence import READ, Fence
 from tests.support.doubles_anchor import (
     GATED,
@@ -137,7 +138,10 @@ def _ran(
 def test_a_client_is_greeted_with_the_protocol_and_the_controllers_pid(
     control: Controlled,
 ) -> None:
-    assert control.greeted["protocol"] == controller.PROTOCOL
+    documented = json.loads(DOCUMENT.read_text("utf-8"))
+    # The contract's own version, which admits the client of this package.
+    assert control.greeted["protocol"] == documented["info"]["version"]
+    admit(controller.PROTOCOL, ours=control.greeted["protocol"])
     assert isinstance(control.greeted["version"], str)
     os.kill(control.pid, 0)  # alive, and a process of this user's
 

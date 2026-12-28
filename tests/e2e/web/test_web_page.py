@@ -20,21 +20,28 @@ import pytest
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect
 
-import hmz.coganchor.models
-from hmz.runtime.doing import hosting
+from hmz.web._internal.places import data
 from tests.e2e.web.doubles_browser import (
     ENGINES,
     Wire,
     backed_up_elsewhere,
+    comes,
+    drawn,
     elsewhere,
     go,
     opened,
+    settled,
     stop,
+    toasted,
 )
-from tests.support.doubles_core import AGENT, hmz_run, install
+from tests.support.doubles_core import AGENT, hmz_run, install, write_flow
+from tests.support.doubles_tui import MODEL, install_claude
 from tests.support.doubles_web import served
+from tests.support.records import JOURNAL, chats, every, lines
 
 if TYPE_CHECKING:
+    import threading
+
     from playwright.sync_api import FloatRect, Locator, Page
 
 #: Every settings page, by the word its address ends in.
@@ -188,9 +195,7 @@ _EPIC = re.compile(r".*#/epics/[^/?]+$")
 @pytest.fixture
 def talking(project: Path) -> None:
     """The project's own `talk`, offered from the start."""
-    flows = project / ".hmz" / "flows" / "talk"
-    flows.mkdir(parents=True)
-    (flows / "__init__.py").write_text(_TALK)
+    write_flow(project / ".hmz" / "flows", "talk", _TALK)
 
 
 def _start_talk(page: Page, task: str) -> None:
@@ -311,7 +316,7 @@ def test_an_epic_asking_a_person_calls_until_one_looks(engine: str) -> None:
         ).to_have_text("Waiting")
         assert "hmz-seen" in page.evaluate("Object.keys(localStorage)")
 
-        page.get_by_role("button", name="Stop").click()
+        page.get_by_role("button", name="Stop", exact=True).click()
         _answer(page, "Stop this epic?", "Stop")
         expect(badge).to_have_text(re.compile("stopped"))
         expect(badge).to_have_class(re.compile("tone-stopped"))
@@ -351,7 +356,7 @@ def test_the_graph_is_dragged_anywhere_zoomed_by_the_wheel_and_recentred(
         agent = page.locator("[data-hmz=graph-agent]").filter(has_text="assistant")
         expect(agent.locator("[data-hmz=graph-session]")).to_be_visible()
         # Stopped, so nothing it goes on to do redraws the graph while it is moved.
-        page.get_by_role("button", name="Stop").click()
+        page.get_by_role("button", name="Stop", exact=True).click()
         _answer(page, "Stop this epic?", "Stop")
         expect(page.locator("[data-hmz=bar] .badge")).to_have_text(
             re.compile("stopped")
@@ -403,14 +408,8 @@ def test_the_graph_is_dragged_anywhere_zoomed_by_the_wheel_and_recentred(
 
 
 @pytest.mark.usefixtures("talking")
-def test_a_model_no_cli_would_list_is_typed(
-    monkeypatch: pytest.MonkeyPatch, engine: str
-) -> None:
-
-    def refused(cli: str, provider: str = "", seconds: float = 0.0) -> tuple[()]:
-        raise OSError(f"{cli} is not answering")
-
-    monkeypatch.setattr(hmz.coganchor.models, "ask", refused)
+def test_a_model_no_cli_would_list_is_typed(tmp_path: Path, engine: str) -> None:
+    (tmp_path / "bin" / "models-refused").touch()
     with served() as site, opened(site, engine=engine) as page:
         go(page, _NEW)
         chip = page.locator("[data-role=assistant] [data-hmz=pick-model]")
@@ -427,9 +426,7 @@ def test_a_model_no_cli_would_list_is_typed(
 
 def _at(page: Page, selector: str) -> FloatRect:
     """Where an element is drawn, in CSS pixels."""
-    box = page.locator(selector).bounding_box()
-    assert box is not None, selector
-    return box
+    return drawn(page.locator(selector))
 
 
 #: A chat that waits on its person mid-turn, as `chat.list` lists it.
@@ -767,9 +764,12 @@ def test_a_new_chat_picks_its_model_from_the_chip_on_its_box(
         chip = page.locator("[data-role=assistant] [data-hmz=pick-model]")
         # It says the harness, the model and the effort by name, and is what `-a` spells.
         expect(chip).to_have_text("Claude Code Haiku 4.5 Default")
+        # The form is read, and draws its chips no more.
+        settled(chip)
         # Each of the three is told from the next by its colour.
-        inks = chip.locator(".nous-said > span").evaluate_all(
-            "all => all.map((one) => getComputedStyle(one).color)"
+        inks = chip.evaluate(
+            """(chip) => [...chip.querySelectorAll('.nous-said > span')]
+                .map((one) => getComputedStyle(one).color)"""
         )
         assert len(set(inks)) == 3
         expect(chip).to_have_attribute("data-agent", "claude/claude-haiku-4-5")
@@ -876,11 +876,7 @@ def test_a_chat_model_no_cli_would_list_is_typed_in_the_chip(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, engine: str
 ) -> None:
     install(tmp_path, monkeypatch)
-
-    def refused(cli: str, provider: str = "", seconds: float = 0.0) -> tuple[()]:
-        raise OSError(f"{cli} is not answering")
-
-    monkeypatch.setattr(hmz.coganchor.models, "ask", refused)
+    (tmp_path / "bin" / "models-refused").touch()
     with served() as site, opened(site, engine=engine) as page:
         go(page, "/new/chat")
         chip = page.locator("[data-role=assistant] [data-hmz=pick-model]")
@@ -952,7 +948,7 @@ def test_a_chat_is_its_conversation_alone_answered_and_read(
         say.press("Enter")
         expect(thread).to_contain_text("did: and again")
         expect(thread.locator(".said.you .body")).to_have_text(
-            ["hello there", re.compile(r"said\s*and again$")]
+            ["hello there", "and again"]
         )
         expect(page.locator("[data-hmz=waiting]")).to_have_count(0)
 
@@ -1060,8 +1056,8 @@ def test_a_chat_is_started_with_a_permission_and_set_to_another(
         page.wait_for_url(re.compile(r".*#/chats/[^/?]+$"))
         thread = page.locator("[data-hmz=thread]")
         expect(thread).to_contain_text("did: hello there")
-        (record,) = project.parent.glob("xdg/data/humanize/chats/*/*/chat.jsonl")
-        began = json.loads(record.read_text().splitlines()[0])
+        (chat,) = chats(project)
+        began = lines(chat)[0]
         assert began["permission"] == "danger-full-access"
 
         # The chat's own chip says what its host does, and sets it there.
@@ -1076,11 +1072,7 @@ def test_a_chat_is_started_with_a_permission_and_set_to_another(
         say.fill("and again")
         say.press("Enter")
         expect(thread).to_contain_text("did: and again")
-        sets = [
-            json.loads(line)
-            for line in record.read_text().splitlines()
-            if '"event": "set"' in line
-        ]
+        sets = [one for one in lines(chat) if one["event"] == "set"]
         assert [one["permission"] for one in sets] == ["read-only"]
         # Held to it from that turn: what it was told then, it could not write down.
         assert (project / "landed.txt").read_text() == "hello there\n"
@@ -1108,9 +1100,8 @@ def test_a_chat_is_listed_renamed_stopped_and_carried_on_by_its_id(
         # A chat is no epic: it is at its own address, by its id, and its record is its own.
         page.wait_for_url(re.compile(r".*#/chats/[^/?]+$"))
         name = urllib.parse.unquote(page.url.split("#/chats/")[1])
-        (record,) = project.parent.glob("xdg/data/humanize/chats/*/*/chat.jsonl")
-        assert record.parent.name == name
-        assert not list(project.parent.glob("xdg/data/humanize/epics/*/*"))
+        assert [one.name for one in chats(project)] == [name]
+        assert every() == []
         thread = page.locator("[data-hmz=thread]")
         expect(thread).to_contain_text("did: hello there")
 
@@ -1147,6 +1138,11 @@ def test_a_chat_is_listed_renamed_stopped_and_carried_on_by_its_id(
         say.fill("and again")
         say.press("Enter")
         expect(thread).to_contain_text("did: and again")
+        # What it said is there before its turn is over, which its host knows: the button says
+        # Send before the page has heard of the turn, too.
+        host = {"workspace": stopped[0]["workspace"], "slot": stopped[0]["slot"]}
+        comes(page, lambda: _call(page, "hosts.status", host)["turn"] == "done")
+        expect(button).to_have_attribute("aria-label", "Send")
         # With no turn open, there is nothing to stop: the daemon's own sentence says so.
         refused = page.evaluate(
             """async ([workspace, slot]) => {
@@ -1168,6 +1164,8 @@ def test_a_chat_is_listed_renamed_stopped_and_carried_on_by_its_id(
         page.get_by_role("tab", name="Epics").click()
         expect(found).to_have_count(0)
         page.keyboard.press("Escape")
+        # Search closed, the address is the chat's again, which stops by its address.
+        expect(page).to_have_url(re.compile(f"#/chats/{re.escape(name)}$"))
 
         # At rest, what is said in it carries it on: the same chat, resumed by its id.
         stop(page)
@@ -1193,8 +1191,8 @@ def test_an_epic_given_a_year_or_more_is_resumed_on_its_budget(
     chasers = ["-a", f"first_chaser={AGENT}", "-a", f"second_chaser={AGENT}"]
     ran = hmz_run("-f", "flame_chase", *chasers, "-p", "budget.duration=2s", "work")
     assert ran.returncode == 0, ran.stderr
-    (record,) = project.parent.glob("xdg/data/humanize/epics/*/*/epic.jsonl")
-    origin = record.parent.name
+    (at,) = every()
+    origin, record = at.name, at / JOURNAL
     # As an earlier Humanize wrote a year down: in ISO 8601, in years.
     began, *rest = record.read_text().splitlines()
     year = {"duration": "P1Y", "cost": None, "output_tokens": None, "graceful": True}
@@ -1248,68 +1246,18 @@ def test_an_epic_is_found_by_its_task(project: Path, engine: str) -> None:
         expect(page.locator("[data-hmz=overlay]")).to_be_hidden()
 
 
-#: A chat of the project's own that asks its person to pick one of two before going on.
-_PICKING = '''
-from typing import Literal
-
-from pydantic import BaseModel
-
-from hmz.flows import (
-    Agent, AgentCollection, EnvCollection, FlowContext, FlowParams, LocalEnv, Outworlder,
-    flow,
-)
-
-
-class Agents(AgentCollection):
-    """An agent and its person."""
-
-    assistant: Agent
-    human: Outworlder
-
-
-class Envs(EnvCollection):
-    """The workspace."""
-
-    workspace: LocalEnv
-
-
-class Pick(BaseModel):
-    colour: Literal["red", "blue"]
-
-
-@flow(agents=Agents, envs=Envs, params=FlowParams)
-async def chat(
-    task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
-) -> None:
-    """Asks which, then says it."""
-    assistant, human = agents["assistant"], agents["human"]
-    conversation, person = await assistant.spawn(), await human.spawn()
-    await assistant.run(task, session=conversation, env=envs["workspace"])
-    picked = await human.run("Which colour?", session=person, output_schema=Pick)
-    said = f"colour {picked.colour}"
-    while said:
-        said = await human.run(
-            await assistant.run(said, session=conversation, env=envs["workspace"]),
-            session=person,
-        )
-'''
-
-
-@pytest.mark.skip(
-    reason="a chat asks only what its harness asks, and this page's stand-in `claude` "
-    "asks nothing; the TUI and host tests cover a chat's question"
-)
 def test_a_chat_asks_in_its_conversation_and_is_answered_there(
-    project: Path, engine: str
+    project: Path, engine: str, tmp_path: Path
 ) -> None:
-    flows = project / ".hmz" / "flows" / "chat"
-    flows.mkdir(parents=True)
-    (flows / "__init__.py").write_text(_PICKING)
+    # A `claude` that stops in its turn to ask, as Claude Code does.
+    install_claude(tmp_path / "bin")
     with served() as site, opened(site, engine=engine) as page:
-        started = _starts(page, "chat", "first")
-        # A chat of its own, followed on its own host.
-        where = {"workspace": started["workspace"], "slot": started["slot"]}
-        go(page, f"/live?{urllib.parse.urlencode(where)}")
+        go(page, "/new/chat")
+        expect(
+            page.locator("[data-role=assistant] [data-hmz=pick-model]")
+        ).to_have_attribute("data-value", MODEL)
+        page.locator("[data-hmz=composer-text]").fill("ask me one")
+        page.locator("[data-hmz=composer-text]").press("Enter")
         page.wait_for_url(re.compile(r".*#/chats/[^/?]+$"))
 
         # What it asks is asked in the thread, its answers there to pick, never as a card.
@@ -1319,13 +1267,13 @@ def test_a_chat_asks_in_its_conversation_and_is_answered_there(
         expect(chips).to_have_text(["red", "blue"])
         expect(page.locator("[data-hmz=waiting]")).to_have_count(0)
         chips.nth(1).click()
-        expect(thread).to_contain_text("did: colour blue")
+        expect(thread).to_contain_text("picked blue")
         expect(page.locator("[data-hmz=thread-ask]")).to_have_count(0)
 
         say = page.locator("[data-hmz=say] textarea")
         say.fill("more")
         say.press("Enter")
-        expect(thread).to_contain_text("did: more")
+        expect(thread).to_contain_text("heard more")
 
 
 @pytest.mark.parametrize("name", _PAGES)
@@ -1496,6 +1444,8 @@ def test_a_theme_is_made_of_the_one_in_use_written_out_and_read_back(
         expect(page.locator("[data-hmz=plane-page] .theme-thumb")).not_to_have_class(
             re.compile("none")
         )
+        # Drawn on the page once it is read, as beside its button, whichever is first.
+        _painted(page, "--page-image", "data:image/svg+xml")
         assert _paints(page, "--page-image").startswith('url("data:image/svg+xml')
 
         # Left, the page is drawn in the theme chosen again.
@@ -1727,21 +1677,21 @@ def test_what_an_earlier_version_kept_is_kept_as_themes_of_two_sides(
 
         # A file an earlier version wrote for one side is read as a theme of two.
         go(page, "/settings/themes")
-        page.locator("[data-hmz=theme-file]").set_input_files(
-            {
-                "name": "Solo.hmztheme",
-                "mimeType": "application/json",
-                "buffer": json.dumps(
-                    {
-                        "hmztheme": 1,
-                        "name": "Solo",
-                        "base": "dark",
-                        "colors": {"paper": "#0a0b0c", "nothing": "#fff"},
-                    }
-                ).encode(),
-            }
-        )
-        expect(page.locator(".toast")).to_have_text("Imported Solo")
+        with toasted(page, "Imported Solo"):
+            page.locator("[data-hmz=theme-file]").set_input_files(
+                {
+                    "name": "Solo.hmztheme",
+                    "mimeType": "application/json",
+                    "buffer": json.dumps(
+                        {
+                            "hmztheme": 1,
+                            "name": "Solo",
+                            "base": "dark",
+                            "colors": {"paper": "#0a0b0c", "nothing": "#fff"},
+                        }
+                    ).encode(),
+                }
+            )
         solo = custom.filter(has_text="Solo")
         expect(solo.locator(".theme-swatch")).to_have_count(2)
         solo.get_by_role("button", name="Use").click()
@@ -1753,27 +1703,17 @@ def test_what_an_earlier_version_kept_is_kept_as_themes_of_two_sides(
 def test_a_file_that_is_not_a_theme_is_refused(project: Path, engine: str) -> None:
     with served() as site, opened(site, engine=engine) as page:
         go(page, "/settings/themes")
-        page.locator("[data-hmz=theme-file]").set_input_files(
-            {"name": "x.hmztheme", "mimeType": "application/json", "buffer": b"{}"}
-        )
-        expect(page.locator(".toast")).to_have_text("This is not a theme file")
+        with toasted(page, "This is not a theme file"):
+            page.locator("[data-hmz=theme-file]").set_input_files(
+                {"name": "x.hmztheme", "mimeType": "application/json", "buffer": b"{}"}
+            )
         expect(page.locator("[data-hmz=custom] [data-hmz=theme]")).to_have_count(0)
 
 
-def test_a_newer_release_is_offered_under_the_machine(
-    project: Path, engine: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import json
-
-    import hmz.coganchor
-    from hmz.coganchor import releases
-
-    pypi = project.parent / "pypi.json"
-    pypi.write_text(json.dumps({"info": {"version": "99.0.0"}}))
-    monkeypatch.setenv(releases.WHENCE, str(pypi))
-    monkeypatch.setattr(hmz.coganchor, "__version__", "0.1.0", raising=False)
-    releases.fetch()
-    with served() as site, opened(site, engine=engine) as page:
+def test_a_newer_release_is_offered_under_the_machine(engine: str) -> None:
+    # As its daemon says hello where it runs an older one; one of a source tree never is.
+    wire = Wire(amended={"session.hello": lambda said: {**said, "newer": "99.0.0"}})
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         expect(page.locator("[data-hmz=newer]")).to_be_visible()
         page.locator("[data-hmz=daemon-bar]").click()
         expect(page.locator("[role=menu] .choice-label")).to_have_text(
@@ -1787,9 +1727,7 @@ def test_a_newer_release_is_offered_under_the_machine(
 @pytest.mark.usefixtures("talking")
 def test_a_flow_is_opened_and_started_from_the_flows(engine: str) -> None:
     # The user's own `talk`, on offer whatever the workspace, beside the project's.
-    mine = Path.home() / ".hmz" / "flows" / "talk"
-    mine.mkdir(parents=True)
-    (mine / "__init__.py").write_text(_TALK)
+    write_flow(data() / "flows", "talk", _TALK)
     with served() as site, opened(site, engine=engine) as page:
         # Flows is the daemon's and no folder's: it names and picks no workspace, and lists
         # no project's own flows.
@@ -1933,6 +1871,7 @@ def test_in_the_macos_app_the_top_row_is_drawn_around_the_traffic_lights(
         # The sidebar hidden, the bar is the top left: no higher, and what shows the sidebar
         # stands straight after them.
         page.locator(".side-fold").click()
+        settled(page.locator("[data-hmz=bar] .bar-side"))
         assert top(page, "[data-hmz=bar]") == 0
         assert foot(page, "[data-hmz=bar]") == row
         assert left(page, "[data-hmz=bar] .bar-side") >= lights
@@ -1941,6 +1880,7 @@ def test_in_the_macos_app_the_top_row_is_drawn_around_the_traffic_lights(
         page.evaluate(
             "document.documentElement.toggleAttribute('data-fullscreen', true)"
         )
+        settled(page.locator("[data-hmz=bar] .bar-side"))
         assert left(page, "[data-hmz=bar] .bar-side") < lights
         assert page.evaluate(under) != []
         page.evaluate(
@@ -1949,6 +1889,7 @@ def test_in_the_macos_app_the_top_row_is_drawn_around_the_traffic_lights(
 
         # A narrow window: the bar, the sidebar drawn over it, and a dialog that fills it.
         page.set_viewport_size({"width": 700, "height": 800})
+        settled(page.locator("[data-hmz=bar] .bar-side"))
         assert top(page, "[data-hmz=bar]") == 0
         assert left(page, "[data-hmz=bar] .bar-side") >= lights
         assert page.evaluate(under) == []
@@ -2066,9 +2007,11 @@ def test_in_the_windows_app_the_top_row_keeps_clear_of_the_caption_buttons(
         )
         # The shortcuts as Windows writes them: a key apiece, in the row's own face, in no box,
         # each row's ending where the other's does.
-        expect(page.locator(".side-keys")).to_have_text(["Ctrl+Shift+O", "Ctrl+K"])
+        expect(page.locator(".side-keys")).to_have_text(
+            ["Ctrl+Shift+O", "Ctrl+Shift+E", "Ctrl+K"]
+        )
         expect(page.locator(".side-keys kbd")).to_have_text(
-            ["Ctrl", "Shift", "O", "Ctrl", "K"]
+            ["Ctrl", "Shift", "O", "Ctrl", "Shift", "E", "Ctrl", "K"]
         )
         assert page.evaluate(
             "(() => { const keys = [...document.querySelectorAll('.side-keys')], style ="
@@ -2371,7 +2314,7 @@ def test_an_epic_is_read_by_its_agents_logs_and_its_agents_as_a_list(
         views.get_by_role("button", name="Graph").click()
         page.wait_for_url(re.compile(rf"#/epics/{name}$"))
         expect(page.locator("[data-hmz=graph]")).to_be_visible()
-        page.get_by_role("button", name="Stop").click()
+        page.get_by_role("button", name="Stop", exact=True).click()
         _answer(page, "Stop this epic?", "Stop")
 
 
@@ -2399,8 +2342,8 @@ def test_an_ended_epic_is_exported_and_its_address_copied(
         writes = ["clipboard-write"] if engine == "chromium" else []
         page.context.grant_permissions(["clipboard-read", *writes])
         more.click()
-        page.get_by_role("menuitem", name="Copy link").click()
-        expect(page.locator(".toast")).to_have_text("Link copied")
+        with toasted(page, "Link copied"):
+            page.get_by_role("menuitem", name="Copy link").click()
         assert page.evaluate("navigator.clipboard.readText()") == page.url
 
 
@@ -2421,11 +2364,14 @@ def test_a_backup_target_is_added_picked_at_a_start_and_an_epic_uploaded_to_it(
         writing.get_by_role("button", name="Save").click()
         listed = page.locator("[data-hmz=backup-target][data-name=t]")
         expect(listed).to_contain_text("Manual")
-        # Ticked, it is written down before a new epic reads it.
+        # Ticked, it is written down once the daemon has answered: a call sent after it may be
+        # carried out before it.
         writes = len(wire.params("settings.set"))
+        comes(page, lambda: wire.answered.count("settings.set") == writes)
         listed.locator("[data-hmz=backup-default]").check()
         expect(listed.locator("[data-hmz=backup-default]")).to_be_checked()
         assert len(wire.params("settings.set")) > writes
+        comes(page, lambda: wire.answered.count("settings.set") > writes)
         assert _call(page, "settings.get")["backup"]["defaults"] == ["t"]
         page.keyboard.press("Escape")
 
@@ -2441,8 +2387,8 @@ def test_a_backup_target_is_added_picked_at_a_start_and_an_epic_uploaded_to_it(
         stop(page)
 
         page.locator("[data-hmz=bar] .bar-title").click(button="right")
-        page.get_by_role("menuitem", name="Upload").click()
-        expect(page.locator(".toast")).to_have_text("Uploading to t")
+        with toasted(page, "Uploading to t"):
+            page.get_by_role("menuitem", name="Upload").click()
         # How it went is said on Upload, in the menu after the epic's title, as it stands
         # when the menu is opened.
         said = ""
@@ -2515,7 +2461,8 @@ def test_the_panel_says_every_figure_in_words_and_within_its_edges(
         assert not re.search(
             r"\[object |\bundefined\b|\bNaN\b|\bnull\b", inspector.inner_text()
         )
-        # Its last column inside the panel, as drawn or once scrolled to.
+        # Its last column inside the panel, as drawn or once scrolled to, once it has slid open.
+        settled(inspector)
         outside = page.evaluate(
             """() => {
               const wrap = document.querySelector('[data-hmz=spending]').parentElement
@@ -2536,24 +2483,9 @@ def _asks_of(page: Page, session: str) -> None:
     expect(page.locator("[data-hmz=btw-to]")).to_contain_text(session)
 
 
-def _slow_asides(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Makes a side question that says `slowly` take long enough to be seen answering."""
-    from hmz.daemon._internal.model.btw import Btw, FlowSnapshot
-
-    asks = Btw.ask
-
-    def slowly(self: Btw, question: str, snapshot: FlowSnapshot) -> str:
-        if "slowly" in question:
-            time.sleep(3)
-        return asks(self, question, snapshot)
-
-    monkeypatch.setattr(Btw, "ask", slowly)
-
-
 def test_a_side_question_about_a_chat_names_no_session_and_picks_none(
-    project: Path, engine: str, monkeypatch: pytest.MonkeyPatch
+    project: Path, engine: str
 ) -> None:
-    _slow_asides(monkeypatch)
     with served() as site, opened(site, engine=engine) as page:
         _start_chat(page, "remember papaya")
         expect(page.locator("[data-hmz=thread]")).to_contain_text(
@@ -2605,9 +2537,8 @@ def test_a_side_question_about_a_chat_names_no_session_and_picks_none(
 
 @pytest.mark.usefixtures("talking")
 def test_asides_each_ask_one_picked_at_their_start_and_say_while_they_answer(
-    project: Path, engine: str, monkeypatch: pytest.MonkeyPatch
+    project: Path, engine: str
 ) -> None:
-    _slow_asides(monkeypatch)
     with served() as site, opened(site, engine=engine) as page:
         _start_talk(page, "remember papaya")
         page.locator("[data-hmz=pane-aside]").click()
@@ -2688,28 +2619,38 @@ def test_asides_each_ask_one_picked_at_their_start_and_say_while_they_answer(
         stop(page)
 
 
-@pytest.mark.usefixtures("talking")
 @pytest.mark.parametrize(
     ("link", "held", "read"),
     [
-        ("new", "flows.get", "[data-hmz=composer-text][placeholder^='What should']"),
-        ("new/chat", "settings.get", "[data-hmz=role][data-role=assistant]"),
+        # An epic's form reads a flow once one is picked, as a flow's own link picks it.
+        (
+            "[data-hmz=page] a[href*='/new?flow=']",
+            "flows.get",
+            "[data-hmz=composer-text][placeholder^='What should']",
+        ),
+        (
+            "a[data-nav='new/chat']:not(.brand)",
+            "settings.get",
+            "[data-hmz=role][data-role=assistant]",
+        ),
     ],
+    ids=["epic", "chat"],
 )
 def test_a_new_view_read_under_ai_chans_drawer_takes_no_focus_out_of_it(
     project: Path, engine: str, link: str, held: str, read: str
 ) -> None:
+    write_flow(data() / "flows", "talk", _TALK)
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
-        go(page, "/flows")
+        go(page, "/flows?flow=@user/talk")
         page.locator("[data-hmz=aichan-toggle]").first.click()
         drawer = page.locator("[data-hmz=aichan]")
         drawer.locator("[data-hmz=aichan-new]").click()
         task = drawer.locator("[data-hmz=aichan-say] textarea")
         expect(task).to_be_focused()
-        # The view is asked for from the sidebar, and what it reads is slow to come.
+        # The view is asked for beside her drawer, and what it reads is slow to come.
         wire.holds(held)
-        page.locator(f"a[data-nav='{link}']:not(.brand)").click()
+        page.locator(link).first.click()
         wire.waits(page)
         # Meanwhile the person goes to tell Ai-chan something.
         task.click()
@@ -2728,6 +2669,32 @@ def test_a_new_view_read_under_ai_chans_drawer_takes_no_focus_out_of_it(
         task.click()
         page.keyboard.press("ControlOrMeta+Shift+O")
         expect(page.locator("[data-hmz=page] [data-hmz=composer-text]")).to_be_focused()
+
+
+def test_a_new_chat_asked_for_again_goes_on_saying_its_folder_in_its_address(
+    project: Path, engine: str
+) -> None:
+    """Nothing is drawn again, so what is drawn is what the address goes on naming."""
+    with served() as site, opened(site, engine=engine) as page:
+        folder = re.compile(
+            f"[?&]workspace={re.escape(urllib.parse.quote(str(site.here), safe=''))}"
+        )
+        go(page, "/new/chat")
+        expect(page).to_have_url(folder)
+        page.locator("[data-hmz=composer-text]").fill("half a line")
+        page.locator("a[data-nav='new/chat']:not(.brand)").click()
+        # Whoever reads the address of the page goes by the folder shown: a reload, and Ai-chan.
+        expect(page).to_have_url(folder)
+        expect(page.locator("[data-hmz=composer-text]")).to_have_value("half a line")
+        page.locator("[data-hmz=aichan-toggle]").first.click()
+        drawer = page.locator("[data-hmz=aichan]")
+        drawer.locator("[data-hmz=aichan-new]").click()
+        expect(drawer.locator("[data-hmz=permission] .chip-value")).to_have_text(
+            "Read only · Workspace"
+        )
+        page.reload()
+        expect(page.locator("[data-hmz=composer-text]")).to_be_visible()
+        expect(page).to_have_url(folder)
 
 
 def test_what_is_pressed_on_an_epic_says_it_is_busy_until_its_reply(
@@ -2775,8 +2742,8 @@ def test_what_is_pressed_on_an_epic_says_it_is_busy_until_its_reply(
         page.locator("[data-hmz=bar] [data-hmz=epic-menu]").click()
         page.get_by_role("menuitem", name="Upload").click()
         expect(page.locator("[data-hmz=working]")).to_have_count(1)
-        through()
-        expect(page.locator(".toast")).to_be_visible()
+        with toasted(page):
+            through()
         expect(page.locator("[data-hmz=working]")).to_have_count(0)
 
         # Stop, which stays stopping until the epic says it is.
@@ -2981,9 +2948,8 @@ def _held(page: Page) -> dict[str, dict[str, object]]:
 
 @pytest.mark.usefixtures("talking")
 def test_a_chat_answered_unread_still_asks_once_folded_until_one_looks(
-    engine: str, monkeypatch: pytest.MonkeyPatch
+    engine: str, folding: threading.Event
 ) -> None:
-    monkeypatch.setattr(hosting, "FOLD", 0.5)
     with served() as site, opened(site, engine=engine) as page:
         _start_talk(page, "a flow beside")
         # Not looked at, as a page behind another window is not, while the chat answers.
@@ -3002,6 +2968,11 @@ def test_a_chat_answered_unread_still_asks_once_folded_until_one_looks(
             re.compile("running|waiting|asking")
         )
         page.evaluate("delete document.hasFocus")
+        row = page.locator("[data-hmz=epic]", has_text="remember teal")
+        state = row.locator("[data-hmz=chat-state]")
+        # The page has heard that it waits, as it has the minute before a daemon folds it.
+        expect(state).to_have_attribute("data-state", "asking")
+        folding.set()
         # Folded for good: what folds says it goes a moment yet, and held a moment before.
         folded, deadline = 0, time.monotonic() + 30
         while folded < 5:
@@ -3011,8 +2982,6 @@ def test_a_chat_answered_unread_still_asks_once_folded_until_one_looks(
             page.wait_for_timeout(500)
         # Opened afresh, so the list is read as it stands now.
         page.reload()
-        row = page.locator("[data-hmz=epic]", has_text="remember teal")
-        state = row.locator("[data-hmz=chat-state]")
         expect(state).to_have_attribute("data-state", "asking")
         # Marked by a dot, as a row unread is, which says so to whoever cannot see it.
         expect(state).to_have_text("")
@@ -3135,10 +3104,9 @@ def test_a_chat_no_host_holds_opens_its_terminal_changes_and_files_and_is_said_t
 
 @pytest.mark.usefixtures("talking")
 def test_chats_go_beside_each_other_and_a_flow_and_one_folded_is_carried_on(
-    project: Path, engine: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    project: Path, engine: str, tmp_path: Path, folding: threading.Event
 ) -> None:
     # Nobody reading a chat between turns lets it go, and it folds, in a moment.
-    monkeypatch.setattr(hosting, "FOLD", 0.5)
     with served() as site, opened(site, engine=engine) as page:
         _start_chat(page, "remember teal")
         thread = page.locator("[data-hmz=thread]")
@@ -3148,8 +3116,7 @@ def test_chats_go_beside_each_other_and_a_flow_and_one_folded_is_carried_on(
         _start_talk(page, "a flow beside")
         _start_chat(page, "another chat")
         expect(thread).to_contain_text("did: another chat")
-        while sum(1 for one in _held(page).values() if one["held"]) != 3:
-            page.wait_for_timeout(200)
+        comes(page, lambda: sum(bool(one["held"]) for one in _held(page).values()) == 3)
         held = _held(page)
         assert len({one["slot"] for one in held.values()}) == 3
         rows = page.locator("[data-hmz=sidebar] [data-hmz=epic]")
@@ -3166,9 +3133,9 @@ def test_chats_go_beside_each_other_and_a_flow_and_one_folded_is_carried_on(
         expect(thread).not_to_contain_text("another chat")
 
         # Looked away from, between turns, it folds: done, and held no more.
+        folding.set()
         page.locator("[data-hmz=epic]", has_text="a flow beside").click()
-        while _held(page)["remember teal"]["held"]:
-            page.wait_for_timeout(200)
+        comes(page, lambda: not _held(page)["remember teal"]["held"])
         name = _held(page)["remember teal"]["name"]
 
         # Said something, it is carried on, the same chat, what was said before above.
@@ -3183,6 +3150,180 @@ def test_chats_go_beside_each_other_and_a_flow_and_one_folded_is_carried_on(
         held = _held(page)
         assert len(held) == 3
         assert held["remember teal"]["name"] == name
-        while not _held(page)["remember teal"]["held"]:
-            page.wait_for_timeout(200)
+        comes(page, lambda: _held(page)["remember teal"]["held"])
         stop(page)
+
+
+#: Waits for what a chat's Details say of its time to have moved on, however many seconds.
+_TICKED = """(was) => document.querySelector('[data-hmz=inspector] .tiles').textContent !== was"""
+
+
+def test_a_press_on_the_details_of_a_chat_going_is_a_click_however_long_it_is_held(
+    project: Path, engine: str
+) -> None:
+    with served() as site, opened(site, engine=engine) as page:
+        _start_chat(page, "hold me")
+        expect(page.locator("[data-hmz=thread]")).to_contain_text("did: hold me")
+        _details(page)
+        tiles = page.locator("[data-hmz=inspector] .tiles")
+        opens = page.locator("[data-hmz=inspector] a[data-hmz=envs-open]")
+        # What it spent is told after the rest, over the link, which moves down for it.
+        expect(page.locator("[data-hmz=inspector] [data-hmz=spending]")).to_be_visible()
+        settled(opens)
+        # Its time moves on, and what stands beside that stays, the focus on it.
+        opens.focus()
+        opens.evaluate("(el) => { window.hmzStood = el }")
+        page.wait_for_function(_TICKED, arg=tiles.inner_text())
+        assert opens.evaluate(
+            "(el) => el === window.hmzStood && document.activeElement === el"
+        )
+        # Pressed over more than a second of it, it is pressed.
+        opens.hover()
+        page.mouse.down()
+        page.wait_for_timeout(1500)
+        page.mouse.up()
+        expect(page).to_have_url(re.compile(r"#/envs"))
+
+
+#: Says a line in the chat in front from beside its box, as another page of it would.
+_SAID_ELSEWHERE = """async ([workspace, slot, text]) => {
+  const { chatAsk } = await import('/held.js')
+  await chatAsk({ workspace, slot }, 'say', { text })
+}"""
+
+
+def test_a_chat_read_at_its_end_follows_what_is_said_while_a_long_line_is_written(
+    project: Path, engine: str
+) -> None:
+    """The box grows over the thread's height, and nobody scrolled by that."""
+    with (
+        served() as site,
+        opened(site, engine=engine, width=390, height=700) as page,
+    ):
+        _start_chat(page, "\n".join(f"line {at}" for at in range(60)))
+        thread = page.locator("[data-hmz=thread]")
+        expect(thread).to_contain_text("did: line 0")
+        # Opened at its end, whose box under it is drawn after it.
+        last = thread.locator(".said").last
+        expect(last).to_be_in_viewport()
+        (chat,) = _call(page, "chat.list")["chats"]
+
+        say = page.locator("[data-hmz=say] textarea")
+        was = settled(say)["height"]
+        say.fill("\n".join(f"written {at}" for at in range(8)))
+        assert settled(say)["height"] > was + 100
+        expect(last).to_be_in_viewport()
+        page.evaluate(
+            _SAID_ELSEWHERE, [chat["workspace"], chat["slot"], "said elsewhere"]
+        )
+        expect(thread).to_contain_text("did: said elsewhere")
+        expect(thread.get_by_text("did: said elsewhere")).to_be_in_viewport()
+
+        # Left for what was said before, it is left there.
+        page.locator(".thread-scroll").evaluate("(el) => { el.scrollTop = 40 }")
+        say.fill("")
+        page.evaluate(_SAID_ELSEWHERE, [chat["workspace"], chat["slot"], "and again"])
+        expect(thread).to_contain_text("did: and again")
+        assert page.locator(".thread-scroll").evaluate("(el) => el.scrollTop") == 40
+
+
+def test_a_chat_is_read_where_it_was_as_a_phone_is_turned(
+    project: Path, engine: str
+) -> None:
+    """Turned, a thread is lower and what is said in it shorter: nobody scrolled by that."""
+    with served() as site, opened(site, engine=engine, width=390, height=844) as page:
+        _start_chat(page, "part 0")
+        thread = page.locator("[data-hmz=thread]")
+        expect(thread).to_contain_text("did: part 0")
+        (chat,) = _call(page, "chat.list")["chats"]
+        for at in range(1, 7):
+            part = f"part {at} " + "of a long tale " * 24
+            page.evaluate(_SAID_ELSEWHERE, [chat["workspace"], chat["slot"], part])
+            expect(thread).to_contain_text(f"did: part {at}")
+            expect(thread.locator(".said.ends")).to_have_count(at + 1)
+        scroller = page.locator(".thread-scroll")
+        left = "(el) => el.scrollHeight - el.scrollTop - el.clientHeight"
+        settled(scroller)
+        assert scroller.evaluate(left) <= 1
+        page.set_viewport_size({"width": 844, "height": 390})
+        settled(scroller)
+        assert scroller.evaluate(left) <= 1
+        page.set_viewport_size({"width": 390, "height": 844})
+        settled(scroller)
+        assert scroller.evaluate(left) <= 1
+
+        # Read some way above its end, in the middle of what was said a while ago.
+        read = thread.locator("p", has_text="did: part 4")
+        read.evaluate(
+            """async (one) => {
+              const scroller = one.closest('.thread-scroll')
+              const { top } = scroller.getBoundingClientRect()
+              scroller.scrollTop += one.getBoundingClientRect().top + 40 - top
+              await new Promise((done) => setTimeout(done, 200))
+            }"""
+        )
+        expect(read).to_be_in_viewport()
+        assert scroller.evaluate(left) > 200
+        page.set_viewport_size({"width": 844, "height": 390})
+        settled(scroller)
+        # WebKit holds no text in place as it lays it out anew: where its reader is by then is
+        # its own doing.
+        if engine == "chromium":
+            expect(read).to_be_in_viewport()
+            assert scroller.evaluate(left) > 200
+
+
+def test_a_row_of_the_sidebar_pressed_as_the_list_is_read_again_is_opened(
+    project: Path, engine: str
+) -> None:
+    wire = Wire()
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        _start_chat(page, "the first one")
+        expect(page.locator("[data-hmz=thread]")).to_contain_text("did: the first one")
+        first = page.evaluate("location.hash")
+        _start_chat(page, "the second one")
+        expect(page.locator("[data-hmz=thread]")).to_contain_text("did: the second one")
+        row = page.locator(".side-item", has_text="the first one").locator("a").first
+        settled(row)
+        row.hover()
+        wire.holds("chat.list")
+        page.evaluate(
+            """async () => {
+              const { call } = await import('/api.js')
+              const [, chat] = location.hash.match(/chats.([^/?]+)/)
+              await call('chat.rename', { chat: decodeURIComponent(chat), title: 'another' })
+            }"""
+        )
+        wire.waits(page)
+        page.mouse.down()
+        wire.lets_through()
+        page.wait_for_timeout(1000)
+        page.mouse.up()
+        page.wait_for_function("(to) => location.hash === to", arg=first)
+        # What was read meanwhile is said once the press is over.
+        expect(page.locator(".side-item", has_text="another")).to_have_count(1)
+
+
+def test_a_model_pressed_as_the_models_are_read_again_is_picked(
+    project: Path, engine: str
+) -> None:
+    wire = Wire()
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        go(page, "/new/chat")
+        chip = page.locator("[data-role=assistant] [data-hmz=pick-model]")
+        expect(chip).to_have_attribute("data-value", "claude-haiku-4-5")
+        chip.click()
+        menu = page.get_by_role("menu", name="Nous")
+        menu.locator("[data-hmz=step-model]").click()
+        wire.holds("accounts.models")
+        menu.get_by_role("menuitem", name="Refresh models").click()
+        wire.waits(page)
+        other = menu.get_by_role("menuitem", name="Opus 4.1")
+        settled(other)
+        other.hover()
+        page.mouse.down()
+        wire.lets_through()
+        page.wait_for_timeout(1000)
+        page.mouse.up()
+        expect(menu).to_have_count(0)
+        expect(chip).to_have_attribute("data-value", "claude-opus-4-1")

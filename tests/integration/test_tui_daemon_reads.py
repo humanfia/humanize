@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.sdk.client import Client
 from hmz.tui import Humanize
 from hmz.tui._internal import where
 from hmz.tui._internal.rpc import PROTOCOL, Peer
@@ -29,7 +30,7 @@ from tests.support.doubles_tui import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-#: Every setting here is held by a daemon of the test's own, in this process.
+#: Every setting here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")
 
 
@@ -42,6 +43,8 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> 
 
 def _sets(workspace: Path, **said: Any) -> None:
     """Writes settings as another frontend would: `settings.set`, over a session of its own."""
+    with Client.local():
+        pass  # which starts the daemon, where it is not running yet
     one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     one.connect(str(where.at() / where.SOCKET))
     peer = Peer(SocketPipe(one, trusted=True), name="test-session")

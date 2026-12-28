@@ -25,13 +25,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.daemon._internal import where
-from hmz.daemon._internal.places import config
-from hmz.daemon._internal.reach import SocketPipe, link
-from hmz.daemon._internal.reach.daemons import Daemons, Remotes, Unreached
-from hmz.daemon._internal.trust import psk
-from hmz.daemon._internal.trust.secrets import Secret
-from tests.support.doubles_daemon import serve_tcp
+from hmz.sdk._internal import where
+from hmz.sdk._internal.places import config
+from hmz.sdk._internal.reach import SocketPipe, link
+from hmz.sdk._internal.reach.daemons import Daemons, Remotes, Unreached
+from hmz.sdk._internal.trust import psk
+from hmz.sdk._internal.trust.secrets import Secret
+from tests.support.doubles_daemon import secret, serve_tcp
 from tests.support.doubles_ssh import Host, faked, written
 from tests.support.homes import places
 
@@ -429,7 +429,7 @@ def test_the_time_a_question_stands_counts_toward_no_timeout(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     host.installs(None)
-    monkeypatch.setattr("hmz.daemon._internal.reach.OPENING", 8.0)
+    monkeypatch.setattr("hmz.sdk._internal.reach.OPENING", 8.0)
     remotes = Remotes(version="1.2.3", install=None)
     try:
         remotes.connect("box")
@@ -480,20 +480,7 @@ def served(tmp_path: Path) -> Iterator[_Served]:
     )
     # Its machine directory in that `TMPDIR`, as another daemon's, never in this one's.
     there.pop("XDG_RUNTIME_DIR", None)
-    secret = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            (
-                "from hmz.daemon._internal.trust.secrets import Secrets; "
-                "print(Secrets().generate('laptop'))"
-            ),
-        ],
-        env=there,
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.strip()
+    made = secret(Path(there["XDG_DATA_HOME"]) / "hmz")
     serving = serve_tcp(there, tmp_path)
     try:
         assert serving.stdout is not None
@@ -503,7 +490,7 @@ def served(tmp_path: Path) -> Iterator[_Served]:
             [
                 sys.executable,
                 "-c",
-                "from hmz.daemon._internal.places import machine; print(machine())",
+                "from hmz.sdk._internal.places import machine; print(machine())",
             ],
             env=there,
             capture_output=True,
@@ -518,7 +505,7 @@ def served(tmp_path: Path) -> Iterator[_Served]:
             )
             assert time.monotonic() < deadline, "ingress.sock was never created"
             time.sleep(0.05)
-        yield _Served(there, int(said.strip().rsplit(":", 1)[1]), secret)
+        yield _Served(there, int(said.strip().rsplit(":", 1)[1]), made)
     finally:
         serving.terminate()
         serving.wait(10)
@@ -559,7 +546,7 @@ def _slow(
     Returns:
       The route, how many seconds after it was started it was given up on, and what was said.
     """
-    monkeypatch.setattr("hmz.daemon._internal.reach.OPENING", opening)
+    monkeypatch.setattr("hmz.sdk._internal.reach.OPENING", opening)
     listening = socket.create_server(("127.0.0.1", 0))
     held: list[socket.socket] = []
 

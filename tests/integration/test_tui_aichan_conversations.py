@@ -1,24 +1,23 @@
 """`/ai`: Ai-chan's conversations, made, followed as a chat, carried on and forgotten.
 
 `aichan.*` is answered by the test's own daemon as any daemon answers it -- a host of its own
-slot, `ai:<hex>`, its task the first message -- whose host runs a stand-in for the flow
-`ai_chan` that talks to the stand-in agent as a chat does: what is under test is the
-interface, which reads her conversation as it reads any chat.
+slot, `ai:<hex>`, its task the first message -- over the stand-in agent: what is under test is
+the interface, which reads her conversation as it reads any chat.
 """
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from textual.widgets import OptionList
 
-from hmz.daemon import reach
-from hmz.runtime.settings import Settings
+from hmz.sdk.client import Client
 from hmz.tui import Humanize
+from hmz.tui._internal.places import data
 from hmz.tui.pick.aichan import AiChanNew, AiChans, AiForgets
 from hmz.tui.pick.sheet import Acts
-from tests.support.doubles_core import declare
 from tests.support.doubles_tui import (
     MODEL,
     OWN,
@@ -38,81 +37,22 @@ from tests.support.doubles_tui import (
     typed,
     until,
 )
+from tests.support.kept import Settings
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from textual.pilot import Pilot
 
-    from hmz.daemon.private import Private
-
-
-#: Stands in for the flow `ai_chan`: the stand-in agent talking to the person, every line said
-#: back its next turn, as `TALK` of the interface's own tests does.
-_AI_CHAN = """
-import contextlib
-
-from hmz.flows import (
-    Agent, AgentCollection, AskUserHookAgentMixin, AskUserHookResult, CapabilityNotGranted,
-    EnvCollection, FlowParams, LocalEnv, Outworlder, flow,
-)
-
-
-class Her(Agent, AskUserHookAgentMixin):
-    pass
-
-
-class Agents(AgentCollection):
-    ai_chan: Her
-    human: Outworlder
-
-
-class Envs(EnvCollection):
-    workspace: LocalEnv
-
-
-class Params(FlowParams):
-    id: int = 0
-    scope: str = ""
-    workspace: str = ""
-    epic: str = ""
-    preset: str = ""
-
-
-@flow(agents=Agents, envs=Envs, params=Params, name="ai_chan", resumable=True)
-async def ai_chan(task, *, agents, envs, params, ctx):
-    her, human = agents["ai_chan"], agents["human"]
-    talk, person = await her.spawn(), await human.spawn()
-
-    async def asked(params):
-        said = await human.run(params.question, session=person)
-        return AskUserHookResult(answer=said or None)
-
-    with contextlib.suppress(CapabilityNotGranted):
-        her.on_ask_user(asked)
-    said = task
-    while said:
-        answered = await her.run(said, session=talk, env=envs["workspace"])
-        said = await human.run(answered, session=person)
-"""
-
 
 @pytest.fixture
 def workspace(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None, daemon: Private
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None, daemon: None
 ) -> Path:
-    """The stand-in `claude` on `PATH`, the `ai_chan` setting naming it, and her flow.
-
-    The daemon's `aichan.*` is its own; the flow her host runs is the stand-in above.
-    """
+    """The stand-in `claude` on `PATH`, and the `ai_chan` setting naming it."""
     del asking, daemon
     here = stand_in(tmp_path, monkeypatch)
     Settings().ai_chan = RUNS
-    flow = tmp_path / "fakes" / "ai_chan"
-    flow.mkdir(parents=True)
-    (flow / "__init__.py").write_text(_AI_CHAN)
-    declare(flow, _AI_CHAN)
-    monkeypatch.setattr(reach, "FLOW", str(flow))
     return here
 
 
@@ -123,9 +63,20 @@ _YOURS = "\N{HEAVY RIGHT-POINTING ANGLE QUOTATION MARK ORNAMENT}"
 _KEPT = ("id", "title", "scope", "workspace", "epic", "nous", "preset")
 
 
-def _made(daemon: Private) -> list[dict[str, Any]]:
-    """Each conversation the daemon keeps, as it keeps it."""
-    return daemon.links.kept.all()
+def _made() -> list[dict[str, Any]]:
+    """Each conversation the daemon keeps, as it lists it."""
+    with Client.local() as hmz:
+        return [asdict(one) for one in hmz.aichan.list()]
+
+
+def _heard() -> list[str]:
+    """What her first conversation was told, oldest first: the last line of each message.
+
+    Her harness works in the conversation's own directory, which is deleted with it, and is told
+    who she is ahead of the first.
+    """
+    (hers,) = (data() / "ai").glob("*/1")
+    return [said.splitlines()[-1] for said in heard(hers)]
 
 
 async def _new(pilot: Pilot[None]) -> AiChanNew:
@@ -145,8 +96,9 @@ async def _done(pilot: Pilot[None]) -> None:
     await until(pilot, lambda: len(app.screen_stack) == 1, "the log screen")
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_new_asks_the_scope_nous_and_permission_and_the_first_line_makes_it(
-    workspace: Path, daemon: Private
+    workspace: Path,
 ) -> None:
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
@@ -158,7 +110,7 @@ async def test_new_asks_the_scope_nous_and_permission_and_the_first_line_makes_i
         assert "network" not in drawn
         await _done(pilot)
         await shows(pilot, "Ai-chan · New · workspace", "Ai-chan: Your next line")
-        assert _made(daemon) == []
+        assert _made() == []
 
         await typed(pilot, "hello there")
 
@@ -166,7 +118,7 @@ async def test_new_asks_the_scope_nous_and_permission_and_the_first_line_makes_i
         await typed(pilot, "go on")
         await shows(pilot, "heard go on", "◉ Done")
 
-    (made,) = _made(daemon)
+    (made,) = _made()
     assert {key: made[key] for key in _KEPT} == {
         "id": 1,
         "title": "hello there",
@@ -178,9 +130,10 @@ async def test_new_asks_the_scope_nous_and_permission_and_the_first_line_makes_i
     }
     # Hers always, and so no conversation keeps one.
     assert "network" not in made
-    assert heard(workspace) == ["hello there", "go on"]
+    assert _heard() == ["hello there", "go on"]
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_every_line_said_to_her_is_drawn_before_what_she_answers_it(
     workspace: Path,
 ) -> None:
@@ -221,8 +174,9 @@ async def test_every_line_said_to_her_is_drawn_before_what_she_answers_it(
         assert drawn.index(f"{_YOURS} go on") < drawn.index("heard go on")
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_the_scope_defaults_to_the_epic_last_on_the_host_and_takes_the_daemon(
-    workspace: Path, daemon: Private
+    workspace: Path,
 ) -> None:
     own_flow(workspace)
     app = Humanize()
@@ -250,18 +204,19 @@ async def test_the_scope_defaults_to_the_epic_last_on_the_host_and_takes_the_dae
         await typed(pilot, "look around")
         await shows(pilot, "heard look around", "Ai-chan#1 · daemon")
 
-    (made,) = _made(daemon)
+    (made,) = _made()
     assert {key: made[key] for key in _KEPT} == {
         "id": 1,
         "title": "look around",
         "scope": "daemon",
-        "workspace": str(daemon.links.kept.at.resolve()),
+        "workspace": str(next((data() / "ai").iterdir()).resolve()),
         "epic": "",
         "nous": RUNS,
         "preset": "danger-full-access",
     }
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_her_tools_are_shown_and_btw_and_stop_are_hers(workspace: Path) -> None:
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
@@ -282,8 +237,9 @@ async def test_her_tools_are_shown_and_btw_and_stop_are_hers(workspace: Path) ->
         await until(pilot, lambda: "Ai-chan#1" not in screen(app), "her to be left")
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_a_conversation_is_carried_on_from_the_list_and_forgotten_there(
-    workspace: Path, daemon: Private
+    workspace: Path,
 ) -> None:
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
@@ -305,6 +261,7 @@ async def test_a_conversation_is_carried_on_from_the_list_and_forgotten_there(
         await shows(pilot, "heard hello there", "Ai-chan#1 · workspace")
         await typed(pilot, "and again")
         await shows(pilot, "heard and again")
+        assert _heard()[-1] == "and again"
 
         await typed(pilot, "/ai")
         await on(pilot, AiChans)
@@ -318,8 +275,7 @@ async def test_a_conversation_is_carried_on_from_the_list_and_forgotten_there(
         await pilot.press("right", "enter")
         await on(pilot, AiChans)
         await shows(pilot, "Deleted")
-    assert _made(daemon) == []
-    assert heard(workspace)[-1] == "and again"
+    assert _made() == []
 
 
 async def _names(pilot: Pilot[None], nous: str) -> None:
@@ -330,8 +286,9 @@ async def _names(pilot: Pilot[None], nous: str) -> None:
     await pilot.pause()
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_the_next_form_opens_on_the_nous_the_last_conversation_was_made_with(
-    workspace: Path, daemon: Private
+    workspace: Path,
 ) -> None:
     del workspace
     # No conversation was made yet: the setting names no nous, and the form asks for one.
@@ -355,12 +312,12 @@ async def test_the_next_form_opens_on_the_nous_the_last_conversation_was_made_wi
         assert form.shown(form.asked()[1]) == other
         assert not form.asked()[1].needed
 
-    assert [one["nous"] for one in _made(daemon)] == [other]
+    assert [one["nous"] for one in _made()] == [other]
     assert Settings().ai_chan == other
 
 
 async def test_a_nous_the_daemon_refused_is_not_the_one_the_next_form_opens_on(
-    workspace: Path, daemon: Private
+    workspace: Path,
 ) -> None:
     del workspace
     Settings().ai_chan = ""
@@ -379,12 +336,13 @@ async def test_a_nous_the_daemon_refused_is_not_the_one_the_next_form_opens_on(
         assert form.shown(form.asked()[1]) == ""
         assert form.asked()[1].needed
 
-    assert _made(daemon) == []
+    assert _made() == []
     assert Settings().ai_chan == ""
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_f3_lists_her_conversations_beside_the_log_and_enter_follows_one(
-    workspace: Path, daemon: Private
+    workspace: Path,
 ) -> None:
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
@@ -409,8 +367,8 @@ async def test_f3_lists_her_conversations_beside_the_log_and_enter_follows_one(
         await shows(pilot, "Ai-chan#1 · workspace")
         await typed(pilot, "and again")
         await shows(pilot, "heard and again")
-    assert len(_made(daemon)) == 1
-    assert heard(workspace)[-1] == "and again"
+    assert len(_made()) == 1
+    assert _heard()[-1] == "and again"
 
     # What was pinned is pinned the next time the interface opens.
     again = Humanize()

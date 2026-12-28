@@ -1,0 +1,10 @@
+format = "1"
+type = "flow"
+id = "hands"
+name = "hands"
+
+[exec]
+command = ["python3", "flow_worker.py"]
+
+[entries.main]
+function = "hands:main"

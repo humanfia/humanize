@@ -13,7 +13,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
-import queue
 import re
 import threading
 from collections import deque
@@ -27,6 +26,7 @@ from rich.markup import escape
 from rich.panel import Panel
 from rich.text import Text
 from textual.app import App
+from textual.filter import NoColor
 from textual.theme import Theme
 
 from hmz.tui import humanfia, own
@@ -44,6 +44,8 @@ from hmz.tui.pick.flowsetup import budget_from, declaration, declared_of, params
 from hmz.tui.pick.runtimes import opened_in
 from hmz.tui.selecting import Transcript
 from hmz.tui.shell import Shell
+
+from .requests import Asked, Requests
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -182,7 +184,7 @@ def _old_chat(flow: str) -> bool:
 
 def _by_path(flow: str) -> bool:
     """Whether a flow is named by its path, which no daemon offers to set up (`flows.setup`)."""
-    return "/" in flow and Path(flow).expanduser().exists()
+    return "/" in flow and os.path.exists(Path(flow).expanduser())  # noqa: PTH110 -- `Path` raises on 3.13
 
 
 def _remembered_of(said: Declaration | str) -> dict[str, Any]:
@@ -389,6 +391,9 @@ class _State(App[None]):
         agents: Mapping[str, Runs] | None = None,
         params: BaseModel | None = None,
         link: Link | None = None,
+        afar: tuple[str, str] | None = None,
+        *,
+        no_color: bool = False,
     ) -> None:
         """Initializes an interface holding no agents, because nothing is running yet.
 
@@ -407,12 +412,22 @@ class _State(App[None]):
             hold them here, in this process -- where closing the interface and stopping the
             run are the same thing, and `/exit` offers staying here rather than an answer
             that cannot be carried out.
+          afar: The daemon of another machine that link is through and the workspace there, or
+            None for this machine's.
+          no_color: Whether to draw as under `NO_COLOR`, which is not set for it: what this
+            process starts would inherit it.
         """
         # `ansi_color` up front rather than left to the theme: Textual picks the filter it
         # runs every colour through inside `App.__init__`, before a theme set below could
         # have said anything, and under `NO_COLOR` the wrong one there turns the whole
         # interface a single shade of black.
         super().__init__(ansi_color=True)
+        #: Whether no colour was asked for apart from the environment, which Textual reads.
+        self.asked_no_color = no_color
+        if no_color and not self.no_color:
+            self.no_color = self.error_console.no_color = True
+            # Where Textual puts its own: after what makes the terminal's colours true ones.
+            self._filters.insert(1, NoColor())
         # Drawn in humanfia's colours, which are the web page's. `TEXTUAL_THEME` still wins,
         # for anyone who would rather have another -- read here rather than left to Textual,
         # whose own default for it was settled when this module was imported -- and under
@@ -430,7 +445,9 @@ class _State(App[None]):
         # What Settings > Themes and Language keep comes after those two, and the language
         # before anything is drawn (`own.py`).
         kept = own.kept(self._opened_on.get("look"))
-        self.theme = humanfia.chosen(os.environ, self.available_themes, kept.looks())
+        self.theme = humanfia.chosen(
+            os.environ, self.available_themes, kept.looks(), no_color=no_color
+        )
         speak(kept.speaks(os.environ))
         own.hears_focus(self)
         #: The zones beside the log, and what is open in them.
@@ -473,6 +490,10 @@ class _State(App[None]):
         #: goes on there while a flow is on the screen, and `/chat` comes back to it.
         self._chat_slot = ""
         self._chat_id = ""
+        #: Each chat asked to start and not answered yet, by the slot it starts on: its id, or
+        #: "" for a new one. Until it is open no `chat.get` names its host, and what is said to
+        #: it goes there all the same, behind its start.
+        self._opening: dict[str, str] = {}
         #: Where the chat on the screen is in its turn, as its host says it: `running`,
         #: `done`, or "" where the host attached to holds no chat.
         self._turn = ""
@@ -542,26 +563,17 @@ class _State(App[None]):
         self._daemon = LOCAL_DAEMON
         #: The daemon of another machine and the workspace there whose host this follows,
         #: or None for this machine's: where every host is reached, until esc comes back.
-        self._afar: tuple[str, str] | None = None
+        self._afar: tuple[str, str] | None = afar
         #: Which host the link held is attached to, as `(slot, afar)`.
-        self._linked_to: tuple[str, tuple[str, str] | None] = ("", None)
+        self._linked_to: tuple[str, tuple[str, str] | None] = ("", afar)
         #: And the Ai-chan conversation that host is, or None.
         self._linked_ai: dict[str, Any] | None = None
         #: Requests waiting to be asked, in order, on the one thread that asks them: a line
         #: typed twice is two lines in the order they were typed -- and moving to another host
         #: is one of them, so that what is asked after it is asked of that one, as is reading
         #: which backup targets a start may still name, just before the start names them.
-        self._requests: queue.SimpleQueue[
-            tuple[
-                dict[str, Any],
-                Callable[[dict[str, Any]], object] | None,
-                Callable[[], object] | None,
-                bool,
-                Callable[[Exception], object] | None,
-            ]
-            | Callable[[], object]
-            | None
-        ] = queue.SimpleQueue()
+        #: What opens a chat is asked beside them, and holds up that chat's alone.
+        self._requests = Requests()
         #: The run going now, or None: which is what `a flow is running` means here.
         self._run: _RunSeen | None = None
         #: And the last one that went, kept once it is over: its sessions are still drawn on
@@ -569,7 +581,7 @@ class _State(App[None]):
         self._seen_last: _RunSeen | None = None
         #: The runs somebody told to stop, which have said so already and are not `done`.
         self._halted: set[int] = set()
-        #: And the ones forced, which go on unwinding but have nothing left to force.
+        #: And the ones forced here, which go on unwinding but have nothing left to force.
         self._forcing: set[int] = set()
         #: Whether this interface has asked for a run to start and not yet heard it has, or
         #: that it was refused: what is typed meanwhile is said to the run it is starting.
@@ -1296,6 +1308,10 @@ class _State(App[None]):
             return run.kind == "chat"
         return not self._flow_shown
 
+    def _forceable(self) -> bool:
+        """Whether a flow is stopping that nobody here has forced yet."""
+        return self._stopping is not None and self._stopping not in self._forcing
+
     def asked_roles(self) -> frozenset[str]:
         """The outworlders asked something now, each by its role."""
         return frozenset(str(one.get("role") or "") for one in self._pending)
@@ -1308,6 +1324,7 @@ class _State(App[None]):
         refused: Callable[[], object] | None = None,
         quiet: bool = False,
         failed: Callable[[Exception], object] | None = None,
+        late: bool = False,
         **said: Any,
     ) -> None:
         """Asks the runs one thing, off the event loop, in the order things were asked.
@@ -1317,6 +1334,10 @@ class _State(App[None]):
         must reach the run in that order. What it answers is drawn once it has; a refusal is
         said in red, in the words the runs refused it in.
 
+        What opens a chat holds up what is asked of that chat after it, and nothing else. And
+        what is asked of a chat is of that chat: the answer to one the screen has left since is
+        dropped, and its refusal told in a card rather than in the transcript of another.
+
         Args:
           do: What to ask.
           then: What to do with the answer once it has come, on the screen, or None.
@@ -1324,9 +1345,14 @@ class _State(App[None]):
           quiet: Whether a refusal is to go unsaid, for one that only says it was already so.
           failed: What to do with the refusal itself, on the screen, or None: for one whose
             further fields say more than its words -- an answer refused field by field.
+          late: Whether `then` and `refused` are to be done though the screen has left the
+            chat, and see to that themselves.
           said: What that takes.
         """
-        self._requests.put(({"do": do, **said}, then, refused, quiet, failed))
+        # Where the screen is now, which is where it is said to, wherever it is by its turn.
+        self._requests.put(
+            Asked({"do": do, **said}, then, refused, quiet, failed, self._afar, late)
+        )
 
     def _remembered(self, flow: str) -> _Remembered:
         """What this workspace last set one flow up with.

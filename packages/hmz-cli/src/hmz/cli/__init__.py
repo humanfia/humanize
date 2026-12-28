@@ -27,12 +27,14 @@ to ask.
 from __future__ import annotations
 
 import contextlib
+import os
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from argparse import ArgumentParser
-    from collections.abc import Callable, Generator, MutableMapping
+    from collections.abc import Callable, Generator, MutableMapping, Sequence
 
     from hmz.sdk import Run
 
@@ -132,14 +134,22 @@ def _runs(argv: list[str]) -> int:
     from hmz.cli._internal.model import Refused
     from hmz.sdk import Hmz
 
-    from .output import Out, Shown, unreached
+    from .output import Out, Shown, plainly, unreached
 
     hmz = Hmz()
     # If it has been answered yes, and never otherwise: a run with nobody at a terminal is a
     # run with nobody to ask, and silence is not an answer.
     hmz.reports()
     with _before():
-        line = hmz.read(argv)
+        if plainly(argv):
+            from hmz.sdk.lines import read
+
+            # The SDK's line has no such option: how a line is written is this command's.
+            end = argv.index("--") if "--" in argv else len(argv)
+            argv = [one for one in argv[:end] if one != "--no-color"] + argv[end:]
+            line = read(argv, None, colour=False)
+        else:
+            line = hmz.read(argv)
     # Only now that the line is known to name a flow: `--help` has already exited inside the
     # reading above, and a line that runs nothing must not pay for a validation library to
     # learn the name of what a run that spent its budget raises.
@@ -216,8 +226,8 @@ def _runs(argv: list[str]) -> int:
                 out.aside(str(why) or type(why).__name__)
                 return 1
             elif isinstance(why, OSError):
-                print(unreached(why), file=sys.stderr)
-                raise SystemExit(1) from why
+                print(f"hmz run: {unreached(why)}", file=sys.stderr)
+                raise SystemExit(_unreached(why)) from why
             else:
                 raise
         finally:
@@ -227,6 +237,15 @@ def _runs(argv: list[str]) -> int:
     if ended:
         raise SystemExit(128 + ended[0])
     return 0
+
+
+def _unreached(why: OSError) -> int:
+    """What a run ends with where its controller is not reached, or is of another version."""
+    import errno
+
+    from .tree import REFUSED, UNREACHED
+
+    return REFUSED if why.errno == errno.EADDRINUSE else UNREACHED
 
 
 @contextlib.contextmanager
@@ -247,8 +266,8 @@ def _before() -> Generator[None]:
         print(f"hmz run: error: {error}", file=sys.stderr)
         raise SystemExit(2) from error
     except OSError as error:
-        print(unreached(error), file=sys.stderr)
-        raise SystemExit(1) from error
+        print(f"hmz run: {unreached(error)}", file=sys.stderr)
+        raise SystemExit(_unreached(error)) from error
 
 
 def _backs_up(running: Run, say: Callable[[str], object]) -> None:
@@ -498,15 +517,23 @@ def _connector(argv: list[str]) -> int:
     return connector(argv)
 
 
-def _run_dispatch(argv: list[str]) -> int:
-    """Dispatches `hmz run`: subcommands go through the command tree, flow args stream."""
+def _run_dispatch(argv: list[str], before: Sequence[str] = ()) -> int:
+    """Dispatches `hmz run`: subcommands go through the command tree, flow args stream.
+
+    Args:
+      argv: What followed the command name.
+      before: The options given before it.
+
+    Returns:
+      What it exits with.
+    """
     from . import tree
 
     run_cmd = tree.commands().get("run")
     subcommands: set[str] = {sub.name for sub in run_cmd.commands} if run_cmd else set()
     if argv and argv[0] in subcommands:
-        return tree.runs(["run", *argv])
-    return _run(argv)
+        return tree.runs(["run", *argv], before)
+    return _run([*before, *argv])
 
 
 def discovered_commands() -> dict[str, Any]:
@@ -518,9 +545,9 @@ def discovered_commands() -> dict[str, Any]:
 
 def _line(*, plain: bool = False) -> ArgumentParser:
     """The line `hmz` itself takes."""
-    import argparse
+    from .parsing import Parser
 
-    class Line(argparse.ArgumentParser):
+    class Line(Parser):
         def format_help(self) -> str:
             from .commands.help import top
 
@@ -547,24 +574,105 @@ def summaries() -> dict[str, str]:
     return found
 
 
-def opens(humanize: Callable[..., Any]) -> int:
-    """Opens the terminal interface as a frontend of this machine's controller."""
-    from hmz.cli._internal.reach import local
+def enters(workspace: str) -> str | None:
+    """Goes to the workspace a line names: an interface reads its own off where it runs.
 
-    from .output import Out
+    Returns:
+      Why it could not, or None.
+    """
+    from .tree import whole
 
     try:
+        os.chdir(Path(whole(workspace)).expanduser())
+    except (OSError, RuntimeError) as why:
+        return str(why)
+    return None
+
+
+class _Waited:
+    """The daemons of other machines, each waited for while it is brought to this version."""
+
+    def client(self, name: str) -> Any:
+        """The session with one, which lets go of whatever reached it as it is closed."""
+        from hmz.sdk.client import Client
+
+        return Client.named(name, kind="tui")
+
+
+def _said_no(why: OSError) -> bool:
+    """Whether a controller was reached and refused, rather than not reached.
+
+    One of another protocol refuses whoever says hello; 503 and 504 are how one says that what
+    it was to reach in turn did not answer.
+    """
+    import errno
+
+    code = getattr(why.__cause__, "code", None)
+    return why.errno == errno.EADDRINUSE or code not in (None, 0, 503, 504)
+
+
+def opens(
+    humanize: Callable[..., Any],
+    *,
+    target: str = "",
+    workspace: str | None = None,
+    no_color: bool = False,
+) -> int:
+    """Opens the terminal interface as a frontend of one workspace's runs.
+
+    Args:
+      humanize: The interface, given its link and, for another machine's controller, which.
+      target: The controller, as `hmz remote` names it: "" or `local` for this machine's.
+      workspace: The workspace on the controller's machine, or None for the directory this was
+        typed in.
+      no_color: Whether the line said `--no-color`, which the interface alone is told: in the
+        environment, the daemon started here and all it starts would inherit it.
+
+    Returns:
+      What `hmz tui` exits with.
+    """
+    from hmz.cli._internal.reach import local
+    from hmz.cli._internal.reach.daemons import LOCAL
+    from hmz.cli._internal.reach.link import remote
+
+    from .output import Out
+    from .tree import REFUSED, UNREACHED, whole
+
+    here = whole(workspace) if workspace is not None else str(Path.cwd())
+    afar = (target, here) if target and target != LOCAL else None
+    if afar is None and workspace is not None:
+        why = enters(workspace)
+        if why is not None:
+            print(f"hmz tui: {why}", file=sys.stderr)
+            return REFUSED
+    held = "the runs held here" if afar is None else target
+    try:
         with Out() as out:
-            out.spins(lambda: "connecting to the runs held here")
-            link = local.attach("tui", figures=True)
+            out.spins(lambda: f"connecting to {held}")
+            link: Any = (
+                local.attach("tui", figures=True)
+                if afar is None
+                else remote(_Waited(), *afar, figures=True)
+            )
     except local.Older as why:
-        print(f"hmz: {why}", file=sys.stderr)
-        return 1
+        print(f"hmz tui: {why}", file=sys.stderr)
+        return REFUSED
     except OSError as failed:
-        print(f"hmz: the controller cannot be reached: {failed}", file=sys.stderr)
-        return 1
-    app = humanize(link=link)
-    app.run()
+        if _said_no(failed):
+            print(f"hmz tui: {failed}", file=sys.stderr)
+            return REFUSED
+        print(f"hmz tui: the controller cannot be reached: {failed}", file=sys.stderr)
+        return UNREACHED
+    try:
+        told: dict[str, Any] = {} if afar is None else {"afar": afar}
+        if no_color:
+            told["no_color"] = True
+        app = humanize(link=link, **told)
+        app.run()
+    finally:
+        if afar is not None:
+            # With it goes what reached the machine: an `ssh` left would outlive this.
+            link.close()
     return app.return_code or 0
 
 
@@ -572,9 +680,6 @@ def opens(humanize: Callable[..., Any]) -> int:
 OPTIONAL_COMMANDS: dict[str, tuple[str, str]] = {
     "tui": ("hmz-tui", "tui"),
     "web": ("hmz-web", "web"),
-    "ctl": ("hmz-daemon", "daemon"),
-    "serve": ("hmz-daemon", "daemon"),
-    "service": ("hmz-daemon", "daemon"),
 }
 
 #: Commands that read their own line.
@@ -609,9 +714,56 @@ def _overview() -> int:
     from .commands.help import top
 
     print(top(colour=None), end="")
+    # Each registers its command, which says that it is there without a look for its modules.
+    there = discovered_commands()
+    extras = [extra for name, (_, extra) in OPTIONAL_COMMANDS.items() if name in there]
+    print(f"\nInstalled extras: {', '.join(extras) or 'none'}")
     if connector_bin.found() is not None:
-        print("\nInstalled connectors: p2p, stdio, tcp")
+        print("Installed connectors: p2p, stdio, tcp")
     return 0
+
+
+def _until_interrupted(command: Callable[[list[str]], int], argv: list[str]) -> int:
+    """Runs a command that reads its own line; an interrupt ends it with 130 and no traceback."""
+    from .tree import INTERRUPTED
+
+    try:
+        return int(command(argv))
+    except KeyboardInterrupt:
+        return INTERRUPTED
+
+
+#: The commands reading their own line whose first word names one under them.
+_GROUPS = ("ctl", "service", "connector")
+
+
+def _placed(head: str, before: list[str], rest: list[str]) -> list[str]:
+    """The line of a command that reads its own, with what was given before the command in it.
+
+    Before all of its own options, so that the later of two is the one given after it, and
+    after the word that names one under it.
+    """
+    from .parsing import HELP, leading
+
+    if head not in _GROUPS:
+        return [*before, *rest]
+    with contextlib.suppress(ValueError):
+        left = leading(rest)[1]
+        if not left or left[0] in HELP:
+            # Named with nothing under it, it says what there is, whatever else is asked.
+            return left[:1]
+    under = 0 if rest[0].startswith("-") else 1
+    return [*rest[:under], *before, *rest[under:]]
+
+
+def _installed(package: str) -> bool:
+    """Whether the package of an optional command is here, which is not imported to tell."""
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec(package.replace("-", ".")) is not None
+    except ModuleNotFoundError:
+        return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -627,18 +779,37 @@ def main(argv: list[str] | None = None) -> int:
         from hmz.cli._internal import memory
 
         memory.withheld()
+    from . import output
+
     arguments = sys.argv[1:] if argv is None else argv
-    if not arguments:
+    plain = output.plainly(arguments)
+    from .parsing import HELP, asks_help, leading, parted
+
+    try:
+        before, words = leading(arguments)
+    except ValueError as why:
+        _line(plain=plain).error(str(why))
+    if not words:
         return _overview()
-    if arguments in (["--version"], ["-V"]):
-        return _version([])
-    if arguments[0] in ("-h", "--help"):
+    head, rest = words[0], parted(words[1:])
+    if head in ("--version", "-V") and not rest:
+        return _version(before)
+    if head in HELP:
         from .commands.help import top
 
-        print(top(colour=False if "--no-color" in arguments else None), end="")
+        print(top(colour=False if plain else None), end="")
         return 0
+    if head.startswith("-"):
+        _line(plain=plain).error(f"unrecognized arguments: {' '.join(words)}")
+    said = [*before, *(rest[: rest.index("--")] if "--" in rest else rest)]
+    as_json = "--json" in said
+    from . import tree
 
-    head, rest = arguments[0], arguments[1:]
+    if as_json and head in OPTIONAL_COMMANDS and not any(map(asks_help, said)):
+        # Said before its line is read: no optional command takes `--json`.
+        package, extra = OPTIONAL_COMMANDS[head]
+        if not _installed(package):
+            return tree.missing_plugin(head, package, extra, as_json=True)
 
     # 1. Entry-point commands registered under `hmz.commands`.
     ep = discovered_commands().get(head)
@@ -647,32 +818,27 @@ def main(argv: list[str] | None = None) -> int:
             handler = ep.load()
         except ModuleNotFoundError:
             if head in OPTIONAL_COMMANDS:
-                from .tree import missing_plugin
-
-                pkg, extra = OPTIONAL_COMMANDS[head]
-                return missing_plugin(head, pkg, extra, as_json="--json" in rest)
+                package, extra = OPTIONAL_COMMANDS[head]
+                return tree.missing_plugin(head, package, extra, as_json=as_json)
             raise
-        return int(handler(rest))
+        return _until_interrupted(handler, _placed(head, before, rest))
 
     # 2. Built-in commands that read their own line.
     if head in COMMANDS:
-        return COMMANDS[head][0](rest)
+        command = COMMANDS[head][0]
+        if head == "run":
+            # One under it is told apart from what was given before the command.
+            return _until_interrupted(lambda line: _run_dispatch(line, before), rest)
+        return _until_interrupted(command, _placed(head, before, rest))
 
     # 3. Declared domain resource commands (`hmz.cli.commands`).
-    from . import tree
-
     if head in tree.commands():
-        return tree.runs(arguments)
+        return tree.runs(words, before)
 
-    # 4. Known optional command whose plugin is absent.
-    if head in OPTIONAL_COMMANDS:
-        pkg, extra = OPTIONAL_COMMANDS[head]
-        return tree.missing_plugin(head, pkg, extra, as_json="--json" in rest)
-
-    # 5. Anything else: argparse reports the usage error and exits with status 2.
-    parser = _line(plain="--no-color" in arguments)
+    # 4. Anything else: argparse reports the usage error and exits with status 2.
+    parser = _line(plain=plain)
     commands = parser.add_subparsers(metavar="COMMAND", required=True)
     for name in summaries():
         commands.add_parser(name, add_help=False)
-    parser.parse_args(arguments)
+    parser.parse_args([head])
     return 0

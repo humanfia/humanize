@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import subprocess
 import sys
-import time
 from typing import TYPE_CHECKING
 
 from playwright.sync_api import expect
@@ -204,18 +203,6 @@ def _ran(world: World, name: str, script: str) -> str:
     return done.stdout
 
 
-def _over(world: World, name: str) -> None:
-    """Waits until an epic has ended, as its own record says it.
-
-    `World.epic` started on a workspace that has run an epic before is replayed that epic's
-    end, and answers while the new one is still going: this asks the daemon instead.
-    """
-    until = time.monotonic() + 60
-    while not world.call("runs.get", name=name)["ended"]:
-        assert time.monotonic() < until, f"{name} never ended"
-        time.sleep(0.2)
-
-
 def test_a_script_runs_a_flow_follows_it_and_the_app_shows_the_epic(
     world: World,
 ) -> None:
@@ -235,7 +222,7 @@ def test_a_script_runs_a_flow_follows_it_and_the_app_shows_the_epic(
 def test_a_script_reads_epics_back(world: World) -> None:
     world.says({"coupon": _WORK, "receipt": "Receipts are emailed after payment now."})
     world.epic("rlar", "Email a receipt after payment")
-    _over(world, world.epic("goal", _TASK))
+    world.epic("goal", _TASK)
     (world.workspace / "read.py").write_text(_READ)
     shots.cli(["python", "read.py"], "builder-sdk-read")
 

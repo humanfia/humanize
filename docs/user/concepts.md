@@ -35,7 +35,7 @@ Humanize is infrastructure for running flows, not a flow itself: a flow is a pro
 
 | Word | Meaning |
 | --- | --- |
-| Environment (`Env`) | The directory on a machine where a turn's or flow's work happens. By default, this is the folder you started in; pick **No folder** in the app and the epic or chat gets a temporary directory of its own. A flow can declare environment roles (including `LocalEnv`), which you bind or override with `-e ROLE=SPEC`, and you can place the flow process itself with `--flow-env SPEC`. See [Environments](environments.md). |
+| Environment (`Env`) | The directory on a machine where a turn's or flow's work happens. By default, this is the folder you started in; pick **No folder** in the app and the epic or chat gets a temporary directory of its own. A flow can declare environment roles, which you bind with `-e ROLE=SPEC`. You can place the flow process itself, and with it the `LocalEnv` roles you did not bind, with `--flow-env SPEC`. See [Environments](environments.md). |
 | Machine | A saved compute target: an SSH host, a Docker daemon, a Docker swarm, Apple containers on this Mac, or a Slurm cluster (managed with `hmz machine`, with `hmz runtime` kept as a deprecated alias). An `Env` is a directory on a `Machine`. `This machine` is always available, and saved machines can opt into automatic selection with `auto = true`. See [Machines: servers, containers and clusters](runtimes.md). |
 | Daemon | One background process per machine and user. It starts automatically and holds every epic and chat so they keep running when you close the window. See [The daemon](daemon.md). |
 | Frontend | The interface you use to reach the daemon: Humanize Desktop, the browser page, the terminal interface or the command line. Several frontends can follow the same epic at once. |
@@ -54,7 +54,7 @@ See [Humanize Desktop](desktop.md) and [The browser page](web.md).
 
 ## In the terminal
 
-Run `hmz`, type `/flow`, and open a flow. You see one row for each agent role, with its nous written as a single string.
+Run `hmz tui`, type `/flow`, and open a flow. You see one row for each agent role, with its nous written as a single string.
 
 ![The terminal interface on the set-up sheet of the flow rlar: rows for actor, reviewer and budget](/shots/user-concepts-terminal.svg)
 
@@ -74,7 +74,7 @@ hmz run -f rlar -a actor=claude/claude-haiku-4-5:high -a reviewer=claude/claude-
 | --- | --- |
 | `-f rlar` | The flow |
 | `-a actor=…` | An agent role and its nous |
-| `-e work=…` | An environment role binding (`DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR`), including `LocalEnv` overrides |
+| `-e work=…` | An environment role binding (`DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR`) |
 | `--flow-env …` | The flow's own execution environment (`flow_env`), using the same unified spec grammar |
 | `-p budget.output_tokens=20000` | The budget of the epic |
 | The quoted text | The task |

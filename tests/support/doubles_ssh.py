@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.support import daemons
 from tests.support.homes import places
 
 from .doubles_daemon import login_shell
@@ -114,6 +115,7 @@ sys.exit(subprocess.run(argv, env=env).returncode)
 """
 
 _HMZ = """#!/bin/sh
+PATH="{path}"
 if [ ! -f "$HOME/.hmz-version" ]; then echo "sh: hmz: not found" >&2; exit 127; fi
 if [ "$1" = "--version" ]; then echo "hmz $(cat "$HOME/.hmz-version")"; exit 0; fi
 if [ -f "$HOME/.hmz-old" ] && [ "$1" = "connector" ]; then
@@ -187,7 +189,7 @@ class Host:
 
     def runs_epics(self) -> None:
         """Has its daemon running, which holds its epics: this process, as one alive."""
-        mine = self.tmp / f"hmz-{os.getuid()}"
+        mine = self.tmp / f"hmz-{_UID}"
         mine.mkdir(mode=0o700, exist_ok=True)
         (mine / "daemon.json").write_text(f'{{\n  "pid": {os.getpid()}\n}}\n')
 
@@ -236,6 +238,10 @@ def faked(
         there / "ssh.log",
     )
     (host.home / ".local" / "bin").mkdir(parents=True)
+    # Where `uv` puts a program: beside the Python it runs on, and linked to from there.
+    tool = host.home / ".local" / "share" / "uv" / "tools" / "hmz" / "bin"
+    tool.mkdir(parents=True)
+    (host.home / ".local" / "bin" / "hmz").symlink_to(tool / "hmz")
     host.humanize.mkdir()
     if shell is None:
         executable = login_shell(there / "login", profile=f"export PATH={os.defpath}")
@@ -257,7 +263,12 @@ def faked(
                 log=str(host.log),
             ),
         ),
-        (host.home / ".local" / "bin" / "hmz", _HMZ.format(python=sys.executable)),
+        (
+            tool / "hmz",
+            _HMZ.format(python=sys.executable, path=daemons.path("$PATH")),
+        ),
+        # A daemon started from a login shell there finds its Python by the `hmz` it has.
+        (tool / "python3", f'#!/bin/sh\nexec {sys.executable} "$@"\n'),
         (host.home / ".local" / "bin" / "uv", _UV),
         # Where macOS says a user's temporary directory is, which is this machine's own: its
         # daemon, running or not, is none of the machine's there.
@@ -265,6 +276,8 @@ def faked(
             host.home / ".local" / "bin" / "getconf",
             _GETCONF.format(tmp=str(host.tmp)),
         ),
+        # Nor is one of this user's in the `/tmp` both have.
+        (host.home / ".local" / "bin" / "id", _ID),
     ):
         at.write_text(script)
         at.chmod(0o755)
@@ -272,6 +285,14 @@ def faked(
     host.installs(version or installed("hmz"))
     return host
 
+
+#: The number of the user there, by which its daemon's directory is named: nobody's here.
+_UID = os.getuid() + 1_000_000
+
+#: `id`, answering with that.
+_ID = f"""#!/bin/sh
+if [ "$*" = -u ]; then echo {_UID}; else exec /usr/bin/id "$@"; fi
+"""
 
 #: `getconf`, answering where the machine's temporary directory is with its own.
 _GETCONF = """#!/bin/sh
@@ -281,7 +302,7 @@ if [ "$1" = DARWIN_USER_TEMP_DIR ]; then echo "{tmp}/"; else exec /usr/bin/getco
 
 def written(*daemons: dict[str, object]) -> None:
     """Writes these daemons down in this machine's settings, as `daemons`."""
-    from hmz.daemon._internal import settings
+    from hmz.sdk._internal import settings
 
     settings.changes(lambda held: held.__setitem__("daemons", list(daemons)))
     assert tomllib.loads(settings.where().read_text())["daemons"]

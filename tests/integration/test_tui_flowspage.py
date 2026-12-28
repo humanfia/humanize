@@ -17,8 +17,7 @@ import pytest
 import tomlkit
 from textual.widgets import OptionList
 
-from hmz.runtime import Hmz
-from hmz.runtime.epic import Epic, epics
+from hmz.sdk import Hmz
 from hmz.tui import Humanize
 from hmz.tui._internal.places import config
 from hmz.tui.flows.menu import Flows
@@ -30,7 +29,6 @@ from tests.support.doubles_core import declare
 from tests.support.doubles_tui import (
     OWN,
     SIZE,
-    folds_fast,
     on,
     onto,
     opened,
@@ -42,9 +40,13 @@ from tests.support.doubles_tui import (
     wrapped,
 )
 from tests.support.homes import QUIET
+from tests.support.records import Epic, backs_up, epics
 
-#: Every epic here is held by a daemon of the test's own, in this process.
-pytestmark = [pytest.mark.usefixtures("daemon", "loops"), pytest.mark.timeout(180)]
+#: Every epic here is held by a daemon of the test's own.
+pytestmark = [
+    pytest.mark.usefixtures("daemon", "folds_fast", "loops"),
+    pytest.mark.timeout(180),
+]
 
 #: The flow the flowverse points at: one agent, one turn.
 _FLOW = '''
@@ -79,7 +81,6 @@ async def solo(
 def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
     """The stand-in `claude` on `PATH`, and a chat left that folds away at once."""
     del asking
-    folds_fast(monkeypatch)
     return stand_in(tmp_path, monkeypatch)
 
 
@@ -267,7 +268,7 @@ async def test_a_flow_is_installed_updated_and_uninstalled_from_the_flows_page(
         await shows(pilot, "Uninstall @theirs/solo?")
         await pilot.press("escape")
         await on(pilot, FlowsPage)
-        assert Hmz().verses.installed()[-1].called == "@theirs/solo"
+        assert Hmz().flows.verses.installed()[-1].called == "@theirs/solo"
 
         await pilot.press("x")
         await on(pilot, Uninstalls)
@@ -280,13 +281,13 @@ async def test_a_flow_is_installed_updated_and_uninstalled_from_the_flows_page(
         await pilot.press("ctrl+l")
         await until(pilot, lambda: app.screen is not page, "the page to close")
         await shows(pilot, "@theirs/solo is uninstalled.")
-    assert "@theirs/solo" not in [one.called for one in Hmz().verses.installed()]
+    assert "@theirs/solo" not in [one.called for one in Hmz().flows.verses.installed()]
 
 
 async def test_nothing_is_installed_from_the_flows_page_while_an_epic_is_going(
     workspace: Path, index: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    Hmz().verses.add(str(index), "theirs")
+    Hmz().flows.verses.add(str(index), "theirs")
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await opened(pilot)
@@ -302,14 +303,14 @@ async def test_nothing_is_installed_from_the_flows_page_while_an_epic_is_going(
         await pilot.press("i")
         await pilot.pause()
 
-    assert Hmz().verses.installed() == []
+    assert Hmz().flows.verses.installed() == []
 
 
 async def test_a_version_tagged_since_the_last_fetch_is_said_as_it_opens(
     workspace: Path, index: Path
 ) -> None:
-    Hmz().verses.add(str(index), "theirs")
-    Hmz().verses.install("@theirs/solo", "v1.0.0")
+    Hmz().flows.verses.add(str(index), "theirs")
+    Hmz().flows.verses.install("@theirs/solo", "v1.0.0")
     # The flow is tagged once more after the flowverse was fetched, which opening fetches.
     _git(index.parent / "solo", "tag", "v1.2.0")
 
@@ -384,8 +385,7 @@ async def test_an_epic_is_downloaded_from_the_download_page(
     _targets({"name": "lab", "url": str(_bare(tmp_path))})
     with Epic("chat", "fix the build", workspace) as epic:
         pass
-    Hmz().backups.push(epic.path, ["lab"])
-    assert Hmz().backups.wait(60)
+    backs_up(epic.path, "lab")
     shutil.rmtree(epic.path)
     (held,) = Hmz().backups.listed("lab")
 
@@ -413,7 +413,7 @@ async def test_an_epic_is_downloaded_from_the_download_page(
 async def test_a_flowverse_shows_where_it_is_its_flows_versions_and_what_it_skipped(
     workspace: Path, mixed: Path, tmp_path: Path
 ) -> None:
-    Hmz().verses.add(str(mixed), "t")
+    Hmz().flows.verses.add(str(mixed), "t")
     # A ref to a flowverse of the workspace's whose name is taken: passed over, with why.
     taken = workspace / ".hmz" / "flows" / "official"
     taken.mkdir(parents=True)

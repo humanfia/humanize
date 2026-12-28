@@ -3296,6 +3296,15 @@ details.fold[open] > summary {
   color: var(--ink);
 }
 
+/* What is pressed is the button, never the words on it, where those are read again and written
+   anew on their own: WebKit makes no click of a press whose words went before its release. */
+:is(.chip-btn, .flow-picker, .aichan-pick) > *,
+:is(button, a) [data-naming],
+.segmented .count,
+.term-title {
+  pointer-events: none;
+}
+
 /* Pressed or open, a chip is filled: what it says quietly is said a step darker on the fill. */
 .chip-btn:active,
 .composer-under .flow-picker:active {

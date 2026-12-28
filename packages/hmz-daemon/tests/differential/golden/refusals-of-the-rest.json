@@ -1,0 +1,2040 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "case": "refused",
+   "found": {
+    "accounts.copy": {
+     "cli: another type": "-32602 accounts.copy takes cli as string.",
+     "cli: empty": "404  has no account called nobody.",
+     "cli: null": "-32602 accounts.copy takes cli as string.",
+     "cli: odd": "404 no such/\n has no account called nobody.",
+     "idem: another type": "-32602 accounts.copy takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 accounts.copy takes idem as string.",
+     "idem: odd": "404 nobody has no account called nobody.",
+     "into: another type": "-32602 accounts.copy takes into as string.",
+     "into: empty": "404 nobody has no account called nobody.",
+     "into: null": "-32602 accounts.copy takes into as string.",
+     "into: odd": "404 nobody has no account called nobody.",
+     "name: another type": "-32602 accounts.copy takes name as string.",
+     "name: empty": "404 nobody has no account called .",
+     "name: null": "-32602 accounts.copy takes name as string.",
+     "name: odd": "404 nobody has no account called no such/\n.",
+     "no cli": "-32602 accounts.copy needs cli.",
+     "no into": "-32602 accounts.copy needs into.",
+     "no name": "-32602 accounts.copy needs name.",
+     "nobody": "404 nobody has no account called nobody.",
+     "nothing": "-32602 accounts.copy needs cli.",
+     "unexpected": "-32602 accounts.copy takes no unexpected."
+    },
+    "accounts.correct": {
+     "answers: another type": "-32602 accounts.correct takes answers as object.",
+     "answers: empty": "404 nobody has no account called nobody to correct.",
+     "answers: null": "-32602 accounts.correct takes answers as object.",
+     "answers: of others": "404 nobody has no account called nobody to correct.",
+     "cli: another type": "-32602 accounts.correct takes cli as string.",
+     "cli: empty": "404  has no account called nobody to correct.",
+     "cli: null": "-32602 accounts.correct takes cli as string.",
+     "cli: odd": "404 no such/\n has no account called nobody to correct.",
+     "idem: another type": "-32602 accounts.correct takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 accounts.correct takes idem as string.",
+     "idem: odd": "404 nobody has no account called nobody to correct.",
+     "name: another type": "-32602 accounts.correct takes name as string.",
+     "name: empty": "404 nobody has no account called of this machine to correct.",
+     "name: null": "-32602 accounts.correct takes name as string.",
+     "name: odd": "404 nobody has no account called no such/\n to correct.",
+     "no cli": "-32602 accounts.correct needs cli.",
+     "no name": "-32602 accounts.correct needs name.",
+     "nobody": "404 nobody has no account called nobody to correct.",
+     "nothing": "-32602 accounts.correct needs cli.",
+     "unexpected": "-32602 accounts.correct takes no unexpected."
+    },
+    "accounts.create": {
+     "answers: another type": "-32602 accounts.create takes answers as object.",
+     "answers: empty": "400 nobody has no way in called key.",
+     "answers: null": "-32602 accounts.create takes answers as object.",
+     "answers: of others": "400 nobody has no way in called key.",
+     "cli: another type": "-32602 accounts.create takes cli as string.",
+     "cli: empty": "400  has no way in called key.",
+     "cli: null": "-32602 accounts.create takes cli as string.",
+     "cli: odd": "400 no such/\n has no way in called key.",
+     "idem: another type": "-32602 accounts.create takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 accounts.create takes idem as string.",
+     "idem: odd": "400 nobody has no way in called key.",
+     "name: another type": "-32602 accounts.create takes name as string.",
+     "name: empty": "400 nobody has no way in called key.",
+     "name: null": "-32602 accounts.create takes name as string.",
+     "name: odd": "400 nobody has no way in called key.",
+     "no cli": "-32602 accounts.create needs cli.",
+     "no name": "-32602 accounts.create needs name.",
+     "no way": "-32602 accounts.create needs way.",
+     "nobody": "400 nobody has no way in called key.",
+     "nothing": "-32602 accounts.create needs cli.",
+     "unexpected": "-32602 accounts.create takes no unexpected.",
+     "way: another type": "-32602 accounts.create takes way as string.",
+     "way: empty": "400 nobody has no way in called .",
+     "way: null": "-32602 accounts.create takes way as string.",
+     "way: odd": "400 nobody has no way in called no such/\n."
+    },
+    "accounts.list": {
+     "nobody": {
+      "answered": [
+       "accounts",
+       "backends"
+      ]
+     },
+     "unexpected": "-32602 accounts.list takes no unexpected."
+    },
+    "accounts.login": {
+     "answers: another type": "-32602 accounts.login takes answers as object.",
+     "answers: empty": "400 nobody has no way in called key.",
+     "answers: null": "-32602 accounts.login takes answers as object.",
+     "answers: of others": "400 nobody has no way in called key.",
+     "cli: another type": "-32602 accounts.login takes cli as string.",
+     "cli: empty": "400  has no way in called key.",
+     "cli: null": "-32602 accounts.login takes cli as string.",
+     "cli: odd": "400 no such/\n has no way in called key.",
+     "idem: another type": "-32602 accounts.login takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 accounts.login takes idem as string.",
+     "idem: odd": "400 nobody has no way in called key.",
+     "name: another type": "-32602 accounts.login takes name as string.",
+     "name: empty": "400 nobody has no way in called key.",
+     "name: null": "-32602 accounts.login takes name as string.",
+     "name: odd": "400 nobody has no way in called key.",
+     "no cli": "-32602 accounts.login needs cli.",
+     "no name": "-32602 accounts.login needs name.",
+     "no way": "-32602 accounts.login needs way.",
+     "nobody": "400 nobody has no way in called key.",
+     "nothing": "-32602 accounts.login needs cli.",
+     "unexpected": "-32602 accounts.login takes no unexpected.",
+     "way: another type": "-32602 accounts.login takes way as string.",
+     "way: empty": "400 nobody has no way in called .",
+     "way: null": "-32602 accounts.login takes way as string.",
+     "way: odd": "400 nobody has no way in called no such/\n."
+    },
+    "accounts.models": {
+     "cli: another type": "-32602 accounts.models takes cli as string.",
+     "cli: empty": "404  has no account called nobody.",
+     "cli: null": "-32602 accounts.models takes cli as string.",
+     "cli: odd": "404 no such/\n has no account called nobody.",
+     "idem: another type": "-32602 accounts.models takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 accounts.models takes idem as string.",
+     "idem: odd": "404 nobody has no account called nobody.",
+     "name: another type": "-32602 accounts.models takes name as string.",
+     "name: empty": "404 nobody has no account called of this machine.",
+     "name: null": "-32602 accounts.models takes name as string.",
+     "name: odd": "404 nobody has no account called no such/\n.",
+     "no cli": "-32602 accounts.models needs cli.",
+     "no name": "-32602 accounts.models needs name.",
+     "nobody": "404 nobody has no account called nobody.",
+     "nothing": "-32602 accounts.models needs cli.",
+     "unexpected": "-32602 accounts.models takes no unexpected."
+    },
+    "accounts.preview": {
+     "cli: another type": "-32602 accounts.preview takes cli as string.",
+     "cli: empty": "400  has no way in called key.",
+     "cli: null": "-32602 accounts.preview takes cli as string.",
+     "cli: odd": "400 no such/\n has no way in called key.",
+     "names: another type": "-32602 accounts.preview takes names as array.",
+     "names: empty": "400 nobody has no way in called key.",
+     "names: null": "-32602 accounts.preview takes names as array.",
+     "names: of others": "400 Say each name as text.",
+     "no cli": "-32602 accounts.preview needs cli.",
+     "no way": "-32602 accounts.preview needs way.",
+     "nobody": "400 nobody has no way in called key.",
+     "nothing": "-32602 accounts.preview needs cli.",
+     "unexpected": "-32602 accounts.preview takes no unexpected.",
+     "way: another type": "-32602 accounts.preview takes way as string.",
+     "way: empty": "400 nobody has no way in called .",
+     "way: null": "-32602 accounts.preview takes way as string.",
+     "way: odd": "400 nobody has no way in called no such/\n."
+    },
+    "accounts.remove": {
+     "cli: another type": "-32602 accounts.remove takes cli as string.",
+     "cli: empty": "400 : unknown agent",
+     "cli: null": "-32602 accounts.remove takes cli as string.",
+     "cli: odd": "400 no such/\n: unknown agent",
+     "idem: another type": "-32602 accounts.remove takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 accounts.remove takes idem as string.",
+     "idem: odd": "400 nobody: unknown agent",
+     "name: another type": "-32602 accounts.remove takes name as string.",
+     "name: empty": "400 nobody: unknown agent",
+     "name: null": "-32602 accounts.remove takes name as string.",
+     "name: odd": "400 nobody: unknown agent",
+     "no cli": "-32602 accounts.remove needs cli.",
+     "no name": "-32602 accounts.remove needs name.",
+     "nobody": "400 nobody: unknown agent",
+     "nothing": "-32602 accounts.remove needs cli.",
+     "unexpected": "-32602 accounts.remove takes no unexpected."
+    },
+    "backups.epics": {
+     "nobody": "400 No backup target is named nobody.",
+     "nothing": "-32602 backups.epics needs target.",
+     "target: another type": "-32602 backups.epics takes target as string.",
+     "target: empty": "400 No backup target is named .",
+     "target: null": "-32602 backups.epics takes target as string.",
+     "target: odd": "400 No backup target is named no such/\n.",
+     "unexpected": "-32602 backups.epics takes no unexpected."
+    },
+    "backups.pull": {
+     "idem: another type": "-32602 backups.pull takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 backups.pull takes idem as string.",
+     "idem: odd": "400 No backup target is named nobody.",
+     "key: another type": "-32602 backups.pull takes key as string.",
+     "key: empty": "400 No backup target is named nobody.",
+     "key: null": "-32602 backups.pull takes key as string.",
+     "key: odd": "400 No backup target is named nobody.",
+     "no key": "-32602 backups.pull needs key.",
+     "no target": "-32602 backups.pull needs target.",
+     "nobody": "400 No backup target is named nobody.",
+     "nothing": "-32602 backups.pull needs target.",
+     "target: another type": "-32602 backups.pull takes target as string.",
+     "target: empty": "400 No backup target is named .",
+     "target: null": "-32602 backups.pull takes target as string.",
+     "target: odd": "400 No backup target is named no such/\n.",
+     "unexpected": "-32602 backups.pull takes no unexpected."
+    },
+    "files.close": {
+     "handle: another type": "-32602 files.close takes handle as string.",
+     "handle: empty": "404 There is no file .",
+     "handle: null": "-32602 files.close takes handle as string.",
+     "handle: odd": "404 There is no file no such/\n.",
+     "nobody": "404 There is no file nobody.",
+     "nothing": "-32602 files.close needs handle.",
+     "unexpected": "-32602 files.close takes no unexpected."
+    },
+    "files.create": {
+     "name: another type": "-32602 files.create takes name as string.",
+     "name: empty": "-32602 files.create takes size as integer from 0 to <hex 2>.",
+     "name: null": "-32602 files.create takes name as string.",
+     "name: odd": "-32602 files.create takes size as integer from 0 to <hex 2>.",
+     "no name": "-32602 files.create needs name.",
+     "no size": "-32602 files.create needs size.",
+     "nobody": "-32602 files.create takes size as integer from 0 to <hex 2>.",
+     "nothing": "-32602 files.create needs name.",
+     "size: a fraction": "-32602 files.create takes size as integer.",
+     "size: another type": "-32602 files.create takes size as integer.",
+     "size: null": "-32602 files.create takes size as integer.",
+     "size: past its maximum": "-32602 files.create takes size as integer from 0 to <hex 2>.",
+     "size: past its minimum": "-32602 files.create takes size as integer from 0 to <hex 2>.",
+     "size: vast": "-32602 files.create takes size as integer from 0 to <hex 2>.",
+     "unexpected": "-32602 files.create takes no unexpected."
+    },
+    "files.read": {
+     "handle: another type": "-32602 files.read takes handle as string.",
+     "handle: empty": "404 There is no file .",
+     "handle: null": "-32602 files.read takes handle as string.",
+     "handle: odd": "404 There is no file no such/\n.",
+     "length: a fraction": "-32602 files.read takes length as integer.",
+     "length: another type": "-32602 files.read takes length as integer.",
+     "length: null": "-32602 files.read takes length as integer.",
+     "length: past its maximum": "-32602 files.read takes length as integer from 1 to 1048576.",
+     "length: past its minimum": "-32602 files.read takes length as integer from 1 to 1048576.",
+     "length: vast": "-32602 files.read takes length as integer from 1 to 1048576.",
+     "no handle": "-32602 files.read needs handle.",
+     "no length": "-32602 files.read needs length.",
+     "no offset": "-32602 files.read needs offset.",
+     "nobody": "404 There is no file nobody.",
+     "nothing": "-32602 files.read needs handle.",
+     "offset: a fraction": "-32602 files.read takes offset as integer.",
+     "offset: another type": "-32602 files.read takes offset as integer.",
+     "offset: null": "-32602 files.read takes offset as integer.",
+     "offset: past its minimum": "-32602 files.read takes offset as integer from 0.",
+     "offset: vast": "404 There is no file nobody.",
+     "unexpected": "-32602 files.read takes no unexpected."
+    },
+    "files.write": {
+     "data: another type": "-32602 files.write takes data as string.",
+     "data: empty": "404 There is no file nobody.",
+     "data: null": "-32602 files.write takes data as string.",
+     "data: odd": "400 data is not base64.",
+     "handle: another type": "-32602 files.write takes handle as string.",
+     "handle: empty": "404 There is no file .",
+     "handle: null": "-32602 files.write takes handle as string.",
+     "handle: odd": "404 There is no file no such/\n.",
+     "no data": "-32602 files.write needs data.",
+     "no handle": "-32602 files.write needs handle.",
+     "no offset": "-32602 files.write needs offset.",
+     "nobody": "404 There is no file nobody.",
+     "nothing": "-32602 files.write needs handle.",
+     "offset: a fraction": "-32602 files.write takes offset as integer.",
+     "offset: another type": "-32602 files.write takes offset as integer.",
+     "offset: null": "-32602 files.write takes offset as integer.",
+     "offset: past its minimum": "404 There is no file nobody.",
+     "offset: vast": "404 There is no file nobody.",
+     "unexpected": "-32602 files.write takes no unexpected."
+    },
+    "flows.backends": {
+     "nobody": {
+      "answered": [
+       "adding",
+       "clis",
+       "envs",
+       "installable",
+       "swarms"
+      ]
+     },
+     "unexpected": "-32602 flows.backends takes no unexpected.",
+     "workspace: another type": "-32602 flows.backends takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": {
+      "answered": [
+       "adding",
+       "clis",
+       "envs",
+       "installable",
+       "swarms"
+      ]
+     },
+     "workspace: null": "-32602 flows.backends takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "flows.check": {
+     "agents: another type": "-32602 flows.check takes agents as object.",
+     "agents: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "agents: null": "-32602 flows.check takes agents as object.",
+     "agents: of others": "400 agents is each role's spec, as text.",
+     "backup: another type": "-32602 flows.check takes backup as array or null.",
+     "backup: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "backup: of others": "400 backup is a list of backup target names.",
+     "budget: another type": "-32602 flows.check takes budget as object or null.",
+     "budget: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "budget: of others": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "envs: another type": "-32602 flows.check takes envs as object.",
+     "envs: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "envs: null": "-32602 flows.check takes envs as object.",
+     "envs: of others": "400 envs is each role's spec, as text.",
+     "flow: another type": "-32602 flows.check takes flow as string.",
+     "flow: empty": "400 '' is not a flow ref",
+     "flow: null": "-32602 flows.check takes flow as string.",
+     "flow: odd": "400 'no such/' is not a flow's name, [@<flowverse>/]<flow>; a path starts with ./, / or ~",
+     "flow_env: another type": "-32602 flows.check takes flow_env as string or null.",
+     "flow_env: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "flow_env: odd": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "no flow": "-32602 flows.check needs flow.",
+     "no workspace": "-32602 flows.check needs workspace.",
+     "nobody": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "nothing": "-32602 flows.check needs workspace.",
+     "params: another type": "-32602 flows.check takes params as object or null.",
+     "params: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "params: of others": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "profile_environment: another type": "-32602 flows.check takes profile_environment as boolean.",
+     "profile_environment: null": "-32602 flows.check takes profile_environment as boolean.",
+     "profile_flow: another type": "-32602 flows.check takes profile_flow as boolean.",
+     "profile_flow: null": "-32602 flows.check takes profile_flow as boolean.",
+     "resume: another type": "-32602 flows.check takes resume as boolean or string.",
+     "resume: empty": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "resume: null": "-32602 flows.check takes resume as boolean or string.",
+     "resume: odd": "400 nope: no flow is called 'nope' -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "unexpected": "-32602 flows.check takes no unexpected.",
+     "workspace: another type": "-32602 flows.check takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": "404 There is no directory /nowhere/at/all.",
+     "workspace: null": "-32602 flows.check takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "flows.fork": {
+     "flow: another type": "-32602 flows.fork takes flow as string.",
+     "flow: empty": "400 there is no flow called  to copy",
+     "flow: null": "-32602 flows.fork takes flow as string.",
+     "flow: odd": "400 there is no flow called no such/\n to copy",
+     "idem: another type": "-32602 flows.fork takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 flows.fork takes idem as string.",
+     "idem: odd": "400 there is no flow called nope to copy",
+     "no flow": "-32602 flows.fork needs flow.",
+     "no workspace": "-32602 flows.fork needs workspace.",
+     "nobody": "400 there is no flow called nope to copy",
+     "nothing": "-32602 flows.fork needs workspace.",
+     "unexpected": "-32602 flows.fork takes no unexpected.",
+     "workspace: another type": "-32602 flows.fork takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": "404 There is no directory /nowhere/at/all.",
+     "workspace: null": "-32602 flows.fork takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "flows.get": {
+     "name: another type": "-32602 flows.get takes name as string.",
+     "name: empty": "404  is not a flow on offer here.",
+     "name: null": "-32602 flows.get takes name as string.",
+     "name: odd": "404 no such/\n is not a flow on offer here.",
+     "nobody": "404 nobody is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "nothing": "-32602 flows.get needs name.",
+     "unexpected": "-32602 flows.get takes no unexpected.",
+     "workspace: another type": "-32602 flows.get takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": "404 nobody is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "workspace: null": "-32602 flows.get takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "flows.list": {
+     "nobody": {
+      "answered": [
+       "flow",
+       "flows",
+       "running",
+       "skipped"
+      ]
+     },
+     "unexpected": "-32602 flows.list takes no unexpected.",
+     "workspace: another type": "-32602 flows.list takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": {
+      "answered": [
+       "flow",
+       "flows",
+       "running",
+       "skipped"
+      ]
+     },
+     "workspace: null": "-32602 flows.list takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "flows.params": {
+     "flow: another type": "-32602 flows.params takes flow as string.",
+     "flow: empty": "404  is not a flow on offer here.",
+     "flow: null": "-32602 flows.params takes flow as string.",
+     "flow: odd": "404 no such/\n is not a flow on offer here.",
+     "nobody": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "nothing": "-32602 flows.params needs flow.",
+     "params: another type": "-32602 flows.params takes params as object or null.",
+     "params: empty": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "params: of others": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "unexpected": "-32602 flows.params takes no unexpected.",
+     "workspace: another type": "-32602 flows.params takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "workspace: null": "-32602 flows.params takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "flows.parse": {
+     "agents: another type": "-32602 flows.parse takes agents as array.",
+     "agents: empty": {
+      "answered": [
+       "agents",
+       "envs"
+      ]
+     },
+     "agents: null": "-32602 flows.parse takes agents as array.",
+     "agents: of others": "400 agents is what each -a was given, as text.",
+     "envs: another type": "-32602 flows.parse takes envs as array.",
+     "envs: empty": {
+      "answered": [
+       "agents",
+       "envs"
+      ]
+     },
+     "envs: null": "-32602 flows.parse takes envs as array.",
+     "envs: of others": "400 envs is what each -e was given, as text.",
+     "nobody": {
+      "answered": [
+       "agents",
+       "envs"
+      ]
+     },
+     "unexpected": "-32602 flows.parse takes no unexpected.",
+     "workspace: another type": "-32602 flows.parse takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": {
+      "answered": [
+       "agents",
+       "envs"
+      ]
+     },
+     "workspace: null": "-32602 flows.parse takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "flows.setup": {
+     "agents: another type": "-32602 flows.setup takes agents as object.",
+     "agents: empty": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "agents: null": "-32602 flows.setup takes agents as object.",
+     "agents: of others": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "backup: another type": "-32602 flows.setup takes backup as array or null.",
+     "backup: empty": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "backup: of others": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "budget: another type": "-32602 flows.setup takes budget as object or null.",
+     "budget: empty": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "budget: of others": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "envs: another type": "-32602 flows.setup takes envs as object.",
+     "envs: empty": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "envs: null": "-32602 flows.setup takes envs as object.",
+     "envs: of others": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "flow: another type": "-32602 flows.setup takes flow as string.",
+     "flow: empty": "404  is not a flow on offer here.",
+     "flow: null": "-32602 flows.setup takes flow as string.",
+     "flow: odd": "404 no such/\n is not a flow on offer here.",
+     "idem: another type": "-32602 flows.setup takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 flows.setup takes idem as string.",
+     "idem: odd": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "no flow": "-32602 flows.setup needs flow.",
+     "no workspace": "-32602 flows.setup needs workspace.",
+     "nobody": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "nothing": "-32602 flows.setup needs workspace.",
+     "params: another type": "-32602 flows.setup takes params as object or null.",
+     "params: empty": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "params: of others": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "profile_environment: another type": "-32602 flows.setup takes profile_environment as boolean.",
+     "profile_environment: null": "-32602 flows.setup takes profile_environment as boolean.",
+     "profile_flow: another type": "-32602 flows.setup takes profile_flow as boolean.",
+     "profile_flow: null": "-32602 flows.setup takes profile_flow as boolean.",
+     "resume: another type": "-32602 flows.setup takes resume as boolean or string.",
+     "resume: empty": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "resume: null": "-32602 flows.setup takes resume as boolean or string.",
+     "resume: odd": "404 nope is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow",
+     "unexpected": "-32602 flows.setup takes no unexpected.",
+     "workspace: another type": "-32602 flows.setup takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": "404 There is no directory /nowhere/at/all.",
+     "workspace: null": "-32602 flows.setup takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "flowverses.add": {
+     "idem: another type": "-32602 flowverses.add takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 flowverses.add takes idem as string.",
+     "idem: odd": "400 './nope' is a relative path; name it whole",
+     "name: another type": "-32602 flowverses.add takes name as string.",
+     "name: empty": "400 './nope' is a relative path; name it whole",
+     "name: null": "-32602 flowverses.add takes name as string.",
+     "name: odd": "400 './nope' is a relative path; name it whole",
+     "nobody": "400 './nope' is a relative path; name it whole",
+     "nothing": "-32602 flowverses.add needs url.",
+     "unexpected": "-32602 flowverses.add takes no unexpected.",
+     "url: another type": "-32602 flowverses.add takes url as string.",
+     "url: empty": "400 no flowverse to add",
+     "url: null": "-32602 flowverses.add takes url as string.",
+     "url: odd": "400 'no such/' is a relative path; name it whole",
+     "workspace: another type": "-32602 flowverses.add takes workspace as string.",
+     "workspace: empty": "400 './nope' is a relative path; name it whole",
+     "workspace: gone": "400 './nope' is a relative path; name it whole",
+     "workspace: null": "-32602 flowverses.add takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "flowverses.fetch": {
+     "idem: another type": "-32602 flowverses.fetch takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 flowverses.fetch takes idem as string.",
+     "idem: odd": "400 no flowverse called 'nobody'",
+     "name: another type": "-32602 flowverses.fetch takes name as string.",
+     "name: empty": "400 no flowverse called ''",
+     "name: null": "-32602 flowverses.fetch takes name as string.",
+     "name: odd": "400 no flowverse called 'no such/\\n'",
+     "nobody": "400 no flowverse called 'nobody'",
+     "nothing": "-32602 flowverses.fetch needs name.",
+     "unexpected": "-32602 flowverses.fetch takes no unexpected.",
+     "workspace: another type": "-32602 flowverses.fetch takes workspace as string.",
+     "workspace: empty": "400 no flowverse called 'nobody'",
+     "workspace: gone": "400 no flowverse called 'nobody'",
+     "workspace: null": "-32602 flowverses.fetch takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "flowverses.get": {
+     "name: another type": "-32602 flowverses.get takes name as string.",
+     "name: empty": "404 There is no flowverse .",
+     "name: null": "-32602 flowverses.get takes name as string.",
+     "name: odd": "404 There is no flowverse no such/\n.",
+     "nobody": "404 There is no flowverse nobody.",
+     "nothing": "-32602 flowverses.get needs name.",
+     "unexpected": "-32602 flowverses.get takes no unexpected.",
+     "workspace: another type": "-32602 flowverses.get takes workspace as string.",
+     "workspace: empty": "404 There is no flowverse nobody.",
+     "workspace: gone": "404 There is no flowverse nobody.",
+     "workspace: null": "-32602 flowverses.get takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "flowverses.install": {
+     "flow: another type": "-32602 flowverses.install takes flow as string.",
+     "flow: empty": "400 '' is not a flow's name, [@<flowverse>/]<flow>",
+     "flow: null": "-32602 flowverses.install takes flow as string.",
+     "flow: odd": "400 'no such/\\n' is not a flow's name, [@<flowverse>/]<flow>",
+     "idem: another type": "-32602 flowverses.install takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 flowverses.install takes idem as string.",
+     "idem: odd": "400 official has not been fetched yet; fetch it first",
+     "nobody": "400 official has not been fetched yet; fetch it first",
+     "nothing": "-32602 flowverses.install needs flow.",
+     "unexpected": "-32602 flowverses.install takes no unexpected.",
+     "version: another type": "-32602 flowverses.install takes version as string.",
+     "version: empty": "400 official has not been fetched yet; fetch it first",
+     "version: null": "-32602 flowverses.install takes version as string.",
+     "version: odd": "400 official has not been fetched yet; fetch it first",
+     "workspace: another type": "-32602 flowverses.install takes workspace as string.",
+     "workspace: empty": "400 official has not been fetched yet; fetch it first",
+     "workspace: gone": "400 official has not been fetched yet; fetch it first",
+     "workspace: null": "-32602 flowverses.install takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "flowverses.list": {
+     "nobody": {
+      "answered": [
+       "installed",
+       "skipped",
+       "updates",
+       "verses"
+      ]
+     },
+     "unexpected": "-32602 flowverses.list takes no unexpected.",
+     "workspace: another type": "-32602 flowverses.list takes workspace as string.",
+     "workspace: empty": {
+      "answered": [
+       "installed",
+       "skipped",
+       "updates",
+       "verses"
+      ]
+     },
+     "workspace: gone": {
+      "answered": [
+       "installed",
+       "skipped",
+       "updates",
+       "verses"
+      ]
+     },
+     "workspace: null": "-32602 flowverses.list takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "flowverses.remove": {
+     "idem: another type": "-32602 flowverses.remove takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 flowverses.remove takes idem as string.",
+     "idem: odd": {
+      "answered": [
+       "installed",
+       "said",
+       "skipped",
+       "updates",
+       "verses"
+      ]
+     },
+     "name: another type": "-32602 flowverses.remove takes name as string.",
+     "name: empty": {
+      "answered": [
+       "installed",
+       "said",
+       "skipped",
+       "updates",
+       "verses"
+      ]
+     },
+     "name: null": "-32602 flowverses.remove takes name as string.",
+     "name: odd": {
+      "answered": [
+       "installed",
+       "said",
+       "skipped",
+       "updates",
+       "verses"
+      ]
+     },
+     "nobody": {
+      "answered": [
+       "installed",
+       "said",
+       "skipped",
+       "updates",
+       "verses"
+      ]
+     },
+     "nothing": "-32602 flowverses.remove needs name.",
+     "unexpected": "-32602 flowverses.remove takes no unexpected.",
+     "workspace: another type": "-32602 flowverses.remove takes workspace as string.",
+     "workspace: empty": {
+      "answered": [
+       "installed",
+       "said",
+       "skipped",
+       "updates",
+       "verses"
+      ]
+     },
+     "workspace: gone": {
+      "answered": [
+       "installed",
+       "said",
+       "skipped",
+       "updates",
+       "verses"
+      ]
+     },
+     "workspace: null": "-32602 flowverses.remove takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "flowverses.uninstall": {
+     "flow: another type": "-32602 flowverses.uninstall takes flow as string.",
+     "flow: empty": "400 '' is not a flow's name, [@<flowverse>/]<flow>",
+     "flow: null": "-32602 flowverses.uninstall takes flow as string.",
+     "flow: odd": "400 'no such/\\n' is not a flow's name, [@<flowverse>/]<flow>",
+     "idem: another type": "-32602 flowverses.uninstall takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 flowverses.uninstall takes idem as string.",
+     "idem: odd": {
+      "answered": [
+       "installed",
+       "said",
+       "skipped",
+       "updates",
+       "verses"
+      ]
+     },
+     "nobody": {
+      "answered": [
+       "installed",
+       "said",
+       "skipped",
+       "updates",
+       "verses"
+      ]
+     },
+     "nothing": "-32602 flowverses.uninstall needs flow.",
+     "unexpected": "-32602 flowverses.uninstall takes no unexpected.",
+     "workspace: another type": "-32602 flowverses.uninstall takes workspace as string.",
+     "workspace: empty": {
+      "answered": [
+       "installed",
+       "said",
+       "skipped",
+       "updates",
+       "verses"
+      ]
+     },
+     "workspace: gone": {
+      "answered": [
+       "installed",
+       "said",
+       "skipped",
+       "updates",
+       "verses"
+      ]
+     },
+     "workspace: null": "-32602 flowverses.uninstall takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "harnesses.skills": {
+     "nobody": {
+      "answered": [
+       "harnesses"
+      ]
+     },
+     "unexpected": "-32602 harnesses.skills takes no unexpected."
+    },
+    "notices.list": {
+     "after: a fraction": "-32602 notices.list takes after as integer.",
+     "after: another type": "-32602 notices.list takes after as integer.",
+     "after: null": "-32602 notices.list takes after as integer.",
+     "after: past its minimum": "400 Say after as a whole number.",
+     "after: vast": {
+      "answered": [
+       "last",
+       "notices"
+      ]
+     },
+     "nobody": {
+      "answered": [
+       "last",
+       "notices"
+      ]
+     },
+     "unexpected": "-32602 notices.list takes no unexpected."
+    },
+    "notices.subscribe": {
+     "after: a fraction": "-32602 notices.subscribe takes after as integer.",
+     "after: another type": "-32602 notices.subscribe takes after as integer.",
+     "after: null": "-32602 notices.subscribe takes after as integer.",
+     "after: past its minimum": "400 Say after as a whole number.",
+     "after: vast": {
+      "answered": [
+       "last",
+       "sub"
+      ]
+     },
+     "nobody": {
+      "answered": [
+       "last",
+       "sub"
+      ]
+     },
+     "unexpected": "-32602 notices.subscribe takes no unexpected."
+    },
+    "notices.unsubscribe": {
+     "no such sub": "410 There is no subscription none.",
+     "nobody": "410 There is no subscription s1.",
+     "nothing": "-32602 notices.unsubscribe needs sub.",
+     "sub: another type": "-32602 notices.unsubscribe takes sub as string.",
+     "sub: empty": "410 There is no subscription .",
+     "sub: null": "-32602 notices.unsubscribe takes sub as string.",
+     "sub: odd": "410 There is no subscription no such/\n.",
+     "unexpected": "-32602 notices.unsubscribe takes no unexpected."
+    },
+    "nous.check": {
+     "graph: an object": "400 a graph's nodes are a mapping or a list",
+     "graph: text": "400 nobody names none, which is no nous written down",
+     "name: another type": "-32602 nous.check takes name as string.",
+     "name: empty": "400  is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "name: null": "-32602 nous.check takes name as string.",
+     "name: odd": "400 no such/\n is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "nobody": "400 nobody is a virtual nous, and needs a graph",
+     "nothing": "-32602 nous.check needs name.",
+     "policy: another type": "-32602 nous.check takes policy as string.",
+     "policy: empty": "400 nobody is a virtual nous, and needs a graph",
+     "policy: null": "-32602 nous.check takes policy as string.",
+     "policy: odd": "400 no such/\n is no way of waiting.",
+     "then: an object": "400 a graph's nodes are a mapping or a list",
+     "then: text": "400 nobody is a virtual nous, and needs a graph",
+     "timeout: another type": "-32602 nous.check takes timeout as number.",
+     "timeout: null": "-32602 nous.check takes timeout as number.",
+     "timeout: past its minimum": "400 Say timeout in seconds, or 0 for no limit.",
+     "timeout: vast": "400 nobody is a virtual nous, and needs a graph",
+     "tries: a fraction": "-32602 nous.check takes tries as integer.",
+     "tries: another type": "-32602 nous.check takes tries as integer.",
+     "tries: null": "-32602 nous.check takes tries as integer.",
+     "tries: past its minimum": "400 Say tries as how many more goes, 0 or more.",
+     "tries: vast": "400 nobody is a virtual nous, and needs a graph",
+     "unexpected": "-32602 nous.check takes no unexpected."
+    },
+    "nous.clear": {
+     "idem: another type": "-32602 nous.clear takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 nous.clear takes idem as string.",
+     "idem: odd": "404 Nothing is written down against nobody.",
+     "name: another type": "-32602 nous.clear takes name as string.",
+     "name: empty": "404 Nothing is written down against .",
+     "name: null": "-32602 nous.clear takes name as string.",
+     "name: odd": "404 Nothing is written down against no such/\n.",
+     "nobody": "404 Nothing is written down against nobody.",
+     "nothing": "-32602 nous.clear needs name.",
+     "unexpected": "-32602 nous.clear takes no unexpected."
+    },
+    "nous.list": {
+     "nobody": {
+      "answered": [
+       "concrete",
+       "default",
+       "faults",
+       "nous",
+       "policies",
+       "scanning",
+       "strategies"
+      ]
+     },
+     "unexpected": "-32602 nous.list takes no unexpected."
+    },
+    "nous.rename": {
+     "idem: another type": "-32602 nous.rename takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 nous.rename takes idem as string.",
+     "idem: odd": "400 'nobody' is no virtual nous written down",
+     "name: another type": "-32602 nous.rename takes name as string.",
+     "name: empty": "400 '' is no virtual nous written down",
+     "name: null": "-32602 nous.rename takes name as string.",
+     "name: odd": "400 'no such/' is no virtual nous written down",
+     "no name": "-32602 nous.rename needs name.",
+     "no to": "-32602 nous.rename needs to.",
+     "nobody": "400 'nobody' is no virtual nous written down",
+     "nothing": "-32602 nous.rename needs name.",
+     "to: another type": "-32602 nous.rename takes to as string.",
+     "to: empty": "400 '' cannot name a virtual nous",
+     "to: null": "-32602 nous.rename takes to as string.",
+     "to: odd": "400 'no such/' cannot name a virtual nous",
+     "unexpected": "-32602 nous.rename takes no unexpected."
+    },
+    "nous.scan": {
+     "idem: another type": "-32602 nous.scan takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 nous.scan takes idem as string.",
+     "idem: odd": {
+      "answered": [
+       "concrete",
+       "default",
+       "failed",
+       "faults",
+       "nous",
+       "policies",
+       "scanning",
+       "strategies"
+      ]
+     },
+     "nobody": {
+      "answered": [
+       "concrete",
+       "default",
+       "failed",
+       "faults",
+       "nous",
+       "policies",
+       "scanning",
+       "strategies"
+      ]
+     },
+     "unexpected": "-32602 nous.scan takes no unexpected."
+    },
+    "nous.set": {
+     "graph: an object": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "graph: text": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "idem: another type": "-32602 nous.set takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 nous.set takes idem as string.",
+     "idem: odd": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "name: another type": "-32602 nous.set takes name as string.",
+     "name: empty": "400  is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "name: null": "-32602 nous.set takes name as string.",
+     "name: odd": "400 no such/\n is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "nobody": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "nothing": "-32602 nous.set needs name.",
+     "policy: another type": "-32602 nous.set takes policy as string.",
+     "policy: empty": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "policy: null": "-32602 nous.set takes policy as string.",
+     "policy: odd": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "then: an object": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "then: text": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "timeout: another type": "-32602 nous.set takes timeout as number.",
+     "timeout: null": "-32602 nous.set takes timeout as number.",
+     "timeout: past its minimum": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "timeout: vast": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "tries: a fraction": "-32602 nous.set takes tries as integer.",
+     "tries: another type": "-32602 nous.set takes tries as integer.",
+     "tries: null": "-32602 nous.set takes tries as integer.",
+     "tries: past its minimum": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "tries: vast": "400 no body is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name.",
+     "unexpected": "-32602 nous.set takes no unexpected."
+    },
+    "paths.complete": {
+     "nobody": {
+      "answered": [
+       "paths"
+      ]
+     },
+     "nothing": "-32602 paths.complete needs typed.",
+     "typed: another type": "-32602 paths.complete takes typed as string.",
+     "typed: empty": {
+      "answered": [
+       "paths"
+      ]
+     },
+     "typed: null": "-32602 paths.complete takes typed as string.",
+     "typed: odd": {
+      "answered": [
+       "paths"
+      ]
+     },
+     "unexpected": "-32602 paths.complete takes no unexpected."
+    },
+    "paths.list": {
+     "at: another type": "-32602 paths.list takes at as string.",
+     "at: empty": {
+      "answered": [
+       "at",
+       "entries",
+       "more",
+       "up",
+       "whole"
+      ]
+     },
+     "at: gone": "404 /nowhere/at/all cannot be read: No such file or directory",
+     "at: null": "-32602 paths.list takes at as string.",
+     "at: odd": "404 no such/\n cannot be read: No such file or directory",
+     "at: relative": "404 some/where cannot be read: No such file or directory",
+     "env: another type": "-32602 paths.list takes env as string.",
+     "env: empty": {
+      "answered": [
+       "at",
+       "entries",
+       "more",
+       "up",
+       "whole"
+      ]
+     },
+     "env: null": "-32602 paths.list takes env as string.",
+     "env: odd": "400 -e 'workspace=no such/\\n/~': expected <role>=<driver>[@<provider>][/<workdir>]",
+     "files: another type": "-32602 paths.list takes files as boolean.",
+     "files: null": "-32602 paths.list takes files as boolean.",
+     "hidden: another type": "-32602 paths.list takes hidden as boolean.",
+     "hidden: null": "-32602 paths.list takes hidden as boolean.",
+     "nobody": {
+      "answered": [
+       "at",
+       "entries",
+       "more",
+       "up",
+       "whole"
+      ]
+     },
+     "unexpected": "-32602 paths.list takes no unexpected."
+    },
+    "rpc.discover": {
+     "nobody": {
+      "answered": [
+       "components",
+       "info",
+       "methods",
+       "openrpc",
+       "x-notifications"
+      ]
+     },
+     "unexpected": "-32602 rpc.discover takes no unexpected."
+    },
+    "runners.hello": {
+     "no pid": "-32602 runners.hello needs pid.",
+     "no protocol": "-32602 runners.hello needs protocol.",
+     "no slot": "-32602 runners.hello needs slot.",
+     "no started": "-32602 runners.hello needs started.",
+     "no workspace": "-32602 runners.hello needs workspace.",
+     "nobody": "403 Only a runner on this daemon's own socket says hello as a runner.",
+     "nothing": "-32602 runners.hello needs workspace.",
+     "pid: a fraction": "-32602 runners.hello takes pid as integer.",
+     "pid: another type": "-32602 runners.hello takes pid as integer.",
+     "pid: null": "-32602 runners.hello takes pid as integer.",
+     "pid: past its minimum": "403 Only a runner on this daemon's own socket says hello as a runner.",
+     "pid: vast": "403 Only a runner on this daemon's own socket says hello as a runner.",
+     "protocol: another type": "-32602 runners.hello takes protocol as string.",
+     "protocol: empty": "403 Only a runner on this daemon's own socket says hello as a runner.",
+     "protocol: null": "-32602 runners.hello takes protocol as string.",
+     "protocol: odd": "403 Only a runner on this daemon's own socket says hello as a runner.",
+     "slot: another type": "-32602 runners.hello takes slot as string.",
+     "slot: empty": "403 Only a runner on this daemon's own socket says hello as a runner.",
+     "slot: null": "-32602 runners.hello takes slot as string.",
+     "slot: odd": "403 Only a runner on this daemon's own socket says hello as a runner.",
+     "started: another type": "-32602 runners.hello takes started as string.",
+     "started: empty": "403 Only a runner on this daemon's own socket says hello as a runner.",
+     "started: null": "-32602 runners.hello takes started as string.",
+     "started: odd": "403 Only a runner on this daemon's own socket says hello as a runner.",
+     "unexpected": "-32602 runners.hello takes no unexpected.",
+     "version: another type": "-32602 runners.hello takes version as string.",
+     "version: empty": "403 Only a runner on this daemon's own socket says hello as a runner.",
+     "version: null": "-32602 runners.hello takes version as string.",
+     "version: odd": "403 Only a runner on this daemon's own socket says hello as a runner.",
+     "workspace: another type": "-32602 runners.hello takes workspace as string.",
+     "workspace: empty": "403 Only a runner on this daemon's own socket says hello as a runner.",
+     "workspace: gone": "403 Only a runner on this daemon's own socket says hello as a runner.",
+     "workspace: null": "-32602 runners.hello takes workspace as string.",
+     "workspace: odd": "403 Only a runner on this daemon's own socket says hello as a runner.",
+     "workspace: relative": "403 Only a runner on this daemon's own socket says hello as a runner."
+    },
+    "runs.artifact": {
+     "digest: another type": "-32602 runs.artifact takes digest as string.",
+     "digest: empty": "404 There is no epic nobody.",
+     "digest: null": "-32602 runs.artifact takes digest as string.",
+     "digest: odd": "404 There is no epic nobody.",
+     "name: another type": "-32602 runs.artifact takes name as string.",
+     "name: empty": "404 There is no epic .",
+     "name: null": "-32602 runs.artifact takes name as string.",
+     "name: odd": "404 There is no epic no such/\n.",
+     "no digest": "-32602 runs.artifact needs digest.",
+     "no name": "-32602 runs.artifact needs name.",
+     "nobody": "404 There is no epic nobody.",
+     "nothing": "-32602 runs.artifact needs name.",
+     "unexpected": "-32602 runs.artifact takes no unexpected."
+    },
+    "runs.artifacts": {
+     "name: another type": "-32602 runs.artifacts takes name as string.",
+     "name: empty": "404 There is no epic .",
+     "name: null": "-32602 runs.artifacts takes name as string.",
+     "name: odd": "404 There is no epic no such/\n.",
+     "nobody": "404 There is no epic nobody.",
+     "nothing": "-32602 runs.artifacts needs name.",
+     "unexpected": "-32602 runs.artifacts takes no unexpected."
+    },
+    "runs.attempt": {
+     "attempt: another type": "-32602 runs.attempt takes attempt as string.",
+     "attempt: empty": "400 attempt is 8 to 128 letters, digits, '-' or '_'.",
+     "attempt: null": "-32602 runs.attempt takes attempt as string.",
+     "attempt: odd": "400 attempt is 8 to 128 letters, digits, '-' or '_'.",
+     "no attempt": "-32602 runs.attempt needs attempt.",
+     "no workspace": "-32602 runs.attempt needs workspace.",
+     "nobody": {
+      "answered": [
+       "epic",
+       "state",
+       "why"
+      ]
+     },
+     "nothing": "-32602 runs.attempt needs workspace.",
+     "unexpected": "-32602 runs.attempt takes no unexpected.",
+     "workspace: another type": "-32602 runs.attempt takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": {
+      "answered": [
+       "epic",
+       "state",
+       "why"
+      ]
+     },
+     "workspace: null": "-32602 runs.attempt takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "runs.backup": {
+     "idem: another type": "-32602 runs.backup takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 runs.backup takes idem as string.",
+     "idem: odd": "404 There is no epic nobody.",
+     "name: another type": "-32602 runs.backup takes name as string.",
+     "name: empty": "404 There is no epic .",
+     "name: null": "-32602 runs.backup takes name as string.",
+     "name: odd": "404 There is no epic no such/\n.",
+     "nobody": "404 There is no epic nobody.",
+     "nothing": "-32602 runs.backup needs name.",
+     "to: another type": "-32602 runs.backup takes to as array or null.",
+     "to: empty": "404 There is no epic nobody.",
+     "to: of others": "-32602 runs.backup takes to as array of strings.",
+     "unexpected": "-32602 runs.backup takes no unexpected."
+    },
+    "runs.bundle": {
+     "artifacts: another type": "-32602 runs.bundle takes artifacts as boolean.",
+     "artifacts: null": "-32602 runs.bundle takes artifacts as boolean.",
+     "name: another type": "-32602 runs.bundle takes name as string.",
+     "name: empty": "404 There is no epic .",
+     "name: null": "-32602 runs.bundle takes name as string.",
+     "name: odd": "404 There is no epic no such/\n.",
+     "nobody": "404 There is no epic nobody.",
+     "nothing": "-32602 runs.bundle needs name.",
+     "unexpected": "-32602 runs.bundle takes no unexpected."
+    },
+    "runs.get": {
+     "name: another type": "-32602 runs.get takes name as string.",
+     "name: empty": "404 There is no epic .",
+     "name: null": "-32602 runs.get takes name as string.",
+     "name: odd": "404 There is no epic no such/\n.",
+     "nobody": "404 There is no epic nobody.",
+     "nothing": "-32602 runs.get needs name.",
+     "unexpected": "-32602 runs.get takes no unexpected."
+    },
+    "runs.import": {
+     "handle: another type": "-32602 runs.import takes handle as string.",
+     "handle: empty": "404 There is no file .",
+     "handle: null": "-32602 runs.import takes handle as string.",
+     "handle: odd": "404 There is no file no such/\n.",
+     "idem: another type": "-32602 runs.import takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 runs.import takes idem as string.",
+     "idem: odd": "-32602 runs.import takes handle or path, one of them.",
+     "nobody": "-32602 runs.import takes handle or path, one of them.",
+     "path: another type": "-32602 runs.import takes path as string.",
+     "path: empty": "400 Say path as a whole path on this machine.",
+     "path: gone": "400 all is not a .hmzepic file.",
+     "path: null": "-32602 runs.import takes path as string.",
+     "path: odd": "400 Say path as a whole path on this machine.",
+     "path: relative": "400 Say path as a whole path on this machine.",
+     "unexpected": "-32602 runs.import takes no unexpected."
+    },
+    "runs.list": {
+     "flow: another type": "-32602 runs.list takes flow as string.",
+     "flow: empty": {
+      "answered": [
+       "counts",
+       "flows",
+       "limit",
+       "offset",
+       "runs",
+       "total",
+       "unreadable"
+      ]
+     },
+     "flow: null": "-32602 runs.list takes flow as string.",
+     "flow: odd": {
+      "answered": [
+       "counts",
+       "flows",
+       "limit",
+       "offset",
+       "runs",
+       "total",
+       "unreadable"
+      ]
+     },
+     "limit: a fraction": "-32602 runs.list takes limit as integer.",
+     "limit: another type": "-32602 runs.list takes limit as integer.",
+     "limit: null": "-32602 runs.list takes limit as integer.",
+     "limit: past its maximum": "-32602 runs.list takes limit as integer from 1 to 200.",
+     "limit: past its minimum": "-32602 runs.list takes limit as integer from 1 to 200.",
+     "limit: vast": "-32602 runs.list takes limit as integer from 1 to 200.",
+     "nobody": {
+      "answered": [
+       "counts",
+       "flows",
+       "limit",
+       "offset",
+       "runs",
+       "total",
+       "unreadable"
+      ]
+     },
+     "offset: a fraction": "-32602 runs.list takes offset as integer.",
+     "offset: another type": "-32602 runs.list takes offset as integer.",
+     "offset: null": "-32602 runs.list takes offset as integer.",
+     "offset: past its minimum": "-32602 runs.list takes offset as integer from 0.",
+     "offset: vast": {
+      "answered": [
+       "counts",
+       "flows",
+       "limit",
+       "offset",
+       "runs",
+       "total",
+       "unreadable"
+      ]
+     },
+     "q: another type": "-32602 runs.list takes q as string.",
+     "q: empty": {
+      "answered": [
+       "counts",
+       "flows",
+       "limit",
+       "offset",
+       "runs",
+       "total",
+       "unreadable"
+      ]
+     },
+     "q: null": "-32602 runs.list takes q as string.",
+     "q: odd": {
+      "answered": [
+       "counts",
+       "flows",
+       "limit",
+       "offset",
+       "runs",
+       "total",
+       "unreadable"
+      ]
+     },
+     "status: another type": "-32602 runs.list takes status as string.",
+     "status: empty": {
+      "answered": [
+       "counts",
+       "flows",
+       "limit",
+       "offset",
+       "runs",
+       "total",
+       "unreadable"
+      ]
+     },
+     "status: null": "-32602 runs.list takes status as string.",
+     "status: odd": {
+      "answered": [
+       "counts",
+       "flows",
+       "limit",
+       "offset",
+       "runs",
+       "total",
+       "unreadable"
+      ]
+     },
+     "unexpected": "-32602 runs.list takes no unexpected.",
+     "workspace: another type": "-32602 runs.list takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": {
+      "answered": [
+       "counts",
+       "flows",
+       "limit",
+       "offset",
+       "runs",
+       "total",
+       "unreadable"
+      ]
+     },
+     "workspace: null": "-32602 runs.list takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "runs.span": {
+     "id: a fraction": "-32602 runs.span takes id as string or integer.",
+     "id: another type": "-32602 runs.span takes id as string or integer.",
+     "id: empty": "404 There is no epic nobody.",
+     "id: null": "-32602 runs.span takes id as string or integer.",
+     "id: odd": "404 There is no epic nobody.",
+     "id: vast": "404 There is no epic nobody.",
+     "layout: a fraction": "-32602 runs.span takes layout as string or integer.",
+     "layout: another type": "-32602 runs.span takes layout as string or integer.",
+     "layout: empty": "404 There is no epic nobody.",
+     "layout: null": "-32602 runs.span takes layout as string or integer.",
+     "layout: odd": "404 There is no epic nobody.",
+     "layout: vast": "404 There is no epic nobody.",
+     "name: another type": "-32602 runs.span takes name as string.",
+     "name: empty": "404 There is no epic .",
+     "name: null": "-32602 runs.span takes name as string.",
+     "name: odd": "404 There is no epic no such/\n.",
+     "no id": "-32602 runs.span needs id.",
+     "no layout": "-32602 runs.span needs layout.",
+     "no name": "-32602 runs.span needs name.",
+     "nobody": "404 There is no epic nobody.",
+     "nothing": "-32602 runs.span needs name.",
+     "unexpected": "-32602 runs.span takes no unexpected."
+    },
+    "runs.timeline": {
+     "name: another type": "-32602 runs.timeline takes name as string.",
+     "name: empty": "404 There is no epic .",
+     "name: null": "-32602 runs.timeline takes name as string.",
+     "name: odd": "404 There is no epic no such/\n.",
+     "nobody": "404 There is no epic nobody.",
+     "nothing": "-32602 runs.timeline needs name.",
+     "unexpected": "-32602 runs.timeline takes no unexpected."
+    },
+    "runs.trace": {
+     "name: another type": "-32602 runs.trace takes name as string.",
+     "name: empty": "404 There is no epic .",
+     "name: null": "-32602 runs.trace takes name as string.",
+     "name: odd": "404 There is no epic no such/\n.",
+     "nobody": "404 There is no epic nobody.",
+     "nothing": "-32602 runs.trace needs name.",
+     "unexpected": "-32602 runs.trace takes no unexpected."
+    },
+    "runs.traced": {
+     "end: another type": "-32602 runs.traced takes end as string.",
+     "end: empty": "404 There is no epic nobody.",
+     "end: null": "-32602 runs.traced takes end as string.",
+     "end: odd": "404 There is no epic nobody.",
+     "keep: another type": "-32602 runs.traced takes keep as boolean.",
+     "keep: null": "-32602 runs.traced takes keep as boolean.",
+     "name: another type": "-32602 runs.traced takes name as string.",
+     "name: empty": "404 There is no epic .",
+     "name: null": "-32602 runs.traced takes name as string.",
+     "name: odd": "404 There is no epic no such/\n.",
+     "nobody": "404 There is no epic nobody.",
+     "nothing": "-32602 runs.traced needs name.",
+     "start: another type": "-32602 runs.traced takes start as string.",
+     "start: empty": "404 There is no epic nobody.",
+     "start: null": "-32602 runs.traced takes start as string.",
+     "start: odd": "404 There is no epic nobody.",
+     "unexpected": "-32602 runs.traced takes no unexpected."
+    },
+    "runs.usage": {
+     "days: a fraction": "-32602 runs.usage takes days as integer.",
+     "days: another type": "-32602 runs.usage takes days as integer.",
+     "days: null": "-32602 runs.usage takes days as integer.",
+     "days: past its maximum": "-32602 runs.usage takes days as integer from 1 to 365.",
+     "days: past its minimum": "-32602 runs.usage takes days as integer from 1 to 365.",
+     "days: vast": "-32602 runs.usage takes days as integer from 1 to 365.",
+     "nobody": {
+      "answered": [
+       "days",
+       "days_back",
+       "ended",
+       "flows",
+       "whole"
+      ]
+     },
+     "unexpected": "-32602 runs.usage takes no unexpected.",
+     "workspace: another type": "-32602 runs.usage takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": {
+      "answered": [
+       "days",
+       "days_back",
+       "ended",
+       "flows",
+       "whole"
+      ]
+     },
+     "workspace: null": "-32602 runs.usage takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "secrets.generate": {
+     "idem: another type": "-32602 secrets.generate takes idem as string.",
+     "idem: empty": "400 No Body is not a secret name.",
+     "idem: long": "400 No Body is not a secret name.",
+     "idem: null": "-32602 secrets.generate takes idem as string.",
+     "idem: odd": "400 No Body is not a secret name.",
+     "name: another type": "-32602 secrets.generate takes name as string.",
+     "name: empty": "400  is not a secret name.",
+     "name: null": "-32602 secrets.generate takes name as string.",
+     "name: odd": "400 no such/\n is not a secret name.",
+     "nobody": "400 No Body is not a secret name.",
+     "nothing": "-32602 secrets.generate needs name.",
+     "unexpected": "-32602 secrets.generate takes no unexpected."
+    },
+    "secrets.list": {
+     "nobody": {
+      "answered": "0 of a list"
+     },
+     "unexpected": "-32602 secrets.list takes no unexpected."
+    },
+    "secrets.revoke": {
+     "idem: another type": "-32602 secrets.revoke takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 secrets.revoke takes idem as string.",
+     "idem: odd": "404 There is no secret nobody.",
+     "name: another type": "-32602 secrets.revoke takes name as string.",
+     "name: empty": "400  is not a secret name.",
+     "name: null": "-32602 secrets.revoke takes name as string.",
+     "name: odd": "400 no such/\n is not a secret name.",
+     "nobody": "404 There is no secret nobody.",
+     "nothing": "-32602 secrets.revoke needs name.",
+     "unexpected": "-32602 secrets.revoke takes no unexpected."
+    },
+    "secrets.rotate": {
+     "idem: another type": "-32602 secrets.rotate takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 secrets.rotate takes idem as string.",
+     "idem: odd": "404 There is no secret nobody.",
+     "name: another type": "-32602 secrets.rotate takes name as string.",
+     "name: empty": "400  is not a secret name.",
+     "name: null": "-32602 secrets.rotate takes name as string.",
+     "name: odd": "400 no such/\n is not a secret name.",
+     "nobody": "404 There is no secret nobody.",
+     "nothing": "-32602 secrets.rotate needs name.",
+     "unexpected": "-32602 secrets.rotate takes no unexpected."
+    },
+    "settings.forget": {
+     "idem: another type": "-32602 settings.forget takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 settings.forget takes idem as string.",
+     "idem: odd": {
+      "answered": [
+       "ai_chan",
+       "backup",
+       "chat",
+       "details",
+       "every_epic",
+       "flow",
+       "flows",
+       "forgot",
+       "harness_sessions",
+       "ice_servers",
+       "listen",
+       "look",
+       "notifications",
+       "prefer",
+       "reports",
+       "workspace"
+      ]
+     },
+     "idem: odd, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "nobody": {
+      "answered": [
+       "ai_chan",
+       "backup",
+       "chat",
+       "details",
+       "every_epic",
+       "flow",
+       "flows",
+       "forgot",
+       "harness_sessions",
+       "ice_servers",
+       "listen",
+       "look",
+       "notifications",
+       "prefer",
+       "reports",
+       "workspace"
+      ]
+     },
+     "nobody, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "nothing": "-32602 settings.forget needs workspace.",
+     "unexpected": "-32602 settings.forget takes no unexpected.",
+     "workspace: another type": "-32602 settings.forget takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": {
+      "answered": [
+       "ai_chan",
+       "backup",
+       "chat",
+       "details",
+       "every_epic",
+       "flow",
+       "flows",
+       "forgot",
+       "harness_sessions",
+       "ice_servers",
+       "listen",
+       "look",
+       "notifications",
+       "prefer",
+       "reports",
+       "workspace"
+      ]
+     },
+     "workspace: gone, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "workspace: null": "-32602 settings.forget takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "settings.get": {
+     "flow: another type": "-32602 settings.get takes flow as string.",
+     "flow: empty": "400 A flow is set up in a workspace: say which.",
+     "flow: null": "-32602 settings.get takes flow as string.",
+     "flow: odd": "400 A flow is set up in a workspace: say which.",
+     "nobody": {
+      "answered": [
+       "ai_chan",
+       "backup",
+       "chat",
+       "details",
+       "every_epic",
+       "flow",
+       "flows",
+       "harness_sessions",
+       "ice_servers",
+       "listen",
+       "look",
+       "notifications",
+       "prefer",
+       "reports",
+       "workspace"
+      ]
+     },
+     "unexpected": "-32602 settings.get takes no unexpected.",
+     "workspace: another type": "-32602 settings.get takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": {
+      "answered": [
+       "ai_chan",
+       "backup",
+       "chat",
+       "details",
+       "every_epic",
+       "flow",
+       "flows",
+       "harness_sessions",
+       "ice_servers",
+       "listen",
+       "look",
+       "notifications",
+       "prefer",
+       "reports",
+       "workspace"
+      ]
+     },
+     "workspace: null": "-32602 settings.get takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "settings.set": {
+     "ai_chan: another type": "-32602 settings.set takes ai_chan as string.",
+     "ai_chan: empty": {
+      "answered": [
+       "ai_chan",
+       "backup",
+       "chat",
+       "details",
+       "every_epic",
+       "flow",
+       "flows",
+       "harness_sessions",
+       "ice_servers",
+       "listen",
+       "look",
+       "notifications",
+       "prefer",
+       "reports",
+       "workspace"
+      ]
+     },
+     "ai_chan: empty, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "ai_chan: null": "-32602 settings.set takes ai_chan as string.",
+     "ai_chan: odd": "400 no such/\n is not a nous or an agent spec.",
+     "backup: another type": "-32602 settings.set takes backup as object.",
+     "backup: empty": {
+      "answered": [
+       "ai_chan",
+       "backup",
+       "chat",
+       "details",
+       "every_epic",
+       "flow",
+       "flows",
+       "harness_sessions",
+       "ice_servers",
+       "listen",
+       "look",
+       "notifications",
+       "prefer",
+       "reports",
+       "workspace"
+      ]
+     },
+     "backup: empty, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "backup: null": "-32602 settings.set takes backup as object.",
+     "backup: of others": {
+      "answered": [
+       "ai_chan",
+       "backup",
+       "chat",
+       "details",
+       "every_epic",
+       "flow",
+       "flows",
+       "harness_sessions",
+       "ice_servers",
+       "listen",
+       "look",
+       "notifications",
+       "prefer",
+       "reports",
+       "workspace"
+      ]
+     },
+     "backup: of others, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "chat: another type": "-32602 settings.set takes chat as string.",
+     "chat: empty": "400 chat is an agent as -a spells one: -a 'assistant=': expected [NAME=]CLI[@PROVIDER]/MODEL[:EFFORT]",
+     "chat: null": "-32602 settings.set takes chat as string.",
+     "chat: odd": "400 chat is an agent as -a spells one: -a 'assistant=no such/': unknown CLI 'no such'; see the CLI reference for supported names",
+     "details: another type": "-32602 settings.set takes details as boolean.",
+     "details: null": "-32602 settings.set takes details as boolean.",
+     "every_epic: another type": "-32602 settings.set takes every_epic as boolean.",
+     "every_epic: null": "-32602 settings.set takes every_epic as boolean.",
+     "flow: another type": "-32602 settings.set takes flow as string.",
+     "flow: empty": "400 A flow is set up in a workspace: say which.",
+     "flow: null": "-32602 settings.set takes flow as string.",
+     "flow: odd": "400 A flow is set up in a workspace: say which.",
+     "harness_sessions: another type": "-32602 settings.set takes harness_sessions as boolean.",
+     "harness_sessions: null": "-32602 settings.set takes harness_sessions as boolean.",
+     "ice_servers: another type": "-32602 settings.set takes ice_servers as array.",
+     "ice_servers: empty": {
+      "answered": [
+       "ai_chan",
+       "backup",
+       "chat",
+       "details",
+       "every_epic",
+       "flow",
+       "flows",
+       "harness_sessions",
+       "ice_servers",
+       "listen",
+       "look",
+       "notifications",
+       "prefer",
+       "reports",
+       "workspace"
+      ]
+     },
+     "ice_servers: empty, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "ice_servers: null": "-32602 settings.set takes ice_servers as array.",
+     "ice_servers: of others": "400 ice_servers is a list of {urls, username, credential}.",
+     "idem: another type": "-32602 settings.set takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 settings.set takes idem as string.",
+     "idem: odd": {
+      "answered": [
+       "ai_chan",
+       "backup",
+       "chat",
+       "details",
+       "every_epic",
+       "flow",
+       "flows",
+       "harness_sessions",
+       "ice_servers",
+       "listen",
+       "look",
+       "notifications",
+       "prefer",
+       "reports",
+       "workspace"
+      ]
+     },
+     "listen: another type": "-32602 settings.set takes listen as array.",
+     "listen: empty": {
+      "answered": [
+       "ai_chan",
+       "backup",
+       "chat",
+       "details",
+       "every_epic",
+       "flow",
+       "flows",
+       "harness_sessions",
+       "ice_servers",
+       "listen",
+       "look",
+       "notifications",
+       "prefer",
+       "reports",
+       "workspace"
+      ]
+     },
+     "listen: empty, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "listen: null": "-32602 settings.set takes listen as array.",
+     "listen: of others": "400 1 is not a listener.",
+     "look: another type": "-32602 settings.set takes look as object.",
+     "look: empty": {
+      "answered": [
+       "ai_chan",
+       "backup",
+       "chat",
+       "details",
+       "every_epic",
+       "flow",
+       "flows",
+       "harness_sessions",
+       "ice_servers",
+       "listen",
+       "look",
+       "notifications",
+       "prefer",
+       "reports",
+       "workspace"
+      ]
+     },
+     "look: empty, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "look: null": "-32602 settings.set takes look as object.",
+     "look: of others": "400 look is {theme, appearance, language}, each text.",
+     "nobody": {
+      "answered": [
+       "ai_chan",
+       "backup",
+       "chat",
+       "details",
+       "every_epic",
+       "flow",
+       "flows",
+       "harness_sessions",
+       "ice_servers",
+       "listen",
+       "look",
+       "notifications",
+       "prefer",
+       "reports",
+       "workspace"
+      ]
+     },
+     "notifications: another type": "-32602 settings.set takes notifications as object.",
+     "notifications: empty": {
+      "answered": [
+       "ai_chan",
+       "backup",
+       "chat",
+       "details",
+       "every_epic",
+       "flow",
+       "flows",
+       "harness_sessions",
+       "ice_servers",
+       "listen",
+       "look",
+       "notifications",
+       "prefer",
+       "reports",
+       "workspace"
+      ]
+     },
+     "notifications: empty, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "notifications: null": "-32602 settings.set takes notifications as object.",
+     "notifications: of others": "400 notifications is {kinds: {<kind>: boolean}, system: boolean}.",
+     "prefer: an object": "400 prefer is native or flow.",
+     "prefer: text": "400 prefer is native or flow.",
+     "remembered: another type": "-32602 settings.set takes remembered as object.",
+     "remembered: empty": "400 flow and remembered are sent together.",
+     "remembered: null": "-32602 settings.set takes remembered as object.",
+     "remembered: of others": "400 flow and remembered are sent together.",
+     "reports: another type": "-32602 settings.set takes reports as boolean.",
+     "reports: null": "-32602 settings.set takes reports as boolean.",
+     "unexpected": "-32602 settings.set takes no unexpected.",
+     "workspace: another type": "-32602 settings.set takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": "404 There is no directory /nowhere/at/all.",
+     "workspace: null": "-32602 settings.set takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "workspaces.add": {
+     "here: another type": "-32602 workspaces.add takes here as string.",
+     "here: empty": {
+      "answered": [
+       "here",
+       "kept",
+       "workspaces"
+      ]
+     },
+     "here: empty, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "here: gone": {
+      "answered": [
+       "here",
+       "kept",
+       "workspaces"
+      ]
+     },
+     "here: gone, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "here: null": "-32602 workspaces.add takes here as string.",
+     "here: odd": {
+      "answered": [
+       "here",
+       "kept",
+       "workspaces"
+      ]
+     },
+     "here: odd, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "here: relative": {
+      "answered": [
+       "here",
+       "kept",
+       "workspaces"
+      ]
+     },
+     "here: relative, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "idem: another type": "-32602 workspaces.add takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 workspaces.add takes idem as string.",
+     "idem: odd": {
+      "answered": [
+       "here",
+       "kept",
+       "workspaces"
+      ]
+     },
+     "idem: odd, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "nobody": {
+      "answered": [
+       "here",
+       "kept",
+       "workspaces"
+      ]
+     },
+     "nobody, and changed": [
+      "<root>/config/hmz/.settings.toml.lock",
+      "<root>/config/hmz/settings.toml"
+     ],
+     "nothing": "-32602 workspaces.add needs workspace.",
+     "unexpected": "-32602 workspaces.add takes no unexpected.",
+     "workspace: another type": "-32602 workspaces.add takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": "404 There is no directory /nowhere/at/all.",
+     "workspace: null": "-32602 workspaces.add takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "workspaces.forget": {
+     "here: another type": "-32602 workspaces.forget takes here as string.",
+     "here: empty": {
+      "answered": [
+       "here",
+       "workspaces"
+      ]
+     },
+     "here: empty, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "here: gone": {
+      "answered": [
+       "here",
+       "workspaces"
+      ]
+     },
+     "here: gone, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "here: null": "-32602 workspaces.forget takes here as string.",
+     "here: odd": {
+      "answered": [
+       "here",
+       "workspaces"
+      ]
+     },
+     "here: odd, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "here: relative": {
+      "answered": [
+       "here",
+       "workspaces"
+      ]
+     },
+     "here: relative, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "idem: another type": "-32602 workspaces.forget takes idem as string.",
+     "idem: empty": "409 That idem key was used for another method.",
+     "idem: long": "409 That idem key was used for another method.",
+     "idem: null": "-32602 workspaces.forget takes idem as string.",
+     "idem: odd": {
+      "answered": [
+       "here",
+       "workspaces"
+      ]
+     },
+     "idem: odd, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "nobody": {
+      "answered": [
+       "here",
+       "workspaces"
+      ]
+     },
+     "nobody, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "nothing": "-32602 workspaces.forget needs workspace.",
+     "unexpected": "-32602 workspaces.forget takes no unexpected.",
+     "workspace: another type": "-32602 workspaces.forget takes workspace as string.",
+     "workspace: empty": "400 Say the workspace as a whole path, not .",
+     "workspace: gone": {
+      "answered": [
+       "here",
+       "workspaces"
+      ]
+     },
+     "workspace: gone, and changed": [
+      "<root>/config/hmz/settings.toml"
+     ],
+     "workspace: null": "-32602 workspaces.forget takes workspace as string.",
+     "workspace: odd": "400 Say the workspace as a whole path, not no such/\n.",
+     "workspace: relative": "400 Say the workspace as a whole path, not some/where."
+    },
+    "workspaces.list": {
+     "here: another type": "-32602 workspaces.list takes here as string.",
+     "here: empty": {
+      "answered": [
+       "here",
+       "workspaces"
+      ]
+     },
+     "here: gone": {
+      "answered": [
+       "here",
+       "workspaces"
+      ]
+     },
+     "here: null": "-32602 workspaces.list takes here as string.",
+     "here: odd": {
+      "answered": [
+       "here",
+       "workspaces"
+      ]
+     },
+     "here: relative": {
+      "answered": [
+       "here",
+       "workspaces"
+      ]
+     },
+     "nobody": {
+      "answered": [
+       "here",
+       "workspaces"
+      ]
+     },
+     "unexpected": "-32602 workspaces.list takes no unexpected."
+    }
+   }
+  }
+ ],
+ "files": {
+  "config/hmz/.settings.toml.lock": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = []\nice_servers = []\nai_chan = \"\"\n\n[backup]\ntargets = []\ndefaults = []\n\n[notifications]\nsystem = true\n\n[notifications.kinds]\ndone = true\nfailed = true\nstopped = true\nasked = true\nlistening = true\n\n[tui]\n"
+  }
+ },
+ "told": []
+}

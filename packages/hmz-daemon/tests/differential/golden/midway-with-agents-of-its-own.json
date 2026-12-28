@@ -1,0 +1,1319 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "task": "one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chat": "<stamp 1>",
+    "slot": "chat:<hex 2>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "chat:<hex 2>",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "text": "send",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "hosts.status",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "api_equivalent": 0.0,
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "<stamp 1>",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": false,
+    "cost_complete": false,
+    "ended": null,
+    "env": "",
+    "epic": "",
+    "epic_kind": "chat",
+    "flow": "",
+    "flows": [],
+    "kind": "host",
+    "pending": [],
+    "pid": "<int>",
+    "protocol": "4.16.0",
+    "run": 1,
+    "slot": "chat:<hex 2>",
+    "started": "<time>",
+    "starting": [],
+    "state": "running",
+    "task": "one",
+    "turn": "running",
+    "usage": {
+     "cost": 0.0,
+     "duration": "<lasting>",
+     "output_tokens": 9
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "midway"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "midway"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "figures": true,
+    "slot": "chat:<hex 2>",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c2",
+    "slot": "chat:<hex 2>",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "midway"
+  },
+  {
+   "method": "epic.status",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {
+    "api_equivalent": 0.0,
+    "attached": 2,
+    "budget": null,
+    "calls": [],
+    "chat": "<stamp 1>",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     },
+     {
+      "client": "c2",
+      "kind": "cli",
+      "name": "midway"
+     }
+    ],
+    "cost_accounted": false,
+    "cost_complete": false,
+    "ended": null,
+    "env": "",
+    "epic": "",
+    "epic_kind": "chat",
+    "flow": "",
+    "flows": [],
+    "pending": [],
+    "run": 1,
+    "slot": "chat:<hex 2>",
+    "starting": [],
+    "state": "running",
+    "task": "one",
+    "turn": "running",
+    "usage": {
+     "cost": 0.0,
+     "duration": "<lasting>",
+     "output_tokens": 9
+    }
+   },
+   "session": "midway"
+  },
+  {
+   "method": "epic.detach",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {},
+   "session": "midway"
+  },
+  {
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "text": "",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "hosts.status",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "api_equivalent": null,
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "<stamp 1>",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": null,
+    "cost_complete": null,
+    "ended": {
+     "at": "<float>",
+     "chat": "<stamp 1>",
+     "epic": "",
+     "error": "",
+     "fields": {},
+     "flow": "",
+     "how": "stopped",
+     "kind": "chat",
+     "run": 1,
+     "task": "one",
+     "why": ""
+    },
+    "env": "",
+    "epic": "",
+    "epic_kind": "chat",
+    "flow": "",
+    "flows": [],
+    "kind": "host",
+    "pending": [],
+    "pid": "<int>",
+    "protocol": "4.16.0",
+    "run": 1,
+    "slot": "chat:<hex 2>",
+    "started": "<time>",
+    "starting": [],
+    "state": "idle",
+    "task": "one",
+    "turn": "done",
+    "usage": null,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 1>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/chats/<root>-project/<stamp 1>/chat.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 1>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 16, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 2>\", \"message\": {\"role\": \"user\", \"content\": \"one\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 3>\", \"message\": {\"id\": \"<uuid 4>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: one\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 5>\", \"message\": {\"role\": \"user\", \"content\": \"send\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 6>\", \"message\": {\"id\": \"<uuid 7>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"came back\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  }
+ },
+ "heard": {
+  "heard.log": [
+   {
+    "model": "claude-haiku-4-5",
+    "said": "one",
+    "session": "<uuid 1>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "send",
+    "session": "<uuid 1>"
+   }
+  ],
+  "standin.log": [
+   {
+    "argv": [
+     "--print",
+     "--input-format",
+     "stream-json",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--include-partial-messages",
+     "--session-id",
+     "<uuid 1>",
+     "--permission-mode",
+     "bypassPermissions",
+     "--permission-prompt-tool",
+     "stdio",
+     "--settings",
+     "{}",
+     "--model",
+     "claude-haiku-4-5"
+    ],
+    "cwd": "<root>/project",
+    "session": "<uuid 1>"
+   }
+  ]
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 3>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "chat:<hex 2>",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "agents": {
+      "assistant": "claude/claude-haiku-4-5"
+     },
+     "at": "<float>",
+     "backup": [],
+     "began": "<float>",
+     "budget": null,
+     "by": "test",
+     "client": "",
+     "envs": {},
+     "flow": "",
+     "kind": "chat",
+     "names": {},
+     "outworlders": [],
+     "params": null,
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "",
+     "resume": null,
+     "roles": [
+      "assistant"
+     ],
+     "run": 1,
+     "seq": 1,
+     "task": "one",
+     "type": "started"
+    },
+    {
+     "agent": "<agent 1>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/chats/<root>-project/<stamp 1>/sessions/claude",
+     "key": "<agent 1>/1",
+     "model": "claude-haiku-4-5",
+     "mono": "<float>",
+     "person": false,
+     "role": "assistant",
+     "run": 1,
+     "seq": 2,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/1",
+     "kind": "begins",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 3,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/1",
+     "kind": "notice",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 4,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "text",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 5,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "did: one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "result",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 6,
+     "session": "<agent 1>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "did: one",
+     "tokens": {
+      "claude-haiku-4-5": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "ends",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 7,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "context": [],
+     "face": null,
+     "key": "",
+     "mode": "listen",
+     "options": [],
+     "question": "q1",
+     "role": "human",
+     "run": 1,
+     "schema": null,
+     "seq": 8,
+     "session": "",
+     "text": "did: one",
+     "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q1",
+     "role": "human",
+     "run": 1,
+     "seq": 9,
+     "text": "send",
+     "type": "answered"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "begins",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 10,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "send",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "subagent",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 11,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "Agent look around",
+     "tokens": {},
+     "type": "event",
+     "whose": "sent-1"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "text",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 12,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "looking",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "subagent-ends",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 13,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "Agent look around",
+     "tokens": {},
+     "type": "event",
+     "whose": "sent-1"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "text",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 14,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "came back",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "result",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 15,
+     "session": "<agent 1>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "came back",
+     "tokens": {
+      "claude-haiku-4-5": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "ends",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 16,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "context": [],
+     "face": null,
+     "key": "",
+     "mode": "listen",
+     "options": [],
+     "question": "q2",
+     "role": "human",
+     "run": 1,
+     "schema": null,
+     "seq": 17,
+     "session": "",
+     "text": "came back",
+     "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q2",
+     "role": "human",
+     "run": 1,
+     "seq": 18,
+     "text": "",
+     "type": "answered"
+    },
+    {
+     "error": "",
+     "fields": {},
+     "how": "stopped",
+     "mono": "<float>",
+     "result": null,
+     "run": 1,
+     "seq": 19,
+     "type": "ended",
+     "why": ""
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [
+      {
+       "available": false,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace",
+       "declared": [],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "1:local@<root>/project",
+       "open": false,
+       "parent": null,
+       "provider": "",
+       "role": "workspace",
+       "run": 1,
+       "workdir": "<root>/project"
+      }
+     ],
+     "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "agents": {
+      "assistant": "claude/claude-haiku-4-5"
+     },
+     "at": "<float>",
+     "backup": [],
+     "began": "<float>",
+     "budget": null,
+     "by": "test",
+     "chat": "<stamp 1>",
+     "client": "",
+     "env": "",
+     "envs": {},
+     "epic": "",
+     "flow": "",
+     "kind": "chat",
+     "names": {},
+     "outworlders": [],
+     "params": null,
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "",
+     "resume": null,
+     "roles": [
+      "assistant"
+     ],
+     "run": 1,
+     "slot": "chat:<hex 2>",
+     "state": "idle",
+     "stopping": null,
+     "task": "one",
+     "turn": "done",
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 1,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": 0.0,
+     "budget": null,
+     "cost_accounted": false,
+     "cost_complete": false,
+     "run": 1,
+     "type": "usage",
+     "usage": {
+      "cost": 0.0,
+      "duration": "<lasting>",
+      "output_tokens": 16
+     }
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  },
+  {
+   "records": [
+    {
+     "client": "c2",
+     "epoch": "<hex 3>",
+     "kind": "cli",
+     "name": "midway",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "chat:<hex 2>",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "agents": {
+      "assistant": "claude/claude-haiku-4-5"
+     },
+     "at": "<float>",
+     "backup": [],
+     "began": "<float>",
+     "budget": null,
+     "by": "test",
+     "client": "",
+     "envs": {},
+     "flow": "",
+     "kind": "chat",
+     "names": {},
+     "outworlders": [],
+     "params": null,
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "",
+     "resume": null,
+     "roles": [
+      "assistant"
+     ],
+     "run": 1,
+     "seq": 1,
+     "task": "one",
+     "type": "started"
+    },
+    {
+     "agent": "<agent 1>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/chats/<root>-project/<stamp 1>/sessions/claude",
+     "key": "<agent 1>/1",
+     "model": "claude-haiku-4-5",
+     "mono": "<float>",
+     "person": false,
+     "role": "assistant",
+     "run": 1,
+     "seq": 2,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/1",
+     "kind": "begins",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 3,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/1",
+     "kind": "notice",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 4,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "text",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 5,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "did: one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "result",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 6,
+     "session": "<agent 1>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "did: one",
+     "tokens": {
+      "claude-haiku-4-5": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "ends",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 7,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "context": [],
+     "face": null,
+     "key": "",
+     "mode": "listen",
+     "options": [],
+     "question": "q1",
+     "role": "human",
+     "run": 1,
+     "schema": null,
+     "seq": 8,
+     "session": "",
+     "text": "did: one",
+     "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q1",
+     "role": "human",
+     "run": 1,
+     "seq": 9,
+     "text": "send",
+     "type": "answered"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "begins",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 10,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "send",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "subagent",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 11,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "Agent look around",
+     "tokens": {},
+     "type": "event",
+     "whose": "sent-1"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 1>/1",
+     "kind": "text",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 12,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "looking",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      },
+      {
+       "client": "c2",
+       "kind": "cli",
+       "name": "midway"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [
+      {
+       "available": true,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace",
+       "declared": [],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "1:local@<root>/project",
+       "open": true,
+       "parent": null,
+       "provider": "",
+       "role": "workspace",
+       "run": 1,
+       "workdir": "<root>/project"
+      }
+     ],
+     "type": "envs"
+    },
+    "figures": {
+     "agents": [
+      {
+       "lasting": "<lasting>",
+       "name": "<agent 1>",
+       "since": "<float>",
+       "tokens": "17",
+       "turns": 2,
+       "under": [
+        {
+         "about": "look around",
+         "whose": "sent-1",
+         "working": true
+        }
+       ],
+       "used": 17,
+       "working": true
+      }
+     ],
+     "elapsed": "<float>",
+     "ended": false,
+     "handovers": [],
+     "lasting": "<lasting>",
+     "latest": null,
+     "reckoning": [
+      {
+       "kind": "input",
+       "tokens": 10.0,
+       "whole": true
+      },
+      {
+       "kind": "output",
+       "tokens": 7.0,
+       "whole": true
+      },
+      {
+       "kind": "cache_read",
+       "tokens": 0.0,
+       "whole": true
+      },
+      {
+       "kind": "cache_write",
+       "tokens": 0.0,
+       "whole": true
+      }
+     ],
+     "run": 1,
+     "sessions": [
+      {
+       "lasting": "<lasting>",
+       "name": "<agent 1>/1",
+       "since": "<float>",
+       "tokens": "17",
+       "turns": 2,
+       "under": [
+        {
+         "about": "look around",
+         "whose": "sent-1",
+         "working": true
+        }
+       ],
+       "used": 17,
+       "working": true
+      }
+     ],
+     "spending": [
+      {
+       "dollars": null,
+       "kinds": {
+        "input": 10.0,
+        "output": 7.0
+       },
+       "model": "claude-haiku-4-5",
+       "money": "",
+       "rate": "<float>",
+       "tokens": 17
+      }
+     ],
+     "tally": [
+      "input 10 · output 7 · cache_read 0 · cache_write 0",
+      "<pace> out/s"
+     ],
+     "type": "figures"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "agents": {
+      "assistant": "claude/claude-haiku-4-5"
+     },
+     "at": "<float>",
+     "backup": [],
+     "began": "<float>",
+     "budget": null,
+     "by": "test",
+     "chat": "<stamp 1>",
+     "client": "",
+     "env": "",
+     "envs": {},
+     "epic": "",
+     "flow": "",
+     "kind": "chat",
+     "names": {},
+     "outworlders": [],
+     "params": null,
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "",
+     "resume": null,
+     "roles": [
+      "assistant"
+     ],
+     "run": 1,
+     "slot": "chat:<hex 2>",
+     "state": "running",
+     "stopping": null,
+     "task": "one",
+     "turn": "running",
+     "type": "run"
+    },
+    "sessions": {
+     "open": [
+      "<agent 1>/1"
+     ],
+     "run": 1,
+     "type": "sessions",
+     "working": [
+      "<agent 1>/1"
+     ]
+    },
+    "usage": {
+     "api_equivalent": 0.0,
+     "budget": null,
+     "cost_accounted": false,
+     "cost_complete": false,
+     "run": 1,
+     "type": "usage",
+     "usage": {
+      "cost": 0.0,
+      "duration": "<lasting>",
+      "output_tokens": 9
+     }
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  }
+ ]
+}

@@ -30,7 +30,6 @@ import signal
 import stat
 import sys
 import tempfile
-import unittest.mock
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -38,14 +37,12 @@ import pytest
 
 import hmz.coganchor.backends
 import hmz.coganchor.models
-import hmz.runtime.flowing.verses
-from hmz.daemon._internal import telemetry
+from tests.support import daemons
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator
 
-    from hmz.daemon._internal.model.accounts import Model
-    from hmz.daemon.private import Private
+    from hmz.coganchor._internal.model.accounts import Model
 
 #: Asking a backend what it runs, kept so that `asking` can give it back.
 _ASKS = hmz.coganchor.models.ask
@@ -434,17 +431,34 @@ def _humanize_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
     A daemon a test starts fetches every flowverse's index as it starts, in a process this
     one cannot patch: `git` there is told that GitHub is a directory that is not there, so
-    that its clone fails at once, as `_clones_nothing_elsewhere` fails one here.
+    that its clone fails at once, as `_clones_nothing_elsewhere` fails one here. By variables
+    as well as by the home (:func:`quieted`), for one whose settings are not the home's.
     """
-    rehome(monkeypatch, home_of(tmp_path))
+    _home_at(monkeypatch, home_of(tmp_path))
     monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
     monkeypatch.setenv("GIT_CONFIG_KEY_0", f"url.{tmp_path / 'no-github'}/.insteadOf")
     monkeypatch.setenv("GIT_CONFIG_VALUE_0", "https://github.com/")
-    telemetry.again()
     for mod_name in ("hmz.sdk._internal.telemetry", "hmz.tui._internal.telemetry"):
         mod = sys.modules.get(mod_name)
         if mod is not None and hasattr(mod, "again"):
             mod.again()
+
+
+@pytest.fixture(autouse=True)
+def _keeps_git_on_this_machine(_humanize_home: None) -> None:
+    """Fails a test whose home would let a daemon it starts fetch from another machine.
+
+    Read as that daemon's `git` reads it, from the settings of the home
+    (:func:`off_github`): variables that say the same are not handed on to it.
+    """
+    at = Path(os.environ["XDG_CONFIG_HOME"]) / "git" / "config"
+    said = at.read_text().splitlines() if at.is_file() else []
+    if left := [one for one in _ELSEWHERE if f"\tinsteadOf = {one}" not in said]:
+        pytest.fail(
+            f"{at} lets git reach {left}: begin the home with "
+            "`tests.support.homes.off_github`",
+            pytrace=False,
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -454,9 +468,7 @@ def _no_real_agents(_temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 #: The system's own directories and this Python's: a `PATH` no coding agent is found on.
-_SEARCHED = os.pathsep.join(
-    (str(Path(sys.executable).parent), "/usr/bin", "/bin", "/usr/sbin", "/sbin")
-)
+_SEARCHED = (str(Path(sys.executable).parent), "/usr/bin", "/bin", "/usr/sbin", "/sbin")
 
 
 #: What every test's settings file starts with: no crash reports, and no price, release or
@@ -510,18 +522,64 @@ def home_of(tmp_path: Path) -> Path:
 
 
 def quieted(under: Path) -> None:
-    """Starts the settings file of a home under one directory with :data:`QUIET`.
+    """Starts the settings files of a home under one directory, Humanize's with :data:`QUIET`.
 
-    Where it has none yet: the home is as :func:`places` lays it out.
+    Where it has none yet: the home is as :func:`places` lays it out. And has its `git` fetch
+    nothing (:func:`off_github`).
     """
     at = under / "config" / "hmz" / "settings.toml"
     if not at.exists():
         at.parent.mkdir(parents=True, exist_ok=True)
         at.write_text(QUIET)
+    off_github(under / "config")
+
+
+#: How `git` begins the address of each repository on another machine.
+_ELSEWHERE = ("https://", "http://", "git://", "ssh://", "git@")
+
+#: And of one this machine serves, as a test may: the longer beginning is the one git goes by.
+_SERVED_HERE = ("http://127.0.0.1", "http://localhost", "http://[::1]")
+
+
+def off_github(config: Path) -> None:
+    """Tells `git` that GitHub, and every other machine, is a directory that is not there.
+
+    In what `XDG_CONFIG_HOME` names: `no-github` there for GitHub, `no-network` for the rest. A
+    daemon fetches every flowverse as it starts. By git's own settings, as it hands `git` few of
+    the variables it was started with.
+    """
+    at = config / "git" / "config"
+    if at.exists():
+        return
+    said = [
+        f'[url "{to}"]\n\tinsteadOf = {one}\n'
+        for to, one in [
+            (f"{config / 'no-github'}/", "https://github.com/"),
+            *((f"{config / 'no-network'}/", one) for one in _ELSEWHERE),
+            *((one, one) for one in _SERVED_HERE),
+        ]
+    ]
+    at.parent.mkdir(parents=True, exist_ok=True)
+    at.write_text("".join(said))
 
 
 def rehome(monkeypatch: pytest.MonkeyPatch, under: Path) -> None:
-    """Moves a test's home under one directory (:func:`places`), until the test ends."""
+    """Moves a test to another machine, its home under one directory (:func:`places`).
+
+    Until the test ends. Its runtime directory is another too, beside the test's own and named
+    after it, so that the daemon of the machine it was on is not found.
+    """
+    monkeypatch.setenv("XDG_RUNTIME_DIR", _beside())
+    _home_at(monkeypatch, under)
+
+
+def _beside() -> str:
+    """Another runtime directory, beside this one and named after it."""
+    was = Path(os.environ["XDG_RUNTIME_DIR"])
+    return tempfile.mkdtemp(prefix=f"{was.name}.", dir=was.parent)
+
+
+def _home_at(monkeypatch: pytest.MonkeyPatch, under: Path) -> None:
     quieted(under)
     for name, value in places(under).items():
         monkeypatch.setenv(name, value)
@@ -534,9 +592,9 @@ def homed(under: Path) -> Generator[Path]:
     Yields:
       Its data directory, which holds epics and chats.
     """
-    was = {one: os.environ.get(one) for one in BASES}
+    was = {one: os.environ.get(one) for one in (*BASES, "XDG_RUNTIME_DIR")}
     quieted(under)
-    os.environ |= places(under)
+    os.environ |= {**places(under), "XDG_RUNTIME_DIR": _beside()}
     try:
         yield under / "data" / "hmz"
     finally:
@@ -549,8 +607,8 @@ def homed(under: Path) -> Generator[Path]:
 
 def as_them(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give an end-to-end test the caller's home and executable search path."""
-    for name, value in THEIRS.items():
-        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("HOME", THEIRS["HOME"])
+    monkeypatch.setenv("PATH", daemons.path(*THEIRS["PATH"].split(os.pathsep)))
 
 
 def hide_agents(temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -561,7 +619,7 @@ def hide_agents(temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     those under the home, which is the test's own.
     """
     monkeypatch.setenv("HOME", tempfile.mkdtemp(prefix="home-", dir=temporary))
-    monkeypatch.setenv("PATH", _SEARCHED)
+    monkeypatch.setenv("PATH", daemons.path(*_SEARCHED))
     installed = hmz.coganchor.backends._INSTALLED_AT  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
     monkeypatch.setattr(
         hmz.coganchor.backends,
@@ -621,7 +679,7 @@ def _sockets(_temporary: Path) -> Iterator[Path]:
     A fence that writes `/tmp` is then refused by Landlock while a machine directory is in it,
     which `apart` reads as it does of the homes: `HMZ_TEST_HOMES` names a short place apart.
     """
-    from hmz.daemon._internal.reach.unix import LONGEST
+    from hmz.sdk._internal.reach.unix import LONGEST
 
     if len(os.fsencode(_temporary)) + _SOCKET_TAIL <= LONGEST:
         yield _temporary
@@ -658,7 +716,7 @@ def _suite_places(_temporary: Path, tmp_path_factory: pytest.TempPathFactory) ->
     os.environ["XDG_RUNTIME_DIR"] = str(_temporary / "run")
     os.environ |= places(_temporary / "home") | {
         "HOME": str(nobody),
-        "PATH": _SEARCHED,
+        "PATH": daemons.path(*_SEARCHED),
         "TMPDIR": str(between),
     }
     quieted(_temporary / "home")
@@ -801,6 +859,30 @@ def _machine_temp(_sockets: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _makes_no_machine_directory_everybody_shares() -> Iterator[None]:
+    """Fails a suite that leaves `/tmp/hmz-<uid>`, which holds up every other Humanize here.
+
+    While it is there Landlock refuses each fence that writes `/tmp`. What made it was started
+    with neither `XDG_RUNTIME_DIR` nor `TMPDIR` naming a directory that is there, as a stand-in
+    for another machine may start it, or one that begins as its home is taken away. Looked at
+    once every test is over: another suite of this user's may make it for a moment.
+    """
+    if sys.platform == "win32":
+        yield
+        return
+    shared = Path("/tmp") / f"hmz-{os.getuid()}"
+    before = os.path.lexists(shared)
+    yield
+    if not before and os.path.lexists(shared):
+        held = sorted(one.name for one in shared.glob("*"))
+        pytest.fail(
+            f"{shared} was made while the suite ran, and holds {held}: start what it starts "
+            "with a TMPDIR and an XDG_RUNTIME_DIR of its own",
+            pytrace=False,
+        )
+
+
 def _handlers() -> dict[int, Any]:
     """Every signal's handler but `SIGALRM`, which pytest-timeout owns."""
     held: dict[int, Any] = {}
@@ -840,18 +922,6 @@ def _leaves_the_signals_as_it_found_them() -> Iterator[None]:
     if changed:
         names = sorted(signal.strsignal(one) or str(one) for one in changed)
         pytest.fail(f"left these signals handled otherwise than it found them: {names}")
-
-
-@pytest.fixture(autouse=True)
-def _nothing_running_yet() -> Iterator[None]:
-    """No flow running and no flow module held, before and after each test."""
-    from hmz.runtime.flowing import engine, loading
-
-    engine._RUNS.clear()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    loading.forget()
-    yield
-    engine._RUNS.clear()  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    loading.forget()
 
 
 #: Sign-ins that refresh themselves: the variable moving the CLI's home, its default, the file.
@@ -928,39 +998,6 @@ def _elsewhere(url: str) -> bool:
     return bool(found) and "/" not in before
 
 
-@pytest.fixture(autouse=True, scope="session")
-def _clones_nothing_elsewhere() -> Iterator[None]:
-    """Refuses, as a failed clone would, any clone of a repository not on this machine.
-
-    Patched for the whole session, not per test: a flowverse fetch runs on a thread that can
-    outlive the test that started it.
-    """
-    verses = hmz.runtime.flowing.verses
-    clones, tags = verses.clone, verses.tags
-
-    def only_from_here(
-        url: str, at: Path, ref: str | None = None, *, theirs: bool = False
-    ) -> None:
-        if _elsewhere(url):
-            raise OSError(f"the suite does not clone {url}")
-        clones(url, at, ref, theirs=theirs)
-
-    def tags_from_here(url: str, *, theirs: bool = False) -> list[tuple[str, str]]:
-        if _elsewhere(url):
-            raise OSError(f"the suite does not ask {url} for its tags")
-        return tags(url, theirs=theirs)
-
-    def downloads_nothing(url: str, at: Path) -> None:
-        raise OSError(f"the suite does not download {url} to {at}")
-
-    with (
-        unittest.mock.patch.object(verses, "clone", only_from_here),
-        unittest.mock.patch.object(verses, "tags", tags_from_here),
-        unittest.mock.patch.object(verses, "download", downloads_nothing),
-    ):
-        yield
-
-
 @pytest.fixture(autouse=True)
 def _asks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     """Never starts a real coding agent to ask what models it runs."""
@@ -975,43 +1012,3 @@ def _asks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
 def asking(_asks_nothing: None, monkeypatch: pytest.MonkeyPatch) -> None:
     """Gives a test about the asking the real `hmz.coganchor.models.ask` back."""
     monkeypatch.setattr(hmz.coganchor.models, "ask", _ASKS)
-
-
-@pytest.fixture
-def daemon(_machine_temp: None, _humanize_home: None) -> Iterator[Private]:
-    """This machine's daemon, stood in for one test by a daemon of this process.
-
-    It listens on the test's own socket (`_machine_temp`) as this machine's daemon would, so
-    every frontend and `hmz run` the test starts finds it there; its hosts are held on
-    threads of this process, with the test's own home, so nothing forks and nothing outlives
-    the test.
-    """
-    import socket
-
-    from hmz.daemon._internal import where
-    from hmz.daemon._internal.rpc import PROTOCOL
-    from hmz.daemon.private import Private
-    from hmz.runtime import Holding
-
-    at = where.at()
-    holding = where.holds(at)
-    listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    with where.reached(at) as reaching:
-        listening.bind(reaching)
-    listening.listen(64)
-    where.wrote(
-        at,
-        {
-            "pid": os.getpid(),
-            "started": where.now(),
-            "kind": "daemon",
-            "protocol": PROTOCOL,
-        },
-    )
-    held = Private(at, listening, Holding)
-    held.start()
-    try:
-        yield held
-    finally:
-        held.close()
-        os.close(holding)

@@ -1,0 +1,426 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "ghost: no flow is called 'ghost' -- the official flowverse has not been fetched yet -- fetch it from /flow"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "ghost",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "./works:works needs an agent for 'worker'; specify each with -a ROLE=CLI/MODEL:EFFORT"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {},
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:works",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "-a 'worker=nope/x': unknown CLI 'nope'; see the CLI reference for supported names"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "nope/x"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:works",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "./works:works: 'worker' names no claude account called 'ghost'; make it on the accounts page of /settings"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude@ghost/claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:works",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "./works:works has no agent role 'zed'; available roles are 'worker'"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "zed": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:works",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "./works:works has no environment role 'zed'; available roles are none"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "envs": {
+     "zed": "local/x"
+    },
+    "flow": "./works:works",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "works:works: 1 validation error for Params\nhow\n  Input should be a valid string [type=string_type, input_value=3, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/string_type"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:works",
+    "params": {
+     "how": 3
+    },
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "./works:works requires a budget: specify with -p budget.cost=...,budget.duration=...,budget.output_tokens=..."
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": null,
+    "flow": "./works:works",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "the budget is invalid: 1 validation error for Budget\ncost\n  Input should be greater than or equal to 0 [type=greater_than_equal, input_value=-1, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/greater_than_equal"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": -1
+    },
+    "flow": "./works:works",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "the budget is invalid: 1 validation error for Budget\nzed\n  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/extra_forbidden"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "zed": 1
+    },
+    "flow": "./works:works",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "./works:works does not support resuming, so there is no run to resume"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:works",
+    "resume": true,
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "./works:carries has no run to resume here: none saved any progress"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:carries",
+    "resume": true,
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "ghost cannot be resumed: no epic is kept at <root>/data/hmz/epics/<root>-project/ghost"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:carries",
+    "resume": "ghost",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "no backup target is named ghost"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "backup": [
+     "ghost"
+    ],
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:works",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "./works:ghost: works has no entry point 'ghost'; it has carries, works"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:ghost",
+    "remember": true,
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 2>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [],
+     "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "chat": "",
+     "epic": "",
+     "run": 0,
+     "slot": "",
+     "state": "idle",
+     "stopping": null,
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 0,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": null,
+     "budget": null,
+     "cost_accounted": null,
+     "cost_complete": null,
+     "run": 0,
+     "type": "usage",
+     "usage": null
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  }
+ ]
+}

@@ -26,6 +26,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import errno
+import functools
 import hashlib
 import ipaddress
 import json
@@ -46,6 +47,8 @@ from .bridge import Dials
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from ._internal.rpc import Peer
 
 __all__ = ["Site", "static"]
 
@@ -544,26 +547,11 @@ class _Handler(BaseHTTPRequestHandler):
         """The site this connection came to, on either loopback."""
         return cast("Site | _Beside", self.server).site
 
-    def do_GET(self) -> None:
-        self._answers("GET")
-
-    def do_HEAD(self) -> None:
-        self._answers("HEAD")
-
-    def do_POST(self) -> None:
-        self._answers("POST")
-
-    def do_PUT(self) -> None:
-        self._answers("PUT")
-
-    def do_PATCH(self) -> None:
-        self._answers("PATCH")
-
-    def do_DELETE(self) -> None:
-        self._answers("DELETE")
-
-    def do_OPTIONS(self) -> None:
-        self._answers("OPTIONS")
+    def __getattr__(self, name: str) -> Any:
+        """What answers a method, whichever a request names: all are checked alike."""
+        if name.startswith("do_"):
+            return functools.partial(self._answers, name.removeprefix("do_"))
+        raise AttributeError(name)
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         """Says nothing of a request that went as it should: failures say themselves."""
@@ -571,7 +559,8 @@ class _Handler(BaseHTTPRequestHandler):
     def _answers(self, method: str) -> None:
         url = urllib.parse.urlsplit(self.path)
         try:
-            self._routes(method, url.path, dict(urllib.parse.parse_qsl(url.query)))
+            query = urllib.parse.parse_qsl(url.query, keep_blank_values=True)
+            self._routes(method, url.path, dict(query))
         except (BrokenPipeError, ConnectionResetError):
             self.close_connection = True
         except _Refusal as why:
@@ -682,7 +671,7 @@ class _Handler(BaseHTTPRequestHandler):
             raise _Refusal("Open this as a WebSocket.", 400)
         from .bridge import WebSocket, dials, rpc
 
-        opened = WebSocket.accepted(self, self.HEADERS)
+        opened = WebSocket.accepted(self)
         if opened is None:
             raise _Refusal("Open this as a WebSocket.", 400)
         self.close_connection = True
@@ -751,26 +740,14 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Security-Policy", _ARTIFACT_POLICY)
             self._ends(size)
-
-            offset = 0
-            while offset < size:
-                length = min(_ARTIFACT_CHUNK, size - offset)
-                part = peer.call(
-                    "files.read",
-                    {"handle": handle, "offset": offset, "length": length},
-                    timeout=30,
-                )
-                chunk = base64.b64decode(str(part.get("data", "")), validate=True)
-                if not chunk:
-                    break
-                if offset + len(chunk) > size:
-                    self.close_connection = True
-                    break
-                self.wfile.write(chunk)
-                offset += len(chunk)
-                if part.get("eof"):
-                    break
-            if offset != size:
+            try:
+                self._streams(peer, handle, size)
+            except (BrokenPipeError, ConnectionResetError):
+                raise
+            except Exception:  # noqa: BLE001 -- its traceback logged, for want of an answer
+                # The 200 is on its way: a refusal now would be read as the artifact's bytes.
+                # Ended short of its length, the browser sees that the download failed.
+                traceback.print_exc(file=sys.stderr)
                 self.close_connection = True
         finally:
             if handle is not None:
@@ -778,6 +755,26 @@ class _Handler(BaseHTTPRequestHandler):
                     peer.call("files.close", {"handle": handle}, timeout=5)
             with contextlib.suppress(Exception):
                 peer.close()
+
+    def _streams(self, peer: Peer, handle: str, size: int) -> None:
+        """Sends the bytes of what was opened as `handle`, whose headers are sent already."""
+        offset = 0
+        while offset < size:
+            length = min(_ARTIFACT_CHUNK, size - offset)
+            part = peer.call(
+                "files.read",
+                {"handle": handle, "offset": offset, "length": length},
+                timeout=30,
+            )
+            chunk = base64.b64decode(str(part.get("data", "")), validate=True)
+            if not chunk or offset + len(chunk) > size:
+                break
+            self.wfile.write(chunk)
+            offset += len(chunk)
+            if part.get("eof"):
+                break
+        if offset != size:
+            self.close_connection = True
 
     def _file(self, path: str) -> None:
         """One of the files the page is made of."""
@@ -839,8 +836,9 @@ class _Handler(BaseHTTPRequestHandler):
             return
         self.send_response(status)
         self.send_header("Content-Type", kind)
-        self.send_header("Cache-Control", cache)
-        self.send_header("ETag", tag)
+        if status == HTTPStatus.OK:
+            self.send_header("Cache-Control", cache)
+            self.send_header("ETag", tag)
         if policy is not None:
             self.send_header("Content-Security-Policy", policy)
         if null:

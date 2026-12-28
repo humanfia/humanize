@@ -121,8 +121,8 @@ Env drivers
 ```
 
 The installed copy of `scratch` has origin `user`. The project source appears separately
-under skipped entries. Reinstall after editing it, then restart the daemon if it already
-loaded the old copy.
+under skipped entries. Reinstall after editing it; an epic under way goes on with the copy it
+started with.
 
 ## 4. Save and check a runtime
 
@@ -130,8 +130,8 @@ A runtime is one set of a driver's settings saved under a name. Save one called 
 the default `root`, then check it:
 
 ```sh
-hmz runtime add scratch mine
-hmz runtime check scratch mine
+hmz machine add scratch mine
+hmz machine check scratch mine
 ```
 
 ```text
@@ -154,7 +154,7 @@ nodes       []
 
 ```sh
 mkdir ~/scratch
-hmz runtime check scratch mine
+hmz machine check scratch mine
 ```
 
 ```text
@@ -242,7 +242,7 @@ The `EnvUnavailable` your `open` raised reached you in its own words, and the ru
 - Wrote an env driver package: an `hmz.toml` with `type = "env-driver"`, and a class with a
   `config`, `open`, `close` and `check`.
 - Installed a copy from the project with `hmz driver env install`.
-- Saved a runtime of it and checked it with `hmz runtime check`.
+- Saved a runtime of it and checked it with `hmz machine check`.
 - Ran a flow in an environment your driver brought up and took down.
 
 ## Next

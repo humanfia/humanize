@@ -5,10 +5,14 @@ Run it by naming it: `uv run pytest e2e/docs/test_docs_user_ai_chan.py`.
 Her conversations are real ones of the staged daemon, played by the stand-in `claude`. The
 stand-in calls no tool of hers, so what a picture shows her calling is scripted: the calls a
 real nous makes of the same tools, by the names its harness gives them.
+
+She runs on Linux alone, under bubblewrap, so on a Mac, where the docs' pictures are taken, the
+daemon refuses her: nothing here can be taken there, and what the docs show of her stays as it is.
 """
 
 from __future__ import annotations
 
+import sys
 import time
 import uuid
 from typing import TYPE_CHECKING, Any
@@ -22,12 +26,16 @@ from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import on, onto, shows, typed, until
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from playwright.sync_api import Locator, Page
 
     from tests.e2e.docs.conftest import World
     from tests.support.doubles_web import Session
+
+#: The daemon is a process of its own, which no scene can have play her on a Mac.
+pytestmark = pytest.mark.skipif(
+    sys.platform == "darwin",
+    reason="Ai-chan runs on Linux, under bubblewrap, and not yet on macOS",
+)
 
 _ASK = "What did the discount epic do?"
 _STEER = "Tell its actor to refuse an expired code"
@@ -69,22 +77,6 @@ def _looks(epic: str) -> list[dict[str, Any]]:
         _tool("epic_view", {"name": epic}, "flow rlar, done, 2 agents, 4 sessions"),
         _tool("transcript_read", {"name": epic}, "actor/1 ... reviewer/2: done"),
     ]
-
-
-@pytest.fixture(autouse=True)
-def _scripted_role(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give the screenshot double no real tools or daemon link.
-
-    The production role requires Linux and bubblewrap. On the Mac capturing the
-    page, only the scripted transcript supplies the tool calls shown in it.
-    """
-    from hmz.runtime.chatting import Role
-    from hmz.runtime.doing import aichan
-
-    def role(reach: aichan.Reach, scratch: Path) -> Role:
-        return Role(scratch, aichan.permission(reach), aichan.briefing(reach))
-
-    monkeypatch.setattr(aichan, "role", role)
 
 
 def _conversation(world: World, task: str, *more: str, scope: str = "workspace") -> int:

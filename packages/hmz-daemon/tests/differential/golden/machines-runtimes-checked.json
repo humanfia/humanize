@@ -1,0 +1,1673 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.check",
+   "params": {
+    "driver": "ssh",
+    "name": "lab",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "cpus": "<float>",
+    "gpu_memory": 1073741824,
+    "gpus": [
+     "0",
+     "1"
+    ],
+    "home": "/home/ada",
+    "memory": "<int>",
+    "nodes": [],
+    "reached": true,
+    "runtimes": [],
+    "said": "home: /home/ada",
+    "short": [],
+    "usable": null,
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no ssh machine called nobody."
+   },
+   "method": "runtimes.check",
+   "params": {
+    "driver": "ssh",
+    "name": "nobody",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.check",
+   "params": {
+    "config": {
+     "host": "lab.example"
+    },
+    "driver": "ssh",
+    "name": "lab",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "cpus": "<float>",
+    "gpu_memory": 1073741824,
+    "gpus": [
+     "0",
+     "1"
+    ],
+    "home": "/home/ada",
+    "memory": "<int>",
+    "nodes": [],
+    "reached": true,
+    "runtimes": [],
+    "said": "home: /home/ada",
+    "short": [],
+    "usable": null,
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "ssh runtime 'lab' already exists"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "lab.example"
+    },
+    "driver": "ssh",
+    "name": "lab",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "lab.example"
+    },
+    "driver": "ssh",
+    "name": "lab",
+    "replace": true,
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "runtimes": [
+     {
+      "config": {
+       "alias": "box"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "box",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "lab.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "lab",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.check",
+   "params": {
+    "config": {
+     "host": "far.example",
+     "port": 2222
+    },
+    "driver": "ssh",
+    "name": "far",
+    "workdir": "~/work",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "cpus": "<float>",
+    "gpu_memory": 1073741824,
+    "gpus": [
+     "0",
+     "1"
+    ],
+    "home": "/home/ada",
+    "memory": "<int>",
+    "nodes": [],
+    "reached": true,
+    "runtimes": [],
+    "said": "home: /home/ada",
+    "short": [],
+    "usable": null,
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "far.example",
+     "port": 2222
+    },
+    "driver": "ssh",
+    "name": "far",
+    "workdir": "~/work",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "runtimes": [
+     {
+      "config": {
+       "alias": "box"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "box",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "far.example",
+       "port": 2222
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "far",
+      "workdir": "~/work"
+     },
+     {
+      "config": {
+       "host": "lab.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "lab",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "far.example",
+     "port": 2222
+    },
+    "driver": "ssh",
+    "name": "far",
+    "replace": true,
+    "workdir": "~/work",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "runtimes": [
+     {
+      "config": {
+       "alias": "box"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "box",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "far.example",
+       "port": 2222
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "far",
+      "workdir": "~/work"
+     },
+     {
+      "config": {
+       "host": "lab.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "lab",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.check",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "name": "far",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "cpus": "<float>",
+    "gpu_memory": 1073741824,
+    "gpus": [
+     "0",
+     "1"
+    ],
+    "home": "/home/ada",
+    "memory": "<int>",
+    "nodes": [],
+    "reached": true,
+    "runtimes": [],
+    "said": "home: /home/ada",
+    "short": [],
+    "usable": null,
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "ssh runtime 'far' already exists"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "name": "far",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "name": "far",
+    "replace": true,
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "runtimes": [
+     {
+      "config": {
+       "alias": "box"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "box",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "x"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "far",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "lab.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "lab",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "away: fallback 'local' must be <driver>:<name>, the driver an env driver's id, as ssh, docker, swarm, apple-container, slurm are"
+   },
+   "method": "runtimes.check",
+   "params": {
+    "config": {
+     "host": "away"
+    },
+    "driver": "ssh",
+    "fallback": [
+     "ssh:lab",
+     "local"
+    ],
+    "name": "away",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "away: fallback 'local' must be <driver>:<name>, the driver an env driver's id, as ssh, docker, swarm, apple-container, slurm are"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "away"
+    },
+    "driver": "ssh",
+    "fallback": [
+     "ssh:lab",
+     "local"
+    ],
+    "name": "away",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "away: fallback 'local' must be <driver>:<name>, the driver an env driver's id, as ssh, docker, swarm, apple-container, slurm are"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "away"
+    },
+    "driver": "ssh",
+    "fallback": [
+     "ssh:lab",
+     "local"
+    ],
+    "name": "away",
+    "replace": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.check",
+   "params": {
+    "config": {
+     "host": "odd",
+     "options": {
+      "Compression": "yes"
+     },
+     "user": "ada"
+    },
+    "driver": "ssh",
+    "name": "odd",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "cpus": "<float>",
+    "gpu_memory": 0,
+    "gpus": [],
+    "home": "",
+    "memory": "<int>",
+    "nodes": [],
+    "reached": false,
+    "runtimes": [],
+    "said": "the host said nothing of its home: 'Welcome!'",
+    "short": [],
+    "usable": null,
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "odd",
+     "options": {
+      "Compression": "yes"
+     },
+     "user": "ada"
+    },
+    "driver": "ssh",
+    "name": "odd",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "runtimes": [
+     {
+      "config": {
+       "alias": "box"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "box",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "x"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "far",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "lab.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "lab",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "odd",
+       "options": {
+        "Compression": "yes"
+       },
+       "user": "ada"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "odd",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "odd",
+     "options": {
+      "Compression": "yes"
+     },
+     "user": "ada"
+    },
+    "driver": "ssh",
+    "name": "odd",
+    "replace": true,
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "runtimes": [
+     {
+      "config": {
+       "alias": "box"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "box",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "x"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "far",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "lab.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "lab",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "odd",
+       "options": {
+        "Compression": "yes"
+       },
+       "user": "ada"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "odd",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.check",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "fallback": [
+     "ssh:nowhere"
+    ],
+    "name": "a",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "cpus": "<float>",
+    "gpu_memory": 1073741824,
+    "gpus": [
+     "0",
+     "1"
+    ],
+    "home": "/home/ada",
+    "memory": "<int>",
+    "nodes": [],
+    "reached": true,
+    "runtimes": [],
+    "said": "home: /home/ada",
+    "short": [],
+    "usable": null,
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "fallback": [
+     "ssh:nowhere"
+    ],
+    "name": "a",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "runtimes": [
+     {
+      "config": {
+       "host": "x"
+      },
+      "driver": "ssh",
+      "fallback": [
+       "ssh:nowhere"
+      ],
+      "name": "a",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "alias": "box"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "box",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "x"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "far",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "lab.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "lab",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "odd",
+       "options": {
+        "Compression": "yes"
+       },
+       "user": "ada"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "odd",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "fallback": [
+     "ssh:nowhere"
+    ],
+    "name": "a",
+    "replace": true,
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "runtimes": [
+     {
+      "config": {
+       "host": "x"
+      },
+      "driver": "ssh",
+      "fallback": [
+       "ssh:nowhere"
+      ],
+      "name": "a",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "alias": "box"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "box",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "x"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "far",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "lab.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "lab",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "odd",
+       "options": {
+        "Compression": "yes"
+       },
+       "user": "ada"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "odd",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a: a runtime cannot fall back to itself"
+   },
+   "method": "runtimes.check",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "fallback": [
+     "ssh:a"
+    ],
+    "name": "a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a: a runtime cannot fall back to itself"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "fallback": [
+     "ssh:a"
+    ],
+    "name": "a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a: a runtime cannot fall back to itself"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "fallback": [
+     "ssh:a"
+    ],
+    "name": "a",
+    "replace": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the workdir 'relative' must be absolute or under ~/"
+   },
+   "method": "runtimes.check",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "name": "a",
+    "workdir": "relative",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the workdir 'relative' must be absolute or under ~/"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "name": "a",
+    "workdir": "relative",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the workdir 'relative' must be absolute or under ~/"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "name": "a",
+    "replace": true,
+    "workdir": "relative",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "say workdir beside the config, not in it"
+   },
+   "method": "runtimes.check",
+   "params": {
+    "config": {
+     "host": "x",
+     "workdir": "/y"
+    },
+    "driver": "ssh",
+    "name": "a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "say workdir beside the config, not in it"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "x",
+     "workdir": "/y"
+    },
+    "driver": "ssh",
+    "name": "a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "say workdir beside the config, not in it"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "x",
+     "workdir": "/y"
+    },
+    "driver": "ssh",
+    "name": "a",
+    "replace": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nport\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='many', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/int_parsing"
+   },
+   "method": "runtimes.check",
+   "params": {
+    "config": {
+     "host": "x",
+     "port": "many"
+    },
+    "driver": "ssh",
+    "name": "a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nport\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='many', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/int_parsing"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "x",
+     "port": "many"
+    },
+    "driver": "ssh",
+    "name": "a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nport\n  Input should be a valid integer, unable to parse string as an integer [type=int_parsing, input_value='many', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.13/v/int_parsing"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "x",
+     "port": "many"
+    },
+    "driver": "ssh",
+    "name": "a",
+    "replace": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nnothing\n  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/extra_forbidden"
+   },
+   "method": "runtimes.check",
+   "params": {
+    "config": {
+     "nothing": 1
+    },
+    "driver": "ssh",
+    "name": "a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nnothing\n  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/extra_forbidden"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "nothing": 1
+    },
+    "driver": "ssh",
+    "name": "a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\nnothing\n  Extra inputs are not permitted [type=extra_forbidden, input_value=1, input_type=int]\n    For further information visit https://errors.pydantic.dev/2.13/v/extra_forbidden"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "nothing": 1
+    },
+    "driver": "ssh",
+    "name": "a",
+    "replace": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\n  Value error, an ssh host requires a hostname or an alias [type=value_error, input_value={'name': 'a'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+   },
+   "method": "runtimes.check",
+   "params": {
+    "config": {},
+    "driver": "ssh",
+    "name": "a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\n  Value error, an ssh host requires a hostname or an alias [type=value_error, input_value={'name': 'a'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {},
+    "driver": "ssh",
+    "name": "a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "the runtime a cannot be read: 1 validation error for SSHConfig\n  Value error, an ssh host requires a hostname or an alias [type=value_error, input_value={'name': 'a'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {},
+    "driver": "ssh",
+    "name": "a",
+    "replace": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "invalid runtime name '../a': must start with a letter or digit and contain only letters, digits, dots, dashes, and underscores"
+   },
+   "method": "runtimes.check",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "name": "../a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "invalid runtime name '../a': must start with a letter or digit and contain only letters, digits, dots, dashes, and underscores"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "name": "../a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "invalid runtime name '../a': must start with a letter or digit and contain only letters, digits, dots, dashes, and underscores"
+   },
+   "method": "runtimes.set",
+   "params": {
+    "config": {
+     "host": "x"
+    },
+    "driver": "ssh",
+    "name": "../a",
+    "replace": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.check",
+   "params": {
+    "driver": "ssh",
+    "name": "far"
+   },
+   "result": {
+    "cpus": "<float>",
+    "gpu_memory": 1073741824,
+    "gpus": [
+     "0",
+     "1"
+    ],
+    "home": "/home/ada",
+    "memory": "<int>",
+    "nodes": [],
+    "reached": true,
+    "runtimes": [],
+    "said": "home: /home/ada",
+    "short": [],
+    "usable": null,
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no ssh machine called away."
+   },
+   "method": "runtimes.check",
+   "params": {
+    "driver": "ssh",
+    "name": "away"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.check",
+   "params": {
+    "driver": "ssh",
+    "name": "odd"
+   },
+   "result": {
+    "cpus": "<float>",
+    "gpu_memory": 0,
+    "gpus": [],
+    "home": "",
+    "memory": "<int>",
+    "nodes": [],
+    "reached": false,
+    "runtimes": [],
+    "said": "the host said nothing of its home: 'Welcome!'",
+    "short": [],
+    "usable": null,
+    "version": ""
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.list",
+   "params": {},
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "runtimes": [
+     {
+      "config": {
+       "host": "x"
+      },
+      "driver": "ssh",
+      "fallback": [
+       "ssh:nowhere"
+      ],
+      "name": "a",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "alias": "box"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "box",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "x"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "far",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "lab.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "lab",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "odd",
+       "options": {
+        "Compression": "yes"
+       },
+       "user": "ada"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "odd",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.remove",
+   "params": {
+    "driver": "ssh",
+    "name": "far"
+   },
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "runtimes": [
+     {
+      "config": {
+       "host": "x"
+      },
+      "driver": "ssh",
+      "fallback": [
+       "ssh:nowhere"
+      ],
+      "name": "a",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "alias": "box"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "box",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "lab.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "lab",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "odd",
+       "options": {
+        "Compression": "yes"
+       },
+       "user": "ada"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "odd",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.list",
+   "params": {},
+   "result": {
+    "local": {
+     "cpus": "<int>",
+     "host": "<host>",
+     "machine": "x86_64",
+     "memory": "<int>",
+     "system": "Linux"
+    },
+    "runtimes": [
+     {
+      "config": {
+       "host": "x"
+      },
+      "driver": "ssh",
+      "fallback": [
+       "ssh:nowhere"
+      ],
+      "name": "a",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "alias": "box"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "box",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "lab.example"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "lab",
+      "workdir": ""
+     },
+     {
+      "config": {
+       "host": "odd",
+       "options": {
+        "Compression": "yes"
+       },
+       "user": "ada"
+      },
+      "driver": "ssh",
+      "fallback": [],
+      "name": "odd",
+      "workdir": ""
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "ssh",
+   "found": [
+    [
+     [
+      "-G",
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "--",
+      "lab.example"
+     ],
+     null
+    ],
+    [
+     [
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "-o",
+      "ControlMaster=auto",
+      "-o",
+      "ControlPersist=120",
+      "-o",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C",
+      "lab.example",
+      "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
+     ],
+     "never"
+    ],
+    [
+     [
+      "-G",
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "--",
+      "lab.example"
+     ],
+     null
+    ],
+    [
+     [
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "-o",
+      "ControlMaster=auto",
+      "-o",
+      "ControlPersist=120",
+      "-o",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C",
+      "lab.example",
+      "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
+     ],
+     "never"
+    ],
+    [
+     [
+      "-G",
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "-p",
+      "2222",
+      "--",
+      "far.example"
+     ],
+     null
+    ],
+    [
+     [
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "-o",
+      "ControlMaster=auto",
+      "-o",
+      "ControlPersist=120",
+      "-o",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C",
+      "-p",
+      "2222",
+      "far.example",
+      "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
+     ],
+     "never"
+    ],
+    [
+     [
+      "-G",
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "--",
+      "x"
+     ],
+     null
+    ],
+    [
+     [
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "-o",
+      "ControlMaster=auto",
+      "-o",
+      "ControlPersist=120",
+      "-o",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C",
+      "x",
+      "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
+     ],
+     "never"
+    ],
+    [
+     [
+      "-G",
+      "-o",
+      "Compression=yes",
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "--",
+      "ada@odd"
+     ],
+     null
+    ],
+    [
+     [
+      "-o",
+      "Compression=yes",
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "-o",
+      "ControlMaster=auto",
+      "-o",
+      "ControlPersist=120",
+      "-o",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C-<hex 2>",
+      "ada@odd",
+      "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
+     ],
+     "never"
+    ],
+    [
+     [
+      "-G",
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "--",
+      "x"
+     ],
+     null
+    ],
+    [
+     [
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "-o",
+      "ControlMaster=auto",
+      "-o",
+      "ControlPersist=120",
+      "-o",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C",
+      "x",
+      "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
+     ],
+     "never"
+    ],
+    [
+     [
+      "-G",
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "--",
+      "x"
+     ],
+     null
+    ],
+    [
+     [
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "-o",
+      "ControlMaster=auto",
+      "-o",
+      "ControlPersist=120",
+      "-o",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C",
+      "x",
+      "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
+     ],
+     "never"
+    ],
+    [
+     [
+      "-G",
+      "-o",
+      "Compression=yes",
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "--",
+      "ada@odd"
+     ],
+     null
+    ],
+    [
+     [
+      "-o",
+      "Compression=yes",
+      "-T",
+      "-o",
+      "BatchMode=no",
+      "-o",
+      "ServerAliveInterval=30",
+      "-o",
+      "ControlMaster=auto",
+      "-o",
+      "ControlPersist=120",
+      "-o",
+      "ControlPath=/tmp/hmz-ssh-<uid>/%C-<hex 2>",
+      "ada@odd",
+      "exec /bin/sh -c 'eval \"$(printf %b \"$0\")\"' 'exec /bin/sh -c '\"'\"'\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'home=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$HOME\"\\nprintf '\"'\"'\"'\"'\"'\"'\"'\"'cpus=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null \\\\\\n  || sysctl -n hw.ncpu 2>/dev/null)\"\\nif [ -r /proc/meminfo ]; then\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memkb=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sed -n '\"'\"'\"'\"'\"'\"'\"'\"'s/^MemTotal: *\\\\([0-9]*\\\\) kB$/\\\\1/p'\"'\"'\"'\"'\"'\"'\"'\"' /proc/meminfo)\"\\nelse\\n  printf '\"'\"'\"'\"'\"'\"'\"'\"'memory=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$(sysctl -n hw.memsize 2>/dev/null)\"\\nfi\\n[ -z \"${CUDA_VISIBLE_DEVICES+set}\" ] || printf '\"'\"'\"'\"'\"'\"'\"'\"'cuda=%s\\\\n'\"'\"'\"'\"'\"'\"'\"'\"' \"$CUDA_VISIBLE_DEVICES\"\\nif command -v nvidia-smi >/dev/null 2>&1; then\\n  nvidia-smi --query-gpu=index,uuid,memory.total --format=csv,noheader,nounits \\\\\\n    2>/dev/null | sed '\"'\"'\"'\"'\"'\"'\"'\"'s/^/gpu=/'\"'\"'\"'\"'\"'\"'\"'\"'\\nfi\\nexit 0\\n'\"'\"''"
+     ],
+     "never"
+    ]
+   ]
+  }
+ ],
+ "files": {
+  "config/hmz/.settings.toml.lock": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[machines.ssh.lab]  # the lab\nhost = \"lab.example\"\nfallback = []\n\n[machines.ssh.box]\nalias = \"box\"\n\n[machines.ssh.odd]\nhost = \"odd\"\nuser = \"ada\"\nfallback = []\n\n[machines.ssh.odd.options]\nCompression = \"yes\"\n\n[machines.ssh.a]\nhost = \"x\"\nfallback = [\"ssh:nowhere\"]\n"
+  }
+ },
+ "told": []
+}

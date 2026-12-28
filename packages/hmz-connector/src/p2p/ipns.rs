@@ -6,12 +6,16 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use anyhow::{anyhow, bail};
 use async_trait::async_trait;
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use reqwest::{Proxy, Url, redirect};
 
 use crate::p2p::board::{self, Board};
+use crate::p2p::dialing::{proxy_for, unproxied};
 use crate::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn};
 
 pub const ROUTER: &str = "https://delegated-ipfs.dev/routing/v1";
 pub const LONGEST: usize = 10_240;
+/// The most times one request is sent on to another place.
+const MOST_REDIRECTS: usize = 10;
 const TTL_NS: u64 = 5_000_000_000;
 const LIFETIME_SECS: u64 = 3600;
 const RECORD_CONTENT_TYPE: &str = "application/vnd.ipfs.ipns-record";
@@ -32,8 +36,20 @@ impl Default for Ipns {
 
 impl Ipns {
     pub fn new(router: String) -> Self {
+        // The library's own reading of the environment asks a proxy of another kind as an http one.
+        // One that cannot be used is refused before anything is sent.
+        let proxy = Proxy::custom(|to| goes_by(to).ok().flatten());
+        let redirects = redirect::Policy::custom(|attempt| match goes_by(attempt.url()) {
+            Err(why) => attempt.error(why.to_string()),
+            Ok(_) if attempt.previous().len() > MOST_REDIRECTS => {
+                attempt.error("too many redirects")
+            }
+            Ok(_) => attempt.follow(),
+        });
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
+            .proxy(proxy)
+            .redirect(redirects)
             .build()
             .expect("reqwest client");
         Self {
@@ -41,6 +57,18 @@ impl Ipns {
             client,
         }
     }
+
+    /// Where a name is kept, once it is known that the proxy for it, if there is one, can be used.
+    fn at(&self, name: &str) -> anyhow::Result<Url> {
+        let at = Url::parse(&format!("{}/ipns/{name}", self.router))?;
+        goes_by(&at)?;
+        Ok(at)
+    }
+}
+
+/// The proxy a URL is asked of, if any.
+fn goes_by(to: &Url) -> anyhow::Result<Option<Url>> {
+    proxy_for(to.scheme(), to.host_str().unwrap_or_default())
 }
 
 fn base32_encode_lower(data: &[u8]) -> String {
@@ -275,10 +303,10 @@ impl Board for Ipns {
         let key = SigningKey::from_bytes(&seed(&format!("ipns {}", hex::encode(slot))));
         let name = ipns_name(&key.verifying_key());
         let record = build_record(&key, blob)?;
-        let url = format!("{}/ipns/{name}", self.router);
+        let url = self.at(&name)?;
         let resp = self
             .client
-            .put(&url)
+            .put(url)
             .header(reqwest::header::CONTENT_TYPE, RECORD_CONTENT_TYPE)
             .body(record)
             .send()
@@ -293,10 +321,10 @@ impl Board for Ipns {
         let key = SigningKey::from_bytes(&seed(&format!("ipns {}", hex::encode(slot))));
         let vk = key.verifying_key();
         let name = ipns_name(&vk);
-        let url = format!("{}/ipns/{name}", self.router);
+        let url = self.at(&name)?;
         let resp = self
             .client
-            .get(&url)
+            .get(url)
             .header(reqwest::header::ACCEPT, RECORD_CONTENT_TYPE)
             .send()
             .await?;
@@ -318,6 +346,9 @@ impl Medium for Ipns {
     }
 
     async fn serve(&self, room: [u8; 20], answer: AnswerFn, seed: SeedFn) {
+        if let Err(why) = self.at("") {
+            unproxied(&self.router, &why);
+        }
         let board = Arc::new(Ipns::new(self.router.clone()));
         board::serve(board, room, answer, seed, board::WATCH).await;
     }

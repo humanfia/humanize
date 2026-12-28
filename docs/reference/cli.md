@@ -11,17 +11,19 @@ Look up every `hmz` command, flag, and exit status. To script them, see [The com
 
 ```text
 hmz
-hmz --version
+hmz -V | --version
 hmz --help
-hmz COMMAND [ARGS...]
+hmz [OPTIONS] COMMAND [ARGS...]
 python -m hmz ...
 ```
 
 | Line | What it does |
 | --- | --- |
-| `hmz` | Opens the terminal interface in the current directory. Takes no flags. See [The terminal interface](../user/terminal.md). |
-| `hmz --version` | Prints `hmz <version>` and exits 0. Works only as the whole command line. |
+| `hmz` | Prints a short help and the plugins and extras installed, and exits 0. It starts no daemon. `hmz tui` opens [the terminal interface](../user/terminal.md). |
+| `hmz --version`, `hmz -V` | Prints `hmz <version>` and exits 0. Takes the options of `hmz version`, before it, and nothing after it. |
+| `hmz version` | The same. `-q` prints the bare version; `-v` adds the installed `hmz-` packages, Python and the platform; `--json` prints `version`, `python`, `platform` and `packages`. |
 | `hmz --help`, `hmz -h` | Prints what `hmz` is, every command under what it is about, the options and exit statuses commands share, and what to run next. The same page as `hmz help`. |
+| `hmz OPTIONS COMMAND` | `--json`, `-t`/`--target NAME`, `-w`/`--workspace DIR`, `-y`/`--yes`, `--no-color`, `-q`/`--quiet` and `-v`/`--verbose` may stand before the command. Each means there what it means after it: `hmz --json chat list` is `hmz chat list --json`, and one the command does not take is a usage error. Given in both places, the one after the command counts, and a command that writes to several targets writes to all of them. |
 | `hmz COMMAND --help` | Prints the help of one command. |
 | `hmz help --json` | Prints every command as one JSON document. See [hmz help](#hmz-help). |
 
@@ -62,7 +64,7 @@ python -m hmz ...
 
 `hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell; see [hmz help](#hmz-help). No option has an environment-variable equivalent; the setting [`releases`](settings.md) changes where `hmz update` looks.
 
-`hmz`, `run`, `web`, `daemon connect` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `migrate`, `update` and `help` do not, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--daemon <name>` for another machine's daemon.
+`tui`, `run`, `web`, `connector stdio`, `serve` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `migrate`, `update`, `help`, `ctl status` and `ctl stop` do not, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--target <name>` for another machine's daemon.
 
 When the terminal interface closes, it waits up to 15 seconds for queued backups.
 
@@ -70,18 +72,19 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 
 | Status | Meaning |
 | --- | --- |
-| `0` | The command succeeded. For `run`, the flow returned or spent its budget. For `web` and `daemon serve`, a signal stopped it. |
-| `1` | Execution failed: the daemon is unreachable or incompatible, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, a socket could not be listened on, or the network connector of `daemon serve` ended by itself. |
+| `0` | The command succeeded. For `run`, the flow returned or spent its budget. For `web`, `serve` and `ctl run`, a signal stopped it. |
+| `1` | Execution failed: the daemon refused, or is incompatible with `tui`, `run` or `web`, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, a socket could not be listened on, the daemon `serve` started ended by itself, a connector of `serve` could not be run, or `ctl stop` found no daemon running. |
 | `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. |
-| `3` | A [declared command](#declared-commands) could not reach the daemon, or got no answer in time. |
+| `3` | `tui`, `run`, `web` or a [declared command](#declared-commands) could not reach the daemon, or got no answer in time, `ctl status` found none running, `ctl status` or `ctl stop` got no answer, or `ctl stop` saw it still running after 5 seconds. |
+| `4` | A part of Humanize the command needs is not installed: `hmz-daemon`, `hmz-connector`, or the extra of `tui` or `web`. |
 | `126` | `coganchor internal fence` could not put the fence up. |
 | `127` | A turn under `--native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
 | `129` | `run` or `chat` ended on SIGHUP. |
-| `130` | `run` or `chat` ended on SIGINT, or a [declared command](#declared-commands), or `daemon connect --stdio` was interrupted with Ctrl+C. |
+| `130` | `run` or `chat` ended on SIGINT, or a [declared command](#declared-commands), or `connector stdio` was interrupted with Ctrl+C. |
 | `143` | `run` or `chat` ended on SIGTERM. |
 
-A declared command's help lists any status of its own, such as the `4` of `hmz runtime
-check` and the `5` of `hmz env exec`.
+A declared command's help lists any status of its own, such as the `1` of `hmz machine
+check` for a machine that did not answer and the `5` of `hmz env exec`.
 
 ## Output streams
 
@@ -103,7 +106,7 @@ The first matching rule sets colour per stream:
 
 Spinners and the live clock require both a terminal and escapes. `FORCE_COLOR` does not enable them.
 
-## hmz run
+## hmz run {#hmz-run-flow}
 
 Run one flow in the current directory as a new epic, to completion, with no interface. The command answers any flow question immediately with nothing or with its defaults.
 
@@ -224,7 +227,7 @@ See [Events and records](events.md).
 | The flow returns | | `0` |
 | The budget is spent | Prints one line on stderr. | `0` |
 | The flow fails or crashes | Prints the exception or traceback on stderr. | `1` |
-| The daemon cannot be reached | `hmz: the daemon cannot be reached: <why>` | `1` |
+| The daemon cannot be reached | `hmz run: the daemon cannot be reached: <why>` | `3` |
 | The line is refused before start | `hmz run: error: <reason>` | `2` |
 | The epic ends refused: under [strict cost caps](../user/budgets.md#strict), a turn spent what cannot be counted | `hmz run: error: <reason>` | `2` |
 | SIGINT, SIGTERM or SIGHUP | Stops and unwinds the epic, waiting for completion. | `130`, `143`, `129` |
@@ -239,7 +242,7 @@ After the epic ends, the command waits up to 60 seconds for backups, unless stop
 Serve the browser interface for all workspaces until stopped. By default listens on `127.0.0.1` and, where the machine has it, on `::1` at the same port, and admits loopback connections only. Prints `hmz web: http://<host>:<port>/?key=<key>` on stdout. Whenever `--host` is non-loopback or `--allow-host` / `--origin` is passed, prints a security warning to stderr stating that securing access is the operator's responsibility.
 
 ```text
-hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-open] [--attached]
+hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-open] [--attached] [-w DIR] [-t local]
 ```
 
 | Option | Value | What it does |
@@ -250,37 +253,87 @@ hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-
 | `--allow-host` | `HOST[:PORT]` or `[IPV6][:PORT]` | An allowed `Host` header value (repeatable). When set, requests with any other `Host` header are refused with 403, and allowed hosts are also admitted alongside `--origin` and `Sec-Fetch-Site`. Prints a security warning to stderr. Any other value is a usage error. |
 | `--no-open` | | Prints the address without opening a browser. |
 | `--attached` | | Stops when standard input closes. |
+| `-w`, `--workspace` | A folder | The folder the page offers first for something new. Defaults to the current folder. |
+| `-t`, `--target` | `local` | This machine's daemon, as without the option. Any other name is refused with exit 1. |
 
-A browser opens automatically on macOS, or when `DISPLAY` or `WAYLAND_DISPLAY` is set. SIGINT, SIGTERM or SIGHUP stops the server with exit 0 without stopping any epics. Exits 1 if the page cannot be served. See [The browser page](../user/web.md).
+A browser opens automatically on macOS, or when `DISPLAY` or `WAYLAND_DISPLAY` is set. SIGINT, SIGTERM or SIGHUP stops the server with exit 0 without stopping any epics. Exits 1 if the page cannot be served, and 3 if this machine's daemon cannot be reached. It serves this machine's daemon only; the page itself [reaches other daemons](../user/daemons.md). See [The browser page](../user/web.md).
 
-## hmz daemon
+## hmz ctl
+
+Run or inspect this machine's daemon. It listens on Unix sockets of this machine alone, and opens no network port.
 
 ```text
-hmz daemon serve [--listen SPEC]...
-hmz daemon connect --stdio [--route ROUTE]
-hmz daemon install
-hmz daemon uninstall
+hmz ctl run
+hmz ctl status [--json]
+hmz ctl stop [--json]
+hmz ctl runners [--running] [--target NAME] [--json]
 ```
 
 | Subcommand | What it does |
 | --- | --- |
-| `serve` | Runs the daemon in the foreground until SIGINT or SIGTERM, and beside it the network connector, which opens the configured listeners and each `--listen` while a secret exists, printing `hmz daemon: listening on <route>` for each. SIGHUP is ignored, so closing the terminal does not stop it. Exits 1 if a daemon already runs, or once the network connector ends by itself, which stops the daemon. |
-| `connect --stdio` | Bridges standard input and output to this machine's daemon, or to the daemon at `--route`, writing the line `{"hmz":"stdio/1"}` first and then passing NDJSON lines through. `--stdio` is required. For a `tcp` or `p2p` route, the first line of standard input is `{"secret": "…"}`, and the TLS 1.3 connection is made here. |
-| `install` | Installs and starts a per-user login service for `hmz daemon serve` (launchd on macOS, systemd on Linux). Prints `hmz daemon: installed <path>`. Exits 1 on any other system. Exits 1 without writing anything where the daemon of hmz is not installed in the Python environment `hmz` runs from, or where no executable `hmz` is found for the service to run. The daemon is looked for only in the invoking environment, not in that of the `hmz` the service will run. |
-| `uninstall` | Stops and removes the login service at the manager's current path. Prints `hmz daemon: uninstalled <path>`. Exits 1 if none is installed there. An earlier systemd unit at a different path stays available for cleanup through `hmz migrate`. |
+| `run` | Runs `hmz-daemon` in the foreground until SIGINT or SIGTERM. SIGHUP is ignored, so closing the terminal does not stop it. Exits 1 if a daemon already runs. |
+| `status` | Prints `running (pid <pid>) at <socket>`, then the daemon's version, its other socket and how many hosts it has, and exits 0. Prints `not running (<socket>)` and exits 3 where none runs, and exits 3 with a line on stderr where one is there and does not answer. |
+| `stop` | Asks the daemon to stop. The hosts it started go on, and the next daemon takes them over. Exits 1 where none runs, and 3 where it still runs after 5 seconds. |
+| `runners` | Lists the daemon's hosts, or with `--running` those running an epic. `-t`, `--target` asks the daemon kept under `NAME`. |
 
-| Option | Of | Value | What it does |
-| --- | --- | --- | --- |
-| `--listen` | `serve` | `SPEC` | An additional listener to open. Repeatable. |
-| `--stdio` | `connect` | | Required. |
-| `--route` | `connect` | `ROUTE` | The daemon to reach: `unix:[PATH]`, `tcp://HOST:PORT`, `ssh://…`, `wsl[:DISTRO]` or `p2p`. This machine's daemon where not given. |
+Each needs the `hmz-daemon` program, which the `hmz-daemon` package carries, and exits 4 where it is not installed. See [The daemon](../user/daemon.md).
+
+## hmz serve
+
+Run the daemon and the network connectors in the foreground, until SIGINT or SIGTERM.
+
+```text
+hmz serve [--listen SPEC]...
+```
+
+Starts the daemon where none runs, or once the one that does ends, and one connector for each listener of the setting [`listen`](settings.md) and each `--listen`. As a listener opens, prints `hmz serve: listening on <route>`. SIGHUP is ignored. A connector that ends by itself is started again after 1 second, and after twice as long each time it does so again, up to 60 seconds. If the daemon it started ends, or a connector cannot be run, such as one downloaded for another platform, `hmz serve` stops the rest and exits 1.
 
 | Listener spec | Meaning |
 | --- | --- |
 | `tcp://ADDRESS:PORT` | A TCP listener, under TLS 1.3 with a key from one of the daemon's secrets. |
 | `p2p` | Answers p2p connections in the rooms of every secret of the daemon. |
 
-Either listener opens only while the daemon has at least one secret. The installed service runs without `--listen` flags, using only listeners from settings. See [The daemon](../user/daemon.md), [Connect to other machines](../user/daemons.md) and [Daemon and wire](daemon.md).
+Either listener opens only while the daemon has at least one secret, and needs the `hmz-connector` program. Without it, a `--listen` exits 4, and a listener of the settings is skipped with a line on stderr. See [Connect to other machines](../user/daemons.md) and [Daemon and wire](daemon.md).
+
+## hmz service
+
+Install, uninstall or inspect the login service that runs `hmz serve`: launchd on macOS, systemd on Linux.
+
+```text
+hmz service install [--json]
+hmz service uninstall [--json]
+hmz service status [--json]
+```
+
+| Subcommand | What it does |
+| --- | --- |
+| `install` | Installs and starts the service, or on Linux restarts one that runs as an earlier unit had it. Prints `hmz service: installed <path>`. Exits 4 without writing anything where `hmz-daemon` is not found from the environment `hmz` runs in, and 1 on any other system or where no executable `hmz` is found for the service to run. |
+| `uninstall` | Stops and removes the service at the manager's current path. Prints `hmz service: uninstalled <path>`. Exits 1 if none is installed there. An earlier systemd unit at a different path stays available for cleanup through `hmz migrate`. |
+| `status` | Prints whether the service is installed, active and enabled, its process ID where it runs, and its file. Exits 1 where the service manager does not say. |
+
+The service runs without `--listen`, using only the listeners of the settings. See [Run it at login](../user/daemon.md#run-it-at-login).
+
+## hmz connector
+
+Run one transport connector: a process of its own that carries clients to this machine's daemon.
+
+```text
+hmz connector list [--json]
+hmz connector stdio [--route ROUTE]
+hmz connector tcp ADDR:PORT
+hmz connector p2p
+```
+
+| Subcommand | What it does |
+| --- | --- |
+| `list` | Lists the kinds of connector and whether `hmz-connector` is available. |
+| `stdio` | Bridges standard input and output to this machine's daemon, or to the daemon at `--route`, writing the line `{"hmz":"stdio/1"}` first and then passing NDJSON lines through. For a `tcp` or `p2p` route, the first line of standard input is `{"secret": "…"}`, and the TLS 1.3 connection is made here. |
+| `tcp` | Listens on `ADDR:PORT` under TLS 1.3 with a key from one of the daemon's secrets. |
+| `p2p` | Answers p2p connections in the rooms of every secret of the daemon. |
+
+`ROUTE` is one of `unix:[PATH]`, `tcp://HOST:PORT`, `ssh://…`, `wsl[:DISTRO]` or `p2p`. Humanize Desktop and `ssh` and `wsl` routes run `hmz connector stdio` on the machine they reach.
+
+These run the separate `hmz-connector` program, and exit 4 where it is not installed. See [Install the connector](../user/install.md#install-the-connector).
 
 ## hmz migrate
 
@@ -294,17 +347,27 @@ See [Migrating from an earlier release](files.md#moving-from-hmz).
 
 ## hmz update
 
-Update this installation to the newest PyPI release using its original installer (`uv tool`, `pipx`, or `pip`). Takes no arguments.
+Update this installation to the newest PyPI release using its original installer (`uv tool`, `pipx`, or `pip`).
 
 ```text
-hmz update
+hmz update [--json]
 ```
 
 | Result | Output | Exit |
 | --- | --- | --- |
 | Already current | `hmz <version> is the newest release` | `0` |
 | Updated | `Updated hmz to <new>` | `0` |
-| Run from source, installed from a URL, installer missing or failed, daemon not reached | A line starting `hmz update: ` on stderr. | `1` |
+| Run from source, installed from a URL, installer missing or failed, files missing afterwards | A line starting `hmz update: ` on stderr. | `1` |
+| Daemon not reached | A line starting `hmz update: ` on stderr. | `3` |
+
+With `--json`, an update and an install already current are each one object:
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `previous` | string | The release that ran the command. |
+| `current` | string | The release installed now: `previous` where nothing changed. |
+| `updated` | boolean | Whether a newer release was installed. |
+| `installer` | string | What installs `hmz` here: `uv tool`, `pipx`, `pip` or `uv pip`. |
 
 The newest release is the one this machine's daemon has learned, which it starts where none runs: the daemon asks PyPI, or the URL or file the setting [`releases`](settings.md) names, at most once a day, and before it answers where it never learned one. If that setting is `false` or empty, the daemon knows of no newer release and the command changes nothing.
 
@@ -312,12 +375,12 @@ Running daemons continue on the old release until restarted. See [Install and up
 
 ## Declared commands {#declared-commands}
 
-Every command but `run`, `web`, `daemon`, `migrate`, `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skill` are clients of the daemon; a command that asks no daemon to do anything takes no `--daemon`, exits 1 when it refuses, and never exits 3. `hmz skill add`, `list` and `rm` ask this machine's daemon, starting it where none runs, only where each harness keeps its skills, and not at all where the line gives `--dir` and no `--for`; they write the skill themselves.
+Every command but `version`, `doctor`, `run`, `tui`, `web`, `ctl`, `serve`, `service`, `connector`, `migrate`, `update` and `internal` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skill` are clients of the daemon; a command that asks no daemon to do anything takes no `--target`, exits 1 when it refuses, and never exits 3. `hmz skill add`, `list` and `rm` ask this machine's daemon, starting it where none runs, only where each harness keeps its skills, and not at all where the line gives `--dir` and no `--for`; they write the skill themselves.
 
 | Option | What it does |
 | --- | --- |
 | `--json` | Prints one JSON document on standard output instead of text, or one object a line where the command's help says so, and nothing on standard error but where its help says otherwise. |
-| `--daemon NAME` | Asks the daemon kept under `NAME` instead of this machine's. |
+| `-t`, `--target NAME` | Asks the daemon kept under `NAME` instead of this machine's. The commands of `hmz remote` take it too and do nothing with it: the names they keep are this machine's. |
 | `--no-color` | Prints without terminal colours. |
 | `-h`, `--help` | Prints everything about the command: usage, arguments, options, examples, the text and JSON it prints, exit statuses, and the daemon methods it calls. |
 
@@ -333,8 +396,8 @@ Help wraps to the terminal's width, up to 100 columns, and to 80 columns when st
 | `3` | The daemon could not be reached, did not answer in time, or went away while the command ran. |
 | `130` | The command was interrupted with Ctrl+C. Nothing more is printed, and whatever the daemon holds goes on. |
 
-A declared command's help lists any status of its own, such as the `4` of `hmz runtime
-check` and the `5` of `hmz env exec`.
+A declared command's help lists any status of its own, such as the `1` of `hmz machine
+check` for a machine that did not answer and the `5` of `hmz env exec`.
 
 A command that removes something asks first and takes `-y`/`--yes` to skip the question. It asks on standard error and only at a terminal: with `--json`, or when standard input is not a terminal, it exits 1 without `--yes`, as it does for any answer but `y` or `yes`. Nothing is changed in either case.
 
@@ -346,13 +409,13 @@ command writes `hmz <command>: <message>` to standard error. With `--json` it pr
 otherwise, and so does `hmz chat` under `--events` for a refusal or a daemon not reached:
 `code` is the daemon's error code, `503` if the daemon is unreachable, `504` if it did not
 answer in time, `400` for a line found wrong once read, and `0` where the command refused with
-no code of its own. A command that writes to several daemons, given more than one `--daemon`,
-answers for each in `daemons` instead. A line the parser refuses is a usage error on standard
+no code of its own. A command that writes to several daemons, given more than one `--target`,
+answers for each in `targets` instead. A line the parser refuses is a usage error on standard
 error, under `--json` too.
 
 The sections from here to `coganchor` are written from the declarations by `tools/cli_reference.py`.
 
-<!-- declared commands: written by tools/cli_reference.py from hmz/src/hmz/cli/commands; do not edit by hand -->
+<!-- declared commands: written by tools/cli_reference.py from packages/hmz-cli/src/hmz/cli/commands; do not edit by hand -->
 
 ## hmz account
 
@@ -540,7 +603,7 @@ The line `Removed`.
 
 ### hmz account models
 
-Asks the harness which models it runs as the account, and keeps the answer: it is what `hmz account list` and `hmz nous list` show from then on.
+Asks the harness which models it runs as the account, and keeps the answer: it is what `hmz account list` and `hmz agent list` show from then on.
 
 ```text
 hmz account models CLI [NAME]
@@ -1070,7 +1133,7 @@ hmz backup run EPIC [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `EPIC` | The epic's name, as `hmz epic list` prints it. |
+| `EPIC` | The epic's name, as `hmz run list` prints it. |
 | `--to NAME` | A backup target to upload to, as `hmz backup list` prints it; when not given, the targets the epic was started with, else the default targets. May be given more than once. |
 | `--no-wait` | Return once the daemon has queued the uploads, without waiting to hear how they went. |
 | `--timeout SECONDS` | How many seconds to wait for the uploads to finish. Default `600`. |
@@ -3732,7 +3795,7 @@ Prints `Closed.`.
 
 ## hmz flow
 
-A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, copy a flow into a workspace to change it, and install and remove flows out of the flowverses `hmz flowverse` lists. Flows cannot be installed or removed while an epic is running.
+A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, copy a flow into a workspace to change it, and install and remove flows out of the flowverses `hmz flow source` lists. Flows cannot be installed or removed while an epic is running.
 
 ```text
 hmz flow list [options]
@@ -3825,7 +3888,7 @@ The flow's name and description, its ref, whether it is resumable, each agent ro
 | `envs` | `list` | The environment roles the flow declares. |
 | `envs[].name` | `string` | The role, as `-e ROLE=` names it. |
 | `envs[].required` | `boolean` | Whether the role must be given an environment. |
-| `envs[].auto` | `boolean` | Whether the role is the folder the epic runs in, which takes no environment. |
+| `envs[].auto` | `boolean` | Whether the role is the folder the epic runs in unless given an environment. |
 | `envs[].cpu` | `number\|null` | How many CPUs the role asks for, or null. |
 | `envs[].memory` | `string\|null` | How much memory the role asks for, or null. |
 | `envs[].gpu` | `number\|null` | How many GPUs the role asks for, or null. |
@@ -3957,7 +4020,7 @@ One line saying the set-up was saved.
 | `envs` | `list` | The environment roles the flow declares. |
 | `envs[].name` | `string` | The role, as `-e ROLE=` names it. |
 | `envs[].required` | `boolean` | Whether the role must be given an environment. |
-| `envs[].auto` | `boolean` | Whether the role is the folder the epic runs in, which takes no environment. |
+| `envs[].auto` | `boolean` | Whether the role is the folder the epic runs in unless given an environment. |
 | `envs[].cpu` | `number\|null` | How many CPUs the role asks for, or null. |
 | `envs[].memory` | `string\|null` | How much memory the role asks for, or null. |
 | `envs[].gpu` | `number\|null` | How many GPUs the role asks for, or null. |
@@ -4750,7 +4813,7 @@ Prints one line per notice as it arrives: its number, the local time, its kind, 
 
 ## hmz remote
 
-The daemons of other machines this machine can reach, each kept under a name with its routes. Give a name to `--daemon` on any command to ask that daemon.
+The daemons of other machines this machine can reach, each kept under a name with its routes. A command that takes `--target` asks the daemon it names.
 
 ```text
 hmz remote list
@@ -4771,7 +4834,7 @@ hmz remote list
 | Example | What it does |
 | --- | --- |
 | `hmz remote list` | List the daemons. |
-| `hmz remote list --json \| jq -r '.daemons[].name'` | Print the names `--daemon` takes. |
+| `hmz remote list --json \| jq -r '.daemons[].name'` | Print the names `--target` takes. |
 
 One line per daemon: its name, `secret` where a secret is kept for it and `-` where none is, and its routes.
 
@@ -4792,7 +4855,7 @@ hmz remote add NAME [ROUTE...] [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
+| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--target` takes. |
 | `ROUTE` | A route, tried in the order given: `ssh://[user@]host[:port]`, `wsl[:distro]`, `tcp://host:port`, `p2p` or `unix:[path]`. |
 | `--replace` | Write over the daemon already kept under this name. |
 
@@ -4821,7 +4884,7 @@ hmz remote rm NAME
 
 | Argument or option | What it is |
 | --- | --- |
-| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
+| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--target` takes. |
 
 | Example | What it does |
 | --- | --- |
@@ -4843,7 +4906,7 @@ hmz remote show NAME [options]
 
 | Argument or option | What it is |
 | --- | --- |
-| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
+| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--target` takes. |
 | `--connect` | Reach the daemon over its routes and print its state and hmz version; exits with status 3 where it cannot be reached. |
 
 | Example | What it does |
@@ -4871,7 +4934,7 @@ hmz remote ping NAME
 
 | Argument or option | What it is |
 | --- | --- |
-| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--daemon` takes. |
+| `NAME` | The name the daemon is kept under: letters, digits, ., _ and -; it is what `--target` takes. |
 
 | Example | What it does |
 | --- | --- |
@@ -4940,7 +5003,7 @@ hmz run start FLOW [TASK] [options]
 | `--away` | Set every role away first, so that no question waits on a person. |
 | `--follow` | Stay attached and write the epic until it ends. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -4972,7 +5035,7 @@ hmz run attach [options]
 | --- | --- |
 | `--no-replay` | Write only what happens from now on, not what the epic has done. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -5006,7 +5069,7 @@ hmz run say TEXT [options]
 | `TEXT` | The line to say. |
 | `--to WHO` | Who the line is for: an agent's name, a session as `&lt;agent>/&lt;n>`, or `outworlder:&lt;role>`. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -5034,7 +5097,7 @@ hmz run answer [TEXT] [options]
 | `--question ID` | The id of the question, as `hmz run status` prints it. |
 | `--value JSON` | The answer as a JSON value of the question's schema, in place of the text. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -5059,7 +5122,7 @@ hmz run face QUESTION [options]
 | --- | --- |
 | `QUESTION` | The id of a waiting question, as `hmz run status` prints it. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -5086,7 +5149,7 @@ hmz run stop [options]
 | --- | --- |
 | `--force` | Stop it and close every session that has a turn open. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -5102,7 +5165,7 @@ One line; with `--force`, how many sessions were closed.
 
 ### hmz run quit
 
-Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz host stop` does the same without attaching; `hmz run stop` stops the epic and keeps the host.
+Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz run stop` stops the epic, and the host stays only while a frontend is attached to it.
 
 ```text
 hmz run quit [options]
@@ -5111,7 +5174,7 @@ hmz run quit [options]
 | Argument or option | What it is |
 | --- | --- |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -5139,7 +5202,7 @@ hmz run board [KEY] [VALUE] [options]
 | `VALUE` | What to write on that line. |
 | `--remove` | Remove the line instead of writing it. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -5175,7 +5238,7 @@ hmz run claim [ROLE...] [options]
 | `--take` | Take a role from the frontend that claims it now. |
 | `--no-replay` | Write only what happens from now on, not what the epic has done. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -5204,7 +5267,7 @@ hmz run release ROLE [options]
 | --- | --- |
 | `ROLE` | The role to release. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -5229,7 +5292,7 @@ hmz run afk [ROLE] [options]
 | `ROLE` | The role, or every role. |
 | `--back` | Set it back instead of away. |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -5254,7 +5317,7 @@ hmz run status [options]
 | Argument or option | What it is |
 | --- | --- |
 | `-w, --workspace DIR` | The workspace, a folder on the target's machine; the current directory when not given. |
-| `--slot SLOT` | The slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host. |
+| `--slot SLOT` | The slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host. |
 
 | Example | What it does |
 | --- | --- |
@@ -6319,10 +6382,8 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | `--report` | `fence` | `FD` | With `--relay`, a pipe the relay writes why it starts nothing to, for the wrapper outside to say, closed before the program starts. Not with `--policy`. |
 | `--inward` | `fence` | `FD` | With `--relay`, a socket the wrapper outside hands the relay each connection to a port the program listens on over, naming the port; the relay passes it on to that port inside the network namespace. Kept from the program. Not with `--policy`. |
 | `--ready` | `fence` | `FD` | With `--relay`, a pipe the relay writes one byte to once it is set up inside the fence, just before it starts the program: for the wrapper outside, the fence is up. Closed before the program starts. Not with `--policy`. |
-| `--seat` | `fence` | `FD` | With `--relay`, a pipe the wrapper outside hands the program's environment and working directory over on, `bwrap` itself starting from `/` with no environment; the relay starts the program with them, in that directory as bubblewrap would have gone to it. Kept from the program. Not with `--policy`. |
+| `--seat` | `fence` | `FD` | A pipe the program's environment and working directory are handed over on. With `--relay`, by the wrapper outside, `bwrap` itself starting from `/` with no environment; the relay starts the program with them, in that directory as bubblewrap would have gone to it. With `--policy`, by the node that starts a flow's worker: what puts the fence up takes only the `PATH` for itself, and finds what the fence keeps out by its own environment and the worker's. Kept from the program. |
 | `--fenced-fd` | `fence` | `FD` | With `--policy`, a descriptor to say what put the fence up on, as one line, once the fence is up: `landlock`, `bwrap` or `seatbelt` (on a Mac, once `sandbox-exec` has started), or `open` where the fence holds nothing; nothing where no fence could be put up. A second line, `unhidden`, follows where Landlock holds a flow's worker and no mount hides the machine directory from it, so that it can connect to a socket there whose path it knows. Closed then, and never the program's. Not with `--relay`. |
-| `--hide` | `fence` | `DIR` | With `--policy`, the machine directory to hide from the program, the worker of a flow, but for what the fence grants there. Holds under Landlock where a user namespace lets a mount be made; bubblewrap masks the directory by the policy. Not with `--relay`. |
-| `--ssh-under` | `fence` | `DIR` | With `--policy`, a directory that holds one of the machine's [shared ssh connections](files.md) directories, to keep the program, the worker of a flow, from: the node's own, which the worker's environment need not name. Repeatable. Not with `--relay`. |
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |
 | `--name` | `cli` | `NAME` | The invoked command name. Required. |
 

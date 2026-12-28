@@ -11,11 +11,9 @@ opened in the app while its agent works in the copy. Run it by naming it:
 
 from __future__ import annotations
 
-import sys
 import time
 from typing import TYPE_CHECKING, Any
 
-import pytest
 from playwright.sync_api import expect
 
 from tests.e2e.docs import shots
@@ -147,31 +145,10 @@ def _own(world: World, name: str, source: str) -> None:
     world.committed(f"Add the {name} flow", flow_files(f".hmz/flows/{name}", source))
 
 
-@pytest.fixture
-def printing(monkeypatch: pytest.MonkeyPatch) -> None:
-    """What a flow prints is said to every frontend, as in a daemon's own host process.
-
-    A real daemon holds a workspace's runs in a process of their own, whose `print` is told
-    to whoever follows the run (`hmz.daemon.detached`): `hmz run` writes it out. The staged
-    daemon holds them on threads of the test, where nothing does: this puts the same writer
-    in place once a host is held, so that a picture of `hmz run` has the lines a flow prints.
-    """
-    from hmz.daemon.carrying import Printed
-    from hmz.runtime import Host
-
-    made = Host.__init__
-
-    def init(self: Host, *args: Any, **kwargs: Any) -> None:
-        made(self, *args, **kwargs)
-        monkeypatch.setattr(sys, "stdout", Printed(self))
-
-    monkeypatch.setattr(Host, "__init__", init)
-
-
 # -- snapshots and rewinding ----------------------------------------------------------
 
 
-def test_a_failed_check_is_rewound(world: World, printing: None) -> None:
+def test_a_failed_check_is_rewound(world: World) -> None:
     _own(world, "guarded", _GUARDED)
     world.says(
         {
@@ -308,7 +285,7 @@ def test_a_turn_in_a_copy_in_the_app(world: World) -> None:
     name = _running(world)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         expect(page.get_by_text("clones/").first).to_be_visible()
         page.locator("[data-hmz=envs-open]").first.click()
         copy = page.get_by_text("workspace#temp").first

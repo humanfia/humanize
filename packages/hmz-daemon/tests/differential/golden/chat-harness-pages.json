@@ -1,0 +1,243 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.harness.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "limit": 50,
+    "offset": 0,
+    "sessions": [
+     {
+      "began": "<time>",
+      "continuable": true,
+      "harness": "claude",
+      "id": "<uuid 1>",
+      "model": "claude-haiku-4-5",
+      "title": "4 of the build",
+      "updated": "<time>",
+      "workspace": "<root>/project"
+     },
+     {
+      "began": "<time>",
+      "continuable": true,
+      "harness": "claude",
+      "id": "<uuid 2>",
+      "model": "claude-haiku-4-5",
+      "title": "3 of the build",
+      "updated": "<time>",
+      "workspace": "<root>/project"
+     },
+     {
+      "began": "<time>",
+      "continuable": true,
+      "harness": "claude",
+      "id": "<uuid 3>",
+      "model": "claude-haiku-4-5",
+      "title": "2 of the build",
+      "updated": "<time>",
+      "workspace": "<root>/project"
+     },
+     {
+      "began": "<time>",
+      "continuable": true,
+      "harness": "claude",
+      "id": "<uuid 4>",
+      "model": "claude-haiku-4-5",
+      "title": "look at the build",
+      "updated": "<time>",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 4
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.harness.list",
+   "params": {
+    "limit": 2,
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "limit": 2,
+    "offset": 0,
+    "sessions": [
+     {
+      "began": "<time>",
+      "continuable": true,
+      "harness": "claude",
+      "id": "<uuid 1>",
+      "model": "claude-haiku-4-5",
+      "title": "4 of the build",
+      "updated": "<time>",
+      "workspace": "<root>/project"
+     },
+     {
+      "began": "<time>",
+      "continuable": true,
+      "harness": "claude",
+      "id": "<uuid 2>",
+      "model": "claude-haiku-4-5",
+      "title": "3 of the build",
+      "updated": "<time>",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 4
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.harness.list",
+   "params": {
+    "limit": 2,
+    "offset": 1,
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "limit": 2,
+    "offset": 1,
+    "sessions": [
+     {
+      "began": "<time>",
+      "continuable": true,
+      "harness": "claude",
+      "id": "<uuid 2>",
+      "model": "claude-haiku-4-5",
+      "title": "3 of the build",
+      "updated": "<time>",
+      "workspace": "<root>/project"
+     },
+     {
+      "began": "<time>",
+      "continuable": true,
+      "harness": "claude",
+      "id": "<uuid 3>",
+      "model": "claude-haiku-4-5",
+      "title": "2 of the build",
+      "updated": "<time>",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 4
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.harness.list",
+   "params": {
+    "offset": 3,
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "limit": 50,
+    "offset": 3,
+    "sessions": [
+     {
+      "began": "<time>",
+      "continuable": true,
+      "harness": "claude",
+      "id": "<uuid 4>",
+      "model": "claude-haiku-4-5",
+      "title": "look at the build",
+      "updated": "<time>",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 4
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.harness.list",
+   "params": {
+    "offset": 9,
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "limit": 50,
+    "offset": 9,
+    "sessions": [],
+    "total": 4
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "chat.harness.list takes limit as integer from 1 to 200."
+   },
+   "method": "chat.harness.list",
+   "params": {
+    "limit": 0,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "chat.harness.list takes limit as integer from 1 to 200."
+   },
+   "method": "chat.harness.list",
+   "params": {
+    "limit": 201,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "chat.harness.list takes limit as integer from 1 to 200."
+   },
+   "method": "chat.harness.list",
+   "params": {
+    "limit": -1,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "chat.harness.list takes offset as integer from 0."
+   },
+   "method": "chat.harness.list",
+   "params": {
+    "offset": -1,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

@@ -78,7 +78,7 @@ If a CLI cannot be continued, the button is hidden and a note explains why.
 
 ### Resume a session
 
-Type `/resume` in a chat. The list shows the current directory's chats followed by up to 200 harness sessions. Each session row ends with `read-only: a copy goes on as a chat` or `read-only: cannot be continued in a chat`.
+Type `/resume` in a chat. The list shows the current directory's chats followed by up to 200 harness sessions. Each session row names its harness and ends with `session, read-only; a copy goes on as a chat` or `session, read-only; it cannot be continued in a chat`.
 
 ![The /resume list with one chat and three harness sessions](/shots/user-harness-sessions-resume-list.svg)
 

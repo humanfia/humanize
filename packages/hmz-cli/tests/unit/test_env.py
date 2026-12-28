@@ -79,6 +79,7 @@ def test_the_environments_of_a_host_are_listed(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """REQ-CLI-008."""
     monkeypatch.chdir(tmp_path)
     host.envs.return_value = [ENV, SHUT, AWAY]
 

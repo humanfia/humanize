@@ -141,8 +141,11 @@ def _working(node: Locator) -> Locator:
 
 
 def _box(part: Locator) -> FloatRect:
-    box = part.bounding_box()
-    assert box
+    """Where a part of the page is, looked for again while the graph is drawing it anew."""
+    deadline = time.monotonic() + 5
+    while not (box := part.bounding_box()):
+        assert time.monotonic() < deadline, f"{part} is nowhere on the page"
+        part.page.wait_for_timeout(20)
     return box
 
 
@@ -281,7 +284,7 @@ def test_the_loop_turns_on_a_desk(world: World) -> None:
     reel = shots.Reel("home-run", window="desktop")
     with home.desk(world) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         # The graph alone, as large as the window lets it be: the panel beside it shut, and
         # the sidebar, and the frame of the flow the two agents stand in zoomed to the
         # window's width, with a little of the canvas left on either side of it.
@@ -304,7 +307,7 @@ def test_the_loop_turns_on_a_phone(world: World) -> None:
     reel = shots.Reel("home-run-phone")
     with home.phone(world) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         # A phone's graph opens with both agents side by side and too small to read. It is
         # pinched up until the actor, the edges and the reviewer's name fill the window, the
         # actor at its left: what an agent says of itself begins at its left.

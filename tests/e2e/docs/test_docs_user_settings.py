@@ -33,8 +33,7 @@ _SIZE = (96, 40)
 
 def _set_up(world: World) -> None:
     """Remembers two flows set up in the project, as starting an epic of each would."""
-    from hmz.runtime.kept import read_back
-    from hmz.runtime.settings import Settings
+    from tests.support.kept import Settings, read_back
 
     runs = read_back(AGENT)
     assert runs is not None

@@ -11,11 +11,11 @@ from __future__ import annotations
 import textwrap
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, cast, runtime_checkable
-from weakref import WeakKeyDictionary
+from weakref import WeakKeyDictionary, WeakSet
 
 from rich.cells import cell_len
 from rich.markup import escape
-from textual import on, work
+from textual import events, on, work
 from textual.await_complete import AwaitComplete
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -23,6 +23,10 @@ from textual.geometry import Offset
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, OptionList, Static
 from textual.widgets.option_list import Option
+from textual.worker import (
+    NoActiveWorker,
+    get_current_worker,  # pyright: ignore[reportUnknownVariableType]
+)
 
 from hmz.tui._internal.words import t
 from hmz.tui.dropdown import Dropdown, anchor
@@ -34,10 +38,11 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from typing import ClassVar
 
-    from textual import events
     from textual.app import App, ComposeResult
     from textual.screen import Screen
+    from textual.signal import Signal
     from textual.widgets.button import ButtonVariant
+    from textual.worker import Worker
 
     from .marks import Drop
 
@@ -351,6 +356,9 @@ class Sheet[T](ModalScreen[T | None]):
     #: underneath this one -- which is a crash on the first start, where the question about
     #: reporting is the only thing on the stack.
     _answered = False
+    #: What it answered with, in a tuple of its own, while something not opened from it is still
+    #: over it: only the screen on top can close, so this one closes once that has gone.
+    _late: tuple[Any] | None = None
     #: And whether a walk out of a row of this sheet is already open. The same two presses on
     #: a row that opens something rather than answering are two walks started, one stacked on
     #: the other -- and the second is answered by somebody who thought they were answering the
@@ -376,6 +384,9 @@ class Sheet[T](ModalScreen[T | None]):
     def __init__(self) -> None:
         """Starts with nothing drawn: no buttons, no keys, and nowhere it was opened from."""
         super().__init__()
+        #: Every screen a walk out of this sheet has put up, which goes with it once it is
+        #: answered: see :meth:`dismiss`.
+        self._put_up: WeakSet[Screen[Any]] = WeakSet()
         #: What the sheet does about its list now, which the buttons under it are.
         self._acts: list[Action] = []
         #: The keys the sheet last said its list had, before where the focus is was said too.
@@ -435,11 +446,11 @@ class Sheet[T](ModalScreen[T | None]):
         listing = self.query_one("#choices", OptionList)
         if isinstance(focus, Input):
             if by > 0:
-                listing.focus()
+                self.set_focus(listing)
             return
         if isinstance(focus, Button):
             if by < 0 and listing.display:
-                listing.focus()
+                self.set_focus(listing)
             return
         if self._editing:
             self._keeps_writing()
@@ -455,7 +466,7 @@ class Sheet[T](ModalScreen[T | None]):
         """
         focus = self.focused
         if isinstance(focus, Input):
-            self.query_one("#choices", OptionList).focus()
+            self.set_focus(self.query_one("#choices", OptionList))
             return
         if isinstance(focus, Button):
             focus.press()
@@ -477,7 +488,7 @@ class Sheet[T](ModalScreen[T | None]):
         if isinstance(focus, Button):
             shown = self._buttons()
             if focus in shown:
-                shown[(shown.index(focus) + by) % len(shown)].focus()
+                self.set_focus(shown[(shown.index(focus) + by) % len(shown)])
             return
         if by < 0:
             if not self._on_written():
@@ -522,16 +533,19 @@ class Sheet[T](ModalScreen[T | None]):
     def _settles_focus(self) -> None:
         """Puts the focus on the list, or on the bar where the list has nothing to land on.
 
-        Which on a list with nothing in it is the button that adds the first thing.
+        Which on a list with nothing in it is the button that adds the first thing. What a
+        list was read for may come once the sheet is closed, and there is nothing left to
+        put the focus on.
+
+        At once, as every focus a sheet moves: `focus()` has the interface move it in turn
+        with the keys, so on a busy one after a key pressed since, or after a list read since
+        was looked at for where the focus is.
         """
+        if not self._up():
+            return
         listing = self.query_one("#choices", OptionList)
-        if listing.display and any(not one.disabled for one in listing.options):
-            listing.focus()
-            return
-        for one in self._buttons():
-            one.focus()
-            return
-        listing.focus()
+        filled = listing.display and any(not one.disabled for one in listing.options)
+        self.set_focus(listing if filled else next(iter(self._buttons()), listing))
 
     def on_descendant_focus(self, event: events.DescendantFocus) -> None:
         """Keeps a row being written that the focus left, and says the keys again.
@@ -583,9 +597,13 @@ class Sheet[T](ModalScreen[T | None]):
 
         A sheet closed is off the interface's stack at once, loses its widgets after that,
         and is detached only once they are gone: what waited on something off the event loop
-        asks this before it draws, since being attached says nothing of the widgets.
+        asks this before it draws, since being attached says nothing of the widgets. An
+        interface that ends takes the widgets first, and its stack after.
         """
-        return self.is_attached and self in self._interface().screen_stack
+        if not self.is_attached:
+            return False
+        interface = self._interface()
+        return interface.is_running and self in interface.screen_stack
 
     def _opened_from(self) -> Screen[Any] | None:
         """The menu this one was opened from, or None for one opened from the prompt."""
@@ -954,7 +972,7 @@ class Sheet[T](ModalScreen[T | None]):
         seek = self.query_one("#seek", Input)
         self._searching = True
         seek.display = True
-        seek.focus()
+        self.set_focus(seek)
 
     @on(Input.Changed, "#seek")
     def _seeks(self, event: Input.Changed) -> None:
@@ -1547,9 +1565,10 @@ class Sheet[T](ModalScreen[T | None]):
         is the one that counts, and the flag goes down when what it opened comes back.
 
         Returns:
-          True where one is already open, which is a press to ignore.
+          True where one is already open, which is a press to ignore, as is any on a sheet that
+          has answered.
         """
-        if self._walking:
+        if self._walking or self._answered:
             return True
         self._walking = True
         return False
@@ -1566,17 +1585,87 @@ class Sheet[T](ModalScreen[T | None]):
         the second pops the sheet underneath this one. On the first start, where the question
         about reporting is the only thing over the interface, that second pop is a crash.
 
+        An answer that was waited for may come with something else over the sheet by then. What
+        was opened from the sheet goes with it, unanswered: it was about what is answered now.
+        Anything else, as a question the interface puts itself, is somebody's to answer first,
+        and the sheet closes after it.
+
         Args:
           result: What the sheet is answered with.
 
         Returns:
           The waiting, as Textual's own does -- and a waiting on nothing for a second answer,
-          there being nothing left to pop.
+          there being nothing left to pop, and for one that closes later.
         """
         if self._answered:
             return AwaitComplete()
         self._answered = True
+        self._late = (result,)
+        return self._closes_late()
+
+    def _closes_late(self) -> AwaitComplete:
+        """Closes with what was answered, unless that was done or something is over it still.
+
+        What was opened from it is taken down from the top, as far as there is nothing else.
+        """
+        stack = self._interface().screen_stack
+        if self._late is None or self not in stack:
+            return AwaitComplete()
+        over = stack[stack.index(self) + 1 :]
+        mine: list[Screen[Any]] = [self]
+        for one in over:
+            if any(
+                one in cast("Sheet[Any]", under)._put_up  # noqa: SLF001
+                for under in mine
+                if isinstance(under, Sheet)
+            ):
+                mine.append(one)
+        for one in reversed(over):
+            if one not in mine:
+                return AwaitComplete()
+            if not one.is_mounted:
+                # It cannot go yet: Textual would wait for it, and for no key again.
+                one.call_later(self._tries_to_close)
+                return AwaitComplete()
+            sheet = cast("Sheet[Any]", one) if isinstance(one, Sheet) else None
+            if sheet is not None and sheet._late is not None:  # noqa: SLF001
+                sheet._closes_late()  # noqa: SLF001
+            else:
+                one.dismiss(None)
+        (result,), self._late = self._late, None
         return super().dismiss(result)
+
+    def _tries_to_close(self) -> None:
+        """Closes late, with nothing for Textual to wait for, which it would in its own way."""
+        self._closes_late()
+
+    @on(events.Mount)
+    def _heeds_put_up(self) -> None:
+        """Has :meth:`_notes_put_up` told of every screen as it is put up."""
+        changes = cast(
+            "Signal[Screen[Any]]",
+            self._interface().screen_change_signal,  # pyright: ignore[reportUnknownMemberType]
+        )
+        changes.subscribe(self, self._notes_put_up, immediate=True)
+
+    def _notes_put_up(self, screen: Screen[Any]) -> None:
+        """Notes a screen a walk out of this sheet has opened, by the worker that puts it up.
+
+        And where this has answered, tries again to close, now that another screen is on top.
+        A walk may read for long before it opens anything, and what the interface puts up
+        meanwhile is not the sheet's.
+
+        Args:
+          screen: The screen that is on top now, which one put up is before it is mounted.
+        """
+        if self._late is not None:
+            self.call_later(self._tries_to_close)
+        try:
+            worker = cast("Worker[Any]", get_current_worker())
+        except NoActiveWorker:
+            return
+        if self._walking and worker.node is self and not screen.is_mounted:
+            self._put_up.add(screen)
 
     def _fill(self) -> None:
         """Puts the choices up, which each sheet says for itself."""
@@ -1909,7 +1998,7 @@ class Popup(Picks):
         shown = self._buttons()
         at = next((at for at, one in enumerate(shown) if one is self.focused), None)
         if shown:
-            shown[(at + by if at is not None else 0) % len(shown)].focus()
+            self.set_focus(shown[(at + by if at is not None else 0) % len(shown)])
 
     def on_click(self, event: events.Click) -> None:
         """Takes a click off the box as answering nothing, as esc is.

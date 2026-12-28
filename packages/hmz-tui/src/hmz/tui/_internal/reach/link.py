@@ -4,9 +4,7 @@ A frontend -- an interface or a program -- reaches the runs of a workspace throu
 machine's daemon: a JSON-RPC session over its socket, saying `session.hello` and
 then `epic.attach`, whose `epic.event` notifications are the messages and whose calls to the
 epic are the requests. What is said to a chat is said by `chat.*`
-of the workspace and slot attached to, rather than to the epic. A
-frontend still holding runs in its own process (:func:`hmz.daemon.linked`) is handed the
-same :class:`Link`, so that it is written once.
+of the workspace and slot attached to, rather than to the epic.
 
 What it is told arrives in order, on a thread that is not the caller's: handed to a listener
 once one is set, and read by iterating the link until then. What it asks is answered on the
@@ -35,8 +33,12 @@ if TYPE_CHECKING:
 
 __all__ = ["Link", "dialed", "reached", "remote"]
 
-#: How long the daemon is given to say hello back and attach.
+#: How long the daemon is given to say hello back.
 _PATIENCE = 10.0
+
+#: How long an attach may take: the host is started for it, which the daemon gives up after 40 s,
+#: as the one before it may have had to end first.
+_STARTING = 50.0
 
 #: The calls to an epic that are writes, which carry an `idem` of their own.
 _WRITES = frozenset(
@@ -119,8 +121,7 @@ class Link:
     ) -> None:
         """Holds the two halves of how this frontend reaches the runs.
 
-        Made by :func:`reached`, :func:`remote` and :func:`hmz.daemon.linked`, which are what
-        a frontend asks for one.
+        Made by :func:`reached` and :func:`remote`, which are what a frontend asks for one.
 
         Args:
           asks: What carries one request and brings back its answer.
@@ -589,8 +590,7 @@ def reached(
                 "replay": replay,
                 **({"figures": True} if figures else {}),
             },
-            # Starting a host is a fork and its handshake, each given as long.
-            timeout=_PATIENCE * 3,
+            timeout=_STARTING,
         )
     except (RpcError, Closed, TimeoutError) as why:
         peer.close()
@@ -720,7 +720,7 @@ def remote(
                 "replay": True,
                 **({"figures": True} if figures else {}),
             },
-            seconds=_PATIENCE * 3,
+            seconds=_STARTING,
         )
     except (Refused, TimeoutError) as why:
         client.close()

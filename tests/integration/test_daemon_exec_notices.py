@@ -1,7 +1,6 @@
 """Notices of epics run on exec hosts, which go as soon as their epic has ended.
 
-Each run here is a real `python -m hmz run` against a daemon of the test's own, in this
-process, which asks its own hosts how they stand as this machine's daemon does. The host of an
+Each run here is a real `python -m hmz run` against a daemon of the test's own. The host of an
 `hmz run` is gone by the time anybody next looks: what it said as it went is what its notice
 is made of.
 """
@@ -9,18 +8,15 @@ is made of.
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.daemon import routing
-from hmz.daemon.api import notices
 from tests.support.doubles_core import hmz_run, write_flow
+from tests.support.doubles_daemon import dialed, until
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    from hmz.daemon.private import Private
 
 #: A flow of no agents, which ends done, or failed where its task says to.
 QUICK = """
@@ -35,6 +31,7 @@ async def quick(task, *, agents, envs, params, ctx):
 """
 
 
+@pytest.mark.usefixtures("daemon")
 @pytest.mark.parametrize(
     ("task", "status", "kind"), [("win", 0, "done"), ("fail it", 1, "failed")]
 )
@@ -42,30 +39,30 @@ def test_an_epic_of_hmz_run_is_noticed_though_its_host_went_as_it_ended(
     task: str,
     status: int,
     kind: str,
-    daemon: Private,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(routing, "serving", daemon)
     flow = write_flow(tmp_path, "quick", QUICK)
-    watched = notices.watched()
-    watched.look()
-    before = watched.last
+    client = dialed()
+    before = client.call("notices.list", {}, timeout=30)["last"]
 
     ran = hmz_run("-f", flow, "-p", "budget.cost=1", task)
 
     assert ran.returncode == status, ran.stderr
     # Its host goes once it sees itself idle, a moment after: nobody is left to ask.
-    until = time.monotonic() + 10
-    while daemon.hosts.listed() and time.monotonic() < until:
-        time.sleep(0.05)
-    assert daemon.hosts.listed() == []
-    watched.look()
-    (made,) = watched.since(before)
+    assert until(lambda: not client.call("hosts.list", {}, timeout=30)["held"], 10)
+
+    def noticed() -> list[dict[str, Any]]:
+        return client.call("notices.list", {"after": before}, timeout=30)["notices"]
+
+    assert until(noticed, 10)
+    (made,) = noticed()
     assert made["kind"] == kind
     assert made["slot"].startswith("exec:")
     assert made["task"] == task
     assert made["workspace"] == str(tmp_path.resolve())
-    watched.look()
-    assert len(watched.since(before)) == 1
+    # And once: however often the daemon looks, it is noticed no second time.
+    time.sleep(3)
+    assert len(noticed()) == 1
+    client.close()

@@ -1,0 +1,1638 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "harnessdrivers.install",
+   "params": {
+    "source": "<root>/srv/nested"
+   },
+   "result": {
+    "harness_drivers": [
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/acp",
+      "dependencies": [],
+      "description": "Any CLI added by hand that speaks the Agent Client Protocol.",
+      "environment": true,
+      "error": "",
+      "id": "acp",
+      "installed": null,
+      "loads": true,
+      "name": "Agent Client Protocol",
+      "object": "hmz.harnessdrivers.builtin.acp.acp_driver:AcpDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [],
+      "aliases": [
+       "antigravity"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/agy",
+      "dependencies": [],
+      "description": "Google's Antigravity CLI, held open on its stream-json protocol.",
+      "environment": true,
+      "error": "",
+      "id": "agy",
+      "installed": null,
+      "loads": true,
+      "name": "Antigravity",
+      "object": "hmz.harnessdrivers.builtin.agy.agy_driver:AgyDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "blocking-pre-tool-use-hook",
+       "fork",
+       "goal-command",
+       "loop-command",
+       "memory",
+       "steering",
+       "permission-request-hook",
+       "subagent-start-hook",
+       "subagent-stop-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "claude-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/claude",
+      "dependencies": [],
+      "description": "Anthropic's coding agent CLI, held open and spoken to in JSON a line at a time.",
+      "environment": true,
+      "error": "",
+      "id": "claude",
+      "installed": null,
+      "loads": true,
+      "name": "Claude Code",
+      "object": "hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork",
+       "goal-command",
+       "memory",
+       "steering",
+       "permission-request-hook",
+       "subagent-start-hook",
+       "subagent-stop-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/codex",
+      "dependencies": [],
+      "description": "OpenAI's coding agent, driven through its app server.",
+      "environment": true,
+      "error": "",
+      "id": "codex",
+      "installed": null,
+      "loads": true,
+      "name": "Codex",
+      "object": "hmz.harnessdrivers.builtin.codex.codex_driver:CodexDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "subagent-start-hook",
+       "subagent-stop-hook"
+      ],
+      "aliases": [
+       "cursor-cli"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/cursor_agent",
+      "dependencies": [],
+      "description": "Cursor's coding agent on the command line, one print run a turn.",
+      "environment": true,
+      "error": "",
+      "id": "cursor-agent",
+      "installed": null,
+      "loads": true,
+      "name": "Cursor CLI",
+      "object": "hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver:CursorAgentDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [],
+      "aliases": [
+       "devin-cli"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/devin",
+      "dependencies": [],
+      "description": "Cognition's coding agent on the command line, held open over ACP for each conversation.",
+      "environment": true,
+      "error": "",
+      "id": "devin",
+      "installed": null,
+      "loads": true,
+      "name": "Devin CLI",
+      "object": "hmz.harnessdrivers.builtin.devin.devin_driver:DevinDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "goal-command"
+      ],
+      "aliases": [
+       "deepseek-harness"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/dsh",
+      "dependencies": [
+       "deepseek-harness-sdk>=0.2.3a3,<0.2.4",
+       "python-dotenv>=1.2.3"
+      ],
+      "description": "DeepSeek's coding agent, driven through its Python SDK.",
+      "environment": true,
+      "error": "",
+      "id": "dsh",
+      "installed": null,
+      "loads": true,
+      "name": "DeepSeek Harness",
+      "object": "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "memory"
+      ],
+      "aliases": [
+       "grok-build",
+       "grokbuild"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/grok",
+      "dependencies": [],
+      "description": "xAI's coding agent CLI, held open over ACP for each conversation.",
+      "environment": true,
+      "error": "",
+      "id": "grok",
+      "installed": null,
+      "loads": true,
+      "name": "Grok Build",
+      "object": "hmz.harnessdrivers.builtin.grok.grok_driver:GrokDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork",
+       "goal-command",
+       "steering",
+       "permission-request-hook",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "kimi-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi",
+      "dependencies": [],
+      "description": "Moonshot AI's coding agent CLI, driven through the app server it serves itself from.",
+      "environment": true,
+      "error": "",
+      "id": "kimi",
+      "installed": null,
+      "loads": true,
+      "name": "Kimi Code",
+      "object": "hmz.harnessdrivers.builtin.kimi.kimi_driver:KimiDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm",
+      "dependencies": [],
+      "description": "A model called directly through litellm: a chat completion a turn, no CLI.",
+      "environment": false,
+      "error": "",
+      "id": "litellm",
+      "installed": null,
+      "loads": true,
+      "name": "LiteLLM",
+      "object": "hmz.harnessdrivers.builtin.litellm.litellm_driver:LiteLLMDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "subagent-start-hook",
+       "subagent-stop-hook"
+      ],
+      "aliases": [
+       "minimax",
+       "minimax-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mcode",
+      "dependencies": [],
+      "description": "MiniMax's coding agent CLI, one run of `mcode exec` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "mcode",
+      "installed": null,
+      "loads": true,
+      "name": "MiniMax Code",
+      "object": "hmz.harnessdrivers.builtin.mcode.mcode_driver:McodeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [
+       "mimocode",
+       "mimo-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/mimo",
+      "dependencies": [],
+      "description": "MiMo Code, opencode's fork, driven one `mimo run` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "mimo",
+      "installed": null,
+      "loads": true,
+      "name": "MiMo Code",
+      "object": "hmz.harnessdrivers.builtin.mimo.mimo_driver:MimoDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork"
+      ],
+      "aliases": [],
+      "at": "<root>/data/hmz/harnessdrivers/nested",
+      "dependencies": [],
+      "description": "A CLI whose conversations are deep in its home.",
+      "environment": true,
+      "error": "",
+      "id": "nested",
+      "installed": {
+       "commit": "",
+       "path": "",
+       "url": "<root>/srv/nested",
+       "version": "current"
+      },
+      "loads": true,
+      "name": "Nested",
+      "object": "nested_driver:Driver",
+      "origin": "user",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "steering",
+       "ask-user-hook"
+      ],
+      "aliases": [
+       "oh-my-pi"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/omp",
+      "dependencies": [],
+      "description": "Oh My Pi, pi's fork, held open in its RPC mode as pi is.",
+      "environment": true,
+      "error": "",
+      "id": "omp",
+      "installed": null,
+      "loads": true,
+      "name": "Oh My Pi",
+      "object": "hmz.harnessdrivers.builtin.omp.omp_driver:OmpDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/opencode",
+      "dependencies": [],
+      "description": "opencode, driven one `opencode run` per turn.",
+      "environment": true,
+      "error": "",
+      "id": "opencode",
+      "installed": null,
+      "loads": true,
+      "name": "OpenCode",
+      "object": "hmz.harnessdrivers.builtin.opencode.opencode_driver:OpencodeDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "fork-in-place",
+       "steering",
+       "ask-user-hook"
+      ],
+      "aliases": [],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/pi",
+      "dependencies": [],
+      "description": "pi, held open in its RPC mode and spoken to a JSON line at a time.",
+      "environment": true,
+      "error": "",
+      "id": "pi",
+      "installed": null,
+      "loads": true,
+      "name": "Pi",
+      "object": "hmz.harnessdrivers.builtin.pi.pi_driver:PiDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     },
+     {
+      "agent_mixins": [
+       "blocking-pre-tool-use-hook",
+       "fork-in-place",
+       "memory"
+      ],
+      "aliases": [
+       "qwen-code"
+      ],
+      "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/qwen",
+      "dependencies": [],
+      "description": "Qwen Code, Alibaba's coding agent CLI, held open over stream-json.",
+      "environment": true,
+      "error": "",
+      "id": "qwen",
+      "installed": null,
+      "loads": true,
+      "name": "Qwen Code",
+      "object": "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver",
+      "origin": "builtin",
+      "ready": true,
+      "reflective": [
+       "cli",
+       "mcp"
+      ],
+      "requires_python": "",
+      "site": "",
+      "url": "",
+      "verse": ""
+     }
+    ],
+    "said": "installed nested",
+    "shadowed": [],
+    "skipped": [],
+    "touched": {
+     "agent_mixins": [
+      "fork"
+     ],
+     "aliases": [],
+     "at": "<root>/data/hmz/harnessdrivers/nested",
+     "dependencies": [],
+     "description": "A CLI whose conversations are deep in its home.",
+     "environment": true,
+     "error": "",
+     "id": "nested",
+     "installed": {
+      "commit": "",
+      "path": "",
+      "url": "<root>/srv/nested",
+      "version": "current"
+     },
+     "loads": true,
+     "name": "Nested",
+     "object": "nested_driver:Driver",
+     "origin": "user",
+     "ready": true,
+     "reflective": [
+      "cli",
+      "mcp"
+     ],
+     "requires_python": "",
+     "site": "",
+     "url": "",
+     "verse": ""
+    }
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.start",
+   "params": {
+    "agent": "nested/any",
+    "task": "one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chat": "<stamp 1>",
+    "slot": "chat:<hex 2>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "chat:<hex 2>",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "text": "more",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 2>",
+    "text": "",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "result": {
+    "adopted": "",
+    "agent": "nested/any:auto",
+    "agents": [
+     {
+      "backend": "nested",
+      "effort": "auto",
+      "model": "any",
+      "name": "<agent 1>",
+      "provider": "",
+      "role": "assistant",
+      "runs": "nested/any:auto"
+     }
+    ],
+    "archived": false,
+    "asking": [],
+    "at": "<root>/data/hmz/chats/<root>-project/<stamp 1>",
+    "backed": {},
+    "backup": [],
+    "began": "<time>",
+    "earlier": 0,
+    "env": "local<root>/project",
+    "folderless": false,
+    "forked": "",
+    "id": "<stamp 1>",
+    "model": "any",
+    "permission": "workspace-write",
+    "prefer": "",
+    "sessions": [
+     {
+      "agent": "<agent 1>",
+      "at": "<time>",
+      "backend": "nested",
+      "flow": "",
+      "harness": "",
+      "ident": "nested-1",
+      "name": "<agent 1>-nested@local-nested-1",
+      "parent": "",
+      "provider": "local",
+      "record": "chat.jsonl",
+      "where": "sessions/nested"
+     }
+    ],
+    "slot": "",
+    "spent": {
+     "money": "",
+     "output_tokens": 0,
+     "seconds": "<float>",
+     "tokens": "0",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "task": "one",
+    "title": "one",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.start",
+   "params": {
+    "agent": "nested/any",
+    "resume": "<stamp 1>",
+    "task": "two",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chat": "<stamp 1>",
+    "slot": "chat:<hex 3>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "slot": "chat:<hex 3>",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "chat:<hex 3>",
+    "sub": "s2",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 3>",
+    "text": "more",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:<hex 3>",
+    "text": "",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "result": {
+    "adopted": "",
+    "agent": "nested/any:auto",
+    "agents": [
+     {
+      "backend": "nested",
+      "effort": "auto",
+      "model": "any",
+      "name": "<agent 1>",
+      "provider": "",
+      "role": "assistant",
+      "runs": "nested/any:auto"
+     }
+    ],
+    "archived": false,
+    "asking": [],
+    "at": "<root>/data/hmz/chats/<root>-project/<stamp 1>",
+    "backed": {},
+    "backup": [],
+    "began": "<time>",
+    "earlier": 1,
+    "env": "local<root>/project",
+    "folderless": false,
+    "forked": "",
+    "id": "<stamp 1>",
+    "model": "any",
+    "permission": "workspace-write",
+    "prefer": "",
+    "sessions": [
+     {
+      "agent": "<agent 1>",
+      "at": "<time>",
+      "backend": "nested",
+      "flow": "",
+      "harness": "",
+      "ident": "nested-1",
+      "name": "<agent 1>-nested@local-nested-1",
+      "parent": "",
+      "provider": "local",
+      "record": "chat.jsonl",
+      "where": "sessions/nested"
+     },
+     {
+      "agent": "<agent 1>",
+      "at": "<time>",
+      "backend": "nested",
+      "flow": "",
+      "harness": "",
+      "ident": "nested-2",
+      "name": "<agent 1>-nested@local-nested-2",
+      "parent": "nested-1",
+      "provider": "local",
+      "record": "chat.jsonl",
+      "where": "sessions/nested"
+     }
+    ],
+    "slot": "",
+    "spent": {
+     "money": "",
+     "output_tokens": 0,
+     "seconds": "<float>",
+     "tokens": "0",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "task": "one",
+    "title": "one",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 1>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/chats/<root>-project/<stamp 1>/chat.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"nested\", \"model\": \"any\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"nested\", \"provider\": \"local\", \"session\": \"nested-1\", \"name\": \"<agent 1>-nested@local-nested-1\", \"where\": \"sessions/nested\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n{\"event\": \"reopened\", \"at\": \"<time>\", \"task\": \"two\", \"pid\": <int>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"nested\", \"provider\": \"local\", \"session\": \"nested-2\", \"name\": \"<agent 1>-nested@local-nested-2\", \"where\": \"sessions/nested\", \"parent\": \"nested-1\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 1>/sessions/nested/own/sessions/nested-1.jsonl": {
+   "mode": "0o644",
+   "text": "[\"one\", \"more\"]\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 1>/sessions/nested/own/sessions/nested-2.jsonl": {
+   "mode": "0o644",
+   "text": "[\"one\", \"more\", \"two\", \"more\"]\n"
+  },
+  "data/hmz/harnessdrivers/nested/.installed.json": {
+   "mode": "0o644",
+   "text": "{\n  \"id\": \"nested\",\n  \"verse\": \"\",\n  \"version\": \"current\",\n  \"commit\": \"\",\n  \"url\": \"<root>/srv/nested\",\n  \"path\": \"\"\n}"
+  },
+  "data/hmz/harnessdrivers/nested/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"harness-driver\"\nid = \"nested\"\nname = \"Nested\"\ndescription = \"A CLI whose conversations are deep in its home.\"\n\n[driver]\nobject = \"nested_driver:Driver\"\nagent-mixins = [\"fork\"]\nreflective = [\"cli\", \"mcp\"]\nenvironment = true\n"
+  },
+  "data/hmz/harnessdrivers/nested/nested_driver.py": {
+   "mode": "0o644",
+   "text": "import json\n\nfrom hmz.harnessdrivers import Profile\nfrom hmz.harnessdrivers.engine import (\n    AgentBase, AgentConfig, CommandSessionBase, Event,\n)\n\n\nclass Session(CommandSessionBase):\n    protocol = True\n\n    def _turn(self, prompt):\n        argv = [\"nested\"]\n        if self._id is not None:\n            argv += [\"--resume\", self._id]\n        elif self._forked_from is not None:\n            argv += [\"--fork\", self._forked_from]\n        return argv, prompt\n\n    def _reads(self, line, *, error):\n        return ()\n\n    def _result(self, transcript):\n        said = json.loads(transcript.strip().splitlines()[-1])\n        return Event(kind=\"result\", text=said[\"answer\"])\n\n    def _read_session_id(self, transcript):\n        return json.loads(transcript.strip().splitlines()[-1])[\"session\"]\n\n\nclass Agent(AgentBase):\n    def new(self, cwd=None):\n        return Session(self, cwd)\n\n\nclass Driver:\n    profile = Profile(\n        name=\"nested\", aliases=(\"nested\",), home_var=\"NESTED_HOME\", home_dir=\".nested\",\n        logs=(\"own/sessions/*.jsonl\",), efforts=(\"high\", \"low\"), forks=True,\n        sessions=(\"own/sessions\",),\n    )\n    agent = Agent\n    config = AgentConfig\n"
+  }
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 4>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "chat:<hex 2>",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "agents": {
+      "assistant": "nested/any"
+     },
+     "at": "<float>",
+     "backup": [],
+     "began": "<float>",
+     "budget": null,
+     "by": "test",
+     "client": "",
+     "envs": {},
+     "flow": "",
+     "kind": "chat",
+     "names": {},
+     "outworlders": [],
+     "params": null,
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "",
+     "resume": null,
+     "roles": [
+      "assistant"
+     ],
+     "run": 1,
+     "seq": 1,
+     "task": "one",
+     "type": "started"
+    },
+    {
+     "agent": "<agent 1>",
+     "cli": "nested",
+     "counts": [],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/chats/<root>-project/<stamp 1>/sessions/nested",
+     "key": "<agent 1>/1",
+     "model": "any",
+     "mono": "<float>",
+     "person": false,
+     "role": "assistant",
+     "run": 1,
+     "seq": 2,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "nested",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/1",
+     "kind": "begins",
+     "model": "any",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 3,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "nested",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/1",
+     "kind": "notice",
+     "model": "any",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 4,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "nested",
+     "cost": null,
+     "ident": "nested-1",
+     "key": "<agent 1>/1",
+     "kind": "result",
+     "model": "any",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 5,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "one",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "nested",
+     "cost": null,
+     "ident": "nested-1",
+     "key": "<agent 1>/1",
+     "kind": "ends",
+     "model": "any",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 6,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "context": [],
+     "face": null,
+     "key": "",
+     "mode": "listen",
+     "options": [],
+     "question": "q1",
+     "role": "human",
+     "run": 1,
+     "schema": null,
+     "seq": 7,
+     "session": "",
+     "text": "one",
+     "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q1",
+     "role": "human",
+     "run": 1,
+     "seq": 8,
+     "text": "more",
+     "type": "answered"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "nested",
+     "cost": null,
+     "ident": "nested-1",
+     "key": "<agent 1>/1",
+     "kind": "begins",
+     "model": "any",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 9,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "more",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "nested",
+     "cost": null,
+     "ident": "nested-1",
+     "key": "<agent 1>/1",
+     "kind": "result",
+     "model": "any",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 10,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "one | more",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "nested",
+     "cost": null,
+     "ident": "nested-1",
+     "key": "<agent 1>/1",
+     "kind": "ends",
+     "model": "any",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 11,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "context": [],
+     "face": null,
+     "key": "",
+     "mode": "listen",
+     "options": [],
+     "question": "q2",
+     "role": "human",
+     "run": 1,
+     "schema": null,
+     "seq": 12,
+     "session": "",
+     "text": "one | more",
+     "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q2",
+     "role": "human",
+     "run": 1,
+     "seq": 13,
+     "text": "",
+     "type": "answered"
+    },
+    {
+     "error": "",
+     "fields": {},
+     "how": "stopped",
+     "mono": "<float>",
+     "result": null,
+     "run": 1,
+     "seq": 14,
+     "type": "ended",
+     "why": ""
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [
+      {
+       "available": false,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace",
+       "declared": [],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "1:local@<root>/project",
+       "open": false,
+       "parent": null,
+       "provider": "",
+       "role": "workspace",
+       "run": 1,
+       "workdir": "<root>/project"
+      }
+     ],
+     "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "agents": {
+      "assistant": "nested/any"
+     },
+     "at": "<float>",
+     "backup": [],
+     "began": "<float>",
+     "budget": null,
+     "by": "test",
+     "chat": "<stamp 1>",
+     "client": "",
+     "env": "",
+     "envs": {},
+     "epic": "",
+     "flow": "",
+     "kind": "chat",
+     "names": {},
+     "outworlders": [],
+     "params": null,
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "",
+     "resume": null,
+     "roles": [
+      "assistant"
+     ],
+     "run": 1,
+     "slot": "chat:<hex 2>",
+     "state": "idle",
+     "stopping": null,
+     "task": "one",
+     "turn": "done",
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 1,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": 0.0,
+     "budget": null,
+     "cost_accounted": false,
+     "cost_complete": false,
+     "run": 1,
+     "type": "usage",
+     "usage": {
+      "cost": 0.0,
+      "duration": "<lasting>",
+      "output_tokens": 0
+     }
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  },
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 5>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "chat:<hex 3>",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "agents": {
+      "assistant": "nested/any"
+     },
+     "at": "<float>",
+     "backup": [],
+     "began": "<float>",
+     "budget": null,
+     "by": "test",
+     "client": "",
+     "envs": {},
+     "flow": "",
+     "kind": "chat",
+     "names": {},
+     "outworlders": [],
+     "params": null,
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "",
+     "resume": "<stamp 1>",
+     "roles": [
+      "assistant"
+     ],
+     "run": 1,
+     "seq": 1,
+     "task": "two",
+     "type": "started"
+    },
+    {
+     "agent": "<agent 1>",
+     "cli": "nested",
+     "counts": [],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/chats/<root>-project/<stamp 1>/sessions/nested",
+     "key": "<agent 1>/1",
+     "model": "any",
+     "mono": "<float>",
+     "person": false,
+     "role": "assistant",
+     "run": 1,
+     "seq": 2,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "nested",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/1",
+     "kind": "begins",
+     "model": "any",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 3,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "two",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "nested",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/1",
+     "kind": "notice",
+     "model": "any",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 4,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "nested",
+     "cost": null,
+     "ident": "nested-2",
+     "key": "<agent 1>/1",
+     "kind": "result",
+     "model": "any",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 5,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "one | more | two",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "nested",
+     "cost": null,
+     "ident": "nested-2",
+     "key": "<agent 1>/1",
+     "kind": "ends",
+     "model": "any",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 6,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "context": [],
+     "face": null,
+     "key": "",
+     "mode": "listen",
+     "options": [],
+     "question": "q1",
+     "role": "human",
+     "run": 1,
+     "schema": null,
+     "seq": 7,
+     "session": "",
+     "text": "one | more | two",
+     "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q1",
+     "role": "human",
+     "run": 1,
+     "seq": 8,
+     "text": "more",
+     "type": "answered"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "nested",
+     "cost": null,
+     "ident": "nested-2",
+     "key": "<agent 1>/1",
+     "kind": "begins",
+     "model": "any",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 9,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "more",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "nested",
+     "cost": null,
+     "ident": "nested-2",
+     "key": "<agent 1>/1",
+     "kind": "result",
+     "model": "any",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 10,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "one | more | two | more",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "nested",
+     "cost": null,
+     "ident": "nested-2",
+     "key": "<agent 1>/1",
+     "kind": "ends",
+     "model": "any",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 11,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "context": [],
+     "face": null,
+     "key": "",
+     "mode": "listen",
+     "options": [],
+     "question": "q2",
+     "role": "human",
+     "run": 1,
+     "schema": null,
+     "seq": 12,
+     "session": "",
+     "text": "one | more | two | more",
+     "type": "asked"
+    },
+    {
+     "by": "test",
+     "client": "",
+     "question": "q2",
+     "role": "human",
+     "run": 1,
+     "seq": 13,
+     "text": "",
+     "type": "answered"
+    },
+    {
+     "error": "",
+     "fields": {},
+     "how": "stopped",
+     "mono": "<float>",
+     "result": null,
+     "run": 1,
+     "seq": 14,
+     "type": "ended",
+     "why": ""
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [
+      {
+       "available": false,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace",
+       "declared": [],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "1:local@<root>/project",
+       "open": false,
+       "parent": null,
+       "provider": "",
+       "role": "workspace",
+       "run": 1,
+       "workdir": "<root>/project"
+      }
+     ],
+     "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "agents": {
+      "assistant": "nested/any"
+     },
+     "at": "<float>",
+     "backup": [],
+     "began": "<float>",
+     "budget": null,
+     "by": "test",
+     "chat": "<stamp 1>",
+     "client": "",
+     "env": "",
+     "envs": {},
+     "epic": "",
+     "flow": "",
+     "kind": "chat",
+     "names": {},
+     "outworlders": [],
+     "params": null,
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "",
+     "resume": "<stamp 1>",
+     "roles": [
+      "assistant"
+     ],
+     "run": 1,
+     "slot": "chat:<hex 3>",
+     "state": "running",
+     "stopping": null,
+     "task": "two",
+     "turn": "done",
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 1,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": 0.0,
+     "budget": null,
+     "cost_accounted": false,
+     "cost_complete": false,
+     "run": 1,
+     "type": "usage",
+     "usage": {
+      "cost": 0.0,
+      "duration": "<lasting>",
+      "output_tokens": 0
+     }
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  }
+ ]
+}

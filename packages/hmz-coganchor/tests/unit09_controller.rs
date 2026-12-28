@@ -252,6 +252,7 @@ impl Client {
     }
 }
 
+/// REQ-COGANCHOR-001.
 #[test]
 fn sessions_say_hello_first_and_errors_carry_their_codes() {
     let dir = short();
@@ -267,6 +268,13 @@ fn sessions_say_hello_first_and_errors_carry_their_codes() {
     assert_eq!(keys, ["pid", "protocol", "socket", "started", "version"]);
     assert_eq!(record["pid"], started.pid);
     assert_eq!(record["protocol"], PROTOCOL);
+    assert_eq!(record["socket"], json!(started.socket));
+    assert!(record["started"].as_f64().is_some_and(|at| at > 0.0));
+    let version = record["version"].as_str().unwrap();
+    assert!(version.starts_with("coganchor "), "{version}");
+    let mode = std::os::unix::fs::MetadataExt::mode(&started.record.metadata().unwrap());
+    assert_eq!(mode & 0o777, 0o600);
+    assert!(!free(&started.record));
     // Held: a second one says by whom.
     let again = start(dir.path(), "600", "").err().unwrap();
     assert!(
@@ -671,6 +679,7 @@ fn a_supervised_turns_own_directory_comes_before_its_paths() {
     started.edges_on_unix();
 }
 
+/// REQ-COGANCHOR-001.
 #[test]
 fn an_idle_controller_ends() {
     let dir = short();
@@ -682,15 +691,149 @@ fn an_idle_controller_ends() {
         std::thread::sleep(Duration::from_millis(3500));
         assert!(started.socket.exists());
     }
-    let began = Instant::now();
-    let alive = || nix::sys::signal::kill(nix::unistd::Pid::from_raw(started.pid), None).is_ok();
-    while alive() && began.elapsed() < Duration::from_secs(10) {
-        std::thread::sleep(Duration::from_millis(50));
-    }
-    assert!(!alive());
+    let pid = nix::unistd::Pid::from_raw(started.pid);
+    let gone = || nix::sys::signal::kill(pid, None).is_err();
+    within("it ends", gone);
     assert!(!started.socket.exists());
     // The record stays, its lock free.
-    assert!(started.record.exists());
+    assert!(started.record.exists() && free(&started.record));
+}
+
+/// Whether nobody holds the lock of a record.
+fn free(record: &Path) -> bool {
+    let lock = std::fs::File::open(format!("{}.lock", record.display())).unwrap();
+    lock.try_lock().is_ok()
+}
+
+/// REQ-COGANCHOR-001: told to end, it leaves neither its socket nor its lock behind.
+#[test]
+fn a_controller_told_to_end_lets_go_of_its_socket_and_lock() {
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let pid = nix::unistd::Pid::from_raw(started.pid);
+    nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+    within("it ends", || nix::sys::signal::kill(pid, None).is_err());
+    assert!(!started.socket.exists());
+    assert!(free(&started.record));
+}
+
+/// openrpc.json, `procs.run`, `turns.signal`; REQ-COGANCHOR-001: killed with its process group,
+/// a program that goes on starting others leaves none of them, whatever it is killed for.
+#[test]
+fn nothing_is_left_of_a_program_that_goes_on_starting_others() {
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let mut left = Vec::new();
+    let rounds = if cfg!(target_os = "linux") { 1 } else { 5 };
+    for round in 0..rounds {
+        let mut ends = |how: &str, program: &[&str], does: &mut dyn FnMut(&[&str])| {
+            let mut one = common::Breeding::new(dir.path(), &format!("{how}{round}"));
+            does(&one.argv(program));
+            one.up();
+            if !one.ended() {
+                left.push(format!("{how}, round {round}"));
+            }
+        };
+        ends("late", &["sleep", "60"], &mut |argv| {
+            let late = client.ok("procs.run", json!({"argv": argv, "timeout": 0.3}));
+            assert_eq!(late["signal"], 9);
+        });
+        let loud = ["head", "-c", "9000000", "/dev/zero"];
+        ends("loud", &loud, &mut |argv| {
+            let loud = client.call("procs.run", json!({"argv": argv}));
+            assert_eq!(loud["error"]["code"], 413);
+        });
+        ends("done", &["true"], &mut |argv| {
+            client.ok("turns.start", json!({"argv": argv}));
+        });
+    }
+    assert!(left.is_empty(), "{left:?}");
+
+    for round in 0..rounds {
+        let mut killed = common::Breeding::new(dir.path(), &format!("killed{round}"));
+        let argv = killed.argv(&["sleep", "60"]);
+        let turn = client.ok("turns.start", json!({"argv": argv}));
+        killed.up();
+        client.ok("turns.signal", json!({"turn": turn["turn"], "sig": 9}));
+
+        // Of a session that ends, a program and a turn.
+        let mut other = Client::connect(&started.socket);
+        other.hello();
+        let mut turned = common::Breeding::new(dir.path(), &format!("turned{round}"));
+        other.ok(
+            "turns.start",
+            json!({"argv": turned.argv(&["sleep", "60"])}),
+        );
+        let mut ran = common::Breeding::new(dir.path(), &format!("ran{round}"));
+        let asked = json!({"argv": ran.argv(&["sleep", "60"])});
+        let line = json!({"jsonrpc": "2.0", "id": 99, "method": "procs.run", "params": asked});
+        other.send_line(&line.to_string());
+        turned.up();
+        ran.up();
+        drop(other);
+        let of = [("killed", killed), ("turned", turned), ("ran", ran)];
+        for (how, mut one) in of {
+            if !one.ended() {
+                left.push(format!("{how}, round {round}"));
+            }
+        }
+    }
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// REQ-COGANCHOR-001: nor does a controller told to end leave any.
+#[test]
+fn nothing_is_left_of_what_a_controller_ran_once_it_ends() {
+    let rounds = if cfg!(target_os = "linux") { 1 } else { 5 };
+    for round in 0..rounds {
+        let dir = short();
+        let started = start(dir.path(), "600", "").unwrap();
+        let mut client = Client::connect(&started.socket);
+        client.hello();
+        let mut one = common::Breeding::new(dir.path(), "one");
+        let asked = json!({"argv": one.argv(&["sleep", "60"])});
+        let line = json!({"jsonrpc": "2.0", "id": 99, "method": "procs.run", "params": asked});
+        client.send_line(&line.to_string());
+        one.up();
+        let pid = nix::unistd::Pid::from_raw(started.pid);
+        nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGTERM).unwrap();
+        assert!(one.ended(), "round {round}");
+    }
+}
+
+/// coganchor.1, `--log-level`: `info` where none is given to a controller.
+#[test]
+fn a_controller_logs_at_info_unless_told_otherwise() {
+    for (level, said) in [(None, true), (Some("warning"), false)] {
+        let dir = short();
+        let errors = dir.path().join("err");
+        let record = dir.path().join("c.json");
+        let mut child = Command::new(BIN)
+            .arg("controller")
+            .args(level.map(|level| format!("--log-level={level}")))
+            .arg("--socket")
+            .arg(dir.path().join("run").join("c.sock"))
+            .arg("--record")
+            .arg(&record)
+            .args(["--idle", "0.2"])
+            .env("XDG_RUNTIME_DIR", dir.path())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(std::fs::File::create(&errors).unwrap())
+            .spawn()
+            .unwrap();
+        assert!(child.wait().unwrap().success());
+        // It ends for want of a session, which it says at that level, and gives up its lock.
+        let lock = std::fs::File::open(dir.path().join("c.json.lock")).unwrap();
+        let lock = nix::fcntl::Flock::lock(lock, nix::fcntl::FlockArg::LockExclusive).unwrap();
+        let log = std::fs::read_to_string(&errors).unwrap();
+        assert_eq!(log.contains(" hmz INFO "), said, "{level:?}: {log}");
+        drop(lock);
+    }
 }
 
 #[test]

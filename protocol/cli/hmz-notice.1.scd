@@ -8,7 +8,7 @@ hmz-notice - list and follow what this daemon tells you about your epics and cha
 
 *hmz notice list* [*--after* _ID_] [*--kind* _KIND_]...
 
-*hmz notice watch* [*--after* _ID_] [*--kind* _KIND_]...
+*hmz notice follow* [*--after* _ID_] [*--kind* _KIND_]...
 
 Every form also takes global options *-t*/*--target* _NAME_, *--json*,
 *--no-color*, *-q*/*--quiet* and *-v*/*--verbose*.
@@ -24,10 +24,10 @@ about epics and chats: one is *done*, *failed*, *stopped*, *asked* or
 	*--json*, writes *{"notices": [...], "last":* _ID_*}*, where *last* is the
 	ID of the newest notice emitted (0 if none), regardless of *--kind*.
 
-*watch*
+*follow*
 	Streams each notice as it arrives, one line per notice, flushed; under
 	*--json*, writes an NDJSON stream of notice objects. Starts after
-	*--after*, or from the newest notice existing when *watch* began, and
+	*--after*, or from the newest notice existing when *follow* began, and
 	resumes after the last emitted notice if the subscription restarts. Runs
 	until interrupted (exit 130), the target disconnects (exit 3), or standard
 	output closes (exit 0).
@@ -50,7 +50,7 @@ about epics and chats: one is *done*, *failed*, *stopped*, *asked* or
 # EXIT STATUS
 
 *0*
-	Done, or *watch* standard output closed.
+	Done, or *follow* standard output closed.
 
 *1*
 	Refused.
@@ -76,5 +76,5 @@ None.
 
 ```
 hmz notice list --after 41 --kind failed --kind asked --json
-hmz notice watch --after "$(hmz notice list --json | jq .last)"
+hmz notice follow --after "$(hmz notice list --json | jq .last)"
 ```

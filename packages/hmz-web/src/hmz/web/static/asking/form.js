@@ -7,6 +7,7 @@
 // beside the field it is of. The same form asks a flow's params on a new epic.
 
 import { h } from '../dom.js'
+import { grown } from '../grown.js'
 import { t } from '../i18n.js'
 import { blank, choicesOf, FEW, fieldsOf, kindOf, labelOf, multiline, paramLabel, pathKey, problems, requiredLeft, resolved, sentAs, untouched, widgetOf, yesNo } from './logic.js'
 import { markdownInto } from './blocks.js'
@@ -433,9 +434,7 @@ function counter(input, node) {
 /** A box of text grows with what is written in it, up to a point. */
 function grows(area) {
   const fit = () => {
-    if (!area.isConnected) return
-    area.style.height = 'auto'
-    area.style.height = `${Math.min(area.scrollHeight + 4, 360)}px`
+    if (area.isConnected) grown(area, 360, 4)
   }
   area.addEventListener('input', fit)
   requestAnimationFrame(fit)

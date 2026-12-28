@@ -20,7 +20,7 @@ from hmz.tui._internal.model.agents import read_back
 from hmz.tui._internal.words import t
 from hmz.tui.chats import Resumes
 from hmz.tui.pick.aichan import AI_NEW, AiChanNew, AiChans, ai_chan, nous_named
-from hmz.tui.pick.calls import _UNREACHED, LOCAL_DAEMON, _rpc, remotes
+from hmz.tui.pick.calls import _OPENS, _UNREACHED, LOCAL_DAEMON, _rpc, remotes
 from hmz.tui.pick.runs import ran_of
 from hmz.tui.selecting import Transcript
 
@@ -100,11 +100,10 @@ def _chats(
     from hmz.tui._internal.model import Refused
 
     idem = None if method in _CHAT_READS else secrets.token_urlsafe(12)
+    patience = None if method in _OPENS else _PATIENCE * 3
     if afar is not None:
         with remotes().client(afar[0]) as client:
-            answered: Any = client.call(
-                method, params, idem=idem, seconds=_PATIENCE * 3
-            )
+            answered: Any = client.call(method, params, idem=idem, seconds=patience)
         return dict(answered or {})
     from hmz.tui._internal import where
     from hmz.tui._internal.reach.link import dialed
@@ -117,7 +116,7 @@ def _chats(
         answered = peer.call(
             method,
             {**params, **({"idem": idem} if idem else {})},
-            timeout=_PATIENCE * 3,
+            timeout=patience,
         )
     except RpcError as why:
         raise Refused(why.message) from why
@@ -246,23 +245,16 @@ class _Chats(_Hosts):
             self._chat_runs = runs
         self._moves(where.chat(), None)
         self._said_by_you(task)
-        self._starting = True
-        self._mine = task
-        self._asks(
-            "chat.start",
-            self._chat_started,
-            refused=self._not_started,
-            slot=self._slot,
-            agent=agent,
-            task=task,
+        self._opens_chat(
+            task,
             resume=None,
+            agent=agent,
             prefer=None,
             permission=permission,
             worktree=worktree,
             env=env or None,
             remember=True,
         )
-        self._draw()
 
     @work
     async def _makes_ai(self, asked: AiAsked, task: str) -> None:
@@ -317,6 +309,8 @@ class _Chats(_Hosts):
         self._ai_new = None
         if self.chatting():
             self._continuing = None
+            # Nor is one still being read, to be gone back to, drawn over the new one.
+            self._chat_opens += 1
             # A new chat, with nothing of the last one's: its own host, its own catalogue,
             # its own preference, once the next line starts it.
             self._chat_slot = self._chat_id = ""
@@ -324,9 +318,11 @@ class _Chats(_Hosts):
             kept = self._kept_here()
             self._forgets_prefer(kept)
             self._chat_runs = self._chat_agent(kept)
-            if self._epic_as:
+            if self._epic_as or self._slot.startswith("chat:"):
                 from hmz.tui._internal import where
 
+                # Off a chat's host though it has told nothing yet: it may be on its way there
+                # still, and be put back on the last one's where it is not reached.
                 # Which clears the screen, and opens it as it opens.
                 self._relinks(where.chat())
                 self._draw()
@@ -340,11 +336,15 @@ class _Chats(_Hosts):
         self._welcome()  # a cleared screen is a screen just opened, and one opens with this
         self._draw()
 
-    def _chat_asked(self, request: dict[str, Any]) -> dict[str, Any]:
-        """Asks the daemon holding this workspace's chats one thing, on the thread that asks.
+    def _chat_asked(
+        self, request: dict[str, Any], afar: tuple[str, str] | None = None
+    ) -> dict[str, Any]:
+        """Asks the daemon holding this workspace's chats one thing, off the screen's thread.
 
         Args:
           request: The method as `do`, and what it takes but the workspace.
+          afar: The daemon of another machine and its workspace whose chat it is, or None for
+            this machine's.
 
         Returns:
           What it answered.
@@ -355,7 +355,8 @@ class _Chats(_Hosts):
         # followed on another daemon.
         if method in _CHAT_NAMED:
             return _chats(None, method, said)
-        afar = None if method in ("chat.list", *_HARNESSED) else self._afar
+        if method in ("chat.list", *_HARNESSED):
+            afar = None
         workspace = afar[1] if afar is not None else str(Path.cwd())
         return _chats(afar, method, {"workspace": workspace, **said})
 
@@ -486,6 +487,9 @@ class _Chats(_Hosts):
         """
         self._flow_shown = False
         self._chat_opens += 1
+        if chat and not slot:
+            # One that opens still, which the daemon names no host of yet.
+            slot = next((at for at, one in self._opening.items() if one == chat), slot)
         if slot:
             self._goes_to_chat(chat, slot)
         else:
@@ -501,11 +505,32 @@ class _Chats(_Hosts):
         # On this machine, whose chat it is, whatever is followed on another daemon.
         if (held, None) != (self._slot, self._afar):
             self._forgets_prefer()
-            self._moves(held, None)
+            self._moves(held, None, lost=lambda why: self._loses_chat(chat, held, why))
         self._chat_slot, self._chat_id = held, chat
 
+    def _loses_chat(self, chat: str, held: str, why: str) -> None:
+        """Reads a chat again whose host was not reached: it may have folded away since.
+
+        A list names each chat's host as it was opened, which goes once nobody has looked at
+        the chat for a minute: the screen, cleared for it, is drawn from what was said in it.
+
+        Args:
+          chat: The chat, by its id, or "" for one that has none yet.
+          held: The slot of the host not reached.
+          why: Why it was not.
+        """
+        if (self._chat_slot, self._chat_id) != (held, chat) or self._flow_shown:
+            return
+        if not chat:
+            self.show(f"hmz: {why}", "red")
+            return
+        self._chat_opens += 1
+        self._reads_chat(chat, self._chat_opens, (held, why))
+
     @work(group="said", exclusive=True)
-    async def _reads_chat(self, chat: str, opened: int) -> None:
+    async def _reads_chat(
+        self, chat: str, opened: int, lost: tuple[str, str] = ("", "")
+    ) -> None:
         """Carries on one chat as the daemon says it now: on its host, or from what was said.
 
         As `chat.get` answers it, read off the screen's thread: which host holds it, if one
@@ -520,6 +545,8 @@ class _Chats(_Hosts):
         Args:
           chat: The chat, by its id.
           opened: Which going back to a chat this is, as `_chat_opens` counted it.
+          lost: The slot of a host just not reached, and why: said where that one still holds
+            the chat, rather than gone to again.
         """
         from hmz.tui._internal import where
 
@@ -537,7 +564,10 @@ class _Chats(_Hosts):
             )
             return
         if held := str(whole.get("slot") or ""):
-            self._goes_to_chat(chat, held)
+            if held == lost[0]:
+                self.show(f"hmz: {lost[1]}", "red")
+            else:
+                self._goes_to_chat(chat, held)
             return
         self._forgets_prefer()
         if (prefer := whole.get("prefer")) in _PREFERS:
@@ -622,7 +652,9 @@ class _Chats(_Hosts):
             self.show(f"hmz: {t('`/chat` takes no arguments.')}", "red")
             self._presses = 0
             return
-        if self._chat_id:
+        if self._chat_slot in self._opening:
+            self._continues(self._chat_id, self._chat_slot)
+        elif self._chat_id:
             self._continues(self._chat_id)
         else:
             self._flow_shown = False
@@ -713,17 +745,17 @@ class _Chats(_Hosts):
             if self._slot.startswith("chat:") and (self._starting or self._turn)
             else None
         )
-        if (
-            held is None
-            and self._afar is None
-            and self._chat_id
-            and self._continuing is None
-        ):
+        # Not from an epic followed on another daemon, where this machine's chat is not said to
+        # (`_chat_starts`): `/chat` comes back to it.
+        left = held is None and self._afar is None and self._continuing is None
+        if left and self._chat_slot in self._opening:
+            # Opening still, on its host already: said there, once it has started.
+            held = self._chat_slot
+            self._goes_to_chat(self._chat_id, held)
+        elif left and self._chat_id:
             # Its chat went on by itself while a flow was on the screen, or ended under it:
-            # back to it where a host still holds it, and carried on where none does. Not
-            # from an epic followed on another daemon, where this machine's chat is not said
-            # to (`_chat_starts`): `/chat` comes back to it. Asked of the daemon off the
-            # screen, and the line said once it has answered.
+            # back to it where a host still holds it, and carried on where none does. Asked of
+            # the daemon off the screen, and the line said once it has answered.
             self._chat_looking = [text]
             self._finds_chat(self._chat_id)
             return
@@ -740,9 +772,16 @@ class _Chats(_Hosts):
         Args:
           chat: The chat, by its id.
         """
+        from hmz.tui._internal import where
+
         held = await asyncio.to_thread(self._holding, chat)
         if held is None:
+            if self._afar is None:
+                # On a host of its own: the one this is on, or is on its way to, had a chat.
+                self._relinks(where.chat())
             self._continuing = chat
+            # The line carries it on, which reading it again is not to undo.
+            self._chat_opens += 1
         elif held != self._slot:
             self._relinks(held)
         first, *rest = self._chat_looking or [""]

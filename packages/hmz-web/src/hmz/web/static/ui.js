@@ -480,11 +480,13 @@ document.addEventListener('pointerover', (event) => {
   while (at && at !== document.body) {
     text = said(at)
     if (text) break
-    if (at.matches('.side-label, .bar-title h1, [data-hmz=flow] b, .result-task, .card-about, .node-spec, .chip, .crumbs, .side-folder-name, .path, .path-entry span, .choice-about, .ask-closed-asked, .ask-block-title, .ask-block-sum') && cut(at)) {
+    // The words on the picker of a flow take no pointer: what is pointed at is the picker.
+    const words = at.matches('[data-hmz=flow]') ? at.querySelector('[data-part=flow]') : at
+    if (words?.matches('.side-label, .bar-title h1, [data-part=flow], .result-task, .card-about, .node-spec, .chip, .crumbs, .side-folder-name, .path, .path-entry span, .choice-about, .ask-closed-asked, .ask-block-title, .ask-block-sum') && cut(words)) {
       // A row of the sidebar says one thing wherever on it the pointer is: what the row was
       // given to say, which says what is cut short as well.
       const row = at.closest('.sidebar a')
-      text = (row && said(row)) || at.textContent.trim()
+      text = (row && said(row)) || words.textContent.trim()
       at = row ?? at
       break
     }

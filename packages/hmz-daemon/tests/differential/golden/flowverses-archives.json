@@ -1,0 +1,355 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.add",
+   "params": {
+    "url": "<root>/packed.tar"
+   },
+   "result": {
+    "installed": [],
+    "said": "added packed",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "packed",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/packed.tar"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "packed"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": false,
+    "flows": [
+     {
+      "default": "current",
+      "description": "About x",
+      "entries": [
+       {
+        "description": "",
+        "key": "main",
+        "name": "main"
+       }
+      ],
+      "flow": "@packed/x",
+      "id": "x",
+      "installed": "",
+      "kind": "flow",
+      "name": "The x",
+      "path": "flows/x.tar.gz",
+      "url": "<root>/packed.tar",
+      "versions": [
+       {
+        "commit": "",
+        "prerelease": false,
+        "ref": "",
+        "semver": false,
+        "version": "current"
+       }
+      ]
+     },
+     {
+      "default": "current",
+      "description": "About y",
+      "entries": [
+       {
+        "description": "",
+        "key": "main",
+        "name": "main"
+       }
+      ],
+      "flow": "@packed/y",
+      "id": "y",
+      "installed": "",
+      "kind": "flow",
+      "name": "The y",
+      "path": "flows/y",
+      "url": "<root>/packed.tar",
+      "versions": [
+       {
+        "commit": "",
+        "prerelease": false,
+        "ref": "",
+        "semver": false,
+        "version": "current"
+       }
+      ]
+     }
+    ],
+    "name": "packed",
+    "origin": "user",
+    "skipped": [],
+    "source": "local",
+    "url": "<root>/packed.tar"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@packed/x"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "",
+      "flow": "@packed/x",
+      "id": "x",
+      "path": "flows/x.tar.gz",
+      "skills": {},
+      "url": "<root>/packed.tar",
+      "verse": "packed",
+      "version": "current"
+     }
+    ],
+    "said": "@packed/x current",
+    "skipped": [],
+    "touched": [
+     {
+      "commit": "",
+      "flow": "@packed/x",
+      "id": "x",
+      "path": "flows/x.tar.gz",
+      "skills": {},
+      "url": "<root>/packed.tar",
+      "verse": "packed",
+      "version": "current"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "packed",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/packed.tar"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@packed/y"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "",
+      "flow": "@packed/x",
+      "id": "x",
+      "path": "flows/x.tar.gz",
+      "skills": {},
+      "url": "<root>/packed.tar",
+      "verse": "packed",
+      "version": "current"
+     },
+     {
+      "commit": "",
+      "flow": "@packed/y",
+      "id": "y",
+      "path": "flows/y",
+      "skills": {},
+      "url": "<root>/packed.tar",
+      "verse": "packed",
+      "version": "current"
+     }
+    ],
+    "said": "@packed/y current",
+    "skipped": [],
+    "touched": [
+     {
+      "commit": "",
+      "flow": "@packed/y",
+      "id": "y",
+      "path": "flows/y",
+      "skills": {},
+      "url": "<root>/packed.tar",
+      "verse": "packed",
+      "version": "current"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 2,
+      "name": "packed",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/packed.tar"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.list",
+   "params": {},
+   "result": {
+    "installed": [
+     {
+      "commit": "",
+      "flow": "@packed/x",
+      "id": "x",
+      "path": "flows/x.tar.gz",
+      "skills": {},
+      "url": "<root>/packed.tar",
+      "verse": "packed",
+      "version": "current"
+     },
+     {
+      "commit": "",
+      "flow": "@packed/y",
+      "id": "y",
+      "path": "flows/y",
+      "skills": {},
+      "url": "<root>/packed.tar",
+      "verse": "packed",
+      "version": "current"
+     }
+    ],
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 2,
+      "name": "packed",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/packed.tar"
+     }
+    ]
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/flows/packed/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = \"<root>/packed.tar\"\n"
+  },
+  "data/hmz/flowverses/packed/installed/x/.installed.json": {
+   "mode": "0o644",
+   "text": "{\n  \"verse\": \"packed\",\n  \"id\": \"x\",\n  \"version\": \"current\",\n  \"commit\": \"\",\n  \"url\": \"<root>/packed.tar\",\n  \"path\": \"flows/x.tar.gz\",\n  \"skills\": {}\n}"
+  },
+  "data/hmz/flowverses/packed/installed/x/__init__.py": {
+   "mode": "0o644",
+   "text": "def main(): ...\n"
+  },
+  "data/hmz/flowverses/packed/installed/x/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"flow\"\nid = \"x\"\nname = \"The x\"\ndescription = \"About x\"\n[entries.main]\nfunction = \"__init__:main\"\nname = \"main\"\n"
+  },
+  "data/hmz/flowverses/packed/installed/y/.installed.json": {
+   "mode": "0o644",
+   "text": "{\n  \"verse\": \"packed\",\n  \"id\": \"y\",\n  \"version\": \"current\",\n  \"commit\": \"\",\n  \"url\": \"<root>/packed.tar\",\n  \"path\": \"flows/y\",\n  \"skills\": {}\n}"
+  },
+  "data/hmz/flowverses/packed/installed/y/__init__.py": {
+   "mode": "0o644",
+   "text": "def main(): ...\n"
+  },
+  "data/hmz/flowverses/packed/installed/y/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"flow\"\nid = \"y\"\nname = \"The y\"\ndescription = \"About y\"\n[entries.main]\nfunction = \"__init__:main\"\nname = \"main\"\n"
+  }
+ },
+ "told": []
+}

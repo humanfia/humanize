@@ -150,18 +150,19 @@ fn context(method: SslMethod) -> io::Result<SslContextBuilder> {
         .map_err(failed)?;
     context.set_options(SslOptions::NO_TICKET);
     if let Some(path) = std::env::var_os("SSLKEYLOGFILE").filter(|p| !p.is_empty()) {
-        context.set_keylog_callback(move |_, line| {
-            use std::io::Write;
-            if let Ok(mut file) = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(&path)
-            {
-                let _ = writeln!(file, "{line}");
-            }
-        });
+        context.set_keylog_callback(move |_, line| keeps(path.as_ref(), line));
     }
     Ok(context)
+}
+
+/// Appends a line of secrets to a file that other sessions and other programs append to as well.
+fn keeps(at: &std::path::Path, line: &str) {
+    use std::io::Write;
+    let mut open = std::fs::OpenOptions::new();
+    if let Ok(mut file) = open.create(true).append(true).open(at) {
+        // With its end in one write, or another's line comes between the two.
+        let _ = file.write_all(format!("{line}\n").as_bytes());
+    }
 }
 
 /// Runs a handshake to its end within [`HANDSHAKING`].
@@ -208,6 +209,26 @@ fn failed(error: openssl::error::ErrorStack) -> io::Error {
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// ENVIRONMENT, SSLKEYLOGFILE: what sessions append at once is there line by line.
+    #[test]
+    fn secrets_kept_at_once_are_each_a_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = dir.path().join("keys");
+        let line = |of: usize| format!("CLIENT_TRAFFIC_SECRET_0 {of:064x} {of:064x}");
+        std::thread::scope(|all| {
+            for of in 0..8 {
+                let at = &at;
+                all.spawn(move || (0..500).for_each(|_| keeps(at, &line(of))));
+            }
+        });
+        let said = std::fs::read_to_string(&at).unwrap();
+        assert_eq!(said.lines().count(), 4000);
+        for of in 0..8 {
+            let whole = said.lines().filter(|one| *one == line(of)).count();
+            assert_eq!(whole, 500, "of {of}");
+        }
+    }
 
     async fn pair(
         ours: Secret,
@@ -260,6 +281,44 @@ mod tests {
         let ssl = stream.ssl();
         assert_eq!(ssl.version_str(), "TLSv1.3");
         assert!(ssl.peer_certificate().is_none());
+    }
+
+    /// A secret revoked leaves its holder no ticket to come in by.
+    #[tokio::test]
+    async fn no_session_can_be_resumed() {
+        let secret = Secret::generate();
+        let (a, b) = tokio::io::duplex(1 << 16);
+        let held = secret.clone();
+        let serving = tokio::spawn(async move {
+            let find = move |_: &str| Some(("laptop".to_owned(), held.clone()));
+            let (mut stream, _) = answer(b, find).await.unwrap();
+            stream.write_all(b"said").await.unwrap();
+            stream
+        });
+
+        // A client that would keep a ticket, where it is sent one.
+        let mut context = SslContext::builder(SslMethod::tls_client()).unwrap();
+        context.set_alpn_protos(ALPN_WIRE).unwrap();
+        context.set_ciphersuites(&CIPHERS.join(":")).unwrap();
+        context.set_session_cache_mode(openssl::ssl::SslSessionCacheMode::CLIENT);
+        let tickets: Arc<Mutex<usize>> = Arc::default();
+        let kept = tickets.clone();
+        context.set_new_session_callback(move |_, _| *kept.lock().unwrap() += 1);
+        context.set_psk_client_callback(move |_, _, offered, psk| {
+            let (said, key) = (secret.identity(), secret.psk());
+            offered[..said.len()].copy_from_slice(said.as_bytes());
+            offered[said.len()] = 0;
+            psk[..key.len()].copy_from_slice(&key);
+            Ok(key.len())
+        });
+        let mut client = SslStream::new(Ssl::new(&context.build()).unwrap(), a).unwrap();
+        Pin::new(&mut client).connect().await.unwrap();
+        // Read after whatever ended the handshake, a ticket among it.
+        let mut said = [0; 4];
+        client.read_exact(&mut said).await.unwrap();
+        assert_eq!(&said, b"said");
+        assert_eq!(*tickets.lock().unwrap(), 0);
+        drop(serving.await.unwrap());
     }
 
     #[tokio::test]

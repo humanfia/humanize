@@ -9,28 +9,40 @@ import os
 import shutil
 import stat
 import sys
+import time
+import tomllib
 import uuid
 from collections import defaultdict
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from hmz.cli._internal import atomic, where
 from hmz.cli._internal.places import cache, config, data, former_homes, state
 
-from .files import children, directory, inspect_tree, lines, names, remove
+from .files import children, closed, directory, inspect_tree, lines, names, remove
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
 
-__all__ = ["RETRY", "Record", "earlier_workspace", "migrate", "notice"]
+__all__ = [
+    "RETRY",
+    "Record",
+    "earlier_workspace",
+    "migrate",
+    "notice",
+    "refuse_awaited",
+]
 
 RETRY = "Run `hmz migrate` to continue later."
+_STILL = "the settings of {!r} are still to be put in place"
 _RECORD = "migration.json"
 _LOCK = ".migration.lock"
 _SETTINGS = "settings.yaml"
+#: How long a start that nobody asked to migrate waits for another that looks for earlier homes too.
+_PATIENCE = 1.0
 _HOME_DATA = frozenset({"providers", "flowverses", "flows", "identity", "ai"})
 _HOME_STATE = frozenset({"history.jsonl", "web-port"})
 _HOME_RUNS = frozenset({"epics", "chats"})
@@ -43,6 +55,14 @@ _HOME_SIGNATURES = (
 )
 _DESKTOP_WAS = "ai.humanfia.humanize"
 _DESKTOP_NOW = "ai.humanfia.hmz"
+
+
+class SettingsAwaitedError(OSError):
+    """Earlier settings are still to be put in place, which current ones would prevent for good."""
+
+
+class SettingsHeldError(SettingsAwaitedError):
+    """Another program has held the settings for longer than a writer of them waits."""
 
 
 class Phase(StrEnum):
@@ -127,7 +147,7 @@ _REASON_TEXT = {
     Reason.COPY_FAILED: "copy could not be verified",
     Reason.SOURCE_CHANGED: "source changed since it was verified",
     Reason.PARTLY_REMOVED: "original partly removed. Delete the remainder by hand",
-    Reason.COPY_MISSING: "verified destination is missing",
+    Reason.COPY_MISSING: "its verified copy is not all there any more, or cannot be read",
     Reason.CLEANUP_FAILED: "source could not be removed",
 }
 
@@ -184,7 +204,7 @@ def _save(at: Path, record: Record) -> None:
 
 
 @contextlib.contextmanager
-def _locked(at: Path) -> Generator[Record | None]:
+def _locked(at: Path, *, patience: float = 0) -> Generator[Record | None]:
     _mkdir(at)
     with directory(at) as fd:
         lock = os.open(
@@ -201,10 +221,27 @@ def _locked(at: Path) -> Generator[Record | None]:
                 or found.st_nlink != 1
             ):
                 raise PermissionError(f"unsafe migration lock: {at / _LOCK}")
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _take(lock, patience)
+            # Whoever writes the record holds the lock, so that these are of one that was killed.
+            for name in names(fd):
+                if name.startswith(f".{_RECORD}.") and name.endswith(".new"):
+                    os.unlink(name, dir_fd=fd)
             yield _record(at)
         finally:
             os.close(lock)
+
+
+def _take(lock: int, patience: float) -> None:
+    until = time.monotonic() + patience
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() >= until:
+                raise
+            time.sleep(0.05)
+        else:
+            return
 
 
 def _mkdir(at: Path) -> None:
@@ -221,10 +258,13 @@ def _mkdir(at: Path) -> None:
         pass
 
 
+def _placed(at: Path) -> Path:
+    """A path without the links on the way to it. One it is itself stays, but for `..`."""
+    return at.resolve() if at.name == ".." else at.parent.resolve() / at.name
+
+
 def _homes() -> tuple[Path, ...]:
-    return tuple(
-        dict.fromkeys(one.parent.resolve() / one.name for one in former_homes())
-    )
+    return tuple(dict.fromkeys(_placed(one) for one in former_homes()))
 
 
 def _unit_items() -> Iterator[Item]:
@@ -417,7 +457,7 @@ def _legacy_present(path: Path) -> bool:
         return False
     with (
         contextlib.suppress(OSError),
-        directory(path.parent.resolve() / path.name) as fd,
+        directory(_placed(path)) as fd,
         os.scandir(fd) as entries,
     ):
         return next(entries, None) is not None
@@ -542,7 +582,13 @@ def _transform(action: Action, image: Path, retained: tuple[Path, ...]) -> None:
         main = image / JOURNAL
         if action is Action.CHAT:
             if not (image / CHATTED).exists():
-                main.rename(image / CHATTED)
+                with directory(image) as fd:
+                    mode = stat.S_IMODE(os.fstat(fd).st_mode)
+                    os.fchmod(fd, mode | stat.S_IRWXU)
+                    try:
+                        os.rename(JOURNAL, CHATTED, src_dir_fd=fd, dst_dir_fd=fd)
+                    finally:
+                        os.fchmod(fd, mode)
             main = image / CHATTED
         history = action is Action.RUN
         if action is Action.CHAT:
@@ -576,14 +622,16 @@ def _transform(action: Action, image: Path, retained: tuple[Path, ...]) -> None:
             os.fsync(fd)
 
 
-def _discard_stage(stage: Path) -> None:
-    with contextlib.suppress(OSError), directory(stage.parent) as holding:
-        if stage.is_dir() and not stage.is_symlink():
-            shutil.rmtree(stage.name, dir_fd=holding)
-        else:
-            stage.unlink(missing_ok=True)
+def _discard(at: Path) -> None:
+    """Deletes what the migration staged, a directory that nobody may write in included."""
+    with contextlib.suppress(OSError), directory(at.parent) as holding:
+        if at.is_symlink() or not at.is_dir():
+            at.unlink(missing_ok=True)
+            return
         with contextlib.suppress(OSError):
-            stage.parent.rmdir()
+            for *_, fd in os.fwalk(at.name, dir_fd=holding):
+                os.fchmod(fd, 0o700)
+        shutil.rmtree(at.name, dir_fd=holding)
 
 
 def _prepare(at: Path, record: Record, say: Callable[[str], None]) -> None:
@@ -607,13 +655,41 @@ def _prepare(at: Path, record: Record, say: Callable[[str], None]) -> None:
             one.omitted = proof.omitted
         except (OSError, ValueError, RecursionError) as why:
             if stage is not None:
-                _discard_stage(stage)
+                _discard(stage)
             _skip(one, Reason.COPY_FAILED)
             say(f"Keeping {str(one.source)!r}. {why}")
     _save(at, record)
 
 
-def _publish_one(stage: Path, into: Path, inode: int | None) -> None:
+def _publish_settings(one: Item, stage: Path, into: Path) -> None:
+    """Puts converted settings in place under the lock that every writer of them holds.
+
+    One that read "no file" before renames its own over what is there by then. The lock of the
+    migration is always the first of the two: no writer of the settings takes that one.
+
+    Raises:
+      SettingsHeldError: Where one goes on holding it, which may be about to do that yet: the
+        original could be deleted by then, and what was converted would be nowhere.
+    """
+    from hmz.cli._internal.settings import locked
+
+    with locked(into) as alone:
+        if not alone:
+            raise SettingsHeldError(f"another program is still writing {str(into)!r}")
+        _publish_one(one, stage, into)
+
+
+def _mode(one: Item, copied: os.stat_result) -> int:
+    """What a directory copied is to have, which its copy may lack where a move was cut short."""
+    with contextlib.suppress(OSError):
+        original = one.source.lstat().st_mode
+        # Something else may stand there by now, a link to where it was moved among it.
+        if stat.S_ISDIR(original):
+            return stat.S_IMODE(original)
+    return stat.S_IMODE(copied.st_mode)
+
+
+def _publish_one(one: Item, stage: Path, into: Path) -> None:
     with directory(into.parent) as parent:
         try:
             existing = os.stat(into.name, dir_fd=parent, follow_symlinks=False)
@@ -621,19 +697,27 @@ def _publish_one(stage: Path, into: Path, inode: int | None) -> None:
             existing = None
         if existing is not None:
             # A crash after publication may have left the verified inode in place.
-            if existing.st_ino != inode:
+            if existing.st_ino != one.inode:
                 raise FileExistsError(into)
+            if stat.S_ISDIR(existing.st_mode):
+                with directory(into.name, parent=parent) as moved:
+                    os.fchmod(moved, _mode(one, existing))
         else:
             with directory(stage.parent) as holding:
                 ready = os.stat(stage.name, dir_fd=holding, follow_symlinks=False)
-                if ready.st_ino != inode:
+                if ready.st_ino != one.inode:
                     raise OSError(f"the staged copy at {stage} changed")
                 if stat.S_ISDIR(ready.st_mode):
-                    # NFS supports ordinary rename and refuses replacement of a nonempty
-                    # directory. The migration lock serializes the check and other migrations.
-                    os.rename(
-                        stage.name, into.name, src_dir_fd=holding, dst_dir_fd=parent
-                    )
+                    # A directory that nobody may write in cannot be moved to another.
+                    with directory(stage.name, parent=holding) as moved:
+                        os.fchmod(moved, stat.S_IMODE(ready.st_mode) | stat.S_IRWXU)
+                        # NFS supports ordinary rename and refuses replacement of a nonempty
+                        # directory. The migration lock serializes the check and other
+                        # migrations.
+                        os.rename(
+                            stage.name, into.name, src_dir_fd=holding, dst_dir_fd=parent
+                        )
+                        os.fchmod(moved, _mode(one, ready))
                 else:
                     os.link(
                         stage.name,
@@ -653,15 +737,27 @@ def _publish(at: Path, record: Record, say: Callable[[str], None]) -> None:
             continue
         stage = _stage(one, record.transaction)
         try:
-            _publish_one(stage, into, one.inode)
+            if one.action is Action.SETTINGS:
+                _publish_settings(one, stage, into)
+            else:
+                _publish_one(one, stage, into)
+        except SettingsHeldError:
+            raise
         except FileExistsError:
             _skip(one, Reason.EXISTS)
             say(f"Keeping {str(one.source)!r}. {str(into)!r} already exists.")
         except OSError as why:
             _skip(one, Reason.TARGET)
             say(f"Keeping {str(one.source)!r}. {why}")
-        _discard_stage(stage)
+        _discard(stage)
         one.inode = None
+    # Halves of files too, which a migration that was killed left under names of their own.
+    for holding in {
+        _stage(one, record.transaction).parent
+        for one in record.items
+        if one.target is not None
+    }:
+        _discard(holding)
     record.phase = Phase.COPIED
     _save(at, record)
 
@@ -673,15 +769,124 @@ def _prune(one: Item) -> None:
             with directory(parent.parent) as fd:
                 os.rmdir(parent.name, dir_fd=fd)
                 os.fsync(fd)
+        except FileNotFoundError:
+            # It went before an earlier cleanup was interrupted.
+            pass
         except OSError:
             break
         parent = parent.parent
+
+
+def _is_copied(one: Item, told: list[str]) -> bool:
+    """Whether what was copied is still at its destination.
+
+    It may have changed since. Settings of which nothing is left there are another file's, and
+    those that lack more than the user was told of (`told`) were changed while they were asked.
+    """
+    if one.target is None:
+        return True
+    if not one.target.exists() or one.target.resolve().is_relative_to(
+        one.source.resolve()
+    ):
+        return False
+    if one.action is not Action.SETTINGS:
+        return True
+    lost = _lost(one)
+    return lost is not None and set(lost) <= {*told}
+
+
+def _lost(one: Item) -> list[str] | None:
+    """The converted settings that are at their destination no more, each by its name.
+
+    None where nothing of them is left there, or what is there cannot be read as settings.
+    """
+    from hmz.cli._internal.settings import SPELLED, migrate_machines
+
+    if one.target is None:
+        return None
+    try:
+        held, wanted = (
+            tomllib.loads(text)
+            for text in (one.target.read_text(encoding="utf-8"), _settings(one.source))
+        )
+    except (OSError, TypeError, ValueError):
+        return None
+    for settings in (held, wanted):
+        # A write leaves the machines under one name, and marks how the file is spelled.
+        migrate_machines(settings)
+        settings.pop(SPELLED, None)
+    had = [*_paths(wanted)]
+    there = {path[:end] for path in _paths(held) for end in range(1, len(path) + 1)}
+    lost = [path for path in had if path not in there]
+    if had and len(lost) == len(had):
+        return None
+    names = (
+        next(path[:end] for end in range(1, len(path) + 1) if path[:end] not in there)
+        for path in lost
+    )
+    return [*dict.fromkeys(".".join(name) for name in names)]
+
+
+def _paths(settings: dict[str, Any]) -> Iterator[tuple[str, ...]]:
+    """Each setting by the keys to it, one of a list of tables by its name.
+
+    A table that holds nothing is none.
+    """
+    for key, value in settings.items():
+        if isinstance(value, dict):
+            for path in _paths(cast("dict[str, Any]", value)):
+                yield key, *path
+        elif names := _names(value):
+            for name in names:
+                yield key, name
+        else:
+            yield (key,)
+
+
+def _names(value: object) -> list[str]:
+    """The names of a list of tables that have one each, as the saved daemons are kept."""
+    if not isinstance(value, list):
+        return []
+    entries = cast("list[object]", value)
+    names = [
+        cast("dict[str, object]", one).get("name")
+        for one in entries
+        if isinstance(one, dict)
+    ]
+    said = [name for name in names if isinstance(name, str)]
+    return said if len(said) == len(entries) else []
+
+
+def _is_whole(one: Item) -> bool:
+    """Whether an original is still what was verified."""
+    with contextlib.suppress(OSError, RecursionError):
+        return inspect_tree(one.source, verify=True).fingerprint == one.fingerprint
+    return False
+
+
+def _undeleted(one: Item) -> Reason:
+    """Why an original stays whose deletion failed: some of it may be gone."""
+    if one.cleanup is Cleanup.REMOVING and not _is_whole(one):
+        return Reason.PARTLY_REMOVED
+    return Reason.CLEANUP_FAILED
+
+
+def _undeletable(one: Item) -> Reason:
+    """Why an original stays that cannot be deleted: it may hold what no copy does."""
+    if not _is_copied(one, _lost(one) or []):
+        return Reason.COPY_MISSING
+    if not _is_whole(one) and one.cleanup is not Cleanup.REMOVING:
+        return Reason.SOURCE_CHANGED
+    return _undeleted(one)
 
 
 def _cleanup(
     at: Path, record: Record, ask: Callable[[str], bool], say: Callable[[str], None]
 ) -> None:
     pending: list[Item] = []
+    shut: list[tuple[Item, Path]] = []
+    told: dict[Path, list[str]] = {}
+    service = {Reason.SERVICE, Reason.UNIT_LINK}
     for one in record.items:
         if (
             one.cleanup is Cleanup.REMOVED
@@ -690,21 +895,50 @@ def _cleanup(
         ):
             continue
         if os.path.lexists(one.source):
-            pending.append(one)
+            within = closed(one.source) if one.reason not in service else None
+            if within is None:
+                pending.append(one)
+            elif (reason := _undeletable(one)) is Reason.CLEANUP_FAILED:
+                # It stays as it is recorded: a later cleanup may find that it can be deleted.
+                shut.append((one, within))
+            else:
+                _skip(one, reason)
+                one.cleanup = None
+                say(f"Kept {str(one.source)!r}. {_REASON_TEXT[reason]}.")
         else:
+            if one.cleanup is Cleanup.REMOVING:
+                _prune(one)
             one.cleanup = Cleanup.REMOVED
     if pending:
         say("Verified copies are in place. The following earlier paths can be removed:")
         _show(pending, say)
+    for one in (*pending, *(one for one, _ in shut)):
+        if one.action is Action.SETTINGS and (lost := _lost(one)):
+            told[one.source] = lost
+            say(
+                f"{str(one.target)!r} no longer has some of the settings of "
+                f"{str(one.source)!r}, which cleanup deletes for good: {', '.join(lost)}."
+            )
+    if pending:
         say("Cleanup also removes earlier directories that these deletions empty.")
+    if pending or shut:
         say(
             "Stop the earlier release on every machine sharing these paths first. "
             "Cleanup removes its data from those machines and prevents rolling back."
         )
-        if not ask("Delete these earlier paths? [y/N] "):
-            say("Earlier paths kept. Run `hmz migrate` later to clean up.")
-            return
-    service = {Reason.SERVICE, Reason.UNIT_LINK}
+    for one, within in shut:
+        again = (
+            ""
+            if within.is_relative_to(one.source)
+            else ", or make that directory writable and run `hmz migrate` again"
+        )
+        say(
+            f"Kept {str(one.source)!r}. It cannot be deleted, as nobody may write in "
+            f"{str(within)!r}. Delete it by hand{again}."
+        )
+    if pending and not ask("Delete these earlier paths? [y/N] "):
+        say("Earlier paths kept. Run `hmz migrate` later to clean up.")
+        return
     earlier_units: set[Path] = (
         {one.source for one in _unit_items()}
         if any(one.reason in service for one in pending)
@@ -720,10 +954,7 @@ def _cleanup(
         try:
             if one.reason in service and one.source not in earlier_units:
                 _skip(one, Reason.CURRENT_SERVICE)
-            elif one.target is not None and (
-                not one.target.exists()
-                or one.target.resolve().is_relative_to(one.source.resolve())
-            ):
+            elif not _is_copied(one, told.get(one.source, [])):
                 _skip(one, Reason.COPY_MISSING)
             elif remove(one.source, one.fingerprint, before_delete=removing):
                 one.cleanup = Cleanup.REMOVED
@@ -736,13 +967,16 @@ def _cleanup(
                 )
                 _skip(one, reason)
         except (OSError, RecursionError):
-            _skip(one, Reason.CLEANUP_FAILED)
+            _skip(one, _undeleted(one))
         if one.reason is not None and one.action is Action.KEEP:
             one.cleanup = None
             say(f"Kept {str(one.source)!r}. {_REASON_TEXT[one.reason]}.")
-    record.phase = Phase.CLEANED
+    if not shut:
+        record.phase = Phase.CLEANED
     _save(at, record)
-    say("Migration complete. Cleanup finished for the eligible paths.")
+    if pending or not shut:
+        done = "" if shut else "Migration complete. "
+        say(f"{done}Cleanup finished for the eligible paths.")
 
 
 def _counts(size: int, files: int) -> str:
@@ -837,19 +1071,147 @@ def _can_offer(record: Record | None, homes: tuple[Path, ...]) -> bool:
     )
 
 
+def _offers(record: Record | None, homes: tuple[Path, ...]) -> bool:
+    """Whether a start that nobody asked to migrate is to offer it.
+
+    Raises:
+      SettingsAwaitedError: Where one the user agreed to has still to put the settings in place.
+    """
+    if (settings := _awaited(record)) is not None:
+        raise SettingsAwaitedError(_STILL.format(str(settings)))
+    return _can_offer(record, homes)
+
+
+def _is_undecided(record: Record | None) -> bool:
+    """Whether what becomes of earlier settings is open, as another migration may ask just now."""
+    return record is None or record.phase in (Phase.PENDING, Phase.DECLINED)
+
+
+def _refuse_running() -> None:
+    """Look what the one that holds the lock has come to, having been waited for.
+
+    Raises:
+      SettingsAwaitedError: Where it may yet put settings in place.
+    """
+    record = _record(state())
+    settings = _awaited(record) or (_convertible() if _is_undecided(record) else None)
+    if settings is not None:
+        raise SettingsAwaitedError(
+            "another Humanize migration, or a check for one, is running, and "
+            f"{_STILL.format(str(settings))}"
+        )
+
+
+def refuse_awaited() -> None:
+    """Look, without a question, for earlier settings still to be put in place.
+
+    Raises:
+      SettingsAwaitedError: Where a migration that is running or was interrupted has some.
+      OSError: Where the record or its lock cannot be had.
+    """
+    record = _record(state())
+    if (settings := _awaited(record)) is not None:
+        raise SettingsAwaitedError(_STILL.format(str(settings)))
+    if not _is_undecided(record) or _convertible() is None:
+        return
+    at = _receipt_dir(state(), lambda _: None, explicit=False)
+    if at is None:
+        return
+    try:
+        with _locked(at, patience=_PATIENCE) as existing:
+            # One that ended as this waited may have been interrupted.
+            if (awaited := _awaited(existing)) is not None:
+                raise SettingsAwaitedError(_STILL.format(str(awaited)))
+    except BlockingIOError:
+        _refuse_running()
+
+
+def _awaited(record: Record | None) -> Path | None:
+    """The earlier settings that a migration the user agreed to has still to put in place."""
+    if record is None or record.phase is not Phase.COPYING:
+        return None
+    for one in record.items:
+        if (
+            one.action is Action.SETTINGS
+            and one.target is not None
+            and not os.path.lexists(one.target)
+        ):
+            return one.source
+    return None
+
+
+def _convertible() -> Path | None:
+    """Earlier settings that a migration would put where there are none yet."""
+    configured = config().resolve()
+    if os.path.lexists(configured / "settings.toml"):
+        return None
+    for home in (configured, *_homes()):
+        with contextlib.suppress(OSError, ValueError, RecursionError):
+            _settings(home / _SETTINGS)
+            return home / _SETTINGS
+    return None
+
+
+@contextlib.contextmanager
+def _keeping(record: Record) -> Generator[None]:
+    """Say of what stops a migration agreed to whether settings are still to be put in place.
+
+    By what was agreed to, and not by the record: what was changed of it may not be saved.
+
+    Raises:
+      SettingsAwaitedError: Where they are.
+    """
+    settings = [
+        (one.source, one.target)
+        for one in record.items
+        if one.action is Action.SETTINGS and one.target is not None
+    ]
+    try:
+        yield
+    except SettingsAwaitedError:
+        raise
+    except (OSError, ValueError) as why:
+        for source, target in settings:
+            if not os.path.lexists(target):
+                raise SettingsAwaitedError(
+                    f"{why}, and {_STILL.format(str(source))}"
+                ) from why
+        raise
+
+
 def migrate(
     *, explicit: bool, ask: Callable[[str], bool], say: Callable[[str], None]
 ) -> None:
-    """Offer a migration in a terminal and run it only after the user's consent."""
+    """Offer a migration in a terminal and run it only after the user's consent.
+
+    Raises:
+      BlockingIOError: Where another migration holds the lock.
+      SettingsAwaitedError: Where earlier settings are still to be put in place: by this one, as
+        another program goes on writing them or it fails, or without `explicit` by one that is
+        running or was interrupted.
+    """
     homes = former_homes()
-    if not explicit and not _can_offer(_record(state()), homes):
-        return
+    if not explicit:
+        kept = _record(state())
+        if not _offers(kept, homes) and (
+            not _is_undecided(kept) or _convertible() is None
+        ):
+            return
+        # Settings are to be converted, if not by this one: another may be doing so just now.
     at = _receipt_dir(state(), say, explicit=explicit)
     if at is None:
         return
-    with _locked(at) as existing:
+    with contextlib.ExitStack() as held:
+        try:
+            existing = held.enter_context(
+                _locked(at, patience=0 if explicit else _PATIENCE)
+            )
+        except BlockingIOError:
+            if not explicit:
+                _refuse_running()
+            raise
         record = existing or Record()
-        if not explicit and not _can_offer(existing, homes):
+        if not explicit and not _offers(existing, homes):
             return
         if record.phase in (Phase.PENDING, Phase.DECLINED):
             record.items = list(_plan())
@@ -877,13 +1239,15 @@ def migrate(
                 return
             record.phase = Phase.COPYING
             record.transaction = uuid.uuid4().hex
-            _save(at, record)
+            with _keeping(record):
+                _save(at, record)
         else:
             say(f"Migration record: {record.phase}.")
             _show(record.items, say)
         if record.phase is Phase.COPYING:
-            _prepare(at, record, say)
-            _publish(at, record, say)
+            with _keeping(record):
+                _prepare(at, record, say)
+                _publish(at, record, say)
             say("Migration copy complete for the eligible paths.")
         if record.phase is Phase.COPIED:
             _cleanup(at, record, ask, say)

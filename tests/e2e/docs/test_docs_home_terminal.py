@@ -22,10 +22,10 @@ from __future__ import annotations
 import itertools
 from typing import TYPE_CHECKING
 
-from hmz.runtime.kept import Runs
 from tests.e2e.docs import home, shots
 from tests.e2e.docs.conftest import AGENT, MODEL
 from tests.support.doubles_tui import screen, shows, until
+from tests.support.kept import Runs
 
 if TYPE_CHECKING:
     from textual.pilot import Pilot
@@ -136,7 +136,7 @@ async def _sent_back(pilot: Pilot[None], app: Humanize) -> None:
     # Set up as its `/flow rlar` page would leave it: an agent a role, and a budget.
     from pathlib import Path
 
-    from hmz.runtime.settings import Settings
+    from tests.support.kept import Settings
 
     Settings(Path.cwd()).remember(
         home.FLOW,

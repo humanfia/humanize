@@ -17,14 +17,11 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.daemon import linked
-from hmz.daemon._internal import where
-from hmz.daemon._internal.model import Refused as DaemonRefused
-from hmz.daemon._internal.reach import local
-from hmz.runtime import Holding, Host
-from hmz.runtime.epic import JOURNAL, Epic, under
 from hmz.sdk import Hmz, Refused
+from hmz.sdk._internal import where
 from hmz.sdk._internal.errors import CostExceeded
+from hmz.sdk._internal.model import Refused as DaemonRefused
+from hmz.sdk._internal.reach import local
 from tests.support.doubles_daemon import (
     ASKS,
     PATIENCE,
@@ -38,6 +35,7 @@ from tests.support.doubles_daemon import (
     until,
     written,
 )
+from tests.support.records import JOURNAL, Epic, under
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -77,18 +75,16 @@ async def costs(task, *, agents, envs, params, ctx):
 """
 
 
-#: Loaded in a host's runner only once the file `go` beside it is there, so that its start is
-#: under way and no epic is made meanwhile; writes what its start is called, as it reads it.
+#: Read by whatever process is to run it only once the file `held` beside it is gone, so that its
+#: start is under way and no epic is made meanwhile; writes what its start is called.
 LATE = """
-import sys
 import time
 from pathlib import Path
 
 from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
 
-if sys.argv[1:2] == ["runner"]:
-    while not (Path(__file__).parent.parent / "go").exists():
-        time.sleep(0.02)
+while (Path(__file__).parent.parent / "held").exists():
+    time.sleep(0.02)
 
 
 @flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams, name="late")
@@ -222,22 +218,17 @@ def test_a_second_run_while_one_is_running_is_refused(held: local.Daemon) -> Non
         link.stop()
 
 
-def test_a_refusal_reads_the_same_through_the_daemon_as_in_this_process(
-    held: local.Daemon,
-) -> None:
-    host = Host(Holding())
-    here = linked(host, name="here")
-    try:
-        with held.link(name="there") as there:
-            for request in ({"do": "start", "flow": "./missing"}, {"do": "claim"}):
-                with pytest.raises(DaemonRefused) as far:
-                    there.asked(request)
-                with pytest.raises(DaemonRefused) as near:
-                    here.asked(request)
-                assert str(far.value) == str(near.value)
-    finally:
-        here.close()
-        host.close()
+def test_a_refusal_says_what_was_refused(held: local.Daemon) -> None:
+    said: list[str] = []
+    with held.link(name="there") as there:
+        for request in ({"do": "start", "flow": "./missing"}, {"do": "claim"}):
+            with pytest.raises(DaemonRefused) as refused:
+                there.asked(request)
+            said.append(str(refused.value))
+    assert said == [
+        "./missing: there is no flow at ./missing",
+        "a role to claim is named",
+    ]
 
 
 def test_an_end_crosses_from_a_runner_of_its_own_as_the_flow_api_class_it_raised(
@@ -339,6 +330,8 @@ def test_a_start_is_found_by_its_attempt_as_it_starts_its_daemon_gone_and_once_m
             if one["workspace"] == where.workspace(workspace)
         ]
     assert hmz.epics.attempt(attempt) == ("absent", "")
+    # Its flow was read to check it, and is not read again to start it until this has gone.
+    (workspace / "held").write_text("")
     threading.Thread(target=lambda: _quietly(run.start), daemon=True).start()
     assert until(lambda: hmz.epics.attempt(attempt) == ("pending", ""))
 
@@ -347,9 +340,10 @@ def test_a_start_is_found_by_its_attempt_as_it_starts_its_daemon_gone_and_once_m
     pid = where.held(where.at())["pid"]
     os.kill(pid, signal.SIGKILL)
     assert until(lambda: not where.alive(pid))
-    assert until(lambda: hmz.epics.attempt(attempt) == ("pending", ""))
+    pending = until(lambda: hmz.epics.attempt(attempt) == ("pending", ""))
+    assert pending, _where(workspace, attempt)
 
-    (workspace / "go").write_text("")
+    (workspace / "held").unlink()
     assert until(lambda: hmz.epics.attempt(attempt)[0] == "present")
     epic = hmz.epics.attempt(attempt)[1]
     began = json.loads((under(workspace) / epic / JOURNAL).read_text().splitlines()[0])
@@ -368,6 +362,20 @@ def _quietly(starts: Callable[[], None]) -> None:
     """Starts a run whose daemon may go before it answers."""
     with contextlib.suppress(Exception):
         starts()
+
+
+def _where(workspace: Path, attempt: str) -> object:
+    """Where a start is, and what runs in its workspace, as the daemon says it."""
+    from hmz.sdk.client import Client
+
+    asked = {"workspace": where.workspace(workspace), "attempt": attempt}
+    kept = [one.read_text() for one in (where.at() / "hosts").glob("*.json")]
+    with Client.local(kind="sdk") as client:
+        return (
+            client.call("runs.attempt", asked),
+            client.call("hosts.list", {}),
+            [(said, where.alive(json.loads(said)["pid"])) for said in kept],
+        )
 
 
 def _starting(workspace: Path) -> list[str]:

@@ -79,17 +79,51 @@ const MODELS = [
 /** Each harness by its product name as the daemon last said it (`harnessdrivers.list`), by every name it answers to. */
 const learned = new Map()
 
-/** Takes each harness's product name as `harnessdrivers.list` says it, by its id and its aliases; one saying none keeps what was known. */
+/**
+ * Takes each harness's product name as `harnessdrivers.list` says it, by its id and its aliases;
+ * one saying none keeps what was known.
+ *
+ * @returns {boolean} Whether any is called otherwise than was known.
+ */
 export function learnHarnesses(harnesses) {
+  let anew = false
   for (const one of harnesses || []) {
     if (!one || !one.name) continue
-    for (const each of [one.id, ...(one.aliases || [])]) if (each) learned.set(each, one.name)
+    for (const each of [one.id, ...(one.aliases || [])]) {
+      if (!each || learned.get(each) === one.name) continue
+      learned.set(each, one.name)
+      anew = true
+    }
   }
+  return anew
 }
 
 /** A harness by its vendor's name for it, as the daemon said: `claude` is `Claude Code`; one it has not named, as written. */
 export function harnessName(id) {
   return learned.has(id) ? learned.get(id) : id || ''
+}
+
+/**
+ * Paints what of an element names a harness, now and again whenever the daemon has said what its
+ * harnesses are called: that alone, so that the focus, what is typed, the scroll and a menu open
+ * in its view stay as they are.
+ *
+ * @template {HTMLElement} E
+ * @param {E} el
+ * @param {(el: E) => void} paint
+ * @returns {E} The element.
+ */
+export function naming(el, paint) {
+  el.setAttribute('data-naming', '')
+  // Its own listener, which goes with it: nothing here holds a view that was left.
+  el.addEventListener('hmz:naming', () => paint(el))
+  paint(el)
+  return el
+}
+
+/** Has everything drawn that names a harness say it by what is known now. */
+export function named() {
+  for (const el of document.querySelectorAll('[data-naming]')) el.dispatchEvent(new CustomEvent('hmz:naming'))
 }
 
 /** The region and the vendor a cloud writes before a model it serves: `us.anthropic.`, `anthropic.`. */

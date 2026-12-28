@@ -73,22 +73,22 @@ When a turn takes the line, it leaves the pin and joins the transcript. A line c
 | The terminal says | What happened |
 | --- | --- |
 | a red line with the harness's reason | The harness refused the line mid-turn. The line goes back to the front of the waiting lines, unless the next row's notice shows with it: then the turn had already ended, the line may have reached the model, and it does not wait again. |
-| `sent to` the agent, `which ended its turn without acknowledging it` | The turn ended before the agent confirmed the line. It may or may not have reached the model. Say it again if it matters. |
+| `Sent to` the agent, `which ended its turn without acknowledging it` | The turn ended before the agent confirmed the line. It may or may not have reached the model. Say it again if it matters. |
 | `Never sent` | The epic ended while the line still waited. |
-| `sent to the agent, not acknowledged` | The epic ended while an agent held the line unconfirmed. |
+| `Sent to the agent and not acknowledged` and the reason | The epic ended while an agent held the line unconfirmed. |
 
 If a question is waiting for you, your line answers it. On a person's role view with no waiting question, the terminal refuses the line with `is not asking anything now`, or with `to answer, not yours.` when another interface holds that role.
 
 ## From the command line
 
-`hmz epic say` says a line to the epic of the current directory, from a script or another shell:
+`hmz run say` says a line to the epic of the current directory, from a script or another shell:
 
 ```bash
-hmz epic say 'use the staging database'
-hmz epic say --to NeiKos 'skip the migration'
+hmz run say 'use the staging database'
+hmz run say --to NeiKos 'skip the migration'
 ```
 
-Without `--to`, the line goes where a line typed in the app's message box goes. `--to` takes an agent's name, a session such as `NeiKos/2`, or `outworlder:<role>`. `hmz epic attach` follows the epic and shows the line when a session takes it. See [`hmz epic`](../reference/cli.md#hmz-run) for `-w` and `--slot`, which name an epic elsewhere.
+Without `--to`, the line goes where a line typed in the app's message box goes. `--to` takes an agent's name, a session such as `NeiKos/2`, or `outworlder:<role>`. `hmz run attach` follows the epic and shows the line when a session takes it. See [`hmz run`](../reference/cli.md#hmz-run) for `-w` and `--slot`, which name an epic elsewhere.
 
 ## Follow one epic from several interfaces
 
@@ -116,7 +116,7 @@ Some runs keep a board of key-value pairs that both you and the run can edit. No
 - In the app, open the epic panel and select **Board**. Click **Edit** then **Save** to change a value, or **Remove** twice to delete a line. Fill in **Key** and **Value** and click **Add** to create a line.
 - In the terminal, press <kbd>ctrl+o</kbd> and then <kbd>2</kbd> to open **Board** beside the log. Press <kbd>a</kbd> to add a line, <kbd>enter</kbd> to edit the line under the cursor and <kbd>d</kbd> to remove it; removing asks first. The monitor (<kbd>←</kbd> at an empty prompt) shows the same board under the graph.
 
-- From the command line, `hmz epic board` prints the board, `hmz epic board KEY VALUE` writes a line, and `hmz epic board KEY --remove` removes it.
+- From the command line, `hmz run board` prints the board, `hmz run board KEY VALUE` writes a line, and `hmz run board KEY --remove` removes it.
 
 Lines tagged **Flow** in the app or `flow's` in the terminal belong to the run and are read-only.
 

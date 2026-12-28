@@ -8,6 +8,7 @@ checks it, and the sheets one is made, found, corrected and picked on. The page 
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 from collections.abc import Mapping
@@ -1460,7 +1461,7 @@ class Discovering(Form[Found]):
             said
             and self._daemon == LOCAL_DAEMON
             and not said.startswith("~")
-            and Path(said).exists()
+            and os.path.exists(said)  # noqa: PTH110 -- `Path` raises on 3.13
         ):
             # Typed in this terminal, where a relative path is under its directory: the
             # daemon reading it was started somewhere else.
@@ -1625,7 +1626,7 @@ class Discovering(Form[Found]):
         self._fill()
         if any(self._on(str(one.get("name"))) for one in found):
             # On the button that imports them, now that there is something to import.
-            self.query_one(f"#{_act(_ACT_DONE)}", Button).focus()
+            self.set_focus(self.query_one(f"#{_act(_ACT_DONE)}", Button))
 
     def action_done(self) -> None:
         """Answers with the ones switched on, once there are any and none is by hand."""

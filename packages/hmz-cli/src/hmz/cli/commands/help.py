@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 __all__ = ["COMMANDS", "GROUPS", "REST", "USAGE", "grouped", "reading", "top"]
 
 #: The line `hmz` itself takes.
-USAGE: Final = ("hmz [COMMAND] [ARGS...]", "hmz --version")
+USAGE: Final = ("hmz [OPTIONS] [COMMAND] [ARGS...]", "hmz -V | --version")
 
 #: What the commands are about, and which are about it, in the order they are listed. This is
 #: the one place a command is put in a group; one named in none is listed under `REST`, so
@@ -170,11 +170,19 @@ def top(*, width: int | None = None, colour: bool | None = None) -> str:
     for said in _shared():
         page.says(said, 2)
     shares = _shares()
+    # Two more may be given before a command, for one that takes them.
+    before = [
+        *shares["arguments"],
+        *(
+            tree.described([], Command("", "", args=(one,), local=True))["arguments"][0]
+            for one in (tree.WORKSPACE, tree.YES)
+        ),
+    ]
     page.section(
         t("Options"),
         page.listed(
             [
-                *((one["name"], one["description"]) for one in shares["arguments"]),
+                *((one["name"], one["description"]) for one in before),
                 ("-h, --help", t("show this help and exit")),
             ]
         ),

@@ -5,6 +5,7 @@
 // them, as plain text and as the table of what the chart is drawn from.
 
 import { fill, h } from '../dom.js'
+import { atEnd } from '../ends.js'
 import { t } from '../i18n.js'
 import { blockSummary, chartRows, imageSource, kindWord, opened, patchFiles } from './logic.js'
 
@@ -46,7 +47,7 @@ export function markdownInto(el, text) {
   markdownBundle().then((bundle) => {
     if (!bundle) return
     const scroller = el.closest('.thread-scroll, .aichan-scroll')
-    const stuck = scroller && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 60
+    const stuck = scroller && atEnd(scroller)
     if (rendered(el, text) && stuck) scroller.scrollTop = scroller.scrollHeight
   })
   return el

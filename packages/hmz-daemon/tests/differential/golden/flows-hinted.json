@@ -1,0 +1,58 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'box=toy/srv': toy runs only from an installed copy. Install or refresh it with hmz driver env install '<root>/project/.hmz/envdrivers/toy one'"
+   },
+   "method": "flows.parse",
+   "params": {
+    "envs": [
+     "box=toy/srv"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'box=toy/srv': 'toy' is not a driver; one of apple-container, docker, local, slurm, ssh, swarm"
+   },
+   "method": "flows.parse",
+   "params": {
+    "envs": [
+     "box=toy/srv"
+    ]
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

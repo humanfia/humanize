@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -138,7 +139,7 @@ class Installing(Form[str]):
         if (
             self._daemon == LOCAL_DAEMON
             and not source.startswith(("~", "@", "git+", "https://", "http://"))
-            and Path(source).exists()
+            and os.path.exists(source)  # noqa: PTH110 -- `Path` raises on 3.13
         ):
             # Typed in this terminal, where a relative path is under its directory.
             source = str(Path(source).absolute())

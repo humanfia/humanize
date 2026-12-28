@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from hmz.coganchor import launch
 from hmz.coganchor.anchor import AnchorConfig
@@ -23,15 +23,43 @@ from hmz.harnessdrivers.builtin.claude.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
-from hmz.runtime.epic import Epic, logs, sessions, where
 from tests.support.doubles_anchor import fakes
 from tests.support.doubles_core import MODEL, install
 from tests.support.homes import setting
+from tests.support.records import SESSIONS, Epic, logs, sessions, where
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     import pytest
+
+    from hmz.coganchor.agents.base import AgentBase
+
+
+class _Journal:
+    """An epic, as an agent asks one of its run where it keeps a session it opened."""
+
+    def __init__(self, epic: Epic) -> None:
+        self._epic = epic
+
+    @property
+    def keeps(self) -> Path:
+        return self._epic.path / SESSIONS
+
+    def opened(
+        self,
+        agent: AgentBase,
+        session: str,
+        parent: str = "",
+        *,
+        holder: Mapping[str, Any] | None = None,
+    ) -> None:
+        del holder
+        at = self.keeps / agent.backend
+        self._epic.session(agent.id, agent.backend, "", session, parent, at)
+
+    def held(self, agent: AgentBase, session: str, holder: Mapping[str, Any]) -> None:
+        del agent, session, holder
 
 
 def _soon(found: Callable[[], object], within: float = 30.0) -> None:
@@ -57,12 +85,12 @@ def test_a_native_session_is_copied_into_the_epic_while_open_and_whole_after(
         )
     )
     with Epic("f", "t", project) as epic:
-        agent.epic = epic
+        agent.epic = run = _Journal(epic)
         session = agent.new()
         session("hello")
         ident = session.id
         (far,) = (tmp_path / "claude").glob(f"projects/*/{ident}.jsonl")
-        copied = epic.keeps / "claude"
+        copied = run.keeps / "claude"
         assert agent.kept() == copied
 
         _soon(lambda: list(copied.glob(f"projects/*/{ident}.jsonl")))

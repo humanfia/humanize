@@ -119,8 +119,8 @@ def test_an_epic_is_exported_to_attach(world: World) -> None:
 async def test_the_question_at_first_start(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.daemon._internal import telemetry
-    from hmz.runtime.settings import Settings
+    from hmz.sdk._internal import telemetry
+    from tests.support.kept import Settings
 
     # A machine nobody has asked: no answer written down. And nothing can start reporting
     # from here, whatever a key does.
@@ -147,12 +147,12 @@ async def test_the_question_at_first_start(
 
 
 async def test_the_switch_in_the_terminal(world: World) -> None:
-    from hmz.daemon._internal import telemetry
-    from hmz.runtime.settings import Settings
+    from hmz.sdk._internal import telemetry
+    from tests.support.kept import Settings
 
     # Answered no, as the run's own environment says: the row reads `off` with nothing
     # overriding it.
-    Settings(world.home).answers(enable_sentry=False)
+    Settings(world.home).enable_sentry = False
     telemetry.again()
     async with world.tui(_SIZE) as (app, pilot):
         await shows(pilot, MODEL)

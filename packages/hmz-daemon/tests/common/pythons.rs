@@ -1,0 +1,78 @@
+//! Stand-ins for a Python environment with Humanize in it, and for a daemon installed in one.
+
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::Command;
+
+use serde_json::json;
+
+use super::daemon_bin;
+
+/// Puts a program at a place, which a shell runs.
+pub fn script(at: &Path, text: &str) {
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    let (from, text) = (at.with_extension("text"), format!("#!/bin/sh\n{text}\n"));
+    std::fs::write(&from, text).unwrap();
+    std::fs::set_permissions(&from, std::fs::Permissions::from_mode(0o755)).unwrap();
+    copied(&from, at);
+    std::fs::remove_file(from).unwrap();
+}
+
+/// Copies a program that is run at once. Another process does: what a test beside this one starts
+/// holds all that this process has open until it is its own program, and none is run that somebody
+/// may write to.
+pub fn copied(from: &Path, to: &Path) {
+    let cp = Command::new("cp").arg("-p").args([from, to]).status();
+    assert!(cp.unwrap().success(), "{} is not copied", to.display());
+}
+
+/// What a script does to become a program as this test finds it, whatever `PATH` it is run with.
+pub fn as_this_one(runs: &str) -> String {
+    format!("PATH='{}' exec {runs}", std::env::var("PATH").unwrap())
+}
+
+/// What a script of an environment does to be the worker of a flow: writes there what it was
+/// started with, and does as the worker double does, on the Python this test has: that of macOS
+/// itself is too old for it.
+pub fn works(bin: &Path) -> String {
+    let does = as_this_one("python3 flow_worker.py");
+    format!("echo \"$*\" > '{}'\n{does}", bin.join("ran").display())
+}
+
+/// What the [`works`] of an environment was started with, or None where it was not.
+pub fn ran(bin: &Path) -> Option<String> {
+    let said = std::fs::read_to_string(bin.join("ran")).ok()?;
+    Some(said.trim_end().to_owned())
+}
+
+/// Has the directory of an environment hold an interpreter that says it has both packages, and that
+/// is a worker where it is told to be.
+pub fn python(bin: &Path) {
+    let answer = json!({
+        "hmz.flows": "/x", "hmz.drivers": "/x", "hmz.harnessdrivers": "/x", "hmz.envdrivers": "/x",
+        "version": "3.12.0", "implementation": "cpython", "platform": "linux-x86_64",
+    });
+    let text = format!(
+        "if [ \"$1 $2\" = \"-Pm hmz.flows.worker\" ]; then\n{}\nfi\necho '{answer}'",
+        works(bin)
+    );
+    script(&bin.join("python3"), &text);
+}
+
+/// The same command of a daemon that is installed in a directory.
+pub fn installed(bin: &Path, command: &Command) -> Command {
+    std::fs::create_dir_all(bin).unwrap();
+    let at = bin.join("hmz-daemon");
+    // Not a symbolic link, which is followed to tell where a daemon is.
+    if std::fs::hard_link(daemon_bin(), &at).is_err() {
+        copied(daemon_bin().as_ref(), &at);
+    }
+    let mut same = Command::new(at);
+    for (name, value) in command.get_envs() {
+        match value {
+            Some(value) => same.env(name, value),
+            None => same.env_remove(name),
+        };
+    }
+    same
+}

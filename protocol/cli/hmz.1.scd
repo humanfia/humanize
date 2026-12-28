@@ -8,7 +8,7 @@ hmz - run AI coding agents on your own machines, as chats and as epics that run 
 
 *hmz*
 
-*hmz* *--version*
+*hmz* *-V* | *--version*
 
 *hmz* *-h* | *--help*
 
@@ -22,7 +22,8 @@ With an empty command line, *hmz* writes its concise help and an overview of
 installed plugins and extras to standard output and exits 0. It does not start
 the terminal interface (use *hmz tui* for that) and starts no controller.
 
-*hmz --version* writes *hmz* _VERSION_ and a line feed to standard output.
+*hmz --version* and *hmz -V* write *hmz* _VERSION_ and a line feed to standard
+output.
 
 *hmz* dispatches _COMMAND_ to the package that registers it through the
 *hmz.commands* entry-point group (and delegates *connector* subcommands to the
@@ -131,7 +132,7 @@ notes a flag does not apply):
 *-v*, *--verbose*
 	Write additional diagnostic messages to standard error.
 
-*--version*
+*-V*, *--version*
 	Write the version and exit 0.
 
 *-h*, *--help*

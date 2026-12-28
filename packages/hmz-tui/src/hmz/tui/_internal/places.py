@@ -70,9 +70,9 @@ _BASES = {
 
 _RUNTIME = "XDG_RUNTIME_DIR"
 
-#: Where a private daemon of this process keeps each kind of directory, while one is up
-#: (:mod:`hmz.daemon.faking`): told to this process alone, rather than in its environment, which
-#: every program it starts -- a coding agent keeping its own in the same bases -- reads too.
+#: Where this process is told to keep each kind of directory instead: told to it alone, rather
+#: than in its environment, which every program it starts -- a coding agent keeping its own in
+#: the same bases -- reads too.
 _INSTEAD: dict[str, pathlib.Path] = sys.modules["hmz"].__dict__.setdefault(
     "_places_instead", {}
 )
@@ -117,9 +117,8 @@ def state(*, lasting: bool = False) -> pathlib.Path:
     `~/.local/state` where that names no absolute path.
 
     Args:
-      lasting: The user's own even while this process's private daemons keep one of their
-        own (:mod:`hmz.daemon.faking`), removed as the last of them closes: for what must
-        outlive this process.
+      lasting: The user's own even while this process is told to keep its state elsewhere:
+        for what must outlive this process.
 
     Returns:
       The directory. It is not made here: it is made by whatever writes into it.

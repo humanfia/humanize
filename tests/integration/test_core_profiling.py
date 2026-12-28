@@ -7,20 +7,24 @@ Each run is a real `python -m hmz run` of `ralph_loop`, for one round, driving t
 from __future__ import annotations
 
 import datetime
+import json
 import subprocess
 from textwrap import shorten
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.runtime.tracing.profile import FLOW_PROFILE, PROFILE, read
 from hmz.sdk import Hmz
 from tests.support.doubles_core import AGENT, TOKENS, hmz_run, install
+
+#: What a run's profiles are written to, in its epic.
+PROFILE = "profile.jsonl"
+FLOW_PROFILE = "flow-profile.jsonl"
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")
 
 
@@ -33,10 +37,9 @@ def _earliest(document: dict[str, Any], began: str, at: Path) -> str:
     """What a timeline starts with, for a failure that says something is older than its epic.
 
     The three earliest processes, each with its kind, name, pid, start and role; for a program,
-    also what the sampler wrote down of it: when it began, as the timeline places it on the
-    trace's clock, and when the sampler first saw it, against the epic's own start, and the
-    start of the line it ran. The origin is the earliest start or end of any slice: where no
-    process starts at it, a slice ends before it starts, and that is said instead.
+    also what the sampler wrote down of it, against the epic's own start.
+    The origin is the earliest start or end of any slice: where no process starts at it, a slice
+    ends before it starts, and that is said instead.
 
     Args:
       document: The timeline.
@@ -45,8 +48,10 @@ def _earliest(document: dict[str, Any], began: str, at: Path) -> str:
     """
     strings = document["strings"]
     epoch = datetime.datetime.fromisoformat(began).timestamp()
-    # By the key the timeline gives a program: a pid alone may name two in one profile.
-    programs = {f"pid:{one.pid}:{one.began}": one for one in read(at / PROFILE)}
+    # By the pid of each, as the profile's lines say them.
+    kept = at / PROFILE
+    lines = kept.read_text().splitlines() if kept.is_file() else []
+    programs = {one["pid"]: one for line in lines if "pid" in (one := json.loads(line))}
     processes = sorted(document["processes"], key=lambda one: one["start"])
     said = [
         (
@@ -60,13 +65,9 @@ def _earliest(document: dict[str, Any], began: str, at: Path) -> str:
         line = f"{one['kind']} {strings[one['name']]!r}, pid {one['pid']}, from {one['start']} us"
         if role := strings[one["role"]]:
             line += f", role {role!r}"
-        program = programs.get(strings[one["key"]])
+        program = programs.get(one["pid"]) if one["kind"] == "os" else None
         if program is not None:
-            ran = shorten(" ".join(program.argv), 120, placeholder=" ...")
-            line += (
-                f"; began {program.began - epoch:+.6f} s and first seen "
-                f"{program.seen - epoch:+.6f} s from the epic; ran {ran!r}"
-            )
+            line += f"; written down as {shorten(json.dumps(program), 300)}, against {epoch}"
         said.append(line)
     return "\n".join(said)
 

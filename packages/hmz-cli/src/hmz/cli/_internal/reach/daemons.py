@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 from hmz.cli._internal.model import Refused
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
     from types import TracebackType
 
     from hmz.cli._internal.reach import Route
@@ -212,7 +212,8 @@ class Unreached(RuntimeError):  # noqa: N818 -- what it is, as `Refused` is name
 
     Attributes:
       seen: How it stands, `{state, detail, version}`, where it is not up; else empty.
-      status: The error code it refused with, or 503 where it was not reached.
+      status: The error code it refused with, its hello included, or 503 where it was not
+        reached.
     """
 
     def __init__(
@@ -515,6 +516,7 @@ class Daemons:
         version: str | None = None,
         *,
         install: bool | None = False,
+        replace: bool = True,
         kind: Kind = "sdk",
     ) -> Remotes:
         """Every daemon written down, each reached as it is first asked for, until closed.
@@ -525,9 +527,10 @@ class Daemons:
           install: What is done where no `hmz` is found there: `False` installs nothing,
             `True` installs unasked, and `None` has the daemon `asking` until
             :meth:`Remotes.answer` answers it.
+          replace: Whether an `hmz` of another version there is replaced.
           kind: What whoever reaches them is, as each session's `session.hello` says it.
         """
-        return Remotes(version, install=install, kind=kind)
+        return Remotes(version, install=install, replace=replace, kind=kind)
 
 
 #: The release of uv fetched onto a host that has none, through astral's installer for it:
@@ -549,7 +552,7 @@ IDLE, CONNECTING, ASKING, INSTALLING, UP, FAILED = (
 _PATH = 'export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"; '
 
 #: What is asked of a host before anything is started there: the version of its `hmz`,
-#: whether that has `hmz daemon connect`, and whether its daemon is running -- by the process
+#: whether that has `hmz connector stdio`, and whether its daemon is running -- by the process
 #: `daemon.json` names in `hmz` of `XDG_RUNTIME_DIR`, or in `hmz-<uid>` of any temporary
 #: directory one may have been started with, or in `humanize-<uid>` there where 0.3 started it,
 #: as Humanize Desktop tells -- `unknown` where that cannot be read.
@@ -1005,10 +1008,19 @@ def _secured(
         proc.stdin.flush()
         pipe = ProcessPipe(proc, trusted=False)
         opened(pipe)
+        with _within(route, pipe, until):
+            pipe.opens()
         return pipe, until
     pipe = dial(route, timeout=OPENING)
     opened(pipe)
     # Its 30 seconds include the handshake.
+    with _within(route, pipe, until):
+        return psk.dial(pipe, key, name), until
+
+
+@contextlib.contextmanager
+def _within(route: Route, pipe: Pipe, until: float) -> Generator[None]:
+    """Closes a carrier still opening when its time is over, and says that this is why it failed."""
     late = threading.Event()
 
     def gives_up() -> None:
@@ -1018,10 +1030,12 @@ def _secured(
     timer = threading.Timer(max(until - time.monotonic(), 0), gives_up)
     timer.start()
     try:
-        return psk.dial(pipe, key, name), until
+        yield
     except Exception as why:
         if late.is_set():
             # Closed from this side: the far one refused nothing.
+            from hmz.cli._internal.reach import OPENING
+
             msg = f"{route} did not open within {OPENING:g} seconds."
             raise TimeoutError(msg) from why
         raise
@@ -1032,7 +1046,7 @@ def _secured(
 def secured(route: Route | str, secret: str = "", name: str = "") -> Pipe:
     """The carrier a route names, inside TLS keyed by the daemon's secret where it is untrusted.
 
-    What `hmz daemon connect --stdio --route` splices its standard streams to.
+    What `hmz connector stdio --route` splices its standard streams to.
 
     Args:
       route: It.
@@ -1061,6 +1075,7 @@ class _Remote:
         changed: threading.Condition,
         *,
         install: bool | None = False,
+        replace: bool = True,
         kind: Kind = "sdk",
     ) -> None:
         self.name = name
@@ -1072,6 +1087,8 @@ class _Remote:
         #: said of, after which it is as was said beforehand.
         self._install = install
         self._beforehand = install
+        #: Whether an `hmz` of another version there is replaced.
+        self._replace = replace
         self._routes: list[str] = []
         #: Set by a no, or where nobody is asked: it is not reached again by itself.
         self._declined = False
@@ -1079,6 +1096,7 @@ class _Remote:
         self._where = name
         self.state = IDLE
         self.detail = ""
+        self.status = 503
         self.there = ""
         self.entry: dict[str, Any] | None = None
         self.session: _Session | None = None
@@ -1148,6 +1166,7 @@ class _Remote:
     def _keeps(self) -> None:
         """Reaches it, holds it while it lasts, and reaches it again after a wait."""
         from hmz.cli._internal.reach import Backoff
+        from hmz.cli._internal.rpc import RpcError
 
         backoff = Backoff()
         while not self._closed.is_set():
@@ -1160,6 +1179,8 @@ class _Remote:
                 self._ends()
                 if self._closed.is_set():
                     break
+                refused = why.__cause__
+                self.status = refused.code if isinstance(refused, RpcError) else 503
                 self._says(FAILED, str(why) or type(why).__name__)
                 if self._declined:
                     # Not again by itself: when the user next asks to connect (3.8.3.9).
@@ -1245,7 +1266,8 @@ class _Remote:
         """Has the `hmz` there be this one's version, where it may be made so.
 
         A development build, version `0.0.0`, replaces none, and installs the latest release
-        where none is. None is installed where none is before the user has said to.
+        where none is. None is installed where none is before the user has said to. One of
+        another version is used as it is where it is not to be replaced.
 
         Returns:
           Why the `hmz` there is not this one's, where it is not; else "".
@@ -1267,12 +1289,14 @@ class _Remote:
         named = f"hmz=={self._version}" if pinned else "hmz"
         if not there:
             self._asked()
-        elif not pinned or there == self._version:
+        elif not (pinned and self._replace) or there == self._version:
             if found.get("connect") != "yes":
                 raise _Failed(
                     f"hmz {there} on {self._where} is too old to be reached: "
                     "it has no daemon command."
                 )
+            if pinned and there != self._version:
+                return f"hmz {there} is there, not replaced with {wanted}"
             return ""
         elif found.get("daemon") == "running":
             return f"hmz {there} there holds running epics; {wanted} waits"
@@ -1489,6 +1513,8 @@ class Remotes:
       install: What is done where no `hmz` is found over `ssh`: `False` installs
         nothing, as nobody is there to ask; `True` installs unasked; `None` has the daemon
         `asking` until :meth:`answer` answers it.
+      replace: Whether an `hmz` of another version found over `ssh`, with no epics running
+        under it, is replaced. Where not, it is used as it is, and its `detail` says so.
       kind: What whoever reaches them is: `sdk`, `cli`, `tui`, as `session.hello` says it
         of every session these open.
     """
@@ -1498,10 +1524,12 @@ class Remotes:
         version: str | None = None,
         *,
         install: bool | None = False,
+        replace: bool = True,
         kind: Kind = "sdk",
     ) -> None:
         self._version = version or _here_version()
         self._install = install
+        self._replace = replace
         self._kind: Kind = kind
         self._changed = threading.Condition()
         self._held: dict[str, _Remote] = {}
@@ -1606,6 +1634,7 @@ class Remotes:
                     self._version,
                     self._changed,
                     install=self._install,
+                    replace=self._replace,
                     kind=self._kind,
                 ),
             )
@@ -1628,4 +1657,7 @@ class Remotes:
             )
             if held.state == UP:
                 return held
-            raise Unreached(held.detail or f"{name} is not reached yet.", held.seen())
+            status = held.status if held.state == FAILED else 503
+            raise Unreached(
+                held.detail or f"{name} is not reached yet.", held.seen(), status
+            )

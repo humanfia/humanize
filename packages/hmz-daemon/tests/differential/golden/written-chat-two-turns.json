@@ -1,0 +1,568 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {},
+   "result": {
+    "counts": {},
+    "flows": [],
+    "limit": 50,
+    "offset": 0,
+    "runs": [],
+    "total": 0,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "counts": {},
+    "flows": [],
+    "limit": 50,
+    "offset": 0,
+    "runs": [],
+    "total": 0,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {
+    "status": "done"
+   },
+   "result": {
+    "counts": {},
+    "flows": [],
+    "limit": 50,
+    "offset": 0,
+    "runs": [],
+    "total": 0,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chats": [
+     {
+      "agent": "claude/claude-haiku-4-5:auto",
+      "archived": false,
+      "asking": [],
+      "began": "<time>",
+      "env": "local<root>/project",
+      "folderless": false,
+      "id": "<stamp 1>",
+      "model": "claude-haiku-4-5",
+      "permission": "workspace-write",
+      "slot": "",
+      "spent": {
+       "money": "",
+       "output_tokens": 7,
+       "seconds": "<float>",
+       "tokens": "7",
+       "worked": "<lasting>"
+      },
+      "state": "resting",
+      "title": "one",
+      "updated": "<time>",
+      "workdir": "<root>/project",
+      "workspace": "<root>/project"
+     }
+    ],
+    "limit": 50,
+    "offset": 0,
+    "total": 1
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "result": {
+    "adopted": "",
+    "agent": "claude/claude-haiku-4-5:auto",
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "auto",
+      "model": "claude-haiku-4-5",
+      "name": "Otter1",
+      "provider": "",
+      "role": "assistant",
+      "runs": "claude/claude-haiku-4-5:auto"
+     }
+    ],
+    "archived": false,
+    "asking": [],
+    "at": "<root>/data/hmz/chats/<root>-project/<stamp 1>",
+    "backed": {},
+    "backup": [],
+    "began": "<time>",
+    "earlier": 0,
+    "env": "local<root>/project",
+    "folderless": false,
+    "forked": "",
+    "id": "<stamp 1>",
+    "model": "claude-haiku-4-5",
+    "permission": "workspace-write",
+    "prefer": "",
+    "sessions": [
+     {
+      "agent": "Otter1",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "",
+      "harness": "",
+      "ident": "<uuid 1>",
+      "name": "Otter1-claude@local-<uuid 1>",
+      "parent": "",
+      "provider": "local",
+      "record": "chat.jsonl",
+      "where": "sessions/claude"
+     }
+    ],
+    "slot": "",
+    "spent": {
+     "money": "",
+     "output_tokens": 7,
+     "seconds": "<float>",
+     "tokens": "7",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "task": "one",
+    "title": "one",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.fork",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "result": {
+    "chat": "<stamp 2>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.rename",
+   "params": {
+    "chat": "<stamp 1>",
+    "title": "Another title"
+   },
+   "result": {
+    "agent": "claude/claude-haiku-4-5:auto",
+    "archived": false,
+    "asking": [],
+    "began": "<time>",
+    "env": "local<root>/project",
+    "folderless": false,
+    "id": "<stamp 1>",
+    "model": "claude-haiku-4-5",
+    "permission": "workspace-write",
+    "slot": "",
+    "spent": {
+     "money": "",
+     "output_tokens": 7,
+     "seconds": "<float>",
+     "tokens": "7",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.archive",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "result": {
+    "agent": "claude/claude-haiku-4-5:auto",
+    "archived": true,
+    "asking": [],
+    "began": "<time>",
+    "env": "local<root>/project",
+    "folderless": false,
+    "id": "<stamp 1>",
+    "model": "claude-haiku-4-5",
+    "permission": "workspace-write",
+    "slot": "",
+    "spent": {
+     "money": "",
+     "output_tokens": 7,
+     "seconds": "<float>",
+     "tokens": "7",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.list",
+   "params": {
+    "archived": true,
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chats": [
+     {
+      "agent": "claude/claude-haiku-4-5:auto",
+      "archived": true,
+      "asking": [],
+      "began": "<time>",
+      "env": "local<root>/project",
+      "folderless": false,
+      "id": "<stamp 1>",
+      "model": "claude-haiku-4-5",
+      "permission": "workspace-write",
+      "slot": "",
+      "spent": {
+       "money": "",
+       "output_tokens": 7,
+       "seconds": "<float>",
+       "tokens": "7",
+       "worked": "<lasting>"
+      },
+      "state": "resting",
+      "title": "Another title",
+      "updated": "<time>",
+      "workdir": "<root>/project",
+      "workspace": "<root>/project"
+     }
+    ],
+    "limit": 50,
+    "offset": 0,
+    "total": 1
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.unarchive",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "result": {
+    "agent": "claude/claude-haiku-4-5:auto",
+    "archived": false,
+    "asking": [],
+    "began": "<time>",
+    "env": "local<root>/project",
+    "folderless": false,
+    "id": "<stamp 1>",
+    "model": "claude-haiku-4-5",
+    "permission": "workspace-write",
+    "slot": "",
+    "spent": {
+     "money": "",
+     "output_tokens": 7,
+     "seconds": "<float>",
+     "tokens": "7",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.agent",
+   "params": {
+    "agent": "claude/claude-opus-4-5:high",
+    "chat": "<stamp 1>"
+   },
+   "result": {
+    "agent": "claude/claude-opus-4-5:high",
+    "archived": false,
+    "asking": [],
+    "began": "<time>",
+    "env": "local<root>/project",
+    "folderless": false,
+    "id": "<stamp 1>",
+    "model": "claude-opus-4-5",
+    "permission": "workspace-write",
+    "slot": "",
+    "spent": {
+     "money": "",
+     "output_tokens": 7,
+     "seconds": "<float>",
+     "tokens": "7",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "result": {
+    "adopted": "",
+    "agent": "claude/claude-opus-4-5:high",
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "claude-opus-4-5",
+      "name": "Otter1",
+      "provider": "",
+      "role": "assistant",
+      "runs": "claude/claude-opus-4-5:high"
+     }
+    ],
+    "archived": false,
+    "asking": [],
+    "at": "<root>/data/hmz/chats/<root>-project/<stamp 1>",
+    "backed": {},
+    "backup": [],
+    "began": "<time>",
+    "earlier": 0,
+    "env": "local<root>/project",
+    "folderless": false,
+    "forked": "",
+    "id": "<stamp 1>",
+    "model": "claude-opus-4-5",
+    "permission": "workspace-write",
+    "prefer": "",
+    "sessions": [
+     {
+      "agent": "Otter1",
+      "at": "<time>",
+      "backend": "claude",
+      "flow": "",
+      "harness": "",
+      "ident": "<uuid 1>",
+      "name": "Otter1-claude@local-<uuid 1>",
+      "parent": "",
+      "provider": "local",
+      "record": "chat.jsonl",
+      "where": "sessions/claude"
+     }
+    ],
+    "slot": "",
+    "spent": {
+     "money": "",
+     "output_tokens": 7,
+     "seconds": "<float>",
+     "tokens": "7",
+     "worked": "<lasting>"
+    },
+    "state": "resting",
+    "task": "one",
+    "title": "Another title",
+    "updated": "<time>",
+    "workdir": "<root>/project",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no backup target: add one in Settings."
+   },
+   "method": "chat.backup",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chats": [
+     {
+      "agent": "claude/claude-haiku-4-5:auto",
+      "archived": false,
+      "asking": [],
+      "began": "<time>",
+      "env": "local<root>/project",
+      "folderless": false,
+      "id": "<stamp 2>",
+      "model": "claude-haiku-4-5",
+      "permission": "workspace-write",
+      "slot": "",
+      "spent": {
+       "cost": 0.0,
+       "money": "$0.00",
+       "output_tokens": 0,
+       "seconds": "<float>",
+       "tokens": "0",
+       "worked": "<lasting>"
+      },
+      "state": "resting",
+      "title": "one",
+      "updated": "<time>",
+      "workdir": "<root>/project",
+      "workspace": "<root>/project"
+     },
+     {
+      "agent": "claude/claude-opus-4-5:high",
+      "archived": false,
+      "asking": [],
+      "began": "<time>",
+      "env": "local<root>/project",
+      "folderless": false,
+      "id": "<stamp 1>",
+      "model": "claude-opus-4-5",
+      "permission": "workspace-write",
+      "slot": "",
+      "spent": {
+       "money": "",
+       "output_tokens": 7,
+       "seconds": "<float>",
+       "tokens": "7",
+       "worked": "<lasting>"
+      },
+      "state": "resting",
+      "title": "Another title",
+      "updated": "<time>",
+      "workdir": "<root>/project",
+      "workspace": "<root>/project"
+     }
+    ],
+    "limit": 50,
+    "offset": 0,
+    "total": 2
+   },
+   "session": "test"
+  },
+  {
+   "case": "the record of <stamp 1>",
+   "found": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter1\"}]}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Otter1\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"Otter1-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"title\": \"Another title\"}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": true}\n{\"event\": \"set\", \"at\": \"<time>\", \"archived\": false}\n{\"event\": \"set\", \"at\": \"<time>\", \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-opus-4-5\", \"effort\": \"high\", \"provider\": \"\", \"name\": \"Otter1\"}]}\n"
+  },
+  {
+   "method": "chat.delete",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat <stamp 1>."
+   },
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chats": [
+     {
+      "agent": "claude/claude-haiku-4-5:auto",
+      "archived": false,
+      "asking": [],
+      "began": "<time>",
+      "env": "local<root>/project",
+      "folderless": false,
+      "id": "<stamp 2>",
+      "model": "claude-haiku-4-5",
+      "permission": "workspace-write",
+      "slot": "",
+      "spent": {
+       "cost": 0.0,
+       "money": "$0.00",
+       "output_tokens": 0,
+       "seconds": "<float>",
+       "tokens": "0",
+       "worked": "<lasting>"
+      },
+      "state": "resting",
+      "title": "one",
+      "updated": "<time>",
+      "workdir": "<root>/project",
+      "workspace": "<root>/project"
+     }
+    ],
+    "limit": 50,
+    "offset": 0,
+    "total": 1
+   },
+   "session": "test"
+  },
+  {
+   "case": "what is left of <stamp 1>",
+   "found": []
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 2>/chat.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter1\"}], \"title\": \"one\", \"forked\": \"<stamp 1>\"}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"Otter1\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"Otter1-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 2>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 2>\", \"message\": {\"role\": \"user\", \"content\": \"one\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 3>\", \"message\": {\"id\": \"<uuid 4>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: one\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 5>\", \"message\": {\"role\": \"user\", \"content\": \"fail: no more\"}}\n"
+  }
+ },
+ "told": []
+}

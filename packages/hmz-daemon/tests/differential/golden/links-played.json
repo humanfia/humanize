@@ -1,0 +1,626 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 403,
+    "message": "Only a runner on this daemon's own socket says hello as a runner."
+   },
+   "method": "runners.hello",
+   "params": {
+    "pid": "<int>",
+    "protocol": "4.16.0",
+    "slot": "exec:0a",
+    "started": "<time>",
+    "version": "9999.0.0",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "runner",
+     "name": "wrong"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "wrong"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "This daemon speaks protocol 4.16.0, not 3.0.0."
+   },
+   "method": "runners.hello",
+   "params": {
+    "pid": "<int>",
+    "protocol": "3.0.0",
+    "slot": "exec:0a",
+    "started": "<time>",
+    "version": "9999.0.0",
+    "workspace": "<root>/project"
+   },
+   "session": "wrong"
+  },
+  {
+   "method": "hosts.list",
+   "params": {},
+   "result": {
+    "held": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "runner",
+     "name": "wrong"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "wrong"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "This daemon speaks protocol 4.16.0, not four."
+   },
+   "method": "runners.hello",
+   "params": {
+    "pid": "<int>",
+    "protocol": "four",
+    "slot": "exec:0a",
+    "started": "<time>",
+    "version": "9999.0.0",
+    "workspace": "<root>/project"
+   },
+   "session": "wrong"
+  },
+  {
+   "method": "hosts.list",
+   "params": {},
+   "result": {
+    "held": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "runner",
+     "name": "wrong"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "wrong"
+  },
+  {
+   "method": "runners.hello",
+   "params": {
+    "pid": "<int>",
+    "protocol": "4.16.0",
+    "slot": "odd",
+    "started": "<time>",
+    "version": "9999.0.0",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "wrong"
+  },
+  {
+   "method": "hosts.list",
+   "params": {},
+   "result": {
+    "held": [
+     {
+      "pid": "<int>",
+      "slot": "odd",
+      "started": "<time>",
+      "workspace": "<root>/project"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "runner",
+     "name": "wrong"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "wrong"
+  },
+  {
+   "method": "runners.hello",
+   "params": {
+    "pid": "<int>",
+    "protocol": "4.16.0",
+    "slot": "exec:0a",
+    "started": "<time>",
+    "version": "9999.0.0",
+    "workspace": "x"
+   },
+   "result": {},
+   "session": "wrong"
+  },
+  {
+   "method": "hosts.list",
+   "params": {},
+   "result": {
+    "held": [
+     {
+      "pid": "<int>",
+      "slot": "exec:0a",
+      "started": "<time>",
+      "workspace": "x"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "runner",
+     "name": "runner"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "runner"
+  },
+  {
+   "method": "runners.hello",
+   "params": {
+    "pid": "<int>",
+    "protocol": "4.16.0",
+    "slot": "exec:0a",
+    "started": "<time>",
+    "version": "9999.0.0",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "runner"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "runner",
+     "name": "second"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "second"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "The runner of <root>/project exec:0a is held here already."
+   },
+   "method": "runners.hello",
+   "params": {
+    "pid": "<int>",
+    "protocol": "4.16.0",
+    "slot": "exec:0a",
+    "started": "<time>",
+    "version": "9999.0.0",
+    "workspace": "<root>/project"
+   },
+   "session": "second"
+  },
+  {
+   "method": "hosts.list",
+   "params": {},
+   "result": {
+    "held": [
+     {
+      "pid": "<int>",
+      "slot": "exec:0a",
+      "started": "<time>",
+      "workspace": "<root>/project"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "hosts.running",
+   "params": {},
+   "result": {
+    "running": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "hosts.status",
+   "params": {
+    "slot": "exec:0a",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "",
+    "clients": [],
+    "ended": null,
+    "epic": "",
+    "epic_kind": "",
+    "flow": "",
+    "flows": [],
+    "pending": [],
+    "pid": "<int>",
+    "protocol": "4.16.0",
+    "run": 0,
+    "slot": "exec:0a",
+    "starting": [],
+    "state": "idle",
+    "task": "",
+    "usage": null,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "slot": "exec:0a",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "exec:0a",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.claim",
+   "params": {
+    "idem": "k",
+    "role": "coder",
+    "sub": "s1"
+   },
+   "result": {
+    "claimed": "coder"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "It would not."
+   },
+   "method": "epic.release",
+   "params": {
+    "role": "coder",
+    "sub": "s1"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.status",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "",
+    "clients": [],
+    "ended": null,
+    "epic": "",
+    "epic_kind": "",
+    "flow": "",
+    "flows": [],
+    "pending": [],
+    "pid": "<int>",
+    "protocol": "4.16.0",
+    "run": 0,
+    "slot": "exec:0a",
+    "starting": [],
+    "state": "idle",
+    "task": "",
+    "usage": null,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "one: no flow is called 'one' -- the official flowverse has not been fetched yet -- fetch it from /flow"
+   },
+   "method": "epic.start",
+   "params": {
+    "flow": "one",
+    "idem": "s",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "It would not."
+   },
+   "method": "epic.say",
+   "params": {
+    "sub": "s1",
+    "text": "hello"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "It would not."
+   },
+   "method": "env.read",
+   "params": {
+    "env": "1:local",
+    "path": "a",
+    "sub": "s1"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "exec:0a is not a chat slot."
+   },
+   "method": "chat.say",
+   "params": {
+    "slot": "exec:0a",
+    "text": "hello",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "It would not."
+   },
+   "method": "hosts.env.list",
+   "params": {
+    "slot": "exec:0a",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "attempt-one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "epic": "",
+    "state": "absent",
+    "why": ""
+   },
+   "session": "test"
+  },
+  {
+   "method": "hosts.detach",
+   "params": {
+    "slot": "exec:0a",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "let_go": 1
+   },
+   "session": "test"
+  },
+  {
+   "method": "hosts.stop",
+   "params": {
+    "slot": "exec:0a",
+    "workspace": "<root>/project"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "case": "asked",
+   "found": [
+    [
+     "status",
+     {}
+    ],
+    [
+     "status",
+     {}
+    ],
+    [
+     "attach",
+     {
+      "kind": "cli",
+      "name": "test",
+      "replay": true,
+      "since": null,
+      "tag": "<tag>"
+     }
+    ],
+    [
+     "ask",
+     {
+      "client": "c1",
+      "said": {
+       "do": "claim",
+       "role": "coder"
+      }
+     }
+    ],
+    [
+     "ask",
+     {
+      "client": "c1",
+      "said": {
+       "do": "release",
+       "role": "coder"
+      }
+     }
+    ],
+    [
+     "ask",
+     {
+      "client": "c1",
+      "said": {
+       "do": "status"
+      }
+     }
+    ],
+    [
+     "ask",
+     {
+      "client": "c1",
+      "said": {
+       "do": "say",
+       "text": "hello"
+      }
+     }
+    ],
+    [
+     "ask",
+     {
+      "client": "c1",
+      "said": {
+       "do": "env.read",
+       "env": "1:local",
+       "path": "a"
+      }
+     }
+    ],
+    [
+     "env",
+     {
+      "said": {
+       "do": "hosts.env.list"
+      }
+     }
+    ],
+    [
+     "status",
+     {}
+    ],
+    [
+     "detach_all",
+     {}
+    ],
+    [
+     "close",
+     {}
+    ]
+   ]
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "client": "c1",
+     "name": "test",
+     "type": "welcome"
+    }
+   ],
+   "stands": {
+    "live": {
+     "seq": "<last>",
+     "type": "live"
+    }
+   }
+  }
+ ]
+}

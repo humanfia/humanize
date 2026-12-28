@@ -17,12 +17,12 @@ import pytest
 import tomlkit
 
 from hmz import cli
-from hmz.daemon._internal.places import config
-from hmz.runtime.epic import Epic
 from hmz.sdk import Refused
+from hmz.sdk._internal.places import config
 from hmz.sdk.client import Client
 from tests.support.doubles_daemon import hosting, project
 from tests.support.homes import QUIET
+from tests.support.records import Epic
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

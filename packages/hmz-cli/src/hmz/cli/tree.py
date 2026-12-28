@@ -7,12 +7,12 @@ add` installs are all read off the one declaration, so that none of them can say
 others do not.
 
 Every command here is a client of a daemon (:class:`hmz.sdk.client.Client`) and takes the
-same three options: `--json` for one JSON document instead of text, `--daemon` for a daemon
+same three options: `--json` for one JSON document instead of text, `--target` for a daemon
 other than this machine's, and `--no-color`. It answers with the same exit statuses: 0 done,
 1 refused by the daemon, 2 a line that cannot be read, 3 a daemon that cannot be reached,
 130 interrupted.
 
-A command that is `several` writes the same to every daemon `--daemon` names, where it names
+A command that is `several` writes the same to every daemon `--target` names, where it names
 more than one: each in turn, each answering for itself, the command ending with the highest
 status any of them ended with. Named once or not at all, it is as any other command.
 
@@ -22,14 +22,13 @@ that parsed and still cannot be read (:class:`Unread`), the workspace a line nam
 :func:`sure`).
 
 But for a command that is `local`, which asks no daemon to do anything: what it does is done
-on this machine, to this user's own files, so it takes no `--daemon`, and it is refused here or
+on this machine, to this user's own files, so it takes no `--target`, and it is refused here or
 not at all. This machine's daemon is asked at most what it reads, and one not reached is a
 refusal too.
 """
 
 from __future__ import annotations
 
-import argparse
 import io
 import json
 import sys
@@ -40,7 +39,11 @@ from typing import TYPE_CHECKING, Any, Final, NoReturn, TextIO, cast
 
 from hmz.cli._internal.words import t
 
+from .parsing import Parser, leading, parted
+from .parsing import targets as named_in
+
 if TYPE_CHECKING:
+    import argparse
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from hmz.sdk.client import Client
@@ -228,10 +231,10 @@ class Command:
     passes: Callable[[list[str]], int] | None = None
     commands: tuple[Command, ...] = ()
     local: bool = False
-    """Whether it asks no daemon to do anything: it then takes no `--daemon`, never ends
+    """Whether it asks no daemon to do anything: it then takes no `--target`, never ends
     unreached, and asks this machine's daemon at most what it reads."""
     several: bool = False
-    """Whether it writes the same to every daemon `--daemon` names, given more than once."""
+    """Whether it writes the same to every daemon `--target` names, given more than once."""
 
     def texts(self) -> Iterable[str]:
         """Every text this command and the ones under it say."""
@@ -817,7 +820,7 @@ def described(path: Sequence[str], command: Command) -> dict[str, Any]:
     return said
 
 
-class _Parser(argparse.ArgumentParser):
+class _Parser(Parser):
     """A parser that says a command's whole declaration for `--help`, and refuses in one voice."""
 
     said: Callable[[], str] | None = None
@@ -886,7 +889,7 @@ def _unreached(why: OSError) -> str:
     """What is said of a daemon that could not be reached, as every command says it."""
     from .output import unreached
 
-    return unreached(why).removeprefix("hmz: ")
+    return unreached(why)
 
 
 def _failed(call: Call | None, path: Sequence[str], code: int, message: str) -> None:
@@ -928,44 +931,57 @@ def named(words: Sequence[str]) -> tuple[tuple[str, ...], Command, list[str]]:
     return path, command, rest
 
 
-def runs(argv: Sequence[str]) -> int:
+def runs(argv: Sequence[str], before: Sequence[str] = ()) -> int:
     """Runs the command a line names, which begins with the name of one of :func:`commands`.
 
     Args:
-      argv: The words after `hmz`.
+      argv: The words after `hmz`, from that name on.
+      before: The options given before it, which mean what they mean after it.
 
     Returns:
       Its exit status.
     """
     passes = commands()[argv[0]].passes
     if passes is not None:
-        return passes(list(argv[1:]))
+        return passes([*before, *argv[1:]])
     try:
-        return _runs(argv)
+        return _runs(argv, before)
     except KeyboardInterrupt:
         # Whatever it was waiting on, letting go of its session included: nothing more is
         # said, and what a daemon holds goes on.
         return INTERRUPTED
 
 
-def _runs(argv: Sequence[str]) -> int:
+def _only_common(words: Sequence[str]) -> bool:
+    """Whether a line says nothing but options every command takes."""
+    try:
+        return not leading(words)[1]
+    except ValueError:
+        return False
+
+
+def _runs(argv: Sequence[str], before: Sequence[str]) -> int:
     """Runs a declared command, and says why where it was not done."""
     path, command, rest = named(argv)
-    plain = "--no-color" in rest
+    rest = parted(rest)
+    plain = "--no-color" in (*before, *rest)
     reads = _parser(path, command, plain=plain)
     if command.commands:
         # A group named with nothing under it is asking what there is.
-        if not rest:
+        if _only_common(rest):
             print(helps(path, command, colour=False if plain else None), end="")
             return DONE
         if not rest[0].startswith("-"):
             reads.error(t("no command named {name}", name=rest[0]))
         reads.parse_args(rest)
         reads.error(t("needs a command name"))
-    given = reads.parse_args(rest)
+    given = reads.parse_args([*before, *rest])
     if command.run is None:
         raise RuntimeError(f"{' '.join(path)} does nothing")
     targets: list[str] = getattr(given, "target", None) or []
+    if not command.several:
+        # One named after the command is in place of any before it.
+        targets = targets[named_in(before) :] or targets
     if command.several and len(targets) > 1:
         return _several(path, command, given, targets)
     call = Call(

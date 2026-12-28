@@ -301,7 +301,8 @@ def test_a_daemon_is_reached_over_tcp_and_p2p_with_its_secret(
         form.get_by_role("button", name="Add", exact=True).last.click()
         far = page.locator("[data-hmz=daemon][data-name=far]")
         expect(far.locator("[data-hmz=daemon-via]")).to_have_text("P2P")
-        assert _kept(page)[1] == {
+        (kept_as,) = [one for one in _kept(page) if one["name"] == "far"]
+        assert kept_as == {
             "name": "far",
             "routes": ["p2p"],
             "secret": gpu.secret,

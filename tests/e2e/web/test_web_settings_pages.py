@@ -17,7 +17,16 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-from tests.e2e.web.doubles_browser import ENGINES, Wire, go, kept, opened
+from hmz.sdk.client import Client
+from tests.e2e.web.doubles_browser import (
+    ENGINES,
+    Wire,
+    go,
+    kept,
+    opened,
+    settled,
+    toasted,
+)
 from tests.support.doubles_core import install
 from tests.support.doubles_web import served
 
@@ -29,8 +38,8 @@ pytestmark = [
     pytest.mark.usefixtures("daemon"),
 ]
 
-#: A daemon kept, pinned, that nothing answers where it is reached.
-_BOX = {"name": "box", "id": "a" * 52, "routes": ["tcp://127.0.0.1:9"]}
+#: A daemon kept, that nothing answers where it is reached.
+_BOX = {"name": "box", "routes": ["tcp://127.0.0.1:9"]}
 
 
 @pytest.fixture
@@ -75,7 +84,7 @@ def test_a_daemon_is_added_a_part_at_a_time(project: Path, engine: str) -> None:
         assert saved["name"] == "lab"
         assert saved["routes"] == [
             (
-                "stdio:ssh://ann@lab.example:2222?identity=~%2F.ssh%2Flab&jump=me%40jump"
+                "ssh://ann@lab.example:2222?identity=~%2F.ssh%2Flab&jump=me%40jump"
                 "&option=ServerAliveInterval%3D30"
             )
         ]
@@ -133,13 +142,14 @@ def test_a_refused_connection_is_said_where_it_happened(
     project: Path, engine: str
 ) -> None:
     with served() as site, opened(site, engine=engine) as page:
-        kept(page, _BOX)
+        # With a secret, without which a daemon reached so is not asked at all.
+        kept(page, {**_BOX, "secret": "-".join(["abcd"] * 8)})
         go(page, "/settings/daemons")
         row = page.locator("[data-hmz=daemon][data-name=box]")
         row.get_by_role("button", name="Connect").click()
         state = row.locator("[data-hmz=daemon-state]")
         expect(state).to_contain_text("failed")
-        expect(state.locator(".daemon-detail")).to_contain_text("refused")
+        expect(state.locator(".daemon-detail").last).to_contain_text("refused")
 
 
 #: The browser's notifications, as a page that was never asked sees them, granting when asked.
@@ -409,8 +419,8 @@ def test_what_else_is_done_with_an_account_is_behind_more_options(
         expect(menu.get_by_role("menuitem")).to_have_text(
             ["Refresh models", "Copy to Pi", "Remove"]
         )
-        menu.get_by_role("menuitem", name="Copy to Pi").click()
-        expect(page.locator(".toast")).to_have_text("Copied to Pi")
+        with toasted(page, "Copied to Pi"):
+            menu.get_by_role("menuitem", name="Copy to Pi").click()
         ((copied),) = wire.params("accounts.copy")
         assert copied["into"] == "pi"
 
@@ -432,6 +442,49 @@ def test_what_else_is_done_with_an_account_is_behind_more_options(
         expect(row).to_have_count(0)
         ((removed),) = wire.params("accounts.remove")
         assert (removed["cli"], removed["name"]) == ("claude", "work")
+
+
+@pytest.mark.parametrize("called", ["Pi", "Pi Agent"])
+def test_what_is_pressed_as_the_harnesses_are_named_again_is_done(
+    project: Path, engine: str, called: str
+) -> None:
+    """Named as before or otherwise, the choice pressed on gets its click."""
+    one = {
+        "cli": "claude",
+        "name": "work",
+        "way": "api-key",
+        "sets": ["KEY"],
+        "models": [],
+        "asked": None,
+        "serves": ["pi"],
+    }
+    listed = {"accounts": [one], "backends": []}
+    wire = Wire(
+        faked={
+            "accounts.list": lambda _: {"result": listed},
+            "accounts.copy": lambda _: {"result": listed},
+        }
+    )
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        go(page, "/settings/accounts")
+        page.locator("[data-hmz=account]").get_by_role(
+            "button", name="More options"
+        ).click()
+        item = page.get_by_role("menuitem", name="Copy to Pi")
+        settled(item)
+        item.hover()
+        named: dict[str, object] = {"id": "pi", "name": called, "aliases": []}
+        wire.faked["harnessdrivers.list"] = lambda _: {
+            "result": {"harness_drivers": [named]}
+        }
+        page.mouse.down()
+        page.evaluate(
+            "import('/pickers.js').then((pickers) => pickers.readHarnesses())"
+        )
+        expect(page.get_by_role("menuitem", name=f"Copy to {called}")).to_have_count(1)
+        page.mouse.up()
+        # The choice closes the menu as it is made.
+        expect(page.get_by_role("menu")).to_have_count(0)
 
 
 def test_the_daemons_own_machine_is_first_of_the_runtimes_and_cannot_be_changed(
@@ -503,7 +556,7 @@ def test_a_runtime_falls_back_to_one_picked_of_any_driver_and_is_saved(
             "button", name="Save", exact=True
         ).click()
         expect(page.locator("#runtime-name")).to_have_value("")
-        saved = wire.params("runtimes.set")[-1]
+        saved = wire.params("machines.set")[-1]
         assert saved["fallback"] == ["docker:box"]
         kept_as = page.evaluate(
             "async () => (await (await import('/api.js')).call('runtimes.list'))"
@@ -538,14 +591,14 @@ def test_a_runtime_is_written_on_the_form_its_drivers_schema_draws(
         row = page.locator("[data-hmz=runtime][data-name=box]")
         expect(row).to_contain_text("Memory 16 GiB")
         expect(row.locator("td").first).to_have_text("Docker container")
-        saved = wire.params("runtimes.set")[-1]
+        saved = wire.params("machines.set")[-1]
         assert saved["config"]["memory"] == 16 * 2**30
         assert saved["config"]["gpus"] == ["0"]
         # Every field the form has, as the form before it wrote each: the same settings.
         written = (
             Path(os.environ["XDG_CONFIG_HOME"]) / "hmz" / "settings.toml"
         ).read_text()
-        assert written.split("[runtimes.docker.box]\n", 1)[1].split("\n\n")[
+        assert written.split("[machines.docker.box]\n", 1)[1].split("\n\n")[
             0
         ].strip() == (
             'endpoint = "local"\ntls_dir = ""\ncontainer = ""\nexec_user = ""\n'
@@ -633,9 +686,8 @@ def test_a_runtime_of_a_driver_of_the_users_own_is_written_and_checked(
     project: Path, engine: str, tmp_path: Path
 ) -> None:
     """A driver hmz never shipped: called what it calls itself, its form its Config's."""
-    from hmz.runtime.envdriving import install as install_driver
-
-    install_driver(str(_toy(project / ".hmz" / "envdrivers" / "toy")))
+    with Client.local() as client:
+        client.envdrivers.install(str(_toy(project / ".hmz" / "envdrivers" / "toy")))
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         go(page, "/settings/runtimes")
@@ -667,7 +719,7 @@ def test_a_runtime_of_a_driver_of_the_users_own_is_written_and_checked(
         expect(row.locator("td").first).to_have_text("Toy cloud")
         expect(row).to_contain_text("Region north")
         expect(row).not_to_contain_text("s3cret")
-        assert wire.params("runtimes.set")[-1]["config"] == {
+        assert wire.params("machines.set")[-1]["config"] == {
             "region": "north",
             "slots": 2,
             "fast": True,
@@ -683,7 +735,7 @@ def test_a_runtime_of_a_driver_of_the_users_own_is_written_and_checked(
         form.locator("#runtime-slots").fill("5")
         form.get_by_role("button", name="Save", exact=True).click()
         expect(row).to_contain_text("Slots 5")
-        assert wire.params("runtimes.set")[-1]["config"]["token"] == "s3cret"
+        assert wire.params("machines.set")[-1]["config"]["token"] == "s3cret"
 
 
 def test_runtimes_a_driver_finds_are_brought_in(

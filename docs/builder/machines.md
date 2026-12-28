@@ -83,6 +83,8 @@ function = "__init__:train"
 
 A role without a mixin makes no requirement of that kind.
 
+On the environment a flow is given, `cpu_count`, `memory`, `gpu_count` and `gpu_memory` are what its machine has, not what the role asked for, and they are there whether or not the role declares the mixin. A flow can size its work by them, such as `await repo.exec(f"make -j{repo.cpu_count}")`. For a container, they are the limits its driver reports, and the host's own amounts where it reports none. `gpu_memory` is that of the smallest GPU. An amount that is not known reads as `1` for `cpu_count` and `0` for the others.
+
 ### How each environment handles resources
 
 Pass the environment with `-e`, such as `-e box=local/~/shop` or `-e 'box=ssh@[alex@gpu-box]/srv/shop'`. Each environment type handles these attributes differently:
@@ -195,7 +197,7 @@ hmz run -f @local/plan_then_build -a coder=claude/claude-haiku-4-5 -p budget.out
 | Another workdir on the same machine | `claude`, `codex` and `kimi` move the conversation there. Other harnesses raise `UnsupportedOperation`. |
 | On another machine | Every harness raises `UnsupportedOperation`. |
 
-Where the session's harness runs does not move: a turn whose `harness_runtime` asks for another place than the session's first turn raises `UnsupportedOperation` too. See [Where the harness runs](turns.md#where-the-harness-runs).
+Where the session's harness runs does not move: a turn whose `harness_env` asks for another place than the session's first turn raises `UnsupportedOperation` too. See [Where the harness runs](turns.md#where-the-harness-runs).
 
 A refused turn leaves the session in its previous environment. Catch `UnsupportedOperation` to run the turn in the old environment, or call `spawn()` for a new session and run that in the new one. See [Branch a conversation](branching.md) to explore multiple paths, and [Worktrees, clones and scratch](worktrees.md) for worktrees.
 
@@ -262,6 +264,8 @@ Pass keyword arguments to construct a frozen `AnchorConfig`. These match the opt
 | `brings` | `()` | Native: `(VARIABLE/PATH, local directory)` files retrieved from a projected directory after the turn. |
 | `tells` | `""` | Native: local directory written with the target paths of projected variables. |
 | `home` | `None` | Virtual home directory for the CLI. |
+| `paths` | `()` | Directories put first on the CLI's `PATH`, on the machine it runs on. |
+| `target_paths` | `()` | Native: directories put ahead of the target's own `PATH`, each absolute or `~/...`. |
 | `installs` | `""` | Installation command shown in the `NotInstalled` error. |
 
 Read `config.capabilities` to inspect the connection mode without connecting: `anchor:supervised`, `anchor:native-cli`, and `anchor:afar` when the harness runs remotely.
@@ -278,14 +282,13 @@ Set `machine` on an `AgentConfig` (from `hmz.coganchor.agents`) below the flow A
 | `SwarmConfig` | A new swarm service. |
 | `SlurmConfig` | A new Slurm job. |
 
-Call `allocations(endpoint="local")` to list running Humanize Docker containers as `Allocation` objects (`name`, `cpus`, `memory`, `gpus`, `labels`). Inspect other drivers with `services()` and `nodes()` on `swarm`, `allocations()` on `apple_container`, and `jobs()` on `slurm`. For Docker, `info(endpoint)` returns what the daemon reports, and `gpus_listed()` and `gpus_usable()` read its GPUs; `apple_container.status()` reports this Mac's container system, and `apple_container.capacity(status)` reads the CPUs and memory it can hand out from that. Read `capabilities` on a machine config to see what it promises before anything starts: `remote`, `isolated`, `managed`, and `linux` or `darwin`, plus the anchor's own words. To support a custom machine type, subclass `MachineConfig` (implement `create()`) and `MachineBase` (implement `start()` to return an `AnchorConfig`, and `stop()`).
+Each kind of machine has a module of its own under `hmz.coganchor.machines`: `docker`, `swarm`, `apple_container` and `slurm`. Call `docker.allocations(endpoint="local")` to list running Humanize Docker containers as `Allocation` objects (`name`, `cpus`, `memory`, `gpus`, `labels`). Inspect other drivers with `services()` and `nodes()` on `swarm`, `allocations()` on `apple_container`, and `jobs()` on `slurm`. For Docker, `info(endpoint)` returns what the daemon reports, and `gpus_listed()` and `gpus_usable()` read its GPUs; `apple_container.status()` reports this Mac's container system, and `apple_container.capacity(status)` reads the CPUs and memory it can hand out from that. Read `capabilities` on a machine config to see what it promises before anything starts: `remote`, `isolated`, `managed`, and `linux` or `darwin`, plus the anchor's own words. To support a custom machine type, subclass `MachineConfig` (implement `create()`) and `MachineBase` (implement `start()` to return an `AnchorConfig`, and `stop()`).
 
 ## Good to know
 
 - Containers and jobs also start before the flow's first line, so a refusal uses zero tokens.
 - Setting `CUDA_VISIBLE_DEVICES` to an empty string on `local` or `ssh` reports 0 GPUs.
 - A `docker` runtime attached to an already-running container ignores `image`.
-- A `LocalEnv` role always uses the local workspace; passing a remote environment to a callee's `LocalEnv` role raises `CapabilityMissing`.
+- A `LocalEnv` role is where the flow runs: this machine, unless `--flow-env` puts the flow on another or `-e` the role. A callee's `LocalEnv` role takes an environment on any machine, if the role you pass has `ShellEnvMixin`, `FilesEnvMixin`, `TemporaryClonedDirEnvMixin` and `ScratchDirEnvMixin`.
 - A `litellm` agent ignores the default environment, and raises `UnsupportedOperation` for an environment given to its turn.
 - Running an agent's CLI on a different machine from its workspace raises `UnsupportedOperation` if [project settings](../user/sandbox.md#project-settings-on-a-different-machine) such as Claude Code's hooks or `env` would act on the CLI's machine.
-- In tests, `run_fake` provides a large enough fake machine for any omitted role. Pass `FakeEnvDriver(gpu_count=0)` to trigger `ResourceUnmet`. See [Test a flow](testing.md).

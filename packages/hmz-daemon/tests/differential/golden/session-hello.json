@@ -1,0 +1,237 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "x"
+    },
+    "protocol": "4.0.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "v0"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "x"
+    },
+    "protocol": "4.16.9"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "v1"
+  },
+  {
+   "error": {
+    "code": 426,
+    "data": {
+     "protocol": "4.16.0"
+    },
+    "message": "held for frontends by a newer Humanize; `hmz` of it reads it"
+   },
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "x"
+    },
+    "protocol": "3.99.0"
+   },
+   "session": "v2"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "session.hello takes protocol as a version."
+   },
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "x"
+    },
+    "protocol": "four"
+   },
+   "session": "v3"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "session.hello takes protocol as a version."
+   },
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "x"
+    },
+    "protocol": "4.16"
+   },
+   "session": "v4"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "session.hello takes protocol as a version."
+   },
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "x"
+    },
+    "protocol": ""
+   },
+   "session": "v5"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "session.hello needs client."
+   },
+   "method": "session.hello",
+   "params": {
+    "protocol": "4.16.0"
+   },
+   "session": "odd"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "session.hello takes client as object."
+   },
+   "method": "session.hello",
+   "params": {
+    "client": "x",
+    "protocol": "4.16.0"
+   },
+   "session": "odd"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "session.hello takes client as {name, kind}."
+   },
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": 1
+    },
+    "protocol": "4.16.0"
+   },
+   "session": "odd"
+  },
+  {
+   "error": {
+    "code": -32600,
+    "message": "This session has already said hello."
+   },
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "x"
+    },
+    "protocol": "4.16.0"
+   },
+   "session": "odd"
+  },
+  {
+   "error": {
+    "code": 403,
+    "message": "Only Ai-chan says hello as ai-chan."
+   },
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "ai-chan",
+     "name": "x"
+    },
+    "protocol": "4.16.0"
+   },
+   "session": "ai"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "twice"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "twice"
+  },
+  {
+   "error": {
+    "code": -32600,
+    "message": "This session has already said hello."
+   },
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "y"
+    },
+    "protocol": "4.16.0"
+   },
+   "session": "twice"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

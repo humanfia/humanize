@@ -354,6 +354,23 @@ def test_stopping_cancels_the_job_once(runs: Runs, handshake: Handshake) -> None
     assert machine.job == ""
 
 
+def test_a_job_that_is_not_cancelled_is_told_of_and_cancelled_again(
+    runs: Runs, handshake: Handshake
+) -> None:
+    a_cluster(runs, "RUNNING")
+    machine = SlurmConfig(workspace="/w").create()
+    machine.start()
+    runs.on("scancel", status=1, err="Unable to contact slurm controller")
+
+    assert "Unable to contact" in (machine.stop() or "")
+    assert machine.job == "42"
+
+    runs.on("scancel", status=1, err="Kill job error on job id 42: Invalid job id")
+    assert machine.stop() is None
+    assert machine.job == ""
+    assert len(runs.called("scancel", "42")) == 2
+
+
 def test_the_road_to_a_job_is_a_step_of_it_reached_by_srun() -> None:
     road = Road.to(Target.parse("slurm://42"))
 

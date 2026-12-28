@@ -7,6 +7,7 @@ The flow menu (`/flow`) and what it is saved with, a flow started on what was ty
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -99,15 +100,20 @@ class _Flows(_Chats):
         open is closed, which is the backend's process going. What the flow gets back is a
         turn that failed, the same thing it would have got had the agent fallen over by itself.
 
-        And the run reads as over from here, whatever is still unwinding behind it: nothing
-        is left that a turn could still be running in, so nothing is left spinning at the
-        person who has just asked twice for it to stop.
+        The run is stopping until its host says it ended: the flow has a while to unwind, and
+        whoever starts another meanwhile knows that this one goes on. No key is left to do
+        anything about it, though, so the next press is the one that leaves.
         """
-        if self._stopping is not None:
-            self._forcing.add(self._stopping)
-        self._stopping = None
+        if (run := self._stopping) is None:
+            return
+        self._forcing.add(run)
         self._presses = 0
-        self._asks("force", then=self._forced)
+        # One that was not forced after all can be yet.
+        self._asks(
+            "force",
+            then=self._forced,
+            refused=lambda: self._forcing.discard(run),
+        )
 
     def _forced(self, answer: dict[str, Any]) -> None:
         """Says how many conversations forcing a run closed under their turns.
@@ -459,7 +465,7 @@ class _Flows(_Chats):
             return
         # A path is a flow of your own, which `/flow` takes as well as a name it offers.
         path = "/" in named and await asyncio.to_thread(
-            lambda: Path(named).expanduser().exists()
+            lambda: os.path.exists(Path(named).expanduser())  # noqa: PTH110 -- `Path` raises on 3.13
         )
         # The flows on offer, as this machine's daemon lists them, off the screen's thread:
         # one not reached is said so, and nothing is chosen.
@@ -1010,7 +1016,8 @@ class _Flows(_Chats):
             envs={
                 role: spec
                 for role, spec in self._envs.items()
-                if self._declared is None or role in self._declared.places
+                if self._declared is None
+                or role in (*self._declared.places, *self._declared.own)
             },
             params=self._params.model_dump(mode="json")
             if self._params is not None

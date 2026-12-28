@@ -27,14 +27,21 @@ PROT = ROOT / "protocol"
 #: with the units of `protocol/` that program is.
 PROGRAMS = {
     ROOT / "packages" / "hmz-flowrt" / "src" / "hmz": ("flow",),
-    ROOT / "packages" / "hmz-daemon" / "src" / "hmz": (
+    ROOT / "packages" / "hmz-daemon" / "src": (
         "daemon",
         "connector",
         "envdriver",
         "harnessdriver",
         "sdk",
     ),
-    ROOT / "packages" / "hmz-coganchor" / "src" / "hmz": ("coganchor", "daemon"),
+    # The library and the driver host still hold code that only the daemon ran, such as
+    # fetching the price list, which its manifest states.
+    ROOT / "packages" / "hmz-drivers" / "src": (
+        "daemon",
+        "envdriver",
+        "harnessdriver",
+        "coganchor",
+    ),
     ROOT / "packages" / "hmz-connector" / "src": ("connector",),
     ROOT / "packages" / "hmz-cli" / "src" / "hmz": ("cli", "daemon", "connector"),
     ROOT / "packages" / "hmz-tui" / "src" / "hmz": (
@@ -49,7 +56,11 @@ PROGRAMS = {
         "connector",
     ),
     ROOT / "packages" / "hmz-web" / "src" / "hmz": ("web", "daemon", "connector"),
-    ROOT / "packages" / "hmz-coganchor" / "src": ("coganchor",),
+    ROOT / "packages" / "hmz-coganchor" / "src": (
+        "coganchor",
+        "daemon",
+        "harnessdriver",
+    ),
     ROOT / "packages" / "hmz-desktop" / "src-tauri" / "src": ("desktop",),
 }
 SOURCES = tuple(PROGRAMS)
@@ -76,6 +87,8 @@ VARIABLE = re.compile(
 
 #: The names only a test module inside a source file spells, and why none is a variable hmz reads.
 TESTS_ONLY = {
+    "HMZ_DAEMON": "a name no worker of a flow elsewhere may be started with, as its test sees",
+    "HMZ_TEST_CRAMPED": "where a test is at work that is run again with little room for a file",
     "HUMANIZE_X": "a variable a `coganchor` test hands a session, to see it passed through",
 }
 
@@ -89,6 +102,7 @@ HOST = re.compile(r"https?://(?:[^@/\s\"'`]+@)?([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)
 #: The hosts the code spells that no hmz process connects to, and why.
 NOT_CONNECTED = {
     "www.w3.org": "the SVG namespace of the page's drawings, an identifier and not a destination",
+    "json-schema.org": "the name of the dialect a tool's schema in a test is of, and not fetched",
     "example.com": "an example in the text the interfaces show",
     "llm.example.org": "an example in the help of `hmz account add`",
     "llm2.example.org": "an example in the help of `hmz account add`",
@@ -107,7 +121,26 @@ NOT_CONNECTED = {
     "cli.devin.ai": "the install command of `devin`, shown to the user",
     # A link to the docs shown to the user or copied with diagnostics, which hmz never fetches.
     "humanfia.ai": "the documentation link shown to the user in daemon failure diagnostics",
+    # What pydantic ends its words with, which a refused budget is answered in.
+    "errors.pydantic.dev": "the help an error of validation names, shown to the user",
 }
+
+#: The hosts an item of a manifest lists by what they are rather than by name: the providers a
+#: litellm account may be of, each connected to only for a turn under an account of it.
+LISTED_AS: dict[str, str] = dict.fromkeys(
+    (
+        "aiplatform.googleapis.com",
+        "api.anthropic.com",
+        "api.deepseek.com",
+        "api.groq.com",
+        "api.mistral.ai",
+        "api.openai.com",
+        "api.x.ai",
+        "generativelanguage.googleapis.com",
+        "openrouter.ai",
+    ),
+    "https://{account:provider}:443",
+)
 
 
 def _manifest(unit: str) -> dict[str, Any]:
@@ -231,7 +264,11 @@ def test_every_host_the_code_connects_to_is_listed() -> None:
             found.lower().rstrip(".")
             for found in HOST.findall(path.read_text(errors="replace"))
         }
-        if host not in NOT_CONNECTED and host not in listed[_program(path)]
+        # No name under `.test` leads anywhere (RFC 2606): the tests within a source file use them.
+        if not host.endswith(".test")
+        and host not in NOT_CONNECTED
+        and host not in listed[_program(path)]
+        and str(LISTED_AS.get(host, host)) not in listed[_program(path)]
     }
 
     assert not missing, (
@@ -242,3 +279,16 @@ def test_every_host_the_code_connects_to_is_listed() -> None:
 @pytest.mark.parametrize("host", sorted(NOT_CONNECTED))
 def test_a_host_not_connected_to_is_still_spelled(host: str) -> None:
     assert host in _hosts(), f"{host} is spelled nowhere: drop it from NOT_CONNECTED"
+
+
+def test_every_host_listed_by_what_it_is_is_one_the_code_spells() -> None:
+    spelled = {
+        found.lower().rstrip(".")
+        for path in _sources()
+        if _program(path) in CONNECTING
+        for found in HOST.findall(path.read_text(errors="replace"))
+    }
+
+    unspelled = sorted(set(LISTED_AS) - spelled)
+
+    assert not unspelled, f"no program spells {unspelled}: drop them from LISTED_AS"

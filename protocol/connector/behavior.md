@@ -91,6 +91,82 @@ WHEN `hmz-connector tcp` or `hmz-connector p2p` receives `SIGINT` or `SIGTERM`, 
 - **WHEN** `SIGTERM` is delivered to the process
 - **THEN** the connector closes its listeners and active carriers and exits with status `0`
 
+### Requirement: REQ-CON-007 Sockets with long paths
+
+WHERE the system is Linux, the connector SHALL reach a daemon's socket whatever the length of its path.
+
+#### Scenario: A deep machine directory
+- **GIVEN** a daemon whose socket has a path of 150 bytes
+- **WHEN** `hmz-connector stdio` is started with the same environment
+- **THEN** it reaches that daemon
+
+### Requirement: REQ-CON-008 Proxies named in small letters
+
+WHERE a proxy variable is set in small letters and not in capitals, the connector SHALL take it for every signaling medium as it takes the one in capitals, but leave aside, with one line of warning, one that names neither an `http` nor an `https` proxy.
+
+#### Scenario: Only the small name is set
+- **GIVEN** `https_proxy` naming a proxy, and none of the names in capitals set
+- **WHEN** `hmz-connector` looks for the other side over nostr, WebTorrent and IPFS
+- **THEN** each of its `https` and `wss` connections is asked of that proxy
+
+#### Scenario: Both names are set
+- **GIVEN** `HTTPS_PROXY` and `https_proxy` naming two proxies
+- **WHEN** such a connection is made
+- **THEN** it is asked of the one `HTTPS_PROXY` names
+
+#### Scenario: A small name of a socks proxy
+- **GIVEN** `all_proxy=socks5://127.0.0.1:1080` and no other proxy variable set
+- **WHEN** `hmz-connector` looks for the other side over nostr, WebTorrent and IPFS
+- **THEN** its connections go straight, and its log has one line of warning that names `all_proxy` and not its value
+
+#### Scenario: A socks proxy named in capitals
+- **GIVEN** `ALL_PROXY=socks5://127.0.0.1:1080` and no other proxy variable set
+- **WHEN** a connection of nostr, WebTorrent or IPFS is to be made
+- **THEN** it is refused, saying that only http and https proxies are supported, and none goes straight
+
+### Requirement: REQ-CON-009 Python that starts the daemon
+
+WHEN `hmz-connector stdio` starts this machine's daemon, the connector SHALL start it with the `hmz` of the Python `HMZ_PYTHON` names, where it is unset of the one `HMZ_PYTHON_FOUND` names or, where both are, with the `hmz` found on `PATH`.
+
+#### Scenario: Filled in by hmz connector
+- **GIVEN** `HMZ_PYTHON_FOUND` naming a Python with `hmz`, `HMZ_PYTHON` unset, no `hmz` on `PATH`, and no daemon running
+- **WHEN** `hmz-connector stdio` is started
+- **THEN** the daemon is started, with no `HMZ_PYTHON`
+
+#### Scenario: Named by the user
+- **GIVEN** `HMZ_PYTHON` and `HMZ_PYTHON_FOUND` naming two Pythons, each with `hmz`, and no daemon running
+- **WHEN** `hmz-connector stdio` is started
+- **THEN** the daemon is started with the `hmz` of the one `HMZ_PYTHON` names, and has `HMZ_PYTHON` as the user set it
+
+#### Scenario: Neither set
+- **GIVEN** neither variable set, an `hmz` on `PATH`, and no daemon running
+- **WHEN** `hmz-connector stdio` is started
+- **THEN** the daemon is started with that `hmz`
+
+### Requirement: REQ-CON-010 The home where HOME is unset
+
+WHERE `HOME` is unset, WHEN `hmz-connector` looks for its configuration or data directory in the home, `hmz-connector` SHALL take the home that `/etc/passwd` has of the user it runs as.
+
+#### Scenario: A listener without HOME
+- **GIVEN** a user whose home in `/etc/passwd` is `/home/dana`, and a secret in `/home/dana/.local/share/hmz/secrets.json`
+- **WHEN** that user starts `hmz-connector tcp 127.0.0.1:0` with `HOME` and every XDG variable unset
+- **THEN** the connector binds a port and announces it on `stdout`
+
+#### Scenario: HOME set
+- **GIVEN** the same user, and a secret in `/srv/other/.local/share/hmz/secrets.json` alone
+- **WHEN** that user starts `hmz-connector tcp 127.0.0.1:0` with `HOME` as `/srv/other` and every XDG variable unset
+- **THEN** the connector binds a port and announces it on `stdout`
+
+#### Scenario: An empty home
+- **GIVEN** a user whose home in `/etc/passwd` is empty, or `HOME` set but empty
+- **WHEN** `hmz-connector` looks for `secrets.json` with `XDG_DATA_HOME` unset
+- **THEN** it reads `/.local/share/hmz/secrets.json`
+
+#### Scenario: A user without an entry
+- **GIVEN** a user number that `/etc/passwd` does not have, and `HOME` unset
+- **WHEN** `hmz-connector` looks for `secrets.json` with `XDG_DATA_HOME` unset
+- **THEN** it reads `/.local/share/hmz/secrets.json`
+
 ## Invariants
 
 ### Invariant: INV-CON-001 Stdout framing integrity

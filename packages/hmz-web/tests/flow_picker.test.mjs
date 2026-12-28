@@ -39,6 +39,34 @@ test('the picker says None until a flow is picked, and is named by what it picks
   picker.node.remove()
 })
 
+test('a name cut short is said whole where the picker is pointed at, and one that is not says nothing', async () => {
+  globalThis.Element = body.constructor
+  await import('../src/hmz/web/static/ui.js')
+  const picker = flowPicker({ rows: () => [] })
+  const row = under(picker.node)
+  const name = picker.button.querySelector('[data-part=flow]')
+  /** The tip of the picker, once the pointer has come to it and rested. */
+  const pointed = async (at) => {
+    const told = Object.assign(new Event('pointerover'), { clientX: at, clientY: 1 })
+    // The words on it take no pointer: it is the picker that is pointed at.
+    Object.defineProperty(told, 'target', { value: picker.button })
+    document.dispatchEvent(told)
+    await new Promise((done) => setTimeout(done, 300))
+    return document.querySelector('.tip')?.textContent ?? null
+  }
+  try {
+    picker.set('goal')
+    Object.assign(name, { clientWidth: 100, scrollWidth: 100 })
+    assert.equal(await pointed(1), null)
+    picker.set('@local/a_flow_of_a_long_name')
+    name.scrollWidth = 300
+    assert.equal(await pointed(2), '@local/a_flow_of_a_long_name')
+  } finally {
+    dismiss('route')
+    row.remove()
+  }
+})
+
 test('pressed, the picker opens the menu its form makes, and a row of it picks', () => {
   const picked = []
   const picker = flowPicker({ rows: (close) => [choice({ label: 'goal', act: () => picked.push('goal'), close }), choice({ label: 'rlcr', act: () => picked.push('rlcr'), close })] })

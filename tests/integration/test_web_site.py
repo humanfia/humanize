@@ -23,7 +23,7 @@ from hmz.web._internal.places import state
 from tests.support.doubles_daemon import WAITS, written
 from tests.support.doubles_web import PATIENCE, Browser, served
 
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon")
 
 

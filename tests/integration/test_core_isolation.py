@@ -13,7 +13,8 @@ import tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-import hmz.daemon._internal.places as _hmz_places
+import hmz.sdk._internal.places as _hmz_places
+from tests.support import daemons
 from tests.support.homes import QUIET, home_of
 
 if TYPE_CHECKING:
@@ -79,6 +80,7 @@ def test_a_tests_home_directory_and_path_are_undone_to_the_suites(
     )
     searched = os.environ["PATH"].split(os.pathsep)
     assert set(searched) <= {
+        *daemons.path().split(os.pathsep),
         str(Path(sys.executable).parent),
         "/usr/bin",
         "/bin",

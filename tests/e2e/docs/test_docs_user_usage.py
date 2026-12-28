@@ -26,14 +26,12 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import expect
 
-from hmz.coganchor import prices
-from hmz.daemon._internal.rpc.errors import RpcError
-from hmz.runtime.kept import Runs
 from tests.e2e.docs import shots
 from tests.e2e.docs.conftest import AGENT, MODEL
 from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import screen, shows, until
 from tests.support.homes import setting
+from tests.support.kept import Runs
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -51,7 +49,7 @@ _TASK = "Add a discount code to checkout"
 _OPUS = "claude/claude-opus-4-1"
 
 
-def _priced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *models: str) -> None:
+def _priced(tmp_path: Path, *models: str) -> None:
     """Stages a price list for some of the stand-in's models."""
     at = tmp_path / "prices.json"
     at.write_text(
@@ -80,25 +78,18 @@ def _priced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *models: str) -> No
         )
     )
     setting("prices", value=str(at))
-    # One list is held per process: a scene run after another reads its own, not the last's.
-    # A fetch an earlier scene left going lands after this one's list is set, and serves
-    # the list it fetched in its place: it is let land first.
-    vars(prices)["_idle"].wait(60)
-    monkeypatch.setattr(prices, "_listing", None)
-    monkeypatch.setattr(prices, "_read_from", None)
-    monkeypatch.setattr(prices, "_tried", {})
 
 
 @pytest.fixture
-def priced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def priced(tmp_path: Path) -> None:
     """A price for both of the stand-in's models."""
-    _priced(tmp_path, monkeypatch, MODEL, "claude-opus-4-1")
+    _priced(tmp_path, MODEL, "claude-opus-4-1")
 
 
 @pytest.fixture
-def half_priced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def half_priced(tmp_path: Path) -> None:
     """A price for one of the stand-in's models, and none for the other."""
-    _priced(tmp_path, monkeypatch, MODEL)
+    _priced(tmp_path, MODEL)
 
 
 #: What the agent says of the task, round after round.
@@ -145,22 +136,6 @@ def _earlier(world: World, name: str, days: int) -> None:
     at.rename(at.with_name(f"{day:%Y%m%d}T{stamp[2]}"))
 
 
-def _epic(world: World, flow: str, task: str, **budget: float) -> str:
-    """Runs an epic to its end, once the one before it has let go of the project's slot.
-
-    An epic its budget ended is said to have ended a moment before its host is free again,
-    and one started in that moment is refused.
-    """
-    deadline = time.monotonic() + 60
-    while True:
-        try:
-            return world.epic(flow, task, budget=budget or None)
-        except RpcError as refused:
-            if "already running" not in str(refused) or time.monotonic() > deadline:
-                raise
-            time.sleep(0.5)
-
-
 def _week(world: World) -> str:
     """A week of work in the project: chats and epics of three flows, today's chat last.
 
@@ -201,24 +176,23 @@ def _week(world: World) -> str:
         }
     )
     then = [
-        (_epic(world, "ralph_loop", _TASK, output_tokens=700), 5),
+        (world.epic("ralph_loop", _TASK, budget={"output_tokens": 700}), 5),
         (world.chat("What does an empty cart come to?"), 4),
-        (_epic(world, "goal", "Show prices with a currency symbol"), 3),
+        (world.epic("goal", "Show prices with a currency symbol"), 3),
         (
-            _epic(
-                world,
+            world.epic(
                 "ralph_loop",
                 "Test the discount code at its edges",
-                output_tokens=400,
+                budget={"output_tokens": 400},
             ),
             2,
         ),
-        (_epic(world, "rlar", "Refuse a discount code past its date"), 1),
-        (_epic(world, "goal", "Keep prices in whole cents"), 1),
+        (world.epic("rlar", "Refuse a discount code past its date"), 1),
+        (world.epic("goal", "Keep prices in whole cents"), 1),
     ]
     for name, days in then:
         _earlier(world, name, days)
-    _epic(world, "rlar", "Take a discount code whatever its case")
+    world.epic("rlar", "Take a discount code whatever its case")
     return world.chat("How does checkout work?", "Where would a discount code go?")
 
 
@@ -319,7 +293,7 @@ def test_the_spending_of_an_epic_going_with_a_model_nobody_prices(
     name = _going(world, "rlar", {"actor": _OPUS, "reviewer": AGENT})
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         table = page.locator("[data-hmz=spending]")
         expect(table).to_contain_text("Haiku", timeout=90_000)
         expect(table).to_contain_text("Opus", timeout=90_000)
@@ -368,7 +342,7 @@ async def test_the_tally_of_an_epic_and_the_usage_page_in_the_terminal(
         # -- an epic going: the readout over the editor, and the monitor ------------
         from pathlib import Path as _Path
 
-        from hmz.runtime.settings import Settings
+        from tests.support.kept import Settings
 
         Settings(_Path.cwd()).remember(
             "rlar",

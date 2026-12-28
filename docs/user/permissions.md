@@ -66,7 +66,7 @@ A chat started with no folder works in a directory of its own. For that chat, **
 
 ### In the terminal
 
-Chats started in `hmz` use `workspace-write`. You cannot change the preset in the terminal interface. To use another preset, change it on the chat's chip in the app, then resume the chat in the terminal.
+Chats start with **Edit this folder**. To start with another preset, press <kbd>ctrl+n</kbd> for the New chat page and pick one under **Permissions**. To change the preset of the chat that is open, press <kbd>ctrl+g</kbd> for **Details**, press <kbd>enter</kbd> on **Permissions** and pick one.
 
 ![A chat in the terminal interface asked to write one file in its folder and one outside: the first is written, the second refused](/shots/user-permissions-terminal.svg)
 

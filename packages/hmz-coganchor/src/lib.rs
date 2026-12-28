@@ -25,6 +25,7 @@ pub mod controller;
 pub mod detach;
 pub mod exit;
 pub mod fence;
+pub mod killing;
 pub mod log;
 pub mod net;
 pub mod node;

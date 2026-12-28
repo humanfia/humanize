@@ -194,14 +194,7 @@ fn environ(env: &[(OsString, OsString)]) -> Meta {
 
 /// This machine's home, as `os.path.expanduser("~")` finds it.
 fn home() -> String {
-    match std::env::var_os("HOME") {
-        Some(home) if home.is_empty() => "/".into(),
-        Some(home) => json::from_os(&home),
-        None => nix::unistd::User::from_uid(nix::unistd::getuid())
-            .ok()
-            .flatten()
-            .map_or_else(|| "/".into(), |user| json::from_os(user.dir.as_os_str())),
-    }
+    json::from_os(&crate::fence::wrap::home_of(std::env::var_os("HOME")))
 }
 
 /// A sign-in that refreshes itself, as it was put on the target for one turn (`_Lent`).

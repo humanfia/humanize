@@ -5,7 +5,7 @@ description: Look up every address, shortcut and stored key of the page, the bri
 
 # Page addresses and shortcuts
 
-Use this reference for the page that `hmz web` serves and that Humanize Desktop shows: its addresses, keyboard shortcuts, browser storage keys, the face bridge, and the three endpoints behind it. To learn how to use the page, see [The browser page](../user/web.md).
+Use this reference for the page that `hmz web` serves and that Humanize Desktop shows: its addresses, keyboard shortcuts, browser storage keys, the face bridge, and the four endpoints behind it. To learn how to use the page, see [The browser page](../user/web.md).
 
 ## Addresses
 
@@ -89,6 +89,7 @@ The page stores its layout, appearance, and remote daemons in the browser, never
 | `hmz-next-dismissed` | The waiting chats dismissed from the new chat page. |
 | `hmz-panel` | Whether the side panel of an epic is open. |
 | `hmz-chat-panel` | Whether the side panel of a chat is open. |
+| `hmz-flow-panel` | Whether the **Flow setup** panel of the New epic page is open. |
 | `hmz-shape` | `list` when an epic's agents are drawn as a list. Absent for the graph. |
 | `hmz-seen` | The questions you have looked at (the last 500). |
 | `hmz-owed` | What each chat last waited on you for. |
@@ -148,15 +149,15 @@ The page enforces these rules on a face:
 - Form submissions and links to other documents do nothing inside a face; always answer through `hmz.submit`.
 - A face can import the page's libraries under `/vendor/` as modules, but cannot reach any other host.
 
-## Bridges
+## Endpoints
 
-`hmz web` serves the page's static files and three endpoints: `/here`, `/rpc`, and `/dial`. The page does everything else with a daemon through the two WebSockets. See the [CLI reference](cli.md) for the command flags.
+`hmz web` serves the page's static files and four endpoints: `/here`, `/rpc`, `/dial` and `/artifacts/`. The page does everything else with a daemon through the two WebSockets. See the [CLI reference](cli.md) for the command flags.
 
 ![The page reaches the local daemon through /rpc and a remote daemon through /dial](/diagrams/reference-web-2.svg)
 
 ### Admission
 
-`hmz web` answers only loopback connections from this machine and prints its entry address on startup:
+`hmz web` answers only loopback connections from this machine, unless `--host` gives it another address to listen on, and prints its entry address on startup:
 
 ```text
 hmz web: http://127.0.0.1:<port>/?key=<key>
@@ -166,16 +167,17 @@ hmz web: http://127.0.0.1:<port>/?key=<key>
 | --- | --- |
 | `GET /?key=<key>` | `303` to `/`, and sets the cookie `hmz-<port>` to the key, `HttpOnly` and `SameSite=Strict`. A wrong key gets `403`. |
 | The page's files | Served without the cookie. They hold nothing of your runs. |
-| `/here`, `/rpc`, `/dial` | Need the cookie, and a request made by the server's own page. |
+| `/here`, `/rpc`, `/dial`, `/artifacts/` | Need the cookie, and a request made by the server's own page. |
 
 `hmz web` generates a new key on every start. It refuses invalid requests with `{"error": "<one sentence>"}`, checking in this order:
 
 | Status | When | `error` |
 | --- | --- | --- |
-| `403` | The connection is not from a loopback address. | `Open the address hmz web printed, on the machine it runs on.` |
+| `403` | The connection is not from a loopback address, while `hmz web` listens on loopback. | `Open the address hmz web printed, on the machine it runs on.` |
+| `403` | `--allow-host` was given and `Host` matches none of the hosts it names. | `This Host header is not allowed by hmz web.` |
 | `403` | `GET /?key=` with a wrong key. | `That key is not this server's: open the address hmz web printed.` |
 | `401` | An endpoint asked without the cookie. The page then shows `This browser is not let in.` | `Open the address hmz web printed to let this browser in.` |
-| `403` | An endpoint asked by another page: `Sec-Fetch-Site` is not `same-origin`, or, with no `Sec-Fetch-Site`, `Origin` does not match `Host` over `http`. | `Use this server's own page to make this request.` |
+| `403` | An endpoint asked by another page: `Sec-Fetch-Site` is not `same-origin`, or, with no `Sec-Fetch-Site`, `Origin` is neither the address asked, over `http` or `https`, nor one that `--origin` or `--allow-host` names. | `Use this server's own page to make this request.` |
 | `405` | Any method other than `GET`. | `Only the page's own files are here.` |
 | `400` | `/rpc` or `/dial` asked without a WebSocket upgrade. | `Open this as a WebSocket.` |
 | `404` | A path that is not one of the page's files. | `There is nothing here by that name.` |
@@ -234,8 +236,29 @@ While the state is `asking`, answer with one JSON text message:
 | `1008` | `<route> is not a route.` | `route` cannot be read as a route. |
 | `1008` | `<route> is not dialed here.` | A `unix:` route, which `/rpc` covers. |
 | `1008` | `<route> needs the secret of the daemon it reaches.` | The first message of a `tcp` or `p2p` route was not `{"secret": "…"}`. |
-| `1011` | What went wrong, as `failed` said it, such as `<name> did not accept this secret.` | The route did not open. |
+| `1008` | `<route> did not accept this secret.` | The daemon refused the secret. |
+| `1011` | What went wrong, as `failed` said it, such as `hmz is not installed on <host>.` | The route did not open for any other reason. |
 | `1000` | What the route said as it ended, or `The daemon closed.` | The far end closed. |
 | `1000` | none | The page closed, sent a text message other than the secret or `{"install": <boolean>}` before `up`, sent any text message after `up`, or sent bytes before `up`. |
 
 Close reasons are truncated to 120 bytes. Closing a `/dial` socket stops any helper process it started for its route. Stopping `hmz web` closes every open `/dial` socket without stopping any runs.
+
+### `/artifacts/`
+
+`GET /artifacts/<epic>/<digest>` streams one artifact of an epic of the local daemon, up to 64 MiB. `<epic>` is the epic's name, URL-encoded, and `<digest>` the artifact's SHA-256 in 64 lowercase hexadecimal digits.
+
+| Query | Effect |
+| --- | --- |
+| `download=1` or `download=true` | Has the browser save the file, whatever its type. |
+| `filename=<name>` | Names the file, where the epic registered the artifact under that name too. Otherwise it has the name it was registered under first. |
+
+PNG, JPEG, WebP and GIF pictures and plain text are shown in the browser. Every other type is sent as `application/octet-stream`, to be saved. Every answer carries `Cache-Control: no-store` and a `Content-Security-Policy` that runs nothing.
+
+| Status | When |
+| --- | --- |
+| `400` | The address or the digest is not written as above, or the daemon refuses it. |
+| `404` | The epic has no such artifact, or its record has no bytes for it. |
+| `409` | The bytes kept are not those the epic registered, by their size or digest. |
+| `413` | The artifact is larger than 64 MiB. |
+| `502` | The daemon failed to open it. |
+| `503` | The daemon cannot be reached. |

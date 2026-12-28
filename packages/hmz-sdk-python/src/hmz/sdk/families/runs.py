@@ -346,7 +346,7 @@ class Runs(Family):
         said = os.fspath(to) if to is not None else ""
         at = Path(said)
         # A directory there is, or one written as one: `epics/` is made where it is not.
-        if at.is_dir() or said.endswith(("/", os.sep)):
+        if os.path.isdir(at) or said.endswith(("/", os.sep)):  # noqa: PTH112 -- `Path` raises on 3.13
             at /= packed.filename
         try:
             at.parent.mkdir(parents=True, exist_ok=True)

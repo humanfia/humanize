@@ -7,7 +7,7 @@
 
 import { h, permitted, secondsOf } from '../dom.js'
 import { t } from '../i18n.js'
-import { harnessName } from '../names.js'
+import { harnessName, naming } from '../names.js'
 import { paramsForm } from '../asking/form.js'
 import { modelChip } from '../chips/model.js'
 import { envPicker } from '../pickers.js'
@@ -43,18 +43,19 @@ export function flowSetup(flow, { ran, kept: remembered, backends, runtimes, bac
       }
     : { ...(remembered || {}) }
   const agents = flow.agents.filter((one) => !one.auto)
-  const envs = flow.envs.filter((one) => !one.auto)
+  // One that is where the flow runs is asked of nobody, but for one that was put elsewhere.
+  const envs = flow.envs.filter((one) => !one.auto || (kept.envs || {})[one.name])
   const pickers = {}
   const places = {}
   // A role a row: its name, and the nous that fills it on a chip whose menu opens under it.
   const roles = agents.map((role) => {
     pickers[role.name] = modelChip({ name: role.name, clis: role.clis }, (kept.agents || {})[role.name] || '', () => changed(), { up: false, align: 'start' })
     // Its name whole, and what the role is held to -- its harness, what it may touch, its skills -- where its name is pointed at.
-    const about = [role.name, role.harness ? harnessName(role.harness) : '', permitted(role.permission), role.skills.length ? t('skills: {names}', { names: role.skills.join(', ') }) : ''].filter(Boolean).join(' · ')
+    const about = () => [role.name, role.harness ? harnessName(role.harness) : '', permitted(role.permission), role.skills.length ? t('skills: {names}', { names: role.skills.join(', ') }) : ''].filter(Boolean).join(' · ')
     return h(
       'div',
       { class: 'setup-row', 'data-hmz': 'role-row', 'data-role': role.name },
-      h('span', { class: 'setup-name', 'data-tip': about }, h('span', { class: 'setup-role' }, role.name), role.required ? null : h('span', { class: 'dim' }, t('Optional'))),
+      naming(h('span', { class: 'setup-name' }, h('span', { class: 'setup-role' }, role.name), role.required ? null : h('span', { class: 'dim' }, t('Optional'))), (el) => el.setAttribute('data-tip', about())),
       pickers[role.name].node,
     )
   })

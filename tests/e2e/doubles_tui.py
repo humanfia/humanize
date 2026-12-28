@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.runtime import Hmz
+from hmz.sdk import Hmz
 from tests.e2e.real import needs
 
 if TYPE_CHECKING:

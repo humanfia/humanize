@@ -1,0 +1,205 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "secrets.list",
+   "params": {},
+   "result": [
+    {
+     "created": "<time>",
+     "name": "phone",
+     "used": null
+    },
+    {
+     "created": "<time>",
+     "name": "tablet",
+     "used": "<time>"
+    }
+   ],
+   "session": "test"
+  },
+  {
+   "case": "Upper",
+   "found": null
+  },
+  {
+   "case": "odd",
+   "found": null
+  },
+  {
+   "case": "none",
+   "found": null
+  },
+  {
+   "case": "local",
+   "found": null
+  },
+  {
+   "case": "nobody",
+   "found": null
+  },
+  {
+   "error": {
+    "code": 403,
+    "message": "Only a runner on this daemon's own socket says hello as a runner."
+   },
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "runner",
+     "name": "x"
+    },
+    "protocol": "4.16.0"
+   },
+   "session": "phone"
+  },
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "web",
+     "name": "x"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "phone",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "phone"
+  },
+  {
+   "error": {
+    "code": 403,
+    "message": "Secrets are managed over a trusted route."
+   },
+   "method": "secrets.generate",
+   "params": {
+    "name": "phone"
+   },
+   "session": "phone"
+  },
+  {
+   "error": {
+    "code": 403,
+    "message": "Secrets are managed over a trusted route."
+   },
+   "method": "secrets.rotate",
+   "params": {
+    "name": "phone"
+   },
+   "session": "phone"
+  },
+  {
+   "error": {
+    "code": 403,
+    "message": "Secrets are managed over a trusted route."
+   },
+   "method": "secrets.revoke",
+   "params": {
+    "name": "phone"
+   },
+   "session": "phone"
+  },
+  {
+   "error": {
+    "code": 403,
+    "message": "Secrets are managed over a trusted route."
+   },
+   "method": "secrets.list",
+   "params": {},
+   "session": "phone"
+  },
+  {
+   "method": "hosts.list",
+   "params": {},
+   "result": {
+    "held": []
+   },
+   "session": "phone"
+  },
+  {
+   "method": "secrets.revoke",
+   "params": {
+    "name": "odd"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "secrets.rotate",
+   "params": {
+    "name": "phone"
+   },
+   "result": {
+    "name": "phone",
+    "secret": "<secret 1>"
+   },
+   "session": "test"
+  },
+  {
+   "case": "a session of a secret rotated",
+   "found": null
+  },
+  {
+   "method": "secrets.revoke",
+   "params": {
+    "name": "none"
+   },
+   "result": {},
+   "session": "test"
+  },
+  {
+   "method": "secrets.list",
+   "params": {},
+   "result": [
+    {
+     "created": "<time>",
+     "name": "phone",
+     "used": null
+    },
+    {
+     "created": "<time>",
+     "name": "tablet",
+     "used": "<time>"
+    }
+   ],
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/secrets.json": {
+   "mode": "0o600",
+   "text": "{\n  \"tablet\": {\n    \"secret\": \"<secret 2>\",\n    \"created\": \"<time>\",\n    \"used\": \"<time>\"\n  },\n  \"Upper\": {\n    \"secret\": \"of no name\",\n    \"created\": \"<time>\",\n    \"used\": null\n  },\n  \"phone\": {\n    \"secret\": \"<secret 1>\",\n    \"created\": \"<time>\",\n    \"used\": null\n  }\n}\n"
+  }
+ },
+ "told": []
+}

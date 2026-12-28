@@ -28,10 +28,10 @@
 
 use std::ffi::{OsStr, OsString};
 use std::os::fd::{FromRawFd as _, RawFd};
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::{OsStrExt, OsStringExt as _};
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 use nix::sys::signal::{SigSet, Signal};
 
@@ -85,6 +85,23 @@ pub fn main(args: FenceArgs) -> i32 {
             &argv,
         );
     }
+    // Its own, where the program's are not: of them only the `PATH` is taken for this process's,
+    // which the program is looked up on. What the fence keeps out is found by both.
+    let given = match args.seat.map(crate::fence::seat::handed).transpose() {
+        Ok(given) => given,
+        Err(why) => {
+            eprintln!("hmz internal fence: cannot take the program's environment: {why}");
+            return exit::UNFENCED;
+        }
+    };
+    if let Some((_, path)) = (given.iter().flat_map(|(env, _)| env)).find(|one| one.0 == "PATH") {
+        // SAFETY: before this mode starts any thread, as this process's first acts do.
+        unsafe { std::env::set_var("PATH", path) };
+    }
+    let _held = (given.clone()).map(|(env, cwd)| crate::fence::seat::hold_beside(env, cwd));
+    let (env, cwd) = given.unzip();
+    // A node alone hands both over.
+    let worker = env.is_some() && args.callback.is_some();
     let asked = Sandbox::of(args.sandbox.as_deref());
     let policy = args.policy.unwrap_or_default();
     // Where what puts the fence up is said, kept from everything this process starts.
@@ -95,14 +112,10 @@ pub fn main(args: FenceArgs) -> i32 {
             return exit::USAGE;
         }
     };
-    // The socket a native turn's relay allocated, or a node for a flow's worker, refused before
-    // anything runs where it is no socket of a turn's directory here, or in the machine directory
-    // the node names: this process's environment, the worker's, need not name that one.
+    // The socket a native turn's relay allocated, refused before anything runs where it is
+    // no socket of a turn's directory here.
     let callback = args.callback.map(|said| {
-        let turns = match &args.hide {
-            Some(machine) => std::fs::canonicalize(machine.join(crate::transport::road::TURNS))?,
-            None => crate::transport::road::turns()?,
-        };
+        let turns = crate::transport::road::turns()?;
         crate::transport::road::allocated(Path::new(&said), &turns)
     });
     let callback = match callback.transpose() {
@@ -115,8 +128,8 @@ pub fn main(args: FenceArgs) -> i32 {
     // What the fence lets through for the turn's callbacks, as a cog does for a turn of its
     // own: the directory the relay made here, which the machine directory's protection
     // otherwise keeps out, and this program, which the directory's `coganchor` is.
-    // A flow's worker has its directory by its fence.
-    let reached: Vec<String> = (callback.iter().filter(|_| args.hide.is_none()))
+    let reached: Vec<String> = callback
+        .iter()
         .filter_map(|allocated| allocated.path().parent())
         .flat_map(|dir| {
             let me = crate::transport::ship::my_path()
@@ -126,10 +139,11 @@ pub fn main(args: FenceArgs) -> i32 {
         })
         .collect();
     let seat = Seat {
+        env,
+        cwd,
         callback,
         started,
-        hide: args.hide,
-        ssh_under: args.ssh_under,
+        worker,
         ..Seat::own()
     };
     // Refused rather than run without it: a program the fence was meant to hold, run
@@ -183,23 +197,28 @@ pub fn home() -> String {
 
 /// [`home`], of the environment `var` reads.
 pub(crate) fn home_in(var: impl Fn(&str) -> Option<OsString>) -> String {
-    if let Some(home) = var("HOME") {
-        let home = home.to_string_lossy().trim_end_matches('/').to_owned();
-        return if home.is_empty() { "/".into() } else { home };
-    }
-    nix::unistd::User::from_uid(nix::unistd::getuid())
-        .ok()
-        .flatten()
-        .map(|user| user.dir.to_string_lossy().trim_end_matches('/').to_owned())
-        .filter(|home| !home.is_empty())
-        .unwrap_or_else(|| "/".into())
+    home_of(var("HOME")).to_string_lossy().into_owned()
 }
 
-fn expanduser(path: &str) -> String {
-    match path.strip_prefix('~') {
-        Some(rest) if rest.is_empty() || rest.starts_with('/') => format!("{}{rest}", home()),
-        _ => path.to_owned(),
+/// [`home`], where `HOME` is what is `set`: the one rule of every part, whichever environment it
+/// reads.
+pub(crate) fn home_of(set: Option<OsString>) -> OsString {
+    rooted(set.or_else(|| {
+        let user = nix::unistd::User::from_uid(nix::unistd::getuid());
+        Some(user.ok()??.dir.into_os_string())
+    }))
+}
+
+/// A home as it is set or kept, with no slash at its end. One that is nothing, and none, is `/`.
+fn rooted(home: Option<OsString>) -> OsString {
+    let mut home = home.unwrap_or_default().into_vec();
+    while home.ends_with(b"/") {
+        home.pop();
     }
+    if home.is_empty() {
+        home.push(b'/');
+    }
+    OsString::from_vec(home)
 }
 
 /// Sets a variable, keeping its place where it was already set.
@@ -225,13 +244,15 @@ pub fn environ(
     for name in ["TMPDIR", "TMP", "TEMP"] {
         set(&mut held, name, tmp);
     }
+    let of = |name: &str| held.iter().find(|one| one.0 == name);
+    let home = of("HOME").map_or_else(home, |(_, home)| home_in(|_| Some(home.clone())));
     for (name, usual) in CACHES {
         let named = held
             .iter()
             .find(|(one, _)| one == name)
             .map(|(_, value)| value.to_string_lossy().into_owned())
             .filter(|value| !value.is_empty());
-        let at = named.unwrap_or_else(|| expanduser(usual));
+        let at = named.unwrap_or_else(|| usual.replacen('~', &home, 1));
         if !(at.starts_with('/') && fence.allows(&at, true)) {
             let moved = Path::new(tmp).join("cache").join(name.to_lowercase());
             set(&mut held, name, moved.into_os_string());
@@ -516,10 +537,26 @@ impl Scratch {
 impl Drop for Scratch {
     fn drop(&mut self) {
         if self.made {
-            let _ = std::fs::remove_dir_all(&self.path);
+            removed(Path::new(&self.path));
         }
     }
 }
+
+/// Removes a directory made for one run, with everything in it. What the run started and is
+/// ending with it can still make an entry, and a network file system keeps a socket another
+/// descriptor holds, renamed aside, until that one is closed: tried again for [`REMOVING`].
+pub(crate) fn removed(path: &Path) {
+    for _ in 0..REMOVING {
+        match std::fs::remove_dir_all(path) {
+            Ok(()) => return,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            Err(_) => std::thread::sleep(std::time::Duration::from_millis(25)),
+        }
+    }
+}
+
+/// How many times a directory is tried to be removed, 25 milliseconds apart.
+const REMOVING: u32 = 20;
 
 /// Select the backend once, before preparing the paths it can hold.
 pub(crate) fn required(net: bool, what: &str, asked: Sandbox) -> Result<Backend, String> {
@@ -652,7 +689,7 @@ fn as_it_is(argv: &[OsString], seat: &Seat) -> Ended {
 /// Wait for a turn's child alone, or forward signals and reap orphans in a standalone wrapper.
 pub(crate) fn waited_in(seat: &Seat, pid: libc::pid_t) -> Ended {
     if seat.alone() {
-        return Ended::Code(waited_aimed(pid, pid, None, || {}));
+        return Ended::Code(waited_aimed(pid, pid, None, || {}, || {}));
     }
     match seat.waited_raw(pid) {
         Ok(status) => Ended::of_raw(status),
@@ -662,6 +699,24 @@ pub(crate) fn waited_in(seat: &Seat, pid: libc::pid_t) -> Ended {
 
 /// The process the signals meant for the program are passed on to.
 static PROGRAM: AtomicI32 = AtomicI32::new(0);
+
+/// Whether a stop signal came while the program, or what it runs in, was still there.
+static ASKED: AtomicBool = AtomicBool::new(false);
+
+/// Whether a stop signal came once the program had ended.
+static STOPPED: AtomicBool = AtomicBool::new(false);
+
+/// Whether this process was told to stop once its program had ended: what is still done for
+/// the program then is to end ([`waited_aimed`]).
+pub(super) fn stopped() -> bool {
+    STOPPED.load(Ordering::SeqCst)
+}
+
+/// Whether this process was told to stop before that, which leaves its program time to say its
+/// last words, and them the time to be passed on, but none to waste.
+pub(super) fn asked() -> bool {
+    ASKED.load(Ordering::SeqCst)
+}
 
 const STOP_SIGNALS: [Signal; 4] = [
     Signal::SIGINT,
@@ -690,34 +745,47 @@ extern "C" fn passed(signal: libc::c_int) {
     if pid > 0 {
         // SAFETY: kill is async-signal-safe.
         unsafe { libc::kill(pid, signal) };
+        ASKED.store(true, Ordering::SeqCst);
+    } else {
+        STOPPED.store(true, Ordering::SeqCst);
     }
+}
+
+/// A terminal interrupt, which the program was sent as this process was.
+extern "C" fn shared(_: libc::c_int) {
+    ASKED.store(true, Ordering::SeqCst);
 }
 
 /// Reap orphans while waiting for `pid`, passing signals to `aimed` (the relay's outer
 /// PID when waiting for bubblewrap). A terminal interrupt already reaches the group.
-/// `meanwhile` runs once signals are passed on, before the wait.
+/// `meanwhile` runs once signals are passed on, before the wait. `parting` runs once the program
+/// has ended, while a stop signal still kills nothing: one that comes then is what [`stopped`]
+/// says, and the program's own status is what this process ends with.
 pub(crate) fn waited_aimed(
     pid: libc::pid_t,
     aimed: libc::pid_t,
     mask: Option<SigSet>,
     meanwhile: impl FnOnce(),
+    parting: impl FnOnce(),
 ) -> i32 {
     use nix::sys::signal::{SaFlags, SigAction, SigHandler, sigaction};
+    ASKED.store(false, Ordering::SeqCst);
+    STOPPED.store(false, Ordering::SeqCst);
     PROGRAM.store(aimed, Ordering::SeqCst);
     // An interrupt sent before the relay joined the group reached only the
-    // wrapper. Forward it before SIG_IGN discards it.
+    // wrapper. Forward it: the handler below does not.
     if aimed != pid && pending_stop() == Some(Signal::SIGINT) {
         passed(libc::SIGINT);
     }
     let mut was = Vec::new();
     for signal in STOP_SIGNALS {
         let handler = if signal == Signal::SIGINT {
-            SigHandler::SigIgn
+            SigHandler::Handler(shared)
         } else {
             SigHandler::Handler(passed)
         };
         let action = SigAction::new(handler, SaFlags::SA_RESTART, SigSet::empty());
-        // SAFETY: the handler only calls kill, which is async-signal-safe.
+        // SAFETY: the handlers only call kill and store a flag, which are async-signal-safe.
         if let Ok(before) = unsafe { sigaction(signal, &action) } {
             was.push((signal, before));
         }
@@ -749,11 +817,20 @@ pub(crate) fn waited_aimed(
             };
         }
     };
+    PROGRAM.store(0, Ordering::SeqCst);
+    // A terminal interrupt reaches no program any more: it stops this process as the others do.
+    let action = SigAction::new(
+        SigHandler::Handler(passed),
+        SaFlags::SA_RESTART,
+        SigSet::empty(),
+    );
+    // SAFETY: the handler only stores a flag now, which is async-signal-safe.
+    let _ = unsafe { sigaction(Signal::SIGINT, &action) };
+    parting();
     for (signal, before) in was {
         // SAFETY: putting back what was there.
         let _ = unsafe { sigaction(signal, &before) };
     }
-    PROGRAM.store(0, Ordering::SeqCst);
     status
 }
 
@@ -805,7 +882,7 @@ fn put_up(
         let home = env.iter().find(|(name, _)| *name == "HOME");
         let home = home.map(|(_, home)| home.as_os_str());
         // As bubblewrap hides them.
-        let masters = seat.masters();
+        let masters = crate::fence::private::masters_in(|name| super::seat::var_os(name));
         let hidden = Hidden::of(machines, masters, granted, home).map_err(|why| spelled(&why))?;
         Some((Namespace::of_user(), hidden))
     } else {
@@ -1031,7 +1108,7 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Resu
         write,
         ..walled.clone()
     };
-    let sockets = seatbelt::Sockets::of(walled, &seat.masters(), seat.callback.as_ref())?;
+    let sockets = seatbelt::Sockets::of(walled, seat.callback.as_ref())?;
     let fds = seat.stdio.unwrap_or([0, 1, 2]);
     let own_terminals = seatbelt::terminals(&fds);
     let line = seatbelt::command_with_terminals(&profiled, port, &sockets, &own_terminals, argv);
@@ -1088,6 +1165,22 @@ mod tests {
         env.iter()
             .find(|(one, _)| one == name)
             .map(|(_, value)| value.as_os_str())
+    }
+
+    #[test]
+    fn a_home_that_is_nothing_is_the_root() {
+        for (home, is) in [
+            (None, "/"),
+            (Some(""), "/"),
+            (Some("/"), "/"),
+            (Some("/home/dana/"), "/home/dana"),
+        ] {
+            let home = home.map(OsString::from);
+            assert_eq!(rooted(home.clone()), is);
+            if home.is_some() {
+                assert_eq!(home_of(home), is);
+            }
+        }
     }
 
     #[test]

@@ -492,7 +492,11 @@ def side(environ: Mapping[str, str]) -> str:
 
 
 def chosen(
-    environ: Mapping[str, str], available: Mapping[str, object], kept: str = ""
+    environ: Mapping[str, str],
+    available: Mapping[str, object],
+    kept: str = "",
+    *,
+    no_color: bool = False,
 ) -> str:
     """The theme the interface opens in.
 
@@ -502,6 +506,7 @@ def chosen(
       kept: What Settings > Themes keeps: a theme's name; a preset's key, for whichever
         of its sides the terminal asks for; `light` or `dark`, for that side of humanfia's
         own; or "" for following the terminal in humanfia's own.
+      no_color: Whether no colour was asked for on the command line, which is as `NO_COLOR`.
 
     Returns:
       What `TEXTUAL_THEME` names where it names one; `terminal` under `NO_COLOR`; else what
@@ -511,7 +516,7 @@ def chosen(
     asked = environ.get("TEXTUAL_THEME", "")
     if asked in available:
         return asked
-    if environ.get("NO_COLOR"):
+    if no_color or environ.get("NO_COLOR"):
         return "terminal"
     if kept in available:
         return kept

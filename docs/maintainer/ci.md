@@ -10,38 +10,48 @@ Two standalone workflows run the repository's checks, sharing one atomic task ex
 
 | Workflow | Runs on | Topology & scope |
 | --- | --- | --- |
-| `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | 3 stages on `ubuntu-latest` alone: `dispatch` (Conventional Commit PR title check + path filters + optional musl debug-bin cache warm) → single unified 1-to-1 `run` matrix (`static`, `docs`, matched `hmz-*`, matched `integration/*`) → **`merge-ready`** (the one check that gates a merge) |
-| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch; via `workflow_call` from `publish.yml` | 3 stages across all platforms: `dispatch` → `run` across 4 runtimes (`ubuntu-0`, `ubuntu-1` on `ubuntu-latest`, `macos-0` on self-hosted `hmz-macos`, `windows-0` on `windows-latest`) without early-stop → `analyze` (aggregates JSON artifacts, writes step summary, manages `main is red` issue on `main`, and sets the final status) |
+| `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | 3 stages on `ubuntu-latest` alone: `dispatch` (Conventional Commit PR title check + path filters) → every matched check 1-to-1 (`static`, `docs`, matched `hmz-*`, matched `integration/*`), in `run` or, after `debug-bins` has warmed the musl debug-bin cache, in `run-built` → **`merge-ready`** (the one check that gates a merge) |
+| `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch; via `workflow_call` from `publish.yml` | 3 stages across all platforms: `dispatch` → `run` across 11 runtimes (`ubuntu-0` to `ubuntu-8` on `ubuntu-latest`, `macos-0` on `macos-latest`, `windows-0` on `windows-latest`) without early-stop → `analyze` (aggregates JSON artifacts, writes step summary, manages `main is red` issue on `main`, and sets the final status) |
 | `publish.yml` | a maintainer's dispatch of a release, with its version, on `release/X.Y` | plans the release, calls `full-check.yml` (`post_issue: false`) on the commit released, and only then builds and publishes ([Releasing](releasing.md)) |
 
 ## `pr-check.yml` (pull requests, `ubuntu-latest` only)
 
 `pr-check.yml` is completely self-contained and never merges packages or topics. `dispatch` emits
-one flat `run` matrix containing every matched item 1-to-1:
+every matched item 1-to-1, each a check of the name below:
 
 | Task | Runs | Selected when the change touched |
 | --- | --- | --- |
-| `static` | every pre-commit hook, the specs of `protocol/` through their validators, and the 8 Python wheels and sdists checked with `twine` | always |
+| `static` | every pre-commit hook, the specs of `protocol/` through their validators, and the wheel and sdist of every PyPI package but `hmz-daemon` checked with `twine` | always |
 | `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/`, `packages/hmz/pyproject.toml`, or workspace pnpm files |
 | `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui` | each pure/lightweight Python package's unit (and package-integration, for `hmz-cli`) tests | that package or what its tests import |
 | `hmz-web` | `hmz-web` Python unit tests, browser ES module tests (`node --test`), and vendored bundle verification (`pnpm build`) | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, `protocol/daemon/openrpc.json`, or workspace pnpm files |
-| `hmz-sdk-javascript` | `hmz-sdk-javascript` ES module tests (`node --test`) | `packages/hmz-sdk-javascript/` or `protocol/daemon/openrpc.json` |
+| `hmz-sdk-javascript` | `hmz-sdk-javascript` ES module tests (`node --test`) | `packages/hmz-sdk-javascript/`, `protocol/sdk-js/**` or `protocol/daemon/openrpc.json` |
 | `hmz-connector` | `cargo fmt`, `clippy`, and `cargo test` for `hmz-connector` | `packages/hmz-connector/`, `Cargo.toml`/`Cargo.lock`, or `protocol/connector/**` |
 | `hmz-coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals), Python unit tests, and Python integration tests (Landlock without userns + AppArmor bubblewrap) | `packages/hmz-coganchor/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
-| `hmz-daemon` | `hmz-daemon` Python unit and package-integration tests | `packages/hmz-daemon/`, its runtime dependencies, or `.github/scripts/build-coganchor-debug.sh` |
+| `hmz-daemon` | the tests of `hmz-wire` and `hmz-daemon` but for those next, several test executables at once | `packages/hmz-daemon/`, `packages/hmz-wire/`, `packages/hmz-flowrt/src/`, `Cargo.toml`/`Cargo.lock`, or `protocol/{daemon,envdriver,flow,harnessdriver}/**` |
+| `hmz-daemon/differential` | the golden records and the requests by chance of `packages/hmz-daemon/tests/differential`, asked of the static musl debug `hmz-daemon` | the same as `hmz-daemon` |
+| `hmz-daemon/alone` | `cargo fmt` and `clippy` for `hmz-wire` and `hmz-daemon`, and then the test executables of the daemon that are run with nothing beside them; on a runner also the golden records that want the machine changed for them, without ripgrep and on a full disk | the same as `hmz-daemon` |
+| `hmz-drivers` | `hmz-drivers` unit and package-integration tests | `packages/hmz-drivers/`, its runtime dependencies, or the daemon's crates |
 | `integration/core`, `integration/daemon`, `integration/tui`, `integration/web`, `integration/anchor`, `integration/agents`, `integration/reach` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
 
-When any selected entry needs the static musl debug `coganchor` and `hmz-connector` binaries,
-`dispatch` checks their cache inline: Python/JS/docs PRs hit `main`'s cache in seconds, while
-Rust-touching PRs build the binaries once in `dispatch` so downstream matrix jobs restore them
-without compiling Rust in parallel.
+Those that run the static musl debug `coganchor`, `hmz-connector` and `hmz-daemon` (every
+`integration/*`, `hmz-daemon/differential`, and the integration tests of `hmz-coganchor` and
+`hmz-drivers`) are in the matrix of `run-built`, which waits for the job `debug-bins`: Python/JS/docs
+PRs hit `main`'s cache in seconds, while Rust-touching PRs build the binaries there once, and the
+checks restore them without compiling Rust in parallel. Every other check is in the matrix of `run`
+and starts as soon as `dispatch` has ended, `hmz-daemon` and `hmz-daemon/alone` among them: their
+tests run a `coganchor` they build themselves, and keep in a cache for as long as its sources stay. Both jobs are one definition of
+steps. Where no check needs the binaries, `debug-bins` and `run-built` are skipped, and `merge-ready`
+passes; it fails where they are skipped for any other reason.
 
 `pyproject.toml`, any `packages/hmz*/pyproject.toml`, `uv.lock`, `tests/support/homes.py`,
 `tests/support/integration.py`, or root `conftest.py` run every package and topic. A change to
-`pr-check.yml` runs every check only if `.env`, `.permissions`, `.on`, or `.jobs.run` changed;
+`pr-check.yml` runs every check only if `.env`, `.permissions`, `.on`, or a job between `dispatch`
+and `merge-ready` changed;
 editing filters runs only `integration/core` (where `tests/integration/test_core_ci_filters.py` verifies
 every filter against test imports). A change to `.github/scripts/ci-run-task.sh` or a pull request
-touching 3,000+ files runs all PR checks. `dispatch` fails if any suite lacks a filter or any
+touching 3,000+ files runs all PR checks. Every other file of `.github/scripts` is named in the filter
+of what it runs or of its tests, which the same test holds. `dispatch` fails if any suite lacks a filter or any
 filter lacks a suite.
 
 ## `full-check.yml` (`dispatch` → `run` → `analyze`)
@@ -54,25 +64,60 @@ before merging:
 
 ```sh
 gh workflow run full-check.yml --ref <branch>
+gh workflow run full-check.yml --ref <branch> -f runtimes='macos-0 windows-0'  # those alone
 ```
 
+The documentation's scenes and the web page's tests gate a release with the rest, so one that fails
+now and then holds one up and is to be mended.
+
+A run of some runtimes alone passes on those alone, and neither opens nor closes the issue below.
+
 `dispatch` holds a single declarative `RUNTIMES` YAML map assigning atomic tasks to generic
-runtimes (`ubuntu-latest`, self-hosted `hmz-macos`, and `windows-latest`):
+runtimes (`ubuntu-latest`, `macos-latest`, and `windows-latest`):
 
 | Runtime | Runner | Assigned tasks |
 | --- | --- | --- |
-| `ubuntu-0` | `ubuntu-latest` | `static`, `docs`, `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`, `hmz-sdk-javascript`, `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui`, `integration/core`, `integration/web`, `integration/reach`, `integration/agents`, `integration/anchor` |
-| `ubuntu-1` | `ubuntu-latest` | `hmz-daemon`, `integration/daemon`, `integration/tui`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
-| `macos-0` | `hmz-macos` | `runtime/macos-rust` (`coganchor` + `hmz-connector`), `runtime/macos-desktop` (`hmz-desktop` app + headless DMG), and all Python package and topic suites |
-| `windows-0` | `windows-latest` | `runtime/windows-desktop` (`hmz-desktop` Rust checks + NSIS installer) |
+| `ubuntu-0` | `ubuntu-latest` | alone: `hmz-connector`, `hmz-coganchor` (incl. musl release), `hmz-web`; at once: `hmz-drivers`, `integration/core`, `static`, `hmz-flowrt`, `docs`, `hmz-cli`, `integration/reach`, `integration/anchor`, `hmz-tui`, `hmz-sdk-python`, `integration/web`, `integration/agents`, `hmz-sdk-javascript` |
+| `ubuntu-1` | `ubuntu-latest` | alone: `hmz-daemon/alone`, `hmz-daemon`; at once: `hmz-daemon/differential`, `integration/daemon`, `runtime/linux-landlock` (5 QEMU kernels: `5.15`/ABI 1, `6.8`/ABI 4, `6.10`/ABI 5, `6.12`/ABI 6, `7.1`/ABI 9) |
+| `ubuntu-2` | `ubuntu-latest` | at once: `e2e/machines`: a stand-in agent's coding task on a docker container, a swarm task and a host over ssh, and the two example environment drivers; none of them may be skipped. `runtime/macos-lint`: `cargo fmt` of every crate and `clippy` of what each is on a Mac (`--target aarch64-apple-darwin`), which needs no Mac. `integration/tui` |
+| `ubuntu-3`, `ubuntu-4`, `ubuntu-5` | `ubuntu-latest` | `e2e/docs-1-of-3`, `e2e/docs-2-of-3` and `e2e/docs-3-of-3`: the scenes of `tests/e2e/docs/` on the built daemon, a third of the pages each, their pictures drawn and thrown away |
+| `ubuntu-6`, `ubuntu-7`, `ubuntu-8` | `ubuntu-latest` | `e2e/web-chromium`, and `e2e/web-webkit-1-of-2` and `e2e/web-webkit-2-of-2`: the web page over the built daemon, `tests/e2e/web/`, in Chromium, and in WebKit half of the files each; none may be skipped but what WebKit itself does not do |
+| `macos-0` | `macos-latest` | alone: `runtime/macos-build` (the programs and tests that the others run); at once: `e2e/macos` (the scenes of `tests/e2e/docs/` named in `MAC_SCENES`: a stand-in agent's work is run, stopped, put back and shared between worktrees), `runtime/macos-desktop` (the app and its headless DMG), `runtime/macos-tests` (what a Mac alone has: Seatbelt, how its processes end, a second launch of the app) |
+| `windows-0` | `windows-latest` | at once: `runtime/windows-desktop` (the NSIS installer; what it installs is started, opens its window and is uninstalled) and `runtime/windows-lint` (`clippy` of `hmz-desktop`) |
 
-To rebalance runtime durations or add another runtime (for example `ubuntu-2`), edit only the
+macOS and Windows run what is theirs alone, and some tests from end to end. **What Linux runs too, unit
+and integration tests above all, is not run there.** `.github/scripts/mac_tests.py` finds a Mac's own tests in
+the source: Rust ones that a `cfg` leaves out everywhere else, and Python ones that are skipped
+everywhere else. Write one like that and it is run. `hmz-desktop` has no unit tests.
+
+To rebalance runtime durations or add an Ubuntu runtime (for example `ubuntu-9`), edit only the
 `RUNTIMES` map in `full-check.yml`'s `dispatch` job; `run` and `analyze` pick up the change
-automatically and `test_core_ci_filters.py` verifies complete coverage across Ubuntu and macOS.
+automatically and `test_core_ci_filters.py` verifies complete coverage by Ubuntu.
+macOS and Windows keep one runtime each, which the same test holds.
 
 Inside each `run (<id>)` job, `.github/scripts/ci-run-task.sh report` runs every assigned task to
 completion without early-stop (`set +e`), writes `results/<id>.json` (per-task status, exit code,
-duration, and bounded failure log tail), and uploads it (`if: always()`).
+duration, and bounded failure log tail), and uploads it (`if: always()`). The JSON is written anew after
+each task, so that a job cut off by its limit still reports what had ended.
+
+Every runtime with several tasks runs `at_once` of them at a time, in the order they are listed: put the
+longest first. The first `alone` of them run before that, one after another: name one there only where it
+changes the machine, the checkout or the programs that others run. Each of the others is printed whole
+once it has ended, after a line `Running <task>` as it begins, and every one is reported by itself.
+
+What hangs on `macos-0` is named, with what it had printed, once `within` seconds are over, 5 minutes
+before the job's `timeout`. A task there is no time left for fails with `never ran`.
+
+The scripts of the workflows are in `.github/scripts/`, and no step of a workflow holds one.
+
+`runtime/macos-lint` runs its `clippy` through `.github/scripts/for_a_mac.py`, on Linux. `rustc` reads
+the same code for the same target as on a Mac, `cfg` by `cfg`; the C that some build scripts compile is
+stood in for by empty objects, as a check links nothing. Of what a Mac's own lint would check, it leaves
+out `swift-rs` alone, which is no code of ours: a build script uses it where the host is a Mac. That it builds and works `macos-0` tells.
+
+Every task gets an `XDG_RUNTIME_DIR` of its own, and fails if it leaves `/tmp/hmz-<uid>`, the machine
+directory of a Humanize that has none: while it is there, Landlock refuses each fence that writes
+`/tmp`, and other tests fail by chance. The task's output then says which programs ran when it was made.
 
 `analyze` (`if: always()`) downloads every runtime artifact, reconciles against `dispatch`'s
 expected runtime and task inventory (flagging missing, timed-out, or cancelled runtimes), writes a
@@ -84,8 +129,8 @@ the issue once `main` passes again.
 
 `full-check.yml` uses per-branch concurrency (`cancel-in-progress: true`), so a newer push or
 dispatch on the same branch replaces an earlier run. `publish.yml` runs in its own concurrency
-group (`queue: max`). All macOS jobs in `full-check.yml` and `publish.yml` run on the self-hosted
-`hmz-macos` runner; if the runner is offline, those jobs wait for it.
+group (`queue: max`). All macOS jobs in `full-check.yml` and `publish.yml` run on GitHub's
+`macos-latest` runners.
 
 A red nightly is fixed forward by a pull request on `main`. To see how the latest full runs on
 `main` ended: `gh run list --workflow full-check.yml --branch main`.
@@ -102,7 +147,7 @@ built from, and a run that hits a cache writes nothing:
 | pre-commit's hooks | `.pre-commit-config.yaml` |
 | the npm package pyright fetches | `uv.lock` |
 | the npm packages that validate `protocol/` | their versions, in `env` (`REDOCLY`, `ASYNCAPI`) |
-| the debug `coganchor` and `hmz-connector` the Linux integration tests run | the system, the workspace's Cargo files and the crates' sources; `dispatch` warms them once on miss before matrix jobs restore them |
+| the debug `coganchor`, `hmz-connector` and `hmz-daemon` the Linux integration tests run | the system, the workspace's Cargo files and the crates' sources; `debug-bins` (in `full-check.yml`, `dispatch`) warms them once on miss before matrix jobs restore them |
 | Rust's `target/` (`rust-cache`) | the workspace's lockfile and the toolchain |
 | all 5 Landlock kernels | the kernel versions, `ci/kernel.config` and `ci/landlock-kernel-matrix.sh` |
 | pnpm's store | the workspace's `pnpm-lock.yaml` |
@@ -116,8 +161,19 @@ built from, and a run that hits a cache writes nothing:
   or reproduce the exact CI command with `.github/scripts/ci-run-task.sh run <task>`.
 - `static` prints the diff each hook wants: run `uv run pre-commit run --all-files`, commit
   what it changed, and push.
+- `hmz-daemon`, `hmz-daemon/alone` and `hmz-daemon/differential` run between them what
+  `cargo test -p hmz-wire -p hmz-daemon` runs. The first goes through `.github/scripts/side_by_side.py`:
+  most of its test executables wait for processes, so several run at once, and each is printed whole
+  once it has ended, after a line `Ran hmz-daemon/<target>`. One that hangs is ended after
+  `EACH_WITHIN` seconds, and `did not end within` stands before what it had printed. What failed is
+  named in the last lines. Run one alone with `cargo test -p hmz-daemon --test <target>`. The second
+  runs those named in `ALONE` of `ci-run-task.sh` one after another, once its lint is done: name a
+  target there that holds a clock or a load to a bound, or that takes much longer than any other. The
+  third prints `DIFFERS` before each record that is not met; go through one alone with
+  `python3 packages/hmz-daemon/tests/differential --left golden <case>`. A process that a test
+  leaves running fails any of them.
 - `gh pr checks --watch` follows a PR run, and `gh run view --log-failed` prints what failed. In
-  `full-check.yml`, `analyze`'s step summary lists every failed or missing task across all four
+  `full-check.yml`, `analyze`'s step summary lists every failed or missing task across all
   runtimes along with failure log tails.
 - `docs.yml` builds and deploys the documentation site from `main` on a docs change or by hand;
   every check of the site runs in the `docs` task and gates `merge-ready`.

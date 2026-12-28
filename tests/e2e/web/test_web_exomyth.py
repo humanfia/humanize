@@ -20,9 +20,10 @@ import pytest
 from playwright.sync_api import expect
 
 from tests.e2e.web.doubles_browser import ENGINES, go, opened
-from tests.support.doubles_core import AGENT, install
+from tests.support.doubles_core import AGENT, install, write_flow
 from tests.support.doubles_tui import TALK
 from tests.support.doubles_web import Browser, served
+from tests.support.homes import home_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -56,9 +57,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Pa
     # The home it gives the CLI is this machine's home, which the daemon's own settings are of.
     (tmp_path / "home").mkdir(exist_ok=True)
     # The project's own `talk`: one assistant, which answers and waits for the next line.
-    flows = project / ".hmz" / "flows" / "talk"
-    flows.mkdir(parents=True)
-    (flows / "__init__.py").write_text(TALK)
+    write_flow(project / ".hmz" / "flows", "talk", TALK)
     return project
 
 
@@ -115,7 +114,7 @@ def _lengthened(site: Site, tmp_path: Path, name: str, calls: int) -> None:
     browser.signs_in()
     with browser.session() as page:
         (session,) = page.call("runs.get", name=name)["sessions"]
-    logs = list(tmp_path.rglob(f"{session['ident']}.jsonl"))
+    logs = list(home_of(tmp_path).rglob(f"{session['ident']}.jsonl"))
     assert logs
     at = datetime.datetime.now(datetime.UTC)
     lines: list[str] = []

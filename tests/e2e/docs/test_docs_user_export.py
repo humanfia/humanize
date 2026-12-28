@@ -127,7 +127,7 @@ def _over(world: World, name: str) -> None:
     The terminal interface reads the record itself: one read the instant the epic ended can
     come before its last line is written, and is then listed as still going.
     """
-    from hmz.runtime import epic
+    from tests.support import records as epic
 
     (kept,) = world.data.rglob(name)
     deadline = time.monotonic() + 60
@@ -266,7 +266,8 @@ async def test_an_epic_is_exported_and_imported_in_the_terminal(world: World) ->
             await pilot.press("enter")
             await _settled(pilot)
         await on(pilot, Epics)
-        await shows(pilot, f"{name}.hmzepic")
+        # The path, which may be told on more lines than one, and what is in the file.
+        await shows(pilot, " kB · ")
         await _settled(pilot)
         reel.tui(app, hold=4.5, keys="enter enter", caption="written", poster=True)
         reel.save()

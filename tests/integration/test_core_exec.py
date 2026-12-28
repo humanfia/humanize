@@ -11,7 +11,6 @@ an epic. A line that is wrong is refused with exit status 2 before anything is s
 
 from __future__ import annotations
 
-import asyncio
 import errno
 import json
 import os
@@ -28,9 +27,6 @@ from pathlib import Path
 import pytest
 
 from hmz.cli import main
-from hmz.daemon._internal.model import Refused as ModelRefused
-from hmz.runtime.epic import ACCOUNTING, epics
-from hmz.runtime.runner import Runner
 from hmz.sdk import Hmz, Refused, Run
 from hmz.sdk.running import Predicted
 from tests.support.doubles_core import (
@@ -45,8 +41,10 @@ from tests.support.doubles_core import (
     write_flow,
 )
 from tests.support.homes import setting
+from tests.support.records import ACCOUNTING, epics
+from tests.support.unfenced import cannot_fence
 
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")
 
 #: A flow working somewhere other than the workspace, which `-e` names.
@@ -321,6 +319,32 @@ async def stopped(task, *, agents, envs, params, ctx):
     await asyncio.gather(waited("drafted", 0), waited("reviewed", 5))
 """
 
+#: `hmz run`, terminated as it does what the line says of starting its epic: `_attaches` to a
+#: host, or asks it to `start`, which is held until what the signal asked for has been said.
+STOPS_EARLY = """
+import signal
+import sys
+import time
+
+from hmz.cli import main
+from hmz.sdk import running
+from hmz.sdk.families.epics import Frontend
+
+name = sys.argv.pop(1)
+of = running.Run if name == "_attaches" else Frontend
+does = getattr(of, name)
+
+
+def stopped(self, *args, **kwargs):
+    signal.raise_signal(signal.SIGTERM)
+    time.sleep(1)
+    return does(self, *args, **kwargs)
+
+
+setattr(of, name, stopped)
+sys.exit(main(sys.argv[1:]))
+"""
+
 #: What each call of :data:`STOPPED` is named.
 CALLS = ("drafted", "reviewed", "watched")
 
@@ -341,7 +365,6 @@ import time
 from types import SimpleNamespace
 from unittest import mock
 
-import hmz.daemon._internal.migration as _hmz_migration
 import hmz.sdk
 from hmz.cli import main
 
@@ -404,7 +427,6 @@ line = SimpleNamespace(
 )
 held = mock.Mock(**{"read.return_value": line, "run.return_value": Run()})
 hmz.sdk.Hmz = mock.Mock(return_value=held)
-_hmz_migration.notice = mock.Mock()
 sys.exit(main(["run", "x"]))
 """
 
@@ -572,6 +594,25 @@ def test_a_run_stopped_mid_call_journals_all_its_flow_did_on_the_way_out(
     epics = Hmz(project).epics
     (epic,) = epics.all()
     assert epics.state(epic) == dict.fromkeys(CALLS, "stopped")
+
+
+@pytest.mark.parametrize("does", ["_attaches", "start"])
+def test_a_run_stopped_as_it_starts_its_epic_ends(project: Path, does: str) -> None:
+    write_flow(project / ".hmz" / "flows", "stopping", STOPPED)
+    line = ("run", "-f", "@local/stopping:stopped", "-p", "budget.cost=1", "work")
+    ran = subprocess.run(
+        [sys.executable, "-c", STOPS_EARLY, does, *line],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    assert ran.returncode == 128 + signal.SIGTERM, ran.stderr
+    assert "Traceback" not in ran.stderr
+    epics = Hmz(project).epics
+    left = [epics.read(epic) for epic in epics.all()]
+    assert [one and (one.how, one.error) for one in left] in ([], [("stopped", "")])
 
 
 @pytest.mark.parametrize(
@@ -801,16 +842,11 @@ def test_strict_cost_caps_refuse_a_route_nobody_prices_before_any_agent_starts(
 
 
 def test_a_virtual_entry_pin_does_not_hide_an_unpriced_fallback(
-    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, project: Path
 ) -> None:
-    from hmz.coganchor import models, nous
-    from hmz.daemon._internal.model.accounts import Model
-    from hmz.daemon._internal.model.nous import Nous, chain
+    from hmz.coganchor import nous
+    from hmz.coganchor._internal.model.nous import Nous, chain
 
-    def listed(*_args: object, **_kwargs: object) -> tuple[Model, ...]:
-        return (Model(MODEL, ("low",)), Model("plain", ("low",)))
-
-    monkeypatch.setattr(models, "offered", listed)
     priced(MODEL)
     primary = f"{AGENT}:high"
     fallback = "mcode/plain"
@@ -826,15 +862,10 @@ def test_a_virtual_entry_pin_does_not_hide_an_unpriced_fallback(
     setting("strict_cost_caps", value=True)
     with pytest.raises(Refused, match="mcode/plain "):
         Hmz(project).run("goal", "go", agents=agents, budget={"cost": 1})
-
-    runner = Runner("goal", agents=agents, workspace=project, budget={"cost": 1})
-    nous.clear("smart")
-    assert [route.split()[0] for route, _, _ in runner.holders()["worker"]] == [
-        primary,
-        fallback,
-    ]
-    with pytest.raises(ModelRefused, match="mcode/plain "):
-        runner.admit()
+    # Nor is one checked before that was asked started.
+    with pytest.raises(Refused, match="mcode/plain ") as refused:
+        checked.start()
+    assert refused.value.code == 409
     assert not started(tmp_path)
 
 
@@ -842,7 +873,7 @@ def test_strict_cost_caps_refuse_a_fallback_nobody_prices_and_a_harness_that_can
     project: Path,
 ) -> None:
     from hmz.coganchor import nous, prices
-    from hmz.daemon._internal.model.nous import Nous, chain
+    from hmz.coganchor._internal.model.nous import Nous, chain
 
     priced(MODEL, "gpt-5.4")
     kept = prices.where()
@@ -1071,6 +1102,32 @@ def test_json_writes_the_run_as_one_object_per_line() -> None:
     assert result["tokens"] == {MODEL: 10 + TOKENS}
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="writes into a CLI's pipe by /proc")
+def test_json_keeps_what_a_cli_writes_to_its_standard_error_off_stdout(
+    tmp_path: Path,
+) -> None:
+    """REQ-DAEMON-054, INV-CLI-001: a person reads it beside the answer, a program never does."""
+    flow = write_flow(tmp_path / "flows", "scribed", SCRIBED)
+    # Put together as it runs, so that no prompt or answer holds the line.
+    warns = r"printf 'warn: no such %s\n' setting > /proc/$PPID/fd/2"
+    line = "warn: no such setting"
+    asked = (
+        *("-f", flow, "-a", f"scribe={AGENT}", "-p", "budget.cost=1"),
+        f"run: {json.dumps([['/bin/sh', '-c', warns]])}",
+    )
+
+    read = hmz_run(*asked)
+    assert read.returncode == 0, read.stderr
+    assert line in read.stdout.splitlines()
+
+    parsed = hmz_run("--json", *asked)
+    assert parsed.returncode == 0, parsed.stderr
+    assert line in parsed.stderr.splitlines()
+    assert line not in parsed.stdout
+    kinds = [json.loads(one)["kind"] for one in parsed.stdout.splitlines()]
+    assert (kinds[0], kinds[-1]) == ("begins", "ends")
+
+
 def test_an_agent_calling_a_flows_tool_runs_the_flows_function(
     tmp_path: Path, project: Path
 ) -> None:
@@ -1163,12 +1220,8 @@ def test_an_env_role_works_where_its_e_names(project: Path, tmp_path: Path) -> N
 def test_an_agent_nothing_here_can_hold_is_refused_before_anything_is_allocated(
     tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return False
-
     # A machine that cannot fence: no Landlock, no bubblewrap.
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
+    cannot_fence(tmp_path, monkeypatch)
     hmz = Hmz(project)
 
     # A check starts nothing, and so does not ask what this machine can fence: the start does.
@@ -1189,19 +1242,21 @@ def test_an_agent_nothing_here_can_hold_is_refused_before_anything_is_allocated(
     assert started(tmp_path) == []
 
     # Where the flow may put the role on another machine, where it works is decided as it is
-    # put there: nothing is refused before the epic.
+    # put there: what stops it is that machine, which there is none of, and not its permission.
     flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
-    runner = Runner(
+    run = hmz.run(
         flow,
+        "win",
         agents={"worker": AGENT},
         envs={"there": "ssh@[nowhere.invalid]/x"},
         budget={"cost": 1},
-        workspace=project,
     )
+    run.start()
     try:
-        runner.unheld()
+        assert run.wait(60)
+        assert "there is no ssh host [nowhere.invalid]" in str(run.raised)
     finally:
-        asyncio.run(runner.aclose())
+        run.close()
 
 
 @pytest.mark.parametrize(
@@ -1222,31 +1277,30 @@ def test_a_role_that_must_stay_here_is_refused_only_where_it_could_work_nowhere(
     envs: dict[str, str],
     refused: bool,
 ) -> None:
-    def unable(*, net: bool) -> bool:
-        del net
-        return False
-
     # A machine that can neither fence nor supervise: no Landlock, no bubblewrap.
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", unable)
-    monkeypatch.setattr("hmz.coganchor.fence.landlocked", unable)
+    cannot_fence(tmp_path, monkeypatch)
     flow = write_flow(tmp_path / "flows", "mixed", MIXED)
     # A harness that keeps its own memory out of a flow's turn only where this machine starts
     # it, so that a session of it elsewhere is supervised from here.
-    runner = Runner(
+    run = Hmz(project).run(
         flow,
+        "work",
         agents={"worker": "qwen/qwen3-coder-plus"},
         envs=envs,
         budget={"cost": 1},
-        workspace=project,
     )
+    if refused:
+        with pytest.raises(Refused, match="cannot be held to its permission"):
+            run.start()
+        assert epics(project) == []
+        return
+    # Started, and stopped by the machine there is none of, not by the permission.
+    run.start()
     try:
-        if refused:
-            with pytest.raises(ModelRefused, match="cannot be held to its permission"):
-                runner.unheld()
-        else:
-            runner.unheld()
+        assert run.wait(60)
+        assert "there is no ssh host [nowhere.invalid]" in str(run.raised)
     finally:
-        asyncio.run(runner.aclose())
+        run.close()
 
 
 def test_a_grant_the_cli_refuses_anywhere_is_refused_by_the_check(
@@ -1299,7 +1353,7 @@ def test_the_check_says_what_would_hold_each_route_of_a_balance(
     tmp_path: Path, project: Path
 ) -> None:
     from hmz.coganchor import nous
-    from hmz.daemon._internal.model.nous import Graph, Node, Nous
+    from hmz.coganchor._internal.model.nous import Graph, Node, Nous
 
     balanced = (("qwen/qwen3-coder-plus", 1), ("litellm/openai/gpt-5", 2))
     pool = Node("pool", balance="least-busy", among=balanced)
@@ -1333,7 +1387,7 @@ def test_the_check_says_what_would_hold_each_route_of_a_balance(
         (["-a", "worker=no-such-cli/m"], "no-such-cli"),
         (["-a", f"worker={AGENT},stranger={AGENT}"], "stranger"),
         (["-a", f"worker={AGENT}", "-e", "workspace=nowhere/x"], "nowhere"),
-        (["-a", f"worker={AGENT}", "-e", "workspace=local/elsewhere"], "workspace"),
+        (["-a", f"worker={AGENT}", "-e", "workspace=local/elsewhere"], "elsewhere"),
         (["-a", f"worker={AGENT}", "-e", "stranger=local"], "stranger"),
         (["-a", f"worker={AGENT}", "-p", "rounds=3"], "rounds"),
         (["-a", f"worker={AGENT}", "-p", "budget.cost=lots"], "lots"),

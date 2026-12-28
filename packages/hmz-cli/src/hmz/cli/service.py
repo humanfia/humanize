@@ -2,40 +2,34 @@
 
 from __future__ import annotations
 
-import argparse
-import importlib
+import contextlib
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from .tree import DONE, REFUSED, UNREAD, missing_plugin
+from hmz.cli._internal.reach import daemon as daemon_bin
+
+from .ctl import missing_daemon
+from .parsing import Parser
+from .tree import DONE, REFUSED
 
 if TYPE_CHECKING:
-    from types import ModuleType
+    from collections.abc import Generator
 
 __all__ = ["LABEL", "service"]
-
-#: The daemon's own process, handed off to by name: it ships with `hmz-daemon`.
-_SERVING = "hmz.daemon.serving"
 
 #: The launchd agent's label, and so its file's name.
 LABEL = "ai.humanfia.hmz.daemon"
 
-
-def _serving() -> ModuleType | None:
-    try:
-        return importlib.import_module(_SERVING)
-    except ModuleNotFoundError as missing:
-        from hmz.sdk.running import absent
-
-        if not absent(missing, _SERVING):
-            raise
-        return None
+#: The last line of a systemd unit until the service that ran has been started anew by it: one
+#: that has it is not what `install` writes, and so the next one starts the service anew.
+_UNSTARTED = b"# Not started anew yet: `hmz service install` does.\n"
 
 
 def _hmz() -> Path:
@@ -52,6 +46,21 @@ def _hmz() -> Path:
         missing = "no hmz is on PATH" if ran.endswith(".py") else f"{ran} cannot be run"
         raise ValueError(f"no hmz command for the service to run: {missing}")
     return Path(found).absolute()
+
+
+def _recorded() -> dict[str, str | None]:
+    """What the service is given of its installer's environment, None for what it left unset.
+
+    A service manager's own `PATH` has none of a user's directories, where `hmz-connector` is
+    put. The entries that are not whole paths are left out, as every start leaves them out.
+    """
+    from hmz.cli._internal.places import location_environment
+
+    recorded = location_environment()
+    entries = os.environ.get("PATH", "").split(os.pathsep)
+    if path := os.pathsep.join(one for one in entries if Path(one).is_absolute()):
+        recorded["PATH"] = path
+    return recorded
 
 
 def _service_argv(hmz: Path, unset: tuple[str, ...] = ()) -> list[str]:
@@ -85,7 +94,13 @@ def _plist(hmz: Path, locations: dict[str, str | None]) -> bytes:
 
 
 def _unit(hmz: Path, locations: dict[str, str | None]) -> bytes:
-    """The systemd user unit running `hmz serve`."""
+    """The systemd user unit running `hmz serve`.
+
+    Only that process is systemd's to end: it ends the connectors and the daemon it started, and
+    the runners go on for the next daemon. Where it is ended by force, the connectors end with it,
+    and the next one looks after the daemon. A program of a runner's that the kernel ends for want
+    of memory ends alone: systemd would end the unit it is in, which is this one.
+    """
 
     def word(value: str) -> str:
         return json.dumps(value.replace("%", "%%"), ensure_ascii=False)
@@ -108,6 +123,9 @@ Description=hmz service
 {environment}
 ExecStart={start}
 Restart=always
+RestartSec=5
+KillMode=process
+OOMPolicy=continue
 
 [Install]
 WantedBy=default.target
@@ -127,6 +145,89 @@ def _service_path() -> tuple[Path, str] | None:
     return None
 
 
+def _is_there(at: Path) -> bool:
+    """Whether the service is written down, rather than masked by a link to /dev/null.
+
+    Raises:
+      OSError: If nobody here may look.
+    """
+    try:
+        return stat.S_ISREG(at.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+@contextlib.contextmanager
+def _alone(at: Path, *, makes: bool) -> Generator[bool]:
+    """Holds the service's file for one that installs or removes it, once any other is through.
+
+    By a lock on the file itself, which goes as this process does. Where the file system has none,
+    nothing is held.
+
+    Args:
+      at: The file.
+      makes: Whether to make it where it is not there, empty.
+
+    Yields:
+      Whether the service was written there before.
+
+    Raises:
+      OSError: If it cannot be opened, or is not there and not to be made.
+    """
+    import fcntl
+
+    while True:
+        made = False
+        # To write, though a removal does not: over NFS nobody else is given the lock.
+        try:
+            held = os.open(
+                at, os.O_RDWR | (os.O_CREAT | os.O_EXCL if makes else 0), 0o666
+            )
+            made = makes
+        except FileExistsError:
+            held = os.open(at, os.O_RDWR | os.O_CREAT, 0o666)
+        except PermissionError:
+            if makes:
+                raise
+            held = os.open(at, os.O_RDONLY)
+        try:
+            # What masks it is no file of its own, and everybody's to lock.
+            if not stat.S_ISREG(os.fstat(held).st_mode):
+                yield False
+                return
+            with contextlib.suppress(OSError):
+                fcntl.flock(held, fcntl.LOCK_EX)
+            now = os.fstat(held)
+            try:
+                is_there = os.path.samestat(now, at.stat())
+            except FileNotFoundError:
+                is_there = False
+            # Else it was removed by the one waited for.
+            if is_there:
+                yield not made or now.st_size > 0
+                return
+        finally:
+            os.close(held)
+
+
+def _settles(at: Path, written: bytes, whole: bytes) -> None:
+    """Writes the unit without its last line, where it is as this install wrote it."""
+    with at.open("r+b") as held:
+        if held.read() == written:
+            held.seek(0)
+            held.write(whole)
+            held.truncate()
+
+
+def _refuses(why: object, *, as_json: bool) -> int:
+    """Says why it is not done."""
+    if as_json:
+        print(json.dumps({"error": {"code": 0, "message": str(why)}}))
+    else:
+        print(f"hmz service: {why}", file=sys.stderr)
+    return REFUSED
+
+
 def _manage(*, install: bool, as_json: bool) -> int:
     if sys.platform == "darwin":
         at = Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
@@ -136,7 +237,7 @@ def _manage(*, install: bool, as_json: bool) -> int:
             if install
             else [["launchctl", "bootout", f"{domain}/{LABEL}"]]
         )
-        render = _plist
+        render, anew = _plist, None
     elif sys.platform.startswith("linux"):
         from hmz.cli._internal.where import UNIT, configured, unit_path
 
@@ -149,60 +250,47 @@ def _manage(*, install: bool, as_json: bool) -> int:
             if install
             else [["systemctl", "--user", "disable", "--now", UNIT]]
         )
-        render = _unit
+        render, anew = _unit, ["systemctl", "--user", "restart", UNIT]
     else:
-        msg = "hmz service runs on macOS and Linux alone"
-        if as_json:
-            print(json.dumps({"error": {"code": 501, "message": msg}}))
-        else:
-            print(f"hmz service: {msg}", file=sys.stderr)
-        return REFUSED
+        return _refuses("hmz service runs on macOS and Linux alone", as_json=as_json)
 
-    if not install and not at.exists():
-        msg = f"no service is installed at {at}"
-        if as_json:
-            print(json.dumps({"error": {"code": 404, "message": msg}}))
-        else:
-            print(f"hmz service: {msg}", file=sys.stderr)
-        return REFUSED
-
-    if install:
-        from hmz.cli._internal.places import location_environment
-
-        try:
-            definition = render(_hmz(), location_environment())
+    try:
+        definition = b""
+        if install:
+            definition = render(_hmz(), _recorded())
             at.parent.mkdir(parents=True, exist_ok=True)
-            at.write_bytes(definition)
-        except (OSError, ValueError) as why:
-            if as_json:
-                print(json.dumps({"error": {"code": 500, "message": str(why)}}))
-            else:
-                print(f"hmz service: {why}", file=sys.stderr)
-            return REFUSED
-
-    for step in steps:
-        try:
-            ran = subprocess.run(step, capture_output=True, text=True, check=False)
-        except OSError as why:
-            if as_json:
-                print(json.dumps({"error": {"code": 500, "message": str(why)}}))
-            else:
-                print(f"hmz service: {why}", file=sys.stderr)
-            return REFUSED
-        if ran.returncode:
-            msg = (ran.stderr or ran.stdout).strip()
-            if as_json:
-                print(json.dumps({"error": {"code": 500, "message": msg}}))
-            else:
-                print(f"hmz service: {msg}", file=sys.stderr)
-            return REFUSED
-
-    if not install:
-        at.unlink()
-    if not install and sys.platform.startswith("linux"):
-        subprocess.run(
-            ["systemctl", "--user", "daemon-reload"], check=False, capture_output=True
-        )
+        elif not _is_there(at):
+            return _refuses(f"no service is installed at {at}", as_json=as_json)
+        with _alone(at, makes=install) as there:
+            written = definition
+            if install:
+                # One that runs is as it was written when it started, and is started anew where
+                # that was otherwise: by the unit written now, so that its runners go on.
+                if there and anew and at.read_bytes() != definition:
+                    steps.append(anew)
+                    written += _UNSTARTED
+                at.write_bytes(written)
+            for step in steps:
+                ran = subprocess.run(step, capture_output=True, text=True, check=False)
+                if ran.returncode:
+                    said = (ran.stderr or ran.stdout).strip()
+                    return _refuses(said, as_json=as_json)
+            if written != definition:
+                # It runs: a line left there only has the next install start it once more.
+                with contextlib.suppress(OSError):
+                    _settles(at, written, definition)
+            if not install:
+                at.unlink()
+            if sys.platform.startswith("linux") and (
+                not install or written != definition
+            ):
+                subprocess.run(
+                    ["systemctl", "--user", "daemon-reload"],
+                    check=False,
+                    capture_output=True,
+                )
+    except (OSError, ValueError) as why:
+        return _refuses(why, as_json=as_json)
 
     action = "installed" if install else "uninstalled"
     if as_json:
@@ -212,50 +300,100 @@ def _manage(*, install: bool, as_json: bool) -> int:
     return DONE
 
 
+def _asks(*argv: str) -> str:
+    """What the service manager says of what it is asked.
+
+    Raises:
+      OSError: If it cannot be run, or fails: with what it says of why.
+    """
+    ran = subprocess.run(argv, capture_output=True, text=True, check=False)
+    if ran.returncode:
+        raise OSError(
+            (ran.stderr or ran.stdout).strip() or f"{argv[0]} exited {ran.returncode}"
+        )
+    return ran.stdout
+
+
+def _launchd() -> tuple[bool, int | None]:
+    """Whether launchd starts the service at login, and its pid where it runs.
+
+    Raises:
+      OSError: If launchd does not say.
+    """
+    said = _asks("launchctl", "print-disabled", f"gui/{os.getuid()}")
+    disabled = re.search(rf'"{re.escape(LABEL)}" => (?:true|disabled)\b', said)
+    # It fails where it has not loaded the service, which then does not run.
+    listed = subprocess.run(
+        ["launchctl", "list", LABEL], capture_output=True, text=True, check=False
+    )
+    held = re.search(r'"PID" = ([0-9]+);', listed.stdout)
+    pid = int(held[1]) if held and listed.returncode == 0 else None
+    return disabled is None, pid
+
+
+def _systemd() -> tuple[bool, bool, int | None]:
+    """Whether systemd starts the service at login, whether it is active, and its pid.
+
+    Raises:
+      OSError: If systemd does not say.
+    """
+    from hmz.cli._internal.where import UNIT
+
+    asked = "--property=UnitFileState,ActiveState,MainPID"
+    lines = _asks("systemctl", "--user", "show", asked, UNIT).splitlines()
+    said = {name: value for name, _, value in (one.partition("=") for one in lines)}
+    return (
+        said.get("UnitFileState", "").startswith("enabled"),
+        said.get("ActiveState") == "active",
+        int(said.get("MainPID") or 0) or None,
+    )
+
+
 def _status(*, as_json: bool) -> int:
     found = _service_path()
     if found is None:
         msg = "hmz service runs on macOS and Linux alone"
         if as_json:
-            print(json.dumps({"error": {"code": 501, "message": msg}}))
+            print(json.dumps({"error": {"code": 0, "message": msg}}))
         else:
             print(f"hmz service: {msg}", file=sys.stderr)
         return REFUSED
 
     at, manager = found
-    installed = at.exists()
-    active = False
-    if installed:
-        if manager == "launchd":
-            ran = subprocess.run(
-                ["launchctl", "list", LABEL],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            active = ran.returncode == 0
+    installed = False
+    enabled, active, pid = False, False, None
+    try:
+        installed = _is_there(at)
+        if installed:
+            if manager == "launchd":
+                enabled, pid = _launchd()
+                active = pid is not None
+            else:
+                enabled, active, pid = _systemd()
+    except (OSError, ValueError) as why:
+        if as_json:
+            print(json.dumps({"error": {"code": 0, "message": str(why)}}))
         else:
-            from hmz.cli._internal.where import UNIT
-
-            ran = subprocess.run(
-                ["systemctl", "--user", "is-active", UNIT],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            active = ran.returncode == 0
+            print(f"hmz service: {why}", file=sys.stderr)
+        return REFUSED
 
     payload = {
         "manager": manager,
         "installed": installed,
+        "enabled": enabled,
         "active": active,
+        "pid": pid,
         "path": str(at),
     }
     if as_json:
         print(json.dumps(payload, ensure_ascii=False))
     elif installed:
-        state = "active" if active else "inactive"
-        print(f"{manager} service {state} ({at})")
+        state = [
+            "active" if active else "inactive",
+            "enabled" if enabled else "disabled",
+            *([f"pid {pid}"] if pid is not None else []),
+        ]
+        print(f"{manager} service {', '.join(state)} ({at})")
     else:
         print(f"{manager} service not installed ({at})")
     return DONE
@@ -263,12 +401,12 @@ def _status(*, as_json: bool) -> int:
 
 def service(argv: list[str]) -> int:
     """Runs ``hmz service {install,uninstall,status}``."""
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz service",
         allow_abbrev=False,
         description="Install, uninstall, or inspect the OS login service running `hmz serve`.",
     )
-    sub = parser.add_subparsers(dest="doing", metavar="COMMAND", required=True)
+    sub = parser.add_subparsers(dest="doing", metavar="COMMAND")
     for name, desc in (
         ("install", "install and start the login service running `hmz serve`"),
         ("uninstall", "stop and remove the login service"),
@@ -282,13 +420,13 @@ def service(argv: list[str]) -> int:
 
     args = parser.parse_args(argv)
     if args.doing == "install":
-        if _serving() is None:
-            return missing_plugin(
-                "service install", "hmz-daemon", "daemon", as_json=args.json
-            )
+        if daemon_bin.found() is None:
+            return missing_daemon("service install", as_json=args.json)
         return _manage(install=True, as_json=args.json)
     if args.doing == "uninstall":
         return _manage(install=False, as_json=args.json)
     if args.doing == "status":
         return _status(as_json=args.json)
-    return UNREAD
+    # A group named with nothing under it is asking what there is.
+    parser.print_help()
+    return DONE

@@ -403,8 +403,9 @@ pub struct FenceArgs {
     /// inside it, just before it starts the program.
     #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
     pub ready: Option<i32>,
-    /// (--relay) The pipe the program's environment and directory are handed over on.
-    #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
+    /// The pipe the program's environment and directory are handed over on, where they are not
+    /// this process's.
+    #[arg(long, value_name = "FD")]
     pub seat: Option<i32>,
     /// What puts the fence up on Linux: auto, landlock or bwrap.
     #[arg(long, value_name = "BACKEND")]
@@ -417,18 +418,10 @@ pub struct FenceArgs {
     /// then, and never the program's; nothing is said where no fence could be put up.
     #[arg(long, value_name = "FD", conflicts_with = "relay")]
     pub fenced_fd: Option<i32>,
-    /// The socket a native turn's relay, or the node of a flow's worker (--hide), allocated for its
+    /// The socket a native turn's relay, or the node of a flow's worker, allocated for its
     /// callbacks, which the fence lets the program connect to.
     #[arg(long, value_name = "SOCKET")]
     pub callback: Option<String>,
-    /// (--policy) The machine directory hidden from the program, a flow's worker, but for what the
-    /// fence grants there, where Landlock holds it and a mount can be made.
-    #[arg(long, value_name = "DIR", conflicts_with = "relay")]
-    pub hide: Option<std::path::PathBuf>,
-    /// (--policy) A directory that holds one of the machine's shared ssh connections, which the
-    /// program, a flow's worker, is kept from. Repeatable.
-    #[arg(long, value_name = "DIR", conflicts_with = "relay")]
-    pub ssh_under: Vec<std::path::PathBuf>,
     /// The program to run and its arguments, after --. Not required here: an empty one is
     /// refused by the command itself, with the usage line `hmz internal ...` has always printed.
     #[arg(

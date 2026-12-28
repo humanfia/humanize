@@ -86,16 +86,64 @@ The `hmz.sdk` package SHALL preserve `Runtimes` and `Hmz.runtimes` as backward-c
 - **WHEN** a caller invokes `hmz_client.runtimes.remove(driver, name)`
 - **THEN** the machine is deleted and `hmz_client.machines.find(driver, name)` returns `None`
 
+### Requirement: REQ-SDK-007 Python of a daemon it starts
+
+WHEN the SDK starts this machine's daemon, installed with the Python that the SDK runs on, and `HMZ_PYTHON` is not set, the SDK SHALL start it with `HMZ_PYTHON_FOUND` naming that Python, and with `HMZ_PYTHON` left unset.
+
+#### Scenario: Installed for one user
+- **GIVEN** `hmz-daemon` and the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
+- **WHEN** a program connects to the local daemon through the SDK
+- **THEN** a flow of format 0 can be run through that daemon
+
+#### Scenario: Named by nobody
+- **GIVEN** `hmz-daemon` installed with the Python that the SDK runs on, `HMZ_PYTHON` not set, and no daemon running
+- **WHEN** a program connects to the local daemon through the SDK
+- **THEN** that daemon has `HMZ_PYTHON_FOUND` naming that Python, and no `HMZ_PYTHON`
+
+#### Scenario: Named by the user
+- **GIVEN** `HMZ_PYTHON` set to a Python of the user's choice, and no daemon running
+- **WHEN** a program connects to the local daemon through the SDK
+- **THEN** that daemon has `HMZ_PYTHON` as the user set it
+
+### Requirement: REQ-SDK-008 Routes of kind p2p through the connector
+
+WHEN a route of kind `p2p` is dialled, the SDK SHALL leave finding the daemon and the connection to it to `hmz-connector`, and open no connection of its own for it.
+
+#### Scenario: What the program itself connects to
+- **GIVEN** a daemon that is reached by `p2p` alone
+- **WHEN** a program opens a client on it
+- **THEN** the daemon answers, and every connection that leads off this machine is one of `hmz-connector`'s
+
+### Requirement: REQ-SDK-009 One writer of the settings at a time
+
+WHEN it writes `settings.toml`, the SDK SHALL hold an exclusive lock on `.settings.toml.lock` beside it, for which it waits at most 30 seconds, from reading the file to replacing it as a whole.
+
+#### Scenario: Two programs write at once
+- **GIVEN** another program that holds the lock and is about to write a key of its own
+- **WHEN** a program calls `hmz.daemons.write` with a name and its routes
+- **THEN** `settings.toml` holds both changes once both are done
+
+#### Scenario: A home nothing was written in yet
+- **GIVEN** no `settings.toml` and no `.settings.toml.lock`
+- **WHEN** a program calls `hmz.daemons.write` with a name and its routes
+- **THEN** `settings.toml` and an empty `.settings.toml.lock` are there, each of mode 0600, and nothing else is left beside them
+
 ## Invariants
 
 ### Invariant: INV-SDK-001 Default-deny outbound effects
 - **Category:** `security`
 - **Verification:** `contract`
 
-The `hmz.sdk` client SHALL restrict all filesystem, network, environment, subprocess, and observability interactions to resources declared in `protocol/sdk/effects.yaml`.
+The `hmz.sdk` client SHALL restrict all filesystem, network, environment, subprocess, and observability interactions to resources declared in `protocol/sdk/effects.yaml`, the programs that its own shell scripts start included, on whichever machine a script runs.
 
 ### Invariant: INV-SDK-002 Machines and runtimes alias parity
 - **Category:** `idempotency`
 - **Verification:** `contract`
 
 The `hmz.sdk` client SHALL ensure `Hmz.machines` and `Hmz.runtimes` observe and mutate the same underlying daemon machine registry for every valid driver and machine configuration.
+
+### Invariant: INV-SDK-003 An installation nobody may write to
+- **Category:** `security`
+- **Verification:** `contract`
+
+IF the user may not write where a module is installed, THEN the Python SDK SHALL run as it does elsewhere, leave no compiled module and say nothing of it.

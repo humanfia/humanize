@@ -37,7 +37,7 @@ LISTED = (
 DECLARED = (
     (
         "<!-- declared commands: written by tools/cli_reference.py from "
-        "hmz/src/hmz/cli/commands; do not edit by hand -->"
+        "packages/hmz-cli/src/hmz/cli/commands; do not edit by hand -->"
     ),
     "<!-- declared commands: end -->",
 )

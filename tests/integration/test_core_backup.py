@@ -1,32 +1,28 @@
 """Epics backed up to a git repository on this machine, as their targets' policies say, and back.
 
 Each target here is a bare repository in the test's own directory, reached by the git on this
-machine as any remote is; each run is the stand-in `claude` driven by a real `hmz run`, or by
-the runtime in this process where what is waited on has to be held.
+machine as any remote is; each run is the stand-in `claude` driven by a real `hmz run`.
 """
 
 from __future__ import annotations
 
 import subprocess
-import threading
 import time
-from typing import TYPE_CHECKING, Any
+import tomllib
+from pathlib import Path
 
 import pytest
 import tomlkit
 
 from hmz.cli import main
-from hmz.daemon._internal.places import config
-from hmz.runtime import backing
-from hmz.runtime.epic import logs, read, sessions
 from hmz.sdk import Hmz
+from hmz.sdk._internal.places import config
 from tests.support.doubles_core import AGENT, hmz_run, install, write_flow
+from tests.support.doubles_daemon import until
 from tests.support.homes import QUIET, rehome
+from tests.support.records import epics, logs, pushed_as, read, sessions
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")
 
 #: A flow whose one turn is followed by long enough a wait for `interval` to come due.
@@ -48,7 +44,7 @@ class Envs(EnvCollection):
 async def slow(task, *, agents, envs, params, ctx):
     worker = agents["worker"]
     said = await worker.run(task, session=await worker.spawn())
-    await asyncio.sleep(1.5)
+    await asyncio.sleep(70)
     return said
 """
 
@@ -94,10 +90,22 @@ def _show(bare: Path, path: str) -> str:
     ).stdout
 
 
+def _backed(epic: Path) -> bool:
+    """Whether how each backup an epic is due went is written down in it."""
+    said = read(epic)
+    assert said is not None
+    targets = tomllib.loads((config() / "settings.toml").read_text())["backup"][
+        "targets"
+    ]
+    due = {str(one["name"]) for one in targets if one.get("policies")}
+    return due & set(said.backup) <= set(said.backed)
+
+
 def _exec(*argv: str) -> subprocess.CompletedProcess[str]:
-    """`hmz run`, once the epic's host -- this process, the test's daemon's -- backed it up."""
+    """`hmz run`, once its epic is backed up wherever it is due."""
     ran = hmz_run(*argv)
-    assert backing.wait(60)
+    (*_, epic) = epics(Path.cwd())
+    assert until(lambda: _backed(epic), 60)
     return ran
 
 
@@ -133,7 +141,7 @@ def test_an_epic_is_backed_up_once_it_ends_with_no_credential_in_it(
     assert ran.returncode == 0, ran.stderr
     epic = _epic(project)
     assert _log(bare) == [f"Back up epic {epic.name} (end)"]
-    under = backing.where(epic)
+    under = pushed_as(epic)
     journal = _show(bare, f"{under}/epic.jsonl")
     assert '"flow": "goal"' in journal
     assert "sk-abcdefghijklmnopqrstuv" not in journal
@@ -203,18 +211,17 @@ def test_an_exec_waits_on_no_target_its_epic_is_backed_up_to_by_hand_only(
     assert not _log(bare)
 
 
-def test_a_running_epic_is_backed_up_every_so_often(
-    bare: Path, project: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.timeout(240)
+def test_a_running_epic_is_backed_up_every_so_often(bare: Path, project: Path) -> None:
+    # A minute is the shortest there is.
     _targets({"name": "t", "url": str(bare), "policies": ["interval"], "every": 1})
-    monkeypatch.setattr(backing, "_MINUTE", 0.4)
     flow = write_flow(project.parent, "slow", SLOW)
 
     Hmz(project).run(
         flow, "hi", agents={"worker": AGENT}, budget={"cost": 1}, backup=["t"]
     ).run()
 
-    assert backing.wait(60)
+    assert until(lambda: _backed(_epic(project)), 60)
     assert f"Back up epic {_epic(project).name} (interval)" in _log(bare)
 
 
@@ -237,7 +244,7 @@ def test_an_epic_is_backed_up_by_hand_and_once_for_what_it_holds(
 
     # The second holds nothing the first did not: how the first went is the epic's alone.
     assert _log(bare) == [f"Back up epic {epic.name} (manual)"]
-    assert '"backed"' not in _show(bare, f"{backing.where(epic)}/epic.jsonl")
+    assert '"backed"' not in _show(bare, f"{pushed_as(epic)}/epic.jsonl")
     said = read(epic)
     assert said is not None
     assert said.backed["t"]["ok"] is True
@@ -270,26 +277,26 @@ def test_an_unreachable_remote_holds_up_nothing_and_says_why(
 
 
 def test_a_backup_never_holds_the_run_up(
-    bare: Path, project: Path, monkeypatch: pytest.MonkeyPatch
+    bare: Path, project: Path, tmp_path: Path
 ) -> None:
     _targets({"name": "t", "url": str(bare), "policies": ["session", "end"]})
-    held = threading.Event()
-    real = backing.unpacked
+    # A remote that takes its time, as one across the world does.
+    held = tmp_path / "held"
+    held.touch()
+    receiving = bare / "hooks" / "pre-receive"
+    receiving.parent.mkdir(exist_ok=True)
+    receiving.write_text(f"#!/bin/sh\nwhile [ -e '{held}' ]; do sleep 0.02; done\n")
+    receiving.chmod(0o755)
+    try:
+        Hmz(project).run(
+            "goal", "hi", agents={"worker": AGENT}, budget={"cost": 1}, backup=["t"]
+        ).run()
 
-    def slow(epic: Path, into: Path) -> dict[str, Any]:
-        # A remote that takes its time, as one across the world does.
-        assert held.wait(60)
-        return real(epic, into)
-
-    monkeypatch.setattr(backing, "unpacked", slow)
-
-    Hmz(project).run(
-        "goal", "hi", agents={"worker": AGENT}, budget={"cost": 1}, backup=["t"]
-    ).run()
-
-    assert backing.wait(0) is False
-    held.set()
-    assert backing.wait(60)
+        assert not _backed(_epic(project))
+        assert not _log(bare)
+    finally:
+        held.unlink()
+    assert until(lambda: _backed(_epic(project)), 60)
     assert _log(bare)
 
 
@@ -327,7 +334,7 @@ def test_an_epic_backed_up_on_one_machine_is_downloaded_on_another(
     assert epics.all() == []
     (held,) = Hmz().backups.listed("t")
     assert (held.key, held.epic, held.flow, held.task, held.how) == (
-        backing.where(before.at),
+        pushed_as(before.at),
         first,
         "goal",
         "hi",
@@ -379,7 +386,7 @@ def test_an_epic_this_machine_backed_up_and_still_has_is_not_downloaded(
     )
 
     with pytest.raises(ValueError, match="already here"):
-        Hmz().backups.pulled("t", backing.where(_epic(project)))
+        Hmz().backups.pulled("t", pushed_as(_epic(project)))
 
 
 def test_epics_of_two_runs_share_one_repository(bare: Path, project: Path) -> None:
@@ -403,7 +410,7 @@ def test_epics_of_two_runs_share_one_repository(bare: Path, project: Path) -> No
             "ls-tree",
             "-d",
             "--name-only",
-            "main:" + backing.where(at).rpartition("/")[0],
+            "main:" + pushed_as(at).rpartition("/")[0],
         ],
         capture_output=True,
         text=True,

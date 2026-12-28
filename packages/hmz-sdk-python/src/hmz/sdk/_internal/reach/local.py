@@ -8,7 +8,7 @@
 
 One daemon per machine and user, reached through one socket in the machine's temporary
 directory, and holding the runs of every workspace there, each by a host of its own
-(:mod:`hmz.daemon`). This is a client's end of it, which reaches it only by that socket: which
+(`hmz-daemon`). This is a client's end of it, which reaches it only by that socket: which
 hosts it holds (:func:`running`, :func:`daemons`), each a :class:`Daemon` to ask about, and a
 host started and attached to (:func:`host`, :func:`attach`) -- the daemon itself started first,
 apart from any terminal, where none is (:func:`start`). A frontend attached is a
@@ -26,13 +26,13 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.sdk._internal import where
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-    from pathlib import Path
 
     from hmz.sdk._internal.reach.link import Link
 
@@ -530,20 +530,33 @@ def _listening(at: Path) -> bool:
 def _spawns(said: Sequence[str], seconds: float) -> None:
     """Starts a process apart from the terminal, and comes back once it is up.
 
-    A fresh interpreter running :mod:`hmz.daemon.detached` -- never a fork of this process,
-    whose threads a fork would copy in whatever state they were in -- in a session of its own,
-    which is what keeps a hangup from reaching it, with nothing to read and the daemon's log to
-    write to. It says down a pipe that it is listening, or why it could not be, and this waits
-    for that. It runs in this process's environment: the daemon's first client's.
+    `hmz-daemon` in a session of its own, which is what keeps a hangup from reaching it, with
+    nothing to read and the daemon's log to write to. It says down a pipe that it is listening,
+    or why it could not be, and this waits for that. It runs in this process's environment: the
+    daemon's first client's. One installed with this client is told to run flows and drivers on
+    the Python this is, which are installed here too: there need be none beside it.
 
     Args:
-      said: What it is, as :mod:`hmz.daemon.detached` reads it after the descriptor it says it
-        is listening on: `daemon`.
+      said: What it is, as `hmz-daemon` reads it before `--ready-fd` and the descriptor it says
+        it is listening on: `daemon`.
       seconds: How long to wait for it to say so.
 
     Raises:
       OSError: If it could not be started, or said why it could not come up.
     """
+    from hmz.sdk._internal.reach import daemon as daemon_bin
+
+    binary = daemon_bin.here()
+    # The daemon's directory is in the temporary directory, which the process started has to
+    # find where this one did.
+    env = {**os.environ, "TMPDIR": tempfile.gettempdir()}
+    # A program that has Python inside it says itself here, and runs nothing for the daemon.
+    if (
+        Path(sys.executable or "").name.lower().startswith("python")
+        and not env.get("HMZ_PYTHON")
+        and binary == daemon_bin.installed()
+    ):
+        env["HMZ_PYTHON_FOUND"] = sys.executable
     reading, telling = os.pipe()
     try:
         # Before the process: one buffered here and not yet flushed would be written after
@@ -556,15 +569,13 @@ def _spawns(said: Sequence[str], seconds: float) -> None:
         )
         try:
             process = subprocess.Popen(
-                [sys.executable, "-Pm", "hmz.daemon.detached", str(telling), *said],
+                [str(binary), *said, "--ready-fd", str(telling)],
                 stdin=subprocess.DEVNULL,
                 stdout=log,
                 stderr=log,
                 pass_fds=(telling,),
                 start_new_session=True,
-                # The daemon's directory is in the temporary directory, which the process
-                # started has to find where this one did.
-                env={**os.environ, "TMPDIR": tempfile.gettempdir()},
+                env=env,
             )
         finally:
             os.close(log)

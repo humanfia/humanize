@@ -1,0 +1,2011 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.trace",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.traced",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.timeline",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.artifacts",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.span",
+   "params": {
+    "id": 0,
+    "layout": "<hex 2>",
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.artifact",
+   "params": {
+    "digest": "<hex 3>",
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "counts": {},
+    "flows": [],
+    "limit": 50,
+    "offset": 0,
+    "runs": [],
+    "total": 0,
+    "unreadable": [
+     "<stamp 1>"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {},
+   "result": {
+    "counts": {},
+    "flows": [],
+    "limit": 50,
+    "offset": 0,
+    "runs": [],
+    "total": 0,
+    "unreadable": [
+     "<stamp 1>"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.usage",
+   "params": {
+    "workspace": "<root>/home"
+   },
+   "result": {
+    "days": [
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<29 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<28 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<27 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<26 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<25 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<24 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<23 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<22 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<21 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<20 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<19 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<18 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<17 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<16 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<15 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<14 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<13 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<12 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<11 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<10 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<9 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<8 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<7 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<6 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<5 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<4 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<3 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<2 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<1 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<0 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     }
+    ],
+    "days_back": 30,
+    "ended": {},
+    "flows": [],
+    "whole": {
+     "cost": 0.0,
+     "cost_complete": true,
+     "money": "$0.00",
+     "output_tokens": 0,
+     "runs": 0,
+     "seconds": "<float>",
+     "tokens": "0",
+     "worked": "<lasting>"
+    }
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "attempt-one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "epic": "",
+    "state": "unknown",
+    "why": "<stamp 1> cannot be read ([Errno 13] Permission denied: '<root>/data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl')"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:carries",
+    "resume": "<stamp 1>",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "./works:carries has no run to resume here: none saved any progress"
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:carries",
+    "resume": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:carries",
+    "resume": "<stamp 1>",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic <stamp 1>."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "epic": "<stamp 1>",
+    "question": "what?",
+    "to": "A/1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic <stamp 2>."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "chat": "<stamp 2>",
+    "question": "what?",
+    "to": "A/1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of chat <stamp 2> cannot be read: Permission denied."
+   },
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 2>",
+    "trace": true
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chats": [],
+    "limit": 50,
+    "offset": 0,
+    "total": 0
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of chat <stamp 2> cannot be read: Permission denied."
+   },
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "resume": "<stamp 2>",
+    "task": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.trace",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.traced",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.timeline",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.artifacts",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.span",
+   "params": {
+    "id": 0,
+    "layout": "<hex 2>",
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.artifact",
+   "params": {
+    "digest": "<hex 3>",
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "counts": {},
+    "flows": [],
+    "limit": 50,
+    "offset": 0,
+    "runs": [],
+    "total": 0,
+    "unreadable": [
+     "<stamp 1>"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {},
+   "result": {
+    "counts": {},
+    "flows": [],
+    "limit": 50,
+    "offset": 0,
+    "runs": [],
+    "total": 0,
+    "unreadable": [
+     "<stamp 1>"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.usage",
+   "params": {
+    "workspace": "<root>/home"
+   },
+   "result": {
+    "days": [
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<29 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<28 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<27 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<26 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<25 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<24 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<23 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<22 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<21 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<20 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<19 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<18 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<17 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<16 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<15 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<14 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<13 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<12 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<11 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<10 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<9 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<8 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<7 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<6 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<5 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<4 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<3 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<2 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<1 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<0 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     }
+    ],
+    "days_back": 30,
+    "ended": {},
+    "flows": [],
+    "whole": {
+     "cost": 0.0,
+     "cost_complete": true,
+     "money": "$0.00",
+     "output_tokens": 0,
+     "runs": 0,
+     "seconds": "<float>",
+     "tokens": "0",
+     "worked": "<lasting>"
+    }
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "attempt-one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "epic": "",
+    "state": "unknown",
+    "why": "<stamp 1> cannot be read ([Errno 13] Permission denied: '<root>/data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl')"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:carries",
+    "resume": "<stamp 1>",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "./works:carries has no run to resume here: none saved any progress"
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:carries",
+    "resume": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:carries",
+    "resume": "<stamp 1>",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic <stamp 1>."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "epic": "<stamp 1>",
+    "question": "what?",
+    "to": "A/1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic <stamp 2>."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "chat": "<stamp 2>",
+    "question": "what?",
+    "to": "A/1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of chat <stamp 2> cannot be read: Permission denied."
+   },
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 2>",
+    "trace": true
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chats": [],
+    "limit": 50,
+    "offset": 0,
+    "total": 0
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "<stamp 2> is not a chat of <root>/project."
+   },
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "resume": "<stamp 2>",
+    "task": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.trace",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.traced",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.timeline",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.artifacts",
+   "params": {
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.span",
+   "params": {
+    "id": 0,
+    "layout": "<hex 2>",
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of epic <stamp 1> cannot be read: Permission denied."
+   },
+   "method": "runs.artifact",
+   "params": {
+    "digest": "<hex 3>",
+    "name": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The epics of <root>/project cannot be listed: Permission denied."
+   },
+   "method": "runs.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {},
+   "result": {
+    "counts": {},
+    "flows": [],
+    "limit": 50,
+    "offset": 0,
+    "runs": [],
+    "total": 0,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.usage",
+   "params": {
+    "workspace": "<root>/home"
+   },
+   "result": {
+    "days": [
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<29 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<28 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<27 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<26 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<25 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<24 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<23 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<22 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<21 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<20 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<19 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<18 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<17 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<16 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<15 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<14 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<13 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<12 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<11 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<10 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<9 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<8 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<7 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<6 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<5 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<4 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<3 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<2 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<1 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<0 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     }
+    ],
+    "days_back": 30,
+    "ended": {},
+    "flows": [],
+    "whole": {
+     "cost": 0.0,
+     "cost_complete": true,
+     "money": "$0.00",
+     "output_tokens": 0,
+     "runs": 0,
+     "seconds": "<float>",
+     "tokens": "0",
+     "worked": "<lasting>"
+    }
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.attempt",
+   "params": {
+    "attempt": "attempt-one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "epic": "",
+    "state": "unknown",
+    "why": "<root>/data/hmz/epics/<root>-project cannot be listed (Permission denied)"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "<stamp 1> cannot be resumed: <root>/data/hmz/epics/<root>-project/.picking cannot be opened (Permission denied)"
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:carries",
+    "resume": "<stamp 1>",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "./works:carries has no run to resume here: none saved any progress"
+   },
+   "method": "flows.check",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:carries",
+    "resume": true,
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "<stamp 1> cannot be resumed: <root>/data/hmz/epics/<root>-project/.picking cannot be opened (Permission denied)"
+   },
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 1
+    },
+    "flow": "./works:carries",
+    "resume": "<stamp 1>",
+    "sub": "s1",
+    "task": "it"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic <stamp 1>."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "epic": "<stamp 1>",
+    "question": "what?",
+    "to": "A/1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no epic <stamp 2>."
+   },
+   "method": "btw.ask",
+   "params": {
+    "aside": "a",
+    "chat": "<stamp 2>",
+    "question": "what?",
+    "to": "A/1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "data": {
+     "unreadable": true
+    },
+    "message": "The record of chat <stamp 2> cannot be read: Permission denied."
+   },
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 2>",
+    "trace": true
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "chats": [],
+    "limit": 50,
+    "offset": 0,
+    "total": 0
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "<stamp 2> is not a chat of <root>/project."
+   },
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "resume": "<stamp 2>",
+    "task": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 2>/chat.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"Fix the build\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter\"}], \"workspace\": \"<root>/project\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/<root>-project/.picking": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/artifacts/<hex 3>": {
+   "mode": "0o644",
+   "text": "made"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./works:works\", \"task\": \"fix it\\nand well\", \"workspace\": \"<root>/project\", \"resumable\": true, \"agents\": [{\"agent\": \"builder\", \"name\": \"NeiKos496\", \"backend\": \"claude\", \"model\": \"m\", \"effort\": \"high\", \"provider\": \"work\"}], \"envs\": [\"box=local/x\"], \"spelling\": 2, \"ref\": \"./works:works\"}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n{\"event\": \"artifact\", \"name\": \"out.txt\", \"size\": 4, \"digest\": \"<hex 3>\"}\n"
+  }
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 4>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [],
+     "type": "envs"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "chat": "",
+     "epic": "",
+     "run": 0,
+     "slot": "",
+     "state": "idle",
+     "stopping": null,
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 0,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": null,
+     "budget": null,
+     "cost_accounted": null,
+     "cost_complete": null,
+     "run": 0,
+     "type": "usage",
+     "usage": null
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  }
+ ]
+}

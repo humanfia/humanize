@@ -75,7 +75,7 @@ if TYPE_CHECKING:
         Verdict,
     )
     from hmz.coganchor.agents.human import HumanAgent, HumanSession
-    from hmz.coganchor.agents.tools import Toolbox
+    from hmz.coganchor.agents.tools import Toolbox, ToolFailed
 
 
 def driver(
@@ -167,6 +167,7 @@ __all__ = [
     "Shelf",
     "Stopped",
     "StreamSessionBase",
+    "ToolFailed",
     "Toolbox",
     "Unfenced",
     "Unhooked",
@@ -228,6 +229,7 @@ _WRITTEN = {
     "Shelf": "hmz.coganchor.agents.clis",
     "Stopped": "hmz.coganchor.agents.event",
     "StreamSessionBase": "hmz.coganchor.agents.base",
+    "ToolFailed": "hmz.coganchor.agents.tools",
     "Toolbox": "hmz.coganchor.agents.tools",
     "USER": "hmz.coganchor._internal.model.board",
     "Unfenced": "hmz.coganchor.agents.config",

@@ -34,6 +34,9 @@ class El extends EventTarget {
   getAttribute(name) {
     return this.attributes[name] ?? null
   }
+  hasAttribute(name) {
+    return name in this.attributes
+  }
   removeAttribute(name) {
     delete this.attributes[name]
   }
@@ -42,6 +45,8 @@ class El extends EventTarget {
     return {
       contains: (name) => has().includes(name),
       add: (...names) => this.setAttribute('class', [...new Set([...has(), ...names])].join(' ')),
+      remove: (...names) => this.setAttribute('class', has().filter((one) => !names.includes(one)).join(' ')),
+      toggle: (name, on = !has().includes(name)) => this.setAttribute('class', [...has().filter((one) => one !== name), ...(on ? [name] : [])].join(' ')),
     }
   }
   append(...kids) {
@@ -68,6 +73,54 @@ class El extends EventTarget {
   replaceChildren(...kids) {
     for (const kid of [...this.kids]) kid.remove()
     this.append(...kids)
+  }
+  /** Another like it, with others like all it holds. */
+  cloneNode() {
+    const copy = new El(this.tagName, this.text)
+    for (const [name, value] of Object.entries(this.attributes)) copy.setAttribute(name, value)
+    copy.append(...this.kids.map((kid) => kid.cloneNode()))
+    return copy
+  }
+  get childNodes() {
+    return [...this.kids]
+  }
+  get nextSibling() {
+    return this.parent?.kids[this.parent.kids.indexOf(this) + 1] ?? null
+  }
+  insertBefore(kid, next) {
+    kid.remove()
+    kid.parent = this
+    this.kids.splice(next ? this.kids.indexOf(next) : this.kids.length, 0, kid)
+  }
+  /** All it says of itself and holds, as markup would. */
+  get outerHTML() {
+    if (this.tagName === '#TEXT') return this.text
+    const said = Object.entries({ ...this.attributes, ...this.dataset }).map(([name, value]) => ` ${name}="${value}"`)
+    return `<${this.tagName}${said.join('')}>${this.text}${this.kids.map((kid) => kid.outerHTML).join('')}</${this.tagName}>`
+  }
+  /** The elements it holds, its texts left out. */
+  get children() {
+    return this.kids.filter((kid) => kid.tagName !== '#TEXT')
+  }
+  /** What a list to pick from offers. */
+  get options() {
+    return this.querySelectorAll('option')
+  }
+  get parentElement() {
+    return this.parent
+  }
+  get firstChild() {
+    return this.kids[0] ?? null
+  }
+  get lastChild() {
+    return this.kids.at(-1) ?? null
+  }
+  /** What a text says, which is what no element does. */
+  get nodeValue() {
+    return this.tagName === '#TEXT' ? this.text : null
+  }
+  set nodeValue(said) {
+    if (this.tagName === '#TEXT') this.text = String(said)
   }
   get textContent() {
     return this.text + this.kids.map((kid) => kid.textContent).join('')
@@ -148,6 +201,7 @@ export function page() {
       createElementNS: (_, tag) => new El(tag),
       createTextNode: (text) => new El('#text', text),
       querySelector: (selector) => body.querySelector(selector),
+      querySelectorAll: (selector) => body.querySelectorAll(selector),
     }),
     matchMedia: () => Object.assign(new EventTarget(), { matches: false }),
     requestAnimationFrame: (fn) => setTimeout(fn, 0),

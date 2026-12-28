@@ -99,7 +99,7 @@ def test_a_snapshot_says_the_agents_and_what_they_did() -> None:
     followed.opened(_opened(2, "a/1"))
     followed.opened(_opened(2, "a/2"))
     followed.heard(_event(2, "text", "doing it"))
-    followed.heard(_event(2, "thinking", "hmm"))
+    followed.heard(_event(2, "reasoning", "hmm"))
     followed.printed("round 2")
     followed.took(
         {"run": 2, "elapsed": 5.0, "agents": [{"name": "a", "turns": 3, "working": 1}]}

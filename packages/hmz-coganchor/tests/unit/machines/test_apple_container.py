@@ -16,6 +16,7 @@ from hmz.coganchor.machines.apple_container import (
 )
 from hmz.coganchor.machines.docker import CPUS, MEMORY
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE, SUPERVISED
+from tests.support.coganchor.machines import operands
 
 if TYPE_CHECKING:
     from tests.support.coganchor.machines import Handshake, Runs
@@ -126,6 +127,17 @@ def test_only_humanizes_containers_carrying_the_labels_asked_for_are_counted(
         )
     ]
     assert runs.calls == [["container", "list", "--format", "json"]]
+
+
+def test_a_container_that_runs_no_more_is_listed_for_who_asks_for_it(
+    runs: Runs,
+) -> None:
+    runs.on("list", out=listed(container("mine", {"humanize": "501"})))
+
+    (found,) = allocations(stopped=True)
+
+    assert found.name == "mine"
+    assert runs.calls == [["container", "list", "--all", "--format", "json"]]
 
 
 def test_a_size_container_does_not_say_is_read_off_the_labels(runs: Runs) -> None:
@@ -275,6 +287,16 @@ def test_a_container_is_started_holding_the_workspace(
     assert anchor.target == "apple-container://box"
     assert anchor.workspace == str(tmp_path)
     assert handshake.asked == [anchor]
+
+
+@pytest.mark.parametrize("image", ["--ssh", "--cidfile=/w/made", "--volume"])
+def test_an_image_is_never_read_as_an_option(
+    runs: Runs, handshake: Handshake, tmp_path: Path, image: str
+) -> None:
+    AppleContainerConfig(image=image, workspace=str(tmp_path)).create().start()
+
+    (started,) = runs.called("container", "run")
+    assert operands(started, "container", "run")[:2] == [image, "/bin/sh"]
 
 
 def test_a_container_that_would_not_start_says_why(

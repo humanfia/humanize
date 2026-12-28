@@ -4,7 +4,7 @@
 
 import { call } from './api.js'
 import { confirming } from './confirm.js'
-import { acting, fill, h, headline, icon, problem } from './dom.js'
+import { acting, fill, h, headline, icon, problem, words } from './dom.js'
 import { ask } from './held.js'
 import { t } from './i18n.js'
 import { chipSelect, composer } from './composer.js'
@@ -288,7 +288,7 @@ export function asides(workspace, epic = '', { chat = false } = {}) {
     const draw = () => {
       // Beside a chat no session is named: an aside goes by what it first asked.
       const who = chat ? '' : one.to === null ? unasked : `btw · ${one.to}`
-      named.textContent = !chat ? who : one.to === null ? unasked : headline(one.said[0]?.question || one.question || t('Side question'))
+      words(named, !chat ? who : one.to === null ? unasked : headline(one.said[0]?.question || one.question || t('Side question')))
       tab.classList.toggle('busy', Boolean(one.question))
       tab.setAttribute('aria-pressed', String(shown === one))
       leave.hidden = one.to === null

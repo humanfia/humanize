@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
     from textual.pilot import Pilot
 
-#: The chat here is held by a daemon of the test's own, in this process.
+#: The chat here is held by a daemon of the test's own.
 pytestmark = [pytest.mark.usefixtures("daemon", "loops"), pytest.mark.timeout(180)]
 
 

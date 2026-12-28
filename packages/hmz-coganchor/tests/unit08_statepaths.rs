@@ -345,3 +345,30 @@ fn codex_keeps_its_native_runtime_here() {
     sorted.dedup();
     assert_eq!(found.programs, sorted);
 }
+
+/// As npm installs it: a launcher, and the native program in a package of the machine's own
+/// kind, beside the launcher's or under it.
+#[test]
+fn codex_keeps_its_native_runtime_here_on_either_architecture() {
+    for machine in ["x64/x86_64", "arm64/aarch64"] {
+        let (cpu, arch) = machine.split_once('/').unwrap();
+        for under in ["", "codex/node_modules/@openai/"] {
+            let root = Root::new();
+            let scope = root.path("lib/node_modules/@openai");
+            let launcher = program(&scope.join("codex/bin/codex.js"), "#!/usr/bin/env node\n");
+            let vendor = scope.join(format!(
+                "{under}codex-linux-{cpu}/vendor/{arch}-unknown-linux-musl/bin"
+            ));
+            let native = program(&vendor.join("codex"), "#!/bin/sh\n");
+            let host = program(&vendor.join("codex-code-mode-host"), "#!/bin/sh\n");
+            fs::create_dir(root.path("bin")).unwrap();
+            symlink(&launcher, root.path("bin/codex")).unwrap();
+            set_path(&[root.path("bin")]);
+
+            let found = resolve(&argv(&["codex"])).unwrap();
+
+            assert!(has(&found, &native), "{machine} {under}: {found:?}");
+            assert!(has(&found, &host), "{machine} {under}: {found:?}");
+        }
+    }
+}

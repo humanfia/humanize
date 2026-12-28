@@ -74,7 +74,7 @@ When a flowverse lists a newer `v<semver>` version for an installed flow, the si
 
 ![A flowverse is added by its repository and lists its flow](/shots/user-flows-add.svg)
 
-Click **Fetch** (the round arrow next to the flowverse name) to fetch the flowverse again and check for new versions. Click **Remove** and confirm to delete the flowverse and uninstall all flows from it. Right-click a flowverse tab for **Open**, **Fetch**, and **Copy URL**.
+Click **Fetch** (the round arrow next to the flowverse name) to fetch the flowverse again and check for new versions. The daemon does so by itself once each time it starts, for every flowverse whose fetched files nobody changed; one it cannot reach stays as it was. Click **Remove** and confirm to delete the flowverse and uninstall all flows from it. Right-click a flowverse tab for **Open**, **Fetch**, and **Copy URL**.
 
 Under its address, a flowverse says whether it is a git repository, an archive, or on the daemon's machine, and who named it: Humanize's own, a ref to a flowverse in this workspace's `.hmz/flows` (`named in this workspace`), or one in your own flows, written by **Add flowverse** or by hand (`named in your flows`). If your user flows and the workspace both name a flowverse, your ref wins. The `skipped` line under the tabs explains why Humanize passed over the other ref. An unfetched flowverse displays `Not fetched yet.` with a **Fetch** button. One with no `hmz.toml` of type `flowverse` at its root says why instead of listing flows, and its tab is underlined; point at the tab to read why. If it contains invalid entries or refs to flows whose repository cannot be reached, expand the `skipped` line to see each entry and why it failed.
 
@@ -161,17 +161,17 @@ Install flows using the app, the terminal, `hmz flow install`, or [The Python SD
 
 ### Manage flows and flowverses
 
-`hmz flow` and `hmz flowverse` do what the **Flows** page does.
+`hmz flow` and `hmz flow source` do what the **Flows** page does.
 
 ```bash
-hmz flowverse list                          # flowverses, installed flows, newer versions
-hmz flowverse add git+https://github.com/acme/flows --name team   # add a flowverse
-hmz flowverse show team                     # its flows and every version
+hmz flow source list                          # flowverses, installed flows, newer versions
+hmz flow source add git+https://github.com/acme/flows --name team   # add a flowverse
+hmz flow source show team                     # its flows and every version
 hmz flow install @team/review          # install, or update to the newest version
 hmz flow install @team/review --version v1.2.0  # switch version
 hmz flow rm @team/review        # asks first; -y skips the question
-hmz flowverse fetch team                    # check for new versions
-hmz flowverse rm team                   # asks first; -y skips the question
+hmz flow source sync team                    # check for new versions
+hmz flow source rm team                   # asks first; -y skips the question
 ```
 
 To start a flow, read what it needs, then check the line before you run it:
@@ -203,9 +203,9 @@ hmz workspace complete '~/co'   # complete a partly typed path
 - Never add a repository that a sandboxed agent can write as a flowverse, or install a flow from one: with a git that lacks the fix for CVE-2024-32004, cloning it can run commands the repository names. See [Security](security.md#good-to-know).
 - Fetching updates the list of available versions without changing your installed flows, and overwrites any local changes in the clone of a git flowverse.
 - You cannot uninstall a flow while another installed flow depends on it. Uninstall the dependent flow first.
-- In the app and from `hmz flow install`, `hmz flow rm` and `hmz flowverse rm`, installing, switching and uninstalling a flow, and removing a flowverse, are refused while an epic is running on the machine: `An epic is running: flows change once none is.`
+- In the app and from `hmz flow install`, `hmz flow rm` and `hmz flow source rm`, installing, switching and uninstalling a flow, and removing a flowverse, are refused while an epic is running on the machine: `An epic is running: flows change once none is.`
 - A flowverse name starts with a letter or digit, uses letters, digits, `.`, `-` and `_`, and cannot be `official`, `local` or `user`.
 - While a flow is running in the terminal, `/flow` only opens that flow's roles, and `$` returns `hmz: A flow cannot be chosen while one is running.`.
-- Opening the terminal fetches all flowverses in the background without installing updates, skipping any clone you have edited by hand. When updates are available, the status line shows `1 flow update`.
+- Opening the terminal fetches all flowverses in the background without installing updates, skipping any clone you have edited or added files to by hand. When updates are available, the status line shows `1 flow update`.
 - Flows that fail to load appear in red in the terminal along with the error message.
 - To publish your own flows or host a flowverse, see [Publish and version a flow](../builder/publishing.md).

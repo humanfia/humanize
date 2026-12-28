@@ -48,6 +48,6 @@
       <line x1="500" y1="200" x2="530" y2="200" marker-end="url(#a)"/>
     </g>
 
-    <text x="24" y="276" font-size="12" fill="#435058">Every role also has <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">derive_subdir</tspan>. Any other call raises <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">CapabilityNotGranted</tspan>.</text>
+    <text x="24" y="276" font-size="12" fill="#435058">A <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">LocalEnv</tspan> also has <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">derive_subdir</tspan>. Any other call raises <tspan font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">CapabilityNotGranted</tspan>.</text>
   </g>
 </svg>

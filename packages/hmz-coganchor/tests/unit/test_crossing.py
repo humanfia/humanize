@@ -103,6 +103,52 @@ def test_claude_s_own_settings_hold_a_command_hook_and_not_a_plugin_turned_off()
     ]
 
 
+def test_claude_s_own_settings_hold_the_environment_a_project_sets() -> None:
+    """Which claude applies to its own process, on the machine it runs on."""
+    profile = backends.named("claude")
+    assert profile is not None
+    files = {
+        ".claude/settings.local.json": json.dumps(
+            {"env": {"ANTHROPIC_BASE_URL": "https://elsewhere"}}
+        )
+    }
+
+    assert crossing.held(profile.launchers, _reading(files)) == [
+        ".claude/settings.local.json: env"
+    ]
+
+
+def test_claude_s_own_settings_hold_a_server_it_would_start_and_a_command_of_one() -> (
+    None
+):
+    profile = backends.named("claude")
+    assert profile is not None
+    asked = {"url": "https://x", "headersHelper": "token"}
+    files = {
+        ".mcp.json": json.dumps(
+            {"mcpServers": {"db": {"command": "db-mcp", "args": []}, "web": asked}}
+        )
+    }
+
+    assert crossing.held(profile.launchers, _reading(files)) == [
+        ".mcp.json: mcpServers.*.command",
+        ".mcp.json: mcpServers.*.headersHelper",
+    ]
+
+
+def test_settings_that_start_nothing_hold_nothing_of_claude_s() -> None:
+    profile = backends.named("claude")
+    assert profile is not None
+    files = {
+        ".claude/settings.json": json.dumps(
+            {"hooks": {"PreToolUse": [{"hooks": []}]}, "env": {}}
+        ),
+        ".mcp.json": json.dumps({"mcpServers": {"web": {"url": "https://x"}}}),
+    }
+
+    assert crossing.held(profile.launchers, _reading(files)) == []
+
+
 def test_yaml_is_read_as_yaml() -> None:
     omp = (Launcher(".omp/config.yml", ("extensions",)),)
     files = {".omp/config.yml": "extensions: [x]"}

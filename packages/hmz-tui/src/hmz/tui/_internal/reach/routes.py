@@ -240,7 +240,7 @@ def _param(keyword: str, value: str) -> str:
 def listener(text: str) -> tuple[str, int]:
     """Reads one listener spec: `tcp://<address>:<port>`, port `0` naming any free one, or `p2p`.
 
-    What the network connector listens on: the setting `listen`, and `hmz daemon serve --listen`.
+    What the network connector listens on: the setting `listen`, and `hmz serve --listen`.
 
     Returns:
       The address, without brackets, and the port of a `tcp` spec; `("", 0)` for `p2p`.

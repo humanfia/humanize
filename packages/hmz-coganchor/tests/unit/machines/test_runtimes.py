@@ -244,6 +244,10 @@ def test_a_runtimes_workdir_is_its_own() -> None:
         ("local", Endpoint()),
         ("context:prod", Endpoint(context="prod")),
         ("ssh://me@h", Endpoint(host="ssh://me@h")),
+        (
+            "unix:///var/run/docker.sock",
+            Endpoint(host="unix:///var/run/docker.sock"),
+        ),
     ],
 )
 def test_a_daemon_is_the_endpoint_it_spells(endpoint: str, said: Endpoint) -> None:
@@ -293,7 +297,9 @@ def test_a_daemon_on_an_ssh_host_that_is_not_saved_is_refused() -> None:
         daemon_of("ssh:gpu")
 
 
-@pytest.mark.parametrize("endpoint", ["nowhere", "tcp://h:0"])
+@pytest.mark.parametrize(
+    "endpoint", ["nowhere", "tcp://h:0", "tcp://h", "tcp://h:1?x=y"]
+)
 def test_a_daemon_that_does_not_read_is_refused(endpoint: str) -> None:
     with pytest.raises(ValueError, match="is not a docker endpoint"):
         daemon_of(endpoint)

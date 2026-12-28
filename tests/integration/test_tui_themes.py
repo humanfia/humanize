@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
     from textual.pilot import Pilot
 
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = [pytest.mark.usefixtures("daemon"), pytest.mark.timeout(120)]
 
 #: The page's presets, as the page keeps them.
@@ -221,6 +221,22 @@ async def test_a_variable_that_decides_the_theme_wins_and_the_page_says_so(
 
         # Kept for when it is not set, and not drawn while it is.
         assert app.theme == theme
+        assert kept()["theme"] == "critical-teal"
+
+
+async def test_no_color_asked_for_decides_the_theme_and_the_page_says_so(
+    workspace: Path,
+) -> None:
+    app = Humanize(no_color=True)
+    async with app.run_test(size=SIZE) as pilot:
+        assert app.theme == "terminal"
+        await into(pilot, "themes")
+        await shows(pilot, "--no-color was given and decides this")
+
+        await opens(pilot, "pair:critical-teal")
+        await shows(pilot, "Saved")
+
+        assert app.theme == "terminal"
         assert kept()["theme"] == "critical-teal"
 
 

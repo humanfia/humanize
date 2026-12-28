@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 import types
 from importlib.metadata import version
@@ -11,11 +12,14 @@ from unittest import mock
 
 import pytest
 
+import hmz.cli._internal.reach.daemons as _hmz_reach_daemons
 import hmz.cli._internal.reach.local as _hmz_reach_local
+import hmz.sdk._internal.reach.daemons as _hmz_sdk_reach_daemons
 from hmz.cli import COMMANDS, main, many, opens, output, summaries
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
 
 @pytest.mark.parametrize(
@@ -55,13 +59,15 @@ def test_the_commands_are_these() -> None:
 
 def test_version_is_the_installed_one(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--version"]) == 0
-    assert capsys.readouterr().out.startswith(f"hmz {version('hmz')} ")
+    assert capsys.readouterr().out == f"hmz {version('hmz')}\n"
 
 
 def test_help_names_every_command(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["--help"]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("Usage: hmz [COMMAND] [ARGS...]\n       hmz --version\n")
+    assert out.startswith(
+        "Usage: hmz [OPTIONS] [COMMAND] [ARGS...]\n       hmz -V | --version\n"
+    )
     # Each once, in a column as wide as the longest name, its summary beside it -- and under
     # it where the summary is longer than the line.
     wide = max(len(name) for name in summaries())
@@ -179,7 +185,7 @@ def test_bare_hmz_prints_help_and_does_not_open_tui(
 ) -> None:
     assert main([]) == 0
     out = capsys.readouterr().out
-    assert out.startswith("Usage: hmz [COMMAND] [ARGS...]\n")
+    assert out.startswith("Usage: hmz [OPTIONS] [COMMAND] [ARGS...]\n")
     attach.assert_not_called()
 
 
@@ -216,6 +222,24 @@ def test_opening_keeps_extended_keys_off_a_direct_iterm(
     assert app.made == [{"link": attach.return_value}]
 
 
+def test_no_color_is_told_to_the_interface_and_to_nothing_it_starts(
+    app: type[_App], attach: mock.Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    inherited: list[str | None] = []
+
+    def attached(*_: object, **__: object) -> str:
+        # Where none runs, a daemon is started here, and with it all that it starts.
+        inherited.append(os.environ.get("NO_COLOR"))
+        return "the link"
+
+    attach.side_effect = attached
+    assert main(["tui", "--no-color"]) == 0
+    assert inherited == [None]
+    assert "NO_COLOR" not in os.environ
+    assert app.made == [{"link": "the link", "no_color": True}]
+
+
 def test_opening_leaves_an_explicit_extended_keys_setting_alone(
     app: type[_App], attach: mock.Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -231,7 +255,7 @@ def test_a_daemon_of_an_older_humanize_is_said_and_not_opened(
 ) -> None:
     attach.side_effect = _hmz_reach_local.Older("held by an older Humanize")
     assert opens(app) == 1
-    assert capsys.readouterr().err == "hmz: held by an older Humanize\n"
+    assert capsys.readouterr().err == "hmz tui: held by an older Humanize\n"
     assert app.made == []
 
 
@@ -239,9 +263,54 @@ def test_a_daemon_that_cannot_be_reached_is_said_and_not_opened(
     app: type[_App], attach: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     attach.side_effect = OSError("no fork")
-    assert opens(app) == 1
-    assert capsys.readouterr().err == "hmz: the controller cannot be reached: no fork\n"
+    assert opens(app) == 3
+    assert (
+        capsys.readouterr().err
+        == "hmz tui: the controller cannot be reached: no fork\n"
+    )
     assert app.made == []
+
+
+def test_another_machines_controller_is_waited_for_while_hmz_is_installed_there(
+    app: type[_App], attach: mock.Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done: list[str] = []
+
+    class Remotes:
+        """What reaches the box, where `hmz` is being brought to this version."""
+
+        def client(self, name: str, _made: type | None = None) -> mock.Mock:
+            assert name == "box"
+            assert "closed" not in done, "what installs it was stopped"
+            done.append("asked")
+            if done.count("asked") <= 2:
+                state = {"state": ("installing", "connecting")[len(done) - 1]}
+                raise unreached("hmz 1.2.3", state)
+            session = mock.Mock()
+            session.call.return_value = {"client": "c1", "sub": "s1"}
+            session.wait.return_value = True
+            return session
+
+        def state(self, name: str) -> dict[str, str]:
+            return {"state": "up", "detail": "", "version": "1.2.3"}
+
+        def close(self) -> None:
+            done.append("closed")
+
+    for daemons in (_hmz_reach_daemons, _hmz_sdk_reach_daemons):
+        unreached = daemons.Unreached
+        registry = mock.Mock()
+        registry.return_value.remotes.return_value = Remotes()
+        monkeypatch.setattr(daemons, "Daemons", registry)
+    monkeypatch.setattr("time.sleep", mock.Mock())
+
+    assert opens(app, target="box", workspace="/w") == 0
+
+    assert done == ["asked"] * 3
+    (made,) = app.made
+    assert made["afar"] == ("box", "/w")
+    assert made["link"].client == "c1"
+    attach.assert_not_called()
 
 
 def test_an_interface_not_installed_is_said_before_anything_else_is_asked(
@@ -271,6 +340,40 @@ def test_web_where_the_page_is_not_installed_says_what_to_install(
     with pytest.raises(SystemExit) as ended:
         main(["web", "--help"])
     assert ended.value.code == 0
+
+
+def test_an_address_nobody_reads_is_no_controller_that_cannot_be_reached(
+    tmp_path: Path,
+) -> None:
+    """hmz-web(1): 3 only where the controller "could not be reached or started"."""
+    # Its own process: what is still unwritten as Python ends is written again.
+    serves = (
+        "import sys, types; from hmz.cli import main, web\n"
+        "def serve(*, shown, **_): shown('http://127.0.0.1:7777/')\n"
+        "web._page = lambda: types.SimpleNamespace(serve=serve)\n"
+        "sys.exit(main(['web', '--no-open']))"
+    )
+    read, write = os.pipe()
+    os.close(read)
+    try:
+        ran = subprocess.run(
+            [sys.executable, "-c", serves],
+            env={
+                "HOME": str(tmp_path),
+                "PATH": "/usr/bin:/bin",
+                "PYTHONPATH": os.pathsep.join(sys.path),
+            },
+            stdout=write,
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+    finally:
+        os.close(write)
+    assert (ran.returncode, ran.stderr) == (
+        1,
+        "hmz web: the web interface cannot be served: [Errno 32] Broken pipe\n",
+    )
 
 
 def test_a_clock_is_up_while_the_runs_are_reached_and_down_before_the_interface(

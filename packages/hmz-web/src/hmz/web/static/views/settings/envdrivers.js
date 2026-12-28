@@ -25,23 +25,39 @@ export function draw(holder, query, parts, scope) {
   const within = scope.workspace ? { workspace: scope.workspace } : {}
   /** Why each driver's host could not be asked, by id, as `runtimes.drivers` said. */
   let errors = {}
+  /** Each driver listed now, with the cell that says how it stands. */
+  let states = []
+  /** How often it was asked why: an answer to an earlier time is dropped. */
+  let asked = 0
 
-  /** Reads why each driver could not be asked, which only starting it says; drawn once read. */
-  const ask = (data) =>
-    scope.call('machines.drivers', within).then(
+  /** How a driver stands: ready, or why it is not. */
+  const stateOf = (one) => {
+    const why = errors[one.id] || (one.ready ? '' : t('Its dependencies are not installed.'))
+    return why ? h('span', { class: 'bad', 'data-hmz': 'env-driver-error' }, why) : h('span', { class: 'ok' }, t('Ready'))
+  }
+
+  /**
+   * Reads why each driver could not be asked, which only starting it says and which takes a
+   * while: said, once read, in the rows there are by then, a question asked in one left open.
+   */
+  const ask = () => {
+    const mine = ++asked
+    return scope.call('machines.drivers', within).then(
       (described) => {
+        if (mine !== asked) return
         errors = Object.fromEntries(described.env_drivers.filter((one) => one.error).map((one) => [one.id, one.error]))
-        drawListing(data)
+        for (const { one, cell } of states) fill(cell, stateOf(one))
       },
       () => {},
     )
+  }
 
   function drawListing(data) {
     learnKinds(data.env_drivers)
-    const rows = data.env_drivers.map((one) => {
+    states = data.env_drivers.map((one) => ({ one, cell: h('td', { 'data-label': t('State') }, stateOf(one)) }))
+    const rows = states.map(({ one, cell }) => {
       const removable = one.origin === 'user' || one.origin === 'flowverse'
       const handle = one.origin === 'flowverse' ? `@${one.verse}/${one.id}` : one.id
-      const why = errors[one.id] || (one.ready ? '' : t('Its dependencies are not installed.'))
       return h(
         'tr',
         { 'data-hmz': 'env-driver', 'data-id': one.id, 'data-origin': one.origin },
@@ -57,7 +73,7 @@ export function draw(holder, query, parts, scope) {
         ),
         h('td', { 'data-label': t('Mixins') }, (one.env_mixins || []).map((each) => MIXINS[each] || each).join(', ') || h('span', { class: 'dim' }, t('none@@mixins'))),
         h('td', { 'data-label': t('Pool') }, one.pool),
-        h('td', { 'data-label': t('State') }, why ? h('span', { class: 'bad', 'data-hmz': 'env-driver-error' }, why) : h('span', { class: 'ok' }, t('Ready'))),
+        cell,
         h(
           'td',
           {},
@@ -71,7 +87,7 @@ export function draw(holder, query, parts, scope) {
                   const answer = await scope.call('envdrivers.remove', { id: handle, ...within })
                   toast(answer.said)
                   drawListing(answer)
-                  ask(answer)
+                  ask()
                 },
               })
             : null,
@@ -119,7 +135,7 @@ export function draw(holder, query, parts, scope) {
               source.value = ''
               version.value = ''
               drawListing(answer)
-              ask(answer)
+              ask()
             },
             { kind: 'btn primary', busy: t('Installing…') },
           ),
@@ -133,7 +149,7 @@ export function draw(holder, query, parts, scope) {
     .then((data) => {
       drawListing(data)
       drawInstalling()
-      ask(data)
+      ask()
     })
     .catch((error) => fill(listing, problem(error)))
 }

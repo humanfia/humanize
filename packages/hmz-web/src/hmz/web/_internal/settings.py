@@ -8,9 +8,8 @@ reading what Humanize was told is reading one thing, and a file per part was a d
 them to find it in -- and because whoever writes one part has to leave every other part as it
 was, which is one lock and one file to keep it on.
 
-Under every layer, because the daemon and its clients share one settings file: the interface
-and a command line write the workspaces through :mod:`hmz.runtime.settings`, which writes
-through this.
+Under every layer, because the daemon and its clients share one settings file, which each reads
+and writes for itself under the one lock.
 
 TOML has no null, so a part set to None is a part taken out.
 
@@ -49,6 +48,7 @@ __all__ = [
     "at",
     "changes",
     "from_yaml",
+    "locked",
     "machines_in",
     "migrate_machines",
     "number",
@@ -308,7 +308,7 @@ def changes(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
     from tomlkit.exceptions import TOMLKitError
 
     at = where()
-    with _locked(at):
+    with locked(at):
         kept = tomlkit.document()
         try:
             kept = tomlkit.parse(at.read_text(encoding="utf-8"))
@@ -490,7 +490,7 @@ def _same(was: object, value: object) -> bool:
 
 
 @contextlib.contextmanager
-def _locked(at: Path) -> Generator[None]:
+def locked(at: Path) -> Generator[bool]:
     """Holds the lock every writer of the file takes, for as long as the block runs.
 
     Where it cannot be had the block runs anyway, which is a write that might meet another
@@ -498,6 +498,10 @@ def _locked(at: Path) -> Generator[None]:
     else made that this cannot open, a filesystem that has no `flock`, or a writer that has
     held it for longer than anybody at an interface should wait -- one stopped with ctrl-z
     halfway through a write is holding it for as long as it is stopped.
+
+    Yields:
+      False where another writer still holds it, and True otherwise: it is had, or there is
+      none to be had here.
     """
     import fcntl
 
@@ -511,10 +515,11 @@ def _locked(at: Path) -> Generator[None]:
             0o600,
         )
     except OSError:
-        yield
+        yield True
         return
     try:
         waited = time.monotonic() + _PATIENCE
+        alone = True
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -522,9 +527,10 @@ def _locked(at: Path) -> Generator[None]:
                 if time.monotonic() < waited:
                     time.sleep(0.01)
                     continue
+                alone = False
             except OSError:
                 pass
             break
-        yield
+        yield alone
     finally:
         os.close(fd)  # which lets go of the lock too

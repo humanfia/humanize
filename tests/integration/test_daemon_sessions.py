@@ -21,28 +21,30 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.daemon._internal import where
-from hmz.daemon._internal.reach import SocketPipe, dial
-from hmz.daemon._internal.reach.local import running, start
-from hmz.daemon._internal.rpc import PROTOCOL, Closed, Code, Peer, RpcError, hello
-from hmz.daemon._internal.trust import psk
-from hmz.daemon._internal.trust.secrets import Secret, Secrets
+from hmz.sdk._internal import where
+from hmz.sdk._internal.places import data
+from hmz.sdk._internal.reach import SocketPipe, dial
+from hmz.sdk._internal.reach.local import running, start
+from hmz.sdk._internal.rpc import PROTOCOL, Closed, Code, Peer, RpcError, hello
+from hmz.sdk._internal.trust import psk
+from hmz.sdk._internal.trust.secrets import Secret
 from tests.support import doubles_ssh
 from tests.support.doubles_daemon import (
     WAITS,
     hosting,
     login_shell,
     project,
+    secret,
     until,
     written,
 )
+from tests.support.homes import ON_CI
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
     from pathlib import Path
 
-    from hmz.daemon._internal.rpc import Call
-    from hmz.daemon.private import Private
+    from hmz.sdk._internal.rpc import Call
 
 pytestmark = [
     pytest.mark.timeout(120),
@@ -59,7 +61,7 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]
 
 def listens(*specs: str) -> None:
     """Writes the setting `listen`."""
-    from hmz.daemon._internal import settings
+    from hmz.sdk._internal import settings
 
     settings.changes(lambda held: held.__setitem__("listen", list(specs)))
 
@@ -95,6 +97,9 @@ def served(under: Path) -> Generator[subprocess.Popen[str]]:
         assert until(
             lambda: where.held(where.at()).get("pid") == serving.pid, seconds=30
         )
+        # It is written down before it has started: one interrupted until then ends with 130
+        # (hmz-daemon(1)).
+        local().peer.close()
         yield serving
     finally:
         if serving.poll() is None:
@@ -102,14 +107,15 @@ def served(under: Path) -> Generator[subprocess.Popen[str]]:
         try:
             serving.communicate(timeout=30)
         finally:
-            with contextlib.suppress(ProcessLookupError):
+            # A Mac refuses a group of which nothing is left but what has ended.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(serving.pid, signal.SIGKILL)
 
 
 @contextlib.contextmanager
 def tcp_connector(port: int) -> Generator[subprocess.Popen[str]]:
     """Standalone `hmz-connector tcp 127.0.0.1:<port>`, stopped by `SIGTERM`."""
-    from hmz.daemon._internal.reach import connector as connector_bin
+    from hmz.sdk._internal.reach import connector as connector_bin
 
     proc = subprocess.Popen(
         [str(connector_bin.here()), "tcp", f"127.0.0.1:{port}"],
@@ -126,7 +132,8 @@ def tcp_connector(port: int) -> Generator[subprocess.Popen[str]]:
         try:
             proc.communicate(timeout=30)
         finally:
-            with contextlib.suppress(ProcessLookupError):
+            # A Mac refuses a group of which nothing is left but what has ended.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(proc.pid, signal.SIGKILL)
 
 
@@ -244,22 +251,32 @@ def test_a_session_says_hello_first_and_is_local_on_the_socket(
     peer.close()
 
 
-def test_a_connection_from_another_user_is_closed_unanswered(
-    daemon: Private, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def another(_: socket.socket) -> int:
-        return os.getuid() + 1
-
-    # Whoever connects is told to be another user, as the system would say of one: closed
-    # before a byte of theirs is read, rather than waited on for its hello.
-    monkeypatch.setattr(where, "peer", another)
-    with (
-        socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as one,
-        where.reached(where.at()) as reaching,
-    ):
-        one.settimeout(10)
-        one.connect(reaching)
-        assert one.recv(1) == b""
+@pytest.mark.skipif(not ON_CI, reason="only a runner lends its root to a test")
+def test_a_connection_from_another_user_is_closed_unanswered(workspace: Path) -> None:
+    del workspace
+    start()
+    at = str(where.at() / where.SOCKET)
+    # Neither says a word: this user's is waited on for its hello, and the other's is closed.
+    connects = (
+        "import socket, sys\n"
+        "one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
+        "one.settimeout(float(sys.argv[2]))\n"
+        "one.connect(sys.argv[1])\n"
+        "try:\n"
+        "    print(one.recv(1))\n"
+        "except TimeoutError:\n"
+        "    print('waited on')\n"
+    )
+    said = [
+        subprocess.run(
+            [*by, sys.executable, "-I", "-c", connects, at, patience],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        for by, patience in (([], "1"), (["sudo", "-n"], "10"))
+    ]
+    assert said == ["waited on\n", "b''\n"]
 
 
 def test_a_newer_client_is_refused_with_the_daemons_protocol(workspace: Path) -> None:
@@ -365,22 +382,22 @@ def test_standalone_tcp_connector_survives_daemon_restart(
     workspace: Path,
 ) -> None:
     port = free()
-    made = Secrets().generate("laptop")
+    made = secret(data())
     with tcp_connector(port) as conn:
         assert until(lambda: opens(port))
         # First daemon comes up and serves a client over the connector.
         with served(workspace.parent):
-            first = secured(port, made.text)
+            first = secured(port, made)
             assert first.call("rpc.discover")["info"]["version"] == PROTOCOL
             first.peer.close()
         # While no daemon runs, connector stays alive and closes incoming clients cleanly.
         assert conn.poll() is None
         with pytest.raises(Closed):
-            secured(port, made.text)
+            secured(port, made)
         assert conn.poll() is None
         # Second daemon comes up: connector forwards to it without restarting.
         with served(workspace.parent):
-            second = secured(port, made.text)
+            second = secured(port, made)
             assert second.call("rpc.discover")["info"]["version"] == PROTOCOL
             second.peer.close()
 
@@ -484,7 +501,7 @@ def test_a_daemon_started_on_demand_listens_on_no_network(workspace: Path) -> No
     del workspace
     port = free()
     listens(f"tcp://127.0.0.1:{port}")
-    Secrets().generate("laptop")
+    secret(data())
     start()
     local().call("secrets.generate", name="phone")
     assert not until(lambda: opens(port), seconds=3)
@@ -519,54 +536,3 @@ def test_a_client_reaches_the_daemon_of_another_machine_over_ssh(
         if isinstance(pid, int):
             with contextlib.suppress(OSError):
                 os.kill(pid, 15)
-
-
-def test_a_client_that_connects_as_the_daemon_goes_idle_is_served_by_it(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import tempfile
-    import threading
-    from contextlib import closing
-    from pathlib import Path
-
-    from hmz.daemon import routing
-    from hmz.daemon.api import notices
-    from hmz.daemon.routing import Router
-
-    monkeypatch.setattr(routing, "_GRACE", 0.0)
-    monkeypatch.setattr(routing, "_LINGER", 0.0)
-    # Nothing watched for it: this process is not the daemon, and the watcher, kept by the
-    # process for good, would ask whichever daemon a later test of it starts every few seconds.
-    monkeypatch.setattr(notices, "watched", lambda: None)
-    looking, queued = threading.Event(), threading.Event()
-    # Its own judgement, looked at once the client is there.
-    idle = vars(Router)["_idle"]
-
-    def looks(self: Router) -> bool:
-        # The client connects as the daemon looks at whether it is idle, not in its accept.
-        if not queued.is_set():
-            looking.set()
-            assert queued.wait(10)
-        return idle(self)
-
-    monkeypatch.setattr(Router, "_idle", looks)
-    at = Path(tempfile.mkdtemp())
-    listening = socket.socket(socket.AF_UNIX)
-    listening.bind(str(at / where.SOCKET))
-    listening.listen()
-    with closing(Router(at, listening)) as daemon:
-        daemon.start()
-        # Closed once it is done, as `serves` closes it.
-        threading.Thread(
-            target=lambda: daemon.wait() and daemon.close(), daemon=True
-        ).start()
-        assert looking.wait(10)
-        one = socket.socket(socket.AF_UNIX)
-        one.connect(str(at / where.SOCKET))
-        queued.set()
-        peer = Peer(SocketPipe(one, trusted=True))
-        try:
-            # Taken on rather than dropped as the socket closed: and so not idle after all.
-            assert hello(peer, "late", "sdk", timeout=10)["protocol"] == PROTOCOL
-        finally:
-            peer.close()

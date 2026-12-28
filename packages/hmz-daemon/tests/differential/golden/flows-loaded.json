@@ -1,0 +1,170 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.get",
+   "params": {
+    "name": "@local/one",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "agents": [
+     {
+      "auto": false,
+      "clis": [
+       "dsh",
+       "litellm"
+      ],
+      "harness": "",
+      "multiple": false,
+      "name": "worker",
+      "permission": {
+       "granular": [],
+       "network": true,
+       "preset": "workspace-write"
+      },
+      "required": true,
+      "skills": []
+     }
+    ],
+    "description": "all of one",
+    "envs": [
+     {
+      "auto": true,
+      "capabilities": [
+       "FilesEnvMixin",
+       "ScratchDirEnvMixin",
+       "ShellEnvMixin",
+       "SubdirEnvMixin",
+       "TemporaryClonedDirEnvMixin"
+      ],
+      "cpu": 0,
+      "driver": "",
+      "gpu": 0,
+      "gpu_memory": 0,
+      "image": "",
+      "memory": "<int>",
+      "name": "repo",
+      "pool": false,
+      "required": true
+     }
+    ],
+    "name": "@local/one",
+    "params": {
+     "additionalProperties": false,
+     "description": "What it takes.",
+     "properties": {
+      "rounds": {
+       "default": 3,
+       "description": "how many rounds",
+       "minimum": 1,
+       "type": "integer"
+      },
+      "title": {
+       "default": "none",
+       "type": "string"
+      }
+     },
+     "title": "Params",
+     "type": "object"
+    },
+    "ref": "one:main",
+    "remembered": {
+     "agents": {},
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {},
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "resumable": false,
+    "resumed": "",
+    "resumes": false
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@local/hollow cannot be set up: <root>/project/.hmz/flows/hollow: [entries.main] names __init__:main, which is not there"
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "@local/hollow",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.params",
+   "params": {
+    "flow": "@local/one",
+    "params": {
+     "rounds": 2
+    },
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "params": {
+     "rounds": 2,
+     "title": "none"
+    }
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "rounds: Input should be greater than or equal to 1"
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "@local/one",
+    "params": {
+     "rounds": 0
+    },
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@local/one needs an agent for worker."
+   },
+   "method": "flows.setup",
+   "params": {
+    "flow": "@local/one",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

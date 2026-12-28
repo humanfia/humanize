@@ -23,13 +23,14 @@ from typing import TYPE_CHECKING, Any, Self
 import pytest
 from textual.widgets import OptionList
 
-from hmz.daemon._internal.model import machines
-from hmz.runtime import Hmz
-from hmz.runtime.epic import Epic
+from hmz.coganchor._internal.model import machines
+from hmz.sdk import Hmz
+from hmz.sdk._internal.reach.daemons import Daemons
 from hmz.tui import Humanize
 from hmz.tui._internal import where
 from hmz.tui._internal.places import config
 from hmz.tui._internal.reach import link
+from hmz.tui.asking import Asks
 from hmz.tui.pick import calls, daemons
 from hmz.tui.pick.daemons import (
     Batching,
@@ -70,13 +71,16 @@ from tests.support.doubles_tui import (
     wrapped,
 )
 from tests.support.homes import homed
+from tests.support.kept import Settings
+from tests.support.kept_lock import Writer
+from tests.support.records import Epic
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from textual.pilot import Pilot
 
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = [
     pytest.mark.usefixtures("daemon"),
     pytest.mark.filterwarnings("ignore:.*use of fork.*:DeprecationWarning"),
@@ -186,14 +190,14 @@ async def test_a_daemon_is_added_and_its_epics_listed_and_exported(
         await on(pilot, Epics)
         await leaves(pilot)
 
-    assert [one["name"] for one in Hmz().daemons.all()] == ["box"]
+    assert [one["name"] for one in Daemons().all()] == ["box"]
 
 
 async def test_a_machine_with_no_hmz_is_asked_about_before_any_is_installed(
     host: Host,
 ) -> None:
     host.installs(None)
-    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
+    Daemons().write("box", {"routes": ["ssh://box.example"]})
     question = "hmz is not installed on box. Install it?"
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
@@ -224,9 +228,45 @@ async def test_a_machine_with_no_hmz_is_asked_about_before_any_is_installed(
         assert host.installed().split()[-1].startswith("hmz")
 
 
+async def test_a_question_over_the_form_of_a_run_is_asked_still_once_the_form_goes(
+    host: Host,
+) -> None:
+    host.installs(None)
+    Daemons().write("box", {"routes": ["ssh://box.example"]})
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        app._opens_form(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            {"question": "1", "text": "Which?", "schema": {"type": "string"}}
+        )
+        form = await on(pilot, Asks)
+        calls.remotes().connect("box")
+        asked = await on(pilot, Installs)
+
+        # The run has its answer from elsewhere.
+        app._withdraws_form(set())  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        for _ in range(3):
+            await pilot.pause()
+        assert app.screen is asked
+        assert calls.remotes().state("box")["state"] == "asking"
+        await pilot.press("escape")
+
+        await until(pilot, lambda: len(app.screen_stack) == 1, "both to go")
+        assert not form.is_attached
+        await until(
+            pilot,
+            lambda: calls.remotes().state("box")["state"] == "failed",
+            "the daemon to be answered",
+        )
+        # And asked again, as whoever waited for the answer has it.
+        calls.remotes().connect("box")
+        await on(pilot, Installs)
+        await pilot.press("escape")
+
+
 async def test_a_question_goes_once_its_daemon_no_longer_asks(host: Host) -> None:
     host.installs(None)
-    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
+    Daemons().write("box", {"routes": ["ssh://box.example"]})
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
         calls.remotes().connect("box")
@@ -251,8 +291,8 @@ async def test_epics_of_no_such_daemon_are_refused(host: Host) -> None:
 
 
 async def test_settings_are_batch_applied_to_another_daemon(host: Host) -> None:
-    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
-    Hmz().settings.detailing(on=True)
+    Daemons().write("box", {"routes": ["ssh://box.example"]})
+    Settings().sets(details=True)
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
         await typed(pilot, "/settings daemons")
@@ -268,14 +308,14 @@ async def test_settings_are_batch_applied_to_another_daemon(host: Host) -> None:
         await shows(pilot, "box: Applied")
 
     with homed(host.humanize):
-        assert Hmz().settings.details
+        assert Settings().details
 
 
 async def test_a_batch_this_machines_daemon_refuses_to_read_is_written_nowhere(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
-    Hmz().settings.detailing(on=True)
+    Daemons().write("box", {"routes": ["ssh://box.example"]})
+    Settings().sets(details=True)
     real = vars(calls)["_rpc"]
 
     def answers(daemon: str, method: str, *args: Any, **kwargs: Any) -> Any:
@@ -297,17 +337,17 @@ async def test_a_batch_this_machines_daemon_refuses_to_read_is_written_nowhere(
         await shows(pilot, "the settings could not be read")
 
     with homed(host.humanize):
-        assert not Hmz().settings.details
+        assert not Settings().details
 
 
 async def test_the_daemon_group_of_settings_reads_and_saves_another_daemons(
     host: Host,
 ) -> None:
-    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
+    Daemons().write("box", {"routes": ["ssh://box.example"]})
     from hmz.coganchor.machines import store
 
     with homed(host.humanize):
-        Hmz().settings.back_up_to([{"name": "far", "url": "file:///far.git"}])
+        Settings().back_up_to([{"name": "far", "url": "file:///far.git"}])
         Hmz().nous.write("claude/opus", tries=2)
         store.add(machines.new("ssh", "gpu", host="gpu.example"))
     async with Humanize().run_test(size=SIZE) as pilot:
@@ -344,20 +384,20 @@ async def test_the_daemon_group_of_settings_reads_and_saves_another_daemons(
         await shows(pilot, "Details saved on box")
 
     with homed(host.humanize):
-        assert Hmz().settings.details
-    assert not Hmz().settings.details
-    assert not Hmz().settings.harness_sessions
+        assert Settings().details
+    assert not Settings().details
+    assert not Settings().harness_sessions
 
 
 async def test_an_epic_is_started_on_another_daemon_and_steered_here(
     host: Host, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
+    Daemons().write("box", {"routes": ["ssh://box.example"]})
     project = host.home / "project"
     own_flow(project, ASKS)
     # Set up there as that directory last ran it: under that machine's own home.
     with homed(host.humanize):
-        Hmz(project).settings.remember(OWN, {}, budget={"cost": 1.0})
+        Settings(project).remember(OWN, {}, budget={"cost": 1.0})
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
         await typed(pilot, "/epics @box")
@@ -402,10 +442,11 @@ async def test_an_epic_is_started_on_another_daemon_and_steered_here(
     }
 
 
+@pytest.mark.usefixtures("bubblewrap")
 async def test_a_chat_followed_on_another_daemon_is_not_this_directorys(
     host: Host,
 ) -> None:
-    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
+    Daemons().write("box", {"routes": ["ssh://box.example"]})
     project = host.home / "project"
 
     def starts() -> dict[str, Any]:
@@ -447,11 +488,11 @@ async def test_a_chat_followed_on_another_daemon_is_not_this_directorys(
 async def test_chat_while_another_daemons_epic_is_followed_is_this_machines(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
+    Daemons().write("box", {"routes": ["ssh://box.example"]})
     project = host.home / "project"
     own_flow(project, ASKS)
     with homed(host.humanize):
-        Hmz(project).settings.remember(OWN, {}, budget={"cost": 1.0})
+        Settings(project).remember(OWN, {}, budget={"cost": 1.0})
 
     def held() -> list[str]:
         with calls.remotes().client("box") as client:
@@ -559,7 +600,7 @@ async def test_what_is_asked_of_another_daemon_is_said_while_it_is_under_way(
         raise OSError("box went away")
 
     monkeypatch.setattr(link, "remote", remote)
-    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
+    Daemons().write("box", {"routes": ["ssh://box.example"]})
     try:
         async with Humanize().run_test(size=SIZE) as pilot:
             await opened(pilot)
@@ -621,7 +662,7 @@ async def test_another_daemons_epics_left_while_they_are_read_have_nothing_to_sh
 
     held = Slow()
     monkeypatch.setattr(calls, "remotes", lambda: held)
-    Hmz().daemons.write("box", {"routes": ["ssh://box.example"]})
+    Daemons().write("box", {"routes": ["ssh://box.example"]})
 
     def emptied(sheet: RemoteEpics) -> None:
         """Lets the list go once the sheet is taken apart, and not yet taken off."""
@@ -719,12 +760,76 @@ async def test_a_daemon_is_added_in_each_mode(ssh_config: None, tmp_path: Path) 
     assert written["far"]["secret"] == _SECRET
 
 
+async def _keeps_box(pilot: Pilot[None]) -> None:
+    """Fills the form that adds a daemon with `box`, over ssh, and has it kept."""
+    await _adds(pilot, "box")
+    await picks(pilot, "mode", "routes")
+    await onto(pilot, "routes")
+    await pilot.press(*"ssh://box.example", "enter")
+    await pilot.click("#act-done")
+
+
+async def test_a_daemon_kept_as_another_program_writes_loses_neither(
+    ssh_config: None,
+) -> None:
+    """REQ-TUI-005: what another wrote while it had the lock is there still, and so is this."""
+    del ssh_config
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/settings daemons")
+        await on(pilot, Adjusts)
+        with Writer(config()) as writer:
+            ended = threading.Event()
+            # Beside the interface, which may wait for the lock with all it does.
+            writes = asyncio.create_task(
+                asyncio.to_thread(
+                    writer.writes, os.getpid(), lambda: not ended.is_set()
+                )
+            )
+            try:
+                await _keeps_box(pilot)
+                await on(pilot, Adjusts)
+                await shows(pilot, "box saved")
+            finally:
+                ended.set()
+                await writes
+    held = tomllib.loads(writer.path.read_text())
+    assert held["details"] is True
+    assert _written()["box"] == {"routes": ["ssh://box.example"]}
+
+
+async def test_the_first_daemon_kept_leaves_the_settings_and_their_lock(
+    ssh_config: None,
+) -> None:
+    """REQ-TUI-005: each for this user alone, the lock empty, and nothing else beside them."""
+    del ssh_config
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/settings daemons")
+        await on(pilot, Adjusts)
+        for one in config().glob("*settings.toml*"):
+            one.unlink()
+        config().mkdir(parents=True, exist_ok=True)
+        before = {one.name for one in config().iterdir()}
+        await _keeps_box(pilot)
+        await on(pilot, Adjusts)
+        await shows(pilot, "box saved")
+    left = {
+        one.name: one.stat() for one in config().iterdir() if one.name not in before
+    }
+    assert {name: oct(one.st_mode & 0o7777) for name, one in left.items()} == {
+        "settings.toml": "0o600",
+        ".settings.toml.lock": "0o600",
+    }
+    assert left[".settings.toml.lock"].st_size == 0
+
+
 async def test_a_daemon_edited_opens_in_its_mode_and_keeps_its_secret(
     ssh_config: None,
 ) -> None:
     del ssh_config
-    Hmz().daemons.write("box", {"routes": ["ssh://me@box.example:2200"]})
-    Hmz().daemons.write("lab", {"routes": ["tcp://10.0.0.1:41817"], "secret": _SECRET})
+    Daemons().write("box", {"routes": ["ssh://me@box.example:2200"]})
+    Daemons().write("lab", {"routes": ["tcp://10.0.0.1:41817"], "secret": _SECRET})
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
         await typed(pilot, "/settings daemons")

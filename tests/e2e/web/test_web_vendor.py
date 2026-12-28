@@ -207,7 +207,12 @@ def test_markdown_and_a_chart_draw_under_the_pages_own_policy(
     project: Path, engine: str, *, dark: bool
 ) -> None:
     del project
-    with served() as site, opened(site, engine=engine, dark=dark) as page:
+    # Of the `onclick` it is given, which it refuses where the Markdown is read for what runs.
+    handler = "Executing inline event handler violates"
+    with (
+        served() as site,
+        opened(site, engine=engine, dark=dark, refuses=handler) as page,
+    ):
         drawn: dict[str, Any] = page.evaluate(_DRAW, dark)
         _shot(page, f"vendor-prose-{engine}-{'dark' if dark else 'light'}.png")
 

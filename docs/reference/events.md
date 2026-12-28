@@ -9,7 +9,7 @@ Read a run in four places: the `hmz run --json` stream while an epic runs, the m
 
 ## The event stream
 
-`hmz run --json` writes NDJSON to standard output, flushing one JSON object per event as it happens. See [The command line](../user/command-line.md) for usage and [CLI](cli.md) for flags.
+`hmz run --json` writes NDJSON to standard output, flushing one JSON object per event as it happens. See [The command line](../user/command-line.md) for usage and [CLI](cli.md#hmz-run-flow) for flags.
 
 ![The kind, agent and first words of each event of one run, printed by jq](/shots/reference-events-kinds.svg)
 
@@ -60,7 +60,7 @@ The keys of `spent` are `input`, `output`, `cache_read`, `cache_write` and `reas
 
 ## Messages of an attached epic
 
-An interface attached to an epic's host is told these messages. `hmz epic attach --json`, `hmz epic claim --json` and `hmz epic start --follow --json` print them one a line: see the [CLI reference](cli.md#hmz-run). Every message is a JSON object with a `type` key. Readers must ignore unknown types and keys.
+An interface attached to an epic's host is told these messages. `hmz run attach --json`, `hmz run claim --json` and `hmz run start --follow --json` print them one a line: see the [CLI reference](cli.md#hmz-run). Every message is a JSON object with a `type` key. Readers must ignore unknown types and keys.
 
 ### Order
 
@@ -78,7 +78,7 @@ After `live`, each history record and changed snapshot arrives as it happens. `g
 | `welcome` | `client`, `name`, `kind`, `workspace`, `slot`, `pid` (the host's process), `protocol`, `epoch` (a text naming this life of the host). |
 | `live` | `seq`, that of the last history record, and `elided`, the number of records dropped from the front. |
 | `figures` | Only to the app's page, which asks for them: after `live`, then at most once a second while it changes. `run`, `elapsed`, `lasting`, `ended`, `agents`, `sessions`, `handovers`, `latest`, `spending`, `reckoning`, `tally`. |
-| `gone` | `why`: `let go`, `the host was closed`, `too far behind; attach again` or `the host went away`. |
+| `gone` | `why`: `let go`, `the host was closed`, `too far behind; attach again`, `the host went away`, or, to an Ai-chan who may no longer read the epic, `out of Ai-chan's scope`. |
 | `term`, `term_exit` | The output of a terminal (`term`, `data`) and its end (`term`, `status`), sent only to the frontends that view it. They carry no `seq` and are not replayed. |
 
 ### History records
@@ -89,17 +89,18 @@ Every history record has `seq`, an integer that increases by one with each recor
 | --- | --- |
 | `started` | `kind` (`flow` or `chat`), `flow`, `ref`, `attempt` (what a flow's start is called), `task`, `by`, `client`, `roles`, `names`, `outworlders`, `agents`, `envs`, `params`, `budget`, `profile_flow`, `profile_environment`, `backup`, `resume`, `began`, `at`. |
 | `opened` | `role`, `key` (`<agent>/<n>`), `agent`, `cli`, `model`, `counts`, `forks`, `person`, `kept`, `env`, `harness`, `mono`, `wall`. |
-| `event` | `key`, `mono`, and the keys of [the event stream](#the-event-stream), except that the harness's id for the session is `ident`, and `session` is `key`, or `""` for an event not about one session. |
+| `event` | `key`, `mono`, the keys of [the event stream](#the-event-stream), except that the harness's id for the session is `ident`, and `session` is `key`, or `""` for an event not about one session; and, on `result`, `cost`, the US dollars its tokens came to (`null` where not every token could be priced), and `money`, the same as a line shows it. |
 | `asked` | `question` (`q<n>`), `role`, `text`, `options`, `mode` (`ask` or `listen`), `key`, `schema` (a JSON Schema, or `null` for text), `context`, `face`, `session`. |
 | `answered` | `question`, `role`, `by`, `client`, `text`. |
 | `withdrawn` | `question`, `why`: `away` or `over`. |
 | `shown` | `role`, `session`, `context`: blocks shown to a person with no question. |
 | `said` | `text`, `key`, `by`, `client`. |
+| `unsaid` | `id`, `text`, `to`, `by`, `client`: a waiting line withdrawn before a turn took it. |
 | `refused` | `agent`, `text`, `because`. |
 | `unheld` | `agent`, `texts`. |
 | `dropped` | `given`, `queued`, `because`: `stopped` or `ended`. |
 | `shell` | `key`, `command`, `out`, `err`, `status`: a `!` command a chat ran. |
-| `printed` | `text`: one line printed in the host process. |
+| `printed` | `text`: one line that the flow printed, or that a coding agent's CLI wrote to its standard error. Credentials in the latter read `[redacted]`. |
 | `notice` | `text`. |
 | `stopping` | `by`, `client`. |
 | `ended` | `how` (`done`, `stopped`, `budget`, `refused`, `failed` or `crashed`), `why`, `error` and `fields` (see below), `mono`, `result` (what the flow returned for `done`, otherwise `null`). |
@@ -125,7 +126,7 @@ The host keeps the latest snapshot of each kind and sends a new one whenever it 
 | `calls` | `calls`: one `{ref, name, depth, since, id, parent, done, total}` per flow call going, `done` and `total` how far along it reports it is (`null` where it reports nothing). |
 | `waiting` | `queued` and `given`: lines said and not yet taken. |
 | `pending` | `pending`: the questions not yet answered, each with the keys of its `asked`, `run` and `owner`. |
-| `usage` | `run`, `usage`, `budget`, and `cost_complete`: whether `usage.cost` is all the epic has spent, `null` with `usage`. Sent at most once a second. |
+| `usage` | `run`, `usage`, `budget`, and three that are `null` with `usage`: `cost_complete`, whether `usage.cost` is all the epic has spent; `cost_accounted`, whether it is where [accounted](../user/budgets.md#accounted-codex) spending counts too; `api_equivalent`, what of it was spent under a subscription, at list prices. Sent at most once a second. |
 | `board` | `items`: one `{key, value, about, whose, by, at}` each, or `null` for an epic with no board. |
 | `envs` | `envs`: the environments of the epic. |
 
@@ -141,7 +142,7 @@ Each epic and chat keeps an append-only JSON Lines record on disk. See [Files on
 
 Every line is a JSON object with `event` (the event name), `at` (the UTC time it was written, as in `2026-11-21T05:13:22.007Z`), and that event's keys. The file is UTF-8 with non-ASCII characters escaped. Readers must ignore unknown keys and events. The lines of an epic record and of a call record are stated in [`protocol/daemon/schemas/epic-record.schema.json`](https://github.com/humanfia/humanize/blob/main/protocol/daemon/schemas/epic-record.schema.json).
 
-![The four events of a short epic's record, printed by jq](/shots/reference-events-record.svg)
+![The events of a short epic's record, printed by jq](/shots/reference-events-record.svg)
 
 ### Events of an epic record
 
@@ -153,8 +154,9 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | `called` | The flow calls a flow. | `flow` (the called flow's reference), `task`, `epic` (the file name of the call record). |
 | `returned` | That call ends, however it ends. | `flow` and `epic`, equal to those of its `called`. |
 | `spending` | As the epic begins, as one of its turns begins while no other is under way, and each time one of its turns ends. | As `usage`: what the budget had counted so far. |
-| `usage` | Just before each `ended`. | `cost` (US dollars, never below 0; left out where a turn was under way, where something the epic spent could not be priced, or where it is not a finite number), `output_tokens`, `seconds`: what the budget counted since the record began or was last reopened. |
+| `usage` | Just before each `ended`. | `cost` (US dollars, never below 0; left out where a turn was under way, where something the epic spent could not be priced, or where it is not a finite number), `accounted_cost` in its place where what was spent is known only as accounted, `output_tokens`, `seconds`: what the budget counted since the record began or was last reopened. |
 | `ended` | The flow stops. | `how`: `done`, `failed` or `stopped`. `error`: the exception class of `hmz.flows` it ended with, named as in the `ended` message above. Only where one ended it. |
+| `artifact` | The flow registers a file it made. | `name`, `size` (bytes) and `digest`, its SHA-256 in hex, which its bytes are kept under in the epic's `artifacts/`. |
 | `backed` | Each time the epic is backed up. | `to` (the target), `ok`, `error` (`""` when `ok`), `why`: `session`, `interval`, `end` or `manual`. |
 | `imported` | The epic is imported or downloaded from a backup. | `from` (the archive's file name, or the backup it came from), `head` (the workspace commit the archive states, or `""`). |
 
@@ -175,6 +177,7 @@ Every line is a JSON object with `event` (the event name), `at` (the UTC time it
 | `ref` | The flow's canonical reference. Only where known. |
 | `picked_up` | The name of the epic this one resumes, an epic beside it of the same workspace. Only for an epic that resumes another. |
 | `spent_before` | What the epics this one goes on from spent, in US dollars, as their records counted it when this one began; `null` where that could not be counted. Only for an epic that resumes another. |
+| `spent_before_accounted` | Beside a `spent_before` of `null`: the same where some of it was accounted rather than exact. |
 | `held` | Which file the epic's `.held`, the lock its run holds, is: `ino`, its inode number, and `handle`, the file system's handle for it where the platform gives one. A `.held` that is not that file, as in a copy of the epic made while it ran, says nothing of whether the run is going. Only where the run could hold its lock. |
 | `cost_accounting` | `4`: every `cost` the epic writes is all it had spent, every token priced as itself at the service tier and the place that served it, and no web search among it, exactly, or apart as accounted where some of it was counted from the backend's own per-response records; and so is `spent_before`, which the epics it goes on from wrote under the same rule, marked the same way. `3` was the rule before a Claude Code turn was exact only on a plan that includes its use, `2` before accounted costs were kept, `1` before service tiers and web searches were counted. Absent from an epic written before any rule and from one that resumes a line not all written under the rule in force: a `cost` there may leave out what could not be priced, or price it short. |
 | `agents` | One object per role: `agent` (the role), `name` (the agent filling it), `backend` (the harness), `model`, `effort`, `provider` (the account, `""` for none). |
@@ -220,7 +223,7 @@ A session whose harness never stated an id has no `opened`. Its holder is that o
 
 ### Events of a call record
 
-A call record holds only `began`, `opened`, `held`, `called`, `returned` and `ended`. Its `began` has `flow`, `task`, `workspace`, `resumable` and `under` (the file name of the calling flow's record). Nested calls write to the called flow's record. Match each `returned` to its `called` by `epic` to reconstruct the call tree.
+A call record holds only `began`, `opened`, `held`, `called`, `returned`, `artifact` and `ended`. Its `began` has `flow`, `task`, `workspace`, `resumable` and `under` (the file name of the calling flow's record). Nested calls write to the called flow's record. Match each `returned` to its `called` by `epic` to reconstruct the call tree.
 
 ### Events of a chat record
 

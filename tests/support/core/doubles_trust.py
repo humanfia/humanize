@@ -1,21 +1,12 @@
-"""What the trust tests stand in for: a pipe held in memory, and the files they keep.
+"""What the trust tests stand in for: a pipe held in memory.
 
-Nothing here opens a socket: a pipe is two queues of bytes, one each way, and
-`hmz.atomic` is replaced by a plain write.
+Nothing here opens a socket: a pipe is two queues of bytes, one each way.
 """
 
 from __future__ import annotations
 
-import os
 import queue
 import threading
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from collections.abc import Iterable
-    from pathlib import Path
-
-    import pytest
 
 
 class End:
@@ -61,20 +52,3 @@ def pipe() -> tuple[End, End]:
     one: queue.Queue[bytes] = queue.Queue()
     other: queue.Queue[bytes] = queue.Queue()
     return End(one, other), End(other, one)
-
-
-def plain_writes(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Puts a plain write where `hmz.atomic.writes` is."""
-    from hmz.daemon._internal import atomic
-
-    def writes(
-        at: Path, said: str | bytes | Iterable[bytes], *, mode: int | None = None
-    ) -> None:
-        if isinstance(said, str):
-            at.write_text(said, encoding="utf-8")
-        else:
-            at.write_bytes(said if isinstance(said, bytes) else b"".join(said))
-        if mode is not None:
-            os.chmod(at, mode)  # noqa: PTH101
-
-    monkeypatch.setattr(atomic, "writes", writes)

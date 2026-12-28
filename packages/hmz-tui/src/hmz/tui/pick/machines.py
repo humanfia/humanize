@@ -155,17 +155,15 @@ class Machines(Pages):
                 t("adds a runtime of any env driver"),
                 self._picks_kind,
             ),
-            *(
-                (
-                    Action(
-                        _ACT_IMPORTS,
-                        t("Import"),
-                        t("imports the runtimes a driver finds set up on its machine"),
-                        self._imports_found,
-                    ),
-                )
-                if self._discovering()
-                else ()
+            # There before the drivers have said whether one discovers, and unable until
+            # then: joining the bar later, it would move the button after it from under the
+            # pointer, and take its click.
+            Action(
+                _ACT_IMPORTS,
+                t("Import"),
+                t("imports the runtimes a driver finds set up on its machine"),
+                self._imports_found,
+                lambda: bool(self._discovering()),
             ),
             Action(
                 _ACT_DRIVERS,
@@ -257,7 +255,12 @@ class Machines(Pages):
             self._drops_machine(one)
 
     async def _dropped_over(self, key: str, title: str, values: list[Value]) -> str:
-        """Drops a list over one of the buttons, and answers with what was picked, or ""."""
+        """Drops a list over one of the buttons, and answers with what was picked, or "".
+
+        Nothing is where the page was closed while what is on the list was read.
+        """
+        if not self._up():
+            return ""
         showing = cast(
             "App[None]",
             self.app,  # pyright: ignore[reportUnknownMemberType]
@@ -285,6 +288,8 @@ class Machines(Pages):
 
                 with contextlib.suppress(*_UNREACHED):
                     self._drivers = await asyncio.to_thread(_drivers_of, self._target)
+                    # What the bar can do follows from them, whatever is picked here.
+                    self._fill()
             picked = await self._dropped_over(
                 _ACT_ADD,
                 t("Add runtime"),

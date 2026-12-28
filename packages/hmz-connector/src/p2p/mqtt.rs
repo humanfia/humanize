@@ -4,9 +4,10 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail};
 use async_trait::async_trait;
-use rumqttc::{AsyncClient, Event, Incoming, MqttOptions, QoS, Transport};
+use rumqttc::{AsyncClient, Event, Incoming, MqttOptions, QoS, TlsConfiguration, Transport};
 use tokio::task::JoinSet;
 
+use crate::p2p::dialing::trusting;
 use crate::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn};
 use crate::p2p::signals::offer_id;
 
@@ -44,7 +45,9 @@ impl Mqtt {
         opts.set_keep_alive(Duration::from_secs(60));
         opts.set_max_packet_size(256 * 1024, 256 * 1024);
         if self.tls {
-            opts.set_transport(Transport::tls_with_default_config());
+            opts.set_transport(Transport::tls_with_config(TlsConfiguration::Rustls(
+                trusting(),
+            )));
         }
         opts
     }

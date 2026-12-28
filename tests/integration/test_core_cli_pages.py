@@ -165,6 +165,7 @@ def _accepted(name: str, monkeypatch: pytest.MonkeyPatch) -> set[str]:
         return {
             "-h",
             "--help",
+            "-V",
             "--version",
             "-t",
             "--target",
@@ -193,7 +194,7 @@ def _accepted(name: str, monkeypatch: pytest.MonkeyPatch) -> set[str]:
     if name == "connector":
         reads = cli.COMMANDS["connector"][0]
         found = set(_options(_built(monkeypatch, lambda: reads(["list"]))))
-        from hmz.daemon._internal.reach import connector as connector_bin
+        from hmz.sdk._internal.reach import connector as connector_bin
 
         binary = connector_bin.found()
         if binary is not None:

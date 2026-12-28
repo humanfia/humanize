@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING
 
 import pytest
 from textual.widgets import OptionList
 
-from hmz.daemon import linked
-from hmz.runtime import Holding, Host
 from hmz.tui import Humanize
+from hmz.tui._internal.reach import local
 from hmz.tui.interface.prompt import Editor
 from tests.support.doubles_daemon import WAITS, written
 from tests.support.doubles_tui import SIZE, screen, shows, stand_in, typed, until
@@ -17,6 +16,8 @@ from tests.support.doubles_tui import SIZE, screen, shows, stand_in, typed, unti
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+
+    from hmz.tui._internal.reach.local import Daemon
 
 pytestmark = pytest.mark.usefixtures("daemon")
 
@@ -27,28 +28,27 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def host(workspace: Path) -> Iterator[Host]:
-    held = Host(Holding(workspace))
-    try:
+def host(workspace: Path) -> Iterator[Daemon]:
+    held = local.host(workspace)
+    with held.link():
         yield held
-    finally:
-        held.close()
+        held.stop()
 
 
 @pytest.fixture
-def waiting_flow(host: Host, workspace: Path) -> Iterator[None]:
+def waiting_flow(host: Daemon, workspace: Path) -> Iterator[None]:
     written(workspace, "waits", WAITS)
-    with linked(host, kind="sdk") as other:
+    with host.link() as other:
         other.start("./waits", "forever", budget={"cost": 1})
         yield
         other.asked({"do": "stop"})
 
 
 async def test_tui_unsay_numbers_pins_hides_when_empty_and_restores_into_editor(
-    host: Host, waiting_flow: None
+    host: Daemon, waiting_flow: None
 ) -> None:
     del waiting_flow
-    app = Humanize(link=cast("Any", linked(host)))
+    app = Humanize(link=host.link(kind="tui"))
     async with app.run_test(size=SIZE) as pilot:
         await shows(pilot, "waits")
 

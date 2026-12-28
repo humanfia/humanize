@@ -15,8 +15,7 @@ import pytest
 from textual import events
 from textual.widgets import OptionList
 
-from hmz.runtime.doing.epics import Epics as Kept
-from hmz.runtime.epic import Epic, chats, epics
+from hmz.sdk.client import Client
 from hmz.tui import Humanize
 from hmz.tui.epic import Graph, SessionRead
 from hmz.tui.exomyth.screen import Exomyth
@@ -29,8 +28,8 @@ from tests.support.doubles_tui import (
     OWN,
     SIZE,
     WRITES,
+    busy_as_it_opens,
     claude_logged,
-    folds_fast,
     on,
     opened,
     opens,
@@ -46,6 +45,7 @@ from tests.support.doubles_tui import (
     until,
     wrapped,
 )
+from tests.support.records import Epic, chats, epics, sessions
 
 if TYPE_CHECKING:
     from textual.pilot import Pilot
@@ -53,8 +53,8 @@ if TYPE_CHECKING:
 #: A flow some epics here are recorded as being of, which nothing has to find.
 OTHER = "@local/other"
 
-#: Every epic here is held by a daemon of the test's own, in this process.
-pytestmark = pytest.mark.usefixtures("daemon")
+#: Every epic here is held by a daemon of the test's own.
+pytestmark = pytest.mark.usefixtures("daemon", "folds_fast")
 
 
 @pytest.fixture
@@ -63,7 +63,6 @@ def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> 
     del asking
     workspace = stand_in(tmp_path, monkeypatch)
     own_flow(workspace)
-    folds_fast(monkeypatch)
     return workspace
 
 
@@ -125,6 +124,23 @@ async def test_a_run_ended_is_listed_with_its_task_and_what_it_came_to(
         # Apart: an agent's name long enough wraps the row between the two, or within this.
         await wrapped(pilot, "1 session")
         assert listed(app) == [one.name for one in epics(workspace)]
+
+
+async def test_enter_opens_an_epic_read_before_the_interface_took_up_the_focus(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """And does not press the button an empty list has the focus on."""
+    with Epic(OWN, "elsewhere", workspace) as epic:
+        name = epic.path.name
+    busy_as_it_opens(monkeypatch, Epics, "epics")
+    async with Humanize().run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/epics")
+        await on(pilot, Epics)
+
+        await opens(pilot, name)
+
+        await on(pilot, Does)
 
 
 async def test_a_run_another_process_holds_is_listed_as_still_going(
@@ -270,7 +286,7 @@ async def test_an_epic_opened_from_epics_is_its_graph_its_sessions_and_what_each
         await typed(pilot, f"${OWN} make it so")
         await shows(pilot, "Flow done")
         (epic,) = epics(workspace)
-        (session,) = Kept(workspace).sessions(epic)
+        (session,) = sessions(epic)
         claude_logged(tmp_path / "claude-home", workspace, session.ident, began)
 
         await typed(pilot, "/epics")
@@ -367,7 +383,7 @@ async def test_an_epic_read_finishing_as_exomyth_is_left_draws_nothing(
 
     def held(daemon: str, name: str) -> object:
         reading.set()
-        release.wait(timeout=60)
+        release.wait()
         try:
             return laid_out(daemon, name)
         finally:
@@ -398,9 +414,8 @@ async def test_an_epic_read_finishing_as_exomyth_is_left_draws_nothing(
 
 def _exported(epic: Path, name: str) -> None:
     """Exports one epic under home, short enough not to be wrapped, and takes it away."""
-    from hmz.runtime.exporting import bundle
-
-    bundle(epic, Path.home() / name)
+    with Client.local() as hmz:
+        hmz.runs.export(epic.name, Path.home() / name)
     shutil.rmtree(epic)
 
 

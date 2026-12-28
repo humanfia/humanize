@@ -1,0 +1,12 @@
+format = "1"
+type = "flow"
+id = "steps"
+name = "steps"
+description = "Takes the steps its task lists, for tests."
+
+[exec]
+command = ["python3", "flow_worker.py"]
+
+[entries.main]
+function = "steps:main"
+description = "Takes the steps its task lists."

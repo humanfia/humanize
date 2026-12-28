@@ -686,6 +686,102 @@ fn supervised_turns_answer_paths_of_their_own_side_by_side() {
     b.close();
 }
 
+/// A CLI whose sign-in renews itself, as such CLIs do: a request refused as expired is made again
+/// with what is kept by then, renewed first by whoever holds the lock beside it where nobody has.
+/// The service gives a new token for the current one alone, and one spent already, presented
+/// again, is the end of the sign-in.
+#[cfg(target_os = "linux")]
+const RENEWS: &str = r#"
+import fcntl, json, os, sys, time
+
+kept, service, requests = sys.argv[1], sys.argv[2], int(sys.argv[3])
+
+
+def asks(what, token):
+    with open(service, "r+") as at:
+        fcntl.flock(at, fcntl.LOCK_EX)
+        said = json.load(at)
+        if token != said["token"] and what == "renew":
+            said["spent"] += 1
+        elif what == "renew":
+            said.update(token=said["token"] + 1, used=0)
+        elif token == said["token"] and said["used"] < 6:
+            said.update(used=said["used"] + 1, answered=said["answered"] + 1)
+        else:
+            return None
+        at.seek(0)
+        at.truncate()
+        json.dump(said, at)
+        return said["token"]
+
+
+def signed():
+    with open(kept) as at:
+        return json.load(at)["refresh_token"]
+
+
+for _ in range(requests):
+    while asks("request", token := signed()) is None:
+        while True:
+            try:
+                os.close(os.open(kept + ".lock", os.O_CREAT | os.O_EXCL))
+                break
+            except FileExistsError:
+                time.sleep(0.002)
+        if signed() == token:
+            with open(kept + ".new", "w") as at:
+                json.dump({"refresh_token": asks("renew", token)}, at)
+            os.rename(kept + ".new", kept)
+        os.unlink(kept + ".lock")
+print("signed in")
+"#;
+
+/// Turns of several channels on one account share its sign-in: each renews it with the token there
+/// is, never with one another of them has spent, and none reads one half written.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn a_sign_in_several_turns_renew_is_never_renewed_with_a_spent_token() {
+    const EACH: usize = 40;
+    let machine = Machine::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::fs::canonicalize(dir.path()).unwrap();
+    let (account, service) = (root.join("account"), root.join("service.json"));
+    std::fs::create_dir(&account).unwrap();
+    std::fs::write(account.join("auth.json"), r#"{"refresh_token": 0}"#).unwrap();
+    let begins = json!({"token": 0, "used": 0, "answered": 0, "spent": 0});
+    std::fs::write(&service, begins.to_string()).unwrap();
+    let named = root.join("own.json").display().to_string();
+    let map = [format!("{named}={}", account.join("auth.json").display())];
+    let (service, each) = (service.display().to_string(), EACH.to_string());
+    let mut channels = [(); 2].map(|()| machine.attach(Path::new(BIN), "600"));
+    let turns = ["one", "two", "three"];
+
+    for channel in &mut channels {
+        for turn in turns {
+            let argv = ["python3", "-c", RENEWS, &named, &service, &each];
+            channel.plain(turn, &argv, json!({"map": map}));
+        }
+    }
+    for channel in &mut channels {
+        for turn in turns {
+            let (out, exited) = channel.ended(turn);
+            assert_eq!(out, "signed in\n", "{exited}");
+        }
+    }
+
+    let said: Value = serde_json::from_slice(&std::fs::read(&service).unwrap()).unwrap();
+    assert_eq!(said["spent"], 0, "a spent token was presented: {said}");
+    assert_eq!(said["answered"], 6 * EACH, "{said}");
+    let left: Vec<_> = std::fs::read_dir(&account).unwrap().collect();
+    assert_eq!(left.len(), 1, "{left:?}");
+    for channel in channels {
+        channel.close();
+    }
+}
+
 #[test]
 fn an_idle_cog_ends() {
     let machine = Machine::new();
@@ -698,6 +794,7 @@ fn an_idle_cog_ends() {
     assert!(!machine.hmz().join("cog.sock").exists());
 }
 
+/// REQ-COGANCHOR-002.
 #[test]
 fn a_cog_of_another_build_is_drained_and_replaced() {
     let machine = Machine::new();

@@ -574,7 +574,7 @@ _DECLARED = (
     Field(
         "envs[].auto",
         "boolean",
-        "whether the role is the folder the epic runs in, which takes no environment",
+        "whether the role is the folder the epic runs in unless given an environment",
     ),
     Field("envs[].cpu", "number|null", "how many CPUs the role asks for, or null"),
     Field("envs[].memory", "string|null", "how much memory the role asks for, or null"),
@@ -649,8 +649,8 @@ COMMANDS = (
         "harnesses that can fill its roles, check an epic before it "
         "starts, save a workspace's set-up of a flow, copy a "
         "flow into a workspace to change it, and install and remove flows out of "
-        "the flowverses `hmz flowverse` lists. Flows cannot be installed or removed "
-        "while an epic is running.",
+        "the flowverses `hmz flow source` lists. Flows cannot be installed or "
+        "removed while an epic is running.",
         commands=(
             Command(
                 "list",

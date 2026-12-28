@@ -18,7 +18,7 @@
 //! # }
 //! ```
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -36,6 +36,9 @@ pub const LONGEST: usize = 33_554_432;
 
 /// The first call of every session.
 pub const HELLO: &str = "session.hello";
+
+/// The notification that the end that made the call `id` waits for its answer no more.
+pub const CANCEL: &str = "session.cancel";
 
 /// A JSON-RPC error object: `code`, `message`, and `data` where a method states more.
 pub type RpcError = ErrorObjectOwned;
@@ -110,6 +113,8 @@ pub struct Call {
     pub method: String,
     /// The parameters: an object, empty where none were sent.
     pub params: Value,
+    /// Cancelled once the other end waits for the answer no more. It is answered all the same.
+    pub given_up: CancellationToken,
     id: Option<Id<'static>>,
     peer: Arc<Shared>,
 }
@@ -148,8 +153,9 @@ struct Shared {
     out: mpsc::UnboundedSender<String>,
     /// The calls this end made that are still unanswered, by id.
     pending: Mutex<HashMap<u64, oneshot::Sender<Result<Value, RpcError>>>>,
-    /// The ids of the calls the other end made that are still unanswered.
-    serving: Mutex<HashSet<Id<'static>>>,
+    /// The calls the other end made that are still unanswered, by id: what says of each that it
+    /// was given up.
+    serving: Mutex<HashMap<Id<'static>, CancellationToken>>,
     next: AtomicU64,
     closed: CancellationToken,
 }
@@ -267,6 +273,15 @@ impl Shared {
         let _ = self.out.send(line);
     }
 
+    /// Takes a [`CANCEL`]: one of no call still unanswered is ignored.
+    fn gives_up(&self, params: &Value) {
+        if let Some(id) = id_of(params.get("id"))
+            && let Some(given_up) = self.serving.lock().unwrap().get(&id)
+        {
+            given_up.cancel();
+        }
+    }
+
     /// Takes one line: answers what is not JSON-RPC, matches an answer to its call, and hands
     /// out a call or a notification.
     fn took(self: &Arc<Self>, line: &[u8], told: &mpsc::UnboundedSender<Incoming>) {
@@ -286,11 +301,7 @@ impl Shared {
             _ => return self.refuse(Id::Null, error(code::INVALID_REQUEST, NOT_RPC)),
         };
         let two = object.get("jsonrpc").and_then(Value::as_str) == Some("2.0");
-        let id = object.get("id").and_then(|id| match id {
-            Value::String(text) => Some(Id::Str(text.clone().into())),
-            Value::Number(number) => number.as_u64().map(Id::Number),
-            _ => None,
-        });
+        let id = id_of(object.get("id"));
         let method = object.get("method").and_then(Value::as_str);
         let params = match object.get("params") {
             None => Some(Value::Object(Map::new())),
@@ -301,6 +312,9 @@ impl Shared {
             if !object.contains_key("id") {
                 // A notification that is not one is dropped, never answered.
                 if let (true, Some(method), Some(params)) = (two, method, params) {
+                    if method == CANCEL {
+                        self.gives_up(&params);
+                    }
                     let method = method.to_owned();
                     let _ = told.send(Incoming::Notification { method, params });
                 }
@@ -313,13 +327,20 @@ impl Shared {
                     error(code::INVALID_REQUEST, NOT_RPC),
                 );
             };
-            if !self.serving.lock().unwrap().insert(id.clone()) {
-                let why = "That id is in use by another call.";
-                return self.refuse(Id::Null, error(code::INVALID_REQUEST, why));
+            let given_up = CancellationToken::new();
+            {
+                let mut serving = self.serving.lock().unwrap();
+                if serving.contains_key(&id) {
+                    drop(serving);
+                    let why = "That id is in use by another call.";
+                    return self.refuse(Id::Null, error(code::INVALID_REQUEST, why));
+                }
+                serving.insert(id.clone(), given_up.clone());
             }
             let call = Call {
                 method: method.to_owned(),
                 params,
+                given_up,
                 id: Some(id),
                 peer: self.clone(),
             };
@@ -347,6 +368,15 @@ impl Shared {
             id.unwrap_or(Id::Null),
             error(code::INVALID_REQUEST, NOT_RPC),
         );
+    }
+}
+
+/// The id a call may have: a string, or a number that is not negative.
+fn id_of(said: Option<&Value>) -> Option<Id<'static>> {
+    match said? {
+        Value::String(text) => Some(Id::Str(text.clone().into())),
+        Value::Number(number) => number.as_u64().map(Id::Number),
+        _ => None,
     }
 }
 

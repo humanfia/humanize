@@ -1,0 +1,241 @@
+//! What a worker asks of what is installed: flows by a ref, and what a driver states.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use hmz_wire::flow::{
+    DriverGetParams, DriverGetResult, DriverType, EnvRole, ErrorKind, FlowResolveParams,
+    FlowResolveResult,
+};
+use serde_json::{Value, json};
+use tokio::sync::OnceCell;
+
+use super::epic::Epic;
+use super::failing::failure;
+use super::mixins;
+use super::remote::Far;
+use crate::places::Places;
+use crate::plugins::{Kind, PluginManifest, Serves, find_plugin, is_of_a_machine};
+use crate::seam::Failure;
+use crate::seam::env::EnvDriver;
+use crate::seam::flow::{Flows, NamedBy};
+use crate::seam::reach::Need;
+use crate::session::lock;
+
+/// A flow a ref named, found once.
+type Resolved = Arc<OnceCell<FlowResolveResult>>;
+
+/// What is installed, as one worker asks of it.
+pub struct Installed {
+    pub places: Places,
+    pub flows: Arc<dyn Flows>,
+    pub workspace: PathBuf,
+    /// The machine of the worker, where that is another.
+    pub far: OnceLock<Arc<Far>>,
+    /// Where each flow's directory there is on this one.
+    homes: Mutex<HashMap<String, PathBuf>>,
+    resolved: Mutex<HashMap<(String, Option<String>), Resolved>>,
+    /// What of a machine each env driver serves, read once; None for one that is not there.
+    serves: Mutex<HashMap<String, Option<Arc<Serves>>>>,
+}
+
+impl Installed {
+    pub fn new(places: Places, flows: Arc<dyn Flows>, workspace: PathBuf) -> Self {
+        Self {
+            places,
+            flows,
+            workspace,
+            far: OnceLock::new(),
+            homes: Mutex::default(),
+            resolved: Mutex::default(),
+            serves: Mutex::default(),
+        }
+    }
+
+    /// Where a directory of the worker's machine that a flow is in is on this one.
+    pub fn home(&self, at: &str) -> PathBuf {
+        let home = lock(&self.homes).get(at).cloned();
+        home.unwrap_or_else(|| PathBuf::from(at))
+    }
+
+    /// Where a flow a ref names is, on the machine of the worker: the same from then on.
+    pub async fn resolves(&self, said: &FlowResolveParams) -> Result<FlowResolveResult, Failure> {
+        let key = (said.r#ref.clone(), said.from.clone());
+        let resolved = lock(&self.resolved).entry(key).or_default().clone();
+        let resolving = resolved.get_or_try_init(|| async {
+            let from = said.from.as_deref().map(|from| self.home(from));
+            let found =
+                self.flows
+                    .find(&self.workspace, &said.r#ref, NamedBy::Flow(from.as_deref()));
+            let found = found.await?;
+            let at = self.puts(&found.at).await?;
+            Ok::<_, Failure>(FlowResolveResult {
+                at,
+                entry: found.entry,
+            })
+        });
+        resolving.await.cloned()
+    }
+
+    /// Where a flow's directory is on the worker's machine, put there where that is another.
+    pub async fn puts(&self, home: &Path) -> Result<String, Failure> {
+        let Some(far) = self.far.get() else {
+            return Ok(home.to_string_lossy().into_owned());
+        };
+        let at = far.puts(home).await?;
+        lock(&self.homes).insert(at.clone(), home.to_owned());
+        Ok(at)
+    }
+
+    /// What of a machine an env driver serves, as its package said when it was first asked after:
+    /// None for one that is not there.
+    pub async fn serves(&self, driver: &str) -> Option<Arc<Serves>> {
+        if let Some(kept) = lock(&self.serves).get(driver) {
+            return kept.clone();
+        }
+        let (places, id) = (self.places.clone(), driver.to_owned());
+        let found = move || find_plugin(&places, Kind::Env, &id);
+        let found = tokio::task::spawn_blocking(found).await.ok()?;
+        let found = found.map(|one| Arc::new(one.manifest.serves()));
+        lock(&self.serves).insert(driver.to_owned(), found.clone());
+        found
+    }
+
+    pub async fn driver(&self, said: &DriverGetParams) -> Result<DriverGetResult, Failure> {
+        let kind = match said.r#type {
+            DriverType::Harness => Kind::Harness,
+            DriverType::Env => Kind::Env,
+        };
+        let (places, id) = (self.places.clone(), said.id.clone());
+        // Finding the ones that come with Humanize may start a Python.
+        let found = tokio::task::spawn_blocking(move || find_plugin(&places, kind, &id));
+        let found = found.await.ok().flatten().ok_or_else(|| {
+            let why = format!("There is no {} driver {:?}.", kind.as_str(), said.id);
+            failure(ErrorKind::NotFound, why)
+        })?;
+        Ok(states(kind, &found.manifest))
+    }
+}
+
+impl Epic {
+    /// Opens the environment of a role, telling whoever watches where it was moved, and says what
+    /// an `-e` spells where it is: what it was given, where it was not.
+    pub async fn opens_for(
+        &self,
+        canonical: &str,
+        spec: &str,
+        role: &EnvRole,
+    ) -> Result<(Arc<dyn EnvDriver>, String), Failure> {
+        let used = Mutex::new(spec.to_owned());
+        let moved = |line: String, at: String| {
+            self.notices(&line);
+            *lock(&used) = at;
+        };
+        let need = need(canonical, role);
+        let env = self.parts.envs.open_for(spec, &need, &moved).await?;
+        Ok((env, std::mem::take(&mut *lock(&used))))
+    }
+
+    /// Tells whoever watches something of the run itself.
+    pub fn notices(&self, line: &str) {
+        if let Some(told) = self.told.get() {
+            told.noticed(line);
+        }
+    }
+}
+
+fn need(canonical: &str, role: &EnvRole) -> Need {
+    let amounts = role.amounts.clone().unwrap_or_default();
+    Need {
+        flow: canonical.to_owned(),
+        role: role.name.clone(),
+        driver: role.driver.clone(),
+        mixins: {
+            let all = role.capabilities.iter();
+            all.filter(|one| is_of_a_machine(one)).cloned().collect()
+        },
+        cpu_count: amounts.cpu_count.unwrap_or(0),
+        memory: amounts.memory.unwrap_or(0),
+        gpu_count: amounts.gpu_count.unwrap_or(0),
+        gpu_memory: amounts.gpu_memory.unwrap_or(0),
+        image: role.image.clone().unwrap_or_default(),
+    }
+}
+
+/// What a driver's package states of it, each left out being what the contract says it then is.
+fn states(kind: Kind, of: &PluginManifest) -> DriverGetResult {
+    let read = |name: &str, or: Value| of.driver.get(name).cloned().unwrap_or(or);
+    if kind == Kind::Env {
+        let pool = serde_json::from_value(read("pool", json!("none")));
+        return DriverGetResult::Env {
+            env_mixins: serde_json::from_value(read("env-mixins", json!([]))).unwrap_or_default(),
+            pool: pool.unwrap_or(hmz_wire::flow::Pool::None),
+        };
+    }
+    let named = of.words("agent-mixins").unwrap_or_default();
+    let named = named.into_iter().map(str::to_owned).collect();
+    DriverGetResult::Harness {
+        agent_mixins: mixins::served(&named).into_iter().collect(),
+        reflective: serde_json::from_value(json!(of.reflective())).unwrap_or_default(),
+        environment: of.environment(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugins::load_manifest;
+
+    fn said(at: &Path) -> Value {
+        let manifest = load_manifest(at, Kind::Harness).unwrap();
+        serde_json::to_value(states(Kind::Harness, &manifest)).unwrap()
+    }
+
+    /// Humanize's own harnesses take a flow's tools both ways and work in an environment, but the
+    /// one that is no program.
+    #[test]
+    fn each_harness_of_humanizes_own_serves_what_its_manifest_says() {
+        let builtin = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../hmz-drivers/src/hmz/harnessdrivers/builtin"
+        );
+        let mut found = Vec::new();
+        for one in std::fs::read_dir(builtin).unwrap() {
+            let at = one.unwrap().path();
+            if !at.join("hmz.toml").is_file() {
+                continue;
+            }
+            let id = at.file_name().unwrap().to_str().unwrap().to_owned();
+            let said = said(&at);
+            let is_model = id == "litellm";
+            let modes = if is_model {
+                json!(["mcp"])
+            } else {
+                json!(["cli", "mcp"])
+            };
+            assert_eq!(said["reflective"], modes, "{id}");
+            assert_eq!(said["environment"], json!(!is_model), "{id}");
+            if id == "claude" {
+                let mixins = json!([
+                    "AskUserHookAgentMixin",
+                    "BlockingPreToolUseHookAgentMixin",
+                    "ForkAgentMixin",
+                    "ForkInPlaceAgentMixin",
+                    "GoalCommandAgentMixin",
+                    "LoopCommandAgentMixin",
+                    "MemoryAgentMixin",
+                    "PermissionRequestHookAgentMixin",
+                    "SteeringAgentMixin",
+                    "SubagentStartHookAgentMixin",
+                    "SubagentStopHookAgentMixin",
+                ]);
+                assert_eq!(said["agent_mixins"], mixins);
+            }
+            found.push(id);
+        }
+        for one in ["claude", "codex", "litellm"] {
+            assert!(found.iter().any(|id| id == one), "{found:?}");
+        }
+    }
+}

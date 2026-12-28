@@ -1,6 +1,7 @@
 """What every test of the repository starts from: package-local, integration, and e2e alike.
 
-`tests/support/homes.py` keeps a test's home, daemon, temp dir and sign-ins its own;
+`tests/support/daemons.py` says which daemon is run; `tests/support/homes.py` keeps a test's
+home, temp dir and sign-ins its own;
 `tests/support/unit.py` applies offline stand-ins to every `tests/unit/` tree; and
 `tests/support/integration.py` provides integration fixtures and process cleanup for every
 `tests/integration/` tree.
@@ -15,6 +16,7 @@ import os
 os.environ.pop("XDG_RUNTIME_DIR", None)
 
 pytest_plugins = [
+    "tests.support.daemons",
     "tests.support.homes",
     "tests.support.unit",
     "tests.support.integration",

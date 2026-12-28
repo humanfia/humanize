@@ -1,4 +1,4 @@
-"""`runs.*`, `backups.*` and `files.*` served over a real socket pair, as a client calls them.
+"""`runs.*`, `backups.*` and `files.*` over the daemon's socket, as a client calls them.
 
 An epic written down is listed, read, carried away a chunk at a time as the archive the web
 interface hands a browser, and read back in from the chunks it was sent as. A chat is no epic:
@@ -9,37 +9,36 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import datetime
 import gzip
 import io
 import json
 import shutil
-import socket
 import tarfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.daemon._internal.rpc import (
-    PROTOCOL,
-    Call,
-    Dispatcher,
+from hmz.sdk._internal.rpc import (
     Peer,
     RpcError,
-    admit,
-    hello,
 )
-from hmz.daemon.api import backups, chats, files, runs
-from hmz.runtime.epic import RESUME, Epic, called, note
-from hmz.runtime.epic import chats as written_chats
 from tests.support.doubles_core import install
-from tests.support.doubles_daemon import old_chat
+from tests.support.doubles_daemon import dialed, old_chat
+from tests.support.records import RESUME, Epic, called, note
+from tests.support.records import chats as written_chats
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 #: How much each chunk of these asks for: small, so that an archive takes several.
 _CHUNK = 4096
+
+#: The most bytes one chunk of a file carries.
+_MOST = 1 << 20
+
+pytestmark = pytest.mark.usefixtures("daemon")
 
 
 @pytest.fixture
@@ -53,27 +52,13 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture
 def client(project: Path) -> Iterator[Peer]:
-    """A client's end of a session whose other end serves the runs and chats, greeted."""
+    """A client's session with the daemon."""
     del project
-    served = Dispatcher()
-
-    def greets(call: Call) -> dict[str, Any]:
-        admit(call.params["protocol"])
-        return {"protocol": PROTOCOL, "device": "local"}
-
-    served.register("session.hello", greets)
-    for family in (runs, chats, backups, files):
-        for name, handler in family.METHODS.items():
-            served.register(name, handler)
-    ours, theirs = socket.socketpair()
-    daemon = Peer(ours, served, name="daemon")
-    end = Peer(theirs, name="client")
-    hello(end, "test", "cli", timeout=5)
+    end = dialed()
     try:
         yield end
     finally:
         end.close()
-        daemon.close()
 
 
 def _refused(client: Peer, method: str, params: dict[str, Any]) -> RpcError:
@@ -241,11 +226,14 @@ def test_an_epics_trace_is_kept_in_it_or_only_handed_over(
 def test_a_chat_an_earlier_hmz_kept_as_an_epic_is_read_back_in_as_a_chat(
     project: Path, client: Peer, tmp_path: Path
 ) -> None:
-    from hmz.runtime import Hmz
-
     # As another machine's earlier hmz carried one away: an epic, of kind `chat`.
     old = old_chat(project, "old words")
-    archive, _ = Hmz(project).epics.bundled(old, output=tmp_path)
+    (old / "manifest.json").write_text(
+        json.dumps({"workspace": {"at": str(project), "head": ""}})
+    )
+    archive = tmp_path / f"{old.name}.hmzepic"
+    with tarfile.open(archive, "w:gz") as bundle:
+        bundle.add(old, old.name)
     shutil.rmtree(old)
 
     imported = client.call(
@@ -337,7 +325,7 @@ def test_a_handle_is_refused_what_it_cannot_carry(client: Peer) -> None:
     handle = client.call("files.create", {"name": "x.hmzepic", "size": 4}, timeout=30)[
         "handle"
     ]
-    big = base64.b64encode(bytes(files.CHUNK + 1)).decode()
+    big = base64.b64encode(bytes(_MOST + 1)).decode()
     oversize = _refused(
         client, "files.write", {"handle": handle, "offset": 0, "data": big}
     )
@@ -355,8 +343,82 @@ def test_a_handle_is_refused_what_it_cannot_carry(client: Peer) -> None:
     assert (taken.code, taken.message) == (404, f"There is no file {handle}.")
 
     length = _refused(
-        client, "files.read", {"handle": "nope", "offset": 0, "length": files.CHUNK + 1}
+        client, "files.read", {"handle": "nope", "offset": 0, "length": _MOST + 1}
     )
     assert length.code == -32602
     absent = _refused(client, "runs.bundle", {"name": "no-such-epic"})
     assert (absent.code, absent.message) == (404, "There is no epic no-such-epic.")
+
+
+def _worked(home: Path, workspace: Path, ident: str, tools: int) -> None:
+    """Writes a session as Claude Code logs one: one prompt, and `tools` commands run for it."""
+    began = datetime.datetime.now(datetime.UTC)
+
+    def row(kind: str, after: float, **said: Any) -> str:
+        at = began + datetime.timedelta(milliseconds=after)
+        return json.dumps({"type": kind, "timestamp": at.isoformat()} | said) + "\n"
+
+    folder = "".join(one if one.isalnum() else "-" for one in str(workspace))
+    log = home / "projects" / folder / f"{ident}.jsonl"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("w") as file:
+        file.write(
+            row(
+                "user",
+                0,
+                promptId="p",
+                cwd=str(workspace),
+                sessionId=ident,
+                message={"content": "work"},
+            )
+        )
+        for one in range(tools):
+            used = {
+                "type": "tool_use",
+                "id": f"t{one}",
+                "name": "Bash",
+                "input": {"command": f"ls {one}"},
+            }
+            message = {
+                "model": "claude-x",
+                "usage": {"input_tokens": 10, "output_tokens": 5},
+                "content": [used],
+            }
+            file.write(
+                row("assistant", 5 * one + 1, requestId=f"r{one}", message=message)
+            )
+            done = {"type": "tool_result", "tool_use_id": f"t{one}", "content": "ok"}
+            file.write(
+                row("user", 5 * one + 4, promptId="p", message={"content": [done]})
+            )
+
+
+@pytest.mark.timeout(180)
+def test_the_timeline_of_an_epic_of_fifty_thousand_commands_is_answered_whole(
+    client: Peer, project: Path, tmp_path: Path
+) -> None:
+    with Epic("ralph", "a long one", project) as epic:
+        for one in range(5):
+            epic.session(f"NeiKos{one}", "claude", "", f"sess-{one}")
+            _worked(tmp_path / "claude", project, f"sess-{one}", 10_000)
+
+    laid = client.call("runs.timeline", {"name": epic.path.name}, timeout=120)
+
+    strings = laid["strings"]
+    commands = [
+        [
+            strings[name]
+            for name in track["spans"]["name"]
+            if strings[name].startswith("Bash: ")
+        ]
+        for track in laid["tracks"]
+    ]
+    assert [one for one in commands if one] == [
+        [f"Bash: ls {one}" for one in range(10_000)]
+    ] * 5
+    assert laid["summary"]["spans"] == sum(one["count"] for one in laid["tracks"])
+    assert all(
+        len(column) == track["count"]
+        for track in laid["tracks"]
+        for column in track["spans"].values()
+    )

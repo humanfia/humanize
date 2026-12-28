@@ -136,8 +136,12 @@ pub const XDG_HOMES: &[&str] = &[
     "XDG_CACHE_HOME",
 ];
 
-/// Where Codex's npm package keeps its native binary (`_CODEX_VENDOR_BIN`).
-const CODEX_VENDOR_BIN: &str = "vendor/x86_64-unknown-linux-musl/bin";
+/// The npm packages Codex's native binary comes in, one for each kind of machine, and where
+/// each keeps it.
+const CODEX_NATIVE: &[(&str, &str)] = &[
+    ("codex-linux-x64", "vendor/x86_64-unknown-linux-musl/bin"),
+    ("codex-linux-arm64", "vendor/aarch64-unknown-linux-musl/bin"),
+];
 
 /// The agent, found, with what of this machine it needs to keep.
 #[derive(Clone, Debug)]
@@ -377,18 +381,12 @@ fn codex_runtime_programs(program: &str, shebang: &[String]) -> Vec<String> {
         }
     }
     let package = dirname(dirname(program));
-    let candidates = [
-        program.to_owned(),
-        join(&join(package, CODEX_VENDOR_BIN), "codex"),
-        join(
-            &join(package, "node_modules/@openai/codex-linux-x64"),
-            &join(CODEX_VENDOR_BIN, "codex"),
-        ),
-        join(
-            &join(dirname(package), "codex-linux-x64"),
-            &join(CODEX_VENDOR_BIN, "codex"),
-        ),
-    ];
+    let mut candidates = vec![program.to_owned()];
+    for (native, bin) in CODEX_NATIVE {
+        let within = join(package, &join("node_modules/@openai", native));
+        let beside = join(dirname(package), native);
+        candidates.extend([package, &within, &beside].map(|one| join(&join(one, bin), "codex")));
+    }
     for candidate in candidates {
         if basename(&candidate) != "codex" || !is_file(&candidate) {
             continue;

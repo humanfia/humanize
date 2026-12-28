@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.runtime.settings import Settings
 from hmz.tui import Humanize
 from hmz.tui.monitoring.screen import Monitoring
 from tests.support.doubles_daemon import PROGRESS, WAITS, written
@@ -21,11 +20,12 @@ from tests.support.doubles_tui import (
     typed,
     until,
 )
+from tests.support.kept import Settings
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon")
 
 #: Reports a total no number holds, which the daemon sends as the text `Infinity`, and runs

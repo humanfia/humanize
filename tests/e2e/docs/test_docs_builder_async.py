@@ -14,11 +14,11 @@ from typing import TYPE_CHECKING, Any
 
 from playwright.sync_api import expect
 
-from hmz.runtime.kept import Runs
 from tests.e2e.docs import shots
 from tests.e2e.docs.conftest import AGENT, MODEL, write_flow
 from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import shows
+from tests.support.kept import Runs
 
 if TYPE_CHECKING:
     from textual.pilot import Pilot
@@ -175,7 +175,7 @@ def test_three_sessions_in_the_app(world: World) -> None:
     name = _running(world)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         expect(page.get_by_text("every session")).to_be_visible()
         # The sidebar reads the epic's sessions again as they open: all three are listed.
         expect(page.locator('[data-hmz="session"]')).to_have_count(3, timeout=30_000)
@@ -200,7 +200,7 @@ async def test_three_sessions_in_the_terminal_monitor(world: World) -> None:
         # Set up as its `/flow @local/review_parts` page would leave it: an agent, a budget.
         from pathlib import Path
 
-        from hmz.runtime.settings import Settings
+        from tests.support.kept import Settings
 
         Settings(Path.cwd()).remember(
             "@local/review_parts",

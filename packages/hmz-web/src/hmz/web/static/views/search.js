@@ -13,11 +13,13 @@ import { nousSaid } from '../chips/agent.js'
 import { shut, stays } from '../app.js'
 import { chatting, markOf } from '../epic.js'
 import { folderOf, workspaces } from '../places.js'
+import { afterPress } from '../press.js'
 import { epicMenu } from '../sidebar.js'
 import { epicHow, epicSaid, rowSaid } from '../sidebar-rows.js'
 import { pick } from '../importing.js'
 import { menuOf, menuOn } from '../ui.js'
 import { dragged } from '../shell.js'
+import { naming } from '../names.js'
 import { ago, flowName, empty, fill, h, headline, icon, iconButton, lasting, tone, when } from '../dom.js'
 import { t } from '../i18n.js'
 import { PAGE, TABS, asked, chosenOf, cleared, filtered, found as gathered, heading, hints, keyed, moved, nothing, onFlow, onTab, paged, turned } from '../search-model.js'
@@ -42,7 +44,7 @@ export function mount(root, { query }) {
     'aria-autocomplete': 'list',
     autocomplete: 'off',
     spellcheck: 'false',
-    autofocus: true,
+    'data-first': true,
   })
   /** What the pointer presses without the focus leaving the field, so that the keys go on. */
   const pressed = (el) => {
@@ -141,6 +143,8 @@ export function mount(root, { query }) {
   let opening = false
   /** What waits for the typing to pause before it asks. */
   let typing = 0
+  /** Draws what was read, unless something else is asked for by the time a press on the list is over. */
+  const drawn = afterPress(body, (wanted, data, error) => wanted === chosen && !typing && draw(data, error))
   const watch = () => {
     clearTimeout(typing)
     typing = 0
@@ -156,7 +160,7 @@ export function mount(root, { query }) {
     // The chats and the epics are each asked for, and drawn as one list once each has answered.
     const wanted = chosen
     const got = asked(wanted).map(() => null)
-    const heard = (error = null) => (got.every(Boolean) ? draw(gathered(wanted, got, running), error) : error && draw(null, error))
+    const heard = (error = null) => (got.every(Boolean) ? drawn(wanted, gathered(wanted, got, running), error) : error && drawn(wanted, null, error))
     const stops = asked(wanted).map(([method, params], at) =>
       poll(method, given(params), 5000, (data, error) => {
         if (data) got[at] = data
@@ -277,7 +281,7 @@ export function mount(root, { query }) {
       h('span', { class: 'mono', title: run.workspace }, folderOf(run)),
       run.flow ? h('span', { class: 'mono', title: run.flow }, flowName(run.flow)) : null,
       // A chat's agent has no name or role to say: what it runs says which it is.
-      run.agents.map((one) => h('span', { class: 'chip', title: chatting(run) ? one.runs : `${one.role} · ${one.runs}` }, chatting(run) ? null : one.name, h('span', { class: chatting(run) ? '' : 'dim' }, nousSaid(one.runs).model ? `${nousSaid(one.runs).harness} ${nousSaid(one.runs).model}` : one.runs))),
+      run.agents.map((one) => h('span', { class: 'chip', title: chatting(run) ? one.runs : `${one.role} · ${one.runs}` }, chatting(run) ? null : one.name, naming(h('span', { class: chatting(run) ? '' : 'dim' }), (el) => fill(el, nousSaid(one.runs).model ? `${nousSaid(one.runs).harness} ${nousSaid(one.runs).model}` : one.runs)))),
       h('span', { class: 'mono' }, run.spent ? t('{money} · {tokens} out', { money: run.spent.money || '—', tokens: run.spent.tokens }) : '—'),
       // A chat is never over: when it was last heard of is no end to have taken until.
       run.ended && !chatting(run) ? h('span', { class: 'mono' }, t('took {time}', { time: lasting((Date.parse(run.ended) - Date.parse(run.began)) / 1000) })) : null,

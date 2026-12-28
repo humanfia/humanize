@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
+import threading
 from typing import Any
 
+import pytest
 from textual.app import App, ComposeResult
 from textual.widgets import Input, OptionList, Static
 
@@ -11,7 +14,7 @@ from hmz.tui import humanfia
 from hmz.tui._internal import words
 from hmz.tui.dropdown import Dropdown
 from hmz.tui.shell import Hints
-from hmz.tui.views import newchat
+from hmz.tui.views import chips, newchat
 from hmz.tui.views.chips import Desk, Start
 from hmz.tui.views.harness import Session
 from hmz.tui.views.newchat import Chip, NewChat
@@ -289,6 +292,165 @@ async def test_a_start_refused_there_is_said_on_the_page_which_stays() -> None:
         assert str(pilot.app.screen.query_one("#said", Static).render()) == "no room"
 
 
+@pytest.mark.parametrize("refused", [False, True])
+async def test_the_page_is_closed_over_a_chat_that_is_slow_to_open_and_a_card_tells_of_it(
+    *, refused: bool
+) -> None:
+    opened = threading.Event()
+    said: list[str] = []
+    daemon = Daemon()
+
+    def asks(method: str, **given: Any) -> dict[str, Any]:
+        answer = daemon(method, **given)
+        if method == "chat.start":
+            assert opened.wait(20)
+            if refused:
+                raise OSError("no [such] image")
+        return answer
+
+    at = Desk(asks=asks, workspace=HERE, says=said.append)
+    async with _Stands(at).run_test(size=(140, 40)) as pilot:
+        await _settled(pilot)
+        await pilot.press("tab", "enter")
+        await _picks(pilot, "/w/other")
+        pilot.app.screen.query_one("#message", Input).focus()
+        await pilot.press("x", "enter", "enter")
+        for _ in range(500):
+            if daemon.calls("chat.start"):
+                break
+            await pilot.pause(0.01)
+        assert str(pilot.app.screen.query_one("#go", Static).render()) == "Starting…"
+
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not isinstance(pilot.app.screen, NewChat)
+        opened.set()
+        await _settled(pilot)
+
+        (card,) = pilot.app._notifications  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    # Started once, whatever was pressed while it was.
+    assert len(daemon.calls("chat.start")) == 1
+    # And told of in a card: the log is some chat's by then.
+    assert said == []
+    assert card.message == (
+        r"The chat was not started in /w/other: no \[such] image"
+        if refused
+        else "The chat was started in /w/other. Open hmz in that folder to read it."
+    )
+
+
+async def test_a_chat_started_under_a_list_leaves_the_message_written_since() -> None:
+    opened = threading.Event()
+    said: list[str] = []
+    daemon = Daemon()
+
+    def asks(method: str, **given: Any) -> dict[str, Any]:
+        answer = daemon(method, **given)
+        if method == "chat.start":
+            assert opened.wait(20)
+        return answer
+
+    at = Desk(asks=asks, workspace=HERE, says=said.append)
+    async with _Stands(at).run_test(size=(140, 40)) as pilot:
+        await _settled(pilot)
+        page = pilot.app.screen
+        await pilot.press("tab", "enter")
+        await _picks(pilot, "/w/other")
+        page.query_one("#message", Input).focus()
+        await pilot.press("x", "enter", "y", "shift+tab", "enter")
+        for _ in range(500):
+            if isinstance(pilot.app.screen, Dropdown):
+                break
+            await pilot.pause(0.01)
+        opened.set()
+        for _ in range(500):
+            if said:
+                break
+            await pilot.pause(0.01)
+        await pilot.pause()
+
+        assert said
+        assert page.query_one("#message", Input).value == "xy"
+    assert [one["task"] for one in daemon.calls("chat.start")] == ["x"]
+
+
+async def test_a_chat_started_leaves_the_page_on_the_message_written_since() -> None:
+    opened = threading.Event()
+    said: list[str] = []
+    daemon = Daemon()
+
+    def asks(method: str, **given: Any) -> dict[str, Any]:
+        answer = daemon(method, **given)
+        if method == "chat.start":
+            assert opened.wait(20)
+        return answer
+
+    at = Desk(asks=asks, workspace=HERE, says=said.append)
+    async with _Stands(at).run_test(size=(140, 40)) as pilot:
+        await _settled(pilot)
+        page = pilot.app.screen
+        await pilot.press("tab", "enter")
+        await _picks(pilot, "/w/other")
+        page.query_one("#message", Input).focus()
+        await pilot.press("x", "enter", "y")
+        opened.set()
+        await _settled(pilot)
+
+        told = "The chat was started in /w/other. Open hmz in that folder to read it."
+        assert said == [told]
+        assert pilot.app.screen is page
+        assert page.query_one("#message", Input).value == "xy"
+        assert str(page.query_one("#said", Static).render()) == told
+        assert str(page.query_one("#go", Static).render()) == "■ Start"
+        await pilot.press("enter")
+        await _settled(pilot)
+        assert pilot.app.screen is not page
+    assert [one["task"] for one in daemon.calls("chat.start")] == ["x", "xy"]
+
+
+async def test_a_chat_started_under_a_list_leaves_the_list_and_the_page_ready() -> None:
+    opened = threading.Event()
+    said: list[str] = []
+    daemon = Daemon()
+
+    def asks(method: str, **given: Any) -> dict[str, Any]:
+        answer = daemon(method, **given)
+        if method == "chat.start":
+            assert opened.wait(20)
+        return answer
+
+    at = Desk(asks=asks, workspace=HERE, says=said.append)
+    async with _Stands(at).run_test(size=(140, 40)) as pilot:
+        await _settled(pilot)
+        page = pilot.app.screen
+        await pilot.press("tab", "enter")
+        await _picks(pilot, "/w/other")
+        page.query_one("#message", Input).focus()
+        await pilot.press("x", "enter", "shift+tab", "enter")
+        for _ in range(500):
+            if isinstance(pilot.app.screen, Dropdown):
+                break
+            await pilot.pause(0.01)
+        opened.set()
+        for _ in range(500):
+            if said:
+                break
+            await pilot.pause(0.01)
+        await pilot.pause()
+
+        told = "The chat was started in /w/other. Open hmz in that folder to read it."
+        assert said == [told]
+        await _picks(pilot, "read-only")
+        assert pilot.app.screen is page
+        assert str(page.query_one("#said", Static).render()) == told
+        assert str(page.query_one("#go", Static).render()) == "■ Start"
+        page.query_one("#message", Input).focus()
+        await pilot.press("y", "enter")
+        await _settled(pilot)
+        assert pilot.app.screen is not page
+    assert [one["task"] for one in daemon.calls("chat.start")] == ["x", "y"]
+
+
 async def test_what_waits_on_its_person_is_listed_first_then_harness_sessions() -> None:
     went: list[tuple[str, str]] = []
     daemon = Daemon(
@@ -364,6 +526,61 @@ async def test_a_harness_session_picked_is_read_on_its_own_page() -> None:
     ]
 
 
+async def test_sessions_listed_before_their_harness_is_named_are_drawn_again_in_place(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    named = threading.Event()
+
+    class Unhurried(Daemon):
+        """Says what its harnesses are called only once `named`."""
+
+        def __call__(self, method: str, **said: Any) -> dict[str, Any]:
+            if method == "harnessdrivers.list":
+                named.wait(30)
+            return super().__call__(method, **said)
+
+    monkeypatch.setattr(chips, "_LEARNED", {})
+    daemon = Unhurried(
+        **{
+            "chat.harness.list": {
+                "sessions": [
+                    {"id": "s1", "harness": "codex", "title": "old work"},
+                    {"id": "s2", "harness": "claude", "title": "older work"},
+                ]
+            },
+            "harnessdrivers.list": {
+                "harness_drivers": [
+                    {"id": "codex", "name": "Codex"},
+                    {"id": "claude", "name": "Claude Code"},
+                ]
+            },
+        }
+    )
+    async with _Stands(_desk(daemon)).run_test(size=(140, 40)) as pilot:
+        try:
+            listing = pilot.app.screen.query_one("#waiting", OptionList)
+            for _ in range(500):
+                if listing.option_count:
+                    break
+                await pilot.pause(0.01)
+            drawn = [str(one.prompt) for one in listing.options]
+            assert "codex session" in drawn[1]
+            assert "claude session" in drawn[2]
+
+            await pilot.press(*"fix it", "tab", "down")
+            assert listing.highlighted == 2
+        finally:
+            named.set()
+        await _settled(pilot)
+
+        drawn = [str(one.prompt) for one in listing.options]
+        assert "Codex session" in drawn[1]
+        assert "Claude Code session" in drawn[2]
+        assert pilot.app.focused is listing
+        assert listing.highlighted == 2
+        assert pilot.app.screen.query_one("#message", Input).value == "fix it"
+
+
 async def test_harness_sessions_are_not_listed_where_the_setting_says_not() -> None:
     daemon = Daemon(**{"settings.get": {"chat": "", "harness_sessions": False}})
     async with _Stands(_desk(daemon)).run_test(size=(140, 40)) as pilot:
@@ -390,6 +607,75 @@ async def test_esc_closes_the_page() -> None:
         await pilot.pause()
 
         assert not isinstance(pilot.app.screen, NewChat)
+
+
+@pytest.mark.parametrize("ending", [False, True], ids=["esc", "interface-ending"])
+@pytest.mark.parametrize("refused", [False, True], ids=["answered", "refused"])
+@pytest.mark.parametrize(
+    "late",
+    [
+        "settings.get",
+        "flows.backends",
+        "harnessdrivers.list",
+        "chat.list",
+        "chat.harness.list",
+    ],
+)
+async def test_an_answer_that_comes_as_the_page_goes_draws_nothing(
+    monkeypatch: pytest.MonkeyPatch, late: str, *, refused: bool, ending: bool
+) -> None:
+    """The widgets of a page go first, and what it reads is called off only after them."""
+    # Names that are learned have the page list again, so only where that is what comes late.
+    learned = {} if late == "harnessdrivers.list" else {"claude": "Claude Code"}
+    monkeypatch.setattr(chips, "_LEARNED", learned)
+    begun, goes = threading.Event(), threading.Event()
+    daemon = Daemon(
+        **{
+            "settings.get": {"chat": "", "harness_sessions": True},
+            "harnessdrivers.list": {
+                "harness_drivers": [{"id": "claude", "name": "Claude Code"}]
+            },
+            "chat.list": {"chats": [{"id": "c1", "state": "asking", "title": "Which"}]},
+        }
+    )
+
+    def asks(method: str, **said: Any) -> dict[str, Any]:
+        if method != late:
+            return daemon(method, **said)
+        begun.set()
+        goes.wait()
+        if refused:
+            raise OSError("no daemon")
+        return daemon(method, **said)
+
+    def reading(page: Any) -> int:
+        return sum(w.node is page and not w.is_finished for w in page.app.workers)
+
+    async def going(page: NewChat) -> None:
+        assert not page.query("#folder")
+        goes.set()
+        async with asyncio.timeout(20):
+            while reading(page):  # noqa: ASYNC110 -- nothing says it
+                await asyncio.sleep(0)
+
+    # Before the one every widget has, which calls off what the page reads.
+    monkeypatch.setattr(NewChat, "on_unmount", going, raising=False)
+    try:
+        app = _Stands(Desk(asks=asks, workspace=HERE))
+        async with app.run_test(size=(140, 40)) as pilot:
+            async with asyncio.timeout(20):
+                # That one alone, and all else it reads meanwhile read.
+                while not begun.is_set() or reading(app.screen) > 1:
+                    await pilot.pause(0.01)
+            asked = len(daemon.asked)
+            if not ending:
+                await pilot.press("escape")
+                await pilot.pause()
+                assert not isinstance(app.screen, NewChat)
+    finally:
+        goes.set()
+    # Nor is anything more asked for a page that is gone.
+    assert {method for method, _ in daemon.asked[asked:]} <= {late}
 
 
 def test_the_view_is_a_page_on_ctrl_n_whose_texts_are_the_pages() -> None:

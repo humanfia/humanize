@@ -109,7 +109,7 @@ Every hook follows these rules:
 
 `tool` is the harness's name for the tool, and `input` holds its arguments (or is empty if the harness provides none). `said` is the agent's final text. `again` counts how many times a stop hook has already extended this turn; use it to cap retries, as `until_tested` does.
 
-On harnesses other than `claude` and `qwen`, `on_pre_tool_use` is observation-only: the harness has already announced the tool, and `block` does not stop it. To require a harness where `block` works, declare `BlockingPreToolUseHookAgentMixin` on the role: only `claude` and `qwen` can fill it. On `litellm`, it fires only for the role's fake `tools`, as the model calls each one.
+On harnesses other than `claude` and `qwen`, `on_pre_tool_use` is observation-only: the harness has already announced the tool, and `block` does not stop it. To require a harness where `block` works, declare `BlockingPreToolUseHookAgentMixin` on the role: only `claude` and `qwen` can fill it. On `litellm`, it fires only for the role's `tools`, as the model calls each one.
 
 On `claude`, `on_pre_tool_use` gates every tool call of the turn where Humanize serves it through Claude Code's own hook table, as it normally does: Humanize keeps Claude Code's hooks on for that turn. If the account's settings (`settings.json` in `~/.claude`, or in the directory `CLAUDE_CONFIG_DIR` names) set `disableAllHooks`, such a turn fails with `HarnessUnrecoverable` before Claude Code starts, naming that file, and Humanize does not switch those hooks back on. Review that setting before retrying, or use a flow that does not attach the hook. Where Claude Code's managed settings restrict hooks, Humanize registers the gate over the CLI's stream instead and leaves the account's setting alone. How the gate behaves under a hook policy from Claude Code's server-managed settings has not been established.
 
@@ -163,48 +163,34 @@ An outworlder created with `Outworlder.new()` provides one more hook method, `on
 
 ## Test hooks
 
-A scripted agent automatically fires session start on a session's first turn, prompt submit and stop on every turn, and session end on close. Inside a reply function, use `FakeSession` methods to trigger the remaining moments: `session.tool(name, input)` fires pre-tool-use and permission-request hooks and returns whether the tool runs; `session.ask(question, options)` returns the hook's answer; `session.notify(message)` fires a notification; and `session.subagent(name, task=..., said=...)` fires subagent start and stop.
+A hook is an async function of its params, so call it from pytest with params you make. `ctx` and `session` can be anything where the hook does not read them.
 
 ```python
 # tests/test_hooks.py
-import pytest
+import asyncio
 
-from hmz.flows import CapabilityMissing
-from hmz.sdk import fakes
-
-
-async def test_the_turn_goes_on_until_tests_are_reported() -> None:
-    coder = fakes.FakeAgentDriver(reply=["Checkout takes a coupon.", "5 passed"])
-
-    said = await fakes.run_fake("@local/tested", "add a coupon", agents={"coder": coder})
-
-    assert said == "5 passed"
-    assert coder.prompts == [
-        "Keep the change small.\n\nadd a coupon",
-        "Run pytest -q and say what it printed.",
-    ]
+from hmz.flows import StopHookParams, StopHookResult
+from tested import until_tested
 
 
-async def reaches(prompt: str, *, session: fakes.FakeSession, **_: object) -> str:
-    deleted = await session.tool("Bash", {"command": "rm -rf build"})
-    picked = await session.ask("Which database?", ["sqlite", "postgres"])
-    return f"deleted={deleted} picked={picked}"
+def stops(said: str, again: int = 0) -> StopHookResult:
+    params = StopHookParams(ctx=None, session=None, said=said, again=again)
+    return asyncio.run(until_tested(params))
 
 
-async def test_a_deletion_is_refused_and_a_question_answered() -> None:
-    builder = fakes.FakeAgentDriver(reply=reaches)
-
-    said = await fakes.run_fake("@local/gated", "tidy up", agents={"builder": builder})
-
-    assert said == "deleted=False picked=sqlite"
+def test_the_turn_goes_on_until_tests_are_reported() -> None:
+    assert stops("Checkout takes a coupon.").reason == "Run pytest -q and say what it printed."
+    assert not stops("5 passed").block
 
 
-async def test_a_harness_that_never_asks_cannot_fill_the_role() -> None:
-    with pytest.raises(CapabilityMissing):
-        await fakes.run_fake("@local/gated", "x", agents={"builder": fakes.FakeAgentDriver("qwen")})
+def test_it_asks_twice_and_no_more() -> None:
+    assert stops("Done.", again=1).block
+    assert not stops("Done.", again=2).block
 ```
 
-See [Test a flow](testing.md).
+The hooks of the section before are tested the same way: `no_deleting` with a `PermissionRequestHookParams(ctx=None, session=None, tool="Bash", input={"command": "rm -rf build"})`, `decide` with an `AskUserHookParams` of a `question` and its `options`.
+
+This tests what the hook answers, not that a harness reaches the moment. To test that, run the flow with the harness you mean to use. A harness that cannot fill the role is refused before anything starts. See [Test a flow](testing.md).
 
 ## Good to know
 
@@ -218,5 +204,5 @@ See [Test a flow](testing.md).
 - A permission hook can deny an otherwise allowed request, but cannot grant a request that is denied.
 - Refusing a tool is not a sandbox: a blocked agent may find another way to perform the same action. Use permissions to restrict what a role can touch. See [Skills and permissions](skills.md).
 - When `kimi` or `pi` runs with a pre-tool-use hook attached, on this machine or another, or `qwen` in an environment with no anchor, `on_pre_tool_use` also fires for actions by the harness process. For these events, `tool` is `spawn`, `read`, `write` or `connect` (not a tool of the harness), and `input` is `{"about": ...}` with the command, file or address. Because they report after the fact, `block` does nothing. Nothing is watched without an attached hook. On `kimi`, attach the hook before the first session, or it receives none of these events.
-- A turn whose `harness_runtime` is an environment, which runs the CLI installed there, raises `UnsupportedOperation` if `on_pre_tool_use` or `on_permission_request` is attached. With no `harness_runtime`, such a turn runs Humanize's own harness on this machine instead. On `claude` and `qwen`, `on_pre_tool_use` also needs the turn in an environment with no anchor, whose driver's [target](env-drivers.md#sandbox) is `local`, such as a `LocalEnv` or a `local/PATH` environment. In an anchored environment, a turn that runs Humanize's own harness raises `HarnessUnrecoverable` before the CLI starts. See [Where the harness runs](turns.md#where-the-harness-runs).
+- A turn whose `harness_env` is its own environment on another machine, which runs the CLI installed there, raises `UnsupportedOperation` if `on_pre_tool_use` or `on_permission_request` is attached. With no `harness_env`, such a turn runs Humanize's own harness on this machine instead. On `claude` and `qwen`, `on_pre_tool_use` also needs the turn in an environment with no anchor, whose driver's [target](env-drivers.md#sandbox) is `local`, such as a `LocalEnv` or a `local/PATH` environment. In an anchored environment, a turn that runs Humanize's own harness raises `HarnessUnrecoverable` before the CLI starts. See [Where the harness runs](turns.md#where-the-harness-runs).
 - `HookKind` enumerates all hook moments, and `HOOK_TYPES` maps each moment to its params and result classes. See [Flow API](../reference/flows.md).

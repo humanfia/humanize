@@ -2,8 +2,11 @@
 //! `flows.start`, `flows.stop`, `flows.grant_scope`, and bounded `flows.callback` relay.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{Map, Value, json};
+use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 
 use super::edges::Lent;
 use super::link::Callee;
@@ -12,6 +15,10 @@ use super::server::{Fault, Params, Session, locked};
 use crate::node::flow::FLOW_CALLBACK_MAX_BYTES;
 use crate::transport::Target;
 
+/// How long the node is given, once it has killed a flow worker, to say that it exited: what
+/// left the worker's process group may hold its output open for as long as it runs.
+const EXITING: Duration = Duration::from_secs(5);
+
 /// A running flow worker owned by a controller session.
 pub struct RunningFlow {
     pub handle: String,
@@ -19,6 +26,10 @@ pub struct RunningFlow {
     pub node: Held,
     /// Data edges (`NodeFlow <-> NodeWork`) granted to this flow; dropped on `flows.stop`.
     grants: Mutex<Vec<Lent>>,
+    /// What tells the session of it, which ends once it told of its exit.
+    telling: Mutex<Option<JoinHandle<()>>>,
+    /// The node has not said in time that it exited.
+    overdue: Notify,
 }
 
 impl RunningFlow {
@@ -89,7 +100,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     let controller = Arc::clone(&session.controller);
     let cb_for_callee = cb_handle.clone();
     let flow_for_callee = flow_handle.clone();
-    let callee: Callee = Arc::new(move |params: Value| {
+    let callee: Callee = Arc::new(move |params: Value, given_up| {
         let controller = Arc::clone(&controller);
         let cb_handle = cb_for_callee.clone();
         let flow_handle = flow_for_callee.clone();
@@ -118,6 +129,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
                         "flow": flow_handle,
                         "line": line,
                     }),
+                    given_up,
                 )
                 .await?;
             if let Some(reply) = answer.get("line").and_then(Value::as_str)
@@ -169,16 +181,36 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         node_flow: node_flow.clone(),
         node: node.again(),
         grants: Mutex::new(Vec::new()),
+        telling: Mutex::new(None),
+        overdue: Notify::new(),
     });
     locked(&session.flows).insert(flow_handle.clone(), Arc::clone(&running));
+    if session.is_closed()
+        && let Some(flow) = locked(&session.flows).remove(&flow_handle)
+    {
+        // The session ended while the flow was being started: so does the flow.
+        flow.stop();
+    }
 
     // Forward node flow notifications to the daemon session.
     let session_weak = Arc::downgrade(session);
     let sub_id = sub.clone();
     let flow_id = flow_handle.clone();
     let node_ref = node.again();
-    tokio::spawn(async move {
-        while let Some((method, mut params)) = heard.recv().await {
+    let flow = Arc::clone(&running);
+    let telling = tokio::spawn(async move {
+        loop {
+            let said = tokio::select! {
+                // First, however much is still written by what the worker left.
+                biased;
+                () = flow.overdue.notified() => {
+                    Some(("flow.exited".into(), json!({"signal": libc::SIGKILL})))
+                }
+                said = heard.recv() => said,
+            };
+            let Some((method, mut params)) = said else {
+                break;
+            };
             let Some(session) = session_weak.upgrade() else {
                 break;
             };
@@ -186,6 +218,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
                 break;
             }
             if method == "closed" {
+                locked(&session.flows).remove(&flow_id);
                 session.notify("flows.exited", json!({"sub": sub_id, "exit_code": 255}));
                 break;
             }
@@ -209,6 +242,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         node_ref.unanswering(&format!("flow:{node_flow}"));
         node_ref.forget(&format!("flow:{node_flow}"));
     });
+    *locked(&running.telling) = Some(telling);
 
     let mut result = json!({
         "flow": flow_handle,
@@ -226,6 +260,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
 }
 
 /// `flows.stop`: stop a running flow worker and revoke its callback socket and data-edge grants.
+/// Answered once `flows.exited` was sent of it.
 pub async fn stop(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&["flow"])?;
     let handle = p.text("flow")?;
@@ -236,12 +271,18 @@ pub async fn stop(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     running
         .node
         .unanswering(&format!("flow:{}", running.node_flow));
-    running.node.forget(&format!("flow:{}", running.node_flow));
     if !running.node.is_ended() {
         let _ = running
             .node
             .call("flow.stop", json!({"flow": running.node_flow}))
             .await;
+    }
+    let telling = locked(&running.telling).take();
+    if let Some(mut telling) = telling
+        && tokio::time::timeout(EXITING, &mut telling).await.is_err()
+    {
+        running.overdue.notify_one();
+        let _ = telling.await;
     }
     Ok(json!({}))
 }

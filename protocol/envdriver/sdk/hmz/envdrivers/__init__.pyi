@@ -8,16 +8,17 @@ install an independent copy and reinstall after edits.
 An env driver is the object an `hmz.toml` of `type = "env-driver"` names by its
 `[driver] object = "MODULE:ATTR"`, the module a dotted path from the package's root: an
 instance satisfying `EnvDriver`, or a class whose instance made with no arguments does.
-Its `id` is the driver `-e <id>@<runtime>/<path>` names. hmz imports it into each of its
-processes that opens environments of it -- the daemon, a flow runner -- the first time that
-process asks something of it: the package's root and the site its `dependencies` are
-installed into go last on the module path, after hmz's own, and a driver whose top-level
-module is already imported from elsewhere is refused (`EnvUnavailable`). One instance is
-made per process, and every method of it but `CanDeclareUnfenced.unfenced` is called on one
-event loop there, on a thread of its own: concurrently, and never from another loop. What it
-raises of `EnvError` and `ResourceUnmet` reaches the caller as it is; anything else as an
-`EnvError` saying what it was. A driver has no process of its own: what it prints is that
-process's output.
+Its `id` is the driver `-e <id>@<runtime>/<path>` names. hmz imports it into a process of
+its own Python driver host, one for each process of hmz's that opens environments of it --
+the daemon, a flow runner, called the owner here -- the first time the owner asks something
+of it: the package's root and the site its `dependencies` are installed into go last on the
+module path, after hmz's own, and a driver whose top-level module is already imported from
+elsewhere is refused (`EnvUnavailable`). One instance is made per process, and every method
+of it but `CanDeclareUnfenced.unfenced` is called on one event loop there, on a thread of its
+own: concurrently, and never from another loop. What it raises of the four errors below
+reaches the caller as that error, a subclass of one as the nearest of the four, with its
+message; anything else as an `EnvError` saying what it was. What a driver prints goes to the
+standard error of its process, which ends once the owner does.
 
 What crosses between hmz and the driver -- every argument and result of the methods
 below but `OpenRequest.progress` and the streams of `CanExec.exec` -- is a pydantic model,
@@ -289,7 +290,7 @@ class CanDeclareUnfenced[C: Config](Protocol):
     there, before that machine is asked anything (an epic's environments are brought up as
     it starts, a pool's as it acquires); and an epic as it starts, where every place
     elsewhere its role may work answers True and this machine cannot hold the agent either,
-    which a check predicts as `start`. The driver may be made in the daemon only to be
+    which a check predicts as `start`. The driver may be made only to be
     asked, so its making should be cheap; one whose `dependencies` are not installed yet is
     not made to be asked, and declares nothing until they are.
     """

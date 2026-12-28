@@ -21,10 +21,11 @@ unless a docstring here quotes it.
 A flow engine does what this module cannot: defining or loading a flow, `current_env`,
 `Outworlder.new`, and looking a harness up in `REFLECTIVE_MODES`, or in `HARNESS_AGENTS` where
 it is not one of hmz's own (iterating either, and looking up hmz's own in `HARNESS_AGENTS`,
-need none). Where none is registered, the first of them imports hmz's own,
-`hmz.runtime.flowing.engine`, which the daemon of hmz ships and which registers itself; where it
-is not installed, or registers none, they raise `RuntimeError` saying so. A harness the engine
-knows no driver of is still a `KeyError`.
+need none). Where none is registered, the first of them registers hmz's own, which this package
+ships. What that engine must ask hmz's daemon -- a harness that is not one of hmz's own, and an
+env driver -- it can ask only in a flow worker, a process hmz started to run a flow; elsewhere
+they raise `RuntimeError` saying so. `load` answers elsewhere too, as it says. A harness the
+daemon knows no driver of is still a `KeyError`.
 """
 
 import dataclasses
@@ -563,7 +564,10 @@ class Agent(Protocol):
     Each `skills` entry is a directory under the flow's `skills/` holding `SKILL.md`,
     or a git URL (holding `#` or `://`): `<url>#<skill>` selects one skill of the
     repository's `skills/`, `<url>` all of them; the flow's own skill wins a name
-    clash. Skills are resolved before the role's first turn, missing ones raising
+    clash. The repository is one reached over `https` or `ssh`, `<user>@<host>:<path>`
+    included, or a path or `file` URL on the daemon's machine; a flow that names one by
+    any other scheme is refused as it is installed or started. Skills are resolved
+    before the role's first turn, missing ones raising
     `FlowDefinitionError`, and are given only to the session, never installed into a
     harness's user configuration.
 
@@ -650,7 +654,9 @@ class Agent(Protocol):
 
         `harness_env` places the harness: `None` is Auto (runs in target `work_env`
         when the harness CLI is installed and fenceable and hook-compatible there, else
-        falls back to the default local harness env); `harness_env=work_env` forces
+        falls back to the default local harness env; a session held to a permission is
+        refused with `HarnessSandboxed` where the runtime of `work_env` says that its
+        machines cannot fence); `harness_env=work_env` forces
         execution in `work_env` without falling back; `harness_env=other_env` forces
         execution in `other_env`, propagating `other_env`'s `env_vars` without writing
         mirror files into `other_env.workdir`. Same-machine execution
@@ -1955,15 +1961,15 @@ class FilesEnvMixin(Protocol):
 class RewindableEnvMixin(Protocol):
     """An interface only: granted through `GitEnvMixin`, and refused without it.
 
-    Ignored files and a top-level `.hmz/` are neither recorded nor removed. Every
-    method raises `RewindError` outside a git worktree, for a ref or name git refuses,
-    and where git fails.
+    Ignored files and every `.hmz/`, in whichever directory, are neither recorded,
+    written nor removed, tracked or not. Every method raises `RewindError` outside a
+    git worktree, for a ref or name git refuses, and where git fails.
     """
 
     async def snapshot(self, name: str | None = None) -> str:
         """Record the whole worktree and return the ref `refs/hmz/snapshots/<name>`.
 
-        Records the commit checked out, the index and every non-ignored file,
+        Records the commit checked out, the index and every other non-ignored file,
         untracked included, changing none of them. A kept `name` is replaced; `None`
         picks `<UTC timestamp>-<4 hex digits>`, ordered as taken. hmz never removes a
         snapshot otherwise.
@@ -1974,7 +1980,7 @@ class RewindableEnvMixin(Protocol):
 
         A snapshot restores its commit, index and files (untracked as untracked);
         another commit is checked out with a matching index. The branch checked out
-        moves to it, non-ignored files not in it are removed, and a merge, cherry-pick
+        moves to it, other non-ignored files not in it are removed, and a merge, cherry-pick
         or revert in progress is abandoned. A rewind git refuses part way leaves
         `HEAD` where it was. A `ref` empty or starting with `-` is refused.
         """
@@ -2049,6 +2055,10 @@ class CPUEnvMixin(Protocol):
     Resource attributes, here and below, may be set under their `_` names, are read
     only where their mixin is declared, and an environment that does not meet them is
     refused with `ResourceUnmet` before any agent starts.
+
+    On an environment a flow is handed, `cpu_count`, `memory`, `gpu_count` and `gpu_memory`
+    are what its machine has, whether its role declares them or not: 1 CPU, and 0 of the
+    others, where that is not known.
     """
 
     cpu_count: ClassVar[int] = 1
@@ -2195,8 +2205,9 @@ class Budget(pydantic.BaseModel):
     stays spent, even when the CLI later says some of what it spent was a cheaper model's.
     Cost and tokens count against a call and every call above it;
     `duration` is a deadline, the earliest over the chain of calls, past which the call
-    is cancelled and raises `DurationExceeded`. A turn is held to the least remaining
-    of each limit, the not-graceful one winning a tie. `cost=math.inf` is unlimited and
+    is cancelled and raises `DurationExceeded`. Every limit around a turn holds by its own
+    grace: one that is not graceful stops the harness as it is reached, however much less a
+    graceful one had left. `cost=math.inf` is unlimited and
     survives JSON as `"Infinity"`. A cost limit holds what can be priced: what cannot is
     counted as no money and leaves `Usage.cost_complete` false, never a cost of 0. Under
     strict cost caps, a finite `cost` over a turn that spends what cannot be counted as
@@ -2289,9 +2300,10 @@ def load(ref: str) -> Flow:
       absent), or the archive `subdir` names, of the repository at `rev` (default branch
       where absent); URL scheme `https`, `http`, `ssh`, `file` or `git`.
 
-    A flow is a directory holding an `hmz.toml` (`format = "0"`, `type = "flow"`, an
+    A flow is a directory holding an `hmz.toml` (`format = "0"` or `"1"`, `type = "flow"`, an
     `id` matching `[a-z][a-z0-9_-]*`, and one `[entries.KEY]` table per entry point, each
-    with `function = "MODULE:ATTR"`), or an archive holding one at its root or in its one
+    with `function = "MODULE:ATTR"`, which an entry of format 1 may leave out and then cannot
+    be loaded), or an archive holding one at its root or in its one
     top-level directory. Within `local`, `user` and an installed flowverse, every such
     directory or archive at any depth is a flow, nothing below one is searched, and names
     starting with `.` or `_` are skipped. `KEY` names an entry point; without `:KEY` the
@@ -2302,6 +2314,14 @@ def load(ref: str) -> Flow:
     for sibling `.py` files and packages with `__init__.py` present at load time whose
     names are Python identifiers. Both forms import the same module. `ATTR` must be a
     function decorated with `flow`; the `ref` of a flow so loaded is `id:KEY`.
+
+    Outside a flow worker, a ref other than `:KEY` is answered with a `Flow` that holds it,
+    a path made absolute, and nothing is looked for: `hmz.sdk.Hmz.run` takes it, and has
+    the daemon find the flow. Reading what it declares finds it on this machine, with the
+    working directory as the project, and imports it here, once. That raises what is
+    listed below but for `FlowRefError`, and `RuntimeError` for a `git+` ref and an
+    archive, which only the daemon fetches and unpacks. Awaiting it raises as any flow
+    does outside every epic.
 
     Raises:
         FlowRefError: `ref` is malformed, or `:KEY` with no calling flow.

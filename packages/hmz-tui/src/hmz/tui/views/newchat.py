@@ -30,11 +30,13 @@ from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
 from hmz.tui._internal.words import t
+from hmz.tui.pick.calls import apart
 from hmz.tui.shell import Hints, View
 
 from . import harness
 from .chips import (
     DEFAULT,
+    TOLD_LATE,
     Desk,
     Heading,
     Place,
@@ -270,6 +272,17 @@ class NewChat(Screen[None]):
             f"[$error]{escape(said)}[/]" if bad else escape(said)
         )
 
+    def _up(self) -> bool:
+        """Whether the page is one of the interface's still, with what it draws on.
+
+        What was read off the event loop asks this before it draws. A page closed is off the
+        interface's stack at once, loses its widgets after that, and has what it reads called
+        off only once they are gone; an interface that ends takes the widgets first. It is
+        mounted all the while.
+        """
+        app = cast("App[None]", self.app)  # pyright: ignore[reportUnknownMemberType]
+        return self.is_attached and app.is_running and self in app.screen_stack
+
     @work(group="newchat-loads", exclusive=True)
     async def _loads(self) -> None:
         """Reads the chat agent the folder remembers, else the first model there is."""
@@ -277,6 +290,8 @@ class NewChat(Screen[None]):
         agent = ""
         try:
             kept = await asyncio.to_thread(asks, "settings.get", workspace=folder)
+            if not self._up():
+                return
             agent = str(kept.get("chat") or "")
             if not self._loaded:
                 # The setting of the directory the interface was opened in, whose
@@ -286,7 +301,10 @@ class NewChat(Screen[None]):
                 clis = (await asyncio.to_thread(asks, "flows.backends")).get("clis")
                 agent = _first(cast("dict[str, Any]", clis or {}))
         except Exception as why:  # noqa: BLE001 -- a refusal, or no daemon: said either way
-            self._says(str(why), bad=True)
+            if self._up():
+                self._says(str(why), bad=True)
+        if not self._up():
+            return
         if folder == self._folder and not self._agent:
             self._agent = agent
             self._draws()
@@ -299,7 +317,7 @@ class NewChat(Screen[None]):
     @work(group="newchat-names", exclusive=True)
     async def _names(self) -> None:
         """Draws the chips again once the daemon has said what its harnesses are called."""
-        if await named(self._desk.asks) and self.is_mounted:
+        if await named(self._desk.asks) and self._up():
             self._draws()
             if self._loaded:
                 self._lists()
@@ -316,7 +334,7 @@ class NewChat(Screen[None]):
                 asks, "chat.list", workspace=here, limit=200
             )
             sessions: dict[str, Any] = {}
-            if self._harnessed:
+            if self._harnessed and self._up():
                 sessions = await asyncio.to_thread(
                     asks, "chat.harness.list", workspace=here, limit=50
                 )
@@ -324,6 +342,8 @@ class NewChat(Screen[None]):
             return
         finally:
             self._listing = False
+        if not self._up():
+            return
         self._chats = [
             one
             for one in cast("list[dict[str, Any]]", chats.get("chats") or [])
@@ -359,6 +379,10 @@ class NewChat(Screen[None]):
             ]
         ids = [one.id for one in rows]
         if ids == [one.id for one in listing.options]:
+            # The same rows, one of which may say more since, as its harness's name.
+            for at, one in enumerate(rows):
+                if str(listing.get_option_at_index(at).prompt) != str(one.prompt):
+                    listing.replace_option_prompt_at_index(at, one.prompt)
             return
         at = listing.highlighted
         was = listing.get_option_at_index(at).id if at is not None else None
@@ -425,18 +449,23 @@ class NewChat(Screen[None]):
             self._desk.starts(start)
             self.dismiss()
             return
-        self._starts_there(start)
-
-    @work(group="newchat-starts", exclusive=True)
-    async def _starts_there(self, start: Start) -> None:
-        """Starts a chat of another folder, which is read from an interface opened there."""
         self._starting = True
         self.query_one("#go", Static).update(t("Starting…"))
+        # The interface's rather than the page's, which may be closed before it has opened.
+        app = cast("App[None]", self.app)  # pyright: ignore[reportUnknownMemberType]
+        app.run_worker(self._starts_there(app, start), group="newchat-starts")
+
+    async def _starts_there(self, app: App[None], start: Start) -> None:
+        """Starts a chat of another folder, which is read from an interface opened there.
+
+        What comes of it once the page is closed is told in a card.
+        """
+        folder = self._folder
         try:
-            await asyncio.to_thread(
+            await apart(
                 self._desk.asks,
                 "chat.start",
-                workspace=self._folder,
+                workspace=folder,
                 agent=start.agent,
                 task=start.task,
                 permission=start.permission,
@@ -445,17 +474,42 @@ class NewChat(Screen[None]):
                 remember=True,
             )
         except Exception as why:  # noqa: BLE001 -- a refusal, or no daemon: said either way
-            self._starting = False
-            self.query_one("#go", Static).update(f"{humanfia.SQUARE} {t('Start')}")
+            if self not in app.screen_stack:
+                said = t(
+                    "The chat was not started in {folder}: {why}",
+                    folder=_homed(folder),
+                    why=why,
+                )
+                app.notify(escape(said), severity="error", timeout=TOLD_LATE)
+                return
+            self._stands_ready()
             self._says(str(why), bad=True)
             return
-        self._desk.says(
-            t(
-                "The chat was started in {folder}. Open hmz in that folder to read it.",
-                folder=_homed(self._folder),
-            )
+        said = t(
+            "The chat was started in {folder}. Open hmz in that folder to read it.",
+            folder=_homed(folder),
         )
-        self.dismiss()
+        if self not in app.screen_stack:
+            app.notify(escape(said))
+            return
+        self._desk.says(said)
+        message = self.query_one("#message", Input)
+        # What was written since is the next chat's, and is kept.
+        is_next = message.value.strip() not in ("", start.task)
+        if app.screen is self and not is_next:
+            self.dismiss()
+            return
+        # Under a list or a session opened meanwhile, which is not to close under its person,
+        # or with the next message in it: the page is there for the next chat.
+        self._stands_ready()
+        if not is_next:
+            message.value = ""
+        self._says(said)
+
+    def _stands_ready(self) -> None:
+        """Takes the chat being started as started or refused, so that another may be."""
+        self._starting = False
+        self.query_one("#go", Static).update(f"{humanfia.SQUARE} {t('Start')}")
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         """Opens the chat or the harness session picked."""
@@ -480,9 +534,11 @@ class NewChat(Screen[None]):
             self.dismiss()
 
     def action_back(self) -> None:
-        """Closes the page: one step back, to what was under it."""
-        if not self._starting:  # a chat being started is waited for, and then it closes
-            self.dismiss()
+        """Closes the page: one step back, to what was under it.
+
+        A chat being started goes on starting, for as long as its environment takes to open.
+        """
+        self.dismiss()
 
 
 def _head(text: str) -> Option:

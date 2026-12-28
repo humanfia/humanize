@@ -5,11 +5,11 @@ description: Stop a running epic from any interface, force one that will not let
 
 # Stop a run
 
-Stopping an epic interrupts every open turn and cancels the flow. The flow closes every session and environment it opened, and deletes its temporary directories. If an epic takes too long to unwind, you can force it to stop.
+Stopping an epic interrupts every open turn and cancels the flow. The flow closes every session and environment it opened, and deletes its temporary directories. If an epic takes too long to unwind, you can force it to stop: its flow then has 15 seconds to finish.
 
-![An epic goes from running to stopping to stopped; a force stop skips the wait](/diagrams/user-stopping-1.svg)
+![An epic goes from running to stopping to stopped; a force stop closes every session at once](/diagrams/user-stopping-1.svg)
 
-Stopping an epic stops it in every open interface. A terminal following it prints `stopping the flow`, and names the interface that stopped it when that was another one.
+Stopping an epic stops it in every open interface. A terminal following it prints `Stopping the flow`, and names the interface that stopped it when that was another one.
 
 ## In the app {#in-the-app}
 
@@ -26,7 +26,7 @@ To stop an epic from the sidebar without opening it, open the **More options** m
 
 ### Force a stop {#force-a-stop}
 
-While an epic is stopping, the button changes to **Force stop**. Click it, then click **Force stop** when asked **Close every session now?**. Every session still in a turn closes immediately, and those turns fail instead of finishing.
+While an epic is stopping, the button changes to **Force stop**. Click it, then click **Force stop** when asked **Close every session now?**. Every session still in a turn closes immediately, and those turns fail instead of finishing. The flow cannot start another turn. It has 15 seconds to clean up and save its state, and then it is ended. The epic shows as stopping until then.
 
 ![An epic that is stopping, with Force stop asking whether to close every session now](/shots/user-stopping-app-force.svg)
 
@@ -38,18 +38,18 @@ While a chat agent is answering, the **Send** button becomes **Stop**. Click it 
 
 ## In the terminal {#in-the-terminal}
 
-<kbd>ctrl+c</kbd> does a different thing in each state. The end of the status line always says what the next press does.
+<kbd>ctrl+c</kbd> does a different thing in each state. The end of the status line always says what the next press does. While a flow is stopping, forced or not, the line begins with `Stopping…`.
 
 | State | <kbd>ctrl+c</kbd> does |
 | --- | --- |
 | Text in the prompt | Clears the text. |
 | A flow is running | The first press says `Press ctrl+c again to stop the flow`. A second press within 3 seconds stops it. |
 | The flow is stopping | Forces it. If turns were still open, it says how many: `closed 2 conversation(s) mid-turn`. |
-| Nothing is running, or a chat | The first press says `Press ctrl+c again to exit`. A second press within 3 seconds leaves `hmz`. |
+| Nothing is running, the flow was forced already, or a chat | The first press says `Press ctrl+c again to exit`. A second press within 3 seconds leaves `hmz`. |
 
 ![A flow stopped with two presses of ctrl+c, then forced with a third](/shots/user-stopping-terminal.svg)
 
-Run `/stop` to stop the flow immediately without confirmation. If nothing is running, it fails with `no flow is running`. If a stop is already in progress, it fails with `the flow is already stopping: it is finishing the turn it was in`.
+Run `/stop` to stop the flow immediately without confirmation. If nothing is running, it fails with `No flow is running.` If a stop is already in progress, it fails with `The flow is already stopping; it is finishing the turn it was in.`.
 
 You can also stop an epic from the monitor:
 
@@ -84,16 +84,18 @@ A second <kbd>ctrl+c</kbd> while the epic is stopping forces it and ends the com
 
 Sending a signal to `hmz chat` does not stop the turn. The command detaches from the chat, leaves it running in the daemon, and exits with 128 plus the signal number.
 
-`hmz epic stop` stops an epic the command line did not start, or one started with `hmz epic start`:
+`hmz run stop` stops an epic the command line did not start, or one started with `hmz run start`:
 
 ```bash
-hmz epic stop                        # the epic of this directory
-hmz epic stop --force                # also close turns that are still open
-hmz host list --running              # find the workspace and slot of another epic
-hmz epic stop -w ~/work/app --slot exec:1f2e
+hmz run stop                        # the epic of this directory
+hmz run stop --force                # also close turns that are still open
+hmz ctl runners --running           # find the workspace and slot of another epic
+hmz run stop -w ~/work/app --slot exec:1f2e
 ```
 
-`hmz host stop` closes the whole host instead, stopping the epic or chat it runs. `hmz epic quit` does the same as one of the host's frontends. `hmz host detach` stops nothing: it lets go every app, terminal and command following the host and leaves the epic running. In the web app, a folder's menu in the sidebar offers the same as **Stop host** and **Let clients go**, for every host of that folder.
+Once the epic has stopped, its [host](daemon.md) stays only while an app, a terminal or a command is attached to it. Otherwise it closes by itself within a second, and `hmz run status` then prints that no runs are held in the folder and exits with status 1.
+
+`hmz run quit` closes the host whoever is attached, stopping the epic or chat it runs. As with a force stop, its flow starts no further turn and has 15 seconds to finish. In the web app and in the terminal interface, a folder's menu offers the same as **Stop host**, for every host of that folder. **Let clients go**, beside it, stops nothing: it lets go every app, terminal and command following those hosts and leaves their epics and chats running. No command does that.
 
 ## What a stop leaves {#what-a-stop-leaves}
 

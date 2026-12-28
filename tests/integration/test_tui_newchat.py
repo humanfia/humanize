@@ -13,8 +13,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.runtime.epic import chats, read
-from hmz.runtime.settings import Settings
 from hmz.tui import Humanize
 from hmz.tui.dropdown import Dropdown
 from hmz.tui.shell import Zone
@@ -35,11 +33,13 @@ from tests.support.doubles_tui import (
     typed,
     until,
 )
+from tests.support.kept import Settings
+from tests.support.records import chats, read
 
 if TYPE_CHECKING:
     from textual.pilot import Pilot
 
-#: Every chat here is held by a daemon of the test's own, in this process.
+#: Every chat here is held by a daemon of the test's own.
 pytestmark = [pytest.mark.usefixtures("daemon", "loops"), pytest.mark.timeout(180)]
 
 

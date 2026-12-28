@@ -535,9 +535,12 @@ def test_a_terminal_is_come_back_to_left_running_and_closed(daemon: Daemon) -> N
 
         daemon.says({"type": "term", "term": "t2", "data": _b64(b"abc")})
         assert terminal.read(5) == b"abc"
-        threading.Timer(0.05, terminal.leave).start()
+        leaving = threading.Timer(0.05, terminal.leave)
+        leaving.start()
         assert list(terminal) == []
         assert terminal.status is None
+        # Whoever reads it is let go first, and what was read acknowledged after that.
+        leaving.join()
 
         with terminals.open(term="t2") as again:
             assert again.id == "t2"

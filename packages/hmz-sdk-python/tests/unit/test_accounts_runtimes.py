@@ -344,8 +344,11 @@ def test_an_account_is_signed_in_by_running_what_the_daemon_says_here(
 
 def test_lines_are_read_as_variables() -> None:
     assert Accounts().env("A=1\n\n# no\n B = 2 \n") == {"A": "1", "B": "2"}
-    with pytest.raises(ValueError, match="NAME=VALUE"):
-        Accounts().env("nothing")
+    # What is after the first `=` is the value, whatever it is.
+    assert Accounts().env("A=two=three\nB=\n") == {"A": "two=three", "B": ""}
+    for said in ("nothing", "=value", "  = x"):
+        with pytest.raises(ValueError, match="NAME=VALUE"):
+            Accounts().env(said)
 
 
 def test_models_and_when_they_were_asked(calls: mock.Mock) -> None:
@@ -383,6 +386,7 @@ BOX = Runtime("ssh", "box", {"host": "h", "port": 22}, "/srv", ())
 
 
 def test_runtimes_are_listed_built_and_saved(calls: mock.Mock) -> None:
+    """REQ-SDK-005."""
     runtimes = Runtimes()
 
     assert runtimes.kinds() == ["local", "ssh", "docker"]
@@ -442,6 +446,7 @@ def test_removing_a_runtime_says_whether_there_was_one(
 def test_what_a_driver_finds_is_the_daemons(
     calls: mock.Mock, said: dict[str, Any]
 ) -> None:
+    """REQ-SDK-005."""
     runtimes = Runtimes()
 
     (found,) = runtimes.discover("ssh", "/etc/ssh_config")
@@ -462,6 +467,7 @@ def test_what_a_driver_finds_is_the_daemons(
 def test_a_runtime_is_checked_as_given_and_never_raises(
     calls: mock.Mock, said: dict[str, Any]
 ) -> None:
+    """REQ-SDK-005."""
     runtimes = Runtimes()
 
     checked = runtimes.check(BOX, seconds=5)

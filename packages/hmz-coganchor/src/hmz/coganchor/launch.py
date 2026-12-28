@@ -23,6 +23,7 @@ import signal
 import subprocess
 import sys
 import threading
+from concurrent.futures import Future
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -232,18 +233,27 @@ def popen(
     """
     launch = Launch.of(argv)
     if not launch.held:
-        return subprocess.Popen(
-            list(launch),
-            stdin=stdin,
-            stdout=stdout,
-            stderr=stderr,
-            encoding=encoding,
-            errors=errors,
-            bufsize=bufsize,
-            env=env,
-            cwd=cwd,
-            start_new_session=start_new_session,
-        )
+        from hmz.coganchor.machines.asking import ends_with_us
+
+        # Found here: what runs between the fork and the program is no place to look.
+        ends = ends_with_us()
+
+        def starts() -> subprocess.Popen[Any]:
+            return subprocess.Popen(
+                list(launch),
+                stdin=stdin,
+                stdout=stdout,
+                stderr=stderr,
+                encoding=encoding,
+                errors=errors,
+                bufsize=bufsize,
+                env=env,
+                cwd=cwd,
+                start_new_session=start_new_session,
+                preexec_fn=ends,  # noqa: PLW1509 -- one system call, found before the fork
+            )
+
+        return starts() if ends is None else _kept_by_a_thread(starts)
     turn = _started(launch, env, cwd)
     return Carried(
         turn,
@@ -254,6 +264,31 @@ def popen(
         errors=errors,
         lines=bufsize == 1,
     )
+
+
+def _kept_by_a_thread(
+    starts: Callable[[], subprocess.Popen[Any]],
+) -> subprocess.Popen[Any]:
+    """Starts a process on a thread of its own, which lasts until the process has ended.
+
+    Which the process ends with (:func:`~hmz.coganchor.machines.asking.ends_with_us`): the
+    thread asking may be a turn's, whose CLI is held open for the turns after it.
+    """
+    started: Future[subprocess.Popen[Any]] = Future()
+
+    def keeps() -> None:
+        try:
+            process = starts()
+        except BaseException as why:  # noqa: BLE001 -- raised where it was asked for
+            started.set_exception(why)
+            return
+        started.set_result(process)
+        # Left for whoever holds it to reap, who may have by now.
+        with contextlib.suppress(ChildProcessError):
+            os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
+
+    threading.Thread(target=keeps, name="hmz-launch", daemon=True).start()
+    return started.result()
 
 
 def run(

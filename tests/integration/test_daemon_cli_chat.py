@@ -18,17 +18,18 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz import cli
-from hmz.daemon._internal.model.figures import money
-from hmz.daemon._internal.places import machine
 from hmz.sdk import Refused
+from hmz.sdk._internal.places import machine
 from hmz.sdk.client import Client
+from hmz.tui._internal.model.figures import money
 from tests.support.doubles_core import AGENT, MODEL, install, started
 from tests.support.doubles_daemon import until
+from tests.support.unfenced import cannot_fence
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-#: Every chat here is held by a daemon of the test's own, in this process.
+#: Every chat here is held by a daemon of the test's own.
 pytestmark = [pytest.mark.timeout(180), pytest.mark.usefixtures("daemon")]
 
 
@@ -166,7 +167,7 @@ def test_a_shell_line_prints_what_it_printed_and_takes_no_turn(
     assert cli.main(["chat", "start", "-a", AGENT, "--", "!echo hi-from-bang"]) == 0
 
     said = capsys.readouterr()
-    assert said.out == "hi-from-bang\n"
+    assert said.out == "hi-from-bang\n", said.err
     assert "echo hi-from-bang" in said.err
     assert started(tmp_path) == []
 
@@ -320,10 +321,6 @@ def test_a_folder_with_no_harness_session_lists_none_and_adopts_none(
 def test_a_chat_standing_by_is_decided_as_its_first_line_is_said(
     tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return False
-
     at = str(project.resolve())
     with Client.local() as client:
         chats = client.chats
@@ -331,9 +328,11 @@ def test_a_chat_standing_by_is_decided_as_its_first_line_is_said(
         with chats.follow(begun.workspace, begun.slot) as turn:
             assert turn.wait() == "did: hello"
         assert chats.rest(begun.chat)
-        # This machine cannot fence now; the daemon's hosts are threads of this process.
-        monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
+    # This machine cannot fence now.
+    cannot_fence(tmp_path, monkeypatch)
 
+    with Client.local() as client:
+        chats = client.chats
         # Held, standing by, it is not refused; its first line is, under its own
         # permission, and it stands by as it was.
         held = chats.hold(begun.chat)

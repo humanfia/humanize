@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import base64
-from typing import TYPE_CHECKING, Any, cast
+from pathlib import Path
+from typing import Any, cast
 from unittest import mock
 
 import pytest
@@ -12,9 +13,6 @@ from hmz.sdk import Refused
 from hmz.sdk.families.backups import Backups, Stored, Target
 from hmz.sdk.families.files import CHUNK, Chunk, Files
 from hmz.sdk.families.runs import Bundle, Exported, Imported, Listing, Runs
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 class Daemon:
@@ -201,6 +199,24 @@ def test_an_export_into_a_directory_written_as_one_makes_it(tmp_path: Path) -> N
 
     assert out.path == tmp_path / "kept" / "e1.hmzepic"
     assert out.path.read_bytes() == b"new"
+
+
+def test_an_export_to_where_nobody_may_look_ends_the_handle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Python 3.13's `Path` raises there, where later ones say that nothing is."""
+
+    def refuses(at: Path, *_: Any, **__: Any) -> bool:
+        raise PermissionError(13, "Permission denied", str(at))
+
+    daemon = Daemon(
+        runs_bundle={"handle": "r1", "filename": "e1.hmzepic", "size": 3, "type": "t"}
+    )
+    for name in ("is_dir", "mkdir"):
+        monkeypatch.setattr(Path, name, refuses)
+    with pytest.raises(PermissionError):
+        Runs(_client(daemon)).export("e1", tmp_path / "shut" / "mine")
+    assert daemon.closed == ["r1"]
 
 
 def test_a_download_that_is_refused_leaves_no_file_and_ends_the_handle(

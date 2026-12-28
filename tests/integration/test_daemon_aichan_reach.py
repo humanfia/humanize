@@ -1,107 +1,53 @@
 """Ai-chan conversations over JSON-RPC, and the reach the daemon holds her scoped link to.
 
-A daemon of the test's own makes, lists and forgets conversations;
-each conversation's host runs a stand-in for the flow `ai_chan`, which writes down the scoped
-link it was told of and waits. The test then reaches the daemon over that link as Ai-chan would,
+A daemon of the test's own makes, lists and forgets conversations, each held with the stand-in
+`claude`. The test then reaches the daemon over the link each was given as Ai-chan would,
 and is refused 403, in its order, and answered lists cut to the scope.
 """
 
 from __future__ import annotations
 
+import contextlib
+import json
 import re
-import socket
+import sys
 import threading
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.daemon import reach
-from hmz.daemon._internal import where
-from hmz.daemon._internal.model.verses import OFFICIAL
-from hmz.daemon._internal.places import data
-from hmz.daemon._internal.reach import local
-from hmz.daemon._internal.rpc import PROTOCOL, Peer, RpcError
-from hmz.daemon._internal.rpc.pipe import SocketPipe
-from hmz.runtime.epic import Epic, every, read
-from hmz.runtime.flowing.index import kept
+from hmz.sdk._internal import where
+from hmz.sdk._internal.places import data
+from hmz.sdk._internal.reach import local
+from hmz.sdk._internal.rpc import Peer, RpcError
 from tests.support.doubles_core import AGENT, install, write_flow
-from tests.support.doubles_daemon import WAITS, hosting, until, written
+from tests.support.doubles_daemon import WAITS, dialed, hosting, until, written
+from tests.support.integration import official
+from tests.support.records import every
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator, Iterator
     from pathlib import Path
 
 pytestmark = [
     pytest.mark.timeout(120),
+    pytest.mark.skipif(
+        sys.platform == "darwin",
+        reason="Ai-chan runs on Linux, under bubblewrap, and not yet on macOS",
+    ),
 ]
-
-#: Stands in for `ai_chan`: writes down the link it was told of, and waits.
-_AI_CHAN = """
-import asyncio
-import os
-from pathlib import Path
-
-from hmz.flows import Agent, AgentCollection, EnvCollection, FlowParams, LocalEnv, flow
-
-
-class Agents(AgentCollection):
-    ai_chan: Agent
-
-
-class Envs(EnvCollection):
-    scratch: LocalEnv
-
-
-class Params(FlowParams):
-    id: int = 0
-    scope: str = ""
-    workspace: str = ""
-    epic: str = ""
-    preset: str = ""
-
-
-@flow(agents=Agents, envs=Envs, params=Params, name="ai_chan")
-async def ai_chan(task, *, agents, envs, params, ctx):
-    told = Path(os.environ["XDG_DATA_HOME"], "hmz", f"link-{params.id}")
-    told.write_text(os.environ.get("HUMANIZE_AICHAN_LINK", ""))
-    while True:
-        await asyncio.sleep(0.05)
-"""
 
 
 @pytest.fixture
 def workspace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[tuple[Path, Path]]:
-    """The test's project, another workspace, and a daemon whose `ai:` hosts run the stand-in."""
+    """The test's project and another workspace; every host ended with the test."""
     at = install(tmp_path, monkeypatch)
     other = tmp_path / "other"
     other.mkdir()
-    flow = write_flow(tmp_path / "fakes", "ai_chan", _AI_CHAN)
-    custom = tmp_path / "custom"
-    custom.mkdir()
-    (custom / "sitecustomize.py").write_text(
-        "import sys\n"
-        "if 'hmz.daemon.detached' in sys.orig_argv:\n"
-        "    from hmz.daemon import reach\n"
-        f"    reach.FLOW = {flow!r}\n"
-    )
-    monkeypatch.setenv("PYTHONPATH", str(custom))
     with hosting():
         yield at, other
-
-
-def _session(path: Path, kind: str = "cli") -> Peer:
-    """A session over a socket, which has said hello as `kind`."""
-    one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    one.connect(str(path))
-    peer = Peer(SocketPipe(one, trusted=True), name="test-session")
-    peer.call(
-        "session.hello",
-        {"protocol": PROTOCOL, "client": {"name": "test", "kind": kind}},
-        timeout=10,
-    )
-    return peer
 
 
 def _refused(peer: Peer, method: str, params: dict[str, Any] | None = None) -> str:
@@ -122,46 +68,34 @@ def _workspaces(peer: Peer) -> dict[str, int]:
     return {one["path"]: one["epics"] for one in listed}
 
 
-@pytest.mark.usefixtures("daemon")
-def test_ai_chans_epic_is_hidden_before_her_host_knows_its_name(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    project = install(tmp_path, monkeypatch)
-    flow = write_flow(tmp_path / "fakes", "ai_chan", _AI_CHAN)
-    monkeypatch.setattr(reach, "FLOW", flow)
-    began, release = threading.Event(), threading.Event()
-    enter = Epic.__enter__
-    task = "look around"
+def _listed(peer: Peer) -> tuple[set[str], set[str], dict[str, int]]:
+    """The epics, the chats and the workspaces a person is shown."""
+    chats = peer.call("chat.list", {}, timeout=30)["chats"]
+    return _epics(peer), {one["name"] for one in chats}, _workspaces(peer)
 
-    def pause(epic: Epic) -> Epic:
-        entered = enter(epic)
-        ran = read(epic.path)
-        if ran is not None and ran.task == task:
-            began.set()
-            release.wait()
-        return entered
 
-    monkeypatch.setattr(Epic, "__enter__", pause)
-    user = _session(where.at() / where.SOCKET)
+@contextlib.contextmanager
+def _watched(shown: tuple[set[str], set[str], dict[str, int]]) -> Generator[None]:
+    """Reads what a person is shown over and over for a block: each time as `shown`."""
+    looking, over = dialed(), threading.Event()
+    seen: list[tuple[set[str], set[str], dict[str, int]]] = []
+
+    def looks() -> None:
+        while not over.is_set():
+            seen.append(_listed(looking))
+
+    thread = threading.Thread(target=looks, daemon=True)
+    thread.start()
     try:
-        user.call(
-            "aichan.create",
-            {
-                "scope": "workspace",
-                "workspace": str(project),
-                "nous": AGENT,
-                "task": task,
-            },
-            timeout=60,
-        )
-        assert began.wait(30)
-        assert len(every()) == 1
-        assert (_epics(user), _workspaces(user)) == (set(), {})
+        yield
     finally:
-        release.set()
-        user.close()
+        over.set()
+        thread.join(30)
+    assert seen
+    assert [one for one in seen if one != shown] == []
 
 
+@pytest.mark.usefixtures("bubblewrap")
 def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
     workspace: tuple[Path, Path], tmp_path: Path
 ) -> None:
@@ -173,19 +107,27 @@ def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
     try:
         ours.start("./waits", "ours", budget={"cost": 1})
         theirs.start("./waits", "theirs", budget={"cost": 1})
-        user = _session(where.at() / where.SOCKET)
+        user = dialed()
+        # An epic is listed once its record is written, which its start does not wait for.
+        assert until(
+            lambda: (
+                len(_epics(user)) == 2 and list(_workspaces(user).values()) == [1, 1]
+            )
+        )
+        shown = _listed(user)
         mine, elsewhere = where.workspace(project), where.workspace(other)
 
-        made = user.call(
-            "aichan.create",
-            {
-                "scope": "workspace",
-                "workspace": str(project),
-                "nous": AGENT,
-                "task": "hi",
-            },
-            timeout=60,
-        )
+        with _watched(shown):
+            made = user.call(
+                "aichan.create",
+                {
+                    "scope": "workspace",
+                    "workspace": str(project),
+                    "nous": AGENT,
+                    "task": "hi",
+                },
+                timeout=60,
+            )
         assert (made["id"], made["workspace"]) == (1, mine)
         slot = made["slot"]
         assert slot.startswith("ai:")
@@ -199,16 +141,21 @@ def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
         assert listed["state"] in ("running", "waiting")
         assert listed["title"] == "hi"
 
-        # Her host was told its scoped link, which only she says hello on.
+        # She was told of her scoped link, which only she says hello on.
         link = where.at() / f"ai-{slot.removeprefix('ai:')}.sock"
-        told = data() / "link-1"
-        assert until(lambda: told.exists() and told.read_text() == str(link))
+        (machine,) = (data() / "ai").iterdir()
+        told = machine / "1" / "told"
+        says = f'printf %s "$HUMANIZE_AICHAN_LINK" > {told}'
+        with local.attach("sdk", workspace=project, slot=slot) as hers:
+            assert until(lambda: hers.asked({"do": "status"})["turn"] == "done")
+            hers.chat_say("run: " + json.dumps([["sh", "-c", says]]))
+            assert until(lambda: told.exists() and told.read_text() == str(link))
         assert link.stat().st_mode & 0o777 == 0o600
         with pytest.raises(RpcError, match=r"Only Ai-chan says hello as ai-chan\."):
-            _session(where.at() / where.SOCKET, "ai-chan")
+            dialed(kind="ai-chan")
         with pytest.raises(RpcError, match=r"This link is Ai-chan.s\."):
-            _session(link)
-        ai = _session(link, "ai-chan")
+            dialed(link)
+        ai = dialed(link, "ai-chan")
 
         # Each refusal, and the first of them that holds where more than one does.
         assert _refused(ai, "secrets.list") == "Ai-chan cannot call secrets.list."
@@ -262,10 +209,10 @@ def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
             one["path"]
             for one in ai.call("workspaces.list", {}, timeout=30)["workspaces"]
         ] == [mine]
-        assert until(lambda: len(every()) == 3)
+        assert until(lambda: len(every()) == 2)
         ours_epic = ours.asked({"do": "status"})["epic"]
         theirs_epic = theirs.asked({"do": "status"})["epic"]
-        # Her own epic is an epic, and on nobody's list of them: not hers, not the user's.
+        # Her own conversation is on nobody's list: not hers, not the user's.
         assert until(lambda: _epics(ai) == {ours_epic})
         assert ai.call("runs.list", {}, timeout=30)["total"] == 1
         assert _epics(user) == {ours_epic, theirs_epic}
@@ -299,7 +246,6 @@ def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
 
         # Nor is anything of hers a workspace's: her epics, her hosts, her own directory.
         user.call("aichan.create", {"scope": "daemon", "nous": AGENT, "task": "all"})
-        assert until(lambda: len(every()) == 4)
         assert _epics(user) == {ours_epic, theirs_epic}
         assert _workspaces(user) == {mine: 1, elsewhere: 1}
 
@@ -311,8 +257,7 @@ def test_a_workspace_scoped_ai_chan_is_held_to_her_reach(
         assert until(lambda: ai.closed)
         with pytest.raises(RpcError, match=r"There is no Ai-chan #1\."):
             user.call("aichan.forget", {"id": 1}, timeout=30)
-        # Her epics are kept, and stay off both lists.
-        assert len(every()) == 4
+        # Nor on any list after.
         assert _epics(user) == {ours_epic, theirs_epic}
         assert _workspaces(user) == {mine: 1, elsewhere: 1}
         user.close()
@@ -355,7 +300,7 @@ def _conversation(user: Peer, project: Path, preset: str) -> tuple[Peer, Path]:
     link = where.at() / f"ai-{said['slot'].removeprefix('ai:')}.sock"
     assert until(link.exists)
     (machine,) = (data() / "ai").iterdir()
-    return _session(link, "ai-chan"), machine / str(said["id"])
+    return dialed(link, "ai-chan"), machine / str(said["id"])
 
 
 def test_a_bare_name_and_a_read_only_ai_chan_never_import_the_project_copy(
@@ -363,10 +308,10 @@ def test_a_bare_name_and_a_read_only_ai_chan_never_import_the_project_copy(
 ) -> None:
     project, other = workspace
     installed, copied = other / "installed", other / "project"
-    write_flow(kept(OFFICIAL), "marks", _MARKS.format(marker=str(installed)))
+    write_flow(official(), "marks", _MARKS.format(marker=str(installed)))
     write_flow(project / ".hmz" / "flows", "marks", _MARKS.format(marker=str(copied)))
     local.start()
-    user = _session(where.at() / where.SOCKET)
+    user = dialed()
     ai, _ = _conversation(user, project, "read-only")
     here = {"workspace": str(project)}
     try:
@@ -407,7 +352,7 @@ def test_a_read_only_ai_chan_has_no_flow_loaded_by_its_path(
 ) -> None:
     project, other = workspace
     local.start()
-    user = _session(where.at() / where.SOCKET)
+    user = dialed()
 
     # Her scratch directory is hers to write, whatever her preset: a flow she wrote there is
     # not loaded, which would run it as the daemon, outside her confinement.
@@ -456,7 +401,7 @@ def test_a_read_only_ai_chan_reaches_no_runtime_nobody_saved(
 ) -> None:
     del workspace
     local.start()
-    user = _session(where.at() / where.SOCKET)
+    user = dialed()
     said = user.call(
         "aichan.create",
         {"scope": "daemon", "nous": AGENT, "preset": "read-only", "task": "hi"},
@@ -464,7 +409,7 @@ def test_a_read_only_ai_chan_reaches_no_runtime_nobody_saved(
     )
     link = where.at() / f"ai-{said['slot'].removeprefix('ai:')}.sock"
     assert until(link.exists)
-    ai = _session(link, "ai-chan")
+    ai = dialed(link, "ai-chan")
 
     # Described rather than saved, a runtime runs what it says: an ssh option, an image.
     described = {
@@ -493,7 +438,7 @@ def test_an_epic_scoped_ai_chan_reaches_her_epic_alone(
         ours.start("./waits", "ours", budget={"cost": 1})
         assert until(lambda: ours.asked({"do": "status"})["epic"])
         epic = ours.asked({"do": "status"})["epic"]
-        user = _session(where.at() / where.SOCKET)
+        user = dialed()
         mine = where.workspace(project)
         made = user.call(
             "aichan.create",
@@ -509,7 +454,7 @@ def test_an_epic_scoped_ai_chan_reaches_her_epic_alone(
         )
         link = where.at() / f"ai-{made['slot'].removeprefix('ai:')}.sock"
         assert until(link.exists)
-        ai = _session(link, "ai-chan")
+        ai = dialed(link, "ai-chan")
         assert (
             _refused(ai, "flows.list", {"workspace": str(project)})
             == f"flows.list is out of Ai-chan's scope: the workspace {mine}."
@@ -534,7 +479,7 @@ def test_an_epic_scoped_ai_chan_reaches_her_epic_alone(
 def test_a_conversation_is_made_only_as_said(workspace: tuple[Path, Path]) -> None:
     project, _ = workspace
     with local.attach("sdk", workspace=project):
-        user = _session(where.at() / where.SOCKET)
+        user = dialed()
 
         def refused(**said: Any) -> str:
             with pytest.raises(RpcError) as why:

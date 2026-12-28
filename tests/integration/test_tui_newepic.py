@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.runtime.epic import JOURNAL, epics
 from hmz.tui import Humanize
 from hmz.tui._internal.reach.link import Link
 from hmz.tui.monitoring.sheets import Entry
@@ -31,6 +30,7 @@ from tests.support.doubles_tui import (
     typed,
     until,
 )
+from tests.support.records import JOURNAL, epics
 
 if TYPE_CHECKING:
     from pathlib import Path

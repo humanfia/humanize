@@ -1,0 +1,361 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@local/none is not a flow on offer here."
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "@local/none",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@local/none is not a flow on offer here."
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "@local/none",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@local/many has 2 entry points, do, plan; name one as @local/many:<key>."
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "@local/many",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@local/many has 2 entry points, do, plan; name one as @local/many:<key>."
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "@local/many",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@local/many:none is not a flow on offer here."
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "@local/many:none",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@local/many:none is not a flow on offer here."
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "@local/many:none",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@nobody/x is not a flow on offer here."
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "@nobody/x",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@nobody/x is not a flow on offer here."
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "@nobody/x",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "x:y:z is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow"
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "x:y:z",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "x:y:z is not a flow on offer here -- the official flowverse has not been fetched yet -- fetch it from /flow"
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "x:y:z",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@user/none is not a flow on offer here."
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "@user/none",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "@user/none is not a flow on offer here."
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "@user/none",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "./none is not a flow on offer here."
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "./none",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "./none is not a flow on offer here."
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "./none",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "/none/here is not a flow on offer here."
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "/none/here",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "/none/here is not a flow on offer here."
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "/none/here",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "git+ftp://h/r is not a flow on offer here."
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "git+ftp://h/r",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "git+ftp://h/r is not a flow on offer here."
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "git+ftp://h/r",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "local/goal is not a flow on offer here."
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "local/goal",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "local/goal is not a flow on offer here."
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "local/goal",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "many is not a flow on offer here -- The separate workspace flow is @local/many."
+   },
+   "method": "flows.get",
+   "params": {
+    "name": "many",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "many is not a flow on offer here -- The separate workspace flow is @local/many."
+   },
+   "method": "flows.params",
+   "params": {
+    "flow": "many",
+    "params": {},
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no directory <root>/gone."
+   },
+   "method": "flows.setup",
+   "params": {
+    "flow": "@local/goal",
+    "workspace": "<root>/gone"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "flows.setup needs workspace."
+   },
+   "method": "flows.setup",
+   "params": {},
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "flows.check takes no task."
+   },
+   "method": "flows.check",
+   "params": {
+    "flow": "x",
+    "task": "t",
+    "workspace": "<root>/gone"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "flows.check takes no task."
+   },
+   "method": "flows.check",
+   "params": {
+    "flow": "x",
+    "task": "t",
+    "workspace": "not/absolute"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/flows/deep/er/goal/__init__.py": {
+   "mode": "0o644",
+   "text": "# never run here\n"
+  },
+  "data/hmz/flows/deep/er/goal/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"flow\"\nid = \"goal\"\nname = \"goal\"\ndescription = \"all of goal\"\n[entries.main]\nfunction = \"__init__:main\"\ndescription = \"the user's\"\n"
+  }
+ },
+ "told": []
+}

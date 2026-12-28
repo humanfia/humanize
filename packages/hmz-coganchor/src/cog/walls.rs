@@ -260,13 +260,13 @@ pub fn told(fence: &Fence) -> io::Result<Value> {
     Ok(said)
 }
 
-/// `~/...` under this process's `$HOME`.
+/// `~/...` under this user's home.
 fn expanduser(path: &str) -> String {
-    let home = crate::fence::seat::var_os("HOME").and_then(|one| one.into_string().ok());
-    match (path.strip_prefix("~/"), home) {
-        (Some(rest), Some(home)) => format!("{}/{rest}", home.trim_end_matches('/')),
-        _ => path.to_owned(),
-    }
+    let Some(rest) = path.strip_prefix("~/") else {
+        return path.to_owned();
+    };
+    let home = crate::fence::wrap::home();
+    format!("{}/{rest}", home.trim_end_matches('/'))
 }
 
 /// `tempfile.mkdtemp(prefix="hmz.")`: a new directory only this user may enter.
@@ -297,6 +297,22 @@ mod tests {
         .map(|(path, access)| ((*path).to_owned(), (*access).to_owned()))
         .collect();
         Fence::of(&rules, online, "/w", "/h", "", &[], &[], &[]).unwrap()
+    }
+
+    /// Where `HOME` is unset it is the one the system keeps, so that what is built is cached there.
+    #[test]
+    fn a_path_under_the_home_is_whole_whether_home_is_set_or_not() {
+        let under = |set: Option<&str>| {
+            let env = set.map(|home| ("HOME".into(), home.into()));
+            let _held = crate::fence::seat::hold(Some(env.into_iter().collect()), None);
+            expanduser("~/.cache")
+        };
+        assert_eq!(under(Some("/home/dana/")), "/home/dana/.cache");
+        assert_eq!(under(Some("")), "/.cache");
+        let kept = nix::unistd::User::from_uid(nix::unistd::getuid()).unwrap();
+        let kept = kept.map_or_else(|| "/".into(), |user| user.dir);
+        assert_eq!(under(None), kept.join(".cache").to_string_lossy());
+        assert_eq!(expanduser("/w/.cache"), "/w/.cache");
     }
 
     #[test]

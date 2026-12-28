@@ -94,6 +94,7 @@ class _Hosts(_Prompt):
         afar: tuple[str, str] | None,
         start: dict[str, Any] | None = None,
         ai: dict[str, Any] | None = None,
+        lost: Callable[[str], None] | None = None,
     ) -> None:
         """Moves this interface onto a host of this workspace, or of one on another daemon.
 
@@ -108,14 +109,21 @@ class _Hosts(_Prompt):
           start: What to start there once it is reached, as `epic.start` takes it, or None.
           ai: The Ai-chan conversation whose host it is, as `aichan.list` answers one, or None
             for a host that is no conversation's -- which is leaving the one followed.
+          lost: What to do on the screen where it is not reached, given why and unless this has
+            moved on again; or None to say why.
         """
         self._hearing = None
         self._forgets()
         self._slot, self._afar = slot, afar
+        self._starting = self._opens_here()
         self._ai, self._ai_new = ai, None
         # Of the workspace of the conversation's host, which for the scope `daemon` is none of
         # this machine's projects.
-        self._requests.put(lambda: self._reattaches(slot, afar, start, ai))
+        self._requests.put(lambda: self._reattaches(slot, afar, start, ai, lost))
+
+    def _opens_here(self) -> bool:
+        """Whether the chat of the host attached to is asked to start and not answered yet."""
+        return self._afar is None and self._slot in self._opening
 
     def _reattaches(
         self,
@@ -123,6 +131,7 @@ class _Hosts(_Prompt):
         afar: tuple[str, str] | None,
         start: dict[str, Any] | None,
         ai: dict[str, Any] | None = None,
+        lost: Callable[[str], None] | None = None,
     ) -> None:
         """Lets go of the host attached to for another, on the thread that asks the runs.
 
@@ -131,6 +140,7 @@ class _Hosts(_Prompt):
           afar: The daemon of another machine and its workspace, or None for this one's.
           start: What to start there once it is reached, or None.
           ai: The Ai-chan conversation whose host it is, or None.
+          lost: What to do on the screen where it is not reached, or None to say why.
         """
         was = self._linked
         # Of the workspace of the conversation's host, which for the scope `daemon` is none of
@@ -144,14 +154,23 @@ class _Hosts(_Prompt):
             if (self._slot, self._afar) == (slot, afar):
                 self._slot, self._afar = self._linked_to
                 self._ai = self._linked_ai
-            self._on_screen(self.show, f"hmz: {why}", "red")
+                if slot.startswith("chat:"):
+                    # Whatever becomes of that, it is not starting on the one it is back on.
+                    self._on_screen(self._not_started)
+                if lost is not None:
+                    self._on_screen(lost, str(why))
+            if lost is None:
+                self._on_screen(self.show, f"hmz: {why}", "red")
             return
-        self._linked_to, self._linked_ai = (slot, afar), ai
+        (left, off), self._linked_to = self._linked_to, (slot, afar)
+        self._linked_ai = ai
         self._linked = self._hearing = link
         self._me = link.client
         link.heard(self._hears(link))
         if was is not None:
-            was.close()
+            # Not before a chat asked to start there has: with nobody on it, its host would be
+            # gone by the time it is asked.
+            self._requests.after((off, left), was.close)
         if self._quitting:
             # Gone while it was being reached, which nothing else is left to let go of.
             link.close()
@@ -220,7 +239,8 @@ class _Hosts(_Prompt):
         self._asked_in, self._shown_on = {}, {}
         self._last_answer = self._last_asked = self._last_answer_in = ""
         self._started_by = self._epic_now = self._chat_now = ""
-        self._continuing = None
+        # Nor are the envs of a chat that was left opened over another's.
+        self._continuing = self._env_wanted = None
         self._turn = ""
         with self._btw_lock:
             self._flow_task = ""
@@ -586,7 +606,7 @@ class _Hosts(_Prompt):
 
     def _not_started(self) -> None:
         """Takes a start that was refused as nothing starting, which the refusal has said."""
-        self._starting = False
+        self._starting = self._opens_here()
         if self._env_wanted is not None:
             # A chat `/env` could not bring up is still the one the next line carries on,
             # and its environments are not opened over whatever starts next.
@@ -603,7 +623,7 @@ class _Hosts(_Prompt):
         would be it reading the run back for as long as the run took to say it.
 
         Args:
-          message: What was told, as JSON; see `hmz.runtime.doing.hosting`.
+          message: What was told, as JSON: the `message` of an `epic.event`.
           by: The link it was told on, which it is taken from only while that is the one
             heard, or None for one told here.
         """
@@ -885,6 +905,8 @@ class _Hosts(_Prompt):
         self._epic_as = dict(record)
         if _RunSeen.of(record, self._slot).kind == "chat":
             self._flow_shown = False
+            # It takes what is said to it from now on, however long it goes on opening.
+            self._requests.began((self._afar, self._slot))
             # Its first message, as this interface asked for it: started through a session of
             # its own, which the host names as another frontend, but said here.
             if self._mine and record.get("task") == self._mine:
@@ -1250,40 +1272,78 @@ class _Hosts(_Prompt):
                 "red",
             )
             return
-        if not self._slot.startswith("chat:") or self._epic_as:
+        if not self._slot.startswith("chat:") or self._epic_as or self._opens_here():
             self._relinks(where.chat())
-        self._starting = True
-        self._mine = task
-        self._asks(
-            "chat.start",
-            self._chat_started,
-            refused=self._not_started,
-            slot=self._slot,
+        self._opens_chat(
+            task,
+            resume=resume,
             # The chat's own where one is carried on, which is the agent it was had with: ""
             # says so.
             agent=written(self._chat_runs)
             if resume is None and self._chat_runs is not None
             else "",
-            task=task,
-            # The id of the chat carried on, which is one of this workspace's.
-            resume=resume,
             prefer=self._prefer_own,
             # Remembered for the next chat here, as the agent a chat was last started with.
             remember=resume is None,
         )
+
+    def _opens_chat(self, task: str, *, resume: str | None, **said: Any) -> None:
+        """Asks the host attached to, which has had no chat yet, to start one.
+
+        Args:
+          task: Its first message, or the message that carries it on.
+          resume: The id of the chat carried on, one of this workspace's, or None for a new one.
+          said: What else `chat.start` takes.
+        """
+        slot = self._slot
+        self._chat_slot, self._chat_id = slot, resume or ""
+        self._opening[slot] = self._chat_id
+        self._starting = True
+        self._mine = task
+        self._asks(
+            "chat.start",
+            lambda answer: self._chat_started(answer, slot),
+            refused=lambda: self._chat_refused(slot),
+            late=True,
+            slot=slot,
+            task=task,
+            resume=resume,
+            **said,
+        )
         self._draw()
 
-    def _chat_started(self, answer: dict[str, Any]) -> None:
+    def _chat_started(self, answer: dict[str, Any], slot: str) -> None:
         """Takes the host a chat was started on and its id, and asks what its harness takes.
+
+        However late: it may have been left for a flow since, with `/chat` to come back to it,
+        or for another chat, which this one is not to be taken for.
 
         Args:
           answer: What `chat.start` answered: `slot` and `chat`.
+          slot: Where it was asked to start.
         """
-        self._chat_slot = str(answer.get("slot") or self._slot)
+        self._opening.pop(slot, None)
+        if slot not in (self._slot, self._chat_slot):
+            return
         self._chat_id = str(answer.get("chat") or self._chat_id)
+        # One that ended before it had an id is none to come back to.
+        self._chat_slot = str(answer.get("slot") or slot) if self._chat_id else ""
         # Recorded in the chat now, where `chat.set` changes it: not said again on carrying on.
         self._prefer_own = None
-        self._asks_natives()
+        if slot == self._slot:
+            self._asks_natives()
+
+    def _chat_refused(self, slot: str) -> None:
+        """Takes a chat that was refused as none of this interface's, however late.
+
+        Args:
+          slot: Where it was asked to start.
+        """
+        self._opening.pop(slot, None)
+        if self._chat_slot == slot:
+            self._chat_slot = ""
+        if self._slot == slot:
+            self._not_started()
 
     def _asks_natives(self) -> None:
         """Asks the chat on the host attached to what its harness takes at its own prompt.
@@ -1651,12 +1711,9 @@ class _Hosts(_Prompt):
         )
 
     def _closes_form(self, sheet: Asks) -> None:
-        """Closes a form, and whatever was opened over it."""
-        if sheet not in self.screen_stack:
-            return
-        while self.screen is not sheet:
-            self.pop_screen()
-        sheet.dismiss(None)
+        """Closes a form, and what was opened from it, once nothing else is over it."""
+        if sheet in self.screen_stack:
+            sheet.dismiss(None)
 
     def _withdrawn(self, record: Mapping[str, Any]) -> None:
         """Says why a question asked as a form went away unanswered, rather than letting it go.

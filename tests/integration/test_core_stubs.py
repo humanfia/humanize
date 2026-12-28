@@ -12,6 +12,8 @@ What the runtime has and the stubs do not state is listed, each with why, in
 
 from __future__ import annotations
 
+import ast
+import importlib
 import os
 import shutil
 import subprocess
@@ -38,7 +40,7 @@ STUBS = (
     "package", ["hmz.flows", "hmz.sdk", "hmz.envdrivers", "hmz.harnessdrivers"]
 )
 def test_the_runtime_is_what_its_stub_states(package: str, tmp_path: Path) -> None:
-    """REQ-HRNDRV-001 for hmz.harnessdrivers and the equivalent checks for its peers."""
+    """REQ-FLOW-001, REQ-SDK-001, REQ-ENVDRV-001 and REQ-HRNDRV-001, a package apiece."""
     # `hmz.sdk` and `hmz.flows` are checked against their own stub trees alone to guarantee
     # zero cross-package stub dependency between `hmz-sdk` and `hmz-flowrt` (REQ-SDK-003).
     trees = (
@@ -54,6 +56,20 @@ def test_the_runtime_is_what_its_stub_states(package: str, tmp_path: Path) -> No
         f"stubtest_allowlist_{package.removeprefix('hmz.')}.txt"
     )
     _held(package, tmp_path, allowlist if allowlist.exists() else None)
+
+
+@pytest.mark.parametrize("module", ["__init__", "engine", "profile"])
+def test_a_harness_driver_is_handed_the_names_its_stub_lists(module: str) -> None:
+    """REQ-HRNDRV-001: the allowlist says nothing of the engine's names to stubtest."""
+    package = "hmz/harnessdrivers"
+    stub = ROOT / "protocol" / "harnessdriver" / "sdk" / package / f"{module}.pyi"
+    (listed,) = (
+        ast.literal_eval(one.value)
+        for one in ast.parse(stub.read_text(encoding="utf-8")).body
+        if isinstance(one, ast.Assign) and ast.unparse(one.targets[0]) == "__all__"
+    )
+    named = "hmz.harnessdrivers" + f".{module}".removesuffix(".__init__")
+    assert sorted(importlib.import_module(named).__all__) == sorted(listed)
 
 
 def test_hmz_is_a_pep_420_namespace_package() -> None:
@@ -91,3 +107,9 @@ def _held(package: str, stubs: Path, allowlist: Path | None) -> None:
         timeout=240,
     )
     assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_an_earlier_driver_still_finds_a_name_the_engine_offers_no_more() -> None:
+    engine = importlib.import_module("hmz.harnessdrivers.engine")
+    assert engine.ReflectiveToolProtocol.__name__ == "ReflectiveToolProtocol"
+    assert "ReflectiveToolProtocol" not in engine.__all__

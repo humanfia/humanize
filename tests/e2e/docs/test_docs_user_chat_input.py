@@ -73,7 +73,7 @@ _SKILLS = ["release-notes"]
 def _lists_its_commands() -> None:
     """Teaches the stand-in `claude` what Claude Code does that a chat's native input needs.
 
-    The conftest's stand-in opens a conversation listing no commands, and answers no request
+    The conftest's stand-in opens a conversation listing one command, and answers no request
     made of it between turns. A real Claude Code lists its slash commands and skills in its
     `system/init`, and answers `set_model`: so does this one, from here on.
     """
@@ -81,13 +81,13 @@ def _lists_its_commands() -> None:
     assert found is not None
     claude = Path(found)
     source = claude.read_text()
-    init = 'out({"type": "system", "subtype": "init",'
+    listed = '"slash_commands": ["compact"]'
     skip = '    if said.get("type") != "user":\n        continue\n'
-    assert source.count(init) == 1
+    assert source.count(listed) == 1
     assert source.count(skip) == 1
     source = source.replace(
-        init,
-        f'{init} "slash_commands": {_COMMANDS!r}, "skills": {_SKILLS!r},',
+        listed,
+        f'"slash_commands": {_COMMANDS!r}, "skills": {_SKILLS!r}',
     )
     source = source.replace(
         skip,

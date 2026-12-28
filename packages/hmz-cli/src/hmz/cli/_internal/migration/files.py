@@ -16,7 +16,16 @@ from hmz.cli._internal import atomic
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
 
-__all__ = ["Tree", "children", "directory", "inspect_tree", "lines", "names", "remove"]
+__all__ = [
+    "Tree",
+    "children",
+    "closed",
+    "directory",
+    "inspect_tree",
+    "lines",
+    "names",
+    "remove",
+]
 
 _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 _FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
@@ -243,6 +252,20 @@ def _regular(
                     raise OSError(f"could not verify the copy of {name}")
         _unchanged(found, os.fstat(reading.fileno()), name)
     return digest
+
+
+def closed(at: Path) -> Path | None:
+    """The first directory that keeps a source from being deleted, as nobody may write in it."""
+    may = os.W_OK | os.X_OK
+    with contextlib.suppress(OSError), directory(at.parent) as parent:
+        if not os.access(".", may, dir_fd=parent):
+            return at.parent
+        if at.is_symlink() or not at.is_dir():
+            return None
+        for within, directories, files, fd in os.fwalk(at.name, dir_fd=parent):
+            if (directories or files) and not os.access(".", may, dir_fd=fd):
+                return at.parent / within
+    return None
 
 
 def remove(at: Path, fingerprint: str, *, before_delete: Callable[[], None]) -> bool:

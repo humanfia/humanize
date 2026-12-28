@@ -23,7 +23,7 @@ The app marks the chat or epic **Failed** in the sidebar, and a chat shows `The 
 
 ### In the terminal
 
-Run `hmz` and send the message. Read the red line that starts with `hmz:`.
+Run `hmz tui` and send the message. Read the red line that starts with `hmz:`.
 
 ### From the command line
 
@@ -58,7 +58,7 @@ To switch accounts or models automatically on failure, set up a fallback: see [N
 | --- | --- | --- |
 | `hmz: No coding agent is installed.` in the terminal | Humanize found no coding agent CLI on this machine. | Install one and sign in to it: see [Coding agents](agents.md). |
 | `HarnessNotInstalled: codex is not installed here: npm i -g @openai/codex` | The line names a CLI that is not installed. | Run the install command the message ends with, or name a CLI you have. |
-| A turn fails with `HarnessNotInstalled`, `HarnessSandboxed` or `HarnessUnrecoverable` on another machine | The flow passed an environment as `harness_runtime`, so the turn needs the CLI installed, signed in, and able to be fenced there. | Install and sign in to the CLI on that machine, or have the flow pass no `harness_runtime`, or `envs["workspace"].machine` to run Humanize's own harness on this machine: see [Where the harness runs](../builder/turns.md#where-the-harness-runs). |
+| A turn fails with `HarnessNotInstalled`, `HarnessSandboxed` or `HarnessUnrecoverable` on another machine | The flow passed the turn's environment as `harness_env`, so the turn needs the CLI installed, signed in, and able to be fenced there. | Install and sign in to the CLI on that machine, or have the flow pass no `harness_env`, or `envs["workspace"]` to run Humanize's own harness on this machine: see [Where the harness runs](../builder/turns.md#where-the-harness-runs). |
 | The agent works in your terminal, but the app or the login service cannot find it | The daemon did not get your shell's `PATH`. | Put the CLI's directory on `PATH` in your login shell's profile, then restart the daemon: see [The daemon](daemon.md). |
 
 ![The terminal interface answering a message that no coding agent is installed](/shots/user-troubleshooting-no-agent.svg)
@@ -85,8 +85,9 @@ Every error in the launch window has a **Documentation** button. See [Humanize D
 
 | What you see | Cause | Fix |
 | --- | --- | --- |
-| `hmz: the daemon cannot be reached: <why>` | The daemon did not start, or stopped answering. | Read `daemon.log` for the reason. |
+| `… the daemon cannot be reached: <why>`, or `… the controller cannot be reached: <why>` | The daemon did not start, or stopped answering. | Read `daemon.log` for the reason. |
 | `hmz: the runs on this machine are held by an older Humanize (pid <pid>); stop it with that version` | You updated `hmz` while a daemon of the old version was still running. | Let its runs finish or stop them, run `kill <pid>`, then run `hmz` again. |
+| `hmz: files of … are missing here, as an upgrade can leave it` | `pip`, or `pipx` using `pip`, updated `hmz` from 0.4.5 or earlier. It installed the new files before it removed the old package, and took some of them away with it. | Run the command that the message ends with. For a Python that your system manages, it has `--break-system-packages`, without which `pip` and `uv` refuse. |
 | `… held for frontends by a newer Humanize …` | The daemon is newer than the `hmz` you ran. | Run the newer `hmz`, or update this one: see [Install and update](install.md). |
 | `<name> did not accept this secret.` | The secret you typed for that daemon was rotated or revoked there, mistyped, or the address now reaches another machine. | Run `hmz secret list` on that machine. Make or rotate a secret there with `hmz secret create <name>` or `hmz secret rotate <name>`, then edit the daemon here and type the new secret. |
 | `<route> needs the secret of the daemon it reaches.` | A `tcp` or `p2p` route was saved with no secret, as one an earlier release kept is. | Edit the daemon and type a secret of it, made on that machine with `hmz secret create <name>`. |
@@ -111,7 +112,7 @@ SSH connections never prompt for a password and never accept an unknown host key
 
 A `tcp://host:port` route connects directly to a daemon listener using TLS 1.3 keyed by a secret. Tailscale connections use this same `tcp://` route with the machine's MagicDNS name or `100.x.y.z` Tailscale IP.
 
-1. On the remote machine, confirm `hmz daemon serve` is running with a matching `--listen tcp://<address>:<port>` flag or `listen` setting in `settings.toml`.
+1. On the remote machine, confirm `hmz serve` is running with a matching `--listen tcp://<address>:<port>` flag or `listen` setting in `settings.toml`.
 2. Confirm at least one secret exists on the remote machine (`hmz secret list`); create one with `hmz secret create <name>` if the list is empty.
 3. Verify the port is reachable from this machine (for example, `nc -vz <host> <port>`).
 4. For Tailscale:
@@ -127,7 +128,7 @@ See [Over Tailscale](daemons.md#over-tailscale) for setup steps.
 
 A `p2p` route locates the remote daemon through public signalling services and connects over a WebRTC data channel encrypted with the shared secret.
 
-1. On the remote machine, confirm `hmz daemon serve` is running with `p2p` enabled (via `--listen p2p` or `listen = ["p2p"]` in `settings.toml`).
+1. On the remote machine, confirm `hmz serve` is running with `p2p` enabled (via `--listen p2p` or `listen = ["p2p"]` in `settings.toml`).
 2. Confirm at least one secret exists (`hmz secret list`) and that the saved secret in **Settings → Daemons** matches it.
 3. Verify both machines have outbound access to public signalling services and allow WebRTC traffic (restrictive corporate firewalls or symmetric NATs can block direct connections).
 4. If the connection times out after 30 seconds, click **Connect** to retry or add a fallback `ssh://` or `tcp://` route under **Edit → Routes**.

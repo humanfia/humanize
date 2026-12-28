@@ -34,7 +34,6 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import expect
 
-from hmz.coganchor import prices
 from tests.e2e.docs import home, shots
 from tests.e2e.web.doubles_browser import go
 from tests.support.homes import setting
@@ -116,7 +115,7 @@ _RUN = {
 
 
 @pytest.fixture(autouse=True)
-def _prices(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _prices(tmp_path: Path) -> None:
     """A price list for the stand-in's models, so that the epic says what it cost."""
 
     def model(ident: str, name: str) -> dict[str, object]:
@@ -149,13 +148,6 @@ def _prices(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         )
     )
     setting("prices", value=str(at))
-    # One list is held per process: a scene run after another reads its own, not the last's.
-    # A fetch an earlier scene left going lands after this one's list is set, and serves
-    # the list it fetched in its place: it is let land first.
-    vars(prices)["_idle"].wait(60)
-    monkeypatch.setattr(prices, "_listing", None)
-    monkeypatch.setattr(prices, "_read_from", None)
-    monkeypatch.setattr(prices, "_tried", {})
 
 
 def _ran(world: World) -> str:

@@ -1,0 +1,224 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.add",
+   "params": {
+    "url": "<root>/theirs"
+   },
+   "result": {
+    "installed": [],
+    "said": "added theirs",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "theirs",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/a"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "",
+      "flow": "@theirs/a",
+      "id": "a",
+      "path": "flows/a",
+      "skills": {
+       "file://<root>/srv/acme/skills#x": [
+        "x"
+       ]
+      },
+      "url": "<root>/theirs",
+      "verse": "theirs",
+      "version": "current"
+     }
+    ],
+    "said": "@theirs/a current",
+    "skipped": [],
+    "touched": [
+     {
+      "commit": "",
+      "flow": "@theirs/a",
+      "id": "a",
+      "path": "flows/a",
+      "skills": {
+       "file://<root>/srv/acme/skills#x": [
+        "x"
+       ]
+      },
+      "url": "<root>/theirs",
+      "verse": "theirs",
+      "version": "current"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "@theirs/b current names a skill that cannot be fetched: file://<root>/srv/acme/skills holds no skill called 'z'; it holds x, y"
+   },
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/b"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.list",
+   "params": {},
+   "result": {
+    "installed": [
+     {
+      "commit": "",
+      "flow": "@theirs/a",
+      "id": "a",
+      "path": "flows/a",
+      "skills": {
+       "file://<root>/srv/acme/skills#x": [
+        "x"
+       ]
+      },
+      "url": "<root>/theirs",
+      "verse": "theirs",
+      "version": "current"
+     }
+    ],
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/flows/theirs/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = \"<root>/theirs\"\n"
+  },
+  "data/hmz/flowverses/theirs/installed/a/.installed.json": {
+   "mode": "0o644",
+   "text": "{\n  \"verse\": \"theirs\",\n  \"id\": \"a\",\n  \"version\": \"current\",\n  \"commit\": \"\",\n  \"url\": \"<root>/theirs\",\n  \"path\": \"flows/a\",\n  \"skills\": {\n    \"file://<root>/srv/acme/skills#x\": [\n      \"x\"\n    ]\n  }\n}"
+  },
+  "data/hmz/flowverses/theirs/installed/a/__init__.py": {
+   "mode": "0o644",
+   "text": "def main(): ...\n"
+  },
+  "data/hmz/flowverses/theirs/installed/a/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"flow\"\nid = \"a\"\nname = \"The a\"\ndescription = \"About a\"\n[entries.main]\nfunction = \"__init__:main\"\nname = \"main\"\n"
+  },
+  "data/hmz/flowverses/theirs/installed/a/roles.py": {
+   "mode": "0o644",
+   "text": "class A:\n    _skills = ('own', 'file://<root>/srv/acme/skills#x')\n"
+  },
+  "data/hmz/flowverses/theirs/installed/a/skills/own/SKILL.md": {
+   "mode": "0o644",
+   "text": "# own\n"
+  },
+  "data/hmz/flowverses/theirs/installed/a/skills/x/SKILL.md": {
+   "mode": "0o644",
+   "text": "# x\n"
+  }
+ },
+ "told": []
+}

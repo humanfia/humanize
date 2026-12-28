@@ -91,7 +91,9 @@ Each row displays the role's requirements, such as CPUs, memory, GPUs, or a cont
 
 ## In the terminal
 
-In `hmz`, chats run in the directory where you launched `hmz`. Type `/env` to list the environments for the current chat or epic, with derived environments nested under their parent.
+In the terminal interface, a chat works in the directory where you ran `hmz tui`. To start one elsewhere, press <kbd>ctrl+n</kbd> for the New chat page and pick a new worktree or a runtime under **Environment**. To move the chat that is open, press <kbd>ctrl+g</kbd> for **Details** and press <kbd>enter</kbd> on **Environment**.
+
+Type `/env` to list the environments for the current chat or epic, with derived environments nested under their parent.
 
 ![The terminal interface after /env: the Environments list with one environment, workspace, on the local machine](/shots/user-environments-terminal.svg)
 
@@ -137,7 +139,7 @@ Pass the chat ID and the new environment to move a chat:
 hmz chat move 20261117T100000.000Z-ab12cd ssh@gpu-box/srv/repo
 ```
 
-For flows, pass `-e ROLE=SPEC` to `hmz run` for each environment role (including binding or overriding a flow's `LocalEnv` role), either as separate flags or comma-separated, using the unified `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR` grammar. Pass `--flow-env SPEC` with the same grammar to run the flow process itself in a chosen `Env`.
+For flows, pass `-e ROLE=SPEC` to `hmz run` for each environment role, either as separate flags or comma-separated, using the unified `DRIVER[@MACHINE][/WORKDIR]` or `DRIVER@[ADDRESS]/WORKDIR` grammar. Pass `--flow-env SPEC` with the same grammar to run the flow process itself somewhere else. A `LocalEnv` role of a flow is the folder the flow runs in: your current folder, or where `--flow-env` puts it. Name it with `-e` to put it somewhere else.
 
 ```sh
 hmz run -f @local/on_box -a builder=claude/claude-haiku-4-5 -e box=ssh@gpu-box/~/shop --flow-env ssh@gpu-box/~/shop -p budget.duration=30m "Add a discount code to checkout"
@@ -168,7 +170,7 @@ hmz driver env install @team/sandbox
 
 The first installs one from its repository, the second one your team's flowverse lists. It
 installs the Python packages the driver needs with `uv`. Then save a runtime for it, if it
-needs one, as `[runtimes.<id>.<name>]` in your [settings file](settings.md) with the keys
+needs one, as `[machines.<id>.<name>]` in your [settings file](settings.md) with the keys
 its documentation names, and name it on `-e` like any other:
 `-e box=sandbox@small/~/work`. An installed driver takes precedence over a built-in of the
 same id. For a project source, run `hmz driver env install ./.hmz/envdrivers/ID` first.
@@ -184,6 +186,5 @@ trust. To write one, see [Env drivers](../builder/env-drivers.md).
 - You cannot move a chat during an active turn (`A turn is open. Move the chat once it is done.`).
 - Most agent CLIs cannot transfer conversation state across machines. With those, moving a chat to another machine starts a new conversation and says why.
 - Ai-chan conversations are fixed to their starting environment and cannot move.
-- The terminal interface (`hmz`) cannot create worktree chats or move chats. Use the app, `hmz chat start --worktree` or `hmz chat move`.
 - The `local` driver takes no machine name. The `ssh` driver always requires one (or a bracketed `[ADDRESS]`).
-- You can override a flow's `LocalEnv` role with `-e ROLE=SPEC` (for example `-e local=ssh@gpu-box/srv/work`), and you can run the flow itself remotely with `--flow-env SPEC`.
+- `-e` moves the one `LocalEnv` role it names. `--flow-env SPEC` (for example `--flow-env ssh@gpu-box/srv/work`) moves the flow and every `LocalEnv` role `-e` does not name with it.

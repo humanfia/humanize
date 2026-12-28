@@ -1,0 +1,2386 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "case": "usage {}",
+   "found": {
+    "days": [
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "29 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "28 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "27 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "26 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "25 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "24 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "23 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "22 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "21 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "20 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "19 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "18 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "17 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "16 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "15 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "14 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "13 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "12 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "11 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "10 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "9 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "8 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "7 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "6 days ago",
+      "money": "$0.00",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "5 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "4 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "3 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "2 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 1.5,
+      "cost_complete": true,
+      "day": "1 days ago",
+      "money": "$1.50",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.25,
+      "cost_complete": false,
+      "day": "0 days ago",
+      "money": "$0.25+",
+      "output_tokens": 20,
+      "runs": 2,
+      "seconds": "<float>",
+      "tokens": "20",
+      "worked": "<lasting>"
+     }
+    ],
+    "days_back": 30,
+    "ended": {
+     "done": 2,
+     "failed": 1,
+     "stopped": 1
+    },
+    "flows": [
+     {
+      "cost": 1.5,
+      "cost_complete": true,
+      "flow": "loop",
+      "money": "$1.50",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.25,
+      "cost_complete": false,
+      "flow": "ralph",
+      "money": "$0.25+",
+      "output_tokens": 20,
+      "runs": 2,
+      "seconds": "<float>",
+      "tokens": "20",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "flow": "@local/x:y",
+      "money": "$0.00",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     }
+    ],
+    "whole": {
+     "cost": 1.75,
+     "cost_complete": false,
+     "money": "$1.75+",
+     "output_tokens": 40,
+     "runs": 4,
+     "seconds": "<float>",
+     "tokens": "40",
+     "worked": "<lasting>"
+    }
+   }
+  },
+  {
+   "case": "usage {'days': 1}",
+   "found": {
+    "days": [
+     {
+      "cost": 0.25,
+      "cost_complete": false,
+      "day": "0 days ago",
+      "money": "$0.25+",
+      "output_tokens": 20,
+      "runs": 2,
+      "seconds": "<float>",
+      "tokens": "20",
+      "worked": "<lasting>"
+     }
+    ],
+    "days_back": 1,
+    "ended": {
+     "done": 1,
+     "failed": 1
+    },
+    "flows": [
+     {
+      "cost": 0.25,
+      "cost_complete": false,
+      "flow": "ralph",
+      "money": "$0.25+",
+      "output_tokens": 20,
+      "runs": 2,
+      "seconds": "<float>",
+      "tokens": "20",
+      "worked": "<lasting>"
+     }
+    ],
+    "whole": {
+     "cost": 0.25,
+     "cost_complete": false,
+     "money": "$0.25+",
+     "output_tokens": 20,
+     "runs": 2,
+     "seconds": "<float>",
+     "tokens": "20",
+     "worked": "<lasting>"
+    }
+   }
+  },
+  {
+   "case": "usage {'days': 7}",
+   "found": {
+    "days": [
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "6 days ago",
+      "money": "$0.00",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "5 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "4 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "3 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "2 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 1.5,
+      "cost_complete": true,
+      "day": "1 days ago",
+      "money": "$1.50",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.25,
+      "cost_complete": false,
+      "day": "0 days ago",
+      "money": "$0.25+",
+      "output_tokens": 20,
+      "runs": 2,
+      "seconds": "<float>",
+      "tokens": "20",
+      "worked": "<lasting>"
+     }
+    ],
+    "days_back": 7,
+    "ended": {
+     "done": 2,
+     "failed": 1,
+     "stopped": 1
+    },
+    "flows": [
+     {
+      "cost": 1.5,
+      "cost_complete": true,
+      "flow": "loop",
+      "money": "$1.50",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.25,
+      "cost_complete": false,
+      "flow": "ralph",
+      "money": "$0.25+",
+      "output_tokens": 20,
+      "runs": 2,
+      "seconds": "<float>",
+      "tokens": "20",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "flow": "@local/x:y",
+      "money": "$0.00",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     }
+    ],
+    "whole": {
+     "cost": 1.75,
+     "cost_complete": false,
+     "money": "$1.75+",
+     "output_tokens": 40,
+     "runs": 4,
+     "seconds": "<float>",
+     "tokens": "40",
+     "worked": "<lasting>"
+    }
+   }
+  },
+  {
+   "case": "usage {'days': 90}",
+   "found": {
+    "days": [
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "89 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "88 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "87 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "86 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "85 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "84 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "83 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "82 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "81 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "80 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "79 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "78 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "77 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "76 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "75 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "74 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "73 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "72 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "71 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "70 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "69 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "68 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "67 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "66 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "65 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "64 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "63 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "62 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "61 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "60 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "59 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "58 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "57 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "56 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "55 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "54 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "53 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "52 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "51 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "50 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "49 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "48 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "47 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "46 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "45 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "44 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "43 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "42 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "41 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 7.0,
+      "cost_complete": true,
+      "day": "40 days ago",
+      "money": "$7.00",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "39 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "38 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "37 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "36 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "35 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "34 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "33 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "32 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "31 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "30 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "29 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "28 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "27 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "26 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "25 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "24 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "23 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "22 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "21 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "20 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "19 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "18 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "17 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "16 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "15 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "14 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "13 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "12 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "11 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "10 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "9 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "8 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "7 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "6 days ago",
+      "money": "$0.00",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "5 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "4 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "3 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "2 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 1.5,
+      "cost_complete": true,
+      "day": "1 days ago",
+      "money": "$1.50",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.25,
+      "cost_complete": false,
+      "day": "0 days ago",
+      "money": "$0.25+",
+      "output_tokens": 20,
+      "runs": 2,
+      "seconds": "<float>",
+      "tokens": "20",
+      "worked": "<lasting>"
+     }
+    ],
+    "days_back": 90,
+    "ended": {
+     "done": 3,
+     "failed": 1,
+     "stopped": 1
+    },
+    "flows": [
+     {
+      "cost": 7.25,
+      "cost_complete": false,
+      "flow": "ralph",
+      "money": "$7.25+",
+      "output_tokens": 30,
+      "runs": 3,
+      "seconds": "<float>",
+      "tokens": "30",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 1.5,
+      "cost_complete": true,
+      "flow": "loop",
+      "money": "$1.50",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "flow": "@local/x:y",
+      "money": "$0.00",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     }
+    ],
+    "whole": {
+     "cost": 8.75,
+     "cost_complete": false,
+     "money": "$8.75+",
+     "output_tokens": 50,
+     "runs": 5,
+     "seconds": "<float>",
+     "tokens": "50",
+     "worked": "<lasting>"
+    }
+   }
+  },
+  {
+   "case": "usage {'workspace': '<root>/project'}",
+   "found": {
+    "days": [
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "29 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "28 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "27 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "26 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "25 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "24 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "23 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "22 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "21 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "20 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "19 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "18 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "17 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "16 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "15 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "14 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "13 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "12 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "11 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "10 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "9 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "8 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "7 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "6 days ago",
+      "money": "$0.00",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "5 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "4 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "3 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "2 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 1.5,
+      "cost_complete": true,
+      "day": "1 days ago",
+      "money": "$1.50",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.25,
+      "cost_complete": false,
+      "day": "0 days ago",
+      "money": "$0.25+",
+      "output_tokens": 20,
+      "runs": 2,
+      "seconds": "<float>",
+      "tokens": "20",
+      "worked": "<lasting>"
+     }
+    ],
+    "days_back": 30,
+    "ended": {
+     "done": 2,
+     "failed": 1,
+     "stopped": 1
+    },
+    "flows": [
+     {
+      "cost": 1.5,
+      "cost_complete": true,
+      "flow": "loop",
+      "money": "$1.50",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.25,
+      "cost_complete": false,
+      "flow": "ralph",
+      "money": "$0.25+",
+      "output_tokens": 20,
+      "runs": 2,
+      "seconds": "<float>",
+      "tokens": "20",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "flow": "@local/x:y",
+      "money": "$0.00",
+      "output_tokens": 10,
+      "runs": 1,
+      "seconds": "<float>",
+      "tokens": "10",
+      "worked": "<lasting>"
+     }
+    ],
+    "whole": {
+     "cost": 1.75,
+     "cost_complete": false,
+     "money": "$1.75+",
+     "output_tokens": 40,
+     "runs": 4,
+     "seconds": "<float>",
+     "tokens": "40",
+     "worked": "<lasting>"
+    }
+   }
+  },
+  {
+   "case": "usage {'workspace': '<root>/home'}",
+   "found": {
+    "days": [
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "29 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "28 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "27 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "26 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "25 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "24 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "23 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "22 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "21 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "20 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "19 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "18 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "17 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "16 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "15 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "14 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "13 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "12 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "11 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "10 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "9 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "8 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "7 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "6 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "5 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "4 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "3 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "2 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "1 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "0 days ago",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     }
+    ],
+    "days_back": 30,
+    "ended": {},
+    "flows": [],
+    "whole": {
+     "cost": 0.0,
+     "cost_complete": true,
+     "money": "$0.00",
+     "output_tokens": 0,
+     "runs": 0,
+     "seconds": "<float>",
+     "tokens": "0",
+     "worked": "<lasting>"
+    }
+   }
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

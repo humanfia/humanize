@@ -27,7 +27,7 @@ __all__ = [
     "stdio",
 ]
 
-#: What `hmz daemon connect --stdio` writes before the daemon's first byte, and what the carrier
+#: What `hmz connector stdio` writes before the daemon's first byte, and what the carrier
 #: of an `ssh` or `wsl` route begins after.
 SYNC = b'{"hmz":"stdio/1"}\n'
 
@@ -86,7 +86,7 @@ class StreamPipe:
 
 
 class ProcessPipe:
-    """The standard input and output of a child: `hmz daemon connect --stdio`, wherever it runs.
+    """The standard input and output of a child: `hmz connector stdio`, wherever it runs.
 
     What the child says on its standard error is kept, and its last line is what a carrier
     that ended badly raises: `ssh` saying why it could not reach the host. What it says on its
@@ -127,11 +127,17 @@ class ProcessPipe:
     def trusted(self) -> bool:
         return self._trusted
 
-    def recv(self, size: int) -> bytes:
+    def opens(self) -> None:
+        """Waits until the child carries, raising why it does not where it ends before."""
+        if not self._syncs():
+            raise ConnectionError(self._said or "It ended before it was open.")
+
+    def _syncs(self) -> bool:
+        """Reads up to and including :data:`SYNC`; whether it came before the end."""
         while not self._synced:
             read = self._read(_CHUNK)
             if not read:
-                return read
+                return False
             self._held += read
             at = self._held.find(SYNC, 0, _SYNCING)
             if at >= 0:
@@ -140,6 +146,11 @@ class ProcessPipe:
             elif len(self._held) >= _SYNCING:
                 msg = f"No {SYNC.decode().strip()} line came within the first {_SYNCING} bytes."
                 raise ConnectionError(msg)
+        return True
+
+    def recv(self, size: int) -> bytes:
+        if not self._syncs():
+            return b""
         if self._held:
             read, self._held = self._held[:size], self._held[size:]
             return read
@@ -229,7 +240,7 @@ def _carried(source: Pipe, sink: Pipe) -> bool:
 def splice(one: Pipe, other: Pipe) -> None:
     """Copies each pipe's bytes to the other until either ends, then closes both.
 
-    Which is the whole of `hmz daemon connect --stdio`: its standard streams spliced to the
+    Which is the whole of `hmz connector stdio`: its standard streams spliced to the
     socket of the daemon of its machine, or to the daemon a route reaches. It returns once either
     way has ended rather than once both have: a read of a pipe that is a file descriptor is not
     woken by its closing, and this process's standard input may say nothing more for as long as

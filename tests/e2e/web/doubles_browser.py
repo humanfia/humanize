@@ -22,27 +22,35 @@ import sys
 import tarfile
 import tempfile
 import time
+from collections.abc import (
+    Callable,
+)
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import psutil
 
-from hmz.runtime.epic import JOURNAL
 from hmz.web._internal import where
 from tests.support.doubles_web import PATIENCE
 from tests.support.homes import places, rehome
+from tests.support.records import JOURNAL
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterator
+    from collections.abc import Generator, Iterator
 
     import pytest
-    from playwright.sync_api import Locator, Page, WebSocketRoute
+    from playwright.sync_api import FloatRect, Locator, Page, WebSocketRoute
 
     from hmz.web.site import Site
     from tests.support.doubles_web import Session
 
 #: The engines a page is drawn by: Chromium's, and WebKit's, which the macOS app's window is.
 ENGINES = ("chromium", "webkit")
+
+#: What Chromium is started with: letters smoothed in greys, as on a Mac. Where the fonts of a
+#: Linux ask for it, it smooths them in the colours of an LCD's stripes, which nothing drawn
+#: as paths has, the pictures of the docs among it.
+CHROMIUM = ("--disable-lcd-text",)
 
 # Where Playwright keeps its browsers is under the home of whoever installed them, and a test
 # gives the stand-in a home of its own: the browsers are pinned to the real one before it does.
@@ -73,6 +81,7 @@ def opened(
     user_agent: str | None = None,
     init: str | None = None,
     routed: Callable[[Page], object] | None = None,
+    refuses: str | None = None,
 ) -> Generator[Page]:
     """The page, in a browser let in by the address, until the block ends.
 
@@ -88,6 +97,7 @@ def opened(
       user_agent: What the browser says it is, where not its own: as the macOS app's window.
       init: A script run in the page before any of its own.
       routed: Told the page before it is opened, to answer some of its requests itself.
+      refuses: What the browser says of something it is given to refuse, which is no failure.
 
     Yields:
       The page, drawn and with its sidebar up.
@@ -101,7 +111,10 @@ def opened(
 
     with sync_playwright() as driving:
         kind = driving.webkit if engine == "webkit" else driving.chromium
-        browser = kind.launch(env={**os.environ, "HOME": _HOME})
+        browser = kind.launch(
+            args=CHROMIUM if engine == "chromium" else (),
+            env={**os.environ, "HOME": _HOME},
+        )
         try:
             context = browser.new_context(
                 viewport={"width": width, "height": height},
@@ -136,6 +149,7 @@ def opened(
                     failed.append(said.text)
                     if said.type == "error"
                     and not re.search(r"status of (4\d\d|50[23])", said.text)
+                    and not (refuses and refuses in said.text)
                     else None
                 ),
             )
@@ -268,6 +282,63 @@ def kept(page: Page, *entries: dict[str, Any]) -> None:
     again(page)
 
 
+def comes(page: Page, so: Callable[[], object]) -> None:
+    """Waits, half a minute at most, until something is so."""
+    until = time.monotonic() + 30
+    while not so():
+        assert time.monotonic() < until, "it never came to be so"
+        page.wait_for_timeout(50)
+
+
+@contextlib.contextmanager
+def toasted(page: Page, said: str = "") -> Generator[None]:
+    """Does what has the page say `said` in a toast, or anything where none, and waits until it has.
+
+    Every toast is written down from before it is done: one stands for a moment, which a test
+    that looks for it afterwards may come too late for.
+    """
+    page.evaluate(
+        """() => {
+          window.hmzToasted?.watcher.disconnect()
+          const seen = []
+          const watcher = new MutationObserver((changes) => {
+            for (const one of changes.flatMap((change) => [...change.addedNodes])) {
+              if (!(one instanceof Element)) continue
+              for (const toast of [one, ...one.querySelectorAll('*')]) {
+                if (toast.matches('.toast')) seen.push(toast.textContent)
+              }
+            }
+          })
+          watcher.observe(document.body, { childList: true, subtree: true })
+          window.hmzToasted = { seen, watcher }
+        }"""
+    )
+    yield
+    seen: list[str] = []
+
+    def is_said() -> bool:
+        seen[:] = page.evaluate("window.hmzToasted.seen")
+        return said in seen if said else bool(seen)
+
+    try:
+        comes(page, is_said)
+    except AssertionError as why:
+        raise AssertionError(f"no toast said {said!r}, but {seen!r}") from why
+
+
+def drawn(target: Locator) -> FloatRect:
+    """Where something is drawn, once it is: an element drawn anew as it is measured is nowhere."""
+    found: list[FloatRect | None] = [None]
+
+    def measured() -> bool:
+        found[0] = target.bounding_box()
+        return found[0] is not None
+
+    comes(target.page, measured)
+    assert found[0]
+    return found[0]
+
+
 def _lines(buffer: bytearray, message: str | bytes) -> Iterator[tuple[bytes, Any]]:
     """Each whole line of the bytes heard so far, and what it says, as `/rpc` carries them."""
     buffer.extend(message.encode() if isinstance(message, str) else message)
@@ -297,11 +368,16 @@ class Wire:
 
     Attributes:
       faked: What answers each method faked, by name.
+      amended: What changes the result Local gave a method, by name.
       calls: Every call the page made of Local, in order: each its method and params.
+      answered: The method of every call Local answered, in the order it did.
       sub: The notices subscription the page opened on Local, once it has.
     """
 
     faked: dict[str, _Answers] = dataclasses.field(default_factory=dict[str, _Answers])
+    amended: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = dataclasses.field(
+        default_factory=dict[str, Callable[[dict[str, Any]], dict[str, Any]]]
+    )
     #: Which `/rpc` each call came over, counting from 1 in the order they opened: one per
     #: daemon the page reaches over `/rpc`.
     over: list[int] = dataclasses.field(default_factory=list[int])
@@ -314,6 +390,7 @@ class Wire:
     calls: list[tuple[str, Any]] = dataclasses.field(
         default_factory=list[tuple[str, Any]]
     )
+    answered: list[str] = dataclasses.field(default_factory=list[str])
     sub: str = ""
     _page: WebSocketRoute | None = None
     _server: WebSocketRoute | None = None
@@ -331,8 +408,7 @@ class Wire:
 
     def waits(self, page: Page) -> None:
         """Waits until a call held back is waiting."""
-        while not self.waiting:
-            page.wait_for_timeout(50)
+        comes(page, lambda: self.waiting)
 
     def lets_through(self) -> None:
         """Sends Local every call held back, and holds back no more."""
@@ -344,8 +420,7 @@ class Wire:
 
     def answer(self, page: Page, method: str, result: Any) -> None:
         """Answers the first call of `method` faked to be answered later, once one is made."""
-        while not any(one == method for one, _ in self._later):
-            page.wait_for_timeout(50)
+        comes(page, lambda: any(one == method for one, _ in self._later))
         at = next(i for i, (one, _) in enumerate(self._later) if one == method)
         _, ident = self._later.pop(at)
         assert self._page is not None
@@ -357,8 +432,7 @@ class Wire:
 
     def tell(self, page: Page, notice: dict[str, Any]) -> None:
         """Tells the page a notice of Local's, once it follows Local's notices."""
-        while not self.sub:
-            page.wait_for_timeout(50)
+        comes(page, lambda: self.sub)
         assert self._page is not None
         self._page.send(
             line(
@@ -377,6 +451,8 @@ class Wire:
         self._page = ws
         self._server = server
         up, down = bytearray(), bytearray()
+        amending: dict[Any, str] = {}
+        asked: dict[Any, str] = {}
 
         def from_page(message: str | bytes) -> None:
             for whole, said in _lines(up, message):
@@ -384,6 +460,10 @@ class Wire:
                 if method:
                     self.calls.append((method, said.get("params")))
                     self.over.append(which)
+                if method and "id" in said:
+                    asked[said["id"]] = method
+                if method in self.amended:
+                    amending[said.get("id")] = method
                 if method in self.faked and "id" in said:
                     answer = self.faked[method](said.get("params") or {})
                     if answer is None:
@@ -397,10 +477,18 @@ class Wire:
 
         def from_server(message: str | bytes) -> None:
             for whole, said in _lines(down, message):
-                result = said.get("result")
+                result: Any = said.get("result")
+                given = cast("dict[str, Any]", result)
+                if method := asked.pop(said.get("id"), ""):
+                    self.answered.append(method)
                 if isinstance(result, dict) and {"sub", "last"} <= result.keys():
                     self.sub = result["sub"]
-                ws.send(whole)
+                if isinstance(result, dict) and (
+                    method := amending.pop(said.get("id"), "")
+                ):
+                    ws.send(line({**said, "result": self.amended[method](given)}))
+                else:
+                    ws.send(whole)
 
         ws.on_message(from_page)
         server.on_message(from_server)
@@ -565,9 +653,9 @@ def backed_up_elsewhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
     import tomlkit
 
-    from hmz.runtime.epic import every
     from hmz.web._internal.places import config
     from tests.support.doubles_core import AGENT, hmz_run
+    from tests.support.records import every
 
     bare = tmp_path / "epics.git"
     subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)

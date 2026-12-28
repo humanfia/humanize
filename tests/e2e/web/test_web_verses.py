@@ -304,7 +304,7 @@ def test_the_flows_page_installs_out_of_a_flowverse_and_says_what_is_newer(
         ).to_have_count(1)
         assert official.evaluate("(el) => el.getBoundingClientRect().height") == 29
         # Fetching it is an arrow with no frame, right after its name.
-        fetch = shown.get_by_role("button", name="Fetch")
+        fetch = shown.locator("[data-hmz=fetch-verse]")
         expect(fetch).to_have_attribute("title", "Fetch")
         assert fetch.evaluate("(el) => getComputedStyle(el).borderTopWidth") == "0px"
         gap = page.evaluate(

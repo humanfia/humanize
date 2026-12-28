@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+import threading
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from textual.app import App, ComposeResult
@@ -14,6 +15,9 @@ from hmz.tui.chats import Deletes
 from hmz.tui.dropdown import Dropdown
 from hmz.tui.views import chips
 from hmz.tui.views.chips import Chips, Desk, Nous, Place
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 CLIS: dict[str, Any] = {
     "claude": {
@@ -372,6 +376,165 @@ async def test_a_chat_no_host_holds_is_carried_on_with_nothing_said_to_be_set() 
     assert daemon.calls("chat.set") == [
         {"workspace": "/w/project", "slot": "chat:new", "prefer": "flow"}
     ]
+
+
+async def test_a_chat_carried_on_late_is_not_gone_to_from_another() -> None:
+    went: list[tuple[str, str]] = []
+    on = ["c1"]
+    daemon = Daemon()
+    daemon.chat["slot"] = ""
+
+    def asks(method: str, **said: Any) -> dict[str, Any]:
+        answer = daemon(method, **said)
+        if method != "chat.start":
+            return answer
+        # Another chat is gone to while this one opens.
+        on[0] = "c2"
+        return {"slot": "chat:new", "chat": "c1"}
+
+    at = Desk(
+        asks=asks,
+        chat=lambda: on[0],
+        follows=lambda chat, slot: went.append((chat, slot)),
+    )
+    async with _Stands(at).run_test(size=(60, 40)) as pilot:
+        await _settled(pilot)
+        await _onto(pilot, "prefer")
+        await pilot.press("enter")
+        await _picks(pilot, "flow")
+
+    assert went == []
+    # What was picked is of the chat it was picked for.
+    assert daemon.calls("chat.set") == [
+        {"workspace": "/w/project", "slot": "chat:new", "prefer": "flow"}
+    ]
+
+
+class _Opening:
+    """Asks a daemon that holds what opens the chat `c1` until it is let go, or refuses it."""
+
+    def __init__(self, daemon: Daemon, *, refused: bool) -> None:
+        self.daemon = daemon
+        self.refused = refused
+        self.opened = threading.Event()
+
+    def __call__(self, method: str, **said: Any) -> dict[str, Any]:
+        if method == "chat.get":
+            return {**self.daemon(method, **said), "id": said["chat"]}
+        answer = self.daemon(method, **said)
+        if method in ("chat.start", "chat.move"):
+            assert self.opened.wait(20)
+            if self.refused:
+                raise OSError("no [such] image")
+        return answer
+
+
+async def _until(pilot: Any, ready: Callable[[], bool]) -> None:
+    for _ in range(1000):
+        if ready():
+            return
+        await pilot.pause(0.01)
+    raise AssertionError("never so")
+
+
+def _cards(app: App[Any]) -> list[str]:
+    return [one.message for one in app._notifications]  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize("refused", [False, True])
+async def test_a_chat_that_is_moved_holds_up_nothing_done_to_another(
+    *, refused: bool
+) -> None:
+    on = ["c1"]
+    daemon = Daemon()
+    asks = _Opening(daemon, refused=refused)
+    at = Desk(asks=asks, chat=lambda: on[0])
+    async with _Stands(at).run_test(size=(60, 40)) as pilot:
+        await _settled(pilot)
+        await _onto(pilot, "env")
+        await pilot.press("enter")
+        await _picks(pilot, "ssh@box", more=True)
+        await _picks(pilot, None, more=True)
+        await _until(pilot, lambda: bool(daemon.calls("chat.move")))
+
+        # Nothing else is done to this one meanwhile, and all of it to the one gone to.
+        view = pilot.app.query_one(Chips)
+        await _onto(pilot, "fork")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert daemon.calls("chat.fork") == []
+        assert view.has_class("-changing")
+        on[0] = "c2"
+        await _until(pilot, lambda: "c2" in _drawn(pilot.app))
+        assert not view.has_class("-changing")
+        await _onto(pilot, "permission")
+        await pilot.press("enter")
+        await _picks(pilot, "read-only", more=True)
+        await _until(pilot, lambda: bool(daemon.calls("chat.set")))
+
+        asks.opened.set()
+        await _settled(pilot)
+        assert "image" not in _drawn(pilot.app)
+        # Told by the name of the chat it is of.
+        assert _cards(pilot.app) == (
+            [r"Fix the parser: no \[such] image"] if refused else []
+        )
+
+
+@pytest.mark.parametrize("refused", [False, True])
+async def test_what_was_picked_is_set_though_the_view_was_closed_as_its_chat_opened(
+    *, refused: bool
+) -> None:
+    daemon = Daemon(**{"chat.start": {"slot": "chat:new", "chat": "c1"}})
+    daemon.chat["slot"] = ""
+    asks = _Opening(daemon, refused=refused)
+    async with _Stands(Desk(asks=asks, chat=lambda: "c1")).run_test(
+        size=(60, 40)
+    ) as pilot:
+        await _settled(pilot)
+        await _onto(pilot, "permission")
+        await pilot.press("enter")
+        await _picks(pilot, "read-only", more=True)
+        await _until(pilot, lambda: bool(daemon.calls("chat.start")))
+        await pilot.app.query_one(Chips).remove()
+
+        asks.opened.set()
+        await _settled(pilot)
+        cards = _cards(pilot.app)
+
+    assert daemon.calls("chat.set") == (
+        []
+        if refused
+        else [
+            {
+                "workspace": "/w/project",
+                "slot": "chat:new",
+                "permission": "read-only",
+            }
+        ]
+    )
+    assert cards == ([r"Fix the parser: no \[such] image"] if refused else [])
+
+
+async def test_a_refusal_is_not_left_under_the_chat_gone_to_after_it() -> None:
+    on = ["c1"]
+    daemon = Daemon()
+    asks = _Opening(daemon, refused=True)
+    asks.opened.set()
+    async with _Stands(Desk(asks=asks, chat=lambda: on[0])).run_test(
+        size=(60, 40)
+    ) as pilot:
+        await _settled(pilot)
+        await _onto(pilot, "env")
+        await pilot.press("enter")
+        await _picks(pilot, "ssh@box", more=True)
+        await _picks(pilot, None)
+        assert "image" in _drawn(pilot.app)
+
+        on[0] = "c2"
+        await _until(pilot, lambda: "c2" in _drawn(pilot.app))
+        assert "image" not in _drawn(pilot.app)
+        assert _cards(pilot.app) == []
 
 
 async def test_a_chat_is_moved_to_the_runtime_picked() -> None:

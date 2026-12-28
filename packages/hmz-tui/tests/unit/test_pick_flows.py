@@ -124,6 +124,8 @@ def test_declared_of_splits_who_is_chosen_from_who_is_here() -> None:
     assert declared.outworlders == ("you",)
     assert declared.roles == ("coder", "reviewer")
     assert declared.places == ("box",)
+    # Nobody has to place it, and a run that was given a place for it goes on there.
+    assert declared.own == ("here",)
     assert list(declared.params.model_fields) == ["rounds", "goal"]
 
 

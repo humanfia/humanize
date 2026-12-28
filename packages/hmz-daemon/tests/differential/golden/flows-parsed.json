@@ -1,0 +1,295 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.parse",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "agents": [],
+    "envs": []
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-a 'claude': expected <role>=<harness>[@<provider>]/<model>[:<effort>] or <role>=<nous>"
+   },
+   "method": "flows.parse",
+   "params": {
+    "agents": [
+     "worker=claude@work/opus:high",
+     "claude"
+    ],
+    "envs": [
+     "repo=local/srv"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'ssh@lab': expected <role>=<driver>[@<provider>][/<workdir>]"
+   },
+   "method": "flows.parse",
+   "params": {
+    "agents": [
+     "a=claude/x,b=codex/y"
+    ],
+    "envs": [
+     "ssh@lab",
+     "box=ssh@me@far.example/x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-a 'a=nobody': 'nobody' is no nous written down"
+   },
+   "method": "flows.parse",
+   "params": {
+    "agents": [
+     "a=nobody"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-a 'a=broken/m': clis.broken in <root>/config/hmz/settings.toml: expected a command as a list, such as [my-agent, --acp], or a mapping"
+   },
+   "method": "flows.parse",
+   "params": {
+    "agents": [
+     "a=broken/m"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flows.parse",
+   "params": {
+    "agents": [
+     "a=mine/m"
+    ],
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "agents": [
+     {
+      "cli": "mine",
+      "effort": "",
+      "harness": "acp",
+      "model": "m",
+      "nous": "",
+      "provider": "",
+      "role": "a"
+     }
+    ],
+    "envs": []
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-a '9=claude': '9' is not a place a flow could declare: what is written before `=` is a field of the tuple of agents the flow declares, so it is a Python identifier"
+   },
+   "method": "flows.parse",
+   "params": {
+    "agents": [
+     "9=claude"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-a 'a=claude': missing model; expected [NAME=]CLI[@PROVIDER]/MODEL[:EFFORT]"
+   },
+   "method": "flows.parse",
+   "params": {
+    "agents": [
+     "a=claude,a=codex"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-a '': an item is empty"
+   },
+   "method": "flows.parse",
+   "params": {
+    "agents": [
+     ""
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'a=nope': 'nope' is not a driver; one of apple-container, docker, local, slurm, ssh, swarm"
+   },
+   "method": "flows.parse",
+   "params": {
+    "envs": [
+     "a=nope"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'a=ssh': ssh has nothing on this machine; name a runtime saved for it: write a=ssh@<name>/<workdir>, or ssh@[<address>]/<workdir> for one not saved"
+   },
+   "method": "flows.parse",
+   "params": {
+    "envs": [
+     "a=ssh"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'a=ssh@gone': no ssh runtime is saved as 'gone'; write a=ssh@[gone]/<workdir> for one not saved"
+   },
+   "method": "flows.parse",
+   "params": {
+    "envs": [
+     "a=ssh@gone"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'a=ssh@[x': expected <role>=<driver>[@<provider>][/<workdir>]"
+   },
+   "method": "flows.parse",
+   "params": {
+    "envs": [
+     "a=ssh@[x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'a=local@x': local takes no provider; write a=local/<workdir>"
+   },
+   "method": "flows.parse",
+   "params": {
+    "envs": [
+     "a=local@x"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e '9=local': the role '9' is not an identifier"
+   },
+   "method": "flows.parse",
+   "params": {
+    "envs": [
+     "9=local"
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e '': an item is empty"
+   },
+   "method": "flows.parse",
+   "params": {
+    "envs": [
+     ""
+    ],
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": -32602,
+    "message": "flows.parse takes agents as array."
+   },
+   "method": "flows.parse",
+   "params": {
+    "agents": "claude"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-a 'claude': expected <role>=<harness>[@<provider>]/<model>[:<effort>] or <role>=<nous>"
+   },
+   "method": "flows.parse",
+   "params": {
+    "agents": [
+     "claude"
+    ],
+    "workspace": "<root>/gone"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n[machines.ssh.lab]\nhost = \"lab.example\"\nworkdir = \"~/work\"\nfallback = [\"local\"]\n[clis]\nmine = [\"mine\", \"--acp\"]\nbroken = \"mine 'a b'\"\n"
+  }
+ },
+ "told": []
+}

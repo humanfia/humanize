@@ -119,7 +119,7 @@ Pass these arguments when calling a flow:
 
 The called flow runs with its own `ctx`, sessions, and hooks, and cannot use a session you opened. If it raises an exception, you receive that exception unwrapped with its original class.
 
-Read a flow object's attributes to inspect its declaration: `description`, `expected_agents`, `expected_envs`, `expected_params`, and `resumable`.
+Read a flow object's attributes to inspect its declaration: `description`, `expected_agents`, `expected_envs`, `expected_params`, `expected_pools`, `expected_flow_env`, and `resumable`.
 
 If a flow is defined in the same file, it is already a flow object. You can await `review(...)` directly without calling `load`.
 
@@ -140,9 +140,7 @@ For a bare name, `load` first checks the calling flow's own location. A project 
 
 A ref without `:<key>` selects the one entry point its flow declares; naming a flow that declares several without a key raises `FlowNotFound`, listing the keys.
 
-Use a `git+` ref to run a flow without installing it. Supported URL schemes are `https`, `http`, `ssh`, `file`, and `git`. Omitting `@<rev>` uses the default branch, and omitting `#<subdir>` uses the repository's root. The directory after `#` must hold an `hmz.toml`, or name an archive holding one. `load` does not fetch the repository; Humanize clones it when you first call the flow or read a property like `expected_params`.
-
-A private repository needs a sign-in kept for its host on the machine the flow runs on: a git credential helper, such as `gh auth setup-git` sets up, or an `ssh` URL and a key. `git` is not given `GIT_ASKPASS` for a repository a flow names, and `GH_TOKEN` or `GITHUB_TOKEN` only where GitHub has it; see [Repositories somebody else names](../reference/environment.md#repositories-somebody-else-names).
+Use a `git+` ref to run a flow without installing it. Supported URL schemes are `https`, `ssh`, and `file`; `http` and `git` are refused, since nothing protects what is fetched over them. Omitting `@<rev>` uses the default branch, and omitting `#<subdir>` uses the repository's root. The directory after `#` must hold an `hmz.toml`, or name an archive holding one. `load` does not fetch the repository; Humanize clones it when you first call the flow or read a property like `expected_params`. A private repository needs a sign-in kept for its host on the machine the flow runs on: a git credential helper, such as `gh auth setup-git` sets up, or an `ssh` URL and a key. `git` is not given `GIT_ASKPASS` for a repository a flow names, and `GH_TOKEN` or `GITHUB_TOKEN` only where GitHub has it; see [Repositories somebody else names](../reference/environment.md#repositories-somebody-else-names).
 
 `load` raises these exceptions:
 
@@ -166,7 +164,7 @@ Every agent or environment you pass must meet the called role's declarations. Hu
 | A permission | `PermissionTooNarrow` |
 | One harness, such as `ClaudeCodeAgent` | `HarnessMismatch` |
 | CPUs, memory or GPUs | `ResourceUnmet` |
-| A `LocalEnv` | `CapabilityMissing`, if the environment is not on this machine |
+| A `LocalEnv` | `CapabilityMissing`, if your role lacks `ShellEnvMixin`, `FilesEnvMixin`, `TemporaryClonedDirEnvMixin` or `ScratchDirEnvMixin` |
 
 All of these exceptions inherit from `RequirementError`. Passing an object that is not an agent or environment of the current epic raises `RequirementError` directly.
 
@@ -176,7 +174,7 @@ Your agent can only pass on capabilities that your own role declares. Because `g
 
 The called flow receives only what its own role declares: its mixins, permission, skills, tools, and command lines. It never receives extra capabilities held by your flow.
 
-Names in a mapping that the called flow does not declare are ignored. You can omit roles that the run provides automatically. An omitted `LocalEnv` role receives the epic's directory, which lets `envs={}` work for `goal`. A called flow's turns work in your default environment at the moment of the call, granted no mixins: to run commands there, the called flow declares a role and you pass it. See [The default environment](environments.md#the-default-environment). An omitted `Outworlder` role receives the epic's person. To answer for the person from your flow instead, see [The person as an agent](outworlder.md).
+Names in a mapping that the called flow does not declare are ignored. You can omit roles that the run provides automatically. An omitted `LocalEnv` role receives the epic's directory, or the environment the flow runs in where `--flow-env` moved it, which lets `envs={}` work for `goal`. A called flow's turns work in your default environment at the moment of the call, granted no mixins: to run commands there, the called flow declares a role and you pass it. See [The default environment](environments.md#the-default-environment). An omitted `Outworlder` role receives the epic's person. To answer for the person from your flow instead, see [The person as an agent](outworlder.md).
 
 ## Pass params
 
@@ -207,4 +205,4 @@ Open the epic and look under **Called flows** in the **Epic** panel to see each 
 - Awaiting a flow outside an epic raises `FlowRuntimeError`. Calling a flow after your own call or the epic has finished raises `FlowCancelled`.
 - Within one epic, loading the same ref from the same module returns the same flow object, and a `git+` URL at a given revision is fetched at most once.
 - When you resume an epic, a called flow resumes if called with the same task, agents, environments, and params (see [Resumable flows](resumable.md)).
-- In tests, called flows run against the same fakes as the caller (see [Test a flow](testing.md)).
+- `load` and calling a flow work only inside an epic, so pytest cannot import a module that calls `load` at its top. Test a flow that calls others by running the whole of it (see [Test a flow](testing.md)).

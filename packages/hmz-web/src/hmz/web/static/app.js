@@ -12,6 +12,7 @@ import { fill, h, problem } from './dom.js'
 import { pieces, t } from './i18n.js'
 import { dismiss, windowStrip } from './layers.js'
 import { mountSidebar } from './sidebar.js'
+import { readHarnesses } from './pickers.js'
 import { bar, kept, settlePanel, toggleSidebar } from './shell.js'
 import { paint } from './themes.js'
 import { watchViewport } from './viewport.js'
@@ -55,6 +56,10 @@ let out = false
 let routed = 0
 /** The address routed last, as the view drawn for it has since said it. */
 let routedTo = ''
+/** What the harnesses are called, while it is read: the next view drawn waits for it. */
+let naming = null
+/** The longest it waits, in milliseconds, before harnesses are called by their ids. */
+const NAMING = 500
 /** How many routings are still drawing. */
 let drawing = 0
 /** The address of the view under a dialog, which closing the dialog goes back to. */
@@ -229,7 +234,9 @@ async function route(event) {
   drawing++
   page.setAttribute('aria-busy', 'true')
   try {
-    await routing(mine)
+    if (naming) await naming
+    // Overtaken as it waited: the address is the later one's to draw.
+    if (mine === routed) await routing(mine)
   } finally {
     if (--drawing === 0) page.removeAttribute('aria-busy')
   }
@@ -251,11 +258,20 @@ async function routing(mine) {
   }
   behind = location.hash.replace(/^#/, '') || '/new/chat'
   const key = `${parts.join('/')}?${query}`
-  const same = key === shown || key === stayed
+  // Once the view has put a query of its own in the address, the one it was drawn for is another's
+  // again: a folder asked for is not the one picked since. An address asking for none is still its own.
+  const same = key === stayed || (key === shown && !(stayed && String(query)))
   close(same)
   if (same) {
     // What the view called itself while the dialog was over it.
     if (renaming) renamed(renaming)
+    // Asked for again without the query it put in the address -- its folder -- it stands as it is,
+    // and so says it again.
+    else if (stayed && key !== stayed) {
+      history.replaceState(history.state, '', hash(`/${parts.map(encodeURIComponent).join('/')}${stayed.slice(stayed.indexOf('?'))}`))
+      routedTo = location.hash
+      behind = location.hash.slice(1)
+    }
     return
   }
   renaming = ''
@@ -327,7 +343,9 @@ async function open(mine, load, parts, query) {
     overlay.hidden = false
     document.body.classList.add('dialog-open')
     closing = module.mount(dialog, { parts, query }) || null
-    ;(dialog.querySelector('[autofocus]') || dialog.querySelector('input, button, a'))?.focus()
+    // Marked by a name of the page's own: at `autofocus` WebKit gives the focus itself, frames
+    // later, out of a menu opened from the dialog meanwhile.
+    ;(dialog.querySelector('[data-first]') || dialog.querySelector('input, button, a'))?.focus()
   } catch (error) {
     console.error(error)
     fill(overlay, h('div', { class: 'dialog-scrim', onclick: shut }), windowStrip(), h('div', { class: 'dialog' }, problem(error)))
@@ -478,8 +496,16 @@ window.addEventListener('hmz:daemon', () => {
   opened = ''
   behind = ''
   renaming = ''
+  names()
   named().catch(() => {})
 })
+
+/** Reads what this daemon's harnesses are called, which a view drawn meanwhile waits for, but not for long. */
+function names() {
+  const mine = (naming = Promise.race([readHarnesses(), new Promise((done) => setTimeout(done, NAMING))]).then(() => {
+    if (naming === mine) naming = null
+  }))
+}
 
 /** Names the page by the machine the daemon it is on is. */
 function named() {
@@ -496,6 +522,7 @@ window.addEventListener('hashchange', route)
 started().then((here) => {
   if (out) return
   mountSidebar(document.getElementById('sidebar'), { here }, where)
+  names()
   route()
   // Ai-chan's drawer, beside every view: loaded once the page is let in, as the views are.
   import('./views/aichan.js').then(

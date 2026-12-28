@@ -349,6 +349,7 @@ fn stop_on_interrupt() {
         if io::Read::read(&mut file, &mut byte).is_ok_and(|n| n == 1) {
             server::close_all();
             crate::node::edges::release_all_sockets();
+            crate::killing::finish();
             std::process::exit(0);
         }
     });

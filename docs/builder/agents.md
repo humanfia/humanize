@@ -116,7 +116,7 @@ hmz run -f @local/chase -a lead=claude/claude-opus-4-1 \
 ```
 
 - Bare `list`/`tuple`, fixed-length or heterogeneous tuples (`tuple[Agent, Agent]`), and `list[Outworlder]` are rejected with `FlowDefinitionError`.
-- In tests, `run_fake` populates an unassigned required sequence role with a 1-element sequence of scripted fake agents, and accepts explicit lists/tuples of `FakeAgentDriver`s.
+- From Python, give the role a list of specs: `Hmz().run(..., agents={"chasers": ["claude/claude-sonnet-4-5", "codex/gpt-5"]})`.
 
 ## Ask for a capability
 
@@ -133,6 +133,7 @@ Add a mixin to a role type for anything the flow does beyond `spawn`, `run`, `fo
 | `AskUserHookAgentMixin` | call `on_ask_user` |
 | `ForkInPlaceAgentMixin` | call `fork`, the fork working where the session last did. See [Branch a conversation](branching.md) |
 | `ForkAgentMixin` | also fork, or move a session's later turn, into another directory |
+| `MemoryAgentMixin` | let the agent use its harness's own memory, kept for this role in this run: `claude`, `codex`, `grok` and `qwen` |
 | `BlockingPreToolUseHookAgentMixin` | rely on `on_pre_tool_use` refusing a tool: only harnesses where it can fill the role. See [Hooks](hooks.md) |
 
 Three mixins bundle ones often needed together: `SubagentHookAgentMixin` (both subagent hooks), `InteractiveAgentMixin` (steering and `on_ask_user`), and `SupervisedAgentMixin` (interactive, `/goal`, and `on_permission_request`). Declaring one declares its parts.
@@ -190,13 +191,14 @@ Prefer `Agent` with mixins so any compatible harness can fill the role. `HARNESS
 
 ## Configure role defaults
 
-Set three class variables on a role type to configure its sessions.
+Set class variables on a role type to configure it.
 
 | Class variable | Default | Sets |
 | --- | --- | --- |
 | `permission` | `Permission()`: change the working directory, read the rest of the machine, use the network | What the agent may touch. See [Skills and permissions](skills.md) |
 | `skills` | `()` | The skills its sessions are given. See [Skills and permissions](skills.md) |
 | `tools` | `()` | Functions of the flow the agent reaches, each a `ReflectiveTool`: an `mcp`-mode one offered as a tool, a `cli`-mode one put on its `PATH`. See [Tools the agent can call](tools.md) |
+| `default_agent` | `None` | The agent you suggest, written as `-a` takes it (`claude/claude-haiku-4-5:low`). A run that gives no agent for the role is still refused, and is told this one |
 
 ## Inspect the assigned agent
 
@@ -258,11 +260,10 @@ Run `/flow @local/careful` to open the flow setup with one row per role.
 
 ### From the command line
 
-Pass one `-a ROLE=CLI/MODEL:EFFORT` flag per role. Omitting a required role refuses the run: `@local/careful needs an agent for 'coder'`.
+Pass one `-a ROLE=CLI/MODEL:EFFORT` flag per role. Omitting a required role refuses the run: `@local/careful needs an agent for 'coder'`. If the role has a `default_agent`, the refusal ends with the `-a` that takes it; nothing takes it for you.
 
 ## Good to know
 
 - A role type cannot inherit from two harnesses, and `Outworlder` accepts no harness, mixin or tool. Violating either raises `FlowDefinitionError` when Humanize loads the flow. So does a class variable of the wrong type, a tool named twice, an environment's mixin on an agent role, a tool whose mode the role's harness type does not take (such as `cli` mode on `LiteLLMAgent`), or `clis`, `_clis` or `_tools`, names no longer read.
 - A `grok` agent on a role with `mcp`-mode tools raises `HarnessUnrecoverable` on the first turn of a fork, when `network=False`, and when it is set up with web search off or another setting only `grok -p` takes. Turns with `output_schema` or a read-only permission run with the tools.
 - An agent is refused for a role with a tool whose mode its harness does not take: `litellm` takes none.
-- In tests, `run_fake` fills any unassigned required role with a scripted agent matching the requested harness, defaulting to Claude Code. Unassigned optional roles remain omitted. See [Test a flow](testing.md).

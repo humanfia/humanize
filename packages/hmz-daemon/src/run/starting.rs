@@ -1,0 +1,119 @@
+//! `epic.start`: an epic checked here, where a client is told of all that is wrong with it at
+//! once, and then started by its host.
+
+use std::path::Path;
+
+use serde_json::{Map, Value, json};
+
+use super::admission::{Grounds, check, conflict};
+use super::remembering::{Setup, remembers};
+use super::setting::Settings;
+use super::specs::parse_env;
+use super::{budget, drivers::Machines, parts};
+use crate::api::Ask;
+use crate::rpc::{RpcError, RpcResult};
+use crate::session::lock;
+
+/// Refuses a start naming where its flow is to run in no way `-e` spells.
+fn placed(grounds: &Grounds, said: &Map<String, Value>) -> Result<(), RpcError> {
+    match said.get("flow_env") {
+        None | Some(Value::Null) => Ok(()),
+        Some(Value::String(at)) if at.is_empty() => Ok(()),
+        Some(Value::String(at)) => {
+            let settings = Settings::read(&grounds.places);
+            let machines = Machines::of(&settings.held);
+            parse_env("flow_env", at, &*grounds.drivers, &machines)
+                .map_err(RpcError::bad_request)?;
+            Ok(())
+        }
+        Some(_) => Err(RpcError::bad_request("flow_env must be a string.")),
+    }
+}
+
+/// Checks an epic to start as its host does, and what is to be remembered of it. One naming no
+/// flow is left to the host to refuse, and one of a flow fetched from another machine to it to
+/// check.
+pub async fn checks(
+    grounds: &Grounds,
+    workspace: &Path,
+    said: &Map<String, Value>,
+) -> Result<Option<Setup>, RpcError> {
+    placed(grounds, said)?;
+    let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
+    if flow.is_empty() {
+        return Ok(None);
+    }
+    let refused = |mut why: RpcError| {
+        why.code = conflict(why.code);
+        why
+    };
+    let mut declared = None;
+    if !flow.starts_with("git+") {
+        let checked = check(grounds, workspace, said).await.map_err(refused)?;
+        declared = Some(checked.1.declared().1.clone());
+    }
+    if said.get("remember") != Some(&Value::Bool(true)) {
+        return Ok(None);
+    }
+    let setup = remembers(grounds, workspace, said, declared).await;
+    setup.map(Some).map_err(refused)
+}
+
+pub async fn start(ask: Ask) -> RpcResult {
+    let sub = ask.session.subscription(ask.text("sub"))?;
+    let hosted = &sub.hosted;
+    if hosted.slot.starts_with("chat:") {
+        // Before the flow is looked for: a chat host starts no flow of any name.
+        return Err(RpcError::conflict("a chat is started with chat.start"));
+    }
+    let mut said = ask.but(&["sub", "idem", "attempt"]);
+    // What the start is called is the one its frontend attached with, and once.
+    let attempt = std::mem::take(&mut *lock(&sub.attempt));
+    let workspace = Path::new(&hosted.workspace);
+    let places = &ask.app.places;
+    let _handing = if attempt.is_empty() {
+        None
+    } else {
+        Some(ask.app.hosts.handing(&hosted.workspace, &attempt, &sub)?)
+    };
+    let settings = Settings::read(places);
+    let asked = said.get("budget").and_then(Value::as_object);
+    let asked = asked.and_then(|said| budget::read(said).ok());
+    // Where it cannot be known, a runner that could hold no limit strictly takes no start.
+    let known = settings.strict(&asked.unwrap_or_default()).is_ok();
+    let strict = json!({"strict_cost_caps": true});
+    hosted.starts_epics(if known { &settings.held } else { &strict })?;
+    let grounds = parts::checking(&ask.app, workspace);
+    let checked = said.clone();
+    said.insert("do".into(), json!("start"));
+    if !attempt.is_empty() {
+        said.insert("attempt".into(), json!(attempt));
+    }
+    // Its host asks the flow itself: here it is only asked for what is to be remembered, which is
+    // refused before anything starts.
+    let setup = if checked.get("remember") == Some(&Value::Bool(true)) {
+        checks(&grounds, workspace, &checked).await?
+    } else {
+        placed(&grounds, &checked)?;
+        None
+    };
+    let mut answer = match hosted.begins(sub.client(), said).await {
+        Ok(answer) => answer?,
+        // What is wrong with the start itself is told before what stands in the way of any.
+        Err(why) => {
+            checks(&grounds, workspace, &checked).await?;
+            return Err(why);
+        }
+    };
+    if let Some(setup) = setup {
+        let written = setup.write(places, workspace).await;
+        written.map_err(|why| {
+            let run = &answer["run"];
+            let said = format!("Epic {run} started, and is not remembered: {}", why.message);
+            RpcError::new(why.code, said)
+        })?;
+    }
+    answer["slot"] = json!(hosted.slot);
+    answer["workspace"] = json!(hosted.workspace);
+    Ok(answer)
+}

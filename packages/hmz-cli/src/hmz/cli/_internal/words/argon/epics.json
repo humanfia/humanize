@@ -106,9 +106,9 @@
    "text": "the workspace of the epic, a directory of the daemon's machine, or the current directory"
   },
   {
-   "wants": "the `--slot SLOT` argument of `hmz epic start`: the slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host -- keep every `{name}` in braces and everything in backticks exactly",
+   "wants": "the `--slot SLOT` argument of `hmz epic start`: the slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host -- keep every `{name}` in braces and everything in backticks exactly",
    "where": "argument description, lower case start, no full stop",
-   "text": "the slot of the host that holds the epic, as `hmz host list` prints it, or the workspace's own host"
+   "text": "the slot of the host that holds the epic, as `hmz ctl runners` prints it, or the workspace's own host"
   },
   {
    "wants": "what the example line `hmz epic start goal 'fix the failing test' -a worker=claude/claude-haiku-4-5:low -p budget.cost=2` does: start the flow `goal` in the current directory and return -- keep every `{name}` in braces and everything in backticks exactly",
@@ -982,9 +982,9 @@
    "text": "close the epic's host from inside, as one of its frontends"
   },
   {
-   "wants": "paragraph for `hmz epic quit`: attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side conversation; its process exits within 15 seconds. The epic's record is kept. `hmz host stop` does the same without attaching; `hmz epic stop` stops the epic and keeps the host. Keep the backticks exactly.",
+   "wants": "paragraph for `hmz epic quit`: attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side conversation; its process exits within 15 seconds. The epic's record is kept. `hmz epic stop` stops the epic, and the host stays only while a frontend is attached to it. Keep the backticks exactly.",
    "where": "paragraph of --help, a few sentences; may be up to 60 words (up to 80 words here)",
-   "text": "Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz host stop` does the same without attaching; `hmz epic stop` stops the epic and keeps the host."
+   "text": "Attaches to the host as a frontend and tells it to close. The host withdraws every waiting question, drops every line waiting to be said, stops every epic it runs, lets every frontend go and closes every side question; its process exits within 15 seconds. The epic's record is kept. `hmz epic stop` stops the epic, and the host stays only while a frontend is attached to it."
   },
   {
    "wants": "example `hmz epic quit`: close the host of the epic of this folder",

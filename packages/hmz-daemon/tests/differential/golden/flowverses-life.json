@@ -1,0 +1,820 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.list",
+   "params": {},
+   "result": {
+    "installed": [],
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.add",
+   "params": {
+    "url": "git+file://<root>/srv/theirs"
+   },
+   "result": {
+    "installed": [],
+    "said": "added theirs",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "theirs",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "there is already a flowverse called 'theirs'"
+   },
+   "method": "flowverses.add",
+   "params": {
+    "url": "git+file://<root>/srv/theirs"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.add",
+   "params": {
+    "name": "again",
+    "url": "git+file://<root>/srv/theirs@main"
+   },
+   "result": {
+    "installed": [],
+    "said": "added again",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "again",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs@main"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "theirs",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "theirs"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": false,
+    "flows": [
+     {
+      "default": "current",
+      "description": "About deeper",
+      "entries": [
+       {
+        "description": "",
+        "key": "main",
+        "name": "main"
+       }
+      ],
+      "flow": "@theirs/deeper",
+      "id": "deeper",
+      "installed": "",
+      "kind": "flow",
+      "name": "The deeper",
+      "path": "flows/deep/er",
+      "url": "git+file://<root>/srv/theirs",
+      "versions": [
+       {
+        "commit": "<hex 2>",
+        "prerelease": false,
+        "ref": "",
+        "semver": false,
+        "version": "current"
+       }
+      ]
+     },
+     {
+      "default": "current",
+      "description": "About inner",
+      "entries": [
+       {
+        "description": "",
+        "key": "one",
+        "name": "one"
+       },
+       {
+        "description": "",
+        "key": "two",
+        "name": "two"
+       }
+      ],
+      "flow": "@theirs/inner",
+      "id": "inner",
+      "installed": "",
+      "kind": "flow",
+      "name": "The inner",
+      "path": "flows/inner",
+      "url": "git+file://<root>/srv/theirs",
+      "versions": [
+       {
+        "commit": "<hex 2>",
+        "prerelease": false,
+        "ref": "",
+        "semver": false,
+        "version": "current"
+       }
+      ]
+     }
+    ],
+    "name": "theirs",
+    "origin": "user",
+    "skipped": [],
+    "source": "git",
+    "url": "git+file://<root>/srv/theirs"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/inner"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "<hex 2>",
+      "flow": "@theirs/inner",
+      "id": "inner",
+      "path": "flows/inner",
+      "skills": {},
+      "url": "git+file://<root>/srv/theirs",
+      "verse": "theirs",
+      "version": "current"
+     }
+    ],
+    "said": "@theirs/inner current",
+    "skipped": [],
+    "touched": [
+     {
+      "commit": "<hex 2>",
+      "flow": "@theirs/inner",
+      "id": "inner",
+      "path": "flows/inner",
+      "skills": {},
+      "url": "git+file://<root>/srv/theirs",
+      "verse": "theirs",
+      "version": "current"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "again",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs@main"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "theirs lists no version v9 of inner; there are: current"
+   },
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/inner",
+    "version": "v9"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "theirs"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": false,
+    "flows": [
+     {
+      "default": "current",
+      "description": "About deeper",
+      "entries": [
+       {
+        "description": "",
+        "key": "main",
+        "name": "main"
+       }
+      ],
+      "flow": "@theirs/deeper",
+      "id": "deeper",
+      "installed": "",
+      "kind": "flow",
+      "name": "The deeper",
+      "path": "flows/deep/er",
+      "url": "git+file://<root>/srv/theirs",
+      "versions": [
+       {
+        "commit": "<hex 2>",
+        "prerelease": false,
+        "ref": "",
+        "semver": false,
+        "version": "current"
+       }
+      ]
+     },
+     {
+      "default": "current",
+      "description": "About inner",
+      "entries": [
+       {
+        "description": "",
+        "key": "one",
+        "name": "one"
+       },
+       {
+        "description": "",
+        "key": "two",
+        "name": "two"
+       }
+      ],
+      "flow": "@theirs/inner",
+      "id": "inner",
+      "installed": "current",
+      "kind": "flow",
+      "name": "The inner",
+      "path": "flows/inner",
+      "url": "git+file://<root>/srv/theirs",
+      "versions": [
+       {
+        "commit": "<hex 2>",
+        "prerelease": false,
+        "ref": "",
+        "semver": false,
+        "version": "current"
+       }
+      ]
+     }
+    ],
+    "name": "theirs",
+    "origin": "user",
+    "skipped": [],
+    "source": "git",
+    "url": "git+file://<root>/srv/theirs"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.fetch",
+   "params": {
+    "name": "theirs"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "<hex 2>",
+      "flow": "@theirs/inner",
+      "id": "inner",
+      "path": "flows/inner",
+      "skills": {},
+      "url": "git+file://<root>/srv/theirs",
+      "verse": "theirs",
+      "version": "current"
+     }
+    ],
+    "said": "fetched theirs",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "again",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs@main"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "theirs"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": false,
+    "flows": [
+     {
+      "default": "current",
+      "description": "About deeper",
+      "entries": [
+       {
+        "description": "",
+        "key": "main",
+        "name": "main"
+       }
+      ],
+      "flow": "@theirs/deeper",
+      "id": "deeper",
+      "installed": "",
+      "kind": "flow",
+      "name": "The deeper",
+      "path": "flows/deep/er",
+      "url": "git+file://<root>/srv/theirs",
+      "versions": [
+       {
+        "commit": "<hex 2>",
+        "prerelease": false,
+        "ref": "",
+        "semver": false,
+        "version": "current"
+       }
+      ]
+     },
+     {
+      "default": "current",
+      "description": "About inner",
+      "entries": [
+       {
+        "description": "",
+        "key": "one",
+        "name": "one"
+       },
+       {
+        "description": "",
+        "key": "two",
+        "name": "two"
+       }
+      ],
+      "flow": "@theirs/inner",
+      "id": "inner",
+      "installed": "current",
+      "kind": "flow",
+      "name": "The inner",
+      "path": "flows/inner",
+      "url": "git+file://<root>/srv/theirs",
+      "versions": [
+       {
+        "commit": "<hex 2>",
+        "prerelease": false,
+        "ref": "",
+        "semver": false,
+        "version": "current"
+       }
+      ]
+     }
+    ],
+    "name": "theirs",
+    "origin": "user",
+    "skipped": [],
+    "source": "git",
+    "url": "git+file://<root>/srv/theirs"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.uninstall",
+   "params": {
+    "flow": "@theirs/inner"
+   },
+   "result": {
+    "installed": [],
+    "said": "uninstalled @theirs/inner",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "again",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs@main"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "theirs",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.uninstall",
+   "params": {
+    "flow": "@theirs/inner"
+   },
+   "result": {
+    "installed": [],
+    "said": "@theirs/inner was not installed",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "again",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs@main"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "theirs",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/deeper"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "<hex 2>",
+      "flow": "@theirs/deeper",
+      "id": "deeper",
+      "path": "flows/deep/er",
+      "skills": {},
+      "url": "git+file://<root>/srv/theirs",
+      "verse": "theirs",
+      "version": "current"
+     }
+    ],
+    "said": "@theirs/deeper current",
+    "skipped": [],
+    "touched": [
+     {
+      "commit": "<hex 2>",
+      "flow": "@theirs/deeper",
+      "id": "deeper",
+      "path": "flows/deep/er",
+      "skills": {},
+      "url": "git+file://<root>/srv/theirs",
+      "verse": "theirs",
+      "version": "current"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "again",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs@main"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.remove",
+   "params": {
+    "name": "theirs"
+   },
+   "result": {
+    "installed": [],
+    "said": "removed theirs",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "again",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs@main"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.remove",
+   "params": {
+    "name": "theirs"
+   },
+   "result": {
+    "installed": [],
+    "said": "there was no theirs",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "again",
+      "origin": "user",
+      "source": "git",
+      "url": "git+file://<root>/srv/theirs@main"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.remove",
+   "params": {
+    "name": "again"
+   },
+   "result": {
+    "installed": [],
+    "said": "removed again",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.list",
+   "params": {},
+   "result": {
+    "installed": [],
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     }
+    ]
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

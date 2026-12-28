@@ -1,0 +1,167 @@
+asyncapi: 3.0.0
+info:
+  title: Humanize Flow Worker Callback Transport
+  version: 1.0.0
+  description: |
+    JSON-RPC 2.0 between a flow worker and hmz-daemon, over the local Unix socket named by
+    HMZ_FLOW_CALLBACK=<token>:<socket>. Methods, results and error kinds are openrpc.json's.
+    The daemon listens on that socket for a local worker; for a remote one coganchor's node
+    listens, and relays each line and its answer (protocol/coganchor/openrpc.json,
+    flows.callback). A worker cannot tell the two apart.
+
+    Framing: one compact UTF-8 JSON object per line, ended by LF, at most 65536 bytes with the
+    LF, requests and answers alike. A side that would write a longer line moves strings or
+    values of it into blobs. A longer request that arrives all the same is answered error 413,
+    without id or data, and its connection is closed.
+
+    Connections: the first line of each is callback.hello, within 30 seconds, and has no answer.
+    A connection whose token or whose peer's uid is wrong is closed without a byte. A worker
+    opens as many connections as it has calls under way: a connection carries one unanswered
+    call, and its next line is read once that is answered. A notification has no answer and may
+    be followed at once. rpc.cancel therefore goes on a connection with no unanswered call.
+    Lines of two connections have no order between them: a cancel, or the news of a deadline,
+    may arrive before what it names (rpc.cancel and call.expire in openrpc.json).
+
+    Calls from the daemon: the worker keeps one worker.take under way on one connection. The
+    daemon never writes a line that is not the answer of a call.
+
+    Lifetime: the worker's first worker.take tells the daemon it is up. It exits 0 once
+    worker.take answers stop, and with another status where the connection of worker.take closes
+    before that. Its standard input is empty, and its standard output and
+    standard error are a log: none of the three carries the protocol, on any machine.
+  license:
+    name: Apache-2.0
+
+defaultContentType: application/json
+
+servers:
+  callback:
+    host: localhost
+    pathname: /{socket}
+    protocol: unix
+    description: The socket HMZ_FLOW_CALLBACK=<token>:<socket> names, made for one worker.
+    variables:
+      socket:
+        description: Absolute path of the socket; everything after the first colon.
+
+channels:
+  callback:
+    address: null
+    servers:
+      - $ref: '#/servers/callback'
+    messages:
+      hello:
+        $ref: '#/components/messages/Hello'
+      call:
+        $ref: '#/components/messages/Call'
+      cancel:
+        $ref: '#/components/messages/Cancel'
+      response:
+        $ref: '#/components/messages/Response'
+
+operations:
+  sendHello:
+    action: send
+    channel:
+      $ref: '#/channels/callback'
+    messages:
+      - $ref: '#/channels/callback/messages/hello'
+  sendCall:
+    action: send
+    channel:
+      $ref: '#/channels/callback'
+    messages:
+      - $ref: '#/channels/callback/messages/call'
+    reply:
+      channel:
+        $ref: '#/channels/callback'
+      messages:
+        - $ref: '#/channels/callback/messages/response'
+  sendCancel:
+    action: send
+    channel:
+      $ref: '#/channels/callback'
+    messages:
+      - $ref: '#/channels/callback/messages/cancel'
+
+components:
+  messages:
+    Hello:
+      name: callback.hello
+      summary: The first line of a connection.
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          method: { const: callback.hello }
+          params:
+            type: object
+            required: [token]
+            additionalProperties: false
+            properties:
+              token: { type: string, minLength: 1 }
+    Call:
+      name: call
+      summary: A call of one of the methods of openrpc.json.
+      payload:
+        type: object
+        required: [jsonrpc, id, method, params]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          id: { type: [string, integer] }
+          method: { type: string }
+          params: { type: object }
+    Cancel:
+      name: rpc.cancel
+      summary: The worker gives a call up; that id is still answered once, as openrpc.json states.
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          method: { const: rpc.cancel }
+          params:
+            type: object
+            required: [id]
+            additionalProperties: false
+            properties:
+              id: { type: [string, integer] }
+    Response:
+      name: response
+      payload:
+        type: object
+        required: [jsonrpc]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          id: { type: [string, integer] }
+          result: { type: object }
+          error:
+            type: object
+            required: [code, message]
+            additionalProperties: false
+            properties:
+              code: { type: integer }
+              message: { type: string, maxLength: 8192 }
+              data:
+                type: object
+                description: ErrorData of openrpc.json.
+                required: [kind]
+                properties:
+                  kind: { type: string }
+        oneOf:
+          - required: [id, result]
+          - required: [id, error]
+            properties:
+              error: { required: [data] }
+          - description: The answer of a line that is too long.
+            required: [error]
+            properties:
+              id: false
+              error:
+                properties:
+                  code: { const: 413 }

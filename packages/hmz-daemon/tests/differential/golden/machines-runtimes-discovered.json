@@ -1,0 +1,250 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.discover",
+   "params": {
+    "driver": "ssh"
+   },
+   "result": {
+    "found": [
+     {
+      "config": {
+       "alias": "box",
+       "config": "",
+       "host": "",
+       "identity_file": "",
+       "made": "imported",
+       "options": {},
+       "path": [],
+       "port": 0,
+       "proxy_jump": "",
+       "user": ""
+      },
+      "name": "box",
+      "saved": true
+     },
+     {
+      "config": {
+       "alias": "third",
+       "config": "",
+       "host": "",
+       "identity_file": "",
+       "made": "imported",
+       "options": {},
+       "path": [],
+       "port": 0,
+       "proxy_jump": "",
+       "user": ""
+      },
+      "name": "third",
+      "saved": false
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.discover",
+   "params": {
+    "driver": "ssh",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "found": [
+     {
+      "config": {
+       "alias": "box",
+       "config": "",
+       "host": "",
+       "identity_file": "",
+       "made": "imported",
+       "options": {},
+       "path": [],
+       "port": 0,
+       "proxy_jump": "",
+       "user": ""
+      },
+      "name": "box",
+      "saved": true
+     },
+     {
+      "config": {
+       "alias": "third",
+       "config": "",
+       "host": "",
+       "identity_file": "",
+       "made": "imported",
+       "options": {},
+       "path": [],
+       "port": 0,
+       "proxy_jump": "",
+       "user": ""
+      },
+      "name": "third",
+      "saved": false
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.discover",
+   "params": {
+    "driver": "ssh",
+    "source": "<root>/project/own",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "found": [
+     {
+      "config": {
+       "alias": "mine",
+       "config": "<root>/project/own",
+       "host": "",
+       "identity_file": "",
+       "made": "imported",
+       "options": {},
+       "path": [],
+       "port": 0,
+       "proxy_jump": "",
+       "user": ""
+      },
+      "name": "mine",
+      "saved": false
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.discover",
+   "params": {
+    "driver": "ssh",
+    "source": "~/.ssh/more",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "found": [
+     {
+      "config": {
+       "alias": "third",
+       "config": "<root>/home/.ssh/more",
+       "host": "",
+       "identity_file": "",
+       "made": "imported",
+       "options": {},
+       "path": [],
+       "port": 0,
+       "proxy_jump": "",
+       "user": ""
+      },
+      "name": "third",
+      "saved": false
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.discover",
+   "params": {
+    "driver": "ssh",
+    "source": "~nobody/x",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "found": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.discover",
+   "params": {
+    "driver": "ssh",
+    "source": "/nowhere",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "found": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.discover",
+   "params": {
+    "driver": "docker",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "found": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runtimes.discover",
+   "params": {
+    "driver": "local",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "found": []
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "message": "The nope driver could not look: there is no env driver nope"
+   },
+   "method": "runtimes.discover",
+   "params": {
+    "driver": "nope",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 503,
+    "message": "The  driver could not look: there is no env driver "
+   },
+   "method": "runtimes.discover",
+   "params": {
+    "driver": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "case": "ssh",
+   "found": []
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n[machines.ssh.lab]  # the lab\nhost = \"lab.example\"\n\n[machines.ssh.box]\nalias = \"box\"\n"
+  }
+ },
+ "told": []
+}

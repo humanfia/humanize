@@ -4,11 +4,19 @@
 
 The agent flow system for token maxxing.
 
-Humanize is infrastructure, not a flow. A flow is a Python program that says what to ask and of
+Humanize is infrastructure, not a flow. A flow is a program that says what to ask and of
 whom; Humanize is what it runs on. It schedules the many different nous a flow asks for -- a
 nous is a harness, an account, a model and an effort -- gives each agent an environment to work
 in, on this machine, over SSH, in a container or on a cluster, holds the whole run to one
 budget, and keeps the record it can be resumed and traced from.
+
+## Table of Contents
+
+- [Background](#background)
+- [Install](#install)
+- [Usage](#usage)
+- [Contributing](#contributing)
+- [License](#license)
 
 ## Background
 
@@ -39,14 +47,12 @@ CLI you are signed in to, such as Claude Code or Codex.
 uv tool install --python '>=3.13' hmz
 ```
 
-The default `hmz` install includes the local Unix-socket daemon (`hmz-daemon`), `hmz-coganchor`,
-and the command line (`hmz-cli`). Install optional extras for interfaces, remote connectors, or
-Python-packaged agent backends:
+The default `hmz` install includes the command line, the Python SDK, the daemon and `coganchor`,
+which runs the agents. The last two are ready-made programs for Linux on x86-64 and ARM64, and
+for macOS 11 or later. Install optional extras for interfaces or Python-packaged agent
+backends:
 
-- Interfaces and SDK: `[tui]` for the terminal interface, `[web]` for the browser page server,
-  `[sdk]` for the thin Python RPC SDK (`hmz-sdk`).
-- Remote connectors: `[connector-tcp]` for TLS 1.3 PSK over TCP, `[connector-p2p]` for WebRTC
-  P2P with TLS 1.3 PSK.
+- Interfaces: `[tui]` for the terminal interface, `[web]` for the browser page server.
 - Agent backends: `[dsh]` for DeepSeek Harness, `[kimi]` for Kimi Code, `[litellm]` for litellm.
 - `[all]` for every extra above.
 
@@ -58,6 +64,11 @@ uv tool install --python '>=3.13' 'hmz[all]'
 `hmz update` moves it to the newest release, keeping the extras it was installed with.
 Running a plugin command whose extra is not installed exits with status `4` and prints the
 install hint.
+
+Humanize Desktop on macOS, SSH and WSL routes to a machine, and TCP and P2P listeners also need
+the separate `hmz-connector` program there, from the same
+[release](https://github.com/humanfia/humanize/releases/latest):
+[Install the connector](https://humanfia.ai/humanize/user/install#install-the-connector).
 
 Or run it without installing, from a copy uv caches -- `@latest` asks for the newest release:
 
@@ -84,18 +95,18 @@ Or open every epic on this machine in a browser (with `hmz[web]`):
 hmz web
 ```
 
-Or supervise the local Unix-socket controller (`hmz ctl`) together with any configured remote
-connectors (`hmz connector {stdio,tcp,p2p}`) in the foreground or as a login service:
+Or keep the daemon running, with listeners for your other machines, in the foreground or as a
+login service:
 
 ```sh
 hmz serve
 hmz service install
 ```
 
-Target a remote daemon from any command with `-t` / `--target`:
+Ask another machine's daemon instead of this one's with `-t` / `--target`:
 
 ```sh
-hmz -t box chat list
+hmz chat list -t box
 ```
 
 Or say one thing to an agent from your shell:
@@ -106,8 +117,8 @@ hmz chat start -a claude/claude-opus-5:high "What does this repository do?"
 
 Humanize ships no flow: install one from the official
 [flowverse](https://github.com/humanfia/flowverse) in `/flow`, under **Flowverses**, or write
-your own in `.hmz/flows/` with Python and an `hmz.toml` manifest. Use `@local/<id>` for
-a project flow. To run the installed `ralph_loop` from your shell with a budget:
+your own in `.hmz/flows/`, in Python or as any program, with an `hmz.toml` manifest. Use
+`@local/<id>` for a project flow. To run the installed `ralph_loop` from your shell with a budget:
 
 ```sh
 hmz run -f ralph_loop -a agent=claude/claude-opus-5:high -p budget.cost=5 "Make the tests pass"
@@ -142,7 +153,7 @@ Pull requests are welcome: the organization's [contributing
 guide](https://github.com/humanfia/.github/blob/main/CONTRIBUTING.md) says how to propose one,
 and the [Maintainer Guide](https://humanfia.ai/humanize/maintainer/) how to set
 up a checkout and run the checks. The code follows
-[`protocol/`](https://github.com/humanfia/humanize/tree/main/prot), which states every interface of
+[`protocol/`](https://github.com/humanfia/humanize/tree/main/protocol), which states every interface of
 each part of Humanize in the standard spec of its kind, and what each part touches outside
 itself in `effects.yaml`. Report a bug or request a feature through the [issue
 forms](https://github.com/humanfia/humanize/issues/new/choose), and report a vulnerability

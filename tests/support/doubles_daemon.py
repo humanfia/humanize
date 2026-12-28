@@ -8,6 +8,7 @@ so a daemon started here is never one another test reaches. What is started is t
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import signal
 import socket
@@ -17,8 +18,11 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any
 
-from hmz.daemon._internal import where
-from hmz.daemon._internal.reach import local
+from hmz.sdk._internal import where
+from hmz.sdk._internal.reach import local
+from hmz.sdk._internal.rpc import PROTOCOL, Peer, hello
+from hmz.sdk._internal.rpc.pipe import SocketPipe
+from hmz.sdk._internal.trust.secrets import Secret
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -26,7 +30,8 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from hmz.daemon._internal.reach.link import Link
+    from hmz.sdk._internal.reach.link import Link
+    from hmz.sdk._internal.rpc import Dispatcher
 
 #: How long a test waits for something another process is doing.
 PATIENCE = 30.0
@@ -190,6 +195,57 @@ with Daemons().here().link(name=role, replay=False) as link:
 """
 
 
+def dialed(
+    path: Path | None = None, kind: str = "cli", serving: Dispatcher | None = None
+) -> Peer:
+    """A session over the daemon's socket, or the one at `path`, which has said hello.
+
+    Args:
+      path: The socket, the daemon's own where it is None.
+      kind: What this client says it is.
+      serving: What answers the calls the daemon makes of it.
+    """
+    if path is None:
+        local.start()
+    one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    one.connect(str(path or where.at() / where.SOCKET))
+    peer = Peer(SocketPipe(one, trusted=True), serving, name="test-session")
+    peer.call(
+        "session.hello",
+        {"protocol": PROTOCOL, "client": {"name": "test", "kind": kind}},
+        timeout=10,
+    )
+    return peer
+
+
+def knocked() -> socket.socket:
+    """A connection to the daemon's ingress socket, nothing said on it."""
+    one = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    one.connect(str(where.at() / where.INGRESS))
+    return one
+
+
+def preamble(device: str) -> bytes:
+    """The downgrade preamble a connector writes first on the ingress socket."""
+    said = {"trusted": False, "device": device}
+    return json.dumps(said, separators=(",", ":")).encode() + b"\n"
+
+
+def admitted(device: str) -> SocketPipe:
+    """A connection to the ingress socket which its preamble was sent on."""
+    one = knocked()
+    one.sendall(preamble(device))
+    return SocketPipe(one, trusted=False)
+
+
+def paired(device: str) -> Peer:
+    """A session the daemon took on under a secret, which has said hello."""
+    peer = Peer(admitted(device))
+    said = hello(peer, "afar", "cli", timeout=10)
+    assert said["device"] == device
+    return peer
+
+
 def until(what: Callable[[], object], seconds: float = PATIENCE) -> bool:
     """Whether `what` came true within `seconds`, looked at every few milliseconds."""
     deadline = time.monotonic() + seconds
@@ -235,6 +291,17 @@ def serve_tcp(
     )
 
 
+def secret(data: Path, name: str = "laptop") -> str:
+    """Puts one new named secret in a data directory no daemon has yet, and answers its text."""
+    text = Secret(os.urandom(20)).text
+    data.mkdir(mode=0o700, parents=True, exist_ok=True)
+    entry = {"secret": text, "created": "2026-01-02T03:04:05Z", "used": None}
+    at = data / "secrets.json"
+    at.write_text(json.dumps({name: entry}))
+    at.chmod(0o600)
+    return text
+
+
 def written(workspace: Path, name: str, source: str) -> None:
     """Lays one flow out in `workspace`, where a run started by that name finds it."""
     from tests.support.doubles_core import declare
@@ -267,9 +334,7 @@ def old_chat(workspace: Path, task: str, **began: Any) -> Path:
     Returns:
       The epic's directory, holding its record and the one session it kept.
     """
-    import json
-
-    from hmz.runtime.epic import JOURNAL, SESSIONS, under
+    from tests.support.records import JOURNAL, SESSIONS, under
 
     at = under(workspace) / f"20250101T000000.{len(task):03d}Z-0ldc4a"
     (at / SESSIONS / "claude").mkdir(parents=True)
@@ -304,127 +369,6 @@ def old_chat(workspace: Path, task: str, **began: Any) -> Path:
     ]
     (at / JOURNAL).write_text("".join(json.dumps(one) + "\n" for one in lines))
     return at
-
-
-def folds(seconds: float, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Has every host from here on fold a chat nobody reads `seconds` after its turn.
-
-    One held in this process is told here. A host process is a fresh interpreter, which
-    inherits no attribute set here: it is told through a `sitecustomize` on `PYTHONPATH`, which
-    every process started from here inherits and which sets the fold in a host process alone.
-    """
-    import tempfile
-    from pathlib import Path
-
-    from hmz.runtime.doing import hosting
-
-    monkeypatch.setattr(hosting, "FOLD", seconds)
-    at = Path(tempfile.mkdtemp(prefix="folds-"))
-    (at / "sitecustomize.py").write_text(
-        "import sys\n"
-        "if 'hmz.daemon.detached' in sys.orig_argv:\n"
-        "    from hmz.runtime.doing import hosting\n"
-        f"    hosting.FOLD = {seconds!r}\n"
-    )
-    monkeypatch.setenv("PYTHONPATH", str(at))
-
-
-#: A chat standing in for :class:`hmz.runtime.chatting.Chat`: every message answered `you said:
-#: <it>`, in a record it writes as a chat does -- carried on in the one it is given -- with a
-#: native catalogue of `/compact` and `!`.
-CHAT = """
-from hmz.coganchor.agents.native import NativeCommand
-from hmz.runtime import chatting
-from hmz.runtime.epic import Epic
-from hmz.daemon._internal.model.epics import Drove
-
-
-class StandIn(chatting.Chat):
-    def __init__(self, spec, *, person):
-        super().__init__(spec, person=person)
-        self._at = None
-
-    @property
-    def at(self):
-        return self._at
-
-    def prefers(self, prefer):
-        self._prefer = prefer
-
-    def natives(self):
-        return [
-            NativeCommand("/", "compact", "compacts the conversation", "call"),
-            NativeCommand("!", "", "runs a shell command", "emulate"),
-        ]
-
-    async def run(self, *, opened=None, started=None):
-        carried = self.spec.resume
-        backend, _, model = self.spec.agent.partition("/")
-        with Epic(
-            "",
-            self.spec.task,
-            self.spec.workspace,
-            kind="chat",
-            agents=[Drove("assistant", backend, model.partition(":")[0], "")],
-            reopens=carried,
-        ) as epic:
-            self._at = epic.path
-            if started is not None:
-                started(epic.path)
-            said = self.spec.task
-            while said:
-                said = await self.person.next(f"you said: {said}")
-        return chatting.ChatEnd(epic.path, "stopped")
-
-
-chatting.Chat = StandIn
-"""
-
-
-def chats(seconds: float, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Has every chat from here on be :data:`CHAT`'s, folding `seconds` after its turn.
-
-    In this process and, as :func:`folds` tells them, in every daemon and host process started
-    from here: the chat runner itself is another unit's, and what is tested here is the host
-    and the daemon around it.
-    """
-    import tempfile
-    from pathlib import Path
-
-    from hmz.runtime import chatting
-    from hmz.runtime.doing import hosting
-
-    at = Path(tempfile.mkdtemp(prefix="chats-"))
-    (at / "standin_chat.py").write_text(CHAT)
-    monkeypatch.setattr(chatting, "Chat", _standin(at))
-    monkeypatch.setattr(hosting, "FOLD", seconds)
-    (at / "sitecustomize.py").write_text(
-        "import sys\n"
-        "if 'hmz.daemon.detached' in sys.orig_argv:\n"
-        "    from hmz.runtime.doing import hosting\n"
-        f"    hosting.FOLD = {seconds!r}\n"
-        "    import standin_chat\n"
-    )
-    monkeypatch.setenv("PYTHONPATH", str(at))
-
-
-def _standin(at: Path) -> Any:
-    """The stand-in chat class written at `at`, loaded without leaving it set in."""
-    import importlib.util
-
-    from hmz.runtime import chatting
-
-    held = chatting.Chat
-    found = importlib.util.spec_from_file_location(
-        "standin_chat", at / "standin_chat.py"
-    )
-    assert found is not None
-    assert found.loader is not None
-    module = importlib.util.module_from_spec(found)
-    found.loader.exec_module(module)
-    standin = chatting.Chat
-    chatting.Chat = held
-    return standin
 
 
 def _ends(pid: int) -> None:

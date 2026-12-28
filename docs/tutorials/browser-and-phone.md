@@ -11,7 +11,7 @@ Serve the Humanize page from your computer, open it in a browser and on your pho
 
 ## What you need
 
-- A computer with `hmz` installed and one coding agent signed in. See [Install and update](../user/install.md) and [Finish your first task in the terminal](first-task-terminal.md).
+- A computer with `hmz` and its browser page installed (`'hmz[web]'`), and one coding agent signed in. See [Install and update](../user/install.md) and [Finish your first task in the terminal](first-task-terminal.md).
 - A project directory. This page uses `~/shop`.
 - A phone and a private network to reach your computer. This page uses Tailscale on both.
 - For step 6 only: a second machine with `hmz` installed, called `devbox`.
@@ -100,10 +100,10 @@ listen = ["tcp://0.0.0.0:41817"]
 Keep the daemon serving its listeners: install it as a service, which starts it now and every time you log in:
 
 ```sh
-hmz daemon install
+hmz service install
 ```
 
-Or run `hmz daemon serve` in a terminal you leave open, and go on in another. A daemon that another command starts on demand opens no listener.
+Or run `hmz serve` in a terminal you leave open, and go on in another. A daemon that another command starts on demand opens no listener.
 
 Make a secret for the computer that runs `hmz web`, named for it:
 

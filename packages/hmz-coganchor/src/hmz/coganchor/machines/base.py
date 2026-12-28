@@ -130,11 +130,15 @@ class MachineBase(ABC):
           The anchor that reaches it, which is what an agent's turns run under.
         """
 
-    def stop(self) -> None:  # noqa: B027  -- empty on purpose, and so not abstract
+    def stop(self) -> str | None:
         """Takes down whatever :meth:`start` brought up, leaving the workspace behind.
 
         Does nothing by default: a machine that was already running when it was named is one
         nobody here is entitled to take down. Called once per machine that was started, and
         never for one that was not, so it answers for whatever `start` had got as far as
         creating.
+
+        Returns:
+          None where nothing of it is up, or why it may still be. It may be asked again then.
         """
+        return None

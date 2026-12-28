@@ -3,17 +3,21 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.runtime import artifacts
-from hmz.runtime.epic import Epic
+from hmz.web._internal import reach
 from tests.support.doubles_web import Browser, served
+from tests.support.records import Epic
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
+
+    from hmz.web._internal.rpc.pipe import Pipe
 
 pytestmark = pytest.mark.usefixtures("daemon")
 
@@ -32,10 +36,8 @@ def _epic_with_artifacts(tmp_path: Path) -> tuple[Path, dict[str, str]]:
         ("notes/summary.txt", _TXT),
         ("unsafe/page.html", _HTML),
     ):
-        kept = artifacts.stored(epic.path, name, data)
-        epic.write("artifact", name=kept.name, size=kept.size, digest=kept.digest)
-        digests[name] = kept.digest
-    epic.write("ended", how="done")
+        digests[name] = epic.artifact(name, data)
+    epic.ends("done")
     return epic.path, digests
 
 
@@ -145,3 +147,47 @@ def test_web_artifact_endpoint_handles_bad_digest_missing_and_damaged(
             )
         )
         assert browser.get(f"/artifacts/{epic.name}/{png_digest}").status == 404
+
+
+class _Cut:
+    """A way to the daemon that is cut as the bytes of a file are asked for."""
+
+    def __init__(self, pipe: Pipe) -> None:
+        self._pipe = pipe
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._pipe, name)
+
+    def sendall(self, data: bytes, /) -> None:
+        if b'"files.read"' in data:
+            self._pipe.close()
+        else:
+            self._pipe.sendall(data)
+
+
+@pytest.mark.parametrize("size", [40, 300_000])
+def test_a_download_cut_as_it_streams_ends_short_and_never_whole(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    size: int,
+) -> None:
+    """What went wrong is not what the artifact holds, however few bytes are still owed."""
+    epic = Epic("focus", "cut", tmp_path)
+    digest = epic.artifact("notes.txt", b"x" * size)
+    epic.ends("done")
+    dial = reach.dial
+
+    def cuts(route: str, *, start: Callable[[], object]) -> _Cut:
+        return _Cut(dial(route, start=start))
+
+    with served() as site:
+        browser = Browser(site)
+        browser.signs_in()
+        monkeypatch.setattr(reach, "dial", cuts)
+        with pytest.raises(http.client.IncompleteRead) as cut:
+            browser.get(f"/artifacts/{epic.path.name}/{digest}")
+        assert cut.value.partial == b""
+        monkeypatch.setattr(reach, "dial", dial)
+        assert browser.get(f"/artifacts/{epic.path.name}/{digest}").body == b"x" * size
+    assert "Traceback" in capfd.readouterr().err

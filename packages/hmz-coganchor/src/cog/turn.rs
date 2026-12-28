@@ -787,10 +787,7 @@ impl How {
 /// Kills what a plain turn's program left running in its process group once it has ended.
 fn left_behind(seat: &Seat) {
     let pid = seat.started.as_ref().map_or(0, |started| started.told());
-    if pid > 0 {
-        // SAFETY: kill with integer arguments; the group is the program's own.
-        unsafe { libc::kill(-pid, libc::SIGKILL) };
-    }
+    crate::killing::kill_group(pid);
 }
 
 /// The `scope` of `params`, a name of one, and the rest of them.

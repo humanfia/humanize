@@ -7,30 +7,22 @@ default permission is refused before any machine of such a runtime is brought up
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
-import sys
 from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.daemon._internal import settings
-from hmz.daemon._internal.model import Refused
-from hmz.runtime.chatting import Chat, ChatSpec
-from hmz.runtime.envdriving import install as install_driver
-from hmz.runtime.envdriving import loaded
-from hmz.runtime.envdriving.finding import named
-from hmz.runtime.envdriving.hosting import hosted
-from hmz.sdk import Hmz
-from hmz.sdk import Refused as Rejected
+from hmz.sdk import Hmz, Refused
+from hmz.sdk._internal import settings
+from hmz.sdk.client import Client
 from hmz.sdk.running import Predicted
+from tests.support.chatting import had
 from tests.support.doubles_core import AGENT, install, started, write_flow
+from tests.support.unfenced import cannot_fence
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon")
 
 MANIFEST = """\
@@ -95,23 +87,8 @@ async def elsewhere(task, *, agents, envs, params, ctx):
 """
 
 
-class Person:
-    """Says nothing; shows nothing, asked nothing."""
-
-    async def next(self, answered: str) -> str:
-        del answered
-        return ""
-
-    async def ask(self, question: str, options: Sequence[str]) -> str | None:
-        del question, options
-        return None
-
-    def shell(self, command: str, out: str, err: str, status: int) -> None:
-        del command, out, err, status
-
-
 @pytest.fixture
-def opened(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+def opened(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The mark the driver leaves where it is asked for a machine; the driver installed.
 
     Its runtimes: `none` says its machines cannot fence and falls back to nothing; `back`
@@ -122,7 +99,8 @@ def opened(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     package.mkdir(parents=True)
     (package / "hmz.toml").write_text(MANIFEST)
     (package / "bare_driver.py").write_text(MODULE)
-    installed = install_driver(str(package))
+    with Client.local() as hmz:
+        hmz.envdrivers.install(str(package))
     mark = tmp_path / "opened"
 
     def change(kept: dict[str, object]) -> None:
@@ -133,14 +111,7 @@ def opened(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
         }
 
     settings.changes(change)
-    yield mark
-    found = named("bare")
-    if found is not None:
-        hosted(found).stop()
-    loaded.forget()
-    sys.modules.pop("bare_driver", None)
-    with contextlib.suppress(ValueError):
-        sys.path.remove(str(installed.root))
+    return mark
 
 
 def test_a_chat_on_a_runtime_that_cannot_fence_is_refused_before_it_is_brought_up(
@@ -150,56 +121,39 @@ def test_a_chat_on_a_runtime_that_cannot_fence_is_refused_before_it_is_brought_u
     # Held to the default permission, whose fence there holds something; refused for the
     # runtime it names, whatever the one it falls back to would say, since a chat never
     # falls back.
-    spec = ChatSpec(
-        workspace=project, agent=AGENT, task="hello there", env=f"bare@back{project}"
-    )
-
     with pytest.raises(
         Refused,
         match="bare@back: claude cannot be held to its permission there: that runtime "
         "says its machines cannot fence",
     ):
-        asyncio.run(Chat(spec, person=Person()).run())
+        had(project, "hello there", env=f"bare@back{project}")
 
     assert not opened.exists()
     assert started(tmp_path) == []
     # A worktree is made there later, never at `/`: refused before the machine is brought
     # up, though the fence drawn at the workdir `/` itself would hold nothing.
-    worktree = ChatSpec(
-        workspace=project,
-        agent=AGENT,
-        task="hello there",
-        env="bare@none/",
-        worktree=True,
-    )
     with pytest.raises(
         Refused, match="bare@none: claude cannot be held to its permission"
     ):
-        asyncio.run(Chat(worktree, person=Person()).run())
+        had(project, "hello there", env="bare@none/", worktree=True)
     assert not opened.exists()
     # A permission whose fence there holds nothing is not refused for it: its machine is
     # asked for.
-    full = ChatSpec(
-        workspace=project,
-        agent=AGENT,
-        task="hello there",
-        env=f"bare@back{project}",
-        permission="danger-full-access",
-    )
     with pytest.raises(Refused, match="no machine of this driver is brought up here"):
-        asyncio.run(Chat(full, person=Person()).run())
+        had(
+            project,
+            "hello there",
+            env=f"bare@back{project}",
+            permission="danger-full-access",
+        )
     assert opened.read_text() == "back"
 
 
 def test_a_run_nothing_here_holds_nor_any_place_elsewhere_is_refused_by_the_start(
     tmp_path: Path, opened: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return False
-
     # A machine that cannot fence: no Landlock, no bubblewrap.
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
+    cannot_fence(tmp_path, monkeypatch)
     project = tmp_path / "project"
     flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
     run = Hmz(project).run(
@@ -213,7 +167,7 @@ def test_a_run_nothing_here_holds_nor_any_place_elsewhere_is_refused_by_the_star
     # No place elsewhere can hold it, so this machine decides, which the check leaves to
     # the start.
     assert run.holders == {"worker": (Predicted(f"{AGENT} (via worker)", "start"),)}
-    with pytest.raises(Rejected) as refused:
+    with pytest.raises(Refused) as refused:
         run.start()
 
     assert refused.value.code == 409
@@ -227,11 +181,8 @@ def test_a_run_nothing_here_holds_nor_any_place_elsewhere_is_refused_by_the_star
 def test_a_run_whose_place_elsewhere_falls_back_to_one_that_says_nothing_starts(
     tmp_path: Path, opened: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return False
-
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
+    # A machine that cannot fence: no Landlock, no bubblewrap.
+    cannot_fence(tmp_path, monkeypatch)
     project = tmp_path / "project"
     flow = write_flow(tmp_path / "flows", "elsewhere", ELSEWHERE)
     # Its runtime cannot fence, but the one it falls back to says nothing: a place elsewhere

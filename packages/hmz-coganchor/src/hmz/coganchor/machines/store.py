@@ -11,8 +11,8 @@ its driver's config, as that driver's `Config` reads it, with Humanize's own `wo
 
 Nothing here reaches a machine, nor reads a config: what a runtime is is
 :mod:`hmz.model.machines`'s, what its config may be is its driver's `Config`'s, and what one
-is when it is asked is :mod:`hmz.runtime.doing.runtimes`'s, which asks the driver; this is
-only the answer to "which ones are there, and what is in each".
+is when it is asked is the daemon's, which asks the driver; this is only the answer to "which
+ones are there, and what is in each".
 """
 
 from __future__ import annotations

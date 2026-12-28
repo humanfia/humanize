@@ -774,8 +774,7 @@ fn req_coganchor_011_the_machine_directory_of_a_callback_is_shut_but_for_it() {
         read: strings(&["/"]),
         ..Fence::default()
     };
-    let masters = [std::path::PathBuf::from("/m/hmz-ssh-1")];
-    let sockets = Sockets::of(&fence, &masters, Some(&callback)).unwrap();
+    let sockets = Sockets::of(&fence, Some(&callback)).unwrap();
     let (text, params) = profile(&fence, None, &sockets);
     let lines = said(&text, &params);
     let deny = format!(

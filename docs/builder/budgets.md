@@ -209,7 +209,7 @@ budget = Budget(
 )
 ```
 
-When budgets around a turn disagree, each limit follows the budget with the least remaining allowance. On a tie, the budget that is not graceful wins. `ctx.budget.graceful` reports a limit as not graceful when any budget around the call sets it that way. `budget.graces` is always a `Graceful` instance, regardless of how you pass `graceful`.
+When there are several budgets around a turn, every limit holds, each by its own `graceful`. A limit that is not graceful cuts the turn off as it is reached, even where a graceful one had less left. `ctx.budget.graceful` reports a limit as not graceful when any budget around the call sets it that way. `budget.graces` is always a `Graceful` instance, regardless of how you pass `graceful`.
 
 ## End when a budget is spent
 
@@ -235,39 +235,37 @@ On a machine with [strict cost caps](../user/budgets.md#strict), a finite `cost`
 
 ## Test budgets
 
-Set `cost` and `output_tokens` on `FakeAgentDriver` to control what a scripted agent spends per turn. Pass `budget=` to `run_fake` to set the epic's budget; without it, the budget is unlimited.
+Run the flow under a budget it is sure to spend. `run.run()` raises an exception named after the limit that ended the epic. It is a class of the SDK's own, not the one of `hmz.flows`, so catch a spent `duration` as `TimeoutError`.
 
 ```python
 # tests/test_capped.py
 import pytest
 
-from hmz.flows import Budget, OutputTokensExceeded
-from hmz.sdk import fakes
+from hmz.sdk import Hmz
+
+CODER = {"coder": "claude/claude-haiku-4-5"}
 
 
-async def test_it_stops_before_the_tokens_run_out() -> None:
-    coder = fakes.FakeAgentDriver(output_tokens=400)
+def test_it_stops_before_the_tokens_run_out() -> None:
+    run = Hmz().run("@local/capped", "add a coupon", agents=CODER, budget={"output_tokens": 400})
 
-    said = await fakes.run_fake(
-        "@local/capped", "add a coupon", agents={"coder": coder}, budget=Budget(output_tokens=1000)
+    # Under 500 tokens are left from the start, so no turn is taken.
+    assert run.run() == "0 turns cut off, 0 output tokens written"
+
+
+def test_a_spent_epic_budget_ends_the_flow() -> None:
+    run = Hmz().run(
+        "@local/capped",
+        "add a coupon",
+        agents=CODER,
+        budget={"duration": 1, "graceful": False},
     )
 
-    assert said == "0 turns cut off, 800 output tokens written"
-
-
-async def test_a_spent_epic_budget_ends_the_flow() -> None:
-    coder = fakes.FakeAgentDriver(output_tokens=1200)
-
-    with pytest.raises(OutputTokensExceeded):
-        await fakes.run_fake(
-            "@local/capped",
-            "add a coupon",
-            agents={"coder": coder},
-            budget=Budget(output_tokens=1000, graceful=False),
-        )
+    with pytest.raises(TimeoutError):
+        run.run()
 ```
 
-See [Test a flow](testing.md).
+The first test takes no turn. The second starts a real agent, and cuts it off after a second. See [Test a flow](testing.md).
 
 ## Good to know
 
@@ -278,4 +276,4 @@ See [Test a flow](testing.md).
 - The final turn under a graceful limit can spend past the limit before finishing.
 - Concurrent turns spend from the same budgets. See [Concurrent turns](async.md).
 - `except Exception` around a turn catches spent budgets too. Catch `HarnessError` for failed turns, and let `BudgetExceeded` pass through.
-- A resumed epic counts its budget from zero. See [Resumable flows](resumable.md).
+- A resumed epic counts its duration and output tokens from zero; a finite cost limit is less what the earlier epics of its line spent. See [Resumable flows](resumable.md).

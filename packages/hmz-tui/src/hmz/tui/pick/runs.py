@@ -292,7 +292,7 @@ def _dropped(said: str) -> str:
     said = said.strip()
     if said.startswith("file://"):
         said = unquote(said.removeprefix("file://"))
-    if Path(said).expanduser().exists():
+    if os.path.exists(Path(said).expanduser()):  # noqa: PTH110 -- `Path` raises on 3.13
         return said
     try:
         parts = shlex.split(said)
@@ -527,7 +527,7 @@ def _lands_at(name: str, to: str) -> Path:
     # A trailing separator as well as a directory that is already there: `out/` where `out/`
     # has not been made yet is a directory somebody means to fill, and answering it with an
     # extensionless file called `out` would have the next export write over the last.
-    if asked.is_dir() or to.endswith(("/", os.sep)):
+    if os.path.isdir(asked) or to.endswith(("/", os.sep)):  # noqa: PTH112 -- `Path` raises on 3.13
         return asked / BUNDLE.format(epic=name)
     return asked
 

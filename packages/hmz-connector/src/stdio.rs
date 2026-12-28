@@ -1,27 +1,49 @@
 //! Stdio connector (`hmz-connector stdio [--route ROUTE]`).
 
+use std::cell::Cell;
+use std::os::fd::IntoRawFd;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, anyhow, bail};
+use nix::errno::Errno;
 use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
 use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::{TcpStream, UnixStream};
 use tokio::process::Command;
+use tokio::time::Instant;
 
+use crate::ingress::{PARTING, parts};
+use crate::net::p2p::IceServers;
 use crate::net::psk;
 use crate::net::secret::Secret;
+use crate::p2p::media::{Medium, default_media};
 use crate::p2p::racing as p2p_racing;
 use crate::paths;
-use crate::route::Route;
+use crate::route::{self, Route};
 use crate::settings;
 
 const BANNER: &[u8] = b"{\"hmz\":\"stdio/1\"}\n";
 const MAX_SECRET_LINE: usize = 4096;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
-const DAEMON_START_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long a session may take to end, from when its client was seen to leave until the other side
+/// has heard of it. A client kills a connector it told to end after five seconds.
+const LEAVING: Duration = Duration::from_secs(4);
+/// How much of that may pass while the client still says something: the rest is for closing.
+const LAST_WORDS: Duration = Duration::from_secs(3);
+/// How long a client that leaves may say nothing, its standard input still open, before what it said
+/// is taken for all.
+const SILENCE: Duration = Duration::from_millis(500);
+/// How long what it said before that is given to be read, where this process was itself held up.
+const READING: Duration = Duration::from_millis(20);
+/// `hmz` gives the daemon 10 seconds of its own, and says so where it took longer.
+const DAEMON_START_TIMEOUT: Duration = Duration::from_secs(30);
+/// What a line on standard error that says why begins with, `hmz`'s own too.
+const UNREACHED: &str = "hmz: the daemon cannot be reached: ";
 
 #[derive(Deserialize)]
 struct SecretLine {
@@ -103,27 +125,27 @@ fn set_cloexec_inherited_fds() {
     }
 }
 
+/// Reaches this machine's daemon, which `hmz` starts as for any client where none runs: it comes
+/// up apart, goes once nobody needs it, and why it could not come up is said here. `hmz` is told
+/// `--route unix:`, by which the connector it runs in turn starts nothing.
 async fn ensure_local_daemon() -> anyhow::Result<UnixStream> {
     let sock = paths::daemon_socket_path();
     if let Ok(stream) = connect_unix(&sock).await {
         return Ok(stream);
     }
 
-    // Attempt detached local daemon start via HMZ_PYTHON or `hmz` on PATH.
-    let mut cmd = if let Ok(py) = std::env::var("HMZ_PYTHON")
-        && !py.is_empty()
-    {
-        let mut c = Command::new(py);
-        c.args(["-m", "hmz", "ctl", "run"]);
-        c
-    } else {
-        let mut c = Command::new("hmz");
-        c.args(["ctl", "run"]);
-        c
-    };
-    cmd.stdin(Stdio::null())
+    let names = |name| std::env::var_os(name).filter(|one| !one.is_empty());
+    // The user's own, else the one `hmz connector` runs on.
+    let python = names("HMZ_PYTHON").or_else(|| names("HMZ_PYTHON_FOUND"));
+    let program = python.clone().unwrap_or_else(|| "hmz".into());
+    let mut cmd = Command::new(&program);
+    if python.is_some() {
+        cmd.args(["-m", "hmz"]);
+    }
+    cmd.args(["connector", "stdio", "--route", "unix:"])
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(Stdio::piped());
     // Detach the local daemon into its own session and mark all inherited FDs >= 3 close-on-exec
     // so it outlives this stdio connector without keeping stdio pipes open.
     // SAFETY: `setsid` and `set_cloexec_inherited_fds` are async-signal-safe (POSIX.1-2008).
@@ -136,25 +158,140 @@ async fn ensure_local_daemon() -> anyhow::Result<UnixStream> {
             Ok(())
         });
     }
-    let _child = cmd.spawn();
+    let mut starting = cmd
+        .spawn()
+        .with_context(|| format!("starting it with {}", program.display()))?;
+    let mut stderr = starting.stderr.take().expect("a pipe");
 
-    let deadline = tokio::time::Instant::now() + DAEMON_START_TIMEOUT;
-    loop {
-        if let Ok(stream) = connect_unix(&sock).await {
-            return Ok(stream);
+    let comes = async {
+        loop {
+            if let Ok(stream) = connect_unix(&sock).await {
+                return stream;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        if tokio::time::Instant::now() >= deadline {
-            bail!(
-                "local daemon socket {} did not become ready within {}s",
-                sock.display(),
-                DAEMON_START_TIMEOUT.as_secs()
-            );
+    };
+    let ends = async {
+        let mut said = Vec::new();
+        let _ = stderr.read_to_end(&mut said).await;
+        (starting.wait().await, said)
+    };
+    tokio::select! {
+        biased;
+        stream = comes => Ok(stream),
+        (status, said) = ends => {
+            if let Ok(stream) = connect_unix(&sock).await {
+                return Ok(stream);
+            }
+            let said = String::from_utf8_lossy(&said);
+            let why = said.trim();
+            match why.strip_prefix(UNREACHED).unwrap_or(why) {
+                "" => bail!("starting it ended with {}", status?),
+                why => bail!("{why}"),
+            }
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        () = tokio::time::sleep(DAEMON_START_TIMEOUT) => bail!(
+            "local daemon socket {} did not become ready within {}s",
+            sock.display(),
+            DAEMON_START_TIMEOUT.as_secs()
+        ),
     }
 }
 
-async fn splice_stdio<S>(stream: S) -> anyhow::Result<()>
+/// What is known of the client of a session.
+struct Client {
+    /// Since when it has said nothing: `None` while something of it is on its way.
+    silent: Cell<Option<Instant>>,
+    /// When it was seen to leave: it told this process to end, or reads no more.
+    left: Cell<Option<Instant>>,
+    /// Where SIGTERM is heard of, which ends this process no more by itself.
+    told: UnixStream,
+}
+
+impl Client {
+    fn new() -> std::io::Result<Self> {
+        let (told, tells) = UnixStream::pair()?;
+        TOLD.store(tells.into_std()?.into_raw_fd(), Ordering::Relaxed);
+        Ok(Self {
+            silent: Cell::new(Some(Instant::now())),
+            left: Cell::new(None),
+            told,
+        })
+    }
+
+    /// Until SIGTERM, and then until it falls silent: a client closes the standard input and sends
+    /// one, and what it said last may be still in between.
+    async fn tells_to_end(&self) {
+        let _ = self.told.readable().await;
+        self.falls_silent().await;
+    }
+
+    /// As it leaves: waits until it has said nothing for [`SILENCE`], or [`LAST_WORDS`] are over.
+    async fn falls_silent(&self) {
+        let left = self.left.get().unwrap_or_else(Instant::now);
+        self.left.set(Some(left));
+        // Whether nothing more was there to be read when it was last looked at.
+        let mut is_read = false;
+        loop {
+            let now = Instant::now();
+            let since = self.silent.get().map_or(now, |since| since.max(left));
+            let until = since + SILENCE;
+            if left + LAST_WORDS <= now || until <= now && is_read {
+                return;
+            }
+            // Silent by the clock alone: held up itself, this process has not read all it said.
+            let is_over = until <= now;
+            is_read = is_over && !says_more();
+            let looks = if is_over { now + READING } else { until };
+            tokio::time::sleep_until(looks.min(left + LAST_WORDS)).await;
+        }
+    }
+
+    /// Until SIGTERM, and then until something of it has stood on its way for a while: a daemon with
+    /// much to say hears nothing more before that is taken.
+    async fn stands_still(&self) {
+        let _ = self.told.readable().await;
+        loop {
+            tokio::time::sleep(SILENCE).await;
+            if self.silent.get().is_none() {
+                return;
+            }
+        }
+    }
+
+    /// Waits for what closes its session, for as long as it leaves it.
+    async fn waits(&self, closes: impl Future) {
+        let left = self.left.get().unwrap_or_else(Instant::now);
+        let _ = tokio::time::timeout_at(left + LEAVING, closes).await;
+    }
+}
+
+/// Whether something of the client is on the standard input, and not read yet.
+fn says_more() -> bool {
+    use nix::libc::{POLLIN, STDIN_FILENO, poll, pollfd};
+    let mut stdin = pollfd {
+        fd: STDIN_FILENO,
+        events: POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one structure of this frame, and a call that waits for nothing.
+    unsafe { poll(&raw mut stdin, 1, 0) == 1 && stdin.revents & POLLIN != 0 }
+}
+
+/// Carries the session over `stream`, and lets the other side hear and say the last of it.
+async fn carries<S>(stream: S) -> anyhow::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let client = Client::new()?;
+    let (reads, writes) = tokio::io::split(splice_stdio(stream, &client).await?);
+    client.waits(parts(reads, writes)).await;
+    Ok(())
+}
+
+/// Splices the standard streams to `stream` until either ends, or the client told this process to and
+/// said its last, and gives it back.
+async fn splice_stdio<S>(stream: S, client: &Client) -> anyhow::Result<S>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -168,12 +305,24 @@ where
     let in_to_remote = async {
         let mut buf = [0u8; 16 * 1024];
         loop {
+            client.silent.set(Some(Instant::now()));
             let n = stdin.read(&mut buf).await?;
             if n == 0 {
                 break;
             }
-            sw.write_all(&buf[..n]).await?;
-            sw.flush().await?;
+            client.silent.set(None);
+            let sends = async {
+                sw.write_all(&buf[..n]).await?;
+                sw.flush().await
+            };
+            if let Err(why) = sends.await {
+                // What the daemon said last may be on its way out still, which ends as that has
+                // gone; one that is there and only reads no more has half-closed.
+                tracing::debug!("the daemon takes no more: {why}");
+                client.silent.set(Some(Instant::now()));
+                tokio::time::sleep(PARTING).await;
+                break;
+            }
         }
         Ok::<(), std::io::Error>(())
     };
@@ -185,8 +334,23 @@ where
             if n == 0 {
                 break;
             }
-            stdout.write_all(&buf[..n]).await?;
-            stdout.flush().await?;
+            let passes = async {
+                stdout.write_all(&buf[..n]).await?;
+                stdout.flush().await
+            };
+            let passed = tokio::select! {
+                passed = passes => passed,
+                () = client.stands_still() => Err(std::io::ErrorKind::TimedOut.into()),
+            };
+            if let Err(why) = passed {
+                // A client that reads no more may have something to say before it is gone.
+                let reads_on = async { while let Ok(1..) = sr.read(&mut buf).await {} };
+                tokio::select! {
+                    () = reads_on => {}
+                    () = client.falls_silent() => {}
+                }
+                return Err(why);
+            }
         }
         Ok::<(), std::io::Error>(())
     };
@@ -202,10 +366,14 @@ where
                 tracing::debug!("stdio remote->stdout ended: {e}");
             }
         }
+        () = client.tells_to_end() => {}
     }
-    Ok(())
+    Ok(sr.unsplit(sw))
 }
 
+/// Runs what carries a route, and answers its status where that is one of this connector's own:
+/// what ends otherwise -- 255 is `ssh` that did not connect, 127 a far shell with no `hmz` --
+/// has not reached the daemon.
 async fn run_child_proxy(mut cmd: Command) -> anyhow::Result<i32> {
     let mut child = cmd
         .stdin(Stdio::inherit())
@@ -213,19 +381,34 @@ async fn run_child_proxy(mut cmd: Command) -> anyhow::Result<i32> {
         .stderr(Stdio::inherit())
         .spawn()?;
     let status = child.wait().await?;
-    Ok(status.code().unwrap_or(1))
+    match status.code() {
+        Some(code @ (0 | 1 | 2 | 130)) => Ok(code),
+        _ => {
+            let program = cmd.as_std().get_program().display();
+            bail!("{program} ended with {status}")
+        }
+    }
 }
 
-async fn run_inner(route: Route) -> anyhow::Result<i32> {
+/// Carries the session over `route`, spelled `raw`: `None` where none was, for which alone this
+/// machine's daemon is started. A route by p2p is met by what `meets` answers.
+async fn run_inner(
+    route: Route,
+    raw: Option<&str>,
+    meets: impl FnOnce() -> (Vec<Arc<dyn Medium>>, IceServers),
+) -> anyhow::Result<i32> {
     match route {
         Route::Unix { path: Some(p) } => {
             let stream = connect_unix(Path::new(&p)).await?;
-            splice_stdio(stream).await?;
+            carries(stream).await?;
             Ok(0)
         }
         Route::Unix { path: None } => {
-            let stream = ensure_local_daemon().await?;
-            splice_stdio(stream).await?;
+            let stream = match raw {
+                None => ensure_local_daemon().await?,
+                Some(_) => connect_unix(&paths::daemon_socket_path()).await?,
+            };
+            carries(stream).await?;
             Ok(0)
         }
         Route::Tcp { host, port } => {
@@ -235,23 +418,36 @@ async fn run_inner(route: Route) -> anyhow::Result<i32> {
                 let tcp = TcpStream::connect((host.as_str(), port))
                     .await
                     .with_context(|| format!("connecting to tcp://{host}:{port}"))?;
-                let _ = tcp.set_nodelay(true);
+                crate::tcp::kept(&tcp);
                 psk::dial(tcp, &secret).await.map_err(anyhow::Error::from)
             })
             .await
             .map_err(|_| anyhow!("TCP/TLS handshake timed out"))??;
-            splice_stdio(tls).await?;
+            carries(tls).await?;
             Ok(0)
         }
         Route::P2p => {
             let mut stdin = tokio::io::stdin();
             let secret = read_secret_line(&mut stdin).await?;
-            let ice = settings::read_ice_servers();
-            let channel = p2p_racing::dial(secret.clone(), ice, None, HANDSHAKE_TIMEOUT).await?;
-            let tls = tokio::time::timeout(HANDSHAKE_TIMEOUT, psk::dial(channel, &secret))
-                .await
-                .map_err(|_| anyhow!("P2P TLS-PSK handshake timed out"))??;
-            splice_stdio(tls).await?;
+            let (media, ice) = meets();
+            let channel =
+                p2p_racing::dial(secret.clone(), ice, Some(media), HANDSHAKE_TIMEOUT).await?;
+            // The system tells a peer of tcp that this end is gone; here nothing does after it.
+            let closed = channel.closed();
+            let client = Client::new()?;
+            let carried = async {
+                let shaken = tokio::time::timeout(HANDSHAKE_TIMEOUT, psk::dial(channel, &secret));
+                let tls = tokio::select! {
+                    shaken = shaken => {
+                        shaken.map_err(|_| anyhow!("P2P TLS-PSK handshake timed out"))??
+                    }
+                    () = client.tells_to_end() => return Ok(()),
+                };
+                splice_stdio(tls, &client).await.map(drop)
+            };
+            let carried = carried.await;
+            client.waits(closed).await;
+            carried?;
             Ok(0)
         }
         Route::Ssh {
@@ -260,6 +456,10 @@ async fn run_inner(route: Route) -> anyhow::Result<i32> {
             port,
             options,
         } => {
+            let target = route::destination(user.as_deref(), &host).ok_or_else(|| {
+                let raw = raw.unwrap_or_default();
+                anyhow!("{raw} cannot be reached from here.")
+            })?;
             let mut cmd = Command::new("ssh");
             cmd.args([
                 "-o",
@@ -276,10 +476,6 @@ async fn run_inner(route: Route) -> anyhow::Result<i32> {
             if let Some(p) = port {
                 cmd.args(["-p", &p.to_string()]);
             }
-            let target = match user {
-                Some(u) => format!("{u}@{host}"),
-                None => host,
-            };
             cmd.arg(target);
             cmd.arg("hmz connector stdio");
             run_child_proxy(cmd).await
@@ -302,11 +498,21 @@ extern "C" fn handle_sigint(_: nix::libc::c_int) {
     }
 }
 
+/// Where a byte is written on SIGTERM for this process to end by itself, or -1 to end it there.
+static TOLD: AtomicI32 = AtomicI32::new(-1);
+
 extern "C" fn handle_sigterm(_: nix::libc::c_int) {
-    // SAFETY: `_exit` is async-signal-safe (POSIX.1-2008).
+    let told = TOLD.load(Ordering::Relaxed);
+    let before = Errno::last_raw();
+    // SAFETY: `_exit` and `write` are async-signal-safe (POSIX.1-2008); the descriptor is never
+    // closed once it is there.
     unsafe {
-        nix::libc::_exit(0);
+        if told < 0 {
+            nix::libc::_exit(0);
+        }
+        nix::libc::write(told, [0_u8].as_ptr().cast(), 1);
     }
+    Errno::set_raw(before);
 }
 
 fn install_signal_handlers() -> nix::Result<()> {
@@ -339,6 +545,18 @@ fn install_signal_handlers() -> nix::Result<()> {
 }
 
 pub async fn run(route_arg: Option<&str>) -> i32 {
+    run_meeting(route_arg, || {
+        let ice = IceServers::with_setting(settings::read_ice_servers());
+        (default_media(), ice)
+    })
+    .await
+}
+
+/// Runs over a route, a `p2p:` one by the media and the ICE servers it is given.
+pub async fn run_meeting(
+    route_arg: Option<&str>,
+    meets: impl FnOnce() -> (Vec<Arc<dyn Medium>>, IceServers),
+) -> i32 {
     let route = match route_arg {
         Some(raw) => match Route::parse(raw) {
             Ok(r) => r,
@@ -355,10 +573,10 @@ pub async fn run(route_arg: Option<&str>) -> i32 {
         return 1;
     }
 
-    match run_inner(route).await {
+    match run_inner(route, route_arg, meets).await {
         Ok(code) => code,
         Err(why) => {
-            eprintln!("hmz: the daemon cannot be reached: {why:#}");
+            eprintln!("{UNREACHED}{why:#}");
             1
         }
     }

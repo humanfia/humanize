@@ -1,8 +1,8 @@
-"""The page drawn in a real browser: slow, so never in CI, but on stand-ins as integration's are.
+"""The page drawn in real browsers, on stand-ins as integration's are: slow, so once a night.
 
-Run it by naming it, e.g. `uv run pytest e2e/web/test_web_page.py`. Unlike the rest
-of `e2e`, no real agent runs here: every agent is hidden as `hmz/tests/homes.py` hides
-it, and nothing is fetched.
+Run it by naming it, e.g. `uv run pytest tests/e2e/web/test_web_page.py`. Unlike the rest of
+`e2e`, no real agent runs here: every agent is hidden as `tests/support/homes.py` hides it, and
+nothing is fetched.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
 
 @pytest.fixture(autouse=True)
 def _no_real_agents(_temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Overrides `e2e`'s: the agents here are stand-ins, as in `hmz/tests/integration`."""
+    """Overrides `e2e`'s: the agents here are stand-ins, as in `tests/integration`."""
     hide_agents(_temporary, monkeypatch)
 
 
@@ -43,17 +43,8 @@ def loops(_humanize_home: None) -> None:
     """The stand-in loops, where the flows installed out of `official` are kept.
 
     Humanize ships no flow: a test that runs `goal` or `flame_chase` has it installed as the
-    integration tests have it (`hmz/tests/integration/conftest.py`).
+    integration tests have it (`tests/support/integration.py`).
     """
-    import shutil
+    from tests.support.integration import official, place_loops
 
-    from hmz.daemon._internal.model.verses import OFFICIAL
-    from hmz.runtime.flowing.index import kept
-    from tests.support.integration import FLOWS
-
-    shutil.copytree(
-        FLOWS,
-        kept(OFFICIAL),
-        ignore=shutil.ignore_patterns("__pycache__"),
-        dirs_exist_ok=True,
-    )
+    place_loops(official())

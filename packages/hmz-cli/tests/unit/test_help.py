@@ -57,8 +57,8 @@ def commands(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 TOP = """\
-Usage: hmz [COMMAND] [ARGS...]
-       hmz --version
+Usage: hmz [OPTIONS] [COMMAND] [ARGS...]
+       hmz -V | --version
 
 Runs AI coding agents on your own machines, as chats and as flow runs.
 Run `hmz tui` for the terminal interface or `hmz web` for the browser interface.
@@ -86,14 +86,17 @@ Shared conventions:
   too.
 
 Options:
-  --json             print JSON instead of text
-  -t, --target NAME  the controller target to reach, as `hmz remote` names it;
-                     `local` by default
-  --no-color         print without terminal colours
-  -q, --quiet        suppress non-essential diagnostic messages on standard
-                     error
-  -v, --verbose      write additional diagnostic messages to standard error
-  -h, --help         show this help and exit
+  --json               print JSON instead of text
+  -t, --target NAME    the controller target to reach, as `hmz remote` names it;
+                       `local` by default
+  --no-color           print without terminal colours
+  -q, --quiet          suppress non-essential diagnostic messages on standard
+                       error
+  -v, --verbose        write additional diagnostic messages to standard error
+  -w, --workspace DIR  the workspace, a folder on the target's machine; the
+                       current directory when not given
+  -y, --yes            do it without asking first
+  -h, --help           show this help and exit
 
 Exit codes:
   0    did what was asked
@@ -275,7 +278,7 @@ def test_json_is_the_whole_command_line_as_one_document(
         "commands",
     }
     assert said["version"] == version("hmz")
-    assert said["usage"] == "hmz [COMMAND] [ARGS...]"
+    assert said["usage"] == "hmz [OPTIONS] [COMMAND] [ARGS...]"
     assert said["description"].startswith("Runs AI coding agents")
     assert [one["name"] for one in said["conventions"]["options"]] == [
         "--json",

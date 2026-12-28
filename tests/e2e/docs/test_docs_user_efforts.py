@@ -216,6 +216,7 @@ def test_a_word_off_the_ladder_is_refused(world: World) -> None:
             _TASK,
         ],
         f"{_PAGE}-refused",
+        status=2,
     )
 
 
@@ -233,4 +234,5 @@ def test_a_swarm_is_refused_where_there_is_none(world: World) -> None:
             _TASK,
         ],
         f"{_PAGE}-noswarm",
+        status=2,
     )

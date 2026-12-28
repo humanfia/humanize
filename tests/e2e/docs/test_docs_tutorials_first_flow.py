@@ -175,7 +175,7 @@ def test_the_loop_takes_its_rounds(world: World) -> None:
 
 def test_a_param_the_flow_has_not_is_refused(world: World) -> None:
     _written(world, _ROUNDS)
-    shots.cli(_exec("round=3"), f"{_PAGE}-refused")
+    shots.cli(_exec("round=3"), f"{_PAGE}-refused", status=2)
 
 
 def test_the_flow_is_started_from_the_app(world: World) -> None:
@@ -208,14 +208,18 @@ def test_the_flow_is_started_from_the_app(world: World) -> None:
         reel.type(page, box, _TASK, per=len(_TASK), rest=0.9)
         box.press("Enter")
         page.wait_for_url(re.compile(r".*#/epics/[^/?]+$"))
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         page.locator("[data-hmz=epic-views]").get_by_role(
             "button", name="Graph"
         ).click()
         graph = page.locator("[data-hmz=graph]")
         expect(graph.get_by_text(re.compile(r"^working"))).to_have_count(1)
         reel.web(page, hold=2.2)
-        expect(page.get_by_role("button", name="Stop")).to_have_count(0)
+        expect(
+            page.get_by_role(
+                "button", name=re.compile(r"^(Force )?stop", re.IGNORECASE)
+            )
+        ).to_have_count(0)
         expect(page.get_by_text("Done", exact=True)).to_be_visible()
         reel.web(page, hold=4, poster=True)
         reel.save()

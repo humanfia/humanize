@@ -42,7 +42,7 @@ if TYPE_CHECKING:
         ReflectiveToolProtocol as ReflectiveTool,
     )
 
-__all__ = ["COMMAND", "PROTOCOL", "Toolbox", "serve"]
+__all__ = ["COMMAND", "PROTOCOL", "ToolFailed", "Toolbox", "serve"]
 
 #: What a CLI is told to run to reach the flow's tools: the `coganchor` a turn that takes
 #: callbacks finds first on its PATH (`coganchor(1)`, `--callbacks`).
@@ -58,6 +58,10 @@ _WHOSE = "humanize"
 
 #: What a JSON-RPC error is answered with, by the code the protocol gives each.
 _NO_METHOD, _BAD_PARAMS = -32601, -32602
+
+
+class ToolFailed(Exception):  # noqa: N818  -- what became of the tool, not of a turn
+    """Raised by a tool that failed where it was carried out, in the words the agent reads."""
 
 
 class Toolbox:
@@ -296,5 +300,7 @@ def _plainly(why: BaseException) -> str:
       The exception in one line, with its type where its message says nothing -- a
       `KeyError('task')` on its own is a line nobody can act on.
     """
+    if isinstance(why, ToolFailed):
+        return str(why)
     said = str(why).strip() or traceback.format_exception_only(why)[-1].strip()
     return f"{type(why).__name__}: {said}" if said != type(why).__name__ else said

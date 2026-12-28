@@ -1,0 +1,926 @@
+[
+  {
+    "name": "overview",
+    "about": "Every host going and every workspace: where to start looking.",
+    "takes": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "epics_list",
+    "about": "The epics written down, newest first, filtered.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "Which epics to list.",
+      "properties": {
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The workspace, as a whole path; your scope's where left out.",
+          "title": "Workspace"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only of this status.",
+          "title": "Status"
+        },
+        "flow": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only of this flow.",
+          "title": "Flow"
+        },
+        "q": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only those matching this.",
+          "title": "Q"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Skip this many.",
+          "title": "Offset"
+        },
+        "limit": {
+          "default": 20,
+          "description": "At most this many.",
+          "maximum": 200,
+          "minimum": 1,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "title": "Listing",
+      "type": "object"
+    }
+  },
+  {
+    "name": "epic_view",
+    "about": "One epic: its flow, task, state, agents and sessions.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "One epic, by its epic name.",
+      "properties": {
+        "name": {
+          "description": "The epic's name, as epics_list says it.",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Named",
+      "type": "object"
+    }
+  },
+  {
+    "name": "transcript_read",
+    "about": "An epic's transcripts, every session's.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "One epic, by its epic name.",
+      "properties": {
+        "name": {
+          "description": "The epic's name, as epics_list says it.",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Named",
+      "type": "object"
+    }
+  },
+  {
+    "name": "trace_read",
+    "about": "An epic's timeline of flow calls and turns.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "One epic, by its epic name.",
+      "properties": {
+        "name": {
+          "description": "The epic's name, as epics_list says it.",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Named",
+      "type": "object"
+    }
+  },
+  {
+    "name": "usage",
+    "about": "What epics spent, by day and by flow.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "Whose spending, over how long.",
+      "properties": {
+        "days": {
+          "anyOf": [
+            {
+              "maximum": 365,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Days back.",
+          "title": "Days"
+        },
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The workspace, as a whole path; your scope's where left out.",
+          "title": "Workspace"
+        }
+      },
+      "title": "Spending",
+      "type": "object"
+    }
+  },
+  {
+    "name": "ask_session",
+    "about": "Asks one session of the epic on a host a side question; the epic never sees it.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "A side question of one session of the epic on a host.",
+      "properties": {
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The workspace, as a whole path; your scope's where left out.",
+          "title": "Workspace"
+        },
+        "slot": {
+          "default": "",
+          "description": "The host's slot: \"\" for the workspace's own, chat:<hex>, exec:<hex>.",
+          "title": "Slot",
+          "type": "string"
+        },
+        "key": {
+          "description": "The session, <agent>/<n>, as epic_view says it.",
+          "title": "Key",
+          "type": "string"
+        },
+        "question": {
+          "description": "What to ask it.",
+          "title": "Question",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "question"
+      ],
+      "title": "Asking",
+      "type": "object"
+    }
+  },
+  {
+    "name": "say",
+    "about": "Says a line to the epic going on a host.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "A line said to the epic on a host.",
+      "properties": {
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The workspace, as a whole path; your scope's where left out.",
+          "title": "Workspace"
+        },
+        "slot": {
+          "default": "",
+          "description": "The host's slot: \"\" for the workspace's own, chat:<hex>, exec:<hex>.",
+          "title": "Slot",
+          "type": "string"
+        },
+        "text": {
+          "description": "What to say.",
+          "title": "Text",
+          "type": "string"
+        },
+        "to": {
+          "default": "",
+          "description": "Whom: \"\" for the run, or outworlder:<role>.",
+          "title": "To",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "Saying",
+      "type": "object"
+    }
+  },
+  {
+    "name": "answer",
+    "about": "Answers a question the epic on a host waits on.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "An answer to a question the epic on a host waits on.",
+      "properties": {
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The workspace, as a whole path; your scope's where left out.",
+          "title": "Workspace"
+        },
+        "slot": {
+          "default": "",
+          "description": "The host's slot: \"\" for the workspace's own, chat:<hex>, exec:<hex>.",
+          "title": "Slot",
+          "type": "string"
+        },
+        "question": {
+          "default": "",
+          "description": "The question's id.",
+          "title": "Question",
+          "type": "string"
+        },
+        "text": {
+          "description": "The answer.",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "Answering",
+      "type": "object"
+    }
+  },
+  {
+    "name": "start",
+    "about": "Starts an epic on a host.",
+    "takes": {
+      "$defs": {
+        "Mapping": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "contentMediaType": "application/json",
+              "contentSchema": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "description": "An epic to start.",
+      "properties": {
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The workspace, as a whole path; your scope's where left out.",
+          "title": "Workspace"
+        },
+        "slot": {
+          "default": "exec:",
+          "description": "The host: \"exec:\" for a new one of its own.",
+          "title": "Slot",
+          "type": "string"
+        },
+        "flow": {
+          "description": "The flow, as `hmz run -f` names it.",
+          "title": "Flow",
+          "type": "string"
+        },
+        "task": {
+          "default": "",
+          "description": "What it is asked to do.",
+          "title": "Task",
+          "type": "string"
+        },
+        "agents": {
+          "$ref": "#/$defs/Mapping",
+          "description": "Agent spec by role."
+        },
+        "envs": {
+          "$ref": "#/$defs/Mapping",
+          "description": "Environment spec by role."
+        },
+        "params": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Mapping"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its params."
+        },
+        "budget": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Mapping"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Its budget: cost, duration, output_tokens."
+        }
+      },
+      "required": [
+        "flow"
+      ],
+      "title": "Starting",
+      "type": "object"
+    }
+  },
+  {
+    "name": "stop",
+    "about": "Stops the epic going on a host, or forces one stopping.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "The epic on a host to stop.",
+      "properties": {
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The workspace, as a whole path; your scope's where left out.",
+          "title": "Workspace"
+        },
+        "slot": {
+          "default": "",
+          "description": "The host's slot: \"\" for the workspace's own, chat:<hex>, exec:<hex>.",
+          "title": "Slot",
+          "type": "string"
+        },
+        "force": {
+          "default": false,
+          "description": "Close the sessions of an epic already stopping.",
+          "title": "Force",
+          "type": "boolean"
+        }
+      },
+      "title": "Stopping",
+      "type": "object"
+    }
+  },
+  {
+    "name": "env_list",
+    "about": "The envs of the epic going on a host.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "A host, whose epic's envs are meant.",
+      "properties": {
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The workspace, as a whole path; your scope's where left out.",
+          "title": "Workspace"
+        },
+        "slot": {
+          "default": "",
+          "description": "The host's slot: \"\" for the workspace's own, chat:<hex>, exec:<hex>.",
+          "title": "Slot",
+          "type": "string"
+        }
+      },
+      "title": "Host",
+      "type": "object"
+    }
+  },
+  {
+    "name": "env_read",
+    "about": "Reads a file of an env of the epic on a host.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "A file of an env to read.",
+      "properties": {
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The workspace, as a whole path; your scope's where left out.",
+          "title": "Workspace"
+        },
+        "slot": {
+          "default": "",
+          "description": "The host's slot: \"\" for the workspace's own, chat:<hex>, exec:<hex>.",
+          "title": "Slot",
+          "type": "string"
+        },
+        "env": {
+          "description": "The env's role, as env_list says it.",
+          "title": "Env",
+          "type": "string"
+        },
+        "path": {
+          "description": "The file, relative to the env's workdir.",
+          "title": "Path",
+          "type": "string"
+        },
+        "offset": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "From byte.",
+          "title": "Offset"
+        },
+        "length": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "At most bytes.",
+          "title": "Length"
+        }
+      },
+      "required": [
+        "env",
+        "path"
+      ],
+      "title": "Reading",
+      "type": "object"
+    }
+  },
+  {
+    "name": "env_write",
+    "about": "Writes a file of an env of the epic on a host, whole.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "A file of an env to write, whole.",
+      "properties": {
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The workspace, as a whole path; your scope's where left out.",
+          "title": "Workspace"
+        },
+        "slot": {
+          "default": "",
+          "description": "The host's slot: \"\" for the workspace's own, chat:<hex>, exec:<hex>.",
+          "title": "Slot",
+          "type": "string"
+        },
+        "env": {
+          "description": "The env's role.",
+          "title": "Env",
+          "type": "string"
+        },
+        "path": {
+          "description": "The file, relative to the env's workdir.",
+          "title": "Path",
+          "type": "string"
+        },
+        "text": {
+          "description": "What it holds.",
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "env",
+        "path",
+        "text"
+      ],
+      "title": "Writing",
+      "type": "object"
+    }
+  },
+  {
+    "name": "env_exec",
+    "about": "Runs a command in an env of the epic on a host.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "A command to run in an env's workdir.",
+      "properties": {
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The workspace, as a whole path; your scope's where left out.",
+          "title": "Workspace"
+        },
+        "slot": {
+          "default": "",
+          "description": "The host's slot: \"\" for the workspace's own, chat:<hex>, exec:<hex>.",
+          "title": "Slot",
+          "type": "string"
+        },
+        "env": {
+          "description": "The env's role.",
+          "title": "Env",
+          "type": "string"
+        },
+        "argv": {
+          "description": "The program and its arguments.",
+          "items": {
+            "type": "string"
+          },
+          "title": "Argv",
+          "type": "array"
+        },
+        "seconds": {
+          "anyOf": [
+            {
+              "maximum": 3600,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Killed after this long.",
+          "title": "Seconds"
+        }
+      },
+      "required": [
+        "env",
+        "argv"
+      ],
+      "title": "Running",
+      "type": "object"
+    }
+  },
+  {
+    "name": "env_grep",
+    "about": "Searches the files of an env of the epic on a host.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "What to search an env's files for.",
+      "properties": {
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The workspace, as a whole path; your scope's where left out.",
+          "title": "Workspace"
+        },
+        "slot": {
+          "default": "",
+          "description": "The host's slot: \"\" for the workspace's own, chat:<hex>, exec:<hex>.",
+          "title": "Slot",
+          "type": "string"
+        },
+        "env": {
+          "description": "The env's role.",
+          "title": "Env",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "A POSIX extended regular expression.",
+          "title": "Pattern",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Under this path.",
+          "title": "Path"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "maximum": 2000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Most.",
+          "title": "Limit"
+        }
+      },
+      "required": [
+        "env",
+        "pattern"
+      ],
+      "title": "Searching",
+      "type": "object"
+    }
+  },
+  {
+    "name": "settings_get",
+    "about": "The settings of the machine and of a workspace.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "Whose settings.",
+      "properties": {
+        "workspace": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The workspace, as a whole path; your scope's where left out.",
+          "title": "Workspace"
+        }
+      },
+      "title": "Settings",
+      "type": "object"
+    }
+  },
+  {
+    "name": "settings_set",
+    "about": "Writes settings.",
+    "takes": {
+      "$defs": {
+        "Mapping": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "contentMediaType": "application/json",
+              "contentSchema": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "description": "Settings to write.",
+      "properties": {
+        "values": {
+          "$ref": "#/$defs/Mapping",
+          "description": "The settings.set params to write, e.g. {\"details\": true}."
+        }
+      },
+      "required": [
+        "values"
+      ],
+      "title": "Setting",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nous_list",
+    "about": "Every nous.",
+    "takes": {
+      "type": "object",
+      "properties": {}
+    }
+  },
+  {
+    "name": "nous_set",
+    "about": "Writes a nous, whole.",
+    "takes": {
+      "$defs": {
+        "Mapping": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "contentMediaType": "application/json",
+              "contentSchema": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "description": "A nous to write, whole.",
+      "properties": {
+        "name": {
+          "description": "Its name.",
+          "title": "Name",
+          "type": "string"
+        },
+        "values": {
+          "$ref": "#/$defs/Mapping",
+          "description": "The rest of nous.set: graph, then, tries, policy, timeout."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "Nous",
+      "type": "object"
+    }
+  },
+  {
+    "name": "hmz_methods",
+    "about": "Every daemon method there is to call with hmz_call: what each takes, and whether it writes.",
+    "takes": {
+      "additionalProperties": false,
+      "description": "Which methods to list.",
+      "properties": {
+        "prefix": {
+          "default": "",
+          "description": "Only those starting so.",
+          "title": "Prefix",
+          "type": "string"
+        }
+      },
+      "title": "Methods",
+      "type": "object"
+    }
+  },
+  {
+    "name": "hmz_call",
+    "about": "Calls any daemon method your reach allows, by name, with its params; a refusal says why.",
+    "takes": {
+      "$defs": {
+        "Mapping": {
+          "anyOf": [
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "contentMediaType": "application/json",
+              "contentSchema": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "description": "One method to call.",
+      "properties": {
+        "method": {
+          "description": "The method, as hmz_methods lists it.",
+          "title": "Method",
+          "type": "string"
+        },
+        "params": {
+          "$ref": "#/$defs/Mapping",
+          "description": "Its params, by name."
+        }
+      },
+      "required": [
+        "method"
+      ],
+      "title": "Calling",
+      "type": "object"
+    }
+  }
+]

@@ -14,15 +14,16 @@ import shlex
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from hmz.cli.service import service
-from hmz.daemon._internal import where
-from hmz.daemon._internal.model import Refused
-from hmz.daemon._internal.reach import local
-from hmz.runtime import Hmz
+from hmz.sdk._internal import where
+from hmz.sdk._internal.model import Refused
+from hmz.sdk._internal.reach import local
+from tests.support import daemons
 from tests.support.doubles_daemon import (
     hosting,
     login_shell,
@@ -31,10 +32,10 @@ from tests.support.doubles_daemon import (
     written,
 )
 from tests.support.homes import BASES
+from tests.support.kept import Settings
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 pytestmark = pytest.mark.timeout(90)
 
@@ -108,8 +109,11 @@ def test_a_daemon_served_with_no_terminal_hands_its_hosts_the_login_shells_envir
             (home / ".cshrc").write_text(
                 'echo "a profile that talks"\nif ( $?prompt ) setenv RC_VALUE bar\n'
             )
+            # With this Python's programs: a daemon built in a checkout has no `python3` beside
+            # it, as an installed one has, and finds one by the `hmz` on `PATH`.
+            ours = Path(sys.executable).parent
             (home / ".login").write_text(
-                'setenv FOO "$RC_VALUE"\nset path = ( /opt/login/bin )\n'
+                f'setenv FOO "$RC_VALUE"\nset path = ( /opt/login/bin "{ours}" )\n'
                 'setenv XDG_DATA_DIRS "$HOME/share"\nsetenv XDG_CONFIG_DIRS "$HOME/etc"\n'
                 'setenv TMPDIR "$HOME"\n'
             )
@@ -125,7 +129,7 @@ def test_a_daemon_served_with_no_terminal_hands_its_hosts_the_login_shells_envir
     monkeypatch.delenv("HUMANIZE_HOME", raising=False)
     monkeypatch.delenv("XDG_DATA_DIRS", raising=False)
     bare = {
-        "PATH": "/usr/bin:/bin",
+        "PATH": daemons.path("/usr/bin", "/bin"),
         "SHELL": shell,
         **{
             name: value
@@ -185,7 +189,8 @@ def test_installed_service_keeps_the_installers_locations(
     monkeypatch.setenv("XDG_CACHE_HOME", "")
     monkeypatch.delenv("HUMANIZE_HOME", raising=False)
     monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
-    expected = {name: os.environ[name] for name in (*BASES, "TMPDIR")}
+    # And the `PATH`, on which what the service starts is found (hmz-service(1)).
+    expected = {name: os.environ[name] for name in (*BASES, "TMPDIR", "PATH")}
     absent = {"HUMANIZE_HOME", "XDG_RUNTIME_DIR"}
     program = tmp_path / 'hmz=tool ${HOME} %n "quoted"'
     program.write_text("#!/bin/sh\n")
@@ -287,7 +292,7 @@ def test_a_start_remembering_writes_the_set_up_down_first(workspace: Path) -> No
             }
         )
         assert until((workspace / "environ.json").exists)
-    assert Hmz(workspace).settings.budget("@local/environ")["cost"] == 2
+    assert Settings(workspace).budget("@local/environ")["cost"] == 2
 
 
 def test_a_start_refused_leaves_the_set_up_there_was(workspace: Path) -> None:
@@ -308,4 +313,4 @@ def test_a_start_refused_leaves_the_set_up_there_was(workspace: Path) -> None:
             Refused, match=r"an exec host runs one epic|a flow is already running"
         ):
             link.asked(start(3))
-    assert Hmz(workspace).settings.budget("@local/environ")["cost"] == 2
+    assert Settings(workspace).budget("@local/environ")["cost"] == 2

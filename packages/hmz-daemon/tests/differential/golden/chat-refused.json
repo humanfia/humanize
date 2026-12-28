@@ -1,0 +1,782 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ."
+   },
+   "method": "chat.get",
+   "params": {
+    "chat": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ."
+   },
+   "method": "chat.rename",
+   "params": {
+    "chat": "",
+    "title": "x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ."
+   },
+   "method": "chat.archive",
+   "params": {
+    "chat": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ."
+   },
+   "method": "chat.unarchive",
+   "params": {
+    "chat": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ."
+   },
+   "method": "chat.fork",
+   "params": {
+    "chat": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ."
+   },
+   "method": "chat.backup",
+   "params": {
+    "chat": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ."
+   },
+   "method": "chat.delete",
+   "params": {
+    "chat": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ."
+   },
+   "method": "chat.agent",
+   "params": {
+    "agent": "claude/x",
+    "chat": ""
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat nope."
+   },
+   "method": "chat.get",
+   "params": {
+    "chat": "nope"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat nope."
+   },
+   "method": "chat.rename",
+   "params": {
+    "chat": "nope",
+    "title": "x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat nope."
+   },
+   "method": "chat.archive",
+   "params": {
+    "chat": "nope"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat nope."
+   },
+   "method": "chat.unarchive",
+   "params": {
+    "chat": "nope"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat nope."
+   },
+   "method": "chat.fork",
+   "params": {
+    "chat": "nope"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat nope."
+   },
+   "method": "chat.backup",
+   "params": {
+    "chat": "nope"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat nope."
+   },
+   "method": "chat.delete",
+   "params": {
+    "chat": "nope"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat nope."
+   },
+   "method": "chat.agent",
+   "params": {
+    "agent": "claude/x",
+    "chat": "nope"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ../x."
+   },
+   "method": "chat.get",
+   "params": {
+    "chat": "../x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ../x."
+   },
+   "method": "chat.rename",
+   "params": {
+    "chat": "../x",
+    "title": "x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ../x."
+   },
+   "method": "chat.archive",
+   "params": {
+    "chat": "../x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ../x."
+   },
+   "method": "chat.unarchive",
+   "params": {
+    "chat": "../x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ../x."
+   },
+   "method": "chat.fork",
+   "params": {
+    "chat": "../x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ../x."
+   },
+   "method": "chat.backup",
+   "params": {
+    "chat": "../x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ../x."
+   },
+   "method": "chat.delete",
+   "params": {
+    "chat": "../x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat ../x."
+   },
+   "method": "chat.agent",
+   "params": {
+    "agent": "claude/x",
+    "chat": "../x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat <stamp 1>."
+   },
+   "method": "chat.get",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat <stamp 1>."
+   },
+   "method": "chat.rename",
+   "params": {
+    "chat": "<stamp 1>",
+    "title": "x"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat <stamp 1>."
+   },
+   "method": "chat.archive",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat <stamp 1>."
+   },
+   "method": "chat.unarchive",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat <stamp 1>."
+   },
+   "method": "chat.fork",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat <stamp 1>."
+   },
+   "method": "chat.backup",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat <stamp 1>."
+   },
+   "method": "chat.delete",
+   "params": {
+    "chat": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no chat <stamp 1>."
+   },
+   "method": "chat.agent",
+   "params": {
+    "agent": "claude/x",
+    "chat": "<stamp 1>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "There is no backup target: add one in Settings."
+   },
+   "method": "chat.backup",
+   "params": {
+    "chat": "<stamp 2>"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "No backup target is named nope."
+   },
+   "method": "chat.backup",
+   "params": {
+    "chat": "<stamp 2>",
+    "to": [
+     "nope"
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no directory <root>/nowhere."
+   },
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "task": "x",
+    "workspace": "<root>/nowhere"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a chat starts with something said"
+   },
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "task": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "permission is read-only, workspace-write or danger-full-access"
+   },
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "permission": "root",
+    "task": "x",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "prefer is native or flow"
+   },
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "prefer": "both",
+    "task": "x",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "exec: is not a chat slot."
+   },
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "slot": "exec:",
+    "task": "x",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'workspace=nope@x': 'nope' is not a driver; one of apple-container, docker, local, slurm, ssh, swarm"
+   },
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "env": "nope@x",
+    "task": "x",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "-e 'workspace=ssh@': an @ is written only before a provider; write workspace=ssh/<workdir>"
+   },
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "env": "ssh@",
+    "task": "x",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "nope is not a chat of <root>/project."
+   },
+   "method": "chat.start",
+   "params": {
+    "agent": "claude/claude-haiku-4-5",
+    "resume": "nope",
+    "task": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "(the workspace) is not a chat slot."
+   },
+   "method": "chat.commands",
+   "params": {
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "(the workspace) is not a chat slot."
+   },
+   "method": "chat.set",
+   "params": {
+    "prefer": "flow",
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "(the workspace) is not a chat slot."
+   },
+   "method": "chat.move",
+   "params": {
+    "env": "local/srv",
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "(the workspace) is not a chat slot."
+   },
+   "method": "chat.stop",
+   "params": {
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "(the workspace) is not a chat slot."
+   },
+   "method": "chat.say",
+   "params": {
+    "slot": "",
+    "text": "x",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "no runs are held in <root>/project for chat:abc"
+   },
+   "method": "chat.commands",
+   "params": {
+    "slot": "chat:abc",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "no runs are held in <root>/project for chat:abc"
+   },
+   "method": "chat.set",
+   "params": {
+    "prefer": "flow",
+    "slot": "chat:abc",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "no runs are held in <root>/project for chat:abc"
+   },
+   "method": "chat.move",
+   "params": {
+    "env": "local/srv",
+    "slot": "chat:abc",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "no runs are held in <root>/project for chat:abc"
+   },
+   "method": "chat.stop",
+   "params": {
+    "slot": "chat:abc",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "no runs are held in <root>/project for chat:abc"
+   },
+   "method": "chat.say",
+   "params": {
+    "slot": "chat:abc",
+    "text": "x",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "exec:abc is not a chat slot."
+   },
+   "method": "chat.commands",
+   "params": {
+    "slot": "exec:abc",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "exec:abc is not a chat slot."
+   },
+   "method": "chat.set",
+   "params": {
+    "prefer": "flow",
+    "slot": "exec:abc",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "exec:abc is not a chat slot."
+   },
+   "method": "chat.move",
+   "params": {
+    "env": "local/srv",
+    "slot": "exec:abc",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "exec:abc is not a chat slot."
+   },
+   "method": "chat.stop",
+   "params": {
+    "slot": "exec:abc",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "exec:abc is not a chat slot."
+   },
+   "method": "chat.say",
+   "params": {
+    "slot": "exec:abc",
+    "text": "x",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nope is not a slot."
+   },
+   "method": "chat.commands",
+   "params": {
+    "slot": "nope",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nope is not a slot."
+   },
+   "method": "chat.set",
+   "params": {
+    "prefer": "flow",
+    "slot": "nope",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nope is not a slot."
+   },
+   "method": "chat.move",
+   "params": {
+    "env": "local/srv",
+    "slot": "nope",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nope is not a slot."
+   },
+   "method": "chat.stop",
+   "params": {
+    "slot": "nope",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "nope is not a slot."
+   },
+   "method": "chat.say",
+   "params": {
+    "slot": "nope",
+    "text": "x",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/chats/<root>-project/<stamp 2>/chat.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"task\": \"one\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"agents\": [{\"agent\": \"assistant\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"Otter\"}]}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\"}\n"
+  }
+ },
+ "told": []
+}

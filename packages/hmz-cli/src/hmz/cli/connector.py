@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-import argparse
+import errno
+import itertools
 import json
 import os
 import subprocess
@@ -11,12 +12,20 @@ from typing import Final
 
 from hmz.cli._internal.reach import connector as connector_bin
 
-from .tree import DONE, MISSING, UNREAD
+from .parsing import HELP, Parser, asks_help
+from .tree import DONE, MISSING, REFUSED, UNREAD
 
 __all__ = ["KNOWN_CONNECTORS", "connector", "missing_connector"]
 
 #: Transport subcommands supported by the standalone `hmz-connector` binary.
 KNOWN_CONNECTORS: Final[tuple[str, ...]] = ("stdio", "tcp", "p2p")
+
+#: What follows `stdio` where it is this machine's controller that is reached.
+_HERE: Final[tuple[list[str], ...]] = ([], ["--route", "unix:"], ["--route=unix:"])
+
+
+#: The options every command takes, which are this one's: the program has none of them.
+_OURS: Final = ("--no-color", "-q", "--quiet", "-v", "--verbose")
 
 
 def missing_connector(command: str, *, as_json: bool = False) -> int:
@@ -36,7 +45,7 @@ def missing_connector(command: str, *, as_json: bool = False) -> int:
 
 
 def _list(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz connector list",
         allow_abbrev=False,
         description="List available transport connectors.",
@@ -69,6 +78,35 @@ def _list(argv: list[str]) -> int:
         status = f"installed ({binary_str})" if item["installed"] else "not installed"
         print(f"{item['kind']:<8s} {status}")
     return DONE
+
+
+def _unstarted() -> str | None:
+    """Has this machine's controller run, started where none is; why it does not, or None."""
+    from hmz.cli._internal.reach import local
+
+    try:
+        local.start()
+    except OSError as why:
+        # One of an older Humanize is there, and what it answers is between it and the client.
+        if why.errno != errno.EADDRINUSE:
+            return str(why)
+    return None
+
+
+def _passed_on(words: list[str]) -> list[str]:
+    """What of a line is the program's: all but the options every command of hmz takes."""
+    left: list[str] = []
+    each = iter(words)
+    for word in each:
+        if word == "--":
+            return [*left, word, *each]
+        if word == "--route":
+            left += [word, *itertools.islice(each, 1)]
+        elif asks_help(word):
+            left.append(word if word in HELP else "-h")
+        elif word not in _OURS:
+            left.append(word)
+    return left
 
 
 def _help_text() -> str:
@@ -105,10 +143,15 @@ def connector(argv: list[str]) -> int:
     if binary is None:
         return missing_connector(f"connector {kind}", as_json="--json" in rest)
 
+    rest = _passed_on(rest)
     env = dict(os.environ)
-    env.setdefault("HMZ_PYTHON", sys.executable)
+    if not env.get("HMZ_PYTHON"):
+        env["HMZ_PYTHON_FOUND"] = sys.executable
     argv_exec = [str(binary), kind, *rest]
     try:
+        if kind == "stdio" and rest in _HERE and (why := _unstarted()) is not None:
+            print(f"hmz: the daemon cannot be reached: {why}", file=sys.stderr)
+            return REFUSED
         if os.name == "posix":
             os.execve(str(binary), argv_exec, env)  # noqa: S606
             return DONE

@@ -47,8 +47,7 @@ __all__ = [
 ]
 
 
-#: The version of the timeline document this draws (`hmz.runtime.tracing.timeline.VERSION`,
-#: which the interface does not import: it reads the runs through `hmz.daemon`).
+#: The version of the timeline document this draws, as the daemon says it.
 _VERSION = 1
 
 

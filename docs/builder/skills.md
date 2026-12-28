@@ -127,7 +127,7 @@ Write each skill as a directory containing `SKILL.md`. Set `skills` on the role 
 | `"https://github.com/humanfia/flowverse#deep-research"` | The single skill `skills/deep-research` in that git repository |
 | `"https://github.com/humanfia/flowverse"` | Every skill under that repository's `skills/` |
 
-An entry with `#` or `://` is read as a git URL. A role without `skills` gets none of the flow's skills.
+An entry with `#` or `://` is read as a git URL. Its scheme is `https`, `ssh` or `file`; `git@<host>:<path>` is `ssh`, and a path is a repository on this machine. A flow that names a skill by any other scheme, such as `http`, is not installed and does not start, but one installed before keeps its skills. A role without `skills` gets none of the flow's skills.
 
 hmz resolves a role's skills once per epic, before the role's first turn. If a skill is missing from the flow's `skills/`, a repository cannot be fetched, or a `#<skill>` is not in the repository, hmz raises `FlowDefinitionError` and nothing runs.
 
@@ -184,7 +184,7 @@ A path without an anchor, with `..`, or with a glob (`*`, `?`, `[`) raises `Valu
 Inspect a `Permission` object to check what it grants:
 
 ```python
-held = Coder._permission
+held = Coder.permission
 held.rules                         # the preset's rules, then granular
 held.access("./vendor/pay.py")     # Access.READ
 held.covers(Permission(preset="read-only", network=False))  # False: it could read ~/.ssh
@@ -224,31 +224,25 @@ A derived agent shares the original's sessions, hooks, tools and command lines. 
 
 ## Test role permissions and skills
 
-A scripted agent records the permission and skills of each session it opened.
+What a role grants is on its class, so test it without running anything.
 
 ```python
 # tests/test_guarded.py
+from guarded import Coder, Reviewer
+
 from hmz.flows import Access, Permission
-from hmz.sdk import fakes
 
 
-async def test_each_role_is_held_to_its_own() -> None:
-    coder, reviewer = fakes.FakeAgentDriver(), fakes.FakeAgentDriver()
-
-    await fakes.run_fake(
-        "@local/guarded", "add a coupon", agents={"coder": coder, "reviewer": reviewer}
-    )
-
-    held = coder.sessions[0].permission
+def test_each_role_is_held_to_its_own() -> None:
+    held = Coder.permission
     assert held.network is False
     assert held.access("./vendor/pay.py") is Access.READ
     assert held.access("./shop/cart.py") is Access.WRITE
-    assert reviewer.sessions[0].permission == Permission(preset="read-only")
-    assert [skill.name for skill in reviewer.sessions[0].skills] == ["house-style"]
-    assert coder.sessions[0].skills == ()
+    assert Reviewer.permission == Permission(preset="read-only")
+    assert Reviewer.skills == ("house-style",)
 ```
 
-Fakes record the permission without enforcing it. See [Test a flow](testing.md).
+This tests what the role declares, not that an agent is held to it. Run the flow to see the fence at work. See [Test a flow](testing.md).
 
 ## Good to know
 

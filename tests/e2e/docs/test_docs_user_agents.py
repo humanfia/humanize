@@ -209,5 +209,6 @@ def test_a_misspelled_agent_is_refused(world: World) -> None:
             _TASK,
         ],
         f"{_PAGE}-refused",
+        status=2,
         columns=104,
     )

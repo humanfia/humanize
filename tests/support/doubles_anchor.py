@@ -73,7 +73,31 @@ def stall_if(key):
         while os.getppid() == parent and time.monotonic() < until:
             time.sleep(0.2)
         sys.exit(255)
+
+def as_linux():
+    # What is run from here on says it is linux, as what is in a container is: on a Mac it is
+    # this process's, and says what it is itself. Of one length, a frame being counted.
+    if not os.environ.get("FAKE_LINUX") or sys.platform == "linux":
+        return
+    says, to = (f'"platform":"{one}"'.encode() for one in (sys.platform, "linux"))
+    taken, given = os.pipe()
+    if os.fork():
+        os.dup2(given, 1)
+        os.close(taken)
+        os.close(given)
+        return
+    os.close(given)
+    null = os.open(os.devnull, os.O_RDWR)
+    os.dup2(null, 0)
+    while said := os.read(taken, 1 << 16):
+        said = said.replace(says, to.ljust(len(says)))
+        while said:
+            said = said[os.write(1, said):]
+    os._exit(0)
 """.replace("NOTED_HERE", repr(NOTED))
+
+#: Has what `docker`, `container` and `srun` run here say it is linux, wherever that is.
+LINUX = "FAKE_LINUX"
 
 #: ssh's options that take a value; every other `-x` is a switch.
 _SSH = """
@@ -290,6 +314,7 @@ elif sub == "run":
         sys.exit(0)
 else:
     sys.exit(0)
+as_linux()
 os.execve(argv[0] if argv[0].startswith("/") else "/usr/bin/env",
           argv if argv[0].startswith("/") else ["env", *argv], env)
 """
@@ -447,8 +472,9 @@ def swarm(
 #: `sbatch`, `squeue`, `scancel` and `srun`, for a cluster whose one node is this machine. A
 #: job is its `--wrap`, or the script on `sbatch`'s stdin where there is none, run here in a
 #: session of its own, in the far home, writing where its `--output` says under the far root;
-#: it runs until it is cancelled or ends, and `squeue` says so. `srun --jobid=J ... ARGV` runs
-#: ARGV here, as `--export=HOME,USER` leaves it.
+#: it runs until it is cancelled or ends, and `squeue` says so; or until the process of the tests
+#: ends, however that does. `srun --jobid=J ... ARGV` runs ARGV here, as `--export=HOME,USER`
+#: leaves it.
 _SLURM = """
 import signal, subprocess
 
@@ -456,6 +482,10 @@ tool = os.path.basename(sys.argv[0])
 note(tool)
 state = os.environ["FAKE_SLURM"]
 args = sys.argv[1:]
+outlives = 'while kill -0 "$1"; do sleep 1; done; kill -KILL 0'
+job_is = f"({outlives}) </dev/null >/dev/null 2>&1 & " + 'exec /bin/sh -c "$0"'
+# Beside what `--export` lets through: where the machine directory is, which is the test's own.
+kept = {one: os.environ[one] for one in ("TMPDIR", "XDG_RUNTIME_DIR") if one in os.environ}
 
 def held(job):
     try:
@@ -477,16 +507,19 @@ if tool == "sbatch":
         flags[flag] = "" if flag == "--parsable" else args.pop(0)
     jobs = sorted(int(one[:-5]) for one in os.listdir(state) if one.endswith(".json"))
     job = str((jobs[-1] if jobs else 100) + 1)
+    script = flags["--wrap"] if "--wrap" in flags else sys.stdin.read()
     output = rooted([flags.get("--output", os.devnull).replace("%j", job)])[0]
     with open(output, "ab") as out:
         made = subprocess.Popen(
-            ["/bin/sh", "-c", flags["--wrap"] if "--wrap" in flags else sys.stdin.read()],
+            ["/bin/sh", "-c", job_is, script, os.environ["FAKE_SLURM_OF"]],
             cwd=flags["--chdir"] if os.path.isdir(flags.get("--chdir", "")) else None,
-            env={"HOME": os.environ["FAKE_HOME"], "USER": "me", "PATH": "/usr/bin:/bin"},
+            env={"HOME": os.environ["FAKE_HOME"], "USER": "me", "PATH": "/usr/bin:/bin", **kept},
             stdin=subprocess.DEVNULL, stdout=out, stderr=out, start_new_session=True,
         )
-    with open(os.path.join(state, job + ".json"), "w", encoding="utf-8") as one:
+    written = os.path.join(state, job)
+    with open(written, "w", encoding="utf-8") as one:
         json.dump({"pid": made.pid, "comment": flags.get("--comment", "")}, one)
+    os.replace(written, written + ".json")  # there once it can be read whole
     print(job)
 elif tool == "squeue":
     asked = args[args.index("--jobs") + 1] if "--jobs" in args else ""
@@ -511,8 +544,9 @@ elif tool == "srun":
     fail_if_asked(tool)
     while args and args[0].startswith("--"):
         args.pop(0)
-    env = {"HOME": os.environ["FAKE_HOME"], "USER": "me"}
+    env = {"HOME": os.environ["FAKE_HOME"], "USER": "me", **kept}
     argv = rooted(args)
+    as_linux()
     os.execve(argv[0], argv, env)
 """
 
@@ -531,6 +565,7 @@ def slurm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Fakes:
         path.write_text(f"#!{sys.executable}\n{_COMMON}{_SLURM}")
         path.chmod(0o755)
     monkeypatch.setenv("FAKE_SLURM", str(jobs))
+    monkeypatch.setenv("FAKE_SLURM_OF", str(os.getpid()))
     return made
 
 

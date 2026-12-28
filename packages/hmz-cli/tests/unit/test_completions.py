@@ -53,8 +53,9 @@ def test_bash_is_told_what_follows_each_command_and_which_options_take_a_value()
     script = completions.script("bash")
 
     assert (
-        "        '') under='old greet help'; options='-h --help --version'; valued='' ;;\n"
-        in script
+        "        '') under='old greet help'; options='--json -t --target --no-color -q --quiet "
+        "-v --verbose -w --workspace -y --yes -h --help --version'; "
+        "valued='-t --target -w --workspace' ;;\n" in script
     )
     assert "        greet) under=say; options='-h --help'; valued='' ;;\n" in script
     assert (
@@ -100,7 +101,8 @@ def test_fish_is_told_each_word_and_option_under_the_command_it_follows() -> Non
 
     assert "set -l nodes '' 'old' 'greet' 'greet say' 'help' " in script
     assert (
-        "set -l valued 'greet say -t' 'greet say --to' 'greet say --kind' "
+        "set -l valued '-t' '--target' '-w' '--workspace' "
+        "'greet say -t' 'greet say --to' 'greet say --kind' "
         "'greet say -t' 'greet say --target'\n" in script
     )
     assert (

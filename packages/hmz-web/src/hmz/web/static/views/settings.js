@@ -73,7 +73,7 @@ export function mount(root, { parts, query }) {
         .filter(([, one]) => one.group === group)
         // The dialog opens on the page it shows: its link has the focus.
         .map(([key, one]) => {
-          const link = h('a', { href: hash(`/settings/${key}`), 'aria-current': key === name ? 'page' : null, autofocus: key === name }, one.label)
+          const link = h('a', { href: hash(`/settings/${key}`), 'aria-current': key === name ? 'page' : null, 'data-first': key === name }, one.label)
           if (key === name) current = link
           return link
         }),

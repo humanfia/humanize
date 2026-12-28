@@ -1,0 +1,63 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "case": "not as it was",
+   "found": {
+    "run/hmz/daemon.json": "gone",
+    "run/hmz/daemon.sock": "gone",
+    "run/hmz/hosts/00.json": "gone",
+    "run/hmz/hosts/01.json": "gone",
+    "run/hmz/hosts/02.json": "gone",
+    "run/hmz/hosts/03.json": "gone",
+    "run/hmz/hosts/04.json": "gone",
+    "run/hmz/hosts/05.json": "gone",
+    "run/hmz/hosts/06.json": "gone",
+    "run/hmz/hosts/07.json": "gone",
+    "run/hmz/hosts/08.json": "gone",
+    "run/hmz/hosts/09.json": "gone",
+    "run/hmz/name": "new, -rw-------"
+   }
+  },
+  {
+   "case": "not as it was of the indexes of clones",
+   "found": {
+    "data/hmz/flowverses/more/clones/<hex 2>/.git/index": "written",
+    "data/hmz/flowverses/theirs/clones/<hex 3>/.git/index": "written",
+    "project/.git/index": "as it was",
+    "run/hmz/backup/own/.git/index": "as it was",
+    "run/hmz/pinned/<hex 4>/<hex 5>/.git/index": "as it was",
+    "srv/more/.git/index": "as it was",
+    "srv/theirs/.git/index": "as it was"
+   }
+  }
+ ],
+ "files": {
+  "data/hmz/flowverses/more/clones/<hex 2>/.git/index": {
+   "bytes": 489
+  },
+  "data/hmz/flowverses/theirs/clones/<hex 3>/.git/index": {
+   "bytes": 579
+  }
+ },
+ "told": []
+}

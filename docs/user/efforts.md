@@ -30,6 +30,7 @@ Efforts are listed from hardest to easiest.
 | `qwen`, `agy` | `max`, `xhigh`, `high`, `medium`, `low`, `none` |
 | `mcode` | `max`, `xhigh`, `high`, `medium`, `low` |
 | `opencode`, `mimo` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `none`; each model only the variants its catalogue entry lists |
+| `devin` | `max`, `xhigh`, `high`, `medium`, `low`, `minimal`, `none` |
 | `grok` | `xhigh`, `high`, `medium`, `low` |
 | `kimi` | `max`, `high`, `medium`, `low`, and each with `swarm` in front |
 | `dsh` | `max`, `high`, `low`, `off` |

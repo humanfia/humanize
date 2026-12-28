@@ -33,6 +33,7 @@ Call `hmz.run(flow, task, ...)` to have the machine's daemon check the epic, sta
 | `task` | Task description. |
 | `agents` | Mapping of agent roles to `-a` values (after `<role>=`). |
 | `envs` | Mapping of environment roles to `-e` values (after `<role>=`). |
+| `flow_env` | Where the flow itself runs, as `--flow-env` takes it. Defaults to this machine. |
 | `params` | Flow parameters as a mapping or model. Defaults to the flow's defaults. |
 | `budget` | Spending limit as a mapping or `Budget`. Required for every flow. |
 | `resume` | `True` to resume the newest epic of this flow here that no epic resumed yet, or an epic's name or directory to resume that one. An epic is resumed once. |
@@ -86,7 +87,7 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | `run.watch(fn)` | Every session event: agent name, session key, and event dictionary with `kind` and `text`. |
 | `run.opened(fn)` | Every opened session before its events: role, and an object with `key`, `role`, `agent`, `cli`, `model`, `person`, `env`, and `harness`. |
 | `run.noticed(fn)` | Every notice about the epic as text. |
-| `run.printed(fn)` | Every line printed during the epic as text. |
+| `run.printed(fn)` | Every line that the flow prints, or a coding agent's CLI writes to its standard error, as text. |
 
 | Method | What it does |
 | --- | --- |
@@ -104,7 +105,8 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | `backup`, `profile_flow`, `profile_environment` | Start options. |
 | `names` | Agent name for each agent role. |
 | `agents` | Open sessions, oldest first. |
-| `epic` | Epic directory, once created. |
+| `attempt` | What this start is called, known before anything is sent. |
+| `epic` | The epic's name, once it has one. |
 | `running` | Whether the epic is between `start()` and completion. |
 | `result`, `raised` | Return value or exception, once ended. |
 | `unreadable()` | Budget limits that nothing in this epic can enforce, in words. |
@@ -129,8 +131,10 @@ run.run()
 | was stopped | raises `asyncio.CancelledError` |
 | ran out of budget | raises the limit's `BudgetExceeded`: `DurationExceeded`, `CostExceeded` or `OutputTokensExceeded` |
 | was refused, at the start or as it ran | raises `Refused` with code 409; under strict cost caps, its `__cause__` is `CostUnknown` where a turn spent what could not be counted |
-| failed with an exception of `hmz.flows` | raises that class, such as `HarnessThrottled` |
+| failed with an exception of `hmz.flows` | raises one of the same name, such as `HarnessThrottled` |
 | failed otherwise, crashed, or its daemon went away | raises `RuntimeError` |
+
+The exceptions named after those of `hmz.flows` are classes of the SDK's own: `except hmz.flows.HarnessThrottled` does not catch one. Read `type(error).__name__`, or catch the built-in class it is too, such as `TimeoutError` for `DurationExceeded`.
 
 Because the daemon holds the epic, the epic appears in the app and continues even if your program exits.
 
@@ -209,9 +213,10 @@ print([one.name for one in hmz.nous.all()])
 | --- | --- |
 | `hmz.flows` | List available flows (`all`), read one's summary (`about`), inspect its roles and params (`declared`), check resumption support (`resumes`), copy it into the project (`fork`), and list the flow calls active in the daemon (`running`). |
 | `hmz.verses` | Manage flowverses (`all`, `nearest`, `find`, `add`, `fetch`, `remove`, `index`, `holds`, `edited`, `plain`, `whence`) and installed flows (`install`, `uninstall`, `installed`, `updates`). |
-| `hmz.accounts` | List accounts (`all`, `find`), inspect sign-in methods and requirements (`ways`, `way`, `wants`, `asks`), create, sign in or update accounts (`make`, `sign_in`, `correct`, `remove`), copy to compatible coding agents (`serves`, `copies`), parse `NAME=VALUE` lines (`env`), and read or refresh models (`models`, `asked`, `stale`, `ask`). The daemon holds every account; you get the names of an account's variables, never their values. |
+| `hmz.accounts` | List accounts (`all`, `find`), inspect sign-in methods and requirements (`ways`, `way`, `asks`), create, sign in or update accounts (`make`, `sign_in`, `correct`, `remove`), copy to compatible coding agents (`serves`, `copies`), parse `NAME=VALUE` lines (`env`), and read or refresh models (`models`, `asked`, `stale`, `ask`). The daemon holds every account; you get the names of an account's variables, never their values. |
 | `hmz.nous` | Read nous definitions (`all`, `rule`, `reads`, `entry`, `spec`), write them (`write`, `put`, `retrying`, `then`, `renamed`, `clear`), validate without writing (`check`, `checked`, `graph`, `shown`), and list wait policies, balance strategies, and fault classes (`default`, `policies`, `named`, `strategies`, `faults`). Every read and write goes through this machine's daemon. |
-| `hmz.runtimes` | List runtimes and the drivers they may be of (`kinds`, `drivers`, `all`, `find`), create or update them (`new`, `add`, `write`, `remove`), list what a driver finds on the daemon's machine (`discover`), and have the daemon test them (`check`). |
+| `hmz.machines` | List saved machines and the drivers they may be of (`kinds`, `drivers`, `all`, `find`), create or update them (`new`, `add`, `write`, `remove`), list what a driver finds on the daemon's machine (`discover`), and have the daemon test them (`check`). |
+| `hmz.env_drivers`, `hmz.harness_drivers` | List, install and remove drivers. |
 | `hmz.settings` | Read and write workspace and machine settings through the daemon (`get`, `set`, `forget`). `hmz.workspace` holds the project directory. |
 | `hmz.installed()` | List the coding agents installed on the daemon's machine, with their models. `hmz.installable()` lists those missing an extra, `hmz.adding(backend)` returns the install command, and `hmz.ready_to_open(backend)` checks whether one can be picked as the default agent without setup. |
 | `hmz.reports()` | Starts error reporting if consented, and returns whether reporting is active. |
@@ -252,7 +257,9 @@ Use `hmz.epics` to inspect epics by name. This machine's daemon answers every ca
 | `transcripts(epic)` | Everything each session said and did. Reads all logs, so it is slow. |
 | `timeline(epic)` | Trace data for the app's Exomyth view, without writing files. |
 | `traced(epic, output=None, start=None, end=None)` | Has the daemon gather a Chrome trace (into the epic's `traces/` by default, or to `output`) and returns its path and content. |
-| `bundled(epic, output=...)` | Writes a redacted `.hmzepic` archive and returns its path and manifest. |
+| `artifacts(epic)`, `artifact(epic, digest)` | The files the flow kept with `ctx.artifacts`, and the bytes of one. |
+| `attempt(attempt)` | Whether the start of that `Run.attempt` made an epic, and its name. |
+| `bundled(epic, output=..., artifacts=False)` | Writes a redacted `.hmzepic` archive, with the kept files' bytes where `artifacts` is `True`, and returns its path and manifest. |
 | `imported(archive)` | Imports a `.hmzepic` archive and returns the epic's name. |
 
 Use `hmz.backups` to manage git backup repositories. The daemon pushes and fetches:

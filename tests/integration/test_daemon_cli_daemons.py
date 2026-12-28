@@ -165,7 +165,7 @@ def served(tmp_path: Path) -> Iterator[_Served]:
             [
                 sys.executable,
                 "-c",
-                "from hmz.daemon._internal.places import machine; print(machine())",
+                "from hmz.sdk._internal.places import machine; print(machine())",
             ],
             env=there,
             capture_output=True,

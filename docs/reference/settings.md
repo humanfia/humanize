@@ -17,9 +17,9 @@ Humanize stores its settings in `~/.config/hmz/settings.toml`: `settings.toml` u
 | No null | TOML has no null: a key with no value is left out. A change that clears a key removes it. |
 | Unlisted keys | Preserved at the top level and inside workspace entries. |
 | Writing | One change per write. The writer locks `.settings.toml.lock`, re-reads the file, applies its change, writes a new file, and renames it into place. Concurrent changes are preserved, and so are comments beside keys the change leaves alone. |
-| Exists but unreadable or invalid TOML | Never overwritten. Fix or remove the file. |
+| Exists but unreadable or invalid TOML | Never overwritten. A change is refused with `<path> cannot be read: correct or remove it` until you do. |
 | `settings.yaml` from an earlier release | `hmz migrate` can convert it to `settings.toml` with mode `0600` and drop YAML nulls. The YAML file stays until you separately approve cleanup. An existing TOML file takes precedence. |
-| Failed write | A change to `nous`, `clis`, `daemons`, `notifications`, `listen`, `ice_servers`, or a runtime is refused with an error naming the file. Any other change stays in effect for the running process only, with no error. |
+| Failed write | The change is refused with an error naming the file, and does not take effect. |
 | Secrets | Account credentials are never stored here: accounts appear only as names after `@` and live elsewhere in the home; see [Files on disk](files.md). The file does hold the `secret` of each entry in `daemons` and each TURN `credential` in `ice_servers`. The secrets this machine's daemon accepts are not here: they are in `secrets.json`. |
 
 A writer waits up to 30 seconds for the lock, then writes without it.
@@ -91,10 +91,10 @@ use = "codex/gpt-5.6-sol"
 [clis]
 my-agent = ["my-agent", "--acp"]
 
-[runtimes.ssh]
+[machines.ssh]
 gpu-box = { host = "10.0.0.2", user = "alex" }
 
-[runtimes.slurm]
+[machines.slurm]
 hpc = { partition = "batch", time = "04:00:00", max_jobs = 8 }
 
 [backup]
@@ -124,13 +124,14 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `notifications` | mapping | all enabled | Notices shown by the terminal interface. See [`notifications`](#notifications). |
 | `tui` | mapping | defaults | Theme, appearance and language of the terminal interface. See [`tui`](#tui). |
 | `daemons` | list | `[]` | Remote daemons reachable by the terminal interface, `hmz run`, and the SDK. See [`daemons`](#daemons). |
-| `listen` | list of strings | `[]` | Listeners `hmz daemon serve` opens for this machine's daemon. See [`listen`](#listen). |
+| `listen` | list of strings | `[]` | Listeners `hmz serve` opens for this machine's daemon. See [`listen`](#listen). |
 | `ice_servers` | list | `[]` | STUN and TURN servers both ends of a `p2p` route use, on top of a built-in STUN list. See [`ice_servers`](#ice-servers). |
 | `sandbox` | mapping | see below | How this machine enforces agent permissions. Edited by hand only. See [`sandbox`](#sandbox). |
 | `envs.paired_terminals` | boolean | `false` | When `true`, lets a session authenticated by a secret (over `tcp` or `p2p`) open and type into an environment terminal. Local, SSH and WSL sessions always may. Edited by hand only. See [Files, changes and terminal](../user/environment-panels.md). |
 | `nous` | mapping | `{}` | Retries, fallback, and virtual nous. See [`nous`](#nous). |
 | `clis` | mapping | `{}` | Custom coding CLIs. See [`clis`](#clis). |
-| `runtimes` | mapping | `{}` | Saved machines where environments run. See [`runtimes`](#runtimes). |
+| `machines` | mapping | `{}` | Saved machines where environments run. See [`machines`](#machines). |
+| `runtimes` | mapping | `{}` | What `machines` was called before. Its entries are read where `machines` has none of the name, and move there with the next change of a machine. |
 | `backup` | mapping | no targets | Git repositories where epics are backed up. See [`backup`](#backup). |
 | `releases` | string or `false` | `"https://pypi.org/pypi/hmz/json"` | Where Humanize checks for its newest release, at most once every 24 hours: a URL (holding `://`) or a file path. `false` or `""` stops the check. Edited by hand only. |
 | `prices` | string or `false` | `"https://openllmprices.com/data/prices.json"` | Where the price list behind [cost](../user/usage.md) and money [budgets](../user/budgets.md) comes from, fetched at most once every 24 hours: a URL or a file path. `false` or `""` stops fetching. Edited by hand only. |
@@ -141,6 +142,7 @@ Every top-level key except `workspaces` applies to the whole machine.
 | `name` | string | your login name, else `somebody` | The name an interface attaches to a daemon under, as `<name>@<kind>`. Edited by hand only. |
 | `ssh_reuse` | boolean | `true` | With `false`, each SSH command opens its own connection, even if the target or SSH config specifies a control socket. With `true`, Humanize honors the host’s configured `ControlPath` and otherwise supplies a private socket with `ControlMaster=auto` and `ControlPersist=120`. Target options take precedence. An explicit target `ControlPath` (including `none`) or `ControlMaster=no` or `false` suppresses the private socket. Edited by hand only. |
 | `coganchor` | string | the build shipped in the package | Path of a `coganchor` binary to run on this machine. Other machines still get the packaged builds. Ignored when it names no file. Edited by hand only. |
+| `connector` | string | the one on `PATH` | Path of the `hmz-connector` program to run. Ignored when it names no file. Edited by hand only. See [Install the connector](../user/install.md#install-the-connector). |
 | `spelling` | integer | absent | Format version for environment specs in this file. A file without it, or with any other value, has its environment specs read in the current spelling, and the next write writes them so and sets it to `2`. Do not edit. |
 
 Set **Details**, **Harness sessions**, and **Error reports** in **Settings > General** in the app, or with `/settings general` in the terminal.
@@ -188,14 +190,14 @@ Entries with unknown keys, invalid values, or duplicate names are ignored and re
 
 ### `listen` {#listen}
 
-Each item is a listener spec, which the network connector of `hmz daemon serve`, or of the service `hmz daemon install` writes, opens for this machine's daemon, beside those its `--listen` flags name. A daemon started on demand opens none. With the setting empty and no `--listen`, the daemon is reached only on its local socket.
+Each item is a listener spec, which the network connector of `hmz serve`, or of the service `hmz service install` writes, opens for this machine's daemon, beside those its `--listen` flags name. A daemon started on demand opens none. With the setting empty and no `--listen`, the daemon is reached only on its local socket.
 
 | Spec | Listener |
 | --- | --- |
 | `tcp://<address>:<port>` | TCP, under TLS with a secret |
-| `p2p` | The signalling rooms of every secret; requires the `p2p` extra |
+| `p2p` | The signalling rooms of every secret |
 
-Port `0` selects any free port. Invalid specs are skipped and said on the standard error of `hmz daemon serve`. A listener opens only while the daemon has at least one secret; make one with `hmz secret create <name>`. Of a `listen` v0.3.0 wrote, only the `tcp` items are kept. See [The daemon](../user/daemon.md).
+Port `0` selects any free port. A listener needs the [`hmz-connector`](../user/install.md#install-the-connector) program, and invalid specs are skipped. `hmz serve` reads the setting as it starts. A listener opens only while the daemon has at least one secret; make one with `hmz secret create <name>`. Of a `listen` v0.3.0 wrote, only the `tcp` items are kept. See [The daemon](../user/daemon.md).
 
 ### `ice_servers` {#ice-servers}
 
@@ -305,9 +307,9 @@ Editing a CLI in the interfaces preserves `hosts` and `state`.
 
 Humanize fixes two kinds of mistakes in it: a key one typo away from `command`, `hosts` or `state` (such as `host`) is renamed, and a `hosts` or `state` written as one string becomes a list of that string. Reading the file never changes it: an entry is read fixed, and the next write of the file, of any setting, writes it fixed and logs each fix. Any other mistake is not fixed: a command that is not a non-empty list (a command written as one string included), an unknown key, or a `hosts` or `state` that is not a list. That entry is ignored and logged as an error, and naming that CLI, as in `-a my-agent/MODEL`, fails with an error that names the file and the mistake.
 
-## `runtimes`
+## `machines`
 
-Saved machines under `runtimes.<driver>.<name>`. `<driver>` is the id of any env driver but `local`: Humanize's own `ssh`, `docker`, `swarm`, `apple-container` and `slurm`, or one installed as a package. Every driver's runtimes are the same table: the fields of the driver's own `Config`, plus Humanize's `workdir` and `fallback`. The driver's `Config` checks its fields, through the host the driver runs in, when a runtime is written, checked or used. `hmz runtime drivers` and the daemon's `runtimes.drivers` give each driver's fields as a JSON Schema. A driver's runtimes are kept, never used, while it is not installed. `<name>` starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. An entry that is not a table, or whose `workdir` or `fallback` is invalid, is ignored. The fields `harness` and `affinity`, which earlier releases saved, are ignored if present and dropped on the next write. See [Runtimes: servers, containers and clusters](../user/runtimes.md) and [Environments and runtimes](environments.md).
+Saved machines under `machines.<driver>.<name>`, which earlier releases kept under `runtimes`. An earlier release reads only `runtimes`, so it does not see the machines once they have moved. `<driver>` is the id of any env driver but `local`: Humanize's own `ssh`, `docker`, `swarm`, `apple-container` and `slurm`, or one installed as a package. Every driver's runtimes are the same table: the fields of the driver's own `Config`, plus Humanize's `workdir`, `fallback` and `auto`. The driver's `Config` checks its fields, through the host the driver runs in, when a runtime is written, checked or used. `hmz machine drivers` and the daemon's `machines.drivers` give each driver's fields as a JSON Schema. A driver's runtimes are kept, never used, while it is not installed. `<name>` starts with a letter or digit, followed by letters, digits, `.`, `_`, or `-`. An entry that is not a table, or whose `workdir` or `fallback` is invalid, is ignored. The fields `harness` and `affinity`, which earlier releases saved, are ignored if present and dropped on the next write. See [Runtimes: servers, containers and clusters](../user/runtimes.md) and [Environments and runtimes](environments.md).
 
 Every runtime has these fields:
 
@@ -315,6 +317,7 @@ Every runtime has these fields:
 | --- | --- | --- | --- |
 | `workdir` | string | `""` | Default working directory when the environment spec omits one: empty, `~`, absolute path, or starting with `~/`. |
 | `fallback` | list of strings | `[]` | Runtimes tried in order if this runtime cannot host an environment, each as `<driver>:<name>`, `<driver>` any env driver's id; one of a driver not installed is skipped. |
+| `auto` | boolean | `false` | Whether the machine may be picked where a flow's role or `--flow-env` names none. |
 
 The rest are the driver's. Humanize's own drivers take the fields below, and also keep `made`: `typed`, or `imported` for SSH runtimes read from an SSH config. Limit fields (`cpus`, `memory`, and every `max_` field) default to `0` (no limit). `memory` and `gpu_memory` are in bytes.
 

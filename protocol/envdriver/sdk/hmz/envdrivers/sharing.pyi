@@ -7,9 +7,11 @@ dead run left, work out the share (`shared`), and bring the machine up labelled 
 `labels`, all while held. Labels are string key-value pairs a driver stores on a machine
 however its platform allows.
 
-`PID` is the process `labels` is called in. hmz imports a driver into each of its processes
-that opens environments of it and calls it there, so that is the process whose run brought
-the machine up: a machine whose `PID` is gone was left by a run that is gone.
+`PID` is the owner of the process `labels` is called in: the process of hmz's -- the daemon,
+a flow runner -- that opens environments of the driver and had it started, or, where none
+did, the process `labels` is called in itself. That is the process whose run brought the
+machine up: a machine whose `PID` is gone was left by a run that is gone. A driver that marks
+a machine itself takes `PID` from `labels`, never from `os.getpid()`.
 
 Importing it imports no hmz module but `hmz.flows`. `__all__` lists exactly the names
 below.
@@ -138,7 +140,7 @@ def labels(
     """The labels of a machine this process brings up.
 
     `extra` without any of the eight keys above, then `OWNER`, `PROVIDER`, `ROLE`, `HOST`,
-    `PID` of this process, and `CPUS`, `MEMORY`, `GPUS` for what `share` limits.
+    `PID` of this process's owner, and `CPUS`, `MEMORY`, `GPUS` for what `share` limits.
     """
 
 def allocation(name: str, marks: Mapping[str, str]) -> Allocation:

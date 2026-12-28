@@ -528,7 +528,7 @@ class Epics:
             packed = client.runs.bundle(epic, artifacts=artifacts)
             said = os.fspath(output)
             to = Path(said)
-            if to.is_dir() or said.endswith(("/", os.sep)):
+            if os.path.isdir(to) or said.endswith(("/", os.sep)):  # noqa: PTH112 -- `Path` raises on 3.13
                 to /= packed.filename
             try:
                 to.parent.mkdir(parents=True, exist_ok=True)

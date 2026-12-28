@@ -94,7 +94,7 @@ LOG = "daemon.log"
 #: there is no such thing as one left behind by a machine that was turned off.
 LOCK = "daemon.lock"
 
-#: The systemd user unit that keeps the daemon running at login, as `hmz daemon install` writes
+#: The systemd user unit that keeps the daemon running at login, as `hmz service install` writes
 #: it.
 UNIT = "hmz-daemon.service"
 
@@ -440,9 +440,8 @@ def connects(where: Path, seconds: float | None = None) -> socket.socket:
 def _logged(where: Path, about: str) -> None:
     """Writes down beside the socket what there was no terminal to say.
 
-    The daemon's own log, written here rather than through :func:`hmz.daemon.carrying.logged`:
-    every other module of this package reaches for this one, so this one reaches for none of
-    them.
+    The daemon's own log. Every other module of this package reaches for this one, so this one
+    reaches for none of them.
 
     Args:
       where: The daemon's own directory.

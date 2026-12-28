@@ -18,7 +18,8 @@ import { stays } from '../app.js'
 import { confirming } from '../confirm.js'
 import { acting, empty, fill, h, icon, iconButton, permitted, problem } from '../dom.js'
 import { t } from '../i18n.js'
-import { entryOf, flowOf, harnessName, verseName, versionName } from '../names.js'
+import { entryOf, flowOf, harnessName, naming, verseName, versionName } from '../names.js'
+import { afterPress } from '../press.js'
 import { bar, picks, tabbed } from '../shell.js'
 import { copy, menuOn, toast } from '../ui.js'
 
@@ -30,15 +31,8 @@ export function mount(root, { query }) {
   const said = h('div', { class: 'flows-said', 'aria-live': 'polite' })
   const list = h('div', { class: 'gallery', 'data-hmz': 'flows' }, h('p', { class: 'loading', role: 'status' }, t('Reading the flows…')))
   const shown = h('section', { class: 'flow-detail', 'aria-live': 'polite', hidden: true })
-  fill(
-    root,
-    h(
-      'div',
-      { class: 'view' },
-      bar({ title: t('Flows') }),
-      h('div', { class: 'view-scroll' }, h('div', { class: 'view-pad wide' }, tabs, said, list, shown)),
-    ),
-  )
+  const page = h('div', { class: 'view-pad wide' }, tabs, said, list, shown)
+  fill(root, h('div', { class: 'view' }, bar({ title: t('Flows') }), h('div', { class: 'view-scroll' }, page)))
 
   /** Every flowverse, what is installed out of them, and the newer versions there are. */
   let verses = null
@@ -48,6 +42,11 @@ export function mount(root, { query }) {
   let flowsRead = null
   let stop = () => {}
   let stopVerses = () => {}
+  // What was read is drawn once no press is on a card, and only on the tab it is of.
+  const flowed = afterPress(list, (data, error) => tab === 'installed' && drawFlows(data, error))
+  const versed = afterPress(list, (error) => tab === 'verses' && drawVerses(error))
+  // It stands over the cards and what one opens, and would push them down from under a press.
+  const updated = afterPress(page, drawUpdates)
 
   const watch = () => {
     stop()
@@ -62,13 +61,20 @@ export function mount(root, { query }) {
     if (held) tabs.querySelector('[aria-selected=true]').focus()
     stopVerses = poll('flowverses.list', {}, 30000, (data, error) => {
       if (data) verses = data
-      drawUpdates(error)
-      if (tab === 'verses') drawVerses(error)
+      if (!error) updated()
+      if (tab === 'verses') versed(error)
       // The flows read first are drawn without what is newer: drawn again with it.
-      else if (data && flowsRead) drawFlows(flowsRead)
+      else if (data && flowsRead) flowed(flowsRead)
     })
     if (tab === 'installed') {
-      stop = poll('flows.list', {}, 30000, drawFlows)
+      stop = poll('flows.list', {}, 30000, (data, error) => {
+        // Known as it is read, not as it is drawn: drawn again meanwhile, it is not what was before.
+        if (data) {
+          flowsRead = data
+          offered = data.flows
+        }
+        flowed(data, error)
+      })
       if (chosen) show(chosen)
       else open()
     } else {
@@ -121,8 +127,7 @@ export function mount(root, { query }) {
     })
   }
 
-  function drawUpdates(error) {
-    if (error) return
+  function drawUpdates() {
     const updates = verses ? verses.updates : []
     const banner = said.querySelector('[data-hmz=update-banner]')
     if (banner) banner.remove()
@@ -156,8 +161,6 @@ export function mount(root, { query }) {
       fill(list, error ? problem(error) : h('p', { class: 'loading' }, t('Reading the flows…')))
       return
     }
-    flowsRead = data
-    offered = data.flows
     // An entry point is of the flow installed: `@theirs/demo:x` is `@theirs/demo`'s.
     const installedAs = Object.fromEntries(((verses && verses.installed) || []).map((one) => [one.flow, one]))
     const updatesOf = Object.fromEntries(((verses && verses.updates) || []).map((one) => [one.flow, one]))
@@ -274,7 +277,7 @@ export function mount(root, { query }) {
         h('dt', {}, t('resumable')),
         h('dd', {}, flow.resumable ? t('yes') : t('no')),
         h('dt', {}, t('agents')),
-        h('dd', {}, flow.agents.length ? flow.agents.map((role) => h('div', {}, h('b', {}, role.name), role.auto ? h('span', { class: 'dim' }, t(' (a person, answering here)')) : null, role.harness ? [' ', h('span', { class: 'chip', title: role.harness }, harnessName(role.harness))] : null, role.auto ? null : h('div', { class: 'dim' }, permitted(role.permission)))) : '—'),
+        h('dd', {}, flow.agents.length ? flow.agents.map((role) => h('div', {}, h('b', {}, role.name), role.auto ? h('span', { class: 'dim' }, t(' (a person, answering here)')) : null, role.harness ? [' ', naming(h('span', { class: 'chip', title: role.harness }), (el) => fill(el, harnessName(role.harness)))] : null, role.auto ? null : h('div', { class: 'dim' }, permitted(role.permission)))) : '—'),
         h('dt', {}, t('environments')),
         h('dd', {}, flow.envs.length ? flow.envs.map((role) => h('div', {}, h('b', {}, role.name), role.auto ? h('span', { class: 'dim' }, t(' (the folder the epic runs in)')) : null, !role.auto && role.driver ? [' ', h('span', { class: 'chip', title: role.driver }, role.driver)] : null)) : '—'),
         h('dt', {}, t('params')),

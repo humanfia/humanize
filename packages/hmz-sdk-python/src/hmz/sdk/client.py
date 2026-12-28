@@ -141,8 +141,12 @@ class Client(Session):
     #: What reached the daemon of a client made by :meth:`named`, closed with it.
     _remotes: Remotes | None = None
 
+    #: Why the `hmz` on the machine of a client made by :meth:`named` is not this one's, as it
+    #: was reached; "" where it is, and of every other client.
+    standing: str = ""
+
     @classmethod
-    def named(cls, name: str, *, kind: Kind = "sdk") -> Client:
+    def named(cls, name: str, *, kind: Kind = "sdk", replace: bool = True) -> Client:
         """A session with another machine's daemon, by the name the registry keeps it under.
 
         Reached over its routes as :class:`hmz.reach.daemons.Remotes` reaches it,
@@ -153,11 +157,15 @@ class Client(Session):
         Args:
           name: What the daemon is written down as.
           kind: What this client is: `sdk`, `cli`, `tui`.
+          replace: Whether an `hmz` of another version there is replaced with this one's,
+            where nothing runs under it. Where not, :attr:`standing` says which is there.
 
         Raises:
           LookupError: If no daemon is written down by that name.
-          OSError: If it cannot be reached, saying how it stands.
+          OSError: If it cannot be reached, saying how it stands -- `EADDRINUSE` where it
+            speaks another protocol.
         """
+        import errno
         import time
 
         from hmz.sdk._internal.reach.daemons import (
@@ -166,8 +174,9 @@ class Client(Session):
             Daemons,
             Unreached,
         )
+        from hmz.sdk._internal.rpc import Code
 
-        remotes = Daemons().remotes(kind=kind)
+        remotes = Daemons().remotes(kind=kind, replace=replace)
         try:
             while True:
                 try:
@@ -176,12 +185,16 @@ class Client(Session):
                 except Unreached as why:
                     # Still on its way: closing now would stop what is bringing it up.
                     if why.seen.get("state") not in (CONNECTING, INSTALLING):
-                        raise ConnectionError(str(why)) from why
+                        failed = ConnectionError(str(why))
+                        if why.status == Code.PROTOCOL_MISMATCH:
+                            failed.errno = errno.EADDRINUSE
+                        raise failed from why
                     time.sleep(_AGAIN)
         except BaseException:
             remotes.close()
             raise
         made._remotes = remotes  # noqa: SLF001 -- this class's own, of one it had made
+        made.standing = remotes.state(name)["detail"]
         return made
 
     def close(self) -> None:

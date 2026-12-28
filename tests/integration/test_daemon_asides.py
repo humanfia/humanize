@@ -1,4 +1,4 @@
-"""Side questions about one session of an epic or a chat, `btw.*`, through a private daemon.
+"""Side questions about one session of an epic or a chat, `btw.*`, through the daemon.
 
 The daemon asks a session side copy on the host that holds the session -- a chat's own slot for
 a chat, named by `chat` -- attaching to that host with what it ran so far replayed, which is
@@ -13,35 +13,36 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.daemon._internal import where
-from hmz.daemon._internal.reach import local
-from hmz.runtime.epic import chats, every, read
 from hmz.sdk import Refused
+from hmz.sdk._internal import where
+from hmz.sdk._internal.reach import local
 from hmz.sdk.client import Client
 from tests.support.doubles_core import AGENT, install
 from tests.support.doubles_daemon import (
     WAITS,
     Heard,
-    folds,
     hosting,
     until,
     written,
 )
+from tests.support.records import chats, every, read
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from hmz.daemon._internal.reach.link import Link
+    from hmz.sdk._internal.reach.link import Link
 
 pytestmark = [pytest.mark.timeout(180)]
 
 
 @pytest.fixture
-def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+def workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folds_fast: None
+) -> Iterator[Path]:
+    """A project whose chats fold in a moment once nobody reads them, held by no host then."""
+    del folds_fast
     at = install(tmp_path, monkeypatch)
-    # A chat nobody reads folds in a moment, and is then held by no host.
-    folds(1.0, monkeypatch)
     with hosting():
         yield at
 

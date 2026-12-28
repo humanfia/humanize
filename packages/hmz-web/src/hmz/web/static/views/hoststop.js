@@ -17,7 +17,7 @@ export function mount(root, { parts, query }) {
   const workspace = parts[1] === 'stop' ? query.get('workspace') || '' : ''
   const said = h('div', { class: 'delete-said', role: 'alert' })
   const doing = h('button', { class: 'btn danger', type: 'button', disabled: true, 'data-hmz': 'stop-host-confirm' }, t('Stop host'))
-  const keep = h('button', { class: 'btn quiet', type: 'button', autofocus: true, 'data-hmz': 'stop-host-cancel', onclick: shut }, t('Cancel'))
+  const keep = h('button', { class: 'btn quiet', type: 'button', 'data-first': true, 'data-hmz': 'stop-host-cancel', onclick: shut }, t('Cancel'))
   // Styled as deleting a chat is: a small dialog of one question.
   root.classList.add('dialog-delete', 'dialog-stop-host')
   root.setAttribute('aria-label', t('Stop host'))

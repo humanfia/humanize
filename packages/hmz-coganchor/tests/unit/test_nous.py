@@ -56,6 +56,11 @@ def test_a_fenced_turn_is_told_the_permission_field_that_lets_it_through() -> No
     assert "online" not in fix
 
 
+def test_an_unmirrored_turn_is_told_an_argument_a_turn_takes() -> None:
+    fix = nous.answers("unmirrored").fix
+    assert fix.endswith("or pass the turn's own env as harness_env")
+
+
 def test_policies_and_strategies_are_named_once() -> None:
     for names in (
         [one.name for one in POLICIES],

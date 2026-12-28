@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import inspect
 import tomllib
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.runtime.flowing import index
 from hmz.tui import Humanize
 from hmz.tui._internal.places import config
 from hmz.tui.flows.menu import Flows
 from hmz.tui.flows.shelf import Shelf
+from hmz.tui.interface import flows as reading
 from hmz.tui.pick.agents import Agent, Clis
 from tests.support.doubles_tui import (
     MODEL,
@@ -42,7 +43,7 @@ if TYPE_CHECKING:
 
     from textual.pilot import Pilot
 
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")
 
 
@@ -167,9 +168,14 @@ async def test_the_cli_and_model_pickers_offer_what_the_installed_agent_said_it_
 async def test_the_flows_with_a_newer_release_are_counted_on_the_status_line(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    held = index.Installed(verse="official", id="kernel", version="v1.0.0")
-    newer = [index.Update(held, "v1.1.0")]
-    monkeypatch.setattr(index, "updates", lambda: newer)
+    newer = [{"flow": "kernel", "from": "v1.0.0", "to": "v1.1.0"}]
+    real = inspect.getattr_static(reading, "_rpc")
+
+    def answered(daemon: str, method: str, *said: Any, **how: Any) -> Any:
+        answer = real(daemon, method, *said, **how)
+        return {**answer, "updates": newer} if method == "flowverses.list" else answer
+
+    monkeypatch.setattr(reading, "_rpc", answered)
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await opened(pilot)

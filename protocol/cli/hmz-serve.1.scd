@@ -39,10 +39,10 @@ connector exits unexpectedly, *hmz serve* restarts it with exponential backoff
 *hmz serve* owns it, *hmz serve* stops its supervised connectors and exits 1.
 Connectors survive controller restarts when restarted independently.
 
-Without a terminal, *hmz serve* resolves the caller's login shell environment
-(including *PATH*) for the controller and its children, dropping empty and
-relative *PATH* entries and preserving explicit XDG storage variables (and
-unsets).
+Without a terminal, the controller that *hmz serve* starts resolves the caller's
+login shell environment (including *PATH*) for itself and its children, dropping
+empty and relative *PATH* entries and preserving explicit XDG storage variables
+(and unsets): see *hmz-daemon*(1). Connectors keep the environment of *hmz serve*.
 
 # OPTIONS
 
@@ -80,7 +80,8 @@ unsets).
 # ENVIRONMENT
 
 *SHELL*, *PATH*, *UV_TOOL_BIN_DIR*
-	Used to resolve the login shell environment when started without a terminal.
+	Used by the controller to resolve the login shell environment when started
+	without a terminal.
 
 *XDG_CONFIG_HOME*, *XDG_DATA_HOME*, *XDG_STATE_HOME*, *XDG_CACHE_HOME*, *XDG_RUNTIME_DIR*, *TMPDIR*, *TEMP*, *TMP*
 	Storage and runtime locations inherited by the controller and connectors.

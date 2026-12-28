@@ -1,0 +1,156 @@
+asyncapi: 3.0.0
+info:
+  title: Humanize EnvDriver Stdio Transport
+  version: 1.0.0
+  description: |
+    JSON-RPC 2.0 between a process of hmz's -- the daemon or a flow runner, called the owner --
+    and one env-driver process it started, over the driver's standard input and output. Methods,
+    results and error kinds are openrpc.json's.
+
+    Framing: one compact UTF-8 JSON object per line, ended by LF, at most 16777216 bytes with
+    the LF. A longer line from the owner is read past and answered error 413 with id null; an
+    answer that would be longer is replaced by error 413 for its id. A line that is no JSON is
+    answered -32700 with id null, and a batch -32600. None of these ends the conversation.
+    Standard error is a log and carries nothing of the protocol.
+
+    Concurrency: the owner sends calls without waiting for earlier ones, and answers come in any
+    order. A driver sends no calls. An id is unused until its last call was answered. The owner
+    logs and drops a line that is no message of this document or names no call of its own; a
+    result that is not as openrpc.json states fails its call as EnvError.
+
+    Lifetime: driver.hello comes first. One process serves every call its owner makes of one
+    package, for as many runs as the owner holds. End of standard input tells it to cancel what
+    it is doing, close each managed sandbox it opened and has not closed, and exit 0.
+
+    Starting: the process has its owner's environment, and runs in a session of its own, so that
+    an interrupt or a signal to the owner's process group does not cut that closing short. No
+    other process is handed the owner's ends of the two pipes, which would keep the end of input
+    from coming.
+  license:
+    name: Apache-2.0
+
+defaultContentType: application/json
+
+servers:
+  stdio:
+    host: localhost
+    protocol: stdio
+    description: |
+      Inherited pipes of the driver process: for a format 1 package `[exec].command`, started in
+      the package's directory; for a format 0 package, and for each of Humanize's own drivers,
+      `<python> -Pm hmz.drivers`, <python> being the interpreter hmz-drivers is installed for,
+      started in its owner's working directory. That host keeps the two pipes to itself: what a
+      driver, or a command it starts, reads as its standard input is empty, and what it writes to
+      its standard output goes to standard error.
+
+channels:
+  rpc:
+    address: null
+    description: The two pipes.
+    messages:
+      call:
+        $ref: '#/components/messages/Call'
+      cancel:
+        $ref: '#/components/messages/Cancel'
+      response:
+        $ref: '#/components/messages/Response'
+      progress:
+        $ref: '#/components/messages/Progress'
+
+operations:
+  serveCall:
+    action: receive
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/call'
+    reply:
+      channel:
+        $ref: '#/channels/rpc'
+      messages:
+        - $ref: '#/channels/rpc/messages/response'
+  receiveCancel:
+    action: receive
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/cancel'
+  sendProgress:
+    action: send
+    channel:
+      $ref: '#/channels/rpc'
+    messages:
+      - $ref: '#/channels/rpc/messages/progress'
+
+components:
+  messages:
+    Call:
+      name: call
+      payload:
+        type: object
+        required: [jsonrpc, id, method]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          id: { type: [string, integer] }
+          method: { type: string }
+          params: { type: object }
+    Cancel:
+      name: rpc.cancel
+      summary: The owner gives a call up; that id is still answered once, as openrpc.json states.
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          method: { const: rpc.cancel }
+          params:
+            type: object
+            required: [id]
+            additionalProperties: false
+            properties:
+              id: { type: [string, integer] }
+    Response:
+      name: response
+      payload:
+        type: object
+        required: [jsonrpc, id]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          id: { type: [string, integer, 'null'] }
+          result: { type: object }
+          error:
+            type: object
+            required: [code, message, data]
+            additionalProperties: false
+            properties:
+              code: { type: integer }
+              message: { type: string }
+              data:
+                type: object
+                description: ErrorData of openrpc.json.
+                required: [kind]
+                properties:
+                  kind: { type: string }
+        oneOf:
+          - required: [result]
+          - required: [error]
+    Progress:
+      name: env.progress
+      summary: One line about how an env.open goes; none follows that call's response.
+      payload:
+        type: object
+        required: [jsonrpc, method, params]
+        additionalProperties: false
+        properties:
+          jsonrpc: { const: '2.0' }
+          method: { const: env.progress }
+          params:
+            type: object
+            required: [request_id, line]
+            additionalProperties: false
+            properties:
+              request_id: { type: [string, integer] }
+              line: { type: string }

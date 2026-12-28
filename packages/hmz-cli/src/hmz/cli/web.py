@@ -10,6 +10,7 @@ it, as they go on without a terminal. Where it is started is only where a new ep
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import sys
 from typing import TYPE_CHECKING, Any
@@ -172,13 +173,14 @@ def web(argv: list[str]) -> int:
       argv: What followed the command name.
 
     Returns:
-      Zero once it has been stopped; four if `hmz-web` is not installed; one on runtime error.
+      Zero once it has been stopped; one on a refusal or a runtime error; three where this
+      machine's controller is not reached; four if `hmz-web` is not installed.
     """
-    import argparse
+    from . import enters
+    from .parsing import Parser
+    from .tree import REFUSED, UNREACHED, missing_plugin
 
-    from .tree import missing_plugin
-
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz web",
         allow_abbrev=False,
         description="Serve the web interface on loopback until interrupted.",
@@ -229,14 +231,14 @@ def web(argv: list[str]) -> int:
         "--target",
         default="",
         metavar="NAME",
-        help="controller target to serve (`local` by default)",
+        help="controller target to serve: `local`, the only one served so far",
     )
     parser.add_argument(
         "-w",
         "--workspace",
         default=None,
         metavar="DIR",
-        help="workspace directory to focus",
+        help="workspace directory offered first (the current directory by default)",
     )
     parser.add_argument(
         "--no-color",
@@ -274,9 +276,20 @@ def web(argv: list[str]) -> int:
                 "<host>[:<port>] or [<ipv6>][:<port>]"
             )
 
-    import webbrowser
+    if line.target not in ("", "local"):
+        # Never this machine's in its place: what is started there would run here.
+        print(
+            f"hmz web: {line.target} is not served from here, only this machine's "
+            f"controller: add {line.target} to the daemons in the page, or run `hmz web` "
+            "on that machine",
+            file=sys.stderr,
+        )
+        return REFUSED
+    if line.workspace is not None and (why := enters(line.workspace)) is not None:
+        print(f"hmz web: {why}", file=sys.stderr)
+        return REFUSED
 
-    from hmz.cli._internal.reach import local
+    import webbrowser
 
     def shown(address: str) -> None:
         print(f"hmz web: {address}", flush=True)
@@ -297,10 +310,19 @@ def web(argv: list[str]) -> int:
         # An interrupt before its handler was put in place, or after it was taken away:
         # nothing is left to unwind.
         return 0
-    except local.Older as why:
-        print(f"hmz web: {why}", file=sys.stderr)
-        return 1
+    except BrokenPipeError as why:
+        # Of what this prints its address to: a controller not reached is told of otherwise.
+        # What is still unwritten goes nowhere, or Python's end would fail of it with 120.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        print(f"hmz web: the web interface cannot be served: {why}", file=sys.stderr)
+        return REFUSED
+    except ConnectionError as why:
+        if why.errno == errno.EADDRINUSE:
+            print(f"hmz web: {why}", file=sys.stderr)
+            return REFUSED
+        print(f"hmz web: the controller cannot be reached: {why}", file=sys.stderr)
+        return UNREACHED
     except OSError as why:
         print(f"hmz web: the web interface cannot be served: {why}", file=sys.stderr)
-        return 1
+        return REFUSED
     return 0

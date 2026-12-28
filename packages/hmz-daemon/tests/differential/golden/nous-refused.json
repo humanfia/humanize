@@ -1,0 +1,356 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "claude is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name."
+   },
+   "method": "nous.check",
+   "params": {
+    "name": "claude"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "claude is not a nous: say it as HARNESS[@ACCOUNT]/MODEL[:EFFORT] or a name."
+   },
+   "method": "nous.set",
+   "params": {
+    "name": "claude"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a is a virtual nous, and needs a graph"
+   },
+   "method": "nous.check",
+   "params": {
+    "name": "a"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a is a virtual nous, and needs a graph"
+   },
+   "method": "nous.set",
+   "params": {
+    "name": "a"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a names b, which is no nous written down"
+   },
+   "method": "nous.check",
+   "params": {
+    "graph": "b",
+    "name": "a"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a names b, which is no nous written down"
+   },
+   "method": "nous.set",
+   "params": {
+    "graph": "b",
+    "name": "a"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a -> a comes round"
+   },
+   "method": "nous.check",
+   "params": {
+    "graph": "a",
+    "name": "a"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a -> a comes round"
+   },
+   "method": "nous.set",
+   "params": {
+    "graph": "a",
+    "name": "a"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "cheap -> cheap comes round"
+   },
+   "method": "nous.check",
+   "params": {
+    "graph": "claude/haiku",
+    "name": "cheap",
+    "then": "cheap"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "cheap -> cheap comes round"
+   },
+   "method": "nous.set",
+   "params": {
+    "graph": "claude/haiku",
+    "name": "cheap",
+    "then": "cheap"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "claude/haiku is a concrete nous, and has no graph"
+   },
+   "method": "nous.check",
+   "params": {
+    "graph": "codex/gpt",
+    "name": "claude/haiku"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "claude/haiku is a concrete nous, and has no graph"
+   },
+   "method": "nous.set",
+   "params": {
+    "graph": "codex/gpt",
+    "name": "claude/haiku"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say tries as how many more goes, 0 or more."
+   },
+   "method": "nous.check",
+   "params": {
+    "graph": "codex/gpt",
+    "name": "a",
+    "tries": -1
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say tries as how many more goes, 0 or more."
+   },
+   "method": "nous.set",
+   "params": {
+    "graph": "codex/gpt",
+    "name": "a",
+    "tries": -1
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "never is no way of waiting."
+   },
+   "method": "nous.check",
+   "params": {
+    "graph": "codex/gpt",
+    "name": "a",
+    "policy": "never"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "never is no way of waiting."
+   },
+   "method": "nous.set",
+   "params": {
+    "graph": "codex/gpt",
+    "name": "a",
+    "policy": "never"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say timeout in seconds, or 0 for no limit."
+   },
+   "method": "nous.check",
+   "params": {
+    "graph": "codex/gpt",
+    "name": "a",
+    "timeout": -1
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "Say timeout in seconds, or 0 for no limit."
+   },
+   "method": "nous.set",
+   "params": {
+    "graph": "codex/gpt",
+    "name": "a",
+    "timeout": -1
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a graph's nodes are a mapping or a list"
+   },
+   "method": "nous.check",
+   "params": {
+    "graph": {
+     "nodes": 1
+    },
+    "name": "a"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a graph's nodes are a mapping or a list"
+   },
+   "method": "nous.set",
+   "params": {
+    "graph": {
+     "nodes": 1
+    },
+    "name": "a"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a: the start 'x' is no node"
+   },
+   "method": "nous.check",
+   "params": {
+    "graph": {
+     "nodes": {
+      "y": {
+       "use": "codex/gpt"
+      }
+     },
+     "start": "x"
+    },
+    "name": "a"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "a: the start 'x' is no node"
+   },
+   "method": "nous.set",
+   "params": {
+    "graph": {
+     "nodes": {
+      "y": {
+       "use": "codex/gpt"
+      }
+     },
+     "start": "x"
+    },
+    "name": "a"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'nobody' is no virtual nous written down"
+   },
+   "method": "nous.rename",
+   "params": {
+    "name": "nobody",
+    "to": "a"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "'codex' cannot name a virtual nous"
+   },
+   "method": "nous.rename",
+   "params": {
+    "name": "cheap",
+    "to": "codex"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "Nothing is written down against nobody."
+   },
+   "method": "nous.clear",
+   "params": {
+    "name": "nobody"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/.settings.toml.lock": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n# Written by hand.\nlanguage = \"en\"   # and kept\n\n[nous.\"claude/opus:max\"]\ntries = 2\nthen = \"codex/gpt\"\n\n[nous.cheap]\ngraph = [\"claude/haiku\", \"kimi-code/k2\"]\n\n[nous.round]\ngraph = \"round\"\n\n[[fallbacks]]\nspec = \"codex/gpt\"\ntries = 1\nto = [\"claude/haiku\"]\n"
+  }
+ },
+ "told": []
+}

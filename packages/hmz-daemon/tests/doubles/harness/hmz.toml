@@ -1,0 +1,12 @@
+format = "1"
+type = "harness-driver"
+id = "double"
+name = "Double"
+description = "A coding agent that does what its prompt says, for tests."
+
+[exec]
+command = ["python3", "harness_driver.py"]
+
+[driver]
+aliases = ["dbl"]
+agent-mixins = ["ask-user-hook", "steering", "fork"]

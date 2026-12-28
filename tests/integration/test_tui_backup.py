@@ -14,9 +14,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 import tomlkit
 
-from hmz.runtime import Hmz
-from hmz.runtime.epic import Epic, chats, epics, read
+from hmz.sdk import Hmz
 from hmz.tui import Humanize
+from hmz.tui._internal.model.epics import Ran
 from hmz.tui._internal.places import config
 from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.backups import Backing, Targets
@@ -27,7 +27,6 @@ from tests.support.doubles_tui import (
     OWN,
     RUNS,
     SIZE,
-    folds_fast,
     gives_a_budget,
     leaves,
     on,
@@ -45,19 +44,20 @@ from tests.support.doubles_tui import (
     wrapped,
 )
 from tests.support.homes import QUIET
+from tests.support.kept import Settings
+from tests.support.records import Epic, backs_up, chats, epics, read
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-#: Every epic here is held by a daemon of the test's own, in this process.
-pytestmark = pytest.mark.usefixtures("daemon", "loops")
+#: Every epic here is held by a daemon of the test's own.
+pytestmark = pytest.mark.usefixtures("daemon", "folds_fast", "loops")
 
 
 @pytest.fixture
 def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
     """The stand-in `claude` on `PATH`, and a chat left that folds away at once."""
     del asking
-    folds_fast(monkeypatch)
     return stand_in(tmp_path, monkeypatch)
 
 
@@ -161,7 +161,7 @@ async def test_a_flow_turned_to_opens_on_what_it_was_remembered_with(
         {"name": "spare", "url": signed},
         defaults=("lab",),
     )
-    Hmz().settings.remember("goal", {}, backup=["spare"], profile_environment=True)
+    Settings().remember("goal", {}, backup=["spare"], profile_environment=True)
     own_flow(workspace)
     async with Humanize().run_test(size=SIZE) as pilot:
         await set_up_own_flow(pilot)
@@ -191,8 +191,8 @@ async def test_a_flow_saved_without_choosing_backup_follows_the_defaults(
         # Shown as soon as it is held here; written down on the daemon a moment after.
         await worked(pilot, "sets-up")
 
-    assert Hmz().settings.profile_environment("goal")
-    assert Hmz().settings.backup("goal") is None
+    assert Settings().profile_environment("goal")
+    assert Settings().backup("goal") is None
 
 
 async def test_an_epic_uploaded_from_epics_lands_in_its_target(
@@ -218,7 +218,9 @@ async def test_an_epic_uploaded_from_epics_lands_in_its_target(
         await on(pilot, Epics)
         (epic,) = epics(workspace)
         await shows(pilot, "Uploading to lab")
-        assert Hmz().backups.wait(60)
+        await until(
+            pilot, lambda: "lab" in (read(epic) or Ran(epic)).backed, "the upload"
+        )
 
         await pilot.press("enter")
         await on(pilot, Does)
@@ -233,8 +235,7 @@ async def test_an_epic_downloaded_from_the_backup_page_lands_here_again(
     _targets({"name": "lab", "url": str(_bare(tmp_path, "lab"))})
     with Epic("chat", "fix the build", workspace) as epic:
         pass
-    Hmz().backups.push(epic.path, ["lab"])
-    assert Hmz().backups.wait(60)
+    backs_up(epic.path, "lab")
     shutil.rmtree(epic.path)
     (held,) = Hmz().backups.listed("lab")
 
@@ -264,8 +265,7 @@ async def test_a_chat_downloaded_from_the_backup_page_lands_among_the_chats(
     _targets({"name": "lab", "url": str(_bare(tmp_path, "lab"))})
     with Epic("", "what is here?", workspace, kind="chat") as chat:
         pass
-    Hmz().backups.push(chat.path, ["lab"])
-    assert Hmz().backups.wait(60)
+    backs_up(chat.path, "lab")
     shutil.rmtree(chat.path)
     (held,) = Hmz().backups.listed("lab")
 

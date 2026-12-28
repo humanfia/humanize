@@ -8,10 +8,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.runtime import artifacts
-from hmz.runtime.epic import Epic, under
 from hmz.sdk import Hmz, Refused
 from tests.support.doubles_daemon import project, written
+from tests.support.records import Epic, under
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -36,9 +35,8 @@ async def step(task: str, *, ctx: FlowContext) -> int:
 
 def _make_epic(workspace: Path) -> Path:
     epic = Epic("focus", "produce artifacts", workspace)
-    kept = artifacts.stored(epic.path, "plots/report.txt", b"hello artifact")
-    epic.write("artifact", name=kept.name, size=kept.size, digest=kept.digest)
-    epic.write("ended", how="done")
+    epic.artifact("plots/report.txt", b"hello artifact")
+    epic.ends("done")
     return epic.path
 
 

@@ -144,14 +144,18 @@ class EnvDrivers(Family):
         "envdrivers.remove",
     )
 
-    def list(self, workspace: str | None = None) -> Kept:
+    def list(self, workspace: str | None = None, *, wait: float | None = None) -> Kept:
         """Every driver, the ones a nearer place hides, and what was skipped.
 
         Args:
           workspace: The absolute workspace path whose `.hmz/envdrivers` sources are skipped.
             None for the home directory.
+          wait: How many seconds an answer is waited for, None for as long as it takes.
+
+        Raises:
+          TimeoutError: If no answer came within `wait`.
         """
-        return _kept(self._call("envdrivers.list", workspace=workspace))
+        return _kept(self._call("envdrivers.list", wait=wait, workspace=workspace))
 
     def get(self, id: str, workspace: str | None = None) -> Shown:  # noqa: A002 -- the method's
         """The driver an id is answered by.

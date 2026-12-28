@@ -3,9 +3,8 @@
 Covers:
 - REQ-COGANCHOR-012: Controller flow lifecycle and scope grant RPCs
 - REQ-COGANCHOR-013: Bounded flow.callback relay over control channel (65536-byte cap, 413)
-- REQ-COGANCHOR-014: Scoped NodeFlow-to-NodeWork data edge routing
+- REQ-COGANCHOR-014: Scope grants of a running flow
 - INV-COGANCHOR-005: Control channel bounded payload and zero direct daemon path
-- INV-COGANCHOR-006: Data-plane isolation across NodeFlow-to-NodeWork edges (PBT >= 100 trials)
 """
 
 from __future__ import annotations
@@ -207,7 +206,7 @@ def test_req_coganchor_013_and_inv_coganchor_005_bounded_flow_callback() -> None
 
 
 # ---------------------------------------------------------------------------
-# REQ-COGANCHOR-014: Scoped NodeFlow-to-NodeWork data edge routing
+# REQ-COGANCHOR-014: Scope grants of a running flow
 # ---------------------------------------------------------------------------
 
 
@@ -234,12 +233,12 @@ def test_req_coganchor_014_flows_grant_scope_returns_data_edge_binding() -> None
 
 
 # ---------------------------------------------------------------------------
-# INV-COGANCHOR-006 (PBT >= 100 trials): Data-plane isolation & bounded control
+# INV-COGANCHOR-005, REQ-COGANCHOR-014 (PBT >= 100 trials): bounded control & scope grants
 # ---------------------------------------------------------------------------
 
 
-def test_inv_coganchor_006_pbt_bounded_control_and_scoped_data_edge_isolation() -> None:
-    """INV-COGANCHOR-006 (PBT >= 100 trials): bounded control and isolated data edges."""
+def test_inv_coganchor_005_pbt_bounded_control_and_scope_grants() -> None:
+    """INV-COGANCHOR-005, REQ-COGANCHOR-014: calls are bounded, and each grant answered."""
     rng = random.Random(0xC06A_0006)  # noqa: S311 -- deterministic PBT seed
     seen_grants: dict[tuple[str, str], dict[str, str]] = {}
 
@@ -286,7 +285,7 @@ def test_inv_coganchor_006_pbt_bounded_control_and_scoped_data_edge_isolation() 
                 f"trial {trial}: size={size} must fail with 413"
             )
 
-        # 2) Test randomized NodeFlow <-> NodeWork grant_scope isolation.
+        # 2) Test randomized grant_scope of flows and anchors.
         flow_id = f"fl-{rng.randint(0, 7)}"
         anchor_id = f"anc-{rng.randint(0, 7)}"
         grant = ctrl.flows_grant_scope(flow_id, anchor_id)

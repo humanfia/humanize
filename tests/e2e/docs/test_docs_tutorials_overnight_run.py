@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import expect
 
-from hmz.coganchor import prices
 from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.flowsetup import Configures
 from hmz.tui.pick.form import Confirms
@@ -49,7 +48,7 @@ _TASK = "Add a discount code to checkout"
 
 
 @pytest.fixture(autouse=True)
-def _prices(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def _prices(tmp_path: Path) -> None:
     """A price list for the stand-in's models, so that a cost limit holds what they spend."""
 
     def model(ident: str, name: str, into: float, out: float) -> dict[str, object]:
@@ -82,15 +81,6 @@ def _prices(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         )
     )
     setting("prices", value=str(at))
-    # One list is held per process, fetched at most once an hour: a scene run after another
-    # that fetched its own has this one fetched into its home, where none is kept, and is
-    # not left with a cost limit over a model nobody prices, which never ends its epic.
-    # A fetch an earlier scene left going lands after this one's list is set, and serves
-    # the list it fetched in its place: it is let land first.
-    vars(prices)["_idle"].wait(60)
-    monkeypatch.setattr(prices, "_listing", None)
-    monkeypatch.setattr(prices, "_read_from", None)
-    monkeypatch.setattr(prices, "_tried", {})
 
 
 #: What the agent says of the task, round after round, each after a while.
@@ -194,8 +184,8 @@ async def test_an_epic_is_budgeted_left_and_found_again(world: World) -> None:
 
     # -- and coming back to it ------------------------------------------------------
     async with world.tui() as (app, pilot):
-        await shows(pilot, "WELCOME10")
-        await shows(pilot, "ctrl+c Exit")
+        # The night is over: what the page reads is how the budget ended it.
+        await shows(pilot, "its budget's cost is spent", "ctrl+c Exit")
         await _settled(pilot, 1.0)
         shots.tui(app, f"{_PAGE}-back")
 
@@ -290,7 +280,7 @@ def test_a_person_says_they_are_away_in_the_app(world: World) -> None:
     name = _going(world, "@local/sign_off", _TASK, {"coder": AGENT})
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         # The agent's box counts the seconds it has worked: a frame taken as it ticks is not
         # its screenshot, and the reel is taken again from where it began.
         for left in (2, 1, 0):

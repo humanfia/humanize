@@ -286,7 +286,10 @@ def test_bash_completes_commands_options_and_choices_from_the_script() -> None:
     ]
     assert _completed(script, "hmz", "help", "completions", "zsh", "") == []
     assert sorted(_completed(script, "hmz", "")) == sorted(cli.summaries())
-    assert _completed(script, "hmz", "--v") == ["--version"]
+    assert _completed(script, "hmz", "--v") == ["--verbose", "--version"]
+    # An option may stand before the command, and the value of one is no command either.
+    assert _completed(script, "hmz", "--json", "-t", "ctl", "remot") == ["remote"]
+    assert _completed(script, "hmz", "--json", "remote", "sh") == ["show"]
 
 
 @pytest.mark.parametrize("shell", ["bash", "zsh", "fish"])

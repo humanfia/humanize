@@ -15,7 +15,9 @@ Snapshots require git on the environment's machine, and the environment must be 
 
 A flow takes a snapshot only where its code says so. A chat never takes one, and nothing takes them on a timer.
 
-Each snapshot is a git commit stored under `refs/hmz/snapshots/<name>`. Taking one moves no branch and changes no file. It captures the whole worktree: tracked files, untracked files, staged changes, and the checked-out commit. It excludes git-ignored files and the workspace's `.hmz/` folder, and a rewind leaves both untouched.
+Each snapshot is a git commit stored under `refs/hmz/snapshots/<name>`. Taking one moves no branch and changes no file. It captures the whole worktree: tracked files, untracked files, staged changes, and the checked-out commit. It excludes git-ignored files, files in the folder of a submodule that was never initialized, and every `.hmz/` folder, that of another workspace in the same repository too, and a rewind leaves them untouched. Of a `.hmz/` folder that git tracks, a snapshot has what is staged; a rewind restores that to the index and not to the files, so `git status` may show them as changed. `git checkout <ref> -- <folder>/.hmz` brings those files back too. A link of that name is captured like any other link, and a rewind leaves it alone while it leads to a folder. A plain file named `.hmz` is a file like any other, except at the top of the repository and of the workspace, where it is left alone too, as is a link there that leads nowhere, unless the snapshot has a link of that name. Where the snapshot has such a file and there is a `.hmz/` folder now, the folder stays and the file is not brought back. It includes files git was told not to look at, with `git update-index --assume-unchanged` or `--skip-worktree`. Ignored means ignored when you rewind: a file that a newer `.gitignore` covers stays even when the snapshot has an older one, or has its own version of that file. The exception is an ignored pipe or socket: where the snapshot has a file or folder of that name, a rewind may replace it.
+
+A rewind that cannot change a tracked file because its folder is read-only stops half way with an error; make the folder writable and rewind again.
 
 The flow names the snapshot, or defaults to a timestamp such as `20260314T091500.120000Z-a1f3`. Reusing a name replaces the earlier snapshot.
 
@@ -41,13 +43,13 @@ With no snapshots, the section says `No snapshots yet.`; if a rewind is refused,
 ## In the terminal
 
 1. Type `/env` and press <kbd>enter</kbd> on an environment, or type `/env workspace` to open the `workspace` role's environment directly.
-2. Press <kbd>shift+tab</kbd> until the top line ends in `snapshots` (<kbd>tab</kbd> cycles the other way through the Shell page, which hands the terminal to a shell).
+2. Press <kbd>shift+tab</kbd> until the top line ends in `snapshots` (<kbd>tab</kbd> cycles the other way through the Terminal page, which hands the terminal to a shell).
 3. Select a snapshot and press <kbd>enter</kbd>.
-4. In the `Rewind workspace to refs/hmz/snapshots/round-1?` prompt, choose `Rewind`, or choose `Cancel` to keep everything as it is.
+4. The page asks `Rewind this environment to refs/hmz/snapshots/round-1?` and says that every change made since is lost. Choose `Rewind`, or choose `Cancel` to keep everything as it is.
 
 ![The Snapshots page of an environment in the terminal interface: three snapshots listed, the first selected](/shots/user-snapshots-terminal.svg)
 
-The page closes and the transcript prints `rewound workspace to refs/hmz/snapshots/round-1`; press <kbd>esc</kbd> to get back to it. If there are no snapshots, the page shows `no snapshots yet`; a refused rewind prints its reason under the list. An environment without git has no Snapshots page.
+The page closes and the transcript prints `Rewound the environment to refs/hmz/snapshots/round-1.`; press <kbd>esc</kbd> to get back to it. If there are no snapshots, the page shows `No snapshots yet.`; a refused rewind prints its reason under the list. An environment without git has no Snapshots page.
 
 ![Rewinding in the terminal: a snapshot is chosen, a box asks first, and the transcript says the environment was rewound](/shots/user-snapshots-terminal-rewind.svg)
 

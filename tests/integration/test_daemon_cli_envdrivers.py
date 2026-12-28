@@ -17,8 +17,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz import cli
-from hmz.daemon._internal.places import data
 from hmz.sdk import EnvDrivers
+from hmz.sdk._internal.places import data
 from tests.support.doubles_daemon import hosting, project
 
 if TYPE_CHECKING:

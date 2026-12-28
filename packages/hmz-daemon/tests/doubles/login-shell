@@ -1,0 +1,6 @@
+#!/bin/sh
+# The login shell of a test's user, which has no profile: what a daemon started without a terminal
+# takes from it is what the test gave the daemon. That of a Mac puts the system's own directories
+# before all others on PATH.
+case "$1" in -ilc) shift; exec /bin/sh -c "$@" ;; esac
+exec /bin/sh "$@"

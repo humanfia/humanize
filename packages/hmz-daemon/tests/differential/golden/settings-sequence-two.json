@@ -1,0 +1,641 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "settings.forget",
+   "params": {
+    "workspace": "<root>/project/a"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "forgot": false,
+    "harness_sessions": false,
+    "ice_servers": [],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": ""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": false,
+    "workspace": "<root>/project/a"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n"
+  },
+  {
+   "method": "workspaces.add",
+   "params": {
+    "workspace": "<root>/project/b.c"
+   },
+   "result": {
+    "here": "",
+    "kept": "<root>/project/b.c",
+    "workspaces": [
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "b.c",
+      "path": "<root>/project/b.c",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project/b.c\"]\n"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "ice_servers": [
+     {
+      "urls": "stun:a"
+     },
+     {
+      "urls": [
+       "turn:b"
+      ]
+     }
+    ],
+    "reports": true,
+    "workspace": "<root>/project/d e"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "urls": "stun:a"
+     },
+     {
+      "urls": [
+       "turn:b"
+      ]
+     }
+    ],
+    "listen": [],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": ""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": true,
+    "workspace": "<root>/project/d e"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project/b.c\"]\n\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n"
+  },
+  {
+   "method": "workspaces.add",
+   "params": {
+    "workspace": "<root>/project/d e"
+   },
+   "result": {
+    "here": "",
+    "kept": "<root>/project/d e",
+    "workspaces": [
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "b.c",
+      "path": "<root>/project/b.c",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "d e",
+      "path": "<root>/project/d e",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project/b.c\"]\n\n[workspaces.\"<root>/project/d e\"]\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n"
+  },
+  {
+   "method": "workspaces.add",
+   "params": {
+    "workspace": "<root>/project/d e"
+   },
+   "result": {
+    "here": "",
+    "kept": "<root>/project/d e",
+    "workspaces": [
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "b.c",
+      "path": "<root>/project/b.c",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "d e",
+      "path": "<root>/project/d e",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project/b.c\"]\n\n[workspaces.\"<root>/project/d e\"]\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n"
+  },
+  {
+   "method": "workspaces.add",
+   "params": {
+    "workspace": "<root>/project/a"
+   },
+   "result": {
+    "here": "",
+    "kept": "<root>/project/a",
+    "workspaces": [
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "b.c",
+      "path": "<root>/project/b.c",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "d e",
+      "path": "<root>/project/d e",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "a",
+      "path": "<root>/project/a",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project/b.c\"]\n\n[workspaces.\"<root>/project/d e\"]\n\n[workspaces.\"<root>/project/a\"]\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n"
+  },
+  {
+   "method": "workspaces.add",
+   "params": {
+    "workspace": "<root>/project/a"
+   },
+   "result": {
+    "here": "",
+    "kept": "<root>/project/a",
+    "workspaces": [
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "b.c",
+      "path": "<root>/project/b.c",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "d e",
+      "path": "<root>/project/d e",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "a",
+      "path": "<root>/project/a",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project/b.c\"]\n\n[workspaces.\"<root>/project/d e\"]\n\n[workspaces.\"<root>/project/a\"]\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n"
+  },
+  {
+   "method": "workspaces.add",
+   "params": {
+    "workspace": "<root>/project/b.c"
+   },
+   "result": {
+    "here": "",
+    "kept": "<root>/project/b.c",
+    "workspaces": [
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "b.c",
+      "path": "<root>/project/b.c",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "d e",
+      "path": "<root>/project/d e",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "a",
+      "path": "<root>/project/a",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\n\n[workspaces.\"<root>/project/b.c\"]\n\n[workspaces.\"<root>/project/d e\"]\n\n[workspaces.\"<root>/project/a\"]\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "details": false,
+    "listen": [
+     "tcp://127.0.0.1:0",
+     "p2p"
+    ],
+    "look": {
+     "theme": "a \"b\""
+    },
+    "workspace": "<root>/project/a"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "urls": "stun:a"
+     },
+     {
+      "urls": [
+       "turn:b"
+      ]
+     }
+    ],
+    "listen": [
+     "tcp://127.0.0.1:0",
+     "p2p"
+    ],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "a \"b\""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": true,
+    "workspace": "<root>/project/a"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = [\"tcp://127.0.0.1:0\", \"p2p\"]\ndetails = false\n\n[workspaces.\"<root>/project/b.c\"]\n\n[workspaces.\"<root>/project/d e\"]\n\n[workspaces.\"<root>/project/a\"]\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
+  },
+  {
+   "method": "settings.set",
+   "params": {
+    "flow": "git+https://h/x#y",
+    "remembered": {
+     "agents": {
+      "b": "codex/a/b:c:low",
+      "c": "codex/a/b:c:low"
+     },
+     "backup": null,
+     "params": {
+      "p": false,
+      "q": true,
+      "r": "back\\slash"
+     }
+    },
+    "workspace": "<root>/project/b.c"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "git+https://h/x#y",
+    "flows": [
+     "git+https://h/x#y"
+    ],
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "urls": "stun:a"
+     },
+     {
+      "urls": [
+       "turn:b"
+      ]
+     }
+    ],
+    "listen": [
+     "tcp://127.0.0.1:0",
+     "p2p"
+    ],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "a \"b\""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "remembered": {
+     "agents": {
+      "b": "codex/a/b:c:low",
+      "c": "codex/a/b:c:low"
+     },
+     "backup": null,
+     "budget": {},
+     "envs": {},
+     "params": {
+      "p": false,
+      "q": true,
+      "r": "back\\slash"
+     },
+     "profile_environment": false,
+     "profile_flow": false
+    },
+    "reports": true,
+    "workspace": "<root>/project/b.c"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = [\"tcp://127.0.0.1:0\", \"p2p\"]\ndetails = false\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".agents]\nc = \"codex/a/b:c:low\"\nb = \"codex/a/b:c:low\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".params]\nq = true\np = false\nr = \"back\\\\slash\"\n[workspaces.\"<root>/project/d e\"]\n\n[workspaces.\"<root>/project/a\"]\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
+  },
+  {
+   "method": "workspaces.add",
+   "params": {
+    "workspace": "<root>/project/a"
+   },
+   "result": {
+    "here": "",
+    "kept": "<root>/project/a",
+    "workspaces": [
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "b.c",
+      "path": "<root>/project/b.c",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "d e",
+      "path": "<root>/project/d e",
+      "running": false,
+      "there": true
+     },
+     {
+      "chats": 0,
+      "epics": 0,
+      "here": false,
+      "last": "",
+      "name": "a",
+      "path": "<root>/project/a",
+      "running": false,
+      "there": true
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = [\"tcp://127.0.0.1:0\", \"p2p\"]\ndetails = false\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".agents]\nc = \"codex/a/b:c:low\"\nb = \"codex/a/b:c:low\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".params]\nq = true\np = false\nr = \"back\\\\slash\"\n[workspaces.\"<root>/project/d e\"]\n\n[workspaces.\"<root>/project/a\"]\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
+  },
+  {
+   "method": "settings.forget",
+   "params": {
+    "workspace": "<root>/project/a"
+   },
+   "result": {
+    "ai_chan": "",
+    "backup": {
+     "defaults": [],
+     "targets": []
+    },
+    "chat": "",
+    "details": false,
+    "every_epic": false,
+    "flow": "",
+    "flows": [],
+    "forgot": true,
+    "harness_sessions": false,
+    "ice_servers": [
+     {
+      "urls": "stun:a"
+     },
+     {
+      "urls": [
+       "turn:b"
+      ]
+     }
+    ],
+    "listen": [
+     "tcp://127.0.0.1:0",
+     "p2p"
+    ],
+    "look": {
+     "appearance": "auto",
+     "language": "",
+     "theme": "a \"b\""
+    },
+    "notifications": {
+     "kinds": {
+      "asked": true,
+      "done": true,
+      "failed": true,
+      "listening": true,
+      "stopped": true
+     },
+     "system": true
+    },
+    "prefer": "native",
+    "reports": true,
+    "workspace": "<root>/project/a"
+   },
+   "session": "test"
+  },
+  {
+   "case": "settings.toml",
+   "found": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = [\"tcp://127.0.0.1:0\", \"p2p\"]\ndetails = false\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".agents]\nc = \"codex/a/b:c:low\"\nb = \"codex/a/b:c:low\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".params]\nq = true\np = false\nr = \"back\\\\slash\"\n[workspaces.\"<root>/project/d e\"]\n\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
+  }
+ ],
+ "files": {
+  "config/hmz/.settings.toml.lock": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = true\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\nspelling = 2\nlisten = [\"tcp://127.0.0.1:0\", \"p2p\"]\ndetails = false\n\n[workspaces.\"<root>/project/b.c\"]\nflow = \"git+https://h/x#y\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".agents]\nc = \"codex/a/b:c:low\"\nb = \"codex/a/b:c:low\"\n\n[workspaces.\"<root>/project/b.c\".flows.\"git+https://h/x#y\".params]\nq = true\np = false\nr = \"back\\\\slash\"\n[workspaces.\"<root>/project/d e\"]\n\n[[ice_servers]]\nurls = \"stun:a\"\n\n[[ice_servers]]\nurls = [\"turn:b\"]\n\n[tui]\ntheme = \"a \\\"b\\\"\"\n"
+  }
+ },
+ "told": []
+}

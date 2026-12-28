@@ -27,7 +27,7 @@ libc = "0.2"
 nix = { version = "0.32", features = ["fs", "ioctl", "mman", "net", "poll", "process", "ptrace", "pthread", "resource", "signal", "socket", "term", "uio", "user", "dir", "hostname", "sched"] }
 rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 sha2 = "0.11"
 # What a native turn brings back is a tar stream the target wrote.
 tar = { version = "0.4", default-features = false }

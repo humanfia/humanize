@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import functools
 import os
 import sys
 import threading
@@ -14,6 +15,7 @@ import weakref
 from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
 from typing import (
+    IO,
     TYPE_CHECKING,
     Any,
     ClassVar,
@@ -26,6 +28,7 @@ from typing import (
 from hmz.coganchor._internal.model.accounts import AUTO, Provider
 from hmz.coganchor._internal.model.budget import Counting, Strictness
 
+from . import stderr
 from .callbacks import Callbacks
 from .clis import Shelf
 from .codenames import codename
@@ -48,6 +51,7 @@ if TYPE_CHECKING:
     from collections.abc import (
         Callable,
         Iterable,
+        Iterator,
         Mapping,
         Sequence,
     )
@@ -89,8 +93,7 @@ class Journal(Protocol):
     """Where an agent writes down a session it opened, which is the run it is part of.
 
     Named rather than imported: a run is written out of the agents it drove, so naming the
-    run from here would be a circle. This is the whole of what an agent asks of one, and
-    :class:`hmz.runtime.epic.Epic` is what answers to it.
+    run from here would be a circle. This is the whole of what an agent asks of one.
     """
 
     @property
@@ -682,6 +685,9 @@ class AgentBase(ABC):
         #: what was said or None when nobody is there to say it. Left unset by a flow driven
         #: from the command line, where there is nobody at all.
         self.ask: Callable[[Question], str | None] | None = None
+        #: Told what each process of a conversation writes to its stderr, by a driver whose
+        #: owner is to hear of it. Read by whatever starts one, as it does.
+        self.errors_to: stderr.Listener | None = None
         #: Asked by a flow between turns for the next thing to say to this agent, and answers
         #: with it or None once there will be nothing more. Left unset by a flow driven from
         #: the command line, where nobody is at a prompt. It MUST answer within a while of the
@@ -691,6 +697,9 @@ class AgentBase(ABC):
         #: every session this agent opens. Left unset by an agent driven by hand, which is
         #: not a run of anything.
         self.epic: Journal | None = None
+        #: What its turns are run with on top of its account, None for a variable they are run
+        #: without. Read as each of its processes starts.
+        self.env_vars: Mapping[str, str | None] = {}
         #: Where this agent keeps its sessions where somebody has said, which is where the
         #: conversation it was forked into life from is kept -- None for where its CLI keeps
         #: them -- and whether anybody has: nobody having said is wherever its run keeps them.
@@ -2081,7 +2090,7 @@ class AgentBase(ABC):
             if selected and allow(selected[0]):
                 return
         raise Unserved(
-            f'{start} has no model for effort {effort!r}. Use "check again" under '
+            f'{start} has no model for effort {effort!r}. Use "Refresh models" under '
             "the account's models to refresh its catalogue."
         )
 
@@ -2533,7 +2542,8 @@ class AgentBase(ABC):
         """
         from hmz.coganchor import providers
 
-        return providers.environ(self.provider)
+        said = {**providers.environ(self.provider), **self.env_vars}
+        return {name: value for name, value in said.items() if value is not None}
 
     def hushed(self) -> frozenset[str]:
         """The variables a turn of this agent is run without, whoever left them lying about.
@@ -2552,7 +2562,9 @@ class AgentBase(ABC):
         from hmz.coganchor import providers
         from hmz.coganchor.backends import named
 
-        return providers.hushed(self.provider, named(self.backend))
+        unset = {name for name, value in self.env_vars.items() if value is None}
+        hushed = providers.hushed(self.provider, named(self.backend))
+        return (hushed - self.env_vars.keys()) | unset
 
     def _environ(self) -> dict[str, str] | None:
         """The whole environment one of this agent's processes is started with.
@@ -3124,6 +3136,14 @@ class AgentBase(ABC):
         with self._holding:
             self._watchers.append(listener)
 
+    def _errors(self) -> Callable[[IO[str]], Iterator[str]]:
+        """How the stderr of a process it starts now is read, by one that holds it.
+
+        Bound to nothing of the agent's but who is told: what reads it lasts as long as the
+        process, which is no reason for the agent to.
+        """
+        return functools.partial(stderr.read, told=self.errors_to)
+
     @property
     def watched(self) -> bool:
         """Whether anything is being told what this agent's turns say.
@@ -3663,6 +3683,52 @@ class AgentBase(ABC):
         held._id = session_id
         held._recalled_from = source
         return held
+
+    def resume(
+        self,
+        session_id: str,
+        cwd: str | os.PathLike[str] | None = None,
+    ) -> SessionBase:
+        """A conversation this agent's run had in a process that is gone, taken up in place.
+
+        Kept where this agent keeps its own, on whichever machine that is, and driven by
+        nothing else any more: its next turn resumes it by its id, as every turn after the
+        first does. What another run kept is :meth:`recall`'s.
+
+        Args:
+          session_id: What the CLI calls the conversation, which the run has written down.
+          cwd: The directory it works in, or None for the one the flow is running in.
+
+        Returns:
+          A session of the conversation.
+
+        Raises:
+          RuntimeError: If this agent's CLI is known to keep its sessions on this machine and
+            it is not among them. Of any other only the CLI can say.
+        """
+        from hmz.coganchor.backends import named
+
+        profile = named(self.backend)
+        if profile is not None and profile.sessions and not afar(self._config.machine):
+            at = self.kept()
+            if at is not None and not self.has(at, session_id):
+                raise RuntimeError(
+                    f"{self.backend}: no conversation {session_id} under {at}"
+                )
+        held = self.new(cwd)
+        held._id = session_id
+        held._taken_up = True
+        return held
+
+    @classmethod
+    def has(cls, at: Path, session_id: str) -> bool:
+        """Whether a CLI's kept sessions hold a conversation, which most name a file for.
+
+        Args:
+          at: Where they are, laid out as the CLI lays out its home.
+          session_id: What the CLI calls the conversation.
+        """
+        return bool(_naming(at, session_id))
 
     @abstractmethod
     def new(self, cwd: str | os.PathLike[str] | None = None) -> SessionBase:

@@ -308,15 +308,22 @@ def _params(params: Mapping[str, Any] | Any | None) -> Any:
 def located(flow: object) -> str:
     """The ref a flow is sent to a daemon as: a ref as it is, a `Flow` or module where it is.
 
+    A path that is no string is sent as a path is written, a relative one with `./` before it:
+    `x` alone is the name of a flow on offer.
+
     A module is sent as the directory of the flow it is in, and a `Flow` as that directory and
-    the key of the entry point its `hmz.toml` declares it as.
+    the key of the entry point its `hmz.toml` declares it as, or, where a script loaded it by a
+    ref, as that ref.
 
     Raises:
       Refused: For a `Flow` or module a daemon cannot load from a flow's directory, and for
         anything else that is not a flow.
     """
-    if isinstance(flow, (str, os.PathLike)):
-        return os.fspath(flow)
+    if isinstance(flow, str):
+        return flow
+    if isinstance(flow, os.PathLike):
+        at = os.fspath(cast("os.PathLike[str]", flow))
+        return at if at.startswith((".", "/", "~")) else f"./{at}"
     if isinstance(flow, ModuleType):
         from hmz.sdk._internal.places import imported_from
 
@@ -326,7 +333,9 @@ def located(flow: object) -> str:
                 f"{flow.__name__} is not imported from a file a daemon can load"
             )
         return where
-    return _located_flow(flow)
+    # One `hmz.flows.load` answered outside a flow worker says what it was asked for as.
+    asked = getattr(flow, "asked_as", None)
+    return asked if isinstance(asked, str) else _located_flow(flow)
 
 
 def _located_flow(flow: object) -> str:
@@ -509,7 +518,7 @@ def checked(
     """
     from hmz.sdk._internal import where
 
-    named = os.fspath(flow)
+    named = located(flow)
     started: dict[str, Any] = {
         "flow": named,
         "agents": _spoken(agents, "agent", named),
@@ -952,6 +961,8 @@ class Run:
         # start's own answer is, which says first whether it started.
         self._starting = False
         self._went: str | None = None
+        # Whether it was asked to stop, which its host refuses before it has started.
+        self._stopped = False
         # Whether the host let go of this for falling behind, to attach again.
         self._behind = False
         self._claimed: set[str] = set()
@@ -1209,6 +1220,8 @@ class Run:
             self._asks(client).start(
                 task=self._task, idem=_key(), **self._runner.started
             )
+            if self._stopped:
+                self.stop()
             threading.Thread(target=self._follows, daemon=True, name="hmz-run").start()
             with self._lock:
                 self._starting, went = False, self._went
@@ -1616,7 +1629,11 @@ class Run:
         return self._ended.wait(timeout)
 
     def stop(self) -> None:
-        """Stops the epic (`epic.stop`), without waiting for it to unwind. From any thread."""
+        """Stops the epic (`epic.stop`), without waiting for it to unwind. From any thread.
+
+        One yet to start is stopped as it does.
+        """
+        self._stopped = True
         with self._lock:
             client = self._client
         if client is not None:

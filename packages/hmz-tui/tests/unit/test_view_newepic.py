@@ -3,18 +3,26 @@
 from __future__ import annotations
 
 import asyncio
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from textual.app import App
 from textual.widgets import OptionList
 
 from hmz.tui import humanfia
+from hmz.tui.pick.questions import Installs
 from hmz.tui.views.newepic import VIEWS, Draft, NewEpic
+
+if TYPE_CHECKING:
+    from hmz.tui.pick.form import Question
 
 #: The rows the tests read and write, as the page puts them up.
 FLOW, TASK, COST, MINUTES = "\x1eflow", "\x1etask", "\x1ecost", "\x1eminutes"
 CODER, LAB, ROUNDS = "\x1eagent\x1ecoder", "\x1eenv\x1elab", "\x1eparam\x1erounds"
 MIRROR = "\x1ebackup\x1emirror"
+WORKSPACE, RESUME = "\x1eenv\x1eworkspace", "\x1eresume"
+
+#: Where a role that is the flow's own environment was put.
+PLACE = "ssh@box/srv"
 
 REMEMBERED: dict[str, Any] = {
     "agents": {"coder": "claude/opus:high"},
@@ -140,6 +148,17 @@ async def _settled(pilot: Any, ready: Any) -> None:
             return
         await asyncio.sleep(0.01)
     raise AssertionError("never settled")
+
+
+def _row(page: NewEpic, held: str) -> Question:
+    return next(one for one in page.asked() if one.held == held)
+
+
+async def _started(pilot: Any, opened: Opened) -> None:
+    await pilot.pause()
+    await pilot.press(*"go", "enter")
+    await pilot.press("ctrl+s")
+    await _settled(pilot, lambda: bool(opened.started))
 
 
 def test_the_page_is_a_view_opened_over_the_screen_by_ctrl_e() -> None:
@@ -328,6 +347,75 @@ async def test_left_without_starting_it_keeps_what_was_written_and_opens_on_it()
         assert page.shown(task) == "half a thought"
 
 
+async def test_the_flows_own_environment_is_a_row_where_the_folder_kept_a_place() -> (
+    None
+):
+    """REQ-CLI-010: one given a place is shown, sent as it was, and let go of as Folder."""
+    kept = {**REMEMBERED, "envs": {"workspace": PLACE}}
+    for picked, envs in ((None, {"workspace": PLACE}), ("", {})):
+        daemon = Daemon(**{"flows.get": {**DECLARED, "remembered": kept}})
+        opened = Opened(daemon)
+        async with _Stands().run_test(size=(100, 40)) as pilot:
+            page = await opened.ready(pilot)
+            held = {one.held: page.shown(one) for one in page.asked()}
+            assert held[WORKSPACE] == PLACE
+            if picked is not None:
+                page.dropped(WORKSPACE, picked)
+                page._lands(TASK)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+            await _started(pilot, opened)
+        ((_, start),) = opened.started
+        assert start["envs"] == envs
+
+
+async def test_an_epic_picked_up_works_where_the_flows_own_environment_was_put() -> (
+    None
+):
+    """REQ-CLI-010: as it was started, and after the page was left and opened again."""
+    resumable = {**DECLARED, "resumable": True}
+    ran = {
+        "name": "E1",
+        "at": "/e/E1",
+        "agents": [{"role": "coder", "runs": "claude/opus:high"}],
+        "envs": ["lab=ssh@box/lab", f"workspace={PLACE}"],
+        "budget": {"cost": 1},
+    }
+    both = {"lab": "ssh@box/lab", "workspace": PLACE}
+    answers = {
+        "flows.get": resumable,
+        "runs.list": {"runs": [{"name": "E1", "resumable": True}]},
+        "runs.get": ran,
+    }
+    opened = Opened(Daemon(**answers))
+    app = _Stands()
+    async with app.run_test(size=(100, 40)) as pilot:
+        page = await opened.ready(pilot)
+        await _settled(pilot, lambda: RESUME in _rows(page))
+        assert WORKSPACE not in _rows(page)
+        page.dropped(RESUME, "E1")
+        await _settled(pilot, lambda: WORKSPACE in _rows(page))
+        page._lands(TASK)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        await _started(pilot, opened)
+        ((_, start),) = opened.started
+        assert (start["resume"], start["envs"]) == ("/e/E1", both)
+
+    left = Opened(Daemon(**answers))
+    app = _Stands()
+    async with app.run_test(size=(100, 40)) as pilot:
+        page = await left.ready(pilot)
+        await _settled(pilot, lambda: RESUME in _rows(page))
+        page.dropped(RESUME, "E1")
+        await _settled(pilot, lambda: page.shown(_row(page, LAB)) == "ssh@box/lab")
+        await pilot.press("escape")
+        await _settled(pilot, lambda: app.screen is not page)
+        (draft,) = left.kept
+        again = Opened(Daemon(**answers), draft=draft)
+        page = await again.ready(pilot)
+        page._lands(TASK)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        await _started(pilot, again)
+        ((_, start),) = again.started
+        assert start["envs"] == both
+
+
 async def test_with_no_flow_installed_it_says_so_and_starts_nothing() -> None:
     daemon = Daemon(**{"flows.list": {"flows": [], "flow": "", "running": []}})
     opened = Opened(daemon)
@@ -344,3 +432,29 @@ async def test_with_no_flow_installed_it_says_so_and_starts_nothing() -> None:
 
         assert "Install a flow first, from Flows." in _said(page)
         assert not opened.started
+
+
+async def test_an_epic_started_under_a_question_of_the_interface_closes_the_page_after_it() -> (
+    None
+):
+    opened = Opened(Daemon())
+    async with _Stands().run_test(size=(100, 40)) as pilot:
+        page = await opened.ready(pilot)
+        said: list[str | None] = []
+        started = opened._starts  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+        async def asked(folder: str, start: dict[str, Any]) -> None:
+            await pilot.app.push_screen(Installs("box"), said.append)
+            await started(folder, start)
+
+        page._starts = asked  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        await _started(pilot, opened)
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, Installs)
+        assert not said
+
+        await pilot.press("enter")
+
+        await _settled(pilot, lambda: len(pilot.app.screen_stack) == 1)
+        assert said == ["yes"]
+        assert len(opened.started) == 1

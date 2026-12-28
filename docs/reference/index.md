@@ -13,7 +13,7 @@ Look up any Humanize command, key, Python name, setting or file. To learn how to
 | --- | --- |
 | [CLI](cli.md) | Every command, subcommand, flag and exit status of `hmz`. |
 | [Terminal commands and keys](tui.md) | Every slash command and key in each view and menu of the terminal interface. |
-| [Page addresses and shortcuts](web.md) | Browser addresses, global shortcuts, browser storage and bridges. |
+| [Page addresses and shortcuts](web.md) | Browser addresses, global shortcuts, browser storage, the face bridge and endpoints. |
 | [Desktop app](desktop.md) | Platforms, downloads, app files, menus and environment variables. |
 
 ## Python

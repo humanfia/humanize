@@ -5,10 +5,10 @@ description: Look up every public name of hmz.sdk, with its signature, what it r
 
 # SDK
 
-Import `hmz.sdk` to drive Humanize from Python. The module exports twelve names. A daemon runs every epic you start, so epics outlive the calling process.
+Import `hmz.sdk` to drive Humanize from Python. The module exports thirteen names. A daemon runs every epic you start, so epics outlive the calling process.
 
 ```python
-from hmz.sdk import Hmz, Run, Ask, Refused, fakes
+from hmz.sdk import Hmz, Run, Ask, Refused
 ```
 
 For a walkthrough, read [The Python SDK](../builder/sdk.md) or [Drive Humanize from Python](../tutorials/drive-from-python.md).
@@ -24,19 +24,19 @@ For a walkthrough, read [The Python SDK](../builder/sdk.md) or [Drive Humanize f
 | `Flows` | class | Available flows. `Hmz().flows`. |
 | `Flowverses` | class | Flow sources and installed flows. `Hmz().verses`. |
 | `Accounts` | class | Accounts that agents run as. `Hmz().accounts`. |
-| `Runtimes` | class | Saved runtimes. `Hmz().runtimes`. |
+| `Machines` | class | Saved machines. `Hmz().machines`. |
+| `Runtimes` | class | What `Machines` was called before, with the same members. `Hmz().runtimes`. |
 | `EnvDrivers` | class | Env drivers and installing them. `Hmz().env_drivers`. |
 | `HarnessDrivers` | class | Harness drivers and installing them. `Hmz().harness_drivers`. |
 | `NousBook` | class | Every nous. `Hmz().nous`. |
 | `Epics` | class | Past and running epics in a workspace. `Hmz().epics`. |
-| `fakes` | module | In-memory drivers and `run_fake`. |
 
 Module rules:
 
 - `import hmz.sdk` loads nothing else. Each name is imported from its layer on first access.
 - Every name is the underlying layer object, not a wrapper.
 - Unknown names raise `AttributeError`.
-- `fakes` is an attribute: `from hmz.sdk import fakes` works, while `import hmz.sdk.fakes` raises `ModuleNotFoundError`.
+- It holds no scripted agents, environments or people. See [Test a flow](../builder/testing.md).
 - Unlisted return types are internal. See [Returned types](#returned-types) for their fields.
 
 ## Hmz {#hmz}
@@ -55,7 +55,8 @@ class Hmz:
 | `flows` | `Flows` | [Flows](#flows). |
 | `verses` | `Flowverses` | [Flowverses](#flowverses). Same object as `flows.verses`. |
 | `accounts` | `Accounts` | [Accounts](#accounts). |
-| `runtimes` | `Runtimes` | [Runtimes](#runtimes). |
+| `machines` | `Machines` | [Machines](#machines). |
+| `runtimes` | `Runtimes` | The same, by its earlier name. |
 | `env_drivers` | `EnvDrivers` | [EnvDrivers](#envdrivers). |
 | `harness_drivers` | `HarnessDrivers` | [HarnessDrivers](#harnessdrivers). |
 | `nous` | `NousBook` | [NousBook](#nousbook). |
@@ -85,8 +86,9 @@ def run(
     flow: str | os.PathLike[str] | Flow | ModuleType,
     task: str,
     *,
-    agents: Mapping[str, str | AgentDriver] | Iterable[AgentSpec] = (),
-    envs: Mapping[str, str | EnvDriver] | Iterable[EnvSpec] = (),
+    agents: Mapping[str, str | Sequence[str]] | Iterable[AgentSpec] = (),
+    envs: Mapping[str, str] | Iterable[EnvSpec] = (),
+    flow_env: str | None = None,
     params: Mapping[str, Any] | FlowParams | None = None,
     budget: Budget | Mapping[str, Any] | None = None,
     profile_flow: bool = False,
@@ -97,14 +99,15 @@ def run(
 ) -> Run
 ```
 
-This machine's daemon holds the epic, starting first if needed. If you pass a driver object to any role, an in-process private daemon holds the epic instead; see [fakes](#fakes).
+This machine's daemon holds the epic, starting first if needed. Every role is given as a spec, never as an object.
 
 | Parameter | Accepts |
 | --- | --- |
-| `flow` | A name as `-f` takes it, a path, or a ref. Or a `Flow` (what `@flow` and `load` return) or the module that holds one, sent to the daemon as the flow it was imported out of: `<where>:<key>` for a `Flow`, `<where>` for a module, where `<where>` is the nearest directory above the module's file that holds an `hmz.toml`, and `<key>` the entry point that `hmz.toml` declares the `Flow` as. The object itself is never sent, so the epic still outlives your program. |
+| `flow` | A name as `-f` takes it, a path, or a ref. Or a `Flow` (what `@flow` and `load` return) or the module that holds one, sent to the daemon as the flow it was imported out of: `<where>:<key>` for a `Flow`, `<where>` for a module, where `<where>` is the nearest directory above the module's file that holds an `hmz.toml`, and `<key>` the entry point that `hmz.toml` declares the `Flow` as. A `Flow` your program got from `hmz.flows.load` is sent as the ref it was loaded by, a path in it made absolute. The object itself is never sent, so the epic still outlives your program. |
 | `task` | The task text. |
-| `agents` | Mapping of role to an `-a` spec without `<role>=` (such as `"claude/claude-haiku-4-5:low"`) or to a driver object, or the `AgentSpec` tuple of a `Line`. |
-| `envs` | Mapping of role to `-e` specs or environment drivers, or an `EnvSpec` iterable. |
+| `agents` | Mapping of role to an `-a` spec without `<role>=` (such as `"claude/claude-haiku-4-5:low"`), or to a sequence of them for a role that takes several, or the `AgentSpec` tuple of a `Line`. |
+| `envs` | Mapping of role to an `-e` spec without `<role>=`, or an `EnvSpec` iterable. |
+| `flow_env` | Where the flow itself runs, as a `DRIVER[@MACHINE][/WORKDIR]` spec. `None` runs it on this machine. |
 | `params` | Mapping or instance of the flow's `FlowParams`. `None` uses the defaults. |
 | `budget` | `Budget` or valid mapping: `{"cost": 5}`, `{"output_tokens": 20000}`, `{"duration": 3600}`, `{"duration": "PT1H"}`. `"1h"` is rejected. `None` is refused because every epic requires a budget. |
 | `profile_flow` | Sample the flow's Python code while running, like `--profile-flow`. |
@@ -176,7 +179,7 @@ Returned by `Hmz.run`. The constructor starts nothing. Once started, a new exec 
 | `watch(listener)` | `None` | Calls `listener(agent, session, record)` for every session event. See [Events and records](events.md) for `record`. |
 | `opened(callback)` | `None` | Calls `callback(role, opened)` when each session opens, before its events. |
 | `noticed(callback)` | `None` | Calls `callback(text)` for each epic notice. |
-| `printed(callback)` | `None` | Calls `callback(text)` for each line printed by the host during the epic. |
+| `printed(callback)` | `None` | Calls `callback(text)` for each line that the flow prints, or a coding agent's CLI writes to its standard error, during the epic. Credentials in the latter read `[redacted]`. |
 
 Register callbacks before `start()`. They run on a background thread.
 
@@ -201,7 +204,6 @@ Behavior notes:
 - If the session drops before the epic ends, the run reconnects and resumes following.
 - After the epic ends, the run stays attached for up to 60 seconds while queued backups finish.
 - Flows given by `git+` ref are checked only after fetch, when the epic starts. For such a run `declaration` stays `{}` and `unreadable()` stays `""`, and `ref` is `""` until the epic starts.
-- On a private daemon, `result` and `raised` are the exact Python objects the flow returned or raised.
 
 ## Ask and the outworlder driver {#ask}
 
@@ -386,22 +388,22 @@ Access via `Hmz().accounts`. Every member asks this machine's daemon, starting i
 
 A sign-in method with `terminal` set runs the backend's own sign-in, which needs a terminal: use `/settings` in `hmz` for it. See [Agents and harnesses](agents.md) for each CLI's sign-in methods.
 
-## Runtimes {#runtimes}
+## Machines {#machines}
 
-Access via `Hmz().runtimes`. Every member asks this machine's daemon, starting it if none runs: what a driver finds and every runtime reached are the daemon machine's. `driver` is the id of any env driver but `local`: `ssh`, `docker`, `swarm`, `apple-container`, `slurm`, or one installed as a package. Every runtime is the same record: its `config`, which the driver's own `Config` checks, and its `workdir` and `fallback`. See [Environments and runtimes](environments.md) for runtime fields.
+Access via `Hmz().machines`. `Hmz().runtimes`, `Runtimes`, `Runtime` and `RuntimeDriver` are earlier names of `Hmz().machines`, `Machines`, `MachineRecord` and `MachineDriver`. Every member asks this machine's daemon, starting it if none runs: what a driver finds and every runtime reached are the daemon machine's. `driver` is the id of any env driver but `local`: `ssh`, `docker`, `swarm`, `apple-container`, `slurm`, or one installed as a package. Every runtime is the same record: its `config`, which the driver's own `Config` checks, and its `workdir`, `fallback` and `auto`. See [Environments and runtimes](environments.md) for runtime fields.
 
 | Method | Returns | What it does |
 | --- | --- | --- |
 | `kinds()` | list of `str` | Environment drivers as spelled in `-e`, with `local` first. |
-| `drivers()` | list of `RuntimeDriver` | The drivers a runtime may be saved for, each with the JSON Schema of its `Config`. |
-| `all(driver="")` | list of `Runtime` | Saved runtimes, sorted by driver then name. |
-| `find(driver, name)` | `Runtime` or `None` | Looks up one runtime. |
-| `new(driver, name, config=None, *, workdir="", fallback=())` | `Runtime` | Constructs a runtime without saving; fields of `config` not given take the `Config`'s defaults. Raises `ValueError` for a driver no runtime may be saved for, or a field its schema has not got. The driver checks values when the runtime is saved or checked. |
-| `add(runtime)` | `Runtime` | Saves a new runtime. Raises `Refused` (code 409) if the name is taken, (code 400) for an invalid value, with the `Config`'s message. |
-| `write(runtime)` | `Runtime` | Saves a runtime, overwriting any existing entry with the same name. |
+| `drivers()` | list of `MachineDriver` | The drivers a runtime may be saved for, each with the JSON Schema of its `Config`. |
+| `list(driver="")`, `all(driver="")` | list of `MachineRecord` | Saved runtimes, sorted by driver then name. |
+| `find(driver, name)` | `MachineRecord` or `None` | Looks up one runtime. |
+| `new(driver, name, config=None, *, workdir="", fallback=(), auto=False)` | `MachineRecord` | Constructs a runtime without saving; fields of `config` not given take the `Config`'s defaults. Raises `ValueError` for a driver no runtime may be saved for, or a field its schema has not got. The driver checks values when the runtime is saved or checked. |
+| `add(machine)` | `MachineRecord` | Saves a new runtime. Raises `Refused` (code 409) if the name is taken, (code 400) for an invalid value, with the `Config`'s message. |
+| `write(machine)`, `set(machine, *, replace=True)` | `MachineRecord` | Saves a runtime, overwriting any existing entry with the same name; `set` with `replace=False` refuses a name that is taken, as `add` does. |
 | `remove(driver, name)` | `bool` | Deletes a runtime and returns whether it existed. |
 | `discover(driver, source=None)` | list of `Discovered` | The runtimes a driver finds set up on the daemon's machine, such as the hosts of the SSH config for `ssh` (`source` another config file). Save one with `add(new(driver, found.name, found.config))`. Raises `OSError` if the driver cannot look. |
-| `check(runtime, seconds=30.0)` | `Checked` | Has the daemon check the runtime as given, saved or not, through its driver. Reports a runtime that does not answer, or is invalid, as unreached rather than raising. |
+| `check(machine, seconds=30.0)` | `Checked` | Has the daemon check the runtime as given, saved or not, through its driver. Reports a runtime that does not answer, or is invalid, as unreached rather than raising. |
 
 ## NousBook {#nousbook}
 
@@ -455,7 +457,9 @@ Access via `Hmz().epics` or `Epics(workspace=None)`. Epics are identified by nam
 | `traced(epic, *, output=None, start=None, end=None)` | `(Path, dict)` | Gathers a Chrome trace of the run and returns its path and content. Written to `output` if given; otherwise the daemon writes it into the epic's `traces/` directory and the path is on the daemon's machine. |
 | `transcripts(epic)` | list of `dict` | Transcripts for each session (`key`, `agent`, `actions`). Slow; writes nothing. |
 | `timeline(epic)` | `Timeline` | Exomyth timeline: `document`, and `span(id)` for one span whole. Writes nothing. |
-| `bundled(epic, *, output)` | `(Path, dict)` | Writes a `.hmzepic` archive with credentials redacted to `output`: a file, or a directory that exists or ends in a separator. Returns the archive path and manifest. |
+| `artifacts(epic)` | list of `dict` | The files registered for the epic, and whether the bytes of each are there. |
+| `artifact(epic, digest)` | `bytes` | The bytes of one of them, checked against their digest. |
+| `bundled(epic, *, output, artifacts=False)` | `(Path, dict)` | Writes a `.hmzepic` archive with credentials redacted to `output`: a file, or a directory that exists or ends in a separator. `artifacts=True` adds the bytes of the registered files. Returns the archive path and manifest. |
 | `imported(archive)` | `str` | Sends a `.hmzepic` archive to the daemon, which imports it into its original workspace. Returns the epic's name. Raises `Refused` if invalid (400) or already present (409). |
 
 `Ran` has `at` (the epic's directory on the daemon's machine), `name`, `flow`, `task`, `workspace`, `began`, `ended`, `how`, `agents`, `sessions`, `called`, `resumable`, `ref`, `envs`, `params`, `budget`, `picked_up`, `profile_flow`, `profile_environment`, `spent`, `backup`, `backed`, `error` (the exception class of `hmz.flows` it ended with, or `""`), `spent_before` (what its line spent before it, in US dollars: `0.0` for an epic that resumed none, `None` for one that resumed one without counting it) and `unread` (why not every session it opened can be read, such as a record that cannot be read whole, or a daemon that does not say, or `""`; `sessions` then holds only those that could be read). `ended`, `how` and `error` are `""` while the epic runs.
@@ -475,62 +479,6 @@ Access via `Hmz().backups`. The daemon does every backup and fetch. See [Back up
 | `state(epic)` | `dict` | Status of the last backup per target: `at`, `ok`, `error`, `why`. |
 | `listed(name)` | list of `Stored` | Has the daemon fetch a target and list every epic and chat it holds, oldest first. Blocks. Raises `OSError` if the target is unreachable. |
 | `pulled(name, key)` | `str` | Has the daemon download a stored epic, and returns its name. |
-
-## fakes {#fakes}
-
-In-memory drivers for testing flows without real agents. See [Test a flow](../builder/testing.md). They ship with the daemon of hmz: without it, `from hmz.sdk import fakes` still works, and looking up any of its names raises `RuntimeError` saying to install it.
-
-```python
-async def run_fake(
-    flow: Flow | str,
-    task: str = "",
-    *,
-    agents: Mapping[str, AgentDriver | OutworlderDriver | Reply] | None = None,
-    envs: Mapping[str, EnvDriver | Mapping[str, bytes | str]] | None = None,
-    params: FlowParams | Mapping[str, Any] | None = None,
-    budget: Budget | None = None,
-    outworlder: OutworlderDriver | None = None,
-    local: EnvDriver | None = None,
-    journal: Path | None = None,
-    resume: bool = False,
-    pools: Mapping[str, Callable[[EnvRole], Awaitable[EnvDriver]]] | None = None,
-) -> Any
-
-FakeAgentDriver(harness=HarnessKind.CLAUDE, *, reply=None, model="fake", effort="",
-                provider="", capabilities=None, cost=0.0, output_tokens=1, seconds=0.0,
-                forks=None, names_late=False, name=None)
-
-FakeEnvDriver(files=None, *, workdir="/work", driver=EnvDriverKind.LOCAL, provider="",
-              capabilities=None, cpu_count=8, memory=64 * 2**30, gpu_count=0, gpu_memory=0,
-              run=None, refs=("HEAD", "main"), repo=True)
-
-FakeOutworlder(reply=None, *, away=False)
-```
-
-| Name | What it is |
-| --- | --- |
-| `run_fake` | Runs a flow with fake drivers and returns the exact Python object returned by the flow. Omitted roles default to a fake replying `ok`. Omitting `budget` means unlimited. A pool role left out of `pools` opens an empty `FakeEnvDriver` per acquire, sized to what the acquire asks for; a function given for one is called per acquire with the pool's environment role and the amounts asked for. Raises `RequirementError`, `ParamsError`, or whatever the flow raises. |
-| `FakeAgentDriver` | Scripted agent. Records `sessions`, `prompts`, `live`, `peak`, `closed`. |
-| `FakeSession` | Single session on a `FakeAgentDriver`: `prompts`, `requests`, `steered`, `tools`, `turns`, `placement`, `closed`. |
-| `FakeEnvDriver` | In-memory working directory. Records `files`, `commands`, `machine`, `clones`, `scratches`, `closed`. |
-| `FakeOutworlder` | Scripted or away human role. Records `asked`, `asks`, `shown`, `faces`. |
-| `Reply`, `Answer`, `Command`, `Handler` | Type aliases for fake scripts. |
-
-Driver objects cannot cross process boundaries. When you pass a driver to `run_fake` or `Hmz.run`, an in-process private daemon runs the epic in a temporary home directory without touching the machine's daemon. The temporary directory is deleted when the epic ends, so fake runs never appear in `Hmz().epics`.
-
-In this example, `./once/` is a flow directory whose `hmz.toml` declares one entry point, a flow with one agent role, `worker`:
-
-```python
-import asyncio
-
-from hmz.sdk import Hmz, fakes
-
-print(asyncio.run(fakes.run_fake("./once", "say hi", agents={"worker": "hi"})))
-
-worker = fakes.FakeAgentDriver(reply="done")
-run = Hmz().run("./once", "say hi", agents={"worker": worker}, budget={"cost": 1})
-print(run.run(), worker.prompts)
-```
 
 ## Returned types {#returned-types}
 
@@ -557,8 +505,8 @@ Internal types returned by SDK methods, with fields listed in order. These types
 | `Way` | `name`, `about`, `terminal`, `asks` |
 | `Asked` | `env`, `about`, `secret`, `fixed` |
 | `Model` | `name`, `efforts` |
-| `Runtime` | `driver`, `name`, `config`, `workdir`, `fallback`; property `made` (the config's `made`, or `""`) |
-| `RuntimeDriver` | `id`, `name`, `description`, `source`, `schema`, `discovers`, `said` |
+| `MachineRecord` | `driver`, `name`, `config`, `workdir`, `fallback`, `auto`; property `made` (the config's `made`, or `""`) |
+| `MachineDriver` | `id`, `name`, `description`, `source`, `schema`, `discovers`, `said` |
 | `Discovered` | `name`, `config`, `saved` |
 | `Checked` | `reached`, `said`, `home`, `cpus`, `memory`, `gpus`, `usable`, `gpu_memory`, `runtimes`, `version`, `short`, `nodes` |
 | `Nous` | `name`, `tries`, `policy`, `timeout`, `graph`, `then`; property `virtual` |

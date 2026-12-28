@@ -1,10 +1,9 @@
 """What an epic is, as every layer reads one back: its record, and how a list of them is found.
 
-A run writes its epic down (:mod:`hmz.runtime.epic`), the daemon reads it back and says it
-over JSON-RPC, and every frontend draws what it says -- the terminal interface's `/epics`, the
-page by way of the daemon, an exported bundle. Written here, at the bottom, so that a client
-holds an epic as the runtime does, and finds one in a list the way the daemon does, without
-reaching up into the runtime that writes it: types, words and pure functions, touching no file.
+A run writes its epic down, the daemon reads it back and says it over JSON-RPC, and every
+frontend draws what it says -- the terminal interface's `/epics`, the page by way of the daemon,
+an exported bundle. Written here, at the bottom, so that a client holds an epic as the daemon
+does, and finds one in a list the way it does: types, words and pure functions, touching no file.
 """
 
 from __future__ import annotations
@@ -121,9 +120,8 @@ class Session(NamedTuple):
         would make one flow of the five.
       where: Where it is kept, laid out as its CLI lays out its home: said from the epic --
         `sessions/<cli>` -- for one a turn kept in the run, and whole for one that stayed
-        wherever its CLI keeps them. "" for a line that never said, which
-        :func:`hmz.runtime.epic.where` reads as the directory of links an epic written before
-        sessions were kept holds.
+        wherever its CLI keeps them. "" for a line that never said, which the daemon reads as
+        the directory of links an epic written before sessions were kept holds.
       harness: Where its harness ran, for a session whose work was on another machine:
         `local` here, `env` natively on that machine, and `<driver>[@<provider>]` on the
         machine it was carried to. "" for a session that worked here, where there was nowhere
@@ -186,7 +184,7 @@ class Called(NamedTuple):
         call's own record that says it rather than the run's.
       calls: What that call called in turn, read out of its own record: a run of flows
         calling flows is a tree, and reading it as a list would say a flow ran under the
-        wrong one. Empty unless it was read as one -- :func:`hmz.runtime.epic.tree`.
+        wrong one. Empty unless it was read as one.
     """
 
     flow: str

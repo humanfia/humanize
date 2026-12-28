@@ -204,7 +204,7 @@ Non-zero exits do not fail the turn. The agent reads the output and exit status 
 
 | | Harness (`-a`) |
 | --- | --- |
-| `mcp` and `cli` | `claude`, `codex`, `cursor-agent`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh`, `kimi`, `mcode`, `acp` |
+| `mcp` and `cli` | `claude`, `codex`, `cursor-agent`, `opencode`, `mimo`, `qwen`, `grok`, `pi`, `omp`, `agy`, `dsh`, `kimi`, `mcode`, `devin`, `acp` |
 | `mcp` only | `litellm` |
 
 On `litellm`, `mcp`-mode tools are offered as functions in the chat completion. When the model calls one, Humanize runs it in the flow, sends the answer back, and asks again; the turn ends on the first completion that calls no tool. Every completion counts toward the turn's tokens and budget. A turn whose 100th completion still calls tools fails.
@@ -217,38 +217,45 @@ A role typed as one harness's protocol with a mode that harness lacks raises `Fl
 
 ## Test without an agent
 
-Call tools and programs from a scripted agent through its `FakeSession`. Call `session.use(name, arguments)` to get the text the agent would read from an `mcp`-mode tool. Call `session.run_cli(argv)` to get `(status, stdout, stderr)` from a `cli`-mode one.
+A tool's function is one of yours: call it. To run a `cli`-mode tool as the agent would, call `ReflectiveTool.run(argv)` with the arguments after the program name. It returns `(status, stdout, stderr)`, and its functions must be synchronous `def` functions.
 
 ```python
 # tests/test_triage.py
-from hmz.sdk import fakes
+from triage import File, Triager, owner, tickets
+
+_, tix = Triager.tools
 
 
-async def files_one(prompt: str, *, session: fakes.FakeSession, **_: object) -> str:
-    team = await session.use("owner", {"path": "shop/checkout.py"})
-    status, out, err = await session.run_cli(
-        ["tix", "file", "--title", f"{team}: total() ignores the coupon"]
+def test_the_owner_of_a_file() -> None:
+    assert owner(File(path="shop/checkout.py")) == "payments"
+    assert owner(File(path="README.md")) == "nobody"
+
+
+def test_a_ticket_is_filed() -> None:
+    tickets.clear()
+
+    assert tix.run(["file", "--title", "total() ignores the coupon", "--urgent"]) == (
+        0,
+        "filed #1\n",
+        "",
     )
-    return out
+    assert tickets == ["urgent: total() ignores the coupon"]
 
 
-async def test_the_ticket_names_the_owner() -> None:
-    triager = fakes.FakeAgentDriver(reply=files_one)
+def test_a_ticket_needs_a_title() -> None:
+    status, _, why = tix.run(["file"])
 
-    filed = await fakes.run_fake("@local/triage", "the build is red", agents={"triager": triager})
-
-    assert filed == ["payments: total() ignores the coupon"]
+    assert status == 2
+    assert "--title" in why
 ```
 
-To test a program outside a flow, call `ReflectiveTool.run(argv)` on a `cli`-mode tool with the arguments after the program name. It returns `(status, stdout, stderr)`, and its functions must be synchronous `def` functions.
-
-Call `ReflectiveTool.schema()` on an `mcp`-mode tool to inspect the JSON Schema given to the agent. See [Test a flow](testing.md) for more on scripted agents.
+Call `ReflectiveTool.schema()` on an `mcp`-mode tool to inspect the JSON Schema given to the agent. Whether an agent reaches for a tool is up to the agent: run the flow to see. See [Test a flow](testing.md).
 
 ## Good to know
 
 - Every session of a role gets its reflective tools, and an agent created with `derive` keeps them. When you pass the agent to a subflow, the subflow's role definition replaces them.
 - Tool and command functions live at module scope, so state like `tickets` persists across runs in the same process. Clear module state at the start of the flow.
 - Reusing a tool name on the same role raises `FlowDefinitionError` when the flow loads. So does setting `clis`, `_clis` or `_tools`, the names before `tools` took every reflective tool: put a command line in `tools` as `ReflectiveTool(..., mode="cli")`.
-- Reflective tools of both modes work wherever the harness runs, including an SSH host or a container chosen with `harness_runtime`. The function still runs in the flow's process. Wherever the CLI runs, the agent reaches it through the `coganchor` program the turn's cog puts first on the CLI's `PATH`, beside one program per `cli`-mode tool, and the cog carries each call back to the flow. See [Where the harness runs](turns.md#where-the-harness-runs).
+- Reflective tools of both modes work wherever the harness runs, including an SSH host or a container chosen with `harness_env`. The function still runs in the flow's process. Wherever the CLI runs, the agent reaches it through the `coganchor` program the turn's cog puts first on the CLI's `PATH`, beside one program per `cli`-mode tool, and the cog carries each call back to the flow. See [Where the harness runs](turns.md#where-the-harness-runs).
 - On `grok`, a role with `mcp`-mode tools cannot run the first turn of a fork, a turn with the network off, or an agent set up with web search off or another setting only `grok -p` takes, because `grok -p` takes no MCP server. Each raises `HarnessUnrecoverable` naming which. A turn with an `output_schema` or a read-only permission runs with the tools: the schema is asked for in the prompt, and the fence holds the permission.
 - To answer free-form questions the agent asks the user, use the `on_ask_user` hook instead of a reflective tool. See [Hooks](hooks.md).

@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING
 import pytest
 from textual.widgets import Input, OptionList
 
-from hmz.runtime.epic import chats, epics, read
 from hmz.tui import Humanize
 from hmz.tui._internal.model.epics import Ran
 from hmz.tui.pick.epics import Does
@@ -23,7 +22,6 @@ from hmz.tui.views.search import Search
 from tests.support.doubles_tui import (
     OWN,
     SIZE,
-    folds_fast,
     on,
     opened,
     opens,
@@ -35,14 +33,18 @@ from tests.support.doubles_tui import (
     typed,
     until,
 )
+from tests.support.records import chats, epics, read
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from textual.pilot import Pilot
 
-#: Every chat and epic here is held by a daemon of the test's own, in this process.
-pytestmark = [pytest.mark.usefixtures("daemon", "loops"), pytest.mark.timeout(180)]
+#: Every chat and epic here is held by a daemon of the test's own.
+pytestmark = [
+    pytest.mark.usefixtures("daemon", "folds_fast", "loops"),
+    pytest.mark.timeout(180),
+]
 
 #: A terminal wide enough for the navigator to be open as the interface opens.
 WIDE = (140, 44)
@@ -52,7 +54,6 @@ WIDE = (140, 44)
 def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
     """The stand-in `claude` on `PATH`, a flow of the workspace's own, chats that fold at once."""
     del asking
-    folds_fast(monkeypatch)
     workspace = stand_in(tmp_path, monkeypatch)
     own_flow(workspace)
     return workspace

@@ -7,18 +7,33 @@
 # directory above it, {agy:entry} a path an entry of agy's skills.json or plugins.json names,
 # {opencode:env} each {env:<name>} opencode's configuration names, {dsh:runtime} the runtime the
 # DeepSeek Harness SDK bundles, {settings:acp} the command of a CLI added by hand,
-# {account:provider} the endpoint a litellm account names, and {sdk:original-tmpdir} the
+# {account:provider} the endpoint a litellm account names, {account:endpoint} the base URL an
+# account sets in the variable its harness's profile names as `endpoint`, and {sdk:original-tmpdir} the
 # temporary directory of a program running an SDK's private daemon, as it was before that
 # daemon moved TMPDIR.
-# These are the effects of hmz.harnessdrivers: the interface a harness driver implements, the
-# engine re-exports it is written with, and every harness hmz ships, each a built-in harness
-# driver under hmz/src/hmz/harnessdrivers/builtin/<id>/ -- each line of theirs annotated with the
-# drivers using it. All are loaded into the process that drives the CLI: the daemon's
-# (protocol/daemon/effects.yaml), which finds, installs and loads drivers. What a driver installed
-# from elsewhere does -- the CLI it starts, the files it reads -- is that driver's, and is in no
-# manifest of hmz's. What the engine does whichever driver calls it -- starting a CLI, its home,
-# its hooks, an account's variables -- is the engine's, stated in protocol/daemon/effects.yaml and
-# protocol/coganchor/effects.yaml.
+# These are the effects of a harness-driver process of hmz's own (openrpc.json): hmz's Python
+# driver host, which runs one package -- a format 0 one, or a built-in harness driver, each line
+# of theirs annotated with the drivers using it -- and with it the engine hmz.harnessdrivers.engine
+# re-exports: starting a CLI, its home, its hooks, an account's variables. The daemon runs none of
+# it and declares none of it; a format 1 package runs its own process instead. What a driver
+# installed from elsewhere does -- the CLI it starts, the files it reads -- is that driver's, and is
+# in no manifest of hmz's. What the coganchor controller does for a CLI is stated in
+# protocol/coganchor/effects.yaml. {rpc:...} is what a call names: {rpc:sessions} the directory a
+# run keeps its sessions in, {rpc:account} the directory of an account, {rpc:kept} a conversation
+# kept, {rpc:skill} a skill a session is given. {harness:kept-paths} is what a harness's profile
+# names of its home as its sessions, {harness:state} each directory it keeps its state in, and
+# {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names.
+# {python:hmz} is each directory Humanize's own Python packages are imported from, {python:site}
+# the one the packages of the Python this process runs on are installed in, and {python:stdlib}
+# the one of its standard library.
+# The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+# Standard input and output carry the protocol: an inbound interface, not observability.
+# {litellm:endpoint} the endpoint litellm goes to by itself: a provider's own, or the one a variable
+# of the environment names. {qwen:named} a directory `skills.directories` of a settings.json of
+# Qwen Code's names, or a file of a name its `context.fileName` says, in the workspace, above it and
+# in the home; {dsh:skills} a directory dsh's settings name for skills; {codex:package} what npm
+# installed beside codex; {prompt:path} a path a line of a prompt names after an `@`; {python} the
+# Python this process runs on.
 version: 1
 unit: harnessdriver
 
@@ -29,6 +44,21 @@ filesystem:
     - "{driver:root}/hmz.toml"  # [driver] object, and the stamp a driver is reloaded by
     - "{driver:root}/**"  # the driver's modules, imported
     - "{driver:site}/**"  # what it depends on, imported, and the .pth files there
+    - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, installing a driver's dependencies
+    - ${XDG_CACHE_HOME}/uv/**  # by `uv`
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # the engine: which fence backend this machine uses, how long a CLI may be silent, and the CLIs added by hand
+    - "{rpc:account}/**"  # the engine: the credentials a turn runs under
+    - "{rpc:sessions}/**"  # the engine: a run's sessions, resumed, forked or kept
+    - "{rpc:kept}/**"  # the engine: a kept conversation carried on
+    - "{rpc:skill}/**"  # the engine: a skill given to a session
+    - ${XDG_RUNTIME_DIR}/hmz/**  # the engine: the virtual homes it lays out, and the controller's record
+    - ${TMPDIR}/hmz-{uid}/**
+    - /proc/  # the engine, Linux: the process table, listed for what a CLI it started has running under it
+    - /proc/*/stat  # the same: each process's parent, state and start time; a Mac's is asked of the system
+    - /proc/stat  # the same: when the machine started, which a start time is counted from
+    - /proc/sys/kernel/apparmor_restrict_unprivileged_userns  # used by hmz's built-in agy driver, Linux: whether agy's own sandbox can start
+    - /proc/sys/kernel/unprivileged_userns_clone  # the same
+    - /proc/sys/user/max_user_namespaces  # the same
     - "{harness:home}/**"  # used by hmz's built-in drivers, each its own home, read for a trace, a chat's list, its models, its sessions and grok's requirements.toml: claude ~/.claude and ~/.claude.json, codex ~/.codex, dsh ~/.dsh, grok ~/.grok, kimi ~/.kimi-code, pi ~/.pi/agent, omp ~/.omp/agent, qwen ~/.qwen, opencode ~/.local/share/opencode, mimo ~/.local/share/mimocode, devin ~/.local/share/devin, cursor-agent ~/.cursor, mcode ~/.minimax, agy ~/.gemini/antigravity-cli (its conversations, their summaries and the workspaces they were opened in, read-only)
     - /Library/Application Support/Devin/system.json  # used by hmz's built-in devin driver: the managed system policy Devin CLI runs under, read for enterprise_host and never written
     - ${PROGRAMDATA}/Devin/system.json  # used by hmz's built-in devin driver: the same, on Windows
@@ -59,14 +89,20 @@ filesystem:
     - "{workspace}/**"  # used by hmz's built-in agy and qwen drivers: agy's the same of the workspace's: .agents/, .agent/, AGENTS.md, GEMINI.md; qwen's .qwen/settings.json, read off the machine the work is on where that is another
     - "{workspace:above}/.agents/**"  # used by hmz's built-in agy driver: the same, of each directory above it
     - "{workspace:above}/.agent/**"
-    - "{workspace:above}/AGENTS.md"
     - "{workspace:above}/GEMINI.md"
     - "{workspace:above}/.git"  # used by hmz's built-in agy driver: whether it is the repository, which entries are relative to
     - "{agy:entry}"  # used by hmz's built-in agy driver: fingerprinted, as the files above
     - "{workspace:above}/.dsh/skills/**"  # used by hmz's built-in dsh driver: the skills it would load, listed where its runtime finds them: the project's, from the nearest directory holding a .git
-    - "{workspace:above}/.agents/skills/**"  # used by hmz's built-in dsh driver: the same
     - ${DSH_AGENTS_HOME}/skills/**  # used by hmz's built-in dsh driver: the same, the user's, ~/.agents by default
     - ${DSH_BUNDLED_SKILL_DIR}/**  # used by hmz's built-in dsh driver: the same, bundled
+    - "{workspace:above}/AGENTS.md"  # used by hmz's built-in agy driver, as the files above; and by hmz's built-in qwen driver: this and the next six, fingerprinted, so that a change restarts the process held open
+    - "{workspace:above}/QWEN.md"
+    - "{workspace:above}/.qwen/skills/**"
+    - "{workspace:above}/.agents/skills/**"  # used by hmz's built-in dsh driver: the skills it would load, as above; and by hmz's built-in qwen driver
+    - ${HOME}/{QWEN.md,AGENTS.md}
+    - ${HOME}/.qwen/skills/**
+    - ${HOME}/.agents/skills/**
+    - "{qwen:named}"
     - ${XDG_RUNTIME_DIR}/hmz/reported/  # used by hmz's built-in dsh driver, through the engine's spawnable: whether the directory its runtime's report is made in is this user's alone, not followed
     - ${TMPDIR}/hmz-{uid}/reported/
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/
@@ -76,7 +112,36 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
     - "{harness:runtime}"  # used by hmz's built-in claude, codex, cursor-agent, devin, grok, kimi and omp drivers: whether each store of the CLI's own program its driver names is there (claude ~/.local/share/claude/versions, codex ~/.codex/packages, cursor-agent ~/.local/share/cursor-agent/versions, devin its data directory's cli/_versions and cli/current, grok ~/.grok/bin and downloads, kimi ~/.kimi-code/bin, omp ~/.omp/natives), each under the home its variable moves it to as well; never read past that
+    - "{workspace:above}/.env"  # used by hmz's built-in qwen driver: a digest of it is kept in memory, to start its CLI anew once it has changed
+    - ${HOME}/.env  # the same
+    - "{workspace}/.env"  # used by hmz's built-in dsh driver: the DeepSeek key, where it is neither exported nor saved with dsh; and by qwen's, as above
+    - ${XDG_CONFIG_HOME}/opencode/{config.json,opencode.json,opencode.jsonc}  # used by hmz's built-in opencode driver: where its provider is, for the fence to let it be reached
+    - ${XDG_CONFIG_HOME}/mimocode/{config.json,mimocode.json,mimocode.jsonc}  # used by hmz's built-in mimo driver: the same
+    - ${OPENCODE_CONFIG}  # used by hmz's built-in opencode driver: the same
+    - ${MIMOCODE_CONFIG}  # used by hmz's built-in mimo driver: the same
+    - ${HOME}/.aws/config  # used by hmz's built-in litellm driver, by boto3: an account of Amazon Bedrock
+    - ${HOME}/.aws/credentials
+    - ${AWS_CONFIG_FILE}
+    - ${AWS_SHARED_CREDENTIALS_FILE}
+    - ${AWS_CREDENTIAL_FILE}
+    - ${BOTO_CONFIG}
+    - /etc/boto.cfg  # by boto3 under litellm, where BOTO_CONFIG names none: a sign-in that is this machine's
+    - ${HOME}/.boto  # the same, this user's
+    - ${AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE}
+    - "{dsh:skills}/**"  # used by hmz's built-in dsh driver: the skills it would load
+    - "{codex:package}"  # used by hmz's built-in codex driver: whether its program and what runs beside it are there; never read past that
+    - "{prompt:path}"  # used by hmz's built-in codex, opencode and mimo drivers: whether it is there; never read past that
   write:
+    - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a driver's dependencies, by `uv`
+    - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache
+    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on, as Python leaves it, where this user may write there
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
+    - ${XDG_RUNTIME_DIR}/hmz/**  # the engine: virtual homes
+    - ${TMPDIR}/hmz-{uid}/**
+    - "{rpc:account}/**"  # the engine: a sign-in its CLI refreshed
+    - "{rpc:sessions}/**"  # the engine: a run's sessions, and the copies session.keep makes
+    - "{harness:home}/{harness:kept-paths}/**"  # the engine: a session forked or carried on, not kept by a run
     - ${HOME}/.minimax-code/.mcode-active/*.json  # the managed CLI's PID records
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: what each writes for its CLI to load, among what is given its agent's CLI in the machine directory -- devin's isolated --config file per fenced agent, dsh's runtime patch and the skills beside it, and pi's extension registering the flow's callbacks
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**  # the same, where the machine directory is there
@@ -91,6 +156,18 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   create:
+    - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a driver's dependencies, by `uv`
+    - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache
+    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
+    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on, as Python leaves it, where this user may write there
+    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
+    - ${XDG_RUNTIME_DIR}/hmz/**  # the engine: virtual homes
+    - ${TMPDIR}/hmz-{uid}/**
+    - "{rpc:account}/**"  # the engine: a sign-in its CLI refreshed
+    - "{rpc:sessions}/**"  # the engine: a run's sessions, and the copies session.keep makes
+    - "{harness:home}/{harness:kept-paths}/**"  # the engine: a session forked or carried on, not kept by a run
+    - "{harness:state}/"  # the engine: each directory a harness keeps its state in, made before a fenced turn so that the fence grants it
+    - "{harness:runtime}/"  # the engine: an empty store of the harness's program its CLI fills on its first run, made so that the fence keeps it to reading
     - ${HOME}/.minimax-code/.mcode-active/  # registration state only, not the installation
     - ${HOME}/.minimax-code/.mcode-active/*.json
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: the same
@@ -111,6 +188,12 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   delete:
+    - ${XDG_CACHE_HOME}/hmz/harnessdrivers/*/.*/**  # a driver's dependencies half installed
+    - ${XDG_CACHE_HOME}/uv/**  # by `uv`, pruning its own cache
+    - ${XDG_RUNTIME_DIR}/hmz/homes/**  # the engine: a virtual home, with its process
+    - ${TMPDIR}/hmz-{uid}/homes/**
+    - "{rpc:sessions}/**"  # the engine: a copy half made
+    - "{harness:home}/{harness:kept-paths}/**/.*.new"  # the engine: what a session's file is written as first
     - ${HOME}/.minimax-code/.mcode-active/*.json
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: the same, pi's and dsh's removed with their session and devin's with its agent
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/given/**
@@ -140,16 +223,34 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/reported/hmz.*
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
-  tmpdir: true  # used by hmz's built-in agy driver: its ~hmz.* callback plugins, removed with the session
+  tmpdir: true  # used by hmz's built-in agy driver: its ~hmz.* callback plugins, removed with the session; the engine: hmz.*, what a fenced agent may write as its temporary directory, removed with the agent
 
 network:
   outbound:
     - https://{account:provider}:443  # used by hmz's built-in litellm driver: a turn, a completion called from this process
+    - https://{account:endpoint}  # the engine: which models a gateway serves, asked with the account's own key, no redirect followed to another host
+    - http://{account:endpoint}  # the same, where the account names one without TLS
+    - https://pypi.org:443/simple/**  # by `uv`, for a driver's dependencies
+    - https://files.pythonhosted.org:443/**  # by `uv`
+    - "https://{uv:index}"  # by `uv`: an index its own configuration names
+    - "git+https://{driver:dependency}"  # by `uv`: a dependency of a driver that names a repository or an archive
+    - "git+ssh://{driver:dependency}"
+    - "https://{driver:dependency}"
+    - "https://{litellm:endpoint}"  # used by hmz's built-in litellm driver: a turn under no account
+    - "http://{litellm:endpoint}"  # the same, where the environment names one without TLS
+    - http://127.0.0.1:*  # used by hmz's built-in kimi driver: the server its own CLI runs here, through no proxy
+    - ws://127.0.0.1:*  # the same
   listen: []
 
 env:
   read:
-    - PROGRAMDATA  # used by hmz's built-in agy driver: where Windows keeps its admin settings
+    - PATH  # the engine: where a CLI, coganchor and uv are, and what a CLI is given
+    - XDG_CACHE_HOME  # where a driver's dependencies are installed
+    - XDG_RUNTIME_DIR  # the engine: the machine directory
+    - UV_INDEX_URL  # by `uv`
+    # dynamic env var pattern: {login:variable} # the engine: this process's whole environment, which a CLI is given less what its account hushes
+    # dynamic env var pattern: {account:variables} # the engine: the variables the ways in of each harness name
+    - PROGRAMDATA  # used by hmz's built-in agy and devin drivers: where Windows keeps their admin settings
     - HOME  # used by hmz's built-in drivers: where each default home is, and agy's ~/.gemini
     - TMPDIR  # used by hmz's built-in agy driver: where its ~hmz.* directories are made
     - USER  # used by hmz's built-in claude and grok drivers: whose managed preferences
@@ -180,9 +281,8 @@ env:
     - PI_NATIVES_DIR  # used by hmz's built-in omp driver: where omp unpacks the native addons it loads, which a fence keeps to reading
     - QWEN_HOME  # used by hmz's built-in qwen driver: the same
     - XDG_DATA_HOME  # used by hmz's built-in opencode, mimo and devin drivers: the same
-    - XDG_CONFIG_HOME  # used by hmz's built-in devin driver: where its user configuration and skills live
+    - XDG_CONFIG_HOME  # used by hmz's built-in devin, cursor-agent, opencode and mimo drivers: where the user's configuration lives, and devin's skills
     - DEVIN_SESSIONS_DIR  # used by hmz's built-in devin driver: where its session store is moved
-    - DEVIN_SESSION_STORE  # used by hmz's built-in devin driver: whether sessions are stored as SQLite or files
     - OPENCODE_CONFIG  # used by hmz's built-in opencode driver: the configuration it is started with
     - OPENCODE_CONFIG_CONTENT  # used by hmz's built-in opencode driver: the same, inline, merged over
     # dynamic env var pattern: {opencode:env} # used by hmz's built-in opencode driver: each variable its configuration names
@@ -225,7 +325,41 @@ env:
     - ANTHROPIC_CONFIG_DIR  # used by hmz's built-in claude driver: the same
     - CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR  # used by hmz's built-in claude driver: the same
     - CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR  # used by hmz's built-in claude driver: the same
+    - XDG_STATE_HOME  # used by hmz's built-in litellm driver: where its conversations are, for an agent no run drives; the engine: a store a fence keeps out
+    - HUMANIZE_HOME  # the engine: an earlier store a fence keeps out
+    - TEMP  # the engine: where TMPDIR is not set
+    - TMP
+    - MIMOCODE_CONFIG  # used by hmz's built-in mimo driver: the configuration it is started with
+    - AWS_CONFIG_FILE  # used by hmz's built-in litellm driver, by boto3
+    - AWS_SHARED_CREDENTIALS_FILE
+    - OPENAI_ORGANIZATION  # used by hmz's built-in litellm driver: by litellm and OpenAI's client in it; under an account, never sent
+    - OPENAI_ORG_ID  # the same
+    - OPENAI_PROJECT_ID  # the same
+    - OPENAI_CUSTOM_HEADERS  # the same
+    - AZURE_OPENAI_AD_TOKEN  # the same
+    - AZURE_CLIENT_ID  # the same
+    - AZURE_USERNAME  # the same
+    - AZURE_PASSWORD  # the same
+    - VERTEXAI_CREDENTIALS  # used by hmz's built-in litellm driver: by litellm, under no account; under one of Vertex AI, whether it is set, for the turn to be refused
+    - AWS_BEARER_TOKEN_BEDROCK  # used by hmz's built-in litellm driver: by litellm, under no account; under an account of an AWS profile, whether it is set, for the turn to be refused
+    - AWS_ROLE_NAME  # used by hmz's built-in litellm driver: the same; under an account of an AWS profile, whether it is set, for the turn to be refused
+    - ANTHROPIC_AWS_API_KEY  # the same
+    - AWS_CREDENTIAL_FILE  # used by hmz's built-in litellm driver, by boto3; under an account of an AWS profile that has no sign-in, whether it is set, for the turn to be refused
+    - BOTO_CONFIG  # used by hmz's built-in litellm driver, by boto3; under such an account, whether its file holds keys of AWS, for the turn to be refused
+    - AWS_CONTAINER_CREDENTIALS_FULL_URI  # used by hmz's built-in litellm driver, by boto3; under an account of an AWS profile that has no sign-in, whether it is set, for the turn to be refused
+    - AWS_CONTAINER_CREDENTIALS_RELATIVE_URI  # the same
+    - AWS_CONTAINER_AUTHORIZATION_TOKEN  # used by hmz's built-in litellm driver, by boto3: sent to the container either of those names, and nowhere else
+    - AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE  # the same, of a file
+    - AWS_EC2_METADATA_SERVICE_ENDPOINT  # used by hmz's built-in litellm driver, by boto3; under an account of an AWS profile that has no sign-in, whether it names a server, for the turn to be refused
+    - AWS_EC2_METADATA_DISABLED  # used by hmz's built-in litellm driver, by boto3; under such an account, whether it is `true`, for the turn not to be refused for that server
+    - AWS_ENDPOINT_URL_STS  # used by hmz's built-in litellm driver, by boto3: where the role that an AWS profile names is taken on
+    - USE_LITELLM_PROXY  # used by hmz's built-in litellm driver: under an account, whether it is `true`, for the turn to be refused; under none, by litellm
   write:
+    - GIT_ASKPASS  # empty, for the git that `uv` starts for a driver's dependencies: whatever its version, it asks no program
+    - GIT_CONFIG_COUNT  # for the git that `uv` starts for a driver's dependencies: one setting, in place of any given so
+    - GIT_CONFIG_KEY_0  # core.askPass
+    - GIT_CONFIG_VALUE_0  # empty
+    # dynamic env var pattern: {account:variables} # the engine: set in a CLI from its account; every other of its kind removed
     - CLAUDE_CONFIG_DIR  # used by hmz's built-in claude driver: pointed at a virtual home
     - CLAUDE_SECURESTORAGE_CONFIG_DIR  # used by hmz's built-in claude driver: its credentials kept where the real home is
     - CODEX_HOME  # used by hmz's built-in codex driver: pointed at a virtual home
@@ -250,8 +384,9 @@ env:
     - GROK_MEMORY  # used by hmz's built-in grok driver: 0 when memory is off, 1 when scoped memory is enabled
     - GROK_FOLDER_TRUST  # used by hmz's built-in grok driver: 0, the workspace a turn works in trusted
     - GROK_CONFIG  # used by hmz's built-in grok driver: a gateway's headers laid over the overlay exported
-    - CLAUDE_CODE_USE_GATEWAY  # used by hmz's built-in claude driver: a way through a gateway
-    - ANTHROPIC_BASE_URL  # used by hmz's built-in claude, qwen, opencode and mimo drivers: a way's endpoint
+    - ANTHROPIC_BASE_URL  # used by hmz's built-in claude, qwen, opencode and mimo drivers: a way's endpoint; by its omp driver: removed under an account that does not name it
+    - OPENAI_BASE_URL  # used by hmz's built-in opencode and mimo drivers: removed under an account that does not name it
+    - XAI_BASE_URL  # used by hmz's built-in omp driver: the same
     - CODEX_PROVIDER_URL  # used by hmz's built-in codex driver: a way through a gateway
     - CODEX_PROVIDER_KEY  # used by hmz's built-in codex driver: the same
     - OPENCODE_PERMISSION  # used by hmz's built-in opencode driver: what a turn is allowed
@@ -292,9 +427,14 @@ env:
     - PKG_NATIVE_CACHE_PATH  # used by hmz's built-in dsh driver: where its SDK unpacks the runtime it bundles
     - PI_NATIVES_DIR  # used by hmz's built-in omp driver: where a fenced turn unpacks omp's native addons, a directory of its agent's own
     - LITELLM_LOCAL_MODEL_COST_MAP  # used by hmz's built-in litellm driver: litellm's own price table, never fetched
+    - LITELLM_LOCAL_ANTHROPIC_BETA_HEADERS  # used by hmz's built-in litellm driver: litellm's own table of Anthropic's beta headers, never fetched
+    - LITELLM_MODE  # used by hmz's built-in litellm driver: PRODUCTION, so that litellm loads no .env file
+    - MINIMAX_DATA_DIR  # used by hmz's built-in mcode driver: pointed at a virtual home
 
 subprocess:
   exec:
+    - coganchor  # the engine: the controller, started where none runs, which starts every CLI of a turn
+    - uv  # `uv pip install --target`, for a driver's dependencies
     - claude  # used by hmz's built-in claude driver: --version for opted-in launches, the CLI held open over --print and stream-json, and `auth status --json` through each process's launch, before it starts, before each turn and as each ends
     - codex  # used by hmz's built-in codex driver: the CLI
     - cursor-agent  # used by hmz's built-in cursor-agent driver: the CLI
@@ -310,14 +450,34 @@ subprocess:
     - devin  # used by hmz's built-in devin driver: the CLI, held open on `acp --process-model in-process`, and `devin models list --format json`
     - "{dsh:runtime}"  # used by hmz's built-in dsh driver: the runtime the DeepSeek Harness SDK bundles
     - "{settings:acp}"  # used by hmz's built-in acp driver: a CLI added by hand, its command verbatim
-  ipc: []
+    - env  # used by hmz's built-in dsh driver: `env -u ...`, the runtime without the credentials its account does not name; the engine: `env -u DOCKER_HOST ... docker`, for a daemon other than the default, and, on a machine a turn runs on, `env pwd -P`, where a directory leads
+    - "{python}"  # used by hmz's built-in dsh driver, through the engine: `-Pm hmz.coganchor.launch`, which the SDK starts in place of the runtime and which has the controller start it
+    # What the engine starts to follow the sessions a CLI logs on another machine, as the turn's target says it is reached:
+    - ssh  # the engine: an ssh:// target; and `ssh -G`, which connection sharing reads
+    - docker  # the engine: a docker:// target, by `docker exec`
+    - container  # the engine: an apple-container:// target, by `container exec`
+    - srun  # the engine: a slurm:// target, by a step of its job
+    - "{target:argv}"  # the engine: an exec:// target, by the words it names
+    # And what its scripts start there:
+    - /bin/sh  # the engine: those scripts; and, through the controller, whether a machine has the CLI a turn is to run there
+    - dirname  # the engine: the directory of a home that a turn moved
+    - find  # the engine: the files of the sessions
+    - head  # the engine: a part of one, to where it ended
+    - stat  # the engine: which file it is, and how long
+    - tail  # the engine: a part of one, from where the last ended
+  ipc:
+    - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock  # the engine: the coganchor controller
+    - unix://${TMPDIR}/hmz-{uid}/coganchor.sock
+    - signal://0  # the engine: whether the process group of a CLI it started is still there, nothing sent
+    - signal://SIGTERM  # the engine: to a CLI or its process group, as its turn or session ends
+    - signal://SIGKILL  # the engine: to the same, where it has not gone; the driver host: to the process group of the uv that driver.prepare started: given up, over 900 s, or, on Linux, by the kernel as the driver process ends
 
 system:
-  clock: false
-  random: false
+  clock: true  # the engine: how long a CLI has been silent, a hook has waited, and an end is waited for
+  random: true  # the engine: the names of homes, sessions and tickets; and the name dependencies are installed under until whole
   hardware: []
 
 observability:
   stdout: false
-  stderr: false
+  stderr: true  # the host's log, and whatever a driver prints
   endpoints: []

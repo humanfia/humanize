@@ -4,16 +4,19 @@ A flow is run once with `hmz run --json`; the pictures are what `jq` prints of t
 wrote and of the record the epic left in the home. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_reference_events.py`.
 
-The record is read from inside the epic's own directory, so the picture shows no path.
+The record is read from inside its own directory, so the picture shows no path. What differs
+from run to run in how many letters it takes -- a time, a process, an agent nobody named -- is
+one figure in the picture's copy of it, so that its lines wrap at the same place every time.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from tests.e2e.docs import shots
 from tests.e2e.docs.conftest import AGENT
@@ -30,6 +33,14 @@ _ANSWER = "Checkout takes a discount code now: WELCOME10 is 10% off. All 6 tests
 
 #: The line the page runs, without its task.
 _EXEC = f"hmz run -f goal -a worker={AGENT} -p budget.output_tokens=20000 --json"
+
+#: What stands in the picture for what the run measured or was given: every one a value such
+#: as the daemon writes, and as long each time.
+_TOOK = 2.245
+_PID = 48213
+_INODE = 9785597
+_HANDLE = "1:fd509500d2e76df2"
+_NAMED = "NeiKos496"
 
 
 def _ran(world: World) -> None:
@@ -68,7 +79,33 @@ def _ran(world: World) -> None:
             shutil.copy(record, Path(kept) / record.name)
 
 
-def test_the_stream_and_the_record(world: World) -> None:
+def _steadied(record: Path, into: Path) -> Path:
+    """Copies an epic's record, with what varies in length from run to run made one figure.
+
+    Nothing is added to an event or left out of it: a key that is not there fails.
+
+    Returns:
+      The directory the copy is in, under the record's own name.
+    """
+    events: list[dict[str, Any]] = [
+        json.loads(line) for line in record.read_text(encoding="utf-8").splitlines()
+    ]
+    (named,) = {event["agent"] for event in events if event["event"] == "opened"}
+    for event in events:
+        if event["event"] == "began":
+            event["pid"] = _PID
+            event["held"] |= {"ino": _INODE, "handle": _HANDLE}
+        if event.get("seconds"):
+            event["seconds"] = _TOOK
+    into.mkdir()
+    (into / record.name).write_text(
+        "".join(json.dumps(event).replace(named, _NAMED) + "\n" for event in events),
+        encoding="utf-8",
+    )
+    return into
+
+
+def test_the_stream_and_the_record(world: World, tmp_path: Path) -> None:
     _ran(world)
     shots.cli(
         ["jq", "-c", "[.kind, .agent, .text[:48]]", "events.ndjson"],
@@ -84,6 +121,6 @@ def test_the_stream_and_the_record(world: World) -> None:
     shots.cli(
         ["jq", "-c", "del(.workspace, .agents, .budget, .name)", "epic.jsonl"],
         f"{_PAGE}-record",
-        cwd=record.parent,
+        cwd=_steadied(record, tmp_path / "record"),
         columns=100,
     )

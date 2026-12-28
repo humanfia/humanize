@@ -19,10 +19,12 @@ use jsonrpsee_types::{ErrorObjectOwned, Id, Notification, Request, Response, Res
 use serde_json::{Map, Value};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{SignalKind, signal};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio_util::codec::{FramedRead, FramedWrite, LinesCodec};
+use tokio_util::sync::CancellationToken;
 
 use super::{PROTOCOL, flows, nodes, proxy, turns};
+use crate::net::lines::CANCEL;
 use crate::proto::RemoteError;
 
 /// The longest line read or written, before its line feed: 32 MiB.
@@ -30,6 +32,11 @@ pub const MAX_LINE: usize = 32 * 1024 * 1024;
 
 /// How many bytes may wait for a client before its notifications are dropped: 64 MiB.
 pub const MAX_QUEUED: usize = 64 * 1024 * 1024;
+
+/// How many bytes may wait for a client before the commands it reads are held, and how many still
+/// do as they are let go of: 8 MiB, and 4.
+const BEHIND: usize = 8 * 1024 * 1024;
+const CAUGHT_UP: usize = BEHIND / 2;
 
 /// How long an ending controller gives the nodes it started to go of themselves.
 const CLOSING: Duration = Duration::from_millis(500);
@@ -204,6 +211,7 @@ async fn run(stream: UnixStream, controller: Arc<Controller>) {
     let (out, mut queue) = mpsc::unbounded_channel::<String>();
     let queued = Arc::new(AtomicUsize::new(0));
     let sent = Arc::clone(&queued);
+    let (moves, moved) = watch::channel(());
     let writer = tokio::spawn(async move {
         let mut sink = FramedWrite::new(writing, LinesCodec::new());
         while let Some(line) = queue.recv().await {
@@ -212,6 +220,7 @@ async fn run(stream: UnixStream, controller: Arc<Controller>) {
                 break;
             }
             sent.fetch_sub(size, Ordering::Relaxed);
+            moves.send_replace(());
         }
     });
     let (writes, mut writing_calls) = mpsc::unbounded_channel::<(Id<'static>, Params)>();
@@ -219,6 +228,7 @@ async fn run(stream: UnixStream, controller: Arc<Controller>) {
         controller: Arc::clone(&controller),
         out,
         queued,
+        moved,
         hello: AtomicBool::new(false),
         closed: AtomicBool::new(false),
         overflowed: tokio::sync::Notify::new(),
@@ -519,6 +529,8 @@ pub struct Session {
     out: mpsc::UnboundedSender<String>,
     /// The bytes waiting in `out`.
     queued: Arc<AtomicUsize>,
+    /// Told as each line has gone, and closed once none goes any more.
+    moved: watch::Receiver<()>,
     hello: AtomicBool,
     closed: AtomicBool,
     /// Woken once more than [`MAX_QUEUED`] bytes wait for the client.
@@ -597,6 +609,17 @@ impl Session {
             return;
         }
         let _ = self.out.send(line);
+    }
+
+    /// Whether the client is far behind in what it reads.
+    pub fn is_behind(&self) -> bool {
+        self.queued.load(Ordering::Relaxed) > BEHIND
+    }
+
+    /// Waits until the client has read most of what waits for it, or its session is over.
+    pub async fn catches_up(&self) {
+        let caught_up = |(): &()| self.queued.load(Ordering::Relaxed) <= CAUGHT_UP;
+        let _ = self.moved.clone().wait_for(caught_up).await;
     }
 
     /// Sends a notification, dropping one too long for a line.
@@ -723,11 +746,17 @@ impl Session {
     }
 
     /// Calls `method` of the client, answered with its result or its error; a session that
-    /// closes first is 502.
-    pub async fn call(&self, method: &str, params: Value) -> Result<Value, Fault> {
+    /// closes first is 502. The client is told once `given_up` is cancelled before that, and
+    /// answers all the same.
+    pub async fn call(
+        &self,
+        method: &str,
+        params: Value,
+        given_up: CancellationToken,
+    ) -> Result<Value, Fault> {
         let gone = || Fault::new(502, "The client's session ended.");
         let id = self.controller.next("call");
-        let (told, answer) = tokio::sync::oneshot::channel();
+        let (told, mut answer) = tokio::sync::oneshot::channel();
         {
             let mut calls = locked(&self.calls);
             if self.is_closed() {
@@ -738,7 +767,18 @@ impl Session {
         let line =
             serde_json::json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
         self.send(line.to_string());
-        answer.await.unwrap_or_else(|_| Err(gone()))
+        let answered = tokio::select! {
+            biased;
+            answered = &mut answer => answered,
+            () = given_up.cancelled() => {
+                let line = serde_json::json!({
+                    "jsonrpc": "2.0", "method": CANCEL, "params": {"id": id},
+                });
+                self.send(line.to_string());
+                answer.await
+            }
+        };
+        answered.unwrap_or_else(|_| Err(gone()))
     }
 
     /// Takes the client's answer to a call this side made.
@@ -865,10 +905,7 @@ impl Session {
             flow.stop();
         }
         for group in locked(&self.procs).drain() {
-            let _ = nix::sys::signal::killpg(
-                nix::unistd::Pid::from_raw(group),
-                nix::sys::signal::Signal::SIGKILL,
-            );
+            crate::killing::kill_group(group);
         }
         locked(&self.execs).clear();
         locked(&self.tunnels).clear();

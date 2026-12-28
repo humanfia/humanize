@@ -1,426 +1,239 @@
 """Clients of untrusted carriers, admitted via the `ingress.sock` downgrade preamble.
 
-A daemon of this process (`daemon`), each client carried to its ingress socket as a standalone
-connector carries one (`admit_ingress`) after completing TLS 1.3 PSK itself, and its secrets
-changed as `secrets.*` change them: a session is served only until the value of the secret it
-was admitted under is rotated or revoked, and a client is admitted only in time, and only as
-one of so many at once.
+Each client connects to the ingress socket as a standalone connector carries one after
+completing TLS 1.3 PSK itself, and the daemon's secrets are changed over `secrets.*`: a session
+is served only until the value of the secret it was admitted under is rotated or revoked, and a
+client is admitted only in time, and only as one of so many at once.
 """
 
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import json
-import logging
-import socket
-import threading
+import os
+import signal
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.daemon import routing
-from hmz.daemon._internal.reach import dial
-from hmz.daemon._internal.rpc import PROTOCOL, Closed, Peer, hello
-from hmz.daemon._internal.rpc.pipe import SocketPipe
-from hmz.daemon._internal.trust.secrets import Secrets
-from tests.support.doubles_daemon import until
+from hmz.sdk._internal import where
+from hmz.sdk._internal.places import data
+from hmz.sdk._internal.rpc import PROTOCOL, Closed, Peer, hello
+from hmz.sdk._internal.rpc.pipe import SocketPipe
+from hmz.sdk.client import Client
+from tests.support.doubles_daemon import admitted, knocked, paired, preamble, until
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    import socket
 
-    from hmz.daemon._internal.trust.secrets import Secret
-    from hmz.daemon.private import Private
+pytestmark = [pytest.mark.timeout(60), pytest.mark.usefixtures("daemon")]
 
-pytestmark = [pytest.mark.timeout(60)]
-
-
-def preamble(device: str = "laptop") -> bytes:
-    """The downgrade preamble a connector writes first on the ingress socket."""
-    return (
-        json.dumps({"trusted": False, "device": device}, separators=(",", ":")).encode()
-        + b"\n"
-    )
+#: How many clients await admission at once, and for how long, at most.
+_AWAITING = 64
+_ADMITTED_WITHIN = 30.0
 
 
-def admitted(daemon: Private, device: str = "laptop") -> SocketPipe:
-    """A downgraded connection whose preamble was sent to the daemon."""
-    ours, theirs = socket.socketpair()
-    daemon.admit_ingress(SocketPipe(theirs, trusted=False))
-    ours.sendall(preamble(device))
-    return SocketPipe(ours, trusted=False)
+def _closed(ours: socket.socket, seconds: float) -> bool:
+    """Whether the daemon closed a connection it said nothing on, within `seconds`."""
+    ours.settimeout(seconds)
+    try:
+        return ours.recv(1) == b""
+    except ConnectionResetError:
+        return True
+    except TimeoutError:
+        return False
 
 
-def placed(daemon: Private) -> bool:
-    """Whether a client the daemon is handed is awaiting admission, rather than refused at once."""
-    ours, theirs = socket.socketpair()
-    with ours:
-        daemon.admit_ingress(SocketPipe(theirs, trusted=False))
-        ours.settimeout(0.2)
-        try:
-            return ours.recv(1) != b""
-        except TimeoutError:
-            return True
+def test_a_client_whose_secret_was_revoked_is_not_admitted() -> None:
+    """REQ-DAEMON-023: a device that is a secret no more is served no session."""
+    with Client.local() as near:
+        near.secrets.generate("laptop")
+        near.secrets.revoke("laptop")
+        with pytest.raises(Closed):
+            hello(Peer(admitted("laptop")), "afar", "cli", timeout=10)
+        with pytest.raises(Closed):
+            hello(Peer(admitted("stranger")), "afar", "cli", timeout=10)
 
 
-def _closes_none(_: routing.Router) -> None:
-    """A daemon's tick that closes no client for being late."""
+def test_a_secret_made_again_keeps_its_own_sessions_and_closes_the_old_ones() -> None:
+    """REQ-DAEMON-023: a session lasts as long as the value it was admitted under."""
+    with Client.local() as near:
+        near.secrets.generate("laptop")
+        near.secrets.generate("phone")
+        first = paired("laptop")
+        phone = paired("phone")
 
+        near.secrets.revoke("laptop")
+        near.secrets.generate("laptop")
+        again = paired("laptop")
 
-def taken(daemon: Private, device: str = "laptop") -> Peer:
-    """A client's end of a downgraded session the daemon took on, hello said."""
-    client = Peer(admitted(daemon, device))
-    said = hello(client, "afar", "cli", timeout=10)
-    assert said["device"] == device
-    return client
-
-
-@pytest.fixture
-def late(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
-    """While cleared, the daemon is told of a change of its secrets only once it is set again.
-
-    Requested before `daemon`, so that the daemon watches its secrets through it.
-    """
-    now = threading.Event()
-    now.set()
-    watch = Secrets.watch
-
-    def watched(self: Secrets, told: Callable[[str], None]) -> Callable[[], None]:
-        def later(gone: str) -> None:
-            now.wait(30)
-            told(gone)
-
-        return watch(self, later)
-
-    monkeypatch.setattr(Secrets, "watch", watched)
-    return now
-
-
-class _Unread:
-    """The daemon's end of a carrier whose client reads nothing once it is told to stop.
-
-    From then on, a line sent it waits until the carrier is closed.
-    """
-
-    trusted = False
-
-    def __init__(self, pipe: SocketPipe) -> None:
-        self._pipe = pipe
-        self.stopped = threading.Event()
-        self.sending = threading.Event()
-        self.closed = threading.Event()
-
-    def recv(self, size: int, /) -> bytes:
-        return self._pipe.recv(size)
-
-    def sendall(self, data: bytes, /) -> None:
-        if not self.stopped.is_set():
-            self._pipe.sendall(data)
-            return
-        self.sending.set()
-        self.closed.wait(30)
-        raise BrokenPipeError("the carrier was closed")
-
-    def close(self) -> None:
-        self.closed.set()
-        self._pipe.close()
-
-
-def test_a_client_whose_secret_is_revoked_before_admission_is_closed(
-    daemon: Private, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    daemon.secrets.generate("laptop")
-    found, going = threading.Event(), threading.Event()
-    real = daemon.secrets.all
-
-    def all_secrets() -> dict[str, Secret]:
-        # Hold right as the daemon checks secrets for admission until revocation finishes.
-        if not found.is_set():
-            found.set()
-            going.wait(10)
-        return real()
-
-    monkeypatch.setattr(daemon.secrets, "all", all_secrets)
-    with concurrent.futures.ThreadPoolExecutor(2) as pool:
-        admitting = pool.submit(admitted, daemon, "laptop")
-        assert found.wait(10)
-        revoking = pool.submit(daemon.secrets.revoke, "laptop")
-        concurrent.futures.wait([revoking], timeout=1)
-        going.set()
-        client = admitting.result(10)
-        revoking.result(10)
-
-    with pytest.raises(Closed):
-        hello(Peer(client), "afar", "cli", timeout=10)
-
-
-def test_a_secret_made_again_keeps_its_sessions_as_the_old_ones_close_late(
-    late: threading.Event, daemon: Private
-) -> None:
-    daemon.secrets.generate("laptop")
-    daemon.secrets.generate("phone")
-    first = taken(daemon, "laptop")
-    phone = taken(daemon, "phone")
-
-    late.clear()
-    with concurrent.futures.ThreadPoolExecutor(2) as pool:
-        revoking = pool.submit(daemon.secrets.revoke, "laptop")
-        assert until(lambda: "laptop" not in daemon.secrets.all())
-        making = pool.submit(daemon.secrets.generate, "laptop")
-        assert until(lambda: "laptop" in daemon.secrets.all())
-        again = taken(daemon, "laptop")
-        # Only now is the daemon told the first secret went.
-        late.set()
-        revoking.result(10)
-        making.result(10)
-
-    assert first.wait(10)
-    for one in (phone, again):
-        assert one.call("rpc.discover", {}, timeout=10)["openrpc"]
+        assert first.wait(10)
+        for one in (phone, again):
+            assert one.call("rpc.discover", {}, timeout=10)["openrpc"]
+            assert not one.closed
 
 
 @pytest.mark.parametrize("answered", [False, True])
 def test_a_session_whose_client_reads_nothing_is_closed_all_the_same(
-    daemon: Private, answered: bool
+    answered: bool,
 ) -> None:
-    daemon.secrets.generate("laptop")
-    ours, theirs = socket.socketpair()
-    unread = _Unread(SocketPipe(theirs, trusted=False))
-    daemon.admit_ingress(unread)
-    ours.sendall(preamble("laptop"))
-    client = SocketPipe(ours, trusted=False)
-    if not answered:
-        unread.stopped.set()
-    said = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "session.hello",
-        "params": {"protocol": PROTOCOL, "client": {"name": "afar", "kind": "cli"}},
-    }
-    client.sendall(json.dumps(said, separators=(",", ":")).encode() + b"\n")
-    if answered:
-        # Its answer read whole: nothing is being written as it stops reading, and nothing
-        # would be but what closing the session says.
+    """REQ-DAEMON-023: closing a session waits on nothing its client does."""
+    with Client.local() as near:
+        near.secrets.generate("laptop")
+        client = knocked()
+        client.sendall(preamble("laptop"))
+        said = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "session.hello",
+            "params": {"protocol": PROTOCOL, "client": {"name": "afar", "kind": "cli"}},
+        }
+        client.sendall(json.dumps(said, separators=(",", ":")).encode() + b"\n")
         heard = b""
         while not heard.endswith(b"\n"):
             more = client.recv(1 << 16)
             assert more, "closed before it answered"
             heard += more
-        unread.stopped.set()
-    else:
-        # Its answer is being written to a client that reads nothing.
-        assert unread.sending.wait(10)
-    pool = concurrent.futures.ThreadPoolExecutor(1)
-    revoking = pool.submit(daemon.secrets.revoke, "laptop")
-    pool.shutdown(wait=False)
+        if not answered:
+            # Its answers fill the socket: whatever is written next waits on this client.
+            with pytest.raises(TimeoutError):
+                _asks_until_full(client)
 
-    # Long before the client's carrier would give up on its own.
-    assert unread.closed.wait(10)
-    revoking.result(10)
-
-
-def test_a_client_not_admitted_in_time_is_closed(
-    daemon: Private, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(routing, "_SECURING_SECONDS", 1.0)
-    ours, theirs = socket.socketpair()
-    daemon.admit_ingress(SocketPipe(theirs, trusted=False))
-
-    # It says nothing: waited for a while, then closed once its time is up.
-    ours.settimeout(0.5)
-    with pytest.raises(TimeoutError):
-        ours.recv(1)
-    ours.settimeout(10)
-    assert ours.recv(1) == b""
+        began = time.monotonic()
+        near.secrets.revoke("laptop")
+        # Written to until the daemon's end is gone: only that says it was let go of.
+        assert until(lambda: _gone(client), 10)
+        assert time.monotonic() - began < 10
 
 
-def test_a_client_is_closed_in_time_whatever_else_the_daemon_waits_on(
-    daemon: Private, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(routing, "_SECURING_SECONDS", 0.5)
-    stuck = threading.Event()
+def _asks_until_full(client: socket.socket) -> None:
+    """Asks for a long answer again and again, reading none, until nothing more can be sent."""
+    asks: dict[str, Any] = {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "rpc.discover",
+        "params": {},
+    }
+    line = json.dumps(asks, separators=(",", ":")).encode() + b"\n"
+    client.settimeout(1)
+    for _ in range(100_000):
+        client.sendall(line)
 
-    def idle(_: routing.Router) -> bool:
-        # Its own loop waits, as on whatever it looks at each time round.
-        stuck.wait(30)
+
+def _gone(client: socket.socket) -> bool:
+    """Whether the daemon's end of a connection is gone."""
+    client.settimeout(0.2)
+    try:
+        client.sendall(b"\n")
+    except TimeoutError:
         return False
+    except OSError:
+        return True
+    return False
 
-    monkeypatch.setattr(routing.Router, "_idle", idle)
+
+# Waits out the whole of the daemon's own thirty seconds.
+@pytest.mark.timeout(120)
+def test_a_client_not_admitted_in_time_is_closed() -> None:
+    """REQ-DAEMON-023: one that names no device is waited for a while, and no longer."""
+    with Client.local():
+        ours = knocked()
+        began = time.monotonic()
+        assert not _closed(ours, _ADMITTED_WITHIN / 2)
+        assert _closed(ours, _ADMITTED_WITHIN)
+        assert time.monotonic() - began >= _ADMITTED_WITHIN - 2
+
+
+# Waits out the whole of the daemon's own thirty seconds.
+@pytest.mark.timeout(120)
+def test_a_client_admitted_too_late_is_not_taken_on() -> None:
+    """REQ-DAEMON-023: its time is up whatever it sent, and however it went on sending."""
+    with Client.local() as near:
+        near.secrets.generate("laptop")
+        ours = knocked()
+        said, began = preamble("laptop"), time.monotonic()
+        with contextlib.suppress(OSError):
+            for at in range(len(said)):
+                ours.sendall(said[at : at + 1])
+                # The last byte goes once there was no more time for it.
+                left = _ADMITTED_WITHIN + 5 - (time.monotonic() - began)
+                time.sleep(max(left, 0) / (len(said) - at))
+        with pytest.raises((Closed, OSError)):
+            hello(Peer(SocketPipe(ours, trusted=False)), "afar", "cli", timeout=10)
+        (laptop,) = near.secrets.list()
+        assert laptop.used is None
+
+
+def test_closing_closes_a_client_whose_preamble_is_not_whole() -> None:
+    """REQ-DAEMON-023: a daemon that ends leaves nobody waiting on it."""
+    with Client.local():
+        ours = knocked()
+        ours.sendall(preamble("laptop")[:-1])
+        assert not _closed(ours, 1)
+        os.kill(int(where.held(where.at())["pid"]), signal.SIGTERM)
+        assert _closed(ours, 10)
+
+
+def test_closing_closes_a_client_awaiting_admission() -> None:
+    """REQ-DAEMON-023: nor one that said who it is, while its secret is still looked for."""
+    with Client.local() as near:
+        near.secrets.generate("laptop")
+        pid = int(where.held(where.at())["pid"])
+        # Read from a pipe nobody has written to yet, the secrets keep the daemon looking.
+        secrets = data() / "secrets.json"
+        beside = secrets.with_suffix(".pipe")
+        os.mkfifo(beside)
+        beside.replace(secrets)
+        ours = knocked()
+        ours.sendall(preamble("laptop"))
+        found: list[int] = []
+
+        def looks() -> bool:
+            with contextlib.suppress(OSError):
+                found.append(os.open(secrets, os.O_WRONLY | os.O_NONBLOCK))
+            return bool(found)
+
+        assert until(looks, 10)
+        try:
+            os.kill(pid, signal.SIGTERM)
+            assert _closed(ours, 10)
+            assert until(lambda: not _is_there(pid), 10)
+        finally:
+            os.close(found[0])
+
+
+def _is_there(pid: int) -> bool:
     try:
-        ours, theirs = socket.socketpair()
-        daemon.admit_ingress(SocketPipe(theirs, trusted=False))
-        ours.settimeout(5)
-        assert ours.recv(1) == b""
-    finally:
-        stuck.set()
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
-class _Stuck(logging.Handler):
-    """A log nothing is written to until it is let go: a full pipe of standard error."""
+def test_no_more_clients_await_admission_at_once_than_the_daemon_takes() -> None:
+    """REQ-DAEMON-023: one more than it takes is closed at once, and the others are not."""
+    with Client.local() as near:
+        near.secrets.generate("laptop")
+    waiting = [knocked() for _ in range(_AWAITING)]
+    # The daemon has them all once the one after is refused, and never before.
+    late = knocked()
+    assert _closed(late, 10)
+    with concurrent.futures.ThreadPoolExecutor(_AWAITING) as pool:
+        closed = [pool.submit(_closed, one, 0.5) for one in waiting]
+        assert not any(one.result() for one in closed)
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.writing = threading.Event()
-        self.free = threading.Event()
-
-    def emit(self, record: logging.LogRecord) -> None:
-        del record
-        self.writing.set()
-        self.free.wait(30)
+    # One place given back is one more client admitted.
+    waiting.pop().close()
+    assert until(_admits)
+    for one in waiting:
+        one.close()
 
 
-def test_nothing_waits_on_the_log(
-    daemon: Private, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(routing, "_SECURING_SECONDS", 0.5)
-    daemon.secrets.generate("laptop")
-    stuck = _Stuck()
-    log = logging.getLogger(routing.__name__)
-    level = log.level
-    log.setLevel(logging.INFO)
-    log.addHandler(stuck)
+def _admits() -> bool:
     try:
-        # A client refused, which the daemon is writing to its log when the next ones come.
-        ours, theirs = socket.socketpair()
-        ours.close()
-        daemon.admit_ingress(SocketPipe(theirs, trusted=False))
-        assert stuck.writing.wait(10)
-
-        # One admitted under a secret, and one of the daemon's socket, are answered all the
-        # same; and one that says nothing is closed in time.
-        taken(daemon, "laptop")
-        hello(Peer(dial("unix:")), "near", "cli", timeout=10)
-        ours, theirs = socket.socketpair()
-        daemon.admit_ingress(SocketPipe(theirs, trusted=False))
-        ours.settimeout(5)
-        assert ours.recv(1) == b""
-    finally:
-        stuck.free.set()
-        log.removeHandler(stuck)
-        log.setLevel(level)
-
-
-class _Kept(logging.Handler):
-    """The lines of a log, kept."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.lines: list[str] = []
-
-    def emit(self, record: logging.LogRecord) -> None:
-        self.lines.append(record.getMessage())
-
-
-def test_what_the_daemon_has_yet_to_log_is_logged_as_it_closes(
-    daemon: Private, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    kept = _Kept()
-    log = logging.getLogger(routing.__name__)
-    level = log.level
-    log.setLevel(logging.INFO)
-    log.addHandler(kept)
-    try:
-        daemon.secrets.generate("laptop")
-        # No tick of its own logs it now: only closing does.
-        monkeypatch.setattr(routing, "_TICK", 60.0)
-        time.sleep(1)
-        taken(daemon, "laptop")
-        daemon.close()
-        assert "laptop was admitted over ingress.sock" in kept.lines
-    finally:
-        log.removeHandler(kept)
-        log.setLevel(level)
-
-
-def test_a_client_admitted_too_late_is_not_taken_on(
-    daemon: Private, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(routing, "_SECURING_SECONDS", 0.5)
-    # No tick closes it: only the time its preamble took refuses it.
-    monkeypatch.setattr(routing.Router, "_expires", _closes_none)
-    daemon.secrets.generate("laptop")
-    ours, theirs = socket.socketpair()
-    daemon.admit_ingress(SocketPipe(theirs, trusted=False))
-    time.sleep(0.7)
-    ours.sendall(preamble("laptop"))
-
-    with pytest.raises(Closed):
-        hello(Peer(SocketPipe(ours, trusted=False)), "afar", "cli", timeout=10)
-    assert daemon.secrets.list()[0]["used"] is None
-
-
-def test_a_client_closed_for_being_late_holds_its_place_until_its_thread_ends(
-    daemon: Private, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(routing, "_SECURING_MOST", 1)
-    monkeypatch.setattr(routing, "_SECURING_SECONDS", 0.5)
-    daemon.secrets.generate("laptop")
-    asked, going = threading.Event(), threading.Event()
-    real = daemon.secrets.all
-
-    def all_secrets() -> dict[str, Secret]:
-        asked.set()
-        going.wait(10)
-        return real()
-
-    monkeypatch.setattr(daemon.secrets, "all", all_secrets)
-    ours, theirs = socket.socketpair()
-    daemon.admit_ingress(SocketPipe(theirs, trusted=False))
-    ours.sendall(preamble("laptop"))
-    assert asked.wait(10)
-
-    # Another connection arrives while the first is still holding its slot in secrets lookup.
-    second_ours, second_theirs = socket.socketpair()
-    daemon.admit_ingress(SocketPipe(second_theirs, trusted=False))
-    second_ours.settimeout(10)
-    assert second_ours.recv(1) == b""
-
-    going.set()
-    ours.close()
-    second_ours.close()
-    assert until(lambda: placed(daemon))
-
-
-def test_closing_closes_a_client_awaiting_admission(
-    daemon: Private, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    daemon.secrets.generate("laptop")
-    found, going = threading.Event(), threading.Event()
-    real = daemon.secrets.all
-
-    def all_secrets() -> dict[str, Secret]:
-        found.set()
-        going.wait(30)
-        return real()
-
-    monkeypatch.setattr(daemon.secrets, "all", all_secrets)
-    ours, theirs = socket.socketpair()
-    ours.settimeout(5)
-    daemon.admit_ingress(SocketPipe(theirs, trusted=False))
-    ours.sendall(preamble("laptop"))
-    assert found.wait(10)
-    try:
-        daemon.close()
-        # Closed with the daemon, though it was not yet taken on.
-        assert ours.recv(1) == b""
-    finally:
-        going.set()
-        ours.close()
-
-
-def test_no_more_clients_await_admission_at_once_than_the_daemon_takes(
-    daemon: Private, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(routing, "_SECURING_MOST", 2)
-    pairs = [socket.socketpair() for _ in range(3)]
-    for _, theirs in pairs:
-        daemon.admit_ingress(SocketPipe(theirs, trusted=False))
-
-    # The third is closed at once; the first two still wait for their preamble.
-    late = pairs[2][0]
-    late.settimeout(10)
-    assert late.recv(1) == b""
-    for ours, _ in pairs[:2]:
-        ours.settimeout(0.5)
-        with pytest.raises(TimeoutError):
-            ours.recv(1)
+        paired("laptop").close()
+    except (Closed, OSError):
+        return False
+    return True

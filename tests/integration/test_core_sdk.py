@@ -1,10 +1,7 @@
-"""Each stand-in loop run through `hmz.sdk.Hmz`, on the local workspace, by scripted agents.
+"""Each stand-in loop run through `hmz.sdk.Hmz`, on the local workspace, by the stand-in CLI.
 
-The agents are the SDK's own fakes (`hmz.sdk.fakes`) and everything else is real: the flow
-is found and loaded by name -- out of the project's own flows, which a private daemon's
-temporary home does not hide -- handed a local environment on a project of the test's own, and
-driven by the engine under its budget, through the private daemon the SDK starts for driver
-objects -- whose home, and the epic written there, go with it.
+The flow is found by name out of the project's own flows, handed a local environment on a
+project of the test's own, and driven under its budget by a daemon of the test's own.
 
 The loops pause five seconds between rounds, so a test that needs a second round takes that
 long; a round is ended at once by a cost that is not graceful, which stops the turn that
@@ -13,7 +10,6 @@ spends it.
 
 from __future__ import annotations
 
-import asyncio
 import importlib.util
 import shutil
 import sys
@@ -22,78 +18,124 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.flows import (
-    Agent,
-    AgentCollection,
+from hmz.flows import Agent, AgentCollection, flow, load
+from hmz.sdk import Hmz, Refused
+from hmz.sdk._internal.errors import (
     BudgetExceeded,
     CostExceeded,
     DurationExceeded,
-    HarnessKind,
     OutputTokensExceeded,
-    flow,
-    load,
 )
-from hmz.sdk import Hmz, Refused
-from tests.support import fakes
-from tests.support.doubles_core import MODEL, install
-from tests.support.integration import FLOWS
+from hmz.sdk.running import located
+from tests.support.doubles_core import (
+    AGENT,
+    MODEL,
+    RATES,
+    TOKENS,
+    heard,
+    install,
+    priced,
+)
+from tests.support.integration import place_loops
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
     from types import ModuleType
 
-#: An epic of specs is held by this machine's daemon, stood in by one of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon")
 
-#: What a run may spend: the turn that takes it past 0.5 is stopped where it is. Agents
-#: costing 0.3 a turn are stopped in their second, agents costing 1 in their first.
-BUDGET = {"cost": 0.5, "graceful": False}
+#: The other model the stand-in runs, for a flow of two agents to be told apart by.
+OTHER = "claude-opus-4-1"
+
+#: What each turn of the stand-in costs, in US dollars: 10 tokens read, `TOKENS` written.
+TURN = (10 * RATES["input"] + TOKENS * RATES["output"]) / 1_000_000
+
+#: What a run may spend: a second turn takes it past the cap and is stopped where it is.
+BUDGET = {"cost": 1.5 * TURN, "graceful": False}
 
 
 @pytest.fixture(autouse=True)
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     project = install(tmp_path, monkeypatch)
-    shutil.copytree(FLOWS, project / ".hmz" / "flows")
+    place_loops(project / ".hmz" / "flows")
+    priced(MODEL, OTHER)
     return project
 
 
-def _agent(
-    reply: fakes.Reply = "worked", *, cost: float = 1.0
-) -> fakes.FakeAgentDriver:
-    """A scripted `claude`, every turn of which costs `cost`."""
-    return fakes.FakeAgentDriver(HarnessKind.CLAUDE, reply=reply, cost=cost)
+def _said(tmp_path: Path, model: str = MODEL) -> list[str]:
+    """What the stand-in was told as one model, in the order it was."""
+    return [one["said"] for one in heard(tmp_path) if one["model"] == model]
 
 
-def test_goal_sets_the_task_as_the_agents_goal(project: Path) -> None:
-    worker = _agent(cost=0.0)
-
-    fakes.FakeHmz(project).run(
-        "@local/goal", "win", agents={"worker": worker}, budget={"cost": 1}
+def test_goal_sets_the_task_as_the_agents_goal(tmp_path: Path, project: Path) -> None:
+    Hmz(project).run(
+        "@local/goal", "win", agents={"worker": AGENT}, budget={"cost": 1}
     ).run()
 
-    assert worker.prompts == ["/goal win"]
+    assert _said(tmp_path) == ["/goal win"]
 
 
 def test_goal_refuses_an_agent_whose_harness_has_no_goal_command(project: Path) -> None:
-    with pytest.raises(Refused):
-        fakes.FakeHmz(project).run(
+    with pytest.raises(Refused, match=r"GoalCommandAgentMixin|/goal"):
+        Hmz(project).run(
             "@local/goal",
             "win",
-            agents={"worker": fakes.FakeAgentDriver(HarnessKind.OPENCODE)},
+            agents={"worker": "opencode/anything"},
             budget={"cost": 1},
         )
 
 
-def test_a_flow_object_runs_as_its_path(project: Path) -> None:
-    worker = _agent(cost=0.0)
+def test_a_flow_object_runs_as_its_path(tmp_path: Path, project: Path) -> None:
+    """REQ-FLOW-035."""
     goal = load(str(project / ".hmz" / "flows" / "goal"))
 
-    fakes.FakeHmz(project).run(
-        goal, "win", agents={"worker": worker}, budget={"cost": 1}
-    ).run()
+    Hmz(project).run(goal, "win", agents={"worker": AGENT}, budget={"cost": 1}).run()
 
-    assert worker.prompts == ["/goal win"]
+    assert _said(tmp_path) == ["/goal win"]
+
+
+@pytest.mark.parametrize(
+    "ref", ["@local/goal", "./.hmz/flows/goal", ".hmz/flows/goal/"]
+)
+def test_a_flow_a_script_loaded_runs_as_its_ref(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch, ref: str
+) -> None:
+    """REQ-FLOW-035: a path being the one below the directory it was loaded in."""
+    monkeypatch.chdir(project)
+    goal = load(ref)
+    monkeypatch.chdir(tmp_path)
+
+    Hmz(project).run(goal, "win", agents={"worker": AGENT}, budget={"cost": 1}).run()
+
+    assert _said(tmp_path) == ["/goal win"]
+
+
+@pytest.mark.parametrize(
+    "name", ["c#/goal", "of:two/goal:1", "@at/goal@v1", "a b/goal "]
+)
+def test_a_flow_a_script_loaded_runs_whatever_its_directories_are_called(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """REQ-FLOW-035."""
+    at = tmp_path / name
+    shutil.copytree(project / ".hmz" / "flows" / "goal", at)
+    monkeypatch.chdir(at.parent)
+    goal = load(f"./{at.name}/")
+
+    Hmz(project).run(goal, "win", agents={"worker": AGENT}, budget={"cost": 1}).run()
+
+    assert _said(tmp_path) == ["/goal win"]
+
+
+def test_a_flow_a_script_loaded_is_sent_as_the_ref_it_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-FLOW-035: nothing of it is looked for, nor imported, to say where it is."""
+    monkeypatch.chdir(tmp_path)
+    for ref in ("@local/none", "none:key", "git+https://example.com/flows#check"):
+        assert located(load(ref)) == ref
+    assert located(load("./none:key")) == f"{tmp_path}/none:key"
 
 
 @pytest.fixture
@@ -115,70 +157,24 @@ def imported(project: Path) -> Iterator[ModuleType]:
         sys.modules.pop(name, None)
 
 
-def test_a_flow_module_runs_as_its_path(imported: ModuleType, project: Path) -> None:
-    worker = _agent(cost=0.0)
-
-    fakes.FakeHmz(project).run(
-        imported, "win", agents={"worker": worker}, budget={"cost": 1}
+def test_a_flow_module_runs_as_its_path(
+    imported: ModuleType, tmp_path: Path, project: Path
+) -> None:
+    Hmz(project).run(
+        imported, "win", agents={"worker": AGENT}, budget={"cost": 1}
     ).run()
 
-    assert worker.prompts == ["/goal win"]
+    assert _said(tmp_path) == ["/goal win"]
 
 
 def test_a_flow_of_an_imported_module_runs_as_its_path(
-    imported: ModuleType, project: Path
+    imported: ModuleType, tmp_path: Path, project: Path
 ) -> None:
-    worker = _agent(cost=0.0)
-
-    fakes.FakeHmz(project).run(
-        imported.goal, "win", agents={"worker": worker}, budget={"cost": 1}
+    Hmz(project).run(
+        imported.goal, "win", agents={"worker": AGENT}, budget={"cost": 1}
     ).run()
 
-    assert worker.prompts == ["/goal win"]
-
-
-def test_run_fake_takes_the_flow_a_module_holds(imported: ModuleType) -> None:
-    worker = _agent(cost=0.0)
-
-    asyncio.run(fakes.run_fake(imported, "win", agents={"worker": worker}))
-
-    assert worker.prompts == ["/goal win"]
-
-
-#: A module of a program's own: a flow, and running it by a ref relative to the module, the
-#: way a program runs it, in an event loop of its own.
-RELATIVE = """
-import asyncio
-
-from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
-from tests.support import fakes
-
-
-@flow(agents=AgentCollection, envs=EnvCollection, params=FlowParams)
-async def echo(task, *, agents, envs, params, ctx):
-    return "echo:" + task
-
-
-def runs(task):
-    return asyncio.run(fakes.run_fake(":echo", task))
-"""
-
-
-def test_run_fake_reads_a_relative_ref_where_it_is_called(tmp_path: Path) -> None:
-    at = tmp_path / "relative_caller.py"
-    at.write_text(RELATIVE)
-    name = "sdk_test_relative_caller"
-    spec = importlib.util.spec_from_file_location(name, at)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    try:
-        spec.loader.exec_module(module)
-
-        assert module.runs("hi") == "echo:hi"
-    finally:
-        sys.modules.pop(name, None)
+    assert _said(tmp_path) == ["/goal win"]
 
 
 def test_a_flow_made_inside_a_function_is_refused(project: Path) -> None:
@@ -197,125 +193,122 @@ def test_an_object_that_is_no_flow_is_refused(project: Path) -> None:
         Hmz(project).run(42, "win", budget={"cost": 1})
 
 
-def test_ralph_loop_opens_a_fresh_session_every_round(project: Path) -> None:
-    agent = _agent(cost=0.3)
-
+def test_ralph_loop_opens_a_fresh_session_every_round(
+    tmp_path: Path, project: Path
+) -> None:
     with pytest.raises(CostExceeded):
-        fakes.FakeHmz(project).run(
-            "@local/ralph_loop", "the task", agents={"agent": agent}, budget=BUDGET
+        Hmz(project).run(
+            "@local/ralph_loop", "the task", agents={"agent": AGENT}, budget=BUDGET
         ).run()
 
-    assert agent.prompts == ["the task", "the task"]
-    assert len(agent.sessions) == 2
+    assert _said(tmp_path) == ["the task", "the task"]
+    assert len({one["session"] for one in heard(tmp_path)}) == 2
 
 
-def test_stateful_ralph_says_the_task_again_in_one_session(project: Path) -> None:
-    agent = _agent(cost=0.3)
-
+def test_stateful_ralph_says_the_task_again_in_one_session(
+    tmp_path: Path, project: Path
+) -> None:
     with pytest.raises(CostExceeded):
-        fakes.FakeHmz(project).run(
-            "@local/stateful_ralph", "the task", agents={"agent": agent}, budget=BUDGET
+        Hmz(project).run(
+            "@local/stateful_ralph", "the task", agents={"agent": AGENT}, budget=BUDGET
         ).run()
 
-    assert agent.prompts == ["the task", "the task"]
-    assert len(agent.sessions) == 1
+    assert _said(tmp_path) == ["the task", "the task"]
+    assert len({one["session"] for one in heard(tmp_path)}) == 1
 
 
-def test_continue_loop_nudges_on_after_the_first_turn(project: Path) -> None:
-    agent = _agent(cost=0.3)
-
+def test_continue_loop_nudges_on_after_the_first_turn(
+    tmp_path: Path, project: Path
+) -> None:
     with pytest.raises(CostExceeded):
-        fakes.FakeHmz(project).run(
-            "@local/continue_loop", "the task", agents={"agent": agent}, budget=BUDGET
+        Hmz(project).run(
+            "@local/continue_loop", "the task", agents={"agent": AGENT}, budget=BUDGET
         ).run()
 
-    assert agent.prompts == ["the task", "continue"]
+    assert _said(tmp_path) == ["the task", "continue"]
 
 
-def test_flame_chase_passes_the_task_between_two_chasers(project: Path) -> None:
-    first, second = _agent(cost=0.3), _agent(cost=0.3)
-
+def test_flame_chase_passes_the_task_between_two_chasers(
+    tmp_path: Path, project: Path
+) -> None:
     with pytest.raises(CostExceeded):
-        fakes.FakeHmz(project).run(
+        Hmz(project).run(
             "@local/flame_chase",
             "the task",
-            agents={"first_chaser": first, "second_chaser": second},
+            agents={"first_chaser": AGENT, "second_chaser": f"claude/{OTHER}"},
             budget=BUDGET,
         ).run()
 
-    assert first.prompts == ["the task"]
-    assert second.prompts == ["the task"]
+    assert _said(tmp_path) == ["the task"]
+    assert _said(tmp_path, OTHER) == ["the task"]
 
 
-def test_rlar_ends_when_the_reviewer_says_it_is_done(project: Path) -> None:
-    actor = _agent(cost=0.0)
-    reviewer = _agent({"done": True, "notes": "all of it, tested"}, cost=0.0)
-
+def test_rlar_ends_when_the_reviewer_says_it_is_done(
+    tmp_path: Path, project: Path
+) -> None:
     returned = (
-        fakes.FakeHmz(project)
+        Hmz(project)
         .run(
             "@local/rlar",
             "the task",
-            agents={"actor": actor, "reviewer": reviewer},
+            agents={"actor": AGENT, "reviewer": f"claude/{OTHER}"},
             budget={"cost": 1},
         )
         .run()
     )
 
-    assert returned == "all of it, tested"
-    assert actor.prompts == ["the task"]
-    (review,) = reviewer.prompts
+    assert returned == "reviewed"
+    assert _said(tmp_path) == ["the task"]
+    (review,) = _said(tmp_path, OTHER)
     # The task, then what the actor said as it ended its turn, which is held to the repository.
-    assert review.index("the task") < review.index("worked")
+    assert review.index("the task") < review.index("did: the task")
 
 
-def test_a_cost_spent_gracefully_lets_the_turn_finish(project: Path) -> None:
-    agent = _agent(cost=1.0)
-
+def test_a_cost_spent_gracefully_lets_the_turn_finish(
+    tmp_path: Path, project: Path
+) -> None:
     with pytest.raises(CostExceeded):
-        fakes.FakeHmz(project).run(
+        Hmz(project).run(
             "@local/stateful_ralph",
             "the task",
-            agents={"agent": agent},
-            budget={"cost": 0.5},
+            agents={"agent": AGENT},
+            budget={"cost": 0.5 * TURN},
         ).run()
 
     # The turn that spent it answered; the next one was refused before it was said.
-    assert agent.prompts == ["the task"]
+    assert _said(tmp_path) == ["the task"]
+    assert (project / "landed.txt").read_text() == "the task\n"
 
 
 def test_a_duration_spent_stops_a_turn_under_way(project: Path) -> None:
-    async def slow(prompt: str, **_: object) -> str:
-        await asyncio.sleep(60)
-        return prompt
-
     started = time.monotonic()
     with pytest.raises(DurationExceeded):
-        fakes.FakeHmz(project).run(
-            "@local/goal",
-            "win",
-            agents={"worker": _agent(slow, cost=0.0)},
-            budget={"duration": 0.5, "graceful": False},
+        Hmz(project).run(
+            "@local/ralph_loop",
+            'run: [["sleep", "60"]]',
+            agents={"agent": AGENT},
+            budget={"duration": 3, "graceful": False},
         ).run()
     assert time.monotonic() - started < 30
 
 
 def test_output_tokens_spent_end_the_run(project: Path) -> None:
-    agent = fakes.FakeAgentDriver(HarnessKind.CLAUDE, output_tokens=10)
-
     with pytest.raises(OutputTokensExceeded):
-        fakes.FakeHmz(project).run(
+        Hmz(project).run(
             "@local/continue_loop",
             "the task",
-            agents={"agent": agent},
-            budget={"output_tokens": 5, "graceful": False},
+            agents={"agent": AGENT},
+            budget={"output_tokens": TOKENS - 2, "graceful": False},
         ).run()
 
 
 def test_every_budget_exceeded_is_a_budget_exceeded(project: Path) -> None:
     with pytest.raises(BudgetExceeded):
-        fakes.FakeHmz(project).run(
-            "@local/ralph_loop", "the task", agents={"agent": _agent()}, budget=BUDGET
+        Hmz(project).run(
+            "@local/ralph_loop",
+            "the task",
+            agents={"agent": AGENT},
+            budget={"cost": 0.5 * TURN, "graceful": False},
         ).run()
 
 
@@ -326,15 +319,15 @@ def test_every_flow_is_refused_without_a_budget(
     project: Path, flow: str, role: str
 ) -> None:
     with pytest.raises(Refused, match=r"budget|spend"):
-        fakes.FakeHmz(project).run(flow, "the task", agents={role: _agent()})
+        Hmz(project).run(flow, "the task", agents={role: AGENT})
 
 
 def test_a_role_the_flow_does_not_declare_is_refused(project: Path) -> None:
-    with pytest.raises(Refused):
-        fakes.FakeHmz(project).run(
+    with pytest.raises(Refused, match="stranger"):
+        Hmz(project).run(
             "@local/goal",
             "win",
-            agents={"worker": _agent(), "stranger": _agent()},
+            agents={"worker": AGENT, "stranger": AGENT},
             budget={"cost": 1},
         )
 

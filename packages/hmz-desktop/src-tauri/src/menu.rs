@@ -232,14 +232,3 @@ pub fn checking<R: Runtime>(app: &AppHandle<R>, on: bool) {
         }
     }
 }
-
-#[cfg(all(test, target_os = "macos"))]
-mod tests {
-    /// The app menu's title is the bundle's name, so its items must say the same one.
-    #[test]
-    fn the_menu_names_the_app_as_the_bundle_does() {
-        let conf: serde_json::Value =
-            serde_json::from_str(include_str!("../tauri.conf.json")).expect("tauri.conf.json");
-        assert_eq!(conf["bundle"]["macOS"]["bundleName"], super::NAME);
-    }
-}

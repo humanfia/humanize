@@ -143,7 +143,21 @@ impl Store {
 /// # Errors
 /// Where a store cannot be placed.
 pub(crate) fn guarded() -> io::Result<Vec<String>> {
-    guarded_by(&stores(|name| seat::var_os(name))?)
+    guarded_by(&placed()?)
+}
+
+/// The stores a fence put up here keeps out: those the environment held for this thread names, and
+/// where that is held beside this process's own ([`seat::hold_beside`]), those its own does too.
+fn placed() -> io::Result<Vec<Store>> {
+    let mut found = Vec::new();
+    if seat::beside() {
+        found = stores(|name| std::env::var_os(name))?;
+    }
+    let named = |one: &Store| (one.path(), one.kind.legacy());
+    let mut own: BTreeSet<_> = found.iter().map(named).collect();
+    let held = stores(|name| seat::var_os(name))?;
+    found.extend(held.into_iter().filter(|one| own.insert(named(one))));
+    Ok(found)
 }
 
 /// The paths of `stores`, made absolute.
@@ -520,7 +534,7 @@ impl Fence {
             .map(|(root, _)| root.as_str())
             .collect::<Vec<_>>()
             .join(" and ");
-        let catalogue = stores(|name| seat::var_os(name)).unwrap_or_default();
+        let catalogue = placed().unwrap_or_default();
         let ours = road::machine_path();
         let same = |store: &str, path: &Path| {
             path == Path::new(store) || realpath(&path.to_string_lossy()) == store
@@ -627,7 +641,7 @@ impl Fence {
         if self.open() {
             return Ok((self.clone(), withdrawn));
         }
-        let stores = stores(|name| seat::var_os(name))?;
+        let stores = placed()?;
         let guarded = guarded_by(&stores)?;
         // A read is granted where it leads only through links no program this fence holds
         // could have made ([`Fence::lead`]); one that leads through any other is not granted at
@@ -1055,11 +1069,11 @@ impl Outside {
     pub(crate) fn of(fence: &Fence) -> io::Result<Outside> {
         let mut stores = Vec::new();
         if !fence.open() {
-            let named = fence.private.iter().map(PathBuf::from).chain(
-                self::stores(|name| seat::var_os(name))?
-                    .into_iter()
-                    .map(|store| store.path()),
-            );
+            let named = fence
+                .private
+                .iter()
+                .map(PathBuf::from)
+                .chain(self::placed()?.into_iter().map(|store| store.path()));
             for path in named {
                 let at = absolute(as_text(&path)?);
                 stores.push(realpath(&at));

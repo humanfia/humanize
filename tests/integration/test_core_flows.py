@@ -1,25 +1,29 @@
 """Flows named by a `git+` ref, fetched by the git on this machine out of a repository on it.
 
 Each repository here is one in the test's own directory, reached by a `file://` URL as any
-remote is; each run is a real `hmz run`, or the runtime in this process where something has
-to happen at a given moment of its fetch.
+remote is, by the git on `PATH`: one of the test's own in front of the machine's where something
+has to happen at a given moment of a fetch.
 """
 
 from __future__ import annotations
 
 import errno
 import os
+import re
+import shutil
 import subprocess
-from pathlib import Path
+import threading
+from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.daemon._internal.places import machine
-from hmz.runtime import Holding
-from hmz.runtime.flowing import FakeOutworlder
-from hmz.sdk import Hmz, Refused
+from hmz.sdk import Ask, Hmz, Refused
+from hmz.sdk._internal.places import machine
 from tests.support.doubles_core import hmz_run, install, write_flow
-from tests.support.doubles_daemon import hosting
+from tests.support.doubles_daemon import until
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 #: A flow that needs no agent, and adds the task it was given to a list in the workspace.
 FETCHED = """
@@ -76,76 +80,139 @@ def _commit(repository: Path) -> str:
     ).stdout.strip()
 
 
+#: A `git` that is the machine's, but whose first clone of a flow is done only once the file
+#: `landed` beside it is there, having made the file `cloned`. A daemon also clones the official
+#: flowverse as it starts, `--depth 1`, which is let through.
+_GIT = """#!/bin/sh
+{git} "$@"
+status=$?
+here=$(dirname "$0")
+case " $* " in
+  *" clone --depth "*) ;;
+  *" clone "*)
+    if mkdir "$here/first" 2>/dev/null; then
+      touch "$here/cloned"
+      while [ ! -e "$here/landed" ]; do sleep 0.02; done
+    fi ;;
+esac
+exit $status
+"""
+
+
+@pytest.mark.usefixtures("daemon")
 def test_two_runs_fetching_one_git_flow_at_once_both_get_it(
-    repository: Path, project: Path, monkeypatch: pytest.MonkeyPatch
+    repository: Path, project: Path, tmp_path: Path
 ) -> None:
-    # Two processes: an epic run here, and `hmz run`'s, held by this machine's daemon.
     ref = f"git+file://{repository}#fetched"
-    renames = os.rename
-    first: list[subprocess.CompletedProcess[str]] = []
+    binaries = tmp_path / "bin"
+    real = shutil.which("git")
+    (binaries / "git").write_text(_GIT.format(git=real))
+    (binaries / "git").chmod(0o755)
+    slower: list[subprocess.CompletedProcess[str]] = []
+    run = threading.Thread(
+        target=lambda: slower.append(
+            hmz_run("-f", ref, "-p", "budget.cost=1", "second")
+        )
+    )
+    run.start()
+    try:
+        # The window two processes cloning one commit race in: the first has looked for a
+        # checkout of it, found none, and is about to put its own clone in place. The other
+        # run lands its checkout first.
+        assert until((binaries / "cloned").exists)
+        ran = hmz_run("-f", ref, "-p", "budget.cost=1", "first")
+    finally:
+        (binaries / "landed").touch()
+        run.join(60)
 
-    def second_to_land(
-        old: str | os.PathLike[str], new: str | os.PathLike[str], **fds: int | None
-    ) -> None:
-        # The window two processes cloning one commit race in: this run has looked for a
-        # checkout of it, found none, and is about to rename its own clone into place. The
-        # other run, started here, lands its checkout first.
-        clone = Path(old)
-        cloned = clone.name.startswith(".") and clone.parent.parent.name == "pinned"
-        if cloned and not first:
-            first.append(hmz_run("-f", ref, "-p", "budget.cost=1", "first"))
-        renames(old, new, **fds)
-
-    monkeypatch.setattr(os, "rename", second_to_land)
-
-    with hosting():
-        said = Holding(project).run(ref, "second", budget={"cost": 1}).run()
-
-    (ran,) = first
     assert ran.returncode == 0, ran.stderr
-    assert said == "second"
+    (late,) = slower
+    assert late.returncode == 0, late.stderr
     assert (project / "fetched.txt").read_text() == "first\nsecond\n"
-    # One checkout of the commit, the first run's, and no clone left beside it.
+    # One checkout of the commit, the one that landed first, and no clone left beside it.
     (kept,) = (machine() / "pinned").iterdir()
     assert [one.name for one in kept.iterdir()] == [_commit(repository)]
 
 
-@pytest.mark.parametrize(
-    ("failing", "there"),
-    [(errno.ENOTEMPTY, "unrelated"), (errno.EACCES, ".git")],
-    ids=["no-checkout-landed", "another-error"],
-)
 @pytest.mark.usefixtures("daemon")
-def test_a_clone_that_cannot_be_renamed_into_place_is_not_fetched(
-    repository: Path,
-    project: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    failing: int,
-    there: str,
+def test_a_clone_that_cannot_be_put_in_place_is_not_fetched(
+    repository: Path, project: Path
 ) -> None:
     ref = f"git+file://{repository}#fetched"
-    renames = os.rename
+    line = ["-f", ref, "-p", "budget.cost=1", "go"]
+    Hmz(project).exec(line)
+    (project / "fetched.txt").unlink()
+    # Something other than a checkout of the commit in the way of the next run's clone.
+    (kept,) = (machine() / "pinned").iterdir()
+    at = kept / _commit(repository)
+    shutil.rmtree(at)
+    (at / "unrelated").mkdir(parents=True)
 
-    def refused(
-        old: str | os.PathLike[str], new: str | os.PathLike[str], **fds: int | None
-    ) -> None:
-        # Something other than a checkout of the commit in the way of this run's clone; or,
-        # where there is one, the rename failing for another reason.
-        clone = Path(old)
-        if clone.name.startswith(".") and clone.parent.parent.name == "pinned":
-            (Path(new) / there).mkdir(parents=True)
-            raise OSError(failing, os.strerror(failing), str(new))
-        renames(old, new, **fds)
-
-    monkeypatch.setattr(os, "rename", refused)
-
-    with pytest.raises(Refused, match=rf"could not be fetched: \[Errno {failing}\]"):
-        Hmz(project).exec(["-f", ref, "-p", "budget.cost=1", "go"])
+    # Either is what a file system may say of a directory with something in it (POSIX `rename`).
+    full = f"(?:{errno.ENOTEMPTY}|{errno.EEXIST})"
+    with pytest.raises(Refused, match=rf"could not be fetched: \[Errno {full}\]"):
+        Hmz(project).exec(line)
 
     assert not (project / "fetched.txt").exists()
     # This run's clone is removed all the same.
+    assert [one.name for one in kept.iterdir()] == [at.name]
+
+
+@pytest.mark.usefixtures("daemon")
+def test_a_clone_kept_out_by_another_error_is_not_fetched(
+    repository: Path, project: Path, tmp_path: Path
+) -> None:
+    if os.geteuid() == 0:
+        pytest.skip("nothing is kept from being written by its mode here")
+    ref = f"git+file://{repository}#fetched"
+    line = ["-f", ref, "-p", "budget.cost=1", "go"]
+    Hmz(project).exec(line)
+    (project / "fetched.txt").unlink()
     (kept,) = (machine() / "pinned").iterdir()
-    assert [one.name for one in kept.iterdir()] == [_commit(repository)]
+    shutil.rmtree(kept / _commit(repository))
+    binaries = tmp_path / "bin"
+    (binaries / "git").write_text(_GIT.format(git=shutil.which("git")))
+    (binaries / "git").chmod(0o755)
+    refused: list[Refused] = []
+
+    def fetches() -> None:
+        with pytest.raises(Refused) as why:
+            Hmz(project).exec(line)
+        refused.append(why.value)
+
+    run = threading.Thread(target=fetches)
+    run.start()
+    try:
+        assert until((binaries / "cloned").exists)
+        # What was cloned can be moved nowhere from here on.
+        kept.chmod(0o500)
+        (binaries / "landed").touch()
+        run.join(60)
+    finally:
+        kept.chmod(0o700)
+        (binaries / "landed").touch()
+        run.join(60)
+
+    (why,) = refused
+    assert re.search(rf"could not be fetched: \[Errno {errno.EACCES}\]", str(why))
+    assert not (project / "fetched.txt").exists()
+    assert not (kept / _commit(repository)).exists()
+
+
+class _Boss:
+    """Somebody outside the run who answers whatever is asked the same way."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    def away_for(self, role: str) -> bool:
+        del role
+        return False
+
+    async def run(self, ask: Ask, role: str) -> str:
+        del role
+        self.asked.append(ask.prompt)
+        return "yes boss"
 
 
 @pytest.mark.usefixtures("daemon")
@@ -158,7 +225,7 @@ def test_a_git_flow_run_with_an_outworlder_has_its_questions_answered_by_it(
     subprocess.run([*git, "init", "-q"], check=True)
     subprocess.run([*git, "add", "."], check=True)
     subprocess.run([*git, "commit", "-q", "-m", "asking"], check=True)
-    boss = FakeOutworlder(reply="yes boss")
+    boss = _Boss()
 
     # No check answers a flow not fetched yet: its roles are claimed as it starts.
     run = Hmz(project).run(

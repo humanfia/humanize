@@ -51,14 +51,12 @@ Every agent can chat and fill a standard flow role. When a flow requires extra c
 
 | Agent | Steer a running turn | Its own goal command | Tools from the flow | Fork a session |
 | --- | --- | --- | --- | --- |
-| `claude`, `codex` | yes | yes | yes | yes |
-| `kimi` | yes | yes | no | yes |
+| `claude`, `codex`, `kimi` | yes | yes | yes | yes |
 | `pi`, `omp` | yes | no | yes | yes |
 | `dsh` | no | yes | yes | no |
 | `grok`, `opencode`, `mimo`, `qwen` | no | no | yes | yes |
-| `agy`, `devin`, `mcode` | no | no | yes | no |
-| `cursor-agent` | no | no | no | no |
-| `litellm` | no | no | no | yes |
+| `agy`, `cursor-agent`, `devin`, `mcode` | no | no | yes | no |
+| `litellm` | no | no | yes | yes |
 
 See [Agents and harnesses](../reference/agents.md) for the full matrix, including hooks and web search.
 

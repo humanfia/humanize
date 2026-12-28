@@ -36,7 +36,7 @@ from .marks import _DROPS, _NO, _YES, Drop, _chip, _worded, switch, switched
 from .sheet import _ACT_DONE, Action, Key
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from typing import Any
 
     from pydantic.fields import FieldInfo
@@ -49,6 +49,7 @@ __all__ = [
     "Configures",
     "Declared",
     "budget_from",
+    "called_as",
     "declaration",
     "declared_of",
     "declared_soon",
@@ -99,13 +100,14 @@ class Declared(NamedTuple):
       agents: The agent roles somebody chooses an agent for, in the order the flow declares
         them. An `Outworlder` role is whoever is at this prompt, and is not among them.
       envs: The environment roles somebody names a place for, and then the pools, which are
-        given a place as an environment role is. A `LocalEnv` role is the workspace a run is
-        started in, and is not among them either.
+        given a place as an environment role is. A `LocalEnv` role is where the flow itself
+        runs, and is not among them either.
       params: What the flow can be set up with, read back out of the schema the daemon
         answers it as.
       resumable: Whether a run of it can be picked up where it left off.
       outworlders: The `Outworlder` roles, by name, in the order the flow declares them:
         whoever is at this prompt, once apiece, each with a transcript of what it asks.
+      own: The `LocalEnv` roles, by name: a run that gave one a place is run again there.
     """
 
     agents: tuple[AgentRole, ...]
@@ -113,6 +115,7 @@ class Declared(NamedTuple):
     params: type[BaseModel]
     resumable: bool = False
     outworlders: tuple[str, ...] = ()
+    own: tuple[str, ...] = ()
 
     @property
     def roles(self) -> tuple[str, ...]:
@@ -251,6 +254,7 @@ def declared_of(flow: str, daemon: str | None = None) -> Declared | None:
         params,
         resumable=said.resumable,
         outworlders=tuple(one.name for one in said.agents if one.auto),
+        own=tuple(one.name for one in said.envs if one.auto),
     )
 
 
@@ -612,6 +616,24 @@ def named_as(ref: str) -> str:
     """
     where, _, name = ref.partition(":")
     return where if name == where else ref
+
+
+def called_as(calls: Sequence[Mapping[str, Any]], of: str = "") -> str:
+    """The flows that are running, flow inside flow, as a line about them says them.
+
+    Args:
+      calls: The calls going of every run, those of the oldest run first.
+      of: The canonical ref of the newest run's flow, where only that run is meant, or "".
+
+    Returns:
+      The flows, innermost last. Of a run that has made no call yet, its flow alone.
+    """
+    if of:
+        own = [at for at, one in enumerate(calls) if one.get("parent") is None]
+        calls = calls[own[-1] :] if own else ()
+        if not calls or calls[0]["ref"] != of:
+            return named_as(of)
+    return " ▸ ".join(named_as(one["ref"]) for one in calls)
 
 
 def setting(config: BaseModel | None) -> list[str]:

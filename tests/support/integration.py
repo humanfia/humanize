@@ -5,16 +5,18 @@ in the shape of the ones `official` lists, and `loops` puts them where an instal
 would, so `-f goal` names one in a test as it does on a machine that installed it.
 
 Every `coganchor controller` and shared anchor an integration test leaves behind is ended with
-it, every env driver it made let go of, and the watcher of notices it started stopped. A failed
-integration test shows the end of every `daemon.log` it left.
+it, and every env driver it made let go of. A failed integration test shows the end of every
+`daemon.log` it left.
 """
 
 from __future__ import annotations
 
 import contextlib
 import fcntl
+import functools
 import json
 import os
+import re
 import shutil
 import signal
 import sys
@@ -23,6 +25,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+
+from tests.support import daemons
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
@@ -40,13 +44,61 @@ def _is_integration_test(path: Path) -> bool:
     )
 
 
+def official() -> Path:
+    """Where the flows installed out of the official flowverse are kept, in this home."""
+    data = Path(os.environ["XDG_DATA_HOME"]) / "hmz"
+    return data / "flowverses" / "official" / "installed"
+
+
+def place_loop(name: str, at: Path) -> None:
+    """Copies one stand-in loop into the directory that is to be its flow's.
+
+    Its manifest is of format 1. The Python daemon reads format 0 alone, and is given the same
+    flow in it, with no command of its own.
+    """
+    shutil.copytree(
+        FLOWS / name,
+        at,
+        ignore=shutil.ignore_patterns("__pycache__"),
+        dirs_exist_ok=True,
+    )
+    if daemons.chosen() == daemons.PYTHON:
+        manifest = at / "hmz.toml"
+        said = manifest.read_text().replace('format = "1"', 'format = "0"')
+        manifest.write_text(re.sub(r"\[exec\]\ncommand = .*\n\n", "", said))
+
+
+def place_loops(at: Path) -> None:
+    """Copies every stand-in loop into a directory flows are read from, one apiece."""
+    for one in FLOWS.iterdir():
+        if (one / "hmz.toml").is_file():
+            place_loop(one.name, at / one.name)
+
+
+@pytest.fixture
+def bubblewrap() -> None:
+    """Skips a test where there is no bubblewrap that starts, and nothing else holds its fence.
+
+    Landlock holds neither Ai-chan nor an agent whose `TMPDIR` holds the machine directory.
+
+    Where `HMZ_BUBBLEWRAP_REQUIRED` is set, as CI sets it, the test fails instead.
+    """
+    from hmz.coganchor.fence import BWRAP, able
+
+    held = False
+    with contextlib.suppress(OSError):
+        held = sys.platform == "linux" and able(BWRAP).fs
+    if not held:
+        unable = (
+            pytest.fail if os.environ.get("HMZ_BUBBLEWRAP_REQUIRED") else pytest.skip
+        )
+        unable("only bubblewrap holds this fence, and there is none here")
+
+
 @pytest.fixture
 def loops(_humanize_home: None) -> None:
     """Puts the stand-in loops where the flows installed out of `official` are kept."""
-    from hmz.daemon._internal.model.verses import OFFICIAL
-    from hmz.runtime.flowing.index import kept
-
-    shutil.copytree(FLOWS, kept(OFFICIAL), ignore=shutil.ignore_patterns("__pycache__"))
+    place_loops(official())
 
 
 #: What a daemon, a host's runner and a controller write down when they cannot go on.
@@ -131,7 +183,7 @@ def _controllers_end_with_their_test(
 
     Under its `TMPDIR`, and under its runtime directory where it has one of its own.
     """
-    if not _is_integration_test(request.path):
+    if not {"integration", "e2e"} & set(request.path.parts):
         yield
         return
     under = [Path(os.environ["TMPDIR"])]
@@ -178,25 +230,6 @@ def end_controllers(under: Path) -> None:
             break
 
 
-@pytest.fixture(autouse=True)
-def _notices_watching_ends_with_its_test(
-    request: pytest.FixtureRequest,
-) -> Iterator[None]:
-    """Stops the watcher of notices a test started, in this process, and forgets it."""
-    if not _is_integration_test(request.path):
-        yield
-        return
-    yield
-    notices = sys.modules.get("hmz.daemon.api.notices")
-    if notices is None:
-        return
-    kept = notices.__dict__
-    watching = kept.get("_held")
-    if watching is not None:
-        watching.close()
-        kept["_held"] = None
-
-
 def _asked_apart[T](ask: Callable[[], T]) -> T:
     """What `ask` answers, asked under a machine directory of its own, whose controller is ended."""
     import tempfile
@@ -221,10 +254,35 @@ def _supervises() -> bool:
     return sys.platform == "linux" and _asked_apart(redirect.supervises)
 
 
+def forgets_a_no() -> None:
+    """Has this process ask anew whether it can supervise, where it was last told that it cannot.
+
+    A yes is kept for good, and is as good for the next test. A no is kept for a minute, or for
+    good where there is no `coganchor`: that is what the test found that stood in for one, or for
+    whatever starts it.
+    """
+    if redirect := sys.modules.get("hmz.coganchor.providers.redirect"):
+        said = vars(redirect)["_SUPERVISES"]
+        said[:] = [one for one in said if one[0]]
+
+
+@pytest.fixture(autouse=True)
+def _each_test_asks_whether_it_can_supervise() -> Iterator[None]:
+    """Leaves no test the no of the one before: it would skip, or hold its agents otherwise."""
+    yield
+    forgets_a_no()
+
+
 @pytest.fixture
-def supervised(_machine_temp: None) -> None:
+def supervises(_machine_temp: None) -> bool:
+    """Whether this machine can supervise a turn, for a test that holds something either way."""
+    return _supervises()
+
+
+@pytest.fixture
+def supervised(supervises: bool) -> None:
     """Skips a test this machine cannot supervise a turn for."""
-    if not _supervises():
+    if not supervises:
         pytest.skip("this machine cannot supervise a turn")
 
 
@@ -239,25 +297,27 @@ def walled_in(supervised: None, apart: None) -> None:
         )
 
 
-@pytest.fixture
-def unsupervised(_machine_temp: None) -> None:
-    """Skips a test of a machine that cannot supervise, where this one can: asked as above."""
-    if _supervises():
-        pytest.skip("this machine can supervise, so the turn would run supervised")
+@functools.cache
+def _resolved(path: str) -> str:
+    """Where a module is, looked up once: all there are would be, after every test."""
+    return str(Path(path).resolve())
 
 
 def let_go_of_drivers(under: Path) -> None:
     """Lets go of every env driver this process made, and forgets those a test wrote."""
-    hosting = sys.modules.get("hmz.runtime.envdriving.hosting")
-    loaded = sys.modules.get("hmz.runtime.envdriving.loaded")
+    hosting = sys.modules.get("hmz.drivers.envdriving.hosting")
+    loaded = sys.modules.get("hmz.drivers.envdriving.loaded")
     if hosting is not None:
         hosting.stop_all()
     if loaded is not None:
         loaded.forget()
     base = under.resolve()
+    # Of each of some thousand modules, after each test: by a path's parents it would take longer
+    # than most tests do.
+    within = f"{base}{os.sep}"
     for name, module in list(sys.modules.items()):
         where = getattr(module, "__file__", None)
-        if isinstance(where, str) and Path(where).resolve().is_relative_to(base):
+        if isinstance(where, str) and _resolved(where).startswith(within):
             del sys.modules[name]
     sys.path[:] = [
         one

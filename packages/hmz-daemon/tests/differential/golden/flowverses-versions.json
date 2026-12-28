@@ -1,0 +1,922 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.add",
+   "params": {
+    "url": "<root>/theirs"
+   },
+   "result": {
+    "installed": [],
+    "said": "added theirs",
+    "skipped": [],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 0,
+      "name": "theirs",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "theirs"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": false,
+    "flows": [
+     {
+      "default": "x-v1.5.0",
+      "description": "",
+      "entries": [],
+      "flow": "@theirs/x",
+      "id": "x",
+      "installed": "",
+      "kind": "ref",
+      "name": "x",
+      "path": "",
+      "url": "git+file://<root>/srv/flows#x",
+      "versions": [
+       {
+        "commit": "<hex 2>",
+        "prerelease": true,
+        "ref": "v2.0.0-rc.1",
+        "semver": true,
+        "version": "v2.0.0-rc.1"
+       },
+       {
+        "commit": "<hex 3>",
+        "prerelease": false,
+        "ref": "x-v1.5.0",
+        "semver": true,
+        "version": "x-v1.5.0"
+       },
+       {
+        "commit": "<hex 4>",
+        "prerelease": false,
+        "ref": "v1.1.0",
+        "semver": true,
+        "version": "v1.1.0"
+       },
+       {
+        "commit": "<hex 5>",
+        "prerelease": false,
+        "ref": "v1.0.0",
+        "semver": true,
+        "version": "v1.0.0"
+       },
+       {
+        "commit": "<hex 6>",
+        "prerelease": false,
+        "ref": "v0.9.0",
+        "semver": true,
+        "version": "v0.9.0"
+       },
+       {
+        "commit": "<hex 6>",
+        "prerelease": false,
+        "ref": "other",
+        "semver": false,
+        "version": "other"
+       }
+      ]
+     },
+     {
+      "default": "v1.0.0",
+      "description": "",
+      "entries": [],
+      "flow": "@theirs/y",
+      "id": "y",
+      "installed": "",
+      "kind": "ref",
+      "name": "y",
+      "path": "",
+      "url": "git+file://<root>/srv/flows@v1.0.0#y",
+      "versions": [
+       {
+        "commit": "",
+        "prerelease": false,
+        "ref": "v1.0.0",
+        "semver": true,
+        "version": "v1.0.0"
+       }
+      ]
+     },
+     {
+      "default": "current",
+      "description": "",
+      "entries": [],
+      "flow": "@theirs/z",
+      "id": "z",
+      "installed": "",
+      "kind": "ref",
+      "name": "z",
+      "path": "",
+      "url": "https://x.test/z.tar.gz",
+      "versions": [
+       {
+        "commit": "",
+        "prerelease": false,
+        "ref": "",
+        "semver": false,
+        "version": "current"
+       }
+      ]
+     }
+    ],
+    "name": "theirs",
+    "origin": "user",
+    "skipped": [],
+    "source": "local",
+    "url": "<root>/theirs"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/x"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "<hex 3>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "x-v1.5.0"
+     }
+    ],
+    "said": "@theirs/x x-v1.5.0",
+    "skipped": [],
+    "touched": [
+     {
+      "commit": "<hex 3>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "x-v1.5.0"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "theirs"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": false,
+    "flows": [
+     {
+      "default": "x-v1.5.0",
+      "description": "",
+      "entries": [
+       {
+        "description": "",
+        "key": "one",
+        "name": "one"
+       },
+       {
+        "description": "",
+        "key": "two",
+        "name": "two"
+       }
+      ],
+      "flow": "@theirs/x",
+      "id": "x",
+      "installed": "x-v1.5.0",
+      "kind": "ref",
+      "name": "x",
+      "path": "",
+      "url": "git+file://<root>/srv/flows#x",
+      "versions": [
+       {
+        "commit": "<hex 2>",
+        "prerelease": true,
+        "ref": "v2.0.0-rc.1",
+        "semver": true,
+        "version": "v2.0.0-rc.1"
+       },
+       {
+        "commit": "<hex 3>",
+        "prerelease": false,
+        "ref": "x-v1.5.0",
+        "semver": true,
+        "version": "x-v1.5.0"
+       },
+       {
+        "commit": "<hex 4>",
+        "prerelease": false,
+        "ref": "v1.1.0",
+        "semver": true,
+        "version": "v1.1.0"
+       },
+       {
+        "commit": "<hex 5>",
+        "prerelease": false,
+        "ref": "v1.0.0",
+        "semver": true,
+        "version": "v1.0.0"
+       },
+       {
+        "commit": "<hex 6>",
+        "prerelease": false,
+        "ref": "v0.9.0",
+        "semver": true,
+        "version": "v0.9.0"
+       },
+       {
+        "commit": "<hex 6>",
+        "prerelease": false,
+        "ref": "other",
+        "semver": false,
+        "version": "other"
+       }
+      ]
+     },
+     {
+      "default": "v1.0.0",
+      "description": "",
+      "entries": [],
+      "flow": "@theirs/y",
+      "id": "y",
+      "installed": "",
+      "kind": "ref",
+      "name": "y",
+      "path": "",
+      "url": "git+file://<root>/srv/flows@v1.0.0#y",
+      "versions": [
+       {
+        "commit": "",
+        "prerelease": false,
+        "ref": "v1.0.0",
+        "semver": true,
+        "version": "v1.0.0"
+       }
+      ]
+     },
+     {
+      "default": "current",
+      "description": "",
+      "entries": [],
+      "flow": "@theirs/z",
+      "id": "z",
+      "installed": "",
+      "kind": "ref",
+      "name": "z",
+      "path": "",
+      "url": "https://x.test/z.tar.gz",
+      "versions": [
+       {
+        "commit": "",
+        "prerelease": false,
+        "ref": "",
+        "semver": false,
+        "version": "current"
+       }
+      ]
+     }
+    ],
+    "name": "theirs",
+    "origin": "user",
+    "skipped": [],
+    "source": "local",
+    "url": "<root>/theirs"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/x",
+    "version": "v1.0.0"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "<hex 5>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "v1.0.0"
+     }
+    ],
+    "said": "@theirs/x v1.0.0",
+    "skipped": [],
+    "touched": [
+     {
+      "commit": "<hex 5>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "v1.0.0"
+     }
+    ],
+    "updates": [
+     {
+      "flow": "@theirs/x",
+      "from": "v1.0.0",
+      "to": "x-v1.5.0"
+     }
+    ],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "git+file://<root>/srv/flows@v1.0.0#y at v1.0.0 holds no flow: <root>/run/hmz/pinned/<hex 7>/<hex 5>/y has no hmz.toml"
+   },
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/y"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.get",
+   "params": {
+    "name": "theirs"
+   },
+   "result": {
+    "edited": false,
+    "error": "",
+    "fetched": true,
+    "fixed": false,
+    "flows": [
+     {
+      "default": "x-v1.5.0",
+      "description": "",
+      "entries": [
+       {
+        "description": "",
+        "key": "one",
+        "name": "one"
+       },
+       {
+        "description": "",
+        "key": "two",
+        "name": "two"
+       }
+      ],
+      "flow": "@theirs/x",
+      "id": "x",
+      "installed": "v1.0.0",
+      "kind": "ref",
+      "name": "x",
+      "path": "",
+      "url": "git+file://<root>/srv/flows#x",
+      "versions": [
+       {
+        "commit": "<hex 2>",
+        "prerelease": true,
+        "ref": "v2.0.0-rc.1",
+        "semver": true,
+        "version": "v2.0.0-rc.1"
+       },
+       {
+        "commit": "<hex 3>",
+        "prerelease": false,
+        "ref": "x-v1.5.0",
+        "semver": true,
+        "version": "x-v1.5.0"
+       },
+       {
+        "commit": "<hex 4>",
+        "prerelease": false,
+        "ref": "v1.1.0",
+        "semver": true,
+        "version": "v1.1.0"
+       },
+       {
+        "commit": "<hex 5>",
+        "prerelease": false,
+        "ref": "v1.0.0",
+        "semver": true,
+        "version": "v1.0.0"
+       },
+       {
+        "commit": "<hex 6>",
+        "prerelease": false,
+        "ref": "v0.9.0",
+        "semver": true,
+        "version": "v0.9.0"
+       },
+       {
+        "commit": "<hex 6>",
+        "prerelease": false,
+        "ref": "other",
+        "semver": false,
+        "version": "other"
+       }
+      ]
+     },
+     {
+      "default": "",
+      "description": "",
+      "entries": [],
+      "flow": "@theirs/y",
+      "id": "y",
+      "installed": "",
+      "kind": "ref",
+      "name": "y",
+      "path": "",
+      "url": "git+file://<root>/srv/flows@v1.0.0#y",
+      "versions": []
+     },
+     {
+      "default": "current",
+      "description": "",
+      "entries": [],
+      "flow": "@theirs/z",
+      "id": "z",
+      "installed": "",
+      "kind": "ref",
+      "name": "z",
+      "path": "",
+      "url": "https://x.test/z.tar.gz",
+      "versions": [
+       {
+        "commit": "",
+        "prerelease": false,
+        "ref": "",
+        "semver": false,
+        "version": "current"
+       }
+      ]
+     }
+    ],
+    "name": "theirs",
+    "origin": "user",
+    "skipped": [
+     {
+      "at": "<root>/theirs/flows/pinned/x2",
+      "why": "v1.0.0: <root>/run/hmz/pinned/<hex 7>/<hex 5>/y has no hmz.toml"
+     }
+    ],
+    "source": "local",
+    "url": "<root>/theirs"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/x",
+    "version": "v2.0.0-rc.1"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "<hex 2>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "v2.0.0-rc.1"
+     }
+    ],
+    "said": "@theirs/x v2.0.0-rc.1",
+    "skipped": [],
+    "touched": [
+     {
+      "commit": "<hex 2>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "v2.0.0-rc.1"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/x",
+    "version": "other"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "<hex 6>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "other"
+     }
+    ],
+    "said": "@theirs/x other",
+    "skipped": [],
+    "touched": [
+     {
+      "commit": "<hex 6>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "other"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "theirs lists no version nope of x; there are: v2.0.0-rc.1, x-v1.5.0, v1.1.0, v1.0.0, v0.9.0, other"
+   },
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/x",
+    "version": "nope"
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/x"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "<hex 3>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "x-v1.5.0"
+     }
+    ],
+    "said": "@theirs/x x-v1.5.0",
+    "skipped": [],
+    "touched": [
+     {
+      "commit": "<hex 3>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "x-v1.5.0"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.fetch",
+   "params": {
+    "name": "theirs"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "<hex 3>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "x-v1.5.0"
+     }
+    ],
+    "said": "fetched theirs",
+    "skipped": [],
+    "updates": [
+     {
+      "flow": "@theirs/x",
+      "from": "x-v1.5.0",
+      "to": "v1.6.0"
+     }
+    ],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/x"
+   },
+   "result": {
+    "installed": [
+     {
+      "commit": "<hex 8>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "v1.6.0"
+     }
+    ],
+    "said": "@theirs/x v1.6.0",
+    "skipped": [],
+    "touched": [
+     {
+      "commit": "<hex 8>",
+      "flow": "@theirs/x",
+      "id": "x",
+      "path": "x",
+      "skills": {},
+      "url": "git+file://<root>/srv/flows#x",
+      "verse": "theirs",
+      "version": "v1.6.0"
+     }
+    ],
+    "updates": [],
+    "verses": [
+     {
+      "edited": false,
+      "error": "",
+      "fetched": false,
+      "fixed": true,
+      "installed": 0,
+      "name": "official",
+      "origin": "builtin",
+      "source": "git",
+      "url": "git+https://github.com/humanfia/flowverse"
+     },
+     {
+      "edited": false,
+      "error": "",
+      "fetched": true,
+      "fixed": false,
+      "installed": 1,
+      "name": "theirs",
+      "origin": "user",
+      "source": "local",
+      "url": "<root>/theirs"
+     }
+    ]
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 400,
+    "message": "theirs lists no flow called x"
+   },
+   "method": "flowverses.install",
+   "params": {
+    "flow": "@theirs/x"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/flows/theirs/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = \"<root>/theirs\"\n"
+  },
+  "data/hmz/flowverses/theirs/installed/x/.installed.json": {
+   "mode": "0o644",
+   "text": "{\n  \"verse\": \"theirs\",\n  \"id\": \"x\",\n  \"version\": \"v1.6.0\",\n  \"commit\": \"<hex 8>\",\n  \"url\": \"git+file://<root>/srv/flows#x\",\n  \"path\": \"x\",\n  \"skills\": {}\n}"
+  },
+  "data/hmz/flowverses/theirs/installed/x/__init__.py": {
+   "mode": "0o644",
+   "text": "def main(): ...\n"
+  },
+  "data/hmz/flowverses/theirs/installed/x/hmz.toml": {
+   "mode": "0o644",
+   "text": "format = \"0\"\ntype = \"flow\"\nid = \"x\"\nname = \"The x\"\ndescription = \"About x\"\n[entries.one]\nfunction = \"__init__:one\"\nname = \"one\"\n[entries.two]\nfunction = \"__init__:two\"\nname = \"two\"\n"
+  },
+  "data/hmz/flowverses/theirs/installed/x/version": {
+   "mode": "0o644",
+   "text": "v1.6.0"
+  },
+  "data/hmz/flowverses/theirs/tags.json": {
+   "mode": "0o644",
+   "text": "{\n  \"file://<root>/srv/flows\": {\n    \"tags\": [\n      [\n        \"other\",\n        \"<hex 6>\"\n      ],\n      [\n        \"v0.9.0\",\n        \"<hex 6>\"\n      ],\n      [\n        \"v1.0.0\",\n        \"<hex 5>\"\n      ],\n      [\n        \"v1.1.0\",\n        \"<hex 4>\"\n      ],\n      [\n        \"v1.6.0\",\n        \"<hex 8>\"\n      ],\n      [\n        \"v2.0.0-rc.1\",\n        \"<hex 2>\"\n      ],\n      [\n        \"x-v1.5.0\",\n        \"<hex 3>\"\n      ],\n      [\n        \"y-v9.0.0\",\n        \"<hex 9>\"\n      ]\n    ],\n    \"error\": \"\",\n    \"bad\": {},\n    \"refs\": {}\n  },\n  \"file://<root>/srv/other\": {\n    \"tags\": null,\n    \"error\": \"fatal: '<root>/srv/other' does not appear to be a git repository\\nfatal: Could not read from remote repository.\\n\\nPlease make sure you have the correct access rights\\nand the repository exists.\",\n    \"bad\": {},\n    \"refs\": {}\n  }\n}"
+  }
+ },
+ "told": []
+}

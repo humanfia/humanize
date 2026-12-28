@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from playwright.sync_api import expect
 
-from hmz.daemon._internal.rpc import Peer, hello
+from hmz.sdk._internal.rpc import Peer, hello
 from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.flowsetup import Configures
 from hmz.tui.pick.form import Confirms
@@ -182,7 +182,7 @@ def test_a_line_is_said_in_the_app(world: World, tmp_path: Path) -> None:
     name = _epic(world)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         graph = page.locator("[data-hmz=graph]")
         expect(graph.get_by_text(re.compile(r"^working"))).to_have_count(1)
         expect(graph.get_by_text("not started")).to_have_count(0)

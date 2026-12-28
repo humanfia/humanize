@@ -8,10 +8,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from textual.widgets import OptionList
 
-from hmz.runtime.doing.epics import Epics as Kept
-from hmz.runtime.epic import Epic
-from hmz.runtime.tracing.timeline import VERSION, Timeline
 from hmz.tui import Humanize
+from hmz.tui.exomyth import screen as drawing
 from hmz.tui.exomyth.screen import Exomyth
 from hmz.tui.pick.epics import Does, Epics
 from tests.support.doubles_tui import (
@@ -26,13 +24,14 @@ from tests.support.doubles_tui import (
     typed,
     until,
 )
+from tests.support.records import Epic
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from textual.pilot import Pilot
 
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon")
 
 
@@ -183,12 +182,16 @@ async def test_an_epic_of_fifty_thousand_spans_is_drawn_and_zoomed_at_once(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     del workspace
+    # Handed to the screen, for it to be how it is drawn that is timed: one as large is asked
+    # of the daemon itself in `test_daemon_api_runs_rpc`.
     big = _synthetic(sessions=50, each=1000)
 
-    def laid_out(_self: Kept, _epic: Path) -> Timeline:
-        return big
+    answers = {"runs.timeline": big, "runs.span": dict[str, Any]()}
 
-    monkeypatch.setattr(Kept, "timeline", laid_out)
+    def laid_out(_daemon: str, method: str, *_: Any, **__: Any) -> dict[str, Any]:
+        return answers[method]
+
+    monkeypatch.setattr(drawing, "_rpc", laid_out)
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await _exomyth(pilot)
@@ -219,7 +222,7 @@ async def test_an_epic_of_fifty_thousand_spans_is_drawn_and_zoomed_at_once(
         )
 
 
-def _synthetic(*, sessions: int, each: int) -> Timeline:
+def _synthetic(*, sessions: int, each: int) -> dict[str, Any]:
     """A timeline of many sessions of many spans, each a tool call a few ms long."""
     strings = ["", "flows", "chat", "session", "tool", "main", "Bash: ls", "s"]
     processes: list[dict[str, Any]] = [
@@ -276,8 +279,8 @@ def _synthetic(*, sessions: int, each: int) -> Timeline:
             }
         )
         first += each
-    document: dict[str, Any] = {
-        "version": VERSION,
+    return {
+        "version": 1,
         "layout": "synthetic",
         "epic": "synthetic",
         "origin": 0.0,
@@ -288,7 +291,6 @@ def _synthetic(*, sessions: int, each: int) -> Timeline:
         "spawns": {"span": [], "process": []},
         "summary": {"start": 0, "end": sessions * 1000 + each * 5000, "spans": first},
     }
-    return Timeline(document, [{} for _ in range(first)])
 
 
 _COLUMNS = ("start", "dur", "depth", "cat", "name", "model", "in", "out")

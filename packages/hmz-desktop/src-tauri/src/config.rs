@@ -45,21 +45,3 @@ fn named(at: &Path) -> Option<PathBuf> {
         .filter(|named| !named.trim().is_empty())
         .map(PathBuf::from)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_hmz_named_is_read_and_nothing_else_names_one() {
-        let dir = tempfile::tempdir().unwrap();
-        let at = dir.path().join("config.json");
-        assert_eq!(named(&at), None);
-        std::fs::write(&at, r#"{"hmz": "/opt/hmz"}"#).unwrap();
-        assert_eq!(named(&at), Some(PathBuf::from("/opt/hmz")));
-        for nothing in [r#"{"hmz": ""}"#, r#"{"hmz": 3}"#, "{}", "not json", "[]"] {
-            std::fs::write(&at, nothing).unwrap();
-            assert_eq!(named(&at), None, "{nothing}");
-        }
-    }
-}

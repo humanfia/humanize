@@ -134,20 +134,20 @@ The CLI logs each wait and each fallback to another nous.
 
 ![hmz chat start with a virtual nous: Codex is rate-limited, the turn waits, then carries on as Claude Code](/shots/user-nous-chat.svg)
 
-`hmz nous` lists and writes nous through the daemon:
+`hmz agent` lists and writes nous through the daemon:
 
 ```sh
-hmz nous list --concrete              # every model an agent can be given
-hmz nous scan                         # ask every installed harness again
-hmz nous set claude/claude-opus-4-1 --tries 3 --timeout 600
-hmz nous set careful --graph claude/claude-opus-4-1 --graph codex/gpt-6-sol
-hmz nous set claude/claude-haiku-4-5 --then careful
-hmz nous rename careful slow
-hmz nous set claude/claude-haiku-4-5 --no-then
-hmz nous rm slow
+hmz agent list --concrete              # every model an agent can be given
+hmz agent scan                         # ask every installed harness again
+hmz agent set claude/claude-opus-4-1 --tries 3 --timeout 600
+hmz agent set careful --graph claude/claude-opus-4-1 --graph codex/gpt-6-sol
+hmz agent set claude/claude-haiku-4-5 --then careful
+hmz agent rename careful slow
+hmz agent set claude/claude-haiku-4-5 --no-then
+hmz agent rm slow
 ```
 
-`set` keeps what you do not give it. Repeat `--graph` or `--then` to try several nous in turn, or pass one JSON graph of `start` and `nodes` for a balance node or per-fault edges; `hmz nous list --json` prints graphs in that form. See the [CLI reference](../reference/cli.md#hmz-agent).
+`set` keeps what you do not give it. Repeat `--graph` or `--then` to try several nous in turn, or pass one JSON graph of `start` and `nodes` for a balance node or per-fault edges; `hmz agent list --json` prints graphs in that form. See the [CLI reference](../reference/cli.md#hmz-agent).
 
 Humanize saves every nous in `~/.config/hmz/settings.toml` under `nous`. See [settings.toml](../reference/settings.md).
 

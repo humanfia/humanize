@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING
 import pytest
 from playwright.sync_api import expect
 
-from hmz.coganchor import prices
 from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.flowsetup import Configures
 from hmz.tui.pick.form import Confirms
@@ -47,7 +46,7 @@ _TASK = "Add a discount code to checkout"
 
 
 @pytest.fixture
-def priced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def priced(tmp_path: Path) -> None:
     """A price list for the stand-in's models, so that a cost limit holds what they spend."""
 
     def model(ident: str, name: str, into: float, out: float) -> dict[str, object]:
@@ -80,13 +79,6 @@ def priced(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         )
     )
     setting("prices", value=str(at))
-    # One list is held per process: a scene run after another reads its own, not the last's.
-    # A fetch an earlier scene left going lands after this one's list is set, and serves
-    # the list it fetched in its place: it is let land first.
-    vars(prices)["_idle"].wait(60)
-    monkeypatch.setattr(prices, "_listing", None)
-    monkeypatch.setattr(prices, "_read_from", None)
-    monkeypatch.setattr(prices, "_tried", {})
 
 
 #: What the agent says of the task, round after round.
@@ -165,7 +157,7 @@ def test_the_meters_of_an_epic_going_in_the_app(world: World) -> None:
     )
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
-        expect(page.get_by_role("button", name="Stop")).to_be_visible()
+        expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
         expect(page.get_by_role("meter").first).to_be_visible()
         expect(page.get_by_text("of $20.00")).to_be_visible()
         expect(page.get_by_text("of $20.00")).not_to_contain_text(

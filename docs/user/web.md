@@ -5,7 +5,7 @@ description: "Serve Humanize to a browser with hmz web, and find your way around
 
 # The browser page
 
-`hmz web` serves Humanize in your browser, showing every chat and epic in every folder on this machine. [Humanize Desktop](desktop.md) shows the same page in its own window, so everything here applies to the desktop app too.
+`hmz web` serves Humanize in your browser, showing every chat and epic in every folder on this machine. [Installing `hmz[web]`](install.md#install-the-cli) installs it. [Humanize Desktop](desktop.md) shows the same page in its own window, so everything here applies to the desktop app too.
 
 ![The page in a browser: the sidebar on the left lists the chats and epics of the shop folder, and a chat is open beside it](/shots/user-web-page.svg)
 
@@ -36,7 +36,7 @@ The folder where you run `hmz web` is the folder offered first for new chats and
 
 ### Sign in with the key
 
-The page listens on the local machine only (`127.0.0.1`), at an address ending in a secret key. Open the full address once to set a browser cookie. After that, the plain address, such as `http://127.0.0.1:8420/`, works in that browser until you quit it.
+Unless you pass `--host`, the page listens on the local machine only (`127.0.0.1` and `::1`), at an address ending in a secret key. Open the full address once to set a browser cookie. After that, the plain address, such as `http://127.0.0.1:8420/`, works in that browser until you quit it.
 
 ![The browser opens the address with its key and is handed a cookie; hmz web passes everything you do to the daemon, which holds the chats and epics](/diagrams/user-web-1.svg)
 
@@ -217,6 +217,6 @@ A request from any other site is still refused, and `hmz web` never reads `X-For
 ## Good to know
 
 - By default `hmz web` accepts connections from the local machine only. To reach it from another computer without binding a network interface, forward the port over SSH (for example, `ssh -L 8420:127.0.0.1:8420 you@server`) and open the printed address locally. To bind another interface or serve it under a name of your own over HTTPS, see [Behind a reverse proxy](#behind-a-reverse-proxy). For phones or machines without SSH, see [Use Humanize from a browser and your phone](../tutorials/browser-and-phone.md).
-- If the port passed to `--port` is taken, `hmz web` exits with `hmz: the web interface cannot be served:` and the reason. It also exits with a message if a daemon from an older, incompatible Humanize is running on this machine.
+- If the port passed to `--port` is taken, `hmz web` exits with `hmz web: the web interface cannot be served:` and the reason. It also exits with a message if a daemon from an older, incompatible Humanize is running on this machine.
 - Scripts can read the address from standard output: `hmz web --no-open` prints a single line, `hmz web: <address>`. See [CLI](../reference/cli.md).
 - The browser tab title is `Humanize · ` followed by the machine's name.

@@ -16,8 +16,8 @@ hmz-remote - list, add and remove the daemons of other machines
 
 *hmz remote ping* _NAME_
 
-Every form also takes global options *--json*, *--no-color*, *-q*/*--quiet* and
-*-v*/*--verbose*.
+Every form also takes global options *-t*/*--target* _NAME_, *--json*,
+*--no-color*, *-q*/*--quiet* and *-v*/*--verbose*.
 
 # DESCRIPTION
 
@@ -54,7 +54,7 @@ controller. This machine's own controller is always named *local* with route
 	latency in milliseconds. Exits 3 if the target cannot be reached or times
 	out.
 
-The global *-t*/*--target* _NAME_ option of every other command selects *local*
+The *-t*/*--target* _NAME_ option of the commands that take it selects *local*
 when omitted, empty, or *local*, and otherwise resolves _NAME_ from this
 registry (refused with *404* if unknown).
 
@@ -66,7 +66,11 @@ registry (refused with *404* if unknown).
 *--connect*
 	*show*: also dial the target and report status and version.
 
-*-t*, *--target* _NAME_, *--json*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
+*-t*, *--target* _NAME_
+	Taken by every form, and not used, whatever _NAME_ is: the registry is
+	this machine's.
+
+*--json*, *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
 	Global options (see *hmz*(1)).
 
 *-h*, *--help*

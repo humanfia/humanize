@@ -19,18 +19,19 @@ import shutil
 import ssl
 import subprocess
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING, Any, Self, cast
 
 import pytest
 
-from hmz.daemon._internal import where
-from hmz.daemon._internal.places import data
-from hmz.daemon._internal.reach import local
-from hmz.daemon._internal.rpc import PROTOCOL, Lines, encode
+from hmz.sdk._internal import where
+from hmz.sdk._internal.places import data
+from hmz.sdk._internal.reach import local
+from hmz.sdk._internal.rpc import PROTOCOL, Lines, encode
 from tests.support.doubles_core import hmz_run, write_flow
 from tests.support.doubles_daemon import hosting, project, until
 from tests.support.homes import THEIRS, setting
+from tests.support.loopback import Bound
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -143,7 +144,7 @@ class _Asked(BaseHTTPRequestHandler):
     do_POST = do_GET  # noqa: N815
 
 
-class Host(ThreadingHTTPServer):
+class Host(Bound):
     """One host, serving every repository of a directory for as long as it is entered.
 
     On 127.0.0.1, over https, letting in the password `token` alone. A git is led to it,
@@ -208,7 +209,7 @@ SETTINGS = {
     "GIT_CONFIG_KEY_0": "http.extraheader",
     "GIT_CONFIG_VALUE_0": "X-Token: token",
 }
-#: And those that a git hands on to what it starts, as this process may have been.
+#: And those that a git hands on to what it starts: the daemon, to no git of its own.
 HANDED_ON = {"GIT_CONFIG_PARAMETERS": "'http.extraheader'='X-Token: token'"}
 #: What is for GitHub's own hosts.
 GITHUB = ("GH_TOKEN", "GITHUB_TOKEN")
@@ -1172,9 +1173,12 @@ def test_req_daemon_053_a_git_for_what_a_ref_names_is_told_by_its_host(
     home.does("flowverses.fetch", name="team")
     heard = [(asked, told) for asked, told in listens.heard("clone ", "fetch ")]
     heard = [(asked, told) for asked, told in heard if "humanfia/" not in asked]
-    assert {asked.split()[0] for asked, _ in heard} == {"clone", "-C"}
+    for ask in ("clone", "fetch"):
+        assert any(f" {ask} " in asked for asked, _ in heard), (ask, heard)
     for asked, told in heard:
-        assert listens.is_told(told) == set(listens.given), asked
+        assert "core.askPass" not in asked
+        assert listens.is_told(told) == set(listens.given) - set(HANDED_ON), asked
+        assert not told.keys() & set(HANDED_ON), asked
 
     home.does("flowverses.get", name="team")
     for name in hosts:

@@ -1,0 +1,1523 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.attach",
+   "params": {
+    "figures": true,
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "client": "c1",
+    "slot": "",
+    "sub": "s1",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 5
+    },
+    "flow": "./ends:ends",
+    "params": {
+     "how": "turns"
+    },
+    "sub": "s1",
+    "task": "turns"
+   },
+   "result": {
+    "attempt": "<attempt 1>",
+    "run": 1,
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.status",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {
+    "api_equivalent": null,
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": null,
+    "cost_complete": null,
+    "ended": {
+     "at": "<float>",
+     "chat": "",
+     "epic": "<stamp 1>",
+     "error": "",
+     "fields": {},
+     "flow": "./ends:ends",
+     "how": "done",
+     "kind": "flow",
+     "run": 1,
+     "task": "turns",
+     "why": ""
+    },
+    "epic": "<stamp 1>",
+    "epic_kind": "flow",
+    "flow": "./ends:ends",
+    "flows": [],
+    "pending": [],
+    "run": 1,
+    "slot": "",
+    "starting": [],
+    "state": "idle",
+    "task": "turns",
+    "usage": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.start",
+   "params": {
+    "agents": {
+     "worker": "claude/claude-haiku-4-5"
+    },
+    "budget": {
+     "cost": 0.02
+    },
+    "flow": "./ends:ends",
+    "params": {
+     "how": "turns"
+    },
+    "sub": "s1",
+    "task": "turns"
+   },
+   "result": {
+    "attempt": "<attempt 2>",
+    "run": 2,
+    "slot": "",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "method": "epic.status",
+   "params": {
+    "sub": "s1"
+   },
+   "result": {
+    "api_equivalent": null,
+    "attached": 1,
+    "budget": null,
+    "calls": [],
+    "chat": "",
+    "clients": [
+     {
+      "client": "c1",
+      "kind": "cli",
+      "name": "test"
+     }
+    ],
+    "cost_accounted": null,
+    "cost_complete": null,
+    "ended": {
+     "at": "<float>",
+     "chat": "",
+     "epic": "<stamp 2>",
+     "error": "CostExceeded",
+     "fields": {
+      "own": false
+     },
+     "flow": "./ends:ends",
+     "how": "budget",
+     "kind": "flow",
+     "run": 2,
+     "task": "turns",
+     "why": "ends:ends: its budget's cost is spent"
+    },
+    "epic": "<stamp 2>",
+    "epic_kind": "flow",
+    "flow": "./ends:ends",
+    "flows": [],
+    "pending": [],
+    "run": 2,
+    "slot": "",
+    "starting": [],
+    "state": "idle",
+    "task": "turns",
+    "usage": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "counts": {
+     "done": 1,
+     "stopped": 1
+    },
+    "flows": [
+     "./ends:ends"
+    ],
+    "limit": 50,
+    "offset": 0,
+    "runs": [
+     {
+      "agents": [
+       {
+        "name": "<agent 1>",
+        "role": "worker",
+        "runs": "claude/claude-haiku-4-5:auto"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "CostExceeded",
+      "flow": "./ends:ends",
+      "folderless": false,
+      "held": false,
+      "how": "stopped",
+      "kind": "flow",
+      "name": "<stamp 2>",
+      "resumable": false,
+      "sessions": 1,
+      "slot": "",
+      "spent": {
+       "cost": 0.022000000000000002,
+       "money": "$0.02",
+       "output_tokens": 7,
+       "seconds": "<float>",
+       "tokens": "7",
+       "worked": "<lasting>"
+      },
+      "task": "turns",
+      "workspace": "<root>/project"
+     },
+     {
+      "agents": [
+       {
+        "name": "<agent 2>",
+        "role": "worker",
+        "runs": "claude/claude-haiku-4-5:auto"
+       }
+      ],
+      "asking": [],
+      "backed": {},
+      "backup": [],
+      "began": "<time>",
+      "ended": "<time>",
+      "error": "",
+      "flow": "./ends:ends",
+      "folderless": false,
+      "held": false,
+      "how": "done",
+      "kind": "flow",
+      "name": "<stamp 1>",
+      "resumable": false,
+      "sessions": 1,
+      "slot": "",
+      "spent": {
+       "cost": 0.066,
+       "money": "$0.07",
+       "output_tokens": 21,
+       "seconds": "<float>",
+       "tokens": "21",
+       "worked": "<lasting>"
+      },
+      "task": "turns",
+      "workspace": "<root>/project"
+     }
+    ],
+    "total": 2,
+    "unreadable": []
+   },
+   "session": "test"
+  },
+  {
+   "method": "runs.usage",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "days": [
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<29 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<28 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<27 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<26 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<25 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<24 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<23 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<22 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<21 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<20 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<19 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<18 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<17 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<16 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<15 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<14 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<13 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<12 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<11 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<10 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<9 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<8 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<7 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<6 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<5 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<4 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<3 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<2 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.0,
+      "cost_complete": true,
+      "day": "<1 days ago>",
+      "money": "$0.00",
+      "output_tokens": 0,
+      "runs": 0,
+      "seconds": "<float>",
+      "tokens": "0",
+      "worked": "<lasting>"
+     },
+     {
+      "cost": 0.08800000000000001,
+      "cost_complete": true,
+      "day": "<0 days ago>",
+      "money": "$0.09",
+      "output_tokens": 28,
+      "runs": 2,
+      "seconds": "<float>",
+      "tokens": "28",
+      "worked": "<lasting>"
+     }
+    ],
+    "days_back": 30,
+    "ended": {
+     "done": 1,
+     "stopped": 1
+    },
+    "flows": [
+     {
+      "cost": 0.08800000000000001,
+      "cost_complete": true,
+      "flow": "./ends:ends",
+      "money": "$0.09",
+      "output_tokens": 28,
+      "runs": 2,
+      "seconds": "<float>",
+      "tokens": "28",
+      "worked": "<lasting>"
+     }
+    ],
+    "whole": {
+     "cost": 0.08800000000000001,
+     "cost_complete": true,
+     "money": "$0.09",
+     "output_tokens": 28,
+     "runs": 2,
+     "seconds": "<float>",
+     "tokens": "28",
+     "worked": "<lasting>"
+    }
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./ends:ends\", \"task\": \"turns\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 1>\", \"ref\": \"ends:ends\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 2>\"}], \"envs\": [], \"params\": {\"how\": \"turns\"}, \"budget\": {\"duration\": null, \"cost\": 5.0, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 3>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 2>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 1>\", \"name\": \"<agent 2>-claude@local-<uuid 1>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.<hex 4>, \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.<hex 5>, \"output_tokens\": 14, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 14, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.066, \"output_tokens\": 21, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.066, \"output_tokens\": 21, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"done\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 1>/sessions/claude/projects/<root>-project/<uuid 1>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 3>\", \"message\": {\"role\": \"user\", \"content\": \"turns: 0\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 4>\", \"message\": {\"id\": \"<uuid 5>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: turns: 0\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 6>\", \"message\": {\"role\": \"user\", \"content\": \"turns: 1\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 7>\", \"message\": {\"id\": \"<uuid 8>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: turns: 1\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n{\"type\": \"user\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 9>\", \"message\": {\"role\": \"user\", \"content\": \"turns: 2\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 1>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 10>\", \"message\": {\"id\": \"<uuid 11>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: turns: 2\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/.held": {
+   "mode": "0o600",
+   "text": ""
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/epic.jsonl": {
+   "mode": "0o644",
+   "text": "{\"event\": \"began\", \"at\": \"<time>\", \"kind\": \"flow\", \"flow\": \"./ends:ends\", \"task\": \"turns\", \"workspace\": \"<root>/project\", \"pid\": <int>, \"resumable\": false, \"attempt\": \"<attempt 2>\", \"ref\": \"ends:ends\", \"cost_accounting\": 4, \"agents\": [{\"agent\": \"worker\", \"backend\": \"claude\", \"model\": \"claude-haiku-4-5\", \"effort\": \"auto\", \"provider\": \"\", \"name\": \"<agent 1>\"}], \"envs\": [], \"params\": {\"how\": \"turns\"}, \"budget\": {\"duration\": null, \"cost\": 0.02, \"output_tokens\": null, \"graceful\": true}, \"spelling\": 2, \"held\": {\"ino\": <int>, \"handle\": \"<int>:<hex 6>\"}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.0, \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"spending\", \"at\": \"<time>\", \"output_tokens\": 0, \"seconds\": <float>}\n{\"event\": \"opened\", \"at\": \"<time>\", \"agent\": \"<agent 1>\", \"backend\": \"claude\", \"provider\": \"local\", \"session\": \"<uuid 2>\", \"name\": \"<agent 1>-claude@local-<uuid 2>\", \"where\": \"sessions/claude\", \"holder\": {\"kind\": \"fence\", \"backend\": \"landlock\", \"limitations\": [{\"code\": \"local-endpoints\", \"where\": \"here\"}, {\"code\": \"host-network\", \"where\": \"here\"}]}}\n{\"event\": \"spending\", \"at\": \"<time>\", \"cost\": 0.<hex 4>, \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"usage\", \"at\": \"<time>\", \"cost\": 0.<hex 4>, \"output_tokens\": 7, \"seconds\": <float>}\n{\"event\": \"ended\", \"at\": \"<time>\", \"how\": \"stopped\", \"error\": \"CostExceeded\"}\n"
+  },
+  "data/hmz/epics/<root>-project/<stamp 2>/sessions/claude/projects/<root>-project/<uuid 2>.jsonl": {
+   "mode": "0o644",
+   "text": "{\"type\": \"user\", \"sessionId\": \"<uuid 2>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"promptId\": \"<uuid 12>\", \"message\": {\"role\": \"user\", \"content\": \"turns: 0\"}}\n{\"type\": \"assistant\", \"sessionId\": \"<uuid 2>\", \"cwd\": \"<root>/project\", \"timestamp\": \"<time>\", \"requestId\": \"<uuid 13>\", \"message\": {\"id\": \"<uuid 14>\", \"model\": \"claude-haiku-4-5\", \"role\": \"assistant\", \"content\": [{\"type\": \"text\", \"text\": \"did: turns: 0\"}], \"usage\": {\"input_tokens\": 10, \"output_tokens\": 7}}}\n"
+  }
+ },
+ "heard": {
+  "heard.log": [
+   {
+    "model": "claude-haiku-4-5",
+    "said": "turns: 0",
+    "session": "<uuid 1>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "turns: 1",
+    "session": "<uuid 1>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "turns: 2",
+    "session": "<uuid 1>"
+   },
+   {
+    "model": "claude-haiku-4-5",
+    "said": "turns: 0",
+    "session": "<uuid 2>"
+   }
+  ],
+  "standin.log": [
+   {
+    "argv": [
+     "--print",
+     "--input-format",
+     "stream-json",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--include-partial-messages",
+     "--session-id",
+     "<uuid 1>",
+     "--permission-mode",
+     "bypassPermissions",
+     "--permission-prompt-tool",
+     "stdio",
+     "--settings",
+     "{}",
+     "--model",
+     "claude-haiku-4-5"
+    ],
+    "cwd": "<root>/project",
+    "session": "<uuid 1>"
+   },
+   {
+    "argv": [
+     "--print",
+     "--input-format",
+     "stream-json",
+     "--output-format",
+     "stream-json",
+     "--verbose",
+     "--include-partial-messages",
+     "--session-id",
+     "<uuid 2>",
+     "--permission-mode",
+     "bypassPermissions",
+     "--permission-prompt-tool",
+     "stdio",
+     "--settings",
+     "{}",
+     "--model",
+     "claude-haiku-4-5"
+    ],
+    "cwd": "<root>/project",
+    "session": "<uuid 2>"
+   }
+  ]
+ },
+ "told": [
+  {
+   "records": [
+    {
+     "client": "c1",
+     "epoch": "<hex 2>",
+     "kind": "cli",
+     "name": "test",
+     "pid": "<int>",
+     "protocol": "4.16.0",
+     "slot": "",
+     "type": "welcome",
+     "workspace": "<root>/project"
+    },
+    {
+     "agents": {
+      "worker": "claude/claude-haiku-4-5"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 1>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": 5.0,
+      "duration": null,
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "client": "c1",
+     "envs": {},
+     "flow": "./ends:ends",
+     "kind": "flow",
+     "names": {
+      "worker": "<agent 2>"
+     },
+     "outworlders": [],
+     "params": {
+      "how": "turns"
+     },
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "ends:ends",
+     "resume": "",
+     "roles": [
+      "worker"
+     ],
+     "run": 1,
+     "seq": 1,
+     "task": "turns",
+     "type": "started"
+    },
+    {
+     "agent": "<agent 2>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 1>/sessions/claude",
+     "key": "<agent 2>/1",
+     "model": "claude-haiku-4-5",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 1,
+     "seq": 2,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 2>/1",
+     "kind": "begins",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 3,
+     "session": "<agent 2>/1",
+     "spent": {},
+     "text": "turns: 0",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 2>/1",
+     "kind": "notice",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 4,
+     "session": "<agent 2>/1",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 2>/1",
+     "kind": "text",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 5,
+     "session": "<agent 2>/1",
+     "spent": {},
+     "text": "did: turns: 0",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": 0.022000000000000002,
+     "ident": "<uuid 1>",
+     "key": "<agent 2>/1",
+     "kind": "result",
+     "model": "claude-haiku-4-5",
+     "money": "$0.02",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 6,
+     "session": "<agent 2>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "did: turns: 0",
+     "tokens": {
+      "claude-haiku-4-5": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 2>/1",
+     "kind": "ends",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 7,
+     "session": "<agent 2>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 2>/1",
+     "kind": "begins",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 8,
+     "session": "<agent 2>/1",
+     "spent": {},
+     "text": "turns: 1",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 2>/1",
+     "kind": "text",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 9,
+     "session": "<agent 2>/1",
+     "spent": {},
+     "text": "did: turns: 1",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": 0.022000000000000002,
+     "ident": "<uuid 1>",
+     "key": "<agent 2>/1",
+     "kind": "result",
+     "model": "claude-haiku-4-5",
+     "money": "$0.02",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 10,
+     "session": "<agent 2>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "did: turns: 1",
+     "tokens": {
+      "claude-haiku-4-5": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 2>/1",
+     "kind": "ends",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 11,
+     "session": "<agent 2>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 2>/1",
+     "kind": "begins",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 12,
+     "session": "<agent 2>/1",
+     "spent": {},
+     "text": "turns: 2",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 2>/1",
+     "kind": "text",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 13,
+     "session": "<agent 2>/1",
+     "spent": {},
+     "text": "did: turns: 2",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": 0.022000000000000002,
+     "ident": "<uuid 1>",
+     "key": "<agent 2>/1",
+     "kind": "result",
+     "model": "claude-haiku-4-5",
+     "money": "$0.02",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 14,
+     "session": "<agent 2>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "did: turns: 2",
+     "tokens": {
+      "claude-haiku-4-5": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 2>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 1>",
+     "key": "<agent 2>/1",
+     "kind": "ends",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 1,
+     "seq": 15,
+     "session": "<agent 2>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "error": "",
+     "fields": {},
+     "how": "done",
+     "mono": "<float>",
+     "result": [
+      "did: turns: 0",
+      "did: turns: 1",
+      "did: turns: 2"
+     ],
+     "run": 1,
+     "seq": 16,
+     "type": "ended",
+     "why": ""
+    },
+    {
+     "agents": {
+      "worker": "claude/claude-haiku-4-5"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 2>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": 0.02,
+      "duration": null,
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "client": "c1",
+     "envs": {},
+     "flow": "./ends:ends",
+     "kind": "flow",
+     "names": {
+      "worker": "<agent 1>"
+     },
+     "outworlders": [],
+     "params": {
+      "how": "turns"
+     },
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "ends:ends",
+     "resume": "",
+     "roles": [
+      "worker"
+     ],
+     "run": 2,
+     "seq": 17,
+     "task": "turns",
+     "type": "started"
+    },
+    {
+     "agent": "<agent 1>",
+     "cli": "claude",
+     "counts": [
+      "cache_read",
+      "cache_write",
+      "input",
+      "output"
+     ],
+     "env": {
+      "anchored": false,
+      "kind": "local",
+      "role": "",
+      "target": "",
+      "workdir": "<root>/project"
+     },
+     "forks": true,
+     "harness": "",
+     "kept": "<root>/data/hmz/epics/<root>-project/<stamp 2>/sessions/claude",
+     "key": "<agent 1>/1",
+     "model": "claude-haiku-4-5",
+     "mono": "<float>",
+     "person": false,
+     "role": "worker",
+     "run": 2,
+     "seq": 18,
+     "type": "opened",
+     "wall": "<float>"
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/1",
+     "kind": "begins",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 19,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "turns: 0",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "",
+     "key": "<agent 1>/1",
+     "kind": "notice",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 20,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "Landlock holds this fence without pseudo-terminals, so commands inside cannot open one: the machine cannot give it pseudo-terminals of its own. Allow unprivileged user namespaces there, or use bubblewrap, installed where your user can neither write nor own it.",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 2>",
+     "key": "<agent 1>/1",
+     "kind": "text",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 21,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "did: turns: 0",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": 0.022000000000000002,
+     "ident": "<uuid 2>",
+     "key": "<agent 1>/1",
+     "kind": "result",
+     "model": "claude-haiku-4-5",
+     "money": "$0.02",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 22,
+     "session": "<agent 1>/1",
+     "spent": {
+      "input": 10.0,
+      "output": 7.0
+     },
+     "text": "did: turns: 0",
+     "tokens": {
+      "claude-haiku-4-5": 17
+     },
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "agent": "<agent 1>",
+     "at": "<float>",
+     "cli": "claude",
+     "cost": null,
+     "ident": "<uuid 2>",
+     "key": "<agent 1>/1",
+     "kind": "ends",
+     "model": "claude-haiku-4-5",
+     "money": "",
+     "mono": "<float>",
+     "run": 2,
+     "seq": 23,
+     "session": "<agent 1>/1",
+     "spent": {},
+     "text": "",
+     "tokens": {},
+     "type": "event",
+     "whose": ""
+    },
+    {
+     "error": "CostExceeded",
+     "fields": {
+      "own": false
+     },
+     "how": "budget",
+     "mono": "<float>",
+     "result": null,
+     "run": 2,
+     "seq": 24,
+     "type": "ended",
+     "why": "ends:ends: its budget's cost is spent"
+    }
+   ],
+   "stands": {
+    "away": {
+     "all": false,
+     "of": {},
+     "type": "away"
+    },
+    "board": {
+     "items": null,
+     "type": "board"
+    },
+    "calls": {
+     "calls": [],
+     "type": "calls"
+    },
+    "claims": {
+     "claims": {},
+     "type": "claims"
+    },
+    "clients": {
+     "clients": [
+      {
+       "client": "c1",
+       "kind": "cli",
+       "name": "test"
+      }
+     ],
+     "type": "clients"
+    },
+    "envs": {
+     "envs": [
+      {
+       "available": false,
+       "caps": [
+        "files",
+        "shell",
+        "bash",
+        "git",
+        "git_worktree",
+        "rewind",
+        "scratch",
+        "temp_clone"
+       ],
+       "chain": "workspace",
+       "declared": [
+        "files",
+        "shell",
+        "scratch",
+        "temp_clone"
+       ],
+       "driver": "local",
+       "facts": {
+        "cpu": "<int>",
+        "gpu_count": "<int>",
+        "gpu_memory": "<int>",
+        "memory": "<int>"
+       },
+       "id": "2:local@<root>/project",
+       "open": false,
+       "parent": null,
+       "provider": "",
+       "role": "workspace",
+       "run": 2,
+       "workdir": "<root>/project"
+      }
+     ],
+     "type": "envs"
+    },
+    "figures": {
+     "agents": [
+      {
+       "lasting": "<lasting>",
+       "name": "<agent 1>",
+       "since": "<float>",
+       "tokens": "17",
+       "turns": 1,
+       "under": [],
+       "used": 17,
+       "working": false
+      }
+     ],
+     "elapsed": "<float>",
+     "ended": true,
+     "handovers": [],
+     "lasting": "<lasting>",
+     "latest": null,
+     "reckoning": [
+      {
+       "kind": "input",
+       "tokens": 10.0,
+       "whole": true
+      },
+      {
+       "kind": "output",
+       "tokens": 7.0,
+       "whole": true
+      },
+      {
+       "kind": "cache_read",
+       "tokens": 0.0,
+       "whole": true
+      },
+      {
+       "kind": "cache_write",
+       "tokens": 0.0,
+       "whole": true
+      }
+     ],
+     "run": 2,
+     "sessions": [
+      {
+       "lasting": "<lasting>",
+       "name": "<agent 1>/1",
+       "since": "<float>",
+       "tokens": "17",
+       "turns": 1,
+       "under": [],
+       "used": 17,
+       "working": false
+      }
+     ],
+     "spending": [
+      {
+       "dollars": 0.022000000000000002,
+       "kinds": {
+        "input": 10.0,
+        "output": 7.0
+       },
+       "model": "claude-haiku-4-5",
+       "money": "$0.02",
+       "rate": "<float>",
+       "tokens": 17
+      }
+     ],
+     "tally": [
+      "input 10 · output 7 · cache_read 0 · cache_write 0",
+      "$0.02 · <pace> out/s"
+     ],
+     "type": "figures"
+    },
+    "live": {
+     "elided": 0,
+     "seq": "<last>",
+     "type": "live"
+    },
+    "pending": {
+     "pending": [],
+     "type": "pending"
+    },
+    "run": {
+     "agents": {
+      "worker": "claude/claude-haiku-4-5"
+     },
+     "at": "<float>",
+     "attempt": "<attempt 2>",
+     "backup": [],
+     "began": "<float>",
+     "budget": {
+      "cost": 0.02,
+      "duration": null,
+      "graceful": true,
+      "output_tokens": null
+     },
+     "by": "test",
+     "chat": "",
+     "client": "c1",
+     "envs": {},
+     "epic": "<stamp 2>",
+     "flow": "./ends:ends",
+     "kind": "flow",
+     "names": {
+      "worker": "<agent 1>"
+     },
+     "outworlders": [],
+     "params": {
+      "how": "turns"
+     },
+     "profile_environment": false,
+     "profile_flow": false,
+     "ref": "ends:ends",
+     "resume": "",
+     "roles": [
+      "worker"
+     ],
+     "run": 2,
+     "slot": "",
+     "state": "idle",
+     "stopping": null,
+     "task": "turns",
+     "type": "run"
+    },
+    "sessions": {
+     "open": [],
+     "run": 2,
+     "type": "sessions",
+     "working": []
+    },
+    "usage": {
+     "api_equivalent": 0.022000000000000002,
+     "budget": {
+      "cost": 0.02,
+      "duration": null,
+      "graceful": true,
+      "output_tokens": null
+     },
+     "cost_accounted": true,
+     "cost_complete": true,
+     "run": 2,
+     "type": "usage",
+     "usage": {
+      "cost": 0.022000000000000002,
+      "duration": "<lasting>",
+      "output_tokens": 7
+     }
+    },
+    "waiting": {
+     "given": [],
+     "queued": [],
+     "type": "waiting"
+    }
+   }
+  }
+ ]
+}

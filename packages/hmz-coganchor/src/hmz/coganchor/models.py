@@ -16,7 +16,7 @@ where it will not answer, or where what came back is not a list of models.
 
 Asking means starting a coding agent, or reaching somebody's endpoint, and both cost seconds a
 prompt has not got. So nothing is asked at a prompt: an account is asked the moment it is made,
-`ask` is what asks again -- the `check again` button on the sheet that lists what a backend
+`ask` is what asks again -- the `Refresh models` button on the sheet that lists what a backend
 runs, where somebody chose something and is waiting on the answer -- and everything else
 reads what was kept. A catalogue that has never been asked for is empty rather than guessed
 at: a model nobody can run is worse than a list somebody has to fill.
@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import datetime
 import http.client
+import ipaddress
 import json
 import os
 import re
@@ -44,15 +45,17 @@ from hmz.coganchor import launch, providers
 from hmz.coganchor._internal.model.accounts import Model, overdue
 from hmz.coganchor._internal.places import machine
 from hmz.coganchor.backends import elsewhere, named, unclaimed
+from hmz.coganchor.providers import lent
 
 if TYPE_CHECKING:
+    import subprocess
     from collections.abc import Callable, Mapping
     from pathlib import Path
     from typing import IO
 
     from hmz.coganchor.backends import Profile
 
-__all__ = ["ask", "asked", "offered", "stale", "where"]
+__all__ = ["ask", "asked", "listed", "offered", "stale", "where"]
 
 #: How long a backend is given to say what it runs. Generous, because this is a coding agent
 #: starting up and some of them take the better part of a minute over it. Nothing waits on
@@ -134,8 +137,11 @@ def offered(cli: str, provider: str = "") -> tuple[Model, ...]:
       backend there is -- each of which is a catalogue to fill rather than a reason to raise
       at whoever only wanted to see a list.
     """
-    found = _written(cli, provider)
     profile = named(cli)
+    if lent.lent():
+        # Its owner keeps the catalogue, and has said what is in it.
+        return lent.catalogue(profile.name if profile is not None else cli, provider)
+    found = _written(cli, provider)
     if not found and profile is not None and profile.name in unclaimed():
         # The protocol says nothing about which models an agent runs: that is the agent's own
         # to know, and it runs as whoever installed it configured it. One row so that an
@@ -157,7 +163,7 @@ def asked(cli: str, provider: str = "") -> str:
     Returns:
       The moment, as it was written down, and "" for an account that has never been asked.
     """
-    held = _kept(cli, provider)
+    held = {} if lent.lent() else _kept(cli, provider)
     said = held.get("asked")
     return said if isinstance(said, str) else ""
 
@@ -207,19 +213,52 @@ def ask(cli: str, provider: str = "", seconds: float = WAITING) -> tuple[Model, 
     profile = named(cli)
     if profile is None:
         raise ValueError(f"{cli}: no such coding agent")
-    reading = _asked_how(profile.name).read
-    if reading is None:
+    if _asked_how(profile.name).read is None:
         raise ValueError(f"{profile.name} has no way of being asked what it runs")
     # Where it is written, settled before anybody is asked: an answer that takes its time
     # is kept where it was asked for, wherever this machine's directory is by then.
     at = where(profile.name, provider)
-    environ, run = _asking(profile, provider, seconds)
+    kept = _written(profile.name, provider)
+    found = listed(profile, provider, kept=bool(kept), seconds=seconds)
+    if found is None:
+        return kept
+    _write(at, found)
+    return tuple(found)
+
+
+def listed(
+    profile: Profile,
+    provider: str = "",
+    *,
+    kept: bool = False,
+    seconds: float = WAITING,
+    runs: Callable[..., subprocess.CompletedProcess[Any]] | None = None,
+) -> list[Model] | None:
+    """Asks what an account runs, as :func:`ask` does, and writes nothing down.
+
+    Args:
+      profile: The backend.
+      provider: The account, or "" for the CLI as whoever is at this machine already runs it.
+      kept: Whether there is an answer of this account's already.
+      seconds: How long the backend is given to answer, for the times it is the one asked.
+      runs: What runs the backend's own command in place of :func:`hmz.coganchor.launch.run`.
+
+    Returns:
+      What was said, in its own order and with each model named once; None where `kept` and
+      the account names an endpoint that would not answer.
+
+    Raises:
+      ValueError: If the backend has no way of being asked, is not that account's, or said
+        something this cannot read.
+      OSError: If it is not installed here.
+      subprocess.TimeoutExpired: If it did not answer in time.
+    """
+    reading = _asked_how(profile.name).read
+    if reading is None:
+        raise ValueError(f"{profile.name} has no way of being asked what it runs")
+    environ, run = _asking(profile, provider, seconds, runs)
     served = _served(profile, environ)
-    if (
-        served is None
-        and _pointed(profile, environ)
-        and (kept := _written(profile.name, provider))
-    ):
+    if served is None and kept and _pointed(profile, environ):
         # The endpoint this account names would not answer, and what the CLI would say
         # instead is not this account's catalogue at all: it is the ids that CLI shipped
         # with, which on somebody's gateway are three names the gateway has never heard of.
@@ -227,7 +266,7 @@ def ask(cli: str, provider: str = "", seconds: float = WAITING) -> tuple[Model, 
         # nothing yet, and it does not go over what an endpoint has already answered. A
         # gateway that is briefly down would otherwise turn a catalogue of 244 real ids into
         # three that 403, and nothing asks again on its own.
-        return kept
+        return None
     found: list[Model] = []
     seen: set[str] = set()
     for model in served if served is not None else reading(profile, run):
@@ -237,12 +276,14 @@ def ask(cli: str, provider: str = "", seconds: float = WAITING) -> tuple[Model, 
         if model.name and model.name not in seen:
             seen.add(model.name)
             found.append(model)
-    _write(at, found)
-    return tuple(found)
+    return found
 
 
 def _asking(
-    profile: Profile, provider: str, seconds: float
+    profile: Profile,
+    provider: str,
+    seconds: float,
+    runs: Callable[..., subprocess.CompletedProcess[Any]] | None = None,
 ) -> tuple[dict[str, str], Callable[..., str]]:
     """How to put a question to one backend as one account.
 
@@ -250,6 +291,7 @@ def _asking(
       profile: The backend.
       provider: The account, or "" for the CLI as it already runs.
       seconds: How long it is given to answer.
+      runs: What runs its command, :func:`hmz.coganchor.launch.run` where None.
 
     Returns:
       The environment a turn of that account runs under, and what runs the backend's own
@@ -279,7 +321,7 @@ def _asking(
         argv = [elsewhere(command) or command, *args]
         # Under the provider's own credential paths, which is the whole of what makes the
         # answer that account's rather than this machine's.
-        done = launch.run(
+        done = (runs or launch.run)(
             providers.command(held, argv) if held is not None else argv,
             input=said,
             capture_output=True,
@@ -376,9 +418,26 @@ class _Nearby(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-#: What asks, with that in place of urllib's own -- which follows anywhere and takes the
-#: headers with it. Built once: it holds nothing between requests.
-_OPENING = urllib.request.build_opener(_Nearby)
+def _asks(host: str) -> urllib.request.OpenerDirector:
+    """What asks an endpoint, with :class:`_Nearby` in place of urllib's own.
+
+    Which follows anywhere and takes the headers with it. An endpoint on this machine's own
+    loopback is asked past any proxy the environment names: one elsewhere could not reach it,
+    and none is to be handed its credential.
+
+    Args:
+      host: Where the endpoint is, as its URL names it.
+
+    Returns:
+      The opener, which holds nothing between requests.
+    """
+    try:
+        here = ipaddress.ip_address(host).is_loopback
+    except ValueError:  # a name
+        here = host == "localhost" or host.endswith(".localhost")
+    if here:
+        return urllib.request.build_opener(_Nearby, urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener(_Nearby)
 
 
 def _listing(base: str, secret: str) -> list[str]:
@@ -410,7 +469,8 @@ def _listing(base: str, secret: str) -> list[str]:
     if asked.type not in {"http", "https"}:
         msg = f"a catalogue comes over http, not {asked.type}"
         raise ValueError(msg)
-    with _OPENING.open(asked, timeout=_REACHING) as answer:
+    opening = _asks(urllib.parse.urlsplit(at).hostname or "")
+    with opening.open(asked, timeout=_REACHING) as answer:
         body: object = json.loads(answer.read(_MOST))
     if not isinstance(body, dict):
         return []

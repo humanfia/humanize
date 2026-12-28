@@ -17,8 +17,10 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -490,6 +492,208 @@ def test_ci_run_task_report_mode_runs_all_tasks_and_feeds_analyze(
     assert "simulated failure output" in res.summary
 
 
+def test_a_failed_task_that_printed_no_text_is_still_analyzed(
+    harness: AnalyzeHarness,
+) -> None:
+    """Its log may hold any bytes, and what is kept of it begins at any of them."""
+    out = harness.home / "results" / "one.json"
+    said = ("--runtime", "one", "--os", "ubuntu-latest", "--out", str(out))
+    proc = subprocess.run(
+        ["bash", str(RUN_TASK), "report", *said, "__test/garbled"],
+        capture_output=True,
+        check=False,
+        timeout=30,
+    )
+    assert proc.returncode == 1
+
+    expected = [{"id": "one", "os": "ubuntu-latest", "tasks": ["__test/garbled"]}]
+    res = harness.run(expected=expected, post_issue=False)
+    assert res.returncode == 1
+    assert "no text: \N{REPLACEMENT CHARACTER}" in res.summary, res.stderr
+
+
+def _reports(at: Path, *asked: str) -> subprocess.Popen[str]:
+    """Starts a report into `out.json` of a directory, for tasks that meet in it."""
+    said = ("--runtime", "one", "--os", "macos-latest", "--out", str(at / "out.json"))
+    return subprocess.Popen(
+        ["bash", str(RUN_TASK), "report", *said, *asked],
+        env={
+            **os.environ,
+            "HOME": str(at),
+            "RUNNER_TEMP": str(at),
+            "CI_TEST_MEETS": str(at),
+        },
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_tasks_run_at_once_are_each_reported_by_itself(tmp_path: Path) -> None:
+    """The first is what the others need, and nothing runs beside it."""
+    tasks = ["alone", "meets/a/b", "fail", "meets/b/a", "pass"]
+    ran = _reports(
+        tmp_path, "--at-once", "2", "--alone", "1", *(f"__test/{one}" for one in tasks)
+    )
+    printed, _ = ran.communicate(timeout=60)
+    assert ran.returncode == 1, printed
+    said = json.loads((tmp_path / "out.json").read_text())
+    assert said["status"] == "failed"
+    assert [one["id"] for one in said["tasks"]] == [f"__test/{one}" for one in tasks]
+    assert [one["exit_code"] for one in said["tasks"]] == [0, 0, 42, 0, 0], printed
+    assert "simulated failure output" in said["tasks"][2]["log_tail"]
+    # Each is printed whole, whatever ran beside it.
+    assert "::group::__test/meets/a/b\na is here\na met b\n::endgroup::\n" in printed
+    assert "::group::__test/meets/b/a\nb is here\nb met a\n::endgroup::\n" in printed
+
+
+def _lanes(of: int) -> list[int]:
+    """The shells of a report that run its tasks, those that have not ended."""
+    said = subprocess.run(
+        ["ps", "-A", "-ww", "-o", "pid=,ppid=,stat=,args="],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    rows = [line.split(None, 3) for line in said.splitlines()]
+    return [
+        int(pid)
+        for pid, parent, state, args in rows
+        if int(parent) == of and str(RUN_TASK) in args and state[0] != "Z"
+    ]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_a_task_whose_lane_is_killed_is_reported_as_failed(tmp_path: Path) -> None:
+    """What nobody could tell of has not passed, and keeps no other from being told of."""
+    tasks = ("__test/alone", "__test/meets/a/nobody", "__test/pass", "__test/pass")
+    ran = _reports(tmp_path, "--at-once", "2", "--alone", "1", *tasks)
+    try:
+        until = time.monotonic() + 15
+        # The other has nothing left to run, and ends.
+        while not (tmp_path / "is.a").exists() or len(lanes := _lanes(ran.pid)) != 1:
+            assert time.monotonic() < until, "there was never one lane left"
+            time.sleep(0.1)
+        os.kill(lanes[0], signal.SIGKILL)
+        # Ended before what it ran has, or could have been told of.
+        printed, _ = ran.communicate(timeout=10)
+    finally:
+        (tmp_path / "is.nobody").touch()
+        ran.kill()
+    assert ran.returncode == 1, printed
+    said = json.loads((tmp_path / "out.json").read_text())
+    assert said["status"] == "failed"
+    assert [one["id"] for one in said["tasks"]] == list(tasks)
+    assert [one["status"] for one in said["tasks"]] == [
+        "passed",
+        "failed",
+        "passed",
+        "passed",
+    ]
+    assert "nobody was left to say" in said["tasks"][1]["log_tail"]
+    assert "::error::Task __test/meets/a/nobody failed on one" in printed
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("at_once", ["1", "2"])
+def test_a_report_cut_off_holds_what_had_ended(tmp_path: Path, at_once: str) -> None:
+    """A job whose time is over is ended as it stands, and its report is still sent."""
+    tasks = ("__test/alone", "__test/pass", "__test/meets/a/nobody")
+    ran = _reports(tmp_path, "--at-once", at_once, "--alone", "1", *tasks)
+    out = tmp_path / "out.json"
+    try:
+        said: list[dict[str, Any]] = []
+        until = time.monotonic() + 30
+        while len(said) < 2:
+            assert time.monotonic() < until, f"{said} was reported"
+            time.sleep(0.05)
+            said = json.loads(out.read_text())["tasks"] if out.exists() else said
+    finally:
+        ran.kill()
+        (tmp_path / "is.nobody").touch()
+        ran.communicate(timeout=30)
+    assert [one["id"] for one in said] == list(tasks[:2])
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("at_once", ["1", "2"])
+def test_what_hangs_is_reported_before_the_job_s_time_is_over(
+    tmp_path: Path, at_once: str
+) -> None:
+    """With what it said, and so is each task there was no time left for."""
+    tasks = ("__test/pass", "__test/meets/a/nobody", "__test/meets/b/nobody")
+    tasks += ("__test/pass",)
+    asked = ("--within", "4", "--at-once", at_once, "--alone", "1", *tasks)
+    began = time.monotonic()
+    printed, _ = (ran := _reports(tmp_path, *asked)).communicate(timeout=60)
+    assert time.monotonic() - began < 15
+    assert ran.returncode == 1, printed
+    said = json.loads((tmp_path / "out.json").read_text())["tasks"]
+    assert [one["id"] for one in said] == list(tasks)
+    assert said[0]["exit_code"] == 0
+    assert said[1]["exit_code"] == 124
+    assert "a is here" in said[1]["log_tail"]
+    assert "did not end within" in said[1]["log_tail"]
+    assert ("b is here" in said[2]["log_tail"]) == (at_once == "2")
+    for one in said[2 if at_once == "1" else 3 :]:
+        assert one["exit_code"] == 124
+        assert "never ran: no time was left" in one["log_tail"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux has them stashed")
+@pytest.mark.parametrize(
+    ("task", "status"),
+    [
+        ("hmz-connector", 101),
+        ("hmz-coganchor", 101),
+        ("hmz-daemon", 101),
+        ("hmz-daemon/alone", 1),
+    ],
+)
+def test_a_task_that_fails_leaves_no_native_build_to_those_after_it(
+    tmp_path: Path, task: str, status: int
+) -> None:
+    programs = ("coganchor", "hmz-connector", "hmz-daemon")
+    workspace, stash = tmp_path / "workspace", tmp_path / "temp/musl-debug-bins"
+    built = workspace / "target/debug"
+    beside = tmp_path / "bin"
+    for made in (built, stash, beside):
+        made.mkdir(parents=True)
+    (workspace / ".github").symlink_to(RUN_TASK.parents[1])
+    for program in programs:
+        (stash / program).write_text("static")
+        (stash / program).chmod(0o755)
+    # A test build puts its own there, and its tests fail. Nothing here is to change this machine.
+    builds = " ".join(f"target/debug/{program}" for program in programs)
+    cargo = f'case "$1" in test) echo native | tee {builds}; exit 101 ;; esac'
+    for name, script in (("cargo", cargo), ("sudo", ":")):
+        (beside / name).write_text(f"#!/bin/sh\n{script}\n")
+        (beside / name).chmod(0o755)
+    out = tmp_path / "out.json"
+    asked = ["report", "--runtime", "one", "--os", "ubuntu-latest", "--out", str(out)]
+    proc = subprocess.run(
+        ["bash", str(RUN_TASK), *asked, task, "__test/pass"],
+        cwd=workspace,
+        env={
+            **os.environ,
+            "PATH": f"{beside}:{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+            "RUNNER_TEMP": str(tmp_path / "temp"),
+            "CI_SHARED_DIRECTORY": str(tmp_path / "shared"),
+            "GITHUB_ACTIONS": "",
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert proc.returncode == 1, proc.stderr
+    said = json.loads(out.read_text())["tasks"]
+    assert [one["exit_code"] for one in said] == [status, 0], proc.stdout
+    assert [(built / one).read_text() for one in programs] == ["static"] * 3
+
+
 @pytest.mark.skipif(
     sys.platform != "linux" or shutil.which("bash") is None,
     reason="Linux ETXTBSY test needs bash",
@@ -504,7 +708,7 @@ def test_restore_musl_debug_bins_replaces_executing_binary(tmp_path: Path) -> No
     stash = runner_temp / "musl-debug-bins"
     stash.mkdir(parents=True)
 
-    for name in ("coganchor", "hmz-connector"):
+    for name in ("coganchor", "hmz-connector", "hmz-daemon"):
         shutil.copy2(bash_bin, target_debug / name)
         shutil.copy2(bash_bin, stash / name)
         (target_debug / name).chmod(0o700)
@@ -540,13 +744,14 @@ def test_restore_musl_debug_bins_replaces_executing_binary(tmp_path: Path) -> No
             timeout=15,
         )
         assert proc.returncode == 0, proc.stderr
-        for name in ("coganchor", "hmz-connector"):
+        for name in ("coganchor", "hmz-connector", "hmz-daemon"):
             dst = target_debug / name
             assert os.access(dst, os.X_OK)
         assert (target_debug / "coganchor").stat().st_ino != old_inode
         assert sorted(p.name for p in target_debug.iterdir()) == [
             "coganchor",
             "hmz-connector",
+            "hmz-daemon",
         ]
     finally:
         if running.stdin is not None:

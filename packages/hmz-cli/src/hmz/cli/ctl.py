@@ -2,39 +2,61 @@
 
 from __future__ import annotations
 
-import argparse
-import importlib
+import errno
 import json
 import os
 import signal
+import subprocess
 import sys
 import time
 from typing import TYPE_CHECKING, Any
 
-from .tree import DONE, REFUSED, UNREACHED, missing_plugin, table
+from hmz.cli._internal.reach import daemon as daemon_bin
+from hmz.sdk import Refused
+
+from .parsing import Parser
+from .tree import DONE, MISSING, REFUSED, UNREACHED, UNREAD, table
 
 if TYPE_CHECKING:
-    from types import ModuleType
+    from hmz.sdk.client import Client
 
-__all__ = ["ctl"]
+__all__ = ["ctl", "missing_daemon"]
 
-#: The daemon's own process, handed off to by name: it ships with `hmz-daemon`.
-_SERVING = "hmz.daemon.serving"
+#: How long, in seconds, a controller that runs is given to say what `status` asks of it.
+_PATIENCE = 10.0
+
+#: The code a call is refused with whose session ended under it.
+_ENDED = 503
 
 
-def _serving() -> ModuleType | None:
-    try:
-        return importlib.import_module(_SERVING)
-    except ModuleNotFoundError as missing:
-        from hmz.sdk.running import absent
+def missing_daemon(command: str, *, as_json: bool = False) -> int:
+    """Reports that `hmz-daemon` is not installed and returns exit code 4."""
+    msg = f"hmz-daemon is not installed; {daemon_bin.hint()}"
+    if as_json:
+        print(
+            json.dumps(
+                {"error": {"code": 501, "message": msg}},
+                ensure_ascii=False,
+            )
+        )
+    else:
+        prefix = f"hmz {command}" if command else "hmz"
+        print(f"{prefix}: {msg}", file=sys.stderr)
+    return MISSING
 
-        if not absent(missing, _SERVING):
-            raise
-        return None
+
+def _fails(command: str, status: int, code: int, message: str, *, as_json: bool) -> int:
+    """Says why `hmz ctl <command>` failed, and returns `status`."""
+    if as_json:
+        error = {"code": code, "message": message}
+        print(json.dumps({"error": error}, ensure_ascii=False))
+    else:
+        print(f"hmz ctl {command}: {message}", file=sys.stderr)
+    return status
 
 
 def _run(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz ctl run",
         allow_abbrev=False,
         description="Run the local Unix-socket controller in the foreground.",
@@ -44,13 +66,35 @@ def _run(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     parser.parse_args(argv)
 
-    serving = _serving()
-    if serving is None:
-        return missing_plugin("ctl run", "hmz-daemon", "daemon")
-    return int(serving.serve())
+    binary = daemon_bin.found()
+    if binary is None:
+        return missing_daemon("ctl run")
+    argv_exec = [str(binary), "run"]
+    env = dict(os.environ)
+    # One installed for this user alone has no Python beside it. Nobody's choice, and said to be
+    # none, so that what runs under the daemon is not told of it.
+    if not env.get("HMZ_PYTHON") and binary == daemon_bin.installed():
+        env["HMZ_PYTHON_FOUND"] = sys.executable
+    try:
+        if os.name == "posix":
+            os.execve(str(binary), argv_exec, env)  # noqa: S606
+            return DONE
+        ran = subprocess.run(argv_exec, env=env, check=False)
+    except KeyboardInterrupt:
+        return 130
+    except OSError as why:
+        print(f"hmz ctl run: failed to run {binary}: {why}", file=sys.stderr)
+        return 1
+    return int(ran.returncode)
 
 
-def _probe_local() -> dict[str, Any]:
+def _probed() -> dict[str, Any]:
+    """Whether this machine's controller runs, its pid, and its sockets.
+
+    Raises:
+      TimeoutError: If it is there and does not answer in time.
+      PermissionError: If this machine's directory is one somebody else could write.
+    """
     from hmz.cli._internal import where
 
     at = where.at()
@@ -61,18 +105,77 @@ def _probe_local() -> dict[str, Any]:
         try:
             where.connects(at, 1.0).close()
             running = True
+        except (BlockingIOError, TimeoutError) as why:
+            # Linux does not wait for one that takes no more connections: it is told at once.
+            raise TimeoutError from why
         except OSError:
             running = False
     return {
         "running": running,
         "pid": pid if running else None,
-        "socket": str(at),
-        "version": info.get("version") if running else None,
+        "socket": str(at / where.SOCKET),
+        "ingress": str(at / where.INGRESS),
     }
 
 
+def _told() -> dict[str, Any]:
+    """The same, with what the controller says of itself: its version and its runners.
+
+    Raises:
+      TimeoutError: If it is there and does not answer in time.
+      OSError: If this machine's directory is one somebody else could write, or the
+        controller ends its session before it has said hello.
+      hmz.sdk.Refused: If it refuses to say, or, with the code 503, ends its session after.
+    """
+    from hmz.cli._internal.reach import dial
+    from hmz.sdk.client import Client
+
+    state = {**_probed(), "version": None, "runners": None, "active": None}
+    if not state["running"]:
+        return state
+    try:
+        with Client.over(dial("unix:"), kind="cli") as client:
+            held = client.call("hosts.list", {}, seconds=_PATIENCE)["held"]
+            going = client.call("hosts.running", {}, seconds=_PATIENCE)["running"]
+            return {
+                **state,
+                "version": client.version,
+                "runners": len(held),
+                "active": len(going),
+            }
+    except OSError as why:
+        if why.errno == errno.EADDRINUSE:
+            # One of another version runs, and does not say more to this one.
+            return state
+        if isinstance(why.__cause__ and why.__cause__.__cause__, TimeoutError):
+            raise TimeoutError from why
+        raise
+
+
+def _is_there() -> bool:
+    """Whether this machine's controller has yet to stop, whether or not it answers."""
+    try:
+        return bool(_probed()["running"])
+    except TimeoutError:
+        return True
+
+
+def _absent() -> bool:
+    """Whether there is no `hmz-daemon` here, and no controller either.
+
+    One that runs is asked and stopped as ever, whatever has become of its program.
+    """
+    if daemon_bin.found() is not None:
+        return False
+    try:
+        return not _is_there()
+    except OSError:
+        # What is wrong with this machine's directory is said by whatever looks there next.
+        return False
+
+
 def _status(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz ctl status",
         allow_abbrev=False,
         description="Inspect the local Unix-socket controller status.",
@@ -85,18 +188,34 @@ def _status(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     args = parser.parse_args(argv)
 
-    state = _probe_local()
+    if _absent():
+        return missing_daemon("ctl status", as_json=args.json)
+    try:
+        state = _told()
+    except TimeoutError:
+        said = "local controller did not respond in time"
+        return _fails("status", UNREACHED, 504, said, as_json=args.json)
+    except OSError as why:
+        return _fails("status", UNREACHED, 503, str(why), as_json=args.json)
+    except Refused as why:
+        # A session that ended under a call is a controller not reached.
+        status = UNREACHED if why.code == _ENDED else REFUSED
+        return _fails("status", status, why.code, str(why), as_json=args.json)
     if args.json:
         print(json.dumps(state, ensure_ascii=False))
     elif state["running"]:
         print(f"running (pid {state['pid']}) at {state['socket']}")
+        print(f"  version  {state['version'] or 'another, which does not say more'}")
+        print(f"  ingress  {state['ingress']}")
+        if state["runners"] is not None:
+            print(f"  runners  {state['runners']} ({state['active']} active)")
     else:
         print(f"not running ({state['socket']})")
     return DONE if state["running"] else UNREACHED
 
 
 def _stop(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz ctl stop",
         allow_abbrev=False,
         description="Stop the local Unix-socket controller.",
@@ -109,45 +228,32 @@ def _stop(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     args = parser.parse_args(argv)
 
-    state = _probe_local()
-    if not state["running"] or not isinstance(state["pid"], int):
-        if args.json:
-            print(
-                json.dumps(
-                    {
-                        "error": {
-                            "code": 503,
-                            "message": "local controller is not running",
-                        }
-                    },
-                    ensure_ascii=False,
-                )
-            )
-        else:
-            print("hmz ctl stop: local controller is not running", file=sys.stderr)
-        return UNREACHED
+    def fails(status: int, code: int, message: str) -> int:
+        return _fails("stop", status, code, message, as_json=args.json)
 
+    if _absent():
+        return missing_daemon("ctl stop", as_json=args.json)
+    try:
+        state = _probed()
+    except TimeoutError:
+        return fails(UNREACHED, 504, "local controller did not respond in time")
+    except OSError as why:
+        return fails(UNREACHED, 503, str(why))
     pid = state["pid"]
+    if not isinstance(pid, int):
+        return fails(REFUSED, 0, "local controller is not running")
     try:
         os.kill(pid, signal.SIGTERM)
     except ProcessLookupError:
         pass
     except OSError as why:
-        if args.json:
-            print(
-                json.dumps(
-                    {"error": {"code": 500, "message": str(why)}},
-                    ensure_ascii=False,
-                )
-            )
-        else:
-            print(f"hmz ctl stop: {why}", file=sys.stderr)
-        return REFUSED
+        return fails(REFUSED, 0, str(why))
 
     deadline = time.monotonic() + 5.0
-    while time.monotonic() < deadline:
-        if not _probe_local()["running"]:
-            break
+    while _is_there():
+        if time.monotonic() > deadline:
+            message = f"local controller (pid {pid}) did not stop in time"
+            return fails(UNREACHED, 504, message)
         time.sleep(0.1)
 
     if args.json:
@@ -157,8 +263,32 @@ def _stop(argv: list[str]) -> int:
     return DONE
 
 
+def _listed(client: Client, *, running: bool) -> list[dict[str, Any]]:
+    """Each runner of a controller, with what it is doing; those doing nothing too, or not."""
+    hosts = client.hosts
+    going = {(one.workspace, one.slot): one for one in hosts.running()}
+    return [
+        {
+            "workspace": one.workspace,
+            "slot": one.slot,
+            "pid": one.pid,
+            "started": one.started,
+            "state": doing.state if doing else "idle",
+            "kind": doing.kind if doing else "",
+            "flow": doing.flow if doing else "",
+            "run": doing.epic if doing else "",
+            "chat": doing.chat if doing else "",
+            "task": doing.task if doing else "",
+            "asking": list(doing.asking) if doing else [],
+        }
+        for one in hosts.list()
+        for doing in [going.get((one.workspace, one.slot))]
+        if doing or not running
+    ]
+
+
 def _runners(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(
+    parser = Parser(
         prog="hmz ctl runners",
         allow_abbrev=False,
         description="List detached flow runners managed by the controller.",
@@ -185,6 +315,11 @@ def _runners(argv: list[str]) -> int:
 
     from hmz.sdk.client import Client
 
+    def fails(status: int, code: int, message: str) -> int:
+        return _fails("runners", status, code, message, as_json=args.json)
+
+    if args.target in ("", "local") and _absent():
+        return missing_daemon("ctl runners", as_json=args.json)
     try:
         client = (
             Client.local(kind="cli")
@@ -193,39 +328,20 @@ def _runners(argv: list[str]) -> int:
         )
     except LookupError:
         msg = f"No controller target is kept under the name {args.target}."
-        if args.json:
-            print(json.dumps({"error": {"code": 404, "message": msg}}))
-        else:
-            print(f"hmz ctl runners: {msg}", file=sys.stderr)
-        return REFUSED
+        return fails(REFUSED, 404, msg)
     except OSError as why:
-        if args.json:
-            print(json.dumps({"error": {"code": 503, "message": str(why)}}))
-        else:
-            print(f"hmz ctl runners: {why}", file=sys.stderr)
-        return UNREACHED
+        return fails(UNREACHED, 503, str(why))
 
-    with client:
-        hosts = client.hosts
-        going = {(one.workspace, one.slot): one for one in hosts.running()}
-        listed = [
-            {
-                "workspace": one.workspace,
-                "slot": one.slot,
-                "pid": one.pid,
-                "started": one.started,
-                "state": doing.state if doing else "idle",
-                "kind": doing.kind if doing else "",
-                "flow": doing.flow if doing else "",
-                "run": doing.epic if doing else "",
-                "chat": doing.chat if doing else "",
-                "task": doing.task if doing else "",
-                "asking": list(doing.asking) if doing else [],
-            }
-            for one in hosts.list()
-            for doing in [going.get((one.workspace, one.slot))]
-            if doing or not args.running
-        ]
+    try:
+        with client:
+            listed = _listed(client, running=args.running)
+    except Refused as why:
+        # A session that ended under a call is a controller not reached.
+        return fails(UNREACHED if why.code == _ENDED else REFUSED, why.code, str(why))
+    except TimeoutError as why:
+        return fails(UNREACHED, 504, str(why))
+    except OSError as why:
+        return fails(UNREACHED, 503, str(why))
 
     if args.json:
         print(json.dumps({"runners": listed}, ensure_ascii=False))
@@ -274,5 +390,5 @@ def ctl(argv: list[str]) -> int:
             f"hmz ctl: unknown command {sub!r} (expected one of: {', '.join(handlers)})",
             file=sys.stderr,
         )
-        return 2
+        return UNREAD
     return handler(rest)

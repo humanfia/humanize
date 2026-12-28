@@ -14,7 +14,6 @@ repository in the made-up home.
 
 from __future__ import annotations
 
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -22,7 +21,7 @@ from typing import TYPE_CHECKING
 
 from tests.e2e.docs import shots
 from tests.support.homes import setting
-from tests.support.integration import FLOWS
+from tests.support.integration import place_loop
 
 if TYPE_CHECKING:
     from tests.e2e.docs.conftest import World
@@ -91,11 +90,7 @@ def _released(tmp_path: Path) -> None:
     The suite tells git that `https://github.com/` is `<tmp_path>/no-github/`.
     """
     repo = tmp_path / "no-github" / "humanfia" / "flows"
-    shutil.copytree(
-        FLOWS / "ralph_loop",
-        repo / "ralph_loop",
-        ignore=shutil.ignore_patterns("__pycache__"),
-    )
+    place_loop("ralph_loop", repo / "ralph_loop")
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "ralph_loop")
@@ -160,7 +155,7 @@ def test_the_line_is_tried_by_hand(world: World, tmp_path: Path) -> None:
 def test_a_line_with_no_budget_is_refused(world: World, tmp_path: Path) -> None:
     _released(tmp_path)
     _project(world)
-    shots.cli(["sh", "ci/nightly.sh"], f"{_PAGE}-refused")
+    shots.cli(["sh", "ci/nightly.sh"], f"{_PAGE}-refused", status=2)
 
 
 def test_the_run_is_read_exported_and_backed_up(world: World, tmp_path: Path) -> None:
@@ -195,7 +190,7 @@ def test_the_run_is_read_exported_and_backed_up(world: World, tmp_path: Path) ->
     )
     shots.cli(["python", "ci/export.py"], f"{_PAGE}-export")
     shots.cli(
-        ["hmz", "backup", "list", "--target", "nightly"],
+        ["hmz", "backup", "list", "--from", "nightly"],
         f"{_PAGE}-backup",
         columns=120,
     )

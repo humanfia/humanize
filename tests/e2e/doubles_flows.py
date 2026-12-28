@@ -15,13 +15,13 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.runtime.epic import epics, read
 from tests.e2e.real import needs
+from tests.support.records import epics, read
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from hmz.daemon._internal.model.epics import Ran
+    from hmz.sdk._internal.model.epics import Ran
 
 #: Each harness this tries, in order, with the cheapest model it takes, at the least effort.
 CHEAPEST = (("claude", "claude-haiku-4-5:low"), ("codex", "gpt-5.6-sol:low"))

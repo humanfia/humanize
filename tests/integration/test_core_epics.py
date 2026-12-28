@@ -15,16 +15,15 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.cli import main
-from hmz.runtime import Hmz as Workspace
-from hmz.runtime.epic import JOURNAL, Epic, foreign, logs, sessions, under
 from hmz.sdk import Hmz, Refused
 from tests.support.doubles_core import AGENT, hmz_run, install, priced, started
 from tests.support.homes import rehome
+from tests.support.records import Epic, logs, sessions, under
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")
 
 #: Not a key anybody has: a value an account holds, long enough to be struck as one.
@@ -178,11 +177,7 @@ def test_an_epic_exports_whole_with_an_accounts_values_struck_out(
     tmp_path: Path, project: Path
 ) -> None:
     hmz = Hmz(project)
-    # Written where the daemon keeps it, as a key typed into `/settings` is: the SDK is never
-    # handed an account's values, and writes none itself.
-    Workspace(project).accounts.write(
-        "claude", "work", env={"ANTHROPIC_API_KEY": SECRET}
-    )
+    hmz.accounts.make("claude", "work", "key", {"ANTHROPIC_API_KEY": SECRET})
     ran = hmz_run(
         "-f",
         "goal",
@@ -265,7 +260,7 @@ def test_an_exported_epic_imports_on_another_machine_and_picks_up_where_it_can(
 
 
 def test_a_commit_looked_for_in_a_workspace_is_never_fetched_from_another_machine(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     """A commit a partial clone left out is looked for in the workspace alone.
 
@@ -275,18 +270,16 @@ def test_a_commit_looked_for_in_a_workspace_is_never_fetched_from_another_machin
     """
     root = tmp_path.resolve()
     work, fetched, reach = root / "work", root / "fetched", root / "reach"
-    # Git as nothing around the test sets it up, for the test and for the look alike: none of
-    # its own variables inherited -- `GIT_DIR` would move the repository, `GIT_SSH_COMMAND`
-    # the command -- no system or global settings, and its messages in English.
-    for name in [one for one in os.environ if one.startswith("GIT_")]:
-        monkeypatch.delenv(name)
-    for name, value in (
-        ("GIT_CONFIG_NOSYSTEM", "1"),
-        ("HOME", str(root / "home")),
-        ("XDG_CONFIG_HOME", str(root / "config")),
-        ("LC_ALL", "C"),
-    ):
-        monkeypatch.setenv(name, value)
+    # Git as nothing around the test sets it up: none of its own variables inherited --
+    # `GIT_DIR` would move the repository, `GIT_SSH_COMMAND` the command -- no system or
+    # global settings, and its messages in English.
+    around = {
+        **{name: one for name, one in os.environ.items() if name[:4] != "GIT_"},
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "HOME": str(root / "home"),
+        "XDG_CONFIG_HOME": str(root / "config"),
+        "LC_ALL": "C",
+    }
     (root / "home").mkdir()
     (root / "config").mkdir()
     # The ssh command a repository may name for itself: this one only says it ran.
@@ -299,7 +292,7 @@ def test_a_commit_looked_for_in_a_workspace_is_never_fetched_from_another_machin
             capture_output=True,
             text=True,
             check=False,
-            env={**os.environ, **env},
+            env={**around, **env},
         )
 
     def ready(*said: str) -> None:
@@ -330,12 +323,7 @@ def test_a_commit_looked_for_in_a_workspace_is_never_fetched_from_another_machin
     assert "not allowed" in refused.stderr
 
     # A run imported from another machine, said to have been on that commit there.
-    epic = root / "epic"
-    epic.mkdir()
-    said = (
-        {"event": "began", "workspace": str(work)},
-        {"event": "imported", "head": missing},
-    )
-    (epic / JOURNAL).write_text("".join(json.dumps(one) + "\n" for one in said))
-    assert f"has no commit {missing[:12]}" in foreign(epic)
+    with Epic("f", "t", work) as epic:
+        epic.write("imported", head=missing)
+    assert f"has no commit {missing[:12]}" in Hmz(work).epics.foreign(epic.path.name)
     assert not fetched.exists()

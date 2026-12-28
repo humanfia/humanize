@@ -2,18 +2,15 @@
 
 from __future__ import annotations
 
-import threading
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 
-import hmz.coganchor.models
 from hmz.tui import Humanize
 from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.agents import Agent, Catalogue, Clis
 from tests.support.doubles_tui import (
     MODEL,
-    PATIENCE,
     RUNS,
     SIZE,
     gives_a_budget,
@@ -28,36 +25,29 @@ from tests.support.doubles_tui import (
     until,
     worked,
 )
+from tests.support.kept import Settings
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from hmz.coganchor.models import Model
 
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")
 
 
 @pytest.fixture
-def asked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> list[bool]:
-    """The stand-in `claude` on `PATH`, which says nothing it runs until it is let to."""
+def binaries(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
+    """Where the stand-in `claude` is on `PATH`, and the files that hold its answer back are."""
     del asking
     stand_in(tmp_path, monkeypatch)
-    real = hmz.coganchor.models.ask
-    let: list[bool] = []
-
-    def held(cli: str, *args: Any, **kwargs: Any) -> tuple[Model, ...]:
-        if not let:
-            raise RuntimeError(f"{cli} is not answering yet")
-        return real(cli, *args, **kwargs)
-
-    monkeypatch.setattr(hmz.coganchor.models, "ask", held)
-    return let
+    return tmp_path / "bin"
 
 
 async def test_a_model_found_by_checking_again_takes_the_efforts_it_was_found_with(
-    asked: list[bool],
+    binaries: Path,
 ) -> None:
+    refused = binaries / "models-refused"
+    refused.touch()
     app = Humanize()
     async with app.run_test(size=SIZE) as pilot:
         await shows(pilot, "◉ No agent")  # set up on no model: the stand-in said none
@@ -74,7 +64,7 @@ async def test_a_model_found_by_checking_again_takes_the_efforts_it_was_found_wi
         await opens(pilot, "model")
         await on(pilot, Catalogue)
         await shows(pilot, "has listed no models yet")
-        asked.append(True)
+        refused.unlink()
         await pilot.click("#act-again")
         await shows(pilot, MODEL)
         await pilot.press("shift+tab")  # off the button, back on to the list
@@ -85,22 +75,15 @@ async def test_a_model_found_by_checking_again_takes_the_efforts_it_was_found_wi
         await shows(pilot, "Flow set up; `/flow goal <task>` starts it.")
         # Said as soon as it is held here; written down on the daemon a moment after.
         await worked(pilot, "sets-up")
-    from hmz.daemon import Hmz
-
-    assert Hmz().settings.agents("goal")["worker"].spec == f"claude/{MODEL}:low"
+    worker = Settings().agents("goal")["worker"]
+    assert worker is not None
+    assert worker.spec == f"claude/{MODEL}:low"
 
 
 async def test_checking_again_is_said_over_the_models_already_listed(
-    asked: list[bool], monkeypatch: pytest.MonkeyPatch
+    binaries: Path,
 ) -> None:
-    asked.append(True)
-    held = threading.Event()
-    real = hmz.coganchor.models.ask
-
-    def slow(*args: Any, **kwargs: Any) -> tuple[Model, ...]:
-        held.wait(PATIENCE)
-        return real(*args, **kwargs)
-
+    held = binaries / "models-held"
     try:
         async with Humanize().run_test(size=SIZE) as pilot:
             await shows(pilot, f"◉ {RUNS}")
@@ -124,14 +107,14 @@ async def test_checking_again_is_said_over_the_models_already_listed(
                 "the first check to end",
             )
 
-            monkeypatch.setattr(hmz.coganchor.models, "ask", slow)
+            held.touch()
             catalogue.asked_again()
             await shows(pilot, MODEL, "Asking claude for models…")
-            held.set()
+            held.unlink()
             await until(
                 pilot,
                 lambda: "Asking claude" not in screen(pilot.app),
                 "the check to end",
             )
     finally:
-        held.set()
+        held.unlink(missing_ok=True)

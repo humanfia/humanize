@@ -54,7 +54,7 @@ from hmz.flows import (
 class Writer(Agent):
     """Changes the project and reaches no host but its model's."""
 
-    _permission = Permission("workspace-write", network=False)
+    permission = Permission("workspace-write", network=False)
 
 
 class Agents(AgentCollection):

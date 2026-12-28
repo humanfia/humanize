@@ -1,0 +1,96 @@
+{
+ "calls": [
+  {
+   "method": "session.hello",
+   "params": {
+    "client": {
+     "kind": "cli",
+     "name": "test"
+    },
+    "protocol": "4.16.0"
+   },
+   "result": {
+    "daemon": "<hex 1>",
+    "device": "local",
+    "machine": "<host>",
+    "newer": "",
+    "protocol": "4.16.0",
+    "version": "0.0.0",
+    "wsl": null
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.harness.list",
+   "params": {
+    "workspace": "<root>/project"
+   },
+   "result": {
+    "limit": 50,
+    "offset": 0,
+    "sessions": [],
+    "total": 0
+   },
+   "session": "test"
+  },
+  {
+   "method": "chat.harness.list",
+   "params": {
+    "workspace": "<root>/nowhere"
+   },
+   "result": {
+    "limit": 50,
+    "offset": 0,
+    "sessions": [],
+    "total": 0
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no nope session x of <root>/project."
+   },
+   "method": "chat.harness.get",
+   "params": {
+    "harness": "nope",
+    "session": "x",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 404,
+    "message": "There is no claude session x of <root>/project."
+   },
+   "method": "chat.harness.get",
+   "params": {
+    "harness": "claude",
+    "session": "x",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  },
+  {
+   "error": {
+    "code": 409,
+    "message": "A session of nope cannot be continued in a chat."
+   },
+   "method": "chat.harness.adopt",
+   "params": {
+    "harness": "nope",
+    "session": "x",
+    "workspace": "<root>/project"
+   },
+   "session": "test"
+  }
+ ],
+ "files": {
+  "config/hmz/settings.toml": {
+   "mode": "0o644",
+   "text": "enable_sentry = false\nprices = false\nreleases = false\nscan_harnesses = false\nchat.titles = false\n"
+  }
+ },
+ "told": []
+}

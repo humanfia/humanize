@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.daemon._internal.model import machines
+from hmz.coganchor._internal.model import machines
 from hmz.tui import Humanize
 from hmz.tui.pick.nous import NousForm
 from hmz.tui.settings import Adjusts
@@ -91,7 +91,7 @@ async def test_an_account_the_daemon_has_is_listed_and_removed_through_it(
 async def test_a_nous_removed_on_its_page_is_cleared_on_the_daemon(
     workspace: Path,
 ) -> None:
-    from hmz.runtime import Hmz
+    from hmz.sdk import Hmz
 
     Hmz().nous.write("claude/opus", tries=2)
     async with Humanize().run_test(size=SIZE) as pilot:

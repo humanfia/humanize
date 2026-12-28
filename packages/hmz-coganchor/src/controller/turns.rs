@@ -32,18 +32,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use nix::sys::signal::{Signal, killpg};
-use nix::unistd::Pid;
+use nix::sys::signal::Signal;
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
 use tokio::sync::{Notify, mpsc, watch};
+use tokio_util::sync::CancellationToken;
 
 use super::edges::Lent;
 use super::link::Node;
 use super::nodes::{self, Kind, Scoped};
 use super::server::{Fault, Params, Session, b64, blocking, locked};
 use crate::cog::config::AnchorConfig;
+use crate::killing::kill_group;
 use crate::proto::RemoteError;
 use crate::transport::Target;
 
@@ -119,7 +120,7 @@ impl Called {
     /// session.
     fn callee(self, controller: Arc<super::server::Controller>) -> super::link::Callee {
         let handle = self.handle;
-        Arc::new(move |asked: Value| {
+        Arc::new(move |asked: Value, _| {
             let (controller, handle) = (Arc::clone(&controller), handle.clone());
             Box::pin(async move {
                 let session = controller
@@ -130,7 +131,9 @@ impl Called {
                     _ => Map::new(),
                 };
                 params.insert("callbacks".into(), Value::from(handle));
-                session.call("callbacks.call", Value::Object(params)).await
+                let params = Value::Object(params);
+                let never = CancellationToken::new();
+                session.call("callbacks.call", params, never).await
             })
         })
     }
@@ -516,11 +519,10 @@ pub async fn run(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     let timeout = p.opt_seconds("timeout")?;
     let (cog, argv) = planned(p)?;
     let mut child = spawned(cog, argv, p, input.is_some()).await?;
-    let raw = child.id().map_or(0, |pid| pid as i32);
-    let group = Pid::from_raw(raw);
-    locked(&session.procs).insert(raw);
+    let group = child.id().map_or(0, |pid| pid as i32);
+    locked(&session.procs).insert(group);
     if session.is_closed() {
-        let _ = killpg(group, Signal::SIGKILL);
+        kill_group(group);
     }
     if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
         tokio::spawn(async move {
@@ -537,7 +539,7 @@ pub async fn run(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         Some(limit) => match tokio::time::timeout(limit, &mut work).await {
             Ok(done) => Some(done),
             Err(_) => {
-                let _ = killpg(group, Signal::SIGKILL);
+                kill_group(group);
                 // Something it left behind, in a group of its own, may hold its output open:
                 // that is not waited on for long.
                 tokio::time::timeout(STOPPING, &mut work).await.ok()
@@ -545,7 +547,7 @@ pub async fn run(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         },
         None => Some(work.await),
     };
-    locked(&session.procs).remove(&raw);
+    locked(&session.procs).remove(&group);
     let Some((out, err, status)) = done else {
         return Ok(json!({"signal": Signal::SIGKILL as i32, "stdout": "", "stderr": ""}));
     };
@@ -562,7 +564,7 @@ pub async fn run(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
 }
 
 /// Reads an output to its end, or kills `group` and gives up past [`OUTPUT_MOST`] bytes.
-async fn collect(from: Option<impl AsyncRead + Unpin>, group: Pid) -> Option<Vec<u8>> {
+async fn collect(from: Option<impl AsyncRead + Unpin>, group: i32) -> Option<Vec<u8>> {
     let mut held = Vec::new();
     let Some(from) = from else {
         return Some(held);
@@ -570,7 +572,7 @@ async fn collect(from: Option<impl AsyncRead + Unpin>, group: Pid) -> Option<Vec
     let mut limited = from.take(OUTPUT_MOST as u64 + 1);
     let _ = limited.read_to_end(&mut held).await;
     if held.len() > OUTPUT_MOST {
-        let _ = killpg(group, Signal::SIGKILL);
+        kill_group(group);
         return None;
     }
     Some(held)

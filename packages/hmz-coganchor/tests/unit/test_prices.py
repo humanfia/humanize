@@ -5,6 +5,7 @@ Never the network: `prices.WHENCE` points every refresh at a file under `tmp_pat
 
 from __future__ import annotations
 
+import contextlib
 import itertools
 import json
 import os
@@ -1257,3 +1258,22 @@ def test_a_place_charges_no_premium_for_a_model_before_its_rule_however_listed(
     assert read.quote(usage, listed, tiered=marked).dollars == pytest.approx(
         2.0 * multiple
     )
+
+
+def test_published_prices_as_a_refresh_of_the_same_list_does(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _source(tmp_path, monkeypatch, _listing())
+    assert prices.refresh(wait=True)
+    kept, sent = prices.read(), prices.published(_listing())
+    for model in ("claude-sonnet-5", "claude-haiku-4-5", "gpt-5.6-sol", "nobody"):
+        assert sent.price(model) == kept.price(model)
+    assert sent.price("claude-sonnet-5")
+
+
+def test_published_prices_nothing_of_what_is_no_list() -> None:
+    assert not prices.published({}).price("claude-sonnet-5")
+    odd = _listing()
+    odd["versions"][1]["models"][1]["pricingItems"][0]["price"] = float("nan")
+    with contextlib.suppress(prices.PriceError):
+        assert not prices.published(odd).price("claude-haiku-4-5")

@@ -163,9 +163,11 @@ The rewind removes both the edit and the new file:
 
 ![git status after the run: on branch main, nothing to commit, working tree clean](/shots/builder-worktrees-clean.svg)
 
-Rewinding restores the checked-out commit, the index, and every file, returning untracked files as untracked. It moves the checked-out branch to that commit, losing any commits made after the snapshot. It also removes files not in the snapshot (including nested repositories) and abandons any in-progress merge, cherry-pick, or revert. It never records or removes git-ignored files or a top-level `.hmz/` directory.
+Rewinding restores the checked-out commit, the index, and every file, returning untracked files as untracked. It moves the checked-out branch to that commit, losing any commits made after the snapshot. It also removes files not in the snapshot (including nested repositories) and abandons any in-progress merge, cherry-pick, or revert. It never records, writes or removes files that git ignores at that moment, nor any `.hmz/` directory of the working tree, whether git tracks it or not: a snapshot has of one only what the index has, and after a rewind `git status` shows where a tracked one differs. `git checkout <ref> -- <directory>/.hmz` puts that one back, and `git clean -fd -- <directory>/.hmz` removes what git does not track there. A link of that name is recorded like any other link, and a rewind leaves it alone while it leads to a directory. A plain file named `.hmz` is recorded, written and removed like any other file, except at the top of the repository and in the workdir itself, where it is left alone too, as is a link there that leads nowhere, unless the snapshot has a link of that name. Where the snapshot has such a file and there is a `.hmz/` directory now, the directory stays and the file is not written. What a merge stashed for itself (`--autostash`) goes to the stash list.
 
-`snapshot`, `rewind`, and `snapshots` raise `RewindError` when the workdir is not in a git worktree, the snapshot name is not a valid git ref name, or git does not recognize the ref. `rewind` also refuses a ref that is empty or starts with `-`.
+A snapshot also records edits to files git was told not to look at (`git update-index --assume-unchanged` or `--skip-worktree`) and files that are there although a sparse checkout leaves them out. Rewinding to a commit that is no snapshot leaves such marked edits alone, since they are recorded nowhere.
+
+`snapshot`, `rewind`, and `snapshots` raise `RewindError` when the workdir is not in a git worktree, the snapshot name is not a valid git ref name, or git does not recognize the ref. `rewind` raises it, before it changes anything, where it could not leave an ignored file alone or could not remove a directory, and names which. It also does so for a file that may be yours or left by an earlier rewind that nobody saw end, as when the machine went down: remove the file, or `touch` it (for a symbolic link `touch -h` it, or make it anew) to keep it, and rewind again. Where that machine lost its own list of what to leave alone, the error names the list: copy elsewhere what is yours and in no commit, remove the list, and rewind again. A tracked file to change in a directory you may not write to ends a rewind half way: make the directory writable, and rewind again. An ignored socket or pipe may be replaced where the commit has a file or directory by its name. `rewind` also refuses a ref that is empty or starts with `-`.
 
 You can also rewind to these snapshots manually while the flow runs. See [Snapshots and rewind](../user/snapshots.md).
 
@@ -192,9 +194,9 @@ Clones and scratch directories stay until the flow call that created them and al
 
 A [resumable flow](resumable.md) keeps its clones and scratch directories when the epic ends. A resumed run that asks for the same id gets the same directory, so destroy unneeded directories yourself.
 
-## Test without git
+## Test it
 
-Use `FakeEnvDriver` with `run_fake` to keep worktrees, clones, scratch directories, and snapshots in memory without a git repository. See [Test a flow](testing.md).
+Put what the flow does with the directories in a function that takes the environment, and call it with a stand-in whose `derive_worktree` returns another stand-in: [Fan out agents across git worktrees](../tutorials/parallel-worktrees.md#_4-test-it-without-an-agent) tests one that way, without git. What Humanize derives is real only in an epic: to test that, run the flow in a copy of the project you can throw away. See [Test a flow](testing.md).
 
 ## Good to know
 
@@ -204,4 +206,4 @@ Use `FakeEnvDriver` with `run_fake` to keep worktrees, clones, scratch directori
 - Worktrees are not cleaned up automatically, so deriving one per round leaves one per round on disk. Pass a fixed `dir` and remove it yourself, or use a temporary clone.
 - In a container that Humanize starts for the environment, derived directories live inside the container and are removed with it.
 - Type code that only snapshots and rewinds against `RewindableEnvMixin`, the interface `GitEnvMixin` implements, while still declaring `GitEnvMixin` on the role.
-- To use a plain subdirectory under the workdir without a mixin, call `derive_subdir` as shown in [Environment roles](environments.md).
+- To use a plain subdirectory under the workdir, with `SubdirEnvMixin` alone, call `derive_subdir` as shown in [Environment roles](environments.md).

@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-import html
 import inspect
 import json
 import os
@@ -40,17 +39,20 @@ import re
 import sys
 import tempfile
 import time
+from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from rich.cells import cell_len
+from textual._compositor import LayoutUpdate
 from textual.widgets import OptionList
 
 from hmz.tui import Humanize
-from hmz.tui._internal.model.agents import NativeCommand
 from hmz.tui.dropdown import Dropdown
 from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.flowsetup import Configures
 from hmz.tui.pick.form import Confirms
+from tests.support import daemons
 
 if TYPE_CHECKING:
     import threading
@@ -59,6 +61,8 @@ if TYPE_CHECKING:
     import pytest
     from textual.app import App
     from textual.pilot import Pilot
+
+    from hmz.tui.pick.sheet import Sheet
 
 #: The model the stand-in says it runs.
 MODEL = "claude-stand-in"
@@ -133,8 +137,8 @@ TALKS = _talks()
 
 def talks_set_up(workspace: Path) -> None:
     """Remembers :data:`TALKS` set up in the workspace: the stand-in, and a budget to spend."""
-    from hmz.daemon._internal.model.agents import read_back
-    from hmz.runtime.settings import Settings
+    from hmz.tui._internal.model.agents import read_back
+    from tests.support.kept import Settings
 
     runs = read_back(RUNS)
     assert runs is not None
@@ -148,14 +152,8 @@ SIZE = (100, 40)
 #: on a loaded machine the stand-in CLI the interface first asks can take 20s to answer.
 PATIENCE = 60.0
 
-#: One run of text in a screenshot: where it starts, on which row, and what it says.
-_TEXT = re.compile(r'<text[^>]*? x="([\d.]+)" y="([\d.]+)"[^>]*>([^<]*)</text>')
-
-#: How wide one terminal cell is drawn in a screenshot.
-_CELL = 12.2
-
 _STAND_IN = """
-import json, os, re, shutil, sys, uuid
+import json, os, re, shutil, sys, time, uuid
 
 if sys.argv[-3:] == ["auth", "status", "--json"]:
     # What Claude Code's `auth status` says: a sign-in to a plan that includes its use.
@@ -199,13 +197,29 @@ if "--resume" in flags and "--fork-session" in sys.argv:
     shutil.copy(os.path.join(projects, flags["--resume"] + ".jsonl"),
                 os.path.join(projects, said + ".jsonl"))
 say(type="system", subtype="init", served_by_anthropic=True, apiKeySource="none",
-    session_id=said, model=flags.get("--model", ""))
-held, turns = [], 0
+    session_id=said, model=flags.get("--model", ""),
+    slash_commands=["compact", "review"], skills=["review"])
+
+def ended(answer):
+    global turns
+    turns += 1
+    say(type="result", subtype="success", result=answer, modelUsage={
+        "MODEL": {"inputTokens": 1000 * turns, "outputTokens": 200 * turns},
+    })
+
+held, turns, ending = [], 0, ""
 for line in sys.stdin:
     message = json.loads(line)
     if message.get("type") == "control_request":
         answer = {"subtype": "success", "request_id": message["request_id"], "response": {}}
         if message["request"].get("subtype") == "list_models":
+            # Held back for as long as a test keeps `models-held` beside this, and refused
+            # while it keeps `models-refused`.
+            beside = os.path.dirname(os.path.abspath(sys.argv[0]))
+            while os.path.exists(os.path.join(beside, "models-held")):
+                time.sleep(0.02)
+            if os.path.exists(os.path.join(beside, "models-refused")):
+                sys.exit("not answering yet")
             answer["response"] = {"models": [{
                 "value": "stand-in", "resolvedModel": "MODEL",
                 "supportedEffortLevels": ["low", "high"],
@@ -216,14 +230,14 @@ for line in sys.stdin:
         given = message["response"]["response"].get("updatedInput") or {}
         answer = "picked " + " ".join((given.get("answers") or {}).values())
         answering(answer)
-        turns += 1
-        say(type="result", subtype="success", result=answer, modelUsage={
-            "MODEL": {"inputTokens": 1000 * turns, "outputTokens": 200 * turns},
-        })
+        ended(answer)
         held = []
         continue
     if message.get("type") != "user":
         continue
+    if ending:
+        ended(ending)
+        ending = ""
     text = message["message"]["content"][0]["text"]
     log("heard.jsonl", text)
     os.makedirs(projects, exist_ok=True)
@@ -254,10 +268,12 @@ for line in sys.stdin:
         ]})
     answer = "heard " + " then ".join(held)
     answering(answer)
-    turns += 1
-    say(type="result", subtype="success", result=answer, modelUsage={
-        "MODEL": {"inputTokens": 1000 * turns, "outputTokens": 200 * turns},
-    })
+    if held[0].startswith("finish"):
+        # Its answer said and its turn not over until the next line is put to it, which it no
+        # longer takes.
+        ending = answer
+    else:
+        ended(answer)
     held = []
 """.replace("MODEL", MODEL)
 
@@ -367,6 +383,58 @@ def install_claude(binaries: Path) -> None:
     program.chmod(0o755)
 
 
+#: What `codex` is before it serves: the version it says, the models it lists, and the lines
+#: the server of :mod:`tests.support.doubles_agents` is written with.
+_CODEX_HEAD = """
+import json, os, pathlib, sys
+
+if "--version" in sys.argv:
+    print("codex-cli 0.166.0")
+    sys.exit(0)
+if sys.argv[1:3] == ["debug", "models"]:
+    print(json.dumps({"models": [{"slug": "MODEL", "visibility": "list",
+                                  "supported_reasoning_levels": [{"effort": "high"}]}]}))
+    sys.exit(0)
+
+def note(said=""):
+    try:
+        os.makedirs(".stand-in", exist_ok=True)
+        with open(os.path.join(".stand-in", "heard.jsonl"), "a") as kept:
+            kept.write(json.dumps(said) + "\\n")
+    except OSError:
+        pass  # somewhere a turn may not write, which is anywhere but its workspace
+
+def out(said):
+    print(json.dumps(said), flush=True)
+""".replace("MODEL", MODEL)
+
+#: What an interface set up to run the stand-in `codex` runs.
+CODEX_RUNS = f"codex/{MODEL}:high"
+
+
+def install_codex(binaries: Path) -> None:
+    """Puts a stand-in `codex` beside, whose skills, `review` and `rlar`, are named by a `$`."""
+    from tests.support.doubles_agents import CODEX
+
+    listed = [
+        {"name": name, "path": f"/skills/{name}/SKILL.md", "description": about}
+        | {"enabled": True, "scope": "user"}
+        for name, about in (
+            ("review", "Review the change"),
+            ("rlar", "A skill of the flow's name"),
+        )
+    ]
+    serves = re.sub(
+        r'"skills": \[.*?\]\}\]\}', f'"skills": {listed!r}}}]}}', CODEX, flags=re.DOTALL
+    )
+    assert serves != CODEX
+    shaped = 'if asked.get("outputSchema") else '
+    serves = serves.replace(f"{shaped}said", f'{shaped}"heard " + said')
+    program = binaries / "codex"
+    program.write_text(f"#!{sys.executable}\n{_CODEX_HEAD}\n{serves}\n")
+    program.chmod(0o755)
+
+
 def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Puts the stand-in `claude` alone on `PATH`, and works in a directory of the test's own.
 
@@ -382,18 +450,9 @@ def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     binaries = tmp_path / "bin"
     binaries.mkdir()
     install_claude(binaries)
-    monkeypatch.setenv("PATH", f"{binaries}{os.pathsep}{os.defpath}")
+    monkeypatch.setenv("PATH", daemons.path(binaries, os.defpath))
     unbilled(monkeypatch)
-    # And the daemon's chats, stood in for until it serves them.
-    Chats().install(monkeypatch)
     return _workspace(tmp_path, monkeypatch)
-
-
-def folds_fast(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Folds a chat nobody reads away half a second after its turn, rather than a minute."""
-    from tests.support.doubles_daemon import folds
-
-    folds(0.5, monkeypatch)
 
 
 def own_flow(workspace: Path, source: str = WRITES) -> None:
@@ -439,7 +498,7 @@ def nothing_installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     Returns:
       The workspace, which is the working directory from here on.
     """
-    monkeypatch.setenv("PATH", os.defpath)
+    monkeypatch.setenv("PATH", daemons.path(os.defpath))
     Chats().install(monkeypatch)
     return _workspace(tmp_path, monkeypatch)
 
@@ -483,19 +542,29 @@ def trail(*steps: str) -> str:
 
 
 def screen(app: App[Any]) -> str:
-    """Everything on the screen now, as plain text, one terminal row per line."""
-    lines: dict[float, dict[int, str]] = {}
-    for x, y, said in _TEXT.findall(app.export_screenshot()):
-        if said.strip("\n"):
-            lines.setdefault(float(y), {})[round(float(x) / _CELL)] = html.unescape(
-                said
-            )
+    """Everything on the screen now, as plain text, one terminal row per line.
+
+    What `App.export_screenshot` draws, its title under the first row, without a picture made of it:
+    a test looks here every few hundredths of a second, and would have a core busy with drawing.
+    """
     drawn: list[str] = []
-    for _, parts in sorted(lines.items()):
-        line = ""
-        for column, said in sorted(parts.items()):
-            line = line.ljust(column) + said
+    # Both as export_screenshot does, which has no other way either.
+    shown: Any = app
+    compositor = shown.screen._compositor  # noqa: SLF001
+    behind = shown._background_screens  # noqa: SLF001
+    update = compositor.render_update(full=True, screen_stack=behind)
+    assert isinstance(update, LayoutUpdate)
+    for row, strips in enumerate(update.strips):
+        line, column = "", 0
+        for text, _, control in chain.from_iterable(strips):
+            if control:
+                continue
+            if text.strip(" "):
+                line = line.ljust(column) + text
+            column += cell_len(text)
         drawn.append(line.replace("\xa0", " ").rstrip())
+        if row == 0:
+            drawn.append(" " * (app.size.width // 2 + 1) + app.title)
     return "\n".join(one for one in drawn if one)
 
 
@@ -542,6 +611,41 @@ async def worked(pilot: Pilot[None], group: str) -> None:
         f"the {group} workers",
     )
     await pilot.pause()
+
+
+def busy_as_it_opens(
+    monkeypatch: pytest.MonkeyPatch, sheet: type[Sheet[Any]], group: str
+) -> None:
+    """Has the interface take nothing up from when a sheet is mounted until it has been read.
+
+    As a slow machine does: keys, and a focus asked for with `focus()`, wait in the
+    interface's own queue, while the sheet and what it reads go on.
+
+    Args:
+      monkeypatch: What puts it back.
+      sheet: The sheet, which has no `on_mount` of its own.
+      group: The group of the workers it reads with.
+    """
+    assert "on_mount" not in vars(sheet)
+
+    def mounted(one: Sheet[Any]) -> None:
+        app = one.app  # pyright: ignore[reportUnknownVariableType, reportUnknownMemberType]
+        assert isinstance(app, Humanize)
+
+        def reading() -> bool:
+            return any(w.group == group and not w.is_finished for w in app.workers)
+
+        async def busy() -> None:
+            deadline = time.monotonic() + PATIENCE
+            for begun in (True, False):
+                while reading() is not begun:
+                    assert time.monotonic() < deadline, f"the {group} workers"
+                    await asyncio.sleep(0)
+
+        app.call_later(busy)
+
+    # Beside the one every sheet has, which Textual calls after it.
+    monkeypatch.setattr(sheet, "on_mount", mounted, raising=False)
 
 
 async def shows(pilot: Pilot[None], *texts: str) -> str:
@@ -593,9 +697,16 @@ async def wrapped(pilot: Pilot[None], *texts: str) -> None:
         ) from None
 
 
-async def opened(pilot: Pilot[None]) -> None:
-    """Waits until the interface has asked the stand-in what it runs, and is set up on it."""
-    await shows(pilot, RUNS)
+async def opened(pilot: Pilot[None], runs: str = RUNS) -> None:
+    """Waits until the interface has asked the stand-in what it runs, and is set up on it.
+
+    It never asks whether crash reports may be sent: a test's settings say so already. Where it
+    does, the daemon has not read them, and nothing after is worth waiting for.
+    """
+    app, asks = _app(pilot), "Send error reports"
+    await until(pilot, lambda: any(one in screen(app) for one in (runs, asks)), runs)
+    assert asks not in screen(app), "the daemon has not read this home's settings"
+    await shows(pilot, runs)
 
 
 async def typed(pilot: Pilot[None], line: str) -> None:
@@ -711,17 +822,6 @@ def _app(pilot: Pilot[None]) -> Humanize:
     return app
 
 
-#: What a stand-in chat's harness takes at its own prompt: a command and a skill, a command only
-#: its own interface serves, a skill named as a flow is, a shell and files.
-CATALOG = (
-    NativeCommand("/", "compact", "Compact the conversation", "pass"),
-    NativeCommand("/", "config", "Open the settings", "refuse"),
-    NativeCommand("$", "review", "Review the change", "call"),
-    NativeCommand("$", "rlar", "A skill of the flow's name", "call"),
-    NativeCommand("!", "", "Run a shell command", "emulate"),
-    NativeCommand("@", "", "Mention a file", "pass"),
-)
-
 #: What a `!` command run for a stand-in chat prints.
 PRINTED = "file.txt"
 
@@ -729,48 +829,48 @@ PRINTED = "file.txt"
 class Chats:
     """The daemon's chats (`chat.*`), as the interface asks them.
 
-    Every call goes on to the daemon of the test, whose hosts are held in this process, as it
-    would have; this keeps what was asked, can hold a `chat.start` back (and refuse it once
-    let go), and has every chat's harness list a catalogue of its own -- the stand-in lists no
-    skills, and a test about what a `$` line names needs one that does.
+    Every call goes on to the daemon of the test, as it would have; this keeps what was asked,
+    and can hold a `chat.start` back (and refuse it once let go).
 
     Attributes:
       asked: Every call made, as `(method, params)`, oldest first.
-      starting: Set to hold a `chat.start` until it is set, where it is not None.
+      starting: What holds a `chat.start` until it is set, where it is not None: however long
+        that is, so that a slow machine sees it held as long as the test does.
+      only: The first message of the one start that is held, or "" for every one.
       refusing: Whether a held start is refused once let go.
     """
 
-    def __init__(self, catalog: tuple[NativeCommand, ...] = CATALOG) -> None:
-        self.catalog = catalog
+    def __init__(self) -> None:
         self.asked: list[tuple[str, dict[str, Any]]] = []
         self.starting: threading.Event | None = None
         self.refusing = False
+        self.only = ""
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> Chats:
         """Watches every `chat.*` the interface asks from here on."""
-        from hmz.runtime.chatting import Chat
-
         # The interface's one way to the daemon's chats, named rather than reached into.
         real = inspect.getattr_static(Humanize, "_chat_asked")
-        catalog = list(self.catalog)
 
         # A function rather than this bound method, so that the interface is handed to it.
-        def asked(app: Humanize, request: dict[str, Any]) -> dict[str, Any]:
+        def asked(
+            app: Humanize,
+            request: dict[str, Any],
+            afar: tuple[str, str] | None = None,
+        ) -> dict[str, Any]:
             said = dict(request)
             method = str(said.pop("do"))
             self.asked.append((method, said))
-            if method == "chat.start" and self.starting is not None:
-                self.starting.wait(10)
+            if (
+                method == "chat.start"
+                and self.starting is not None
+                and self.only in ("", said["task"])
+            ):
+                self.starting.wait()
                 if self.refusing:
                     raise RuntimeError("no room to start")
-            return real(app, request)
-
-        def natives(chat: Chat) -> list[NativeCommand]:
-            del chat
-            return catalog
+            return real(app, request, afar)
 
         monkeypatch.setattr(Humanize, "_chat_asked", asked)
-        monkeypatch.setattr(Chat, "natives", natives)
         return self
 
     def started(self) -> list[dict[str, Any]]:

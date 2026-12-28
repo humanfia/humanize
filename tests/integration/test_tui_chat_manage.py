@@ -14,9 +14,8 @@ from typing import TYPE_CHECKING
 import pytest
 import tomlkit
 
-from hmz.daemon._internal.model.epics import Ran
-from hmz.runtime import Hmz
-from hmz.runtime.epic import chats, read
+from hmz.sdk import Hmz
+from hmz.sdk._internal.model.epics import Ran
 from hmz.tui import Humanize
 from hmz.tui._internal.places import config
 from hmz.tui.chats import Archived, Deletes, Renames, Resumes
@@ -26,7 +25,6 @@ from tests.support.doubles_tui import (
     RUNS,
     SIZE,
     Chats,
-    folds_fast,
     leaves,
     on,
     onto,
@@ -41,21 +39,21 @@ from tests.support.doubles_tui import (
     wrapped,
 )
 from tests.support.homes import QUIET
+from tests.support.records import chats, read
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from textual.pilot import Pilot
 
-#: Every chat here is held by a daemon of the test's own, in this process.
-pytestmark = pytest.mark.usefixtures("daemon", "loops")
+#: Every chat here is held by a daemon of the test's own.
+pytestmark = pytest.mark.usefixtures("daemon", "folds_fast", "loops")
 
 
 @pytest.fixture
 def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, asking: None) -> Path:
     """The stand-in `claude` on `PATH`, and a chat left that folds away at once."""
     del asking
-    folds_fast(monkeypatch)
     return stand_in(tmp_path, monkeypatch)
 
 

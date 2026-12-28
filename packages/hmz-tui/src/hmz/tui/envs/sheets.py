@@ -308,7 +308,7 @@ class _Listing(Sheet[str]):
         """
         listing = self.query_one("#choices", OptionList)
         if not self._read_in and listing.display:
-            listing.focus()
+            self.set_focus(listing)
             return
         super()._settles_focus()
 

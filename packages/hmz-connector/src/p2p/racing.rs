@@ -1,6 +1,7 @@
 //! Racing signaling across all 5 media for P2P client dialing and server answering.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -10,7 +11,7 @@ use tokio::sync::{Mutex, oneshot};
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::net::p2p::{
-    IceServer, IceServers, P2pStream, Signal, answer as webrtc_answer, offer as webrtc_offer,
+    IceServers, P2pStream, Signal, answer as webrtc_answer, offer as webrtc_offer,
 };
 use crate::net::secret::Secret;
 use crate::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn, default_media};
@@ -35,7 +36,7 @@ fn secret_seed(secret: Secret) -> SeedFn {
 /// Dials a P2P peer by racing all configured signaling media in the current-hour room.
 pub async fn dial(
     secret: Secret,
-    ice_servers: Vec<IceServer>,
+    servers: IceServers,
     media: Option<Vec<Arc<dyn Medium>>>,
     timeout: Duration,
 ) -> anyhow::Result<P2pStream> {
@@ -45,7 +46,6 @@ pub async fn dial(
     }
     let key = secret.signal_key();
     let room = secret.room(current_hour());
-    let servers = IceServers::with_setting(ice_servers);
 
     let (offer_tx, offer_rx) = oneshot::channel::<Signal>();
     let (answer_tx, answer_rx) = oneshot::channel::<Signal>();
@@ -76,9 +76,12 @@ pub async fn dial(
     let seed = secret_seed(secret);
     let opens: OpensFn = Arc::new(move |reply: &[u8]| signal(&key, reply, "answer", &id).is_some());
 
-    let answer_blob = tokio::time::timeout(timeout, async {
+    // Kept outside, since a medium that goes on asking hides what became of the others.
+    let mut errors = Vec::new();
+    let answered = tokio::time::timeout(timeout, async {
         let mut set = JoinSet::new();
-        for medium in media {
+        for medium in &media {
+            let medium = Arc::clone(medium);
             let blob_c = blob.clone();
             let seed_c = seed.clone();
             let opens_c = opens.clone();
@@ -88,29 +91,37 @@ pub async fn dial(
                 (name, res)
             });
         }
-        let mut errors = Vec::new();
         while let Some(joined) = set.join_next().await {
             match joined {
                 Ok((_, Ok(reply))) => {
                     set.abort_all();
-                    return Ok(reply);
+                    return Some(reply);
                 }
-                Ok((name, Err(e))) => errors.push(format!("{name}: {e}")),
+                Ok((name, Err(e))) => errors.push(format!("{name}: {e:#}")),
                 Err(e) => errors.push(e.to_string()),
             }
         }
-        Err(anyhow!(
-            "No signaling medium answered ({})",
-            errors.join("; ")
-        ))
+        None
     })
-    .await
-    .map_err(|_| {
-        anyhow!(
-            "Timed out waiting for a P2P answer after {}s",
-            timeout.as_secs()
-        )
-    })??;
+    .await;
+    let answer_blob = match answered {
+        Ok(Some(reply)) => reply,
+        Ok(None) => bail!("No signaling medium answered ({})", errors.join("; ")),
+        Err(_) => {
+            let after = timeout.as_secs();
+            for medium in &media {
+                let trouble = medium.trouble().into_iter();
+                errors.extend(trouble.map(|why| format!("{}: {why}", medium.name())));
+            }
+            let why = errors.join("; ");
+            let why = if why.is_empty() {
+                why
+            } else {
+                format!(" ({why})")
+            };
+            bail!("Timed out waiting for a P2P answer after {after}s{why}");
+        }
+    };
 
     let answer_sdp = signal(&key, &answer_blob, "answer", &id)
         .ok_or_else(|| anyhow!("unsealed P2P answer was invalid"))?;
@@ -152,12 +163,16 @@ impl SeenSet {
     }
 }
 
-pub type ChannelHandler = Arc<dyn Fn(P2pStream) + Send + Sync>;
+/// A peer that was answered: its carrier once it is open, or none if it did not open.
+pub type Opening = Pin<Box<dyn Future<Output = Option<P2pStream>> + Send>>;
+
+/// Takes each peer as it is answered. It has to be driven for the peer to be answered at all.
+pub type ChannelHandler = Arc<dyn Fn(Opening) + Send + Sync>;
 
 /// Watches `hour-1`, `hour`, `hour+1` across all media for each active secret.
 pub struct Serving {
     media: Vec<Arc<dyn Medium>>,
-    ice_servers: Vec<IceServer>,
+    servers: IceServers,
     on_channel: ChannelHandler,
     seen: Arc<Mutex<SeenSet>>,
     tasks: HashMap<([u8; 20], u64), Vec<JoinHandle<()>>>,
@@ -165,13 +180,13 @@ pub struct Serving {
 
 impl Serving {
     pub fn new(
-        ice_servers: Vec<IceServer>,
+        servers: IceServers,
         on_channel: ChannelHandler,
-        media: Option<Vec<Arc<dyn Medium>>>,
+        media: Vec<Arc<dyn Medium>>,
     ) -> Self {
         Self {
-            media: media.unwrap_or_else(default_media),
-            ice_servers,
+            media,
+            servers,
             on_channel,
             seen: Arc::new(Mutex::new(SeenSet::new())),
             tasks: HashMap::new(),
@@ -208,12 +223,12 @@ impl Serving {
             let room = secret.room(key_pair.1);
             let slot_k = secret.signal_key();
             let seed = secret_seed(secret);
-            let ice = self.ice_servers.clone();
+            let servers = self.servers.clone();
             let seen = Arc::clone(&self.seen);
             let on_channel = Arc::clone(&self.on_channel);
 
             let answer_fn: AnswerFn = Arc::new(move |blob: Vec<u8>| {
-                let ice = ice.clone();
+                let servers = servers.clone();
                 let seen = Arc::clone(&seen);
                 let on_channel = Arc::clone(&on_channel);
                 Box::pin(async move {
@@ -225,11 +240,9 @@ impl Serving {
                             return None;
                         }
                     }
-                    let servers = IceServers::with_setting(ice);
                     let (ans_tx, ans_rx) = oneshot::channel::<Signal>();
                     let mut ans_tx = Some(ans_tx);
-                    let on_ch = Arc::clone(&on_channel);
-                    tokio::spawn(async move {
+                    on_channel(Box::pin(async move {
                         let recv = stream::iter([Signal::offer(sdp)]);
                         match tokio::time::timeout(
                             CHANNEL_OPEN_TIMEOUT,
@@ -245,11 +258,12 @@ impl Serving {
                         )
                         .await
                         {
-                            Ok(Ok(stream)) => on_ch(stream),
+                            Ok(Ok(stream)) => return Some(stream),
                             Ok(Err(why)) => tracing::debug!("p2p: data channel failed: {why}"),
                             Err(_) => tracing::debug!("p2p: data channel timed out"),
                         }
-                    });
+                        None
+                    }));
                     let ans_sig = tokio::time::timeout(CHANNEL_OPEN_TIMEOUT, ans_rx)
                         .await
                         .ok()?

@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz import cli
-from hmz.daemon._internal.reach import local
 from hmz.sdk import Refused
+from hmz.sdk._internal.reach import local
 from hmz.sdk.client import Client
 from tests.support.doubles_daemon import hosting, project, until, written
 

@@ -14,7 +14,7 @@ import pytest
 
 from tests.support.doubles_core import hmz_run, write_flow
 
-#: Every epic here is held by a daemon of the test's own, in this process.
+#: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon", "loops")
 
 #: Four acquires of one CPU each from a pool that holds two at once, each writing down what its

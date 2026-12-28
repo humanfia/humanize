@@ -1,0 +1,13 @@
+format = "1"
+type = "harness-driver"
+id = "talker"
+name = "Talker"
+description = "A coding agent with conversations that last, for tests of chats."
+
+[exec]
+command = ["python3", "harness_driver.py"]
+
+[driver]
+aliases = ["tlk"]
+agent-mixins = ["ask-user-hook", "steering", "fork"]
+reflective = ["cli"]

@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.web.doubles_browser import ENGINES, Wire, go, opened
+from tests.e2e.web.doubles_browser import ENGINES, Wire, drawn, go, opened
 from tests.support.doubles_web import served
 
 pytestmark = pytest.mark.parametrize("engine", ENGINES)
@@ -125,8 +125,7 @@ def _faked() -> dict[str, Any]:
 
 def _box(page: Page, selector: str) -> tuple[int, int, int, int]:
     """Where the first element a selector finds is drawn, in whole pixels: x, y, width, height."""
-    box = page.locator(selector).first.bounding_box()
-    assert box is not None
+    box = drawn(page.locator(selector).first)
     return (
         round(box["x"]),
         round(box["y"]),
@@ -252,6 +251,56 @@ def test_search_is_laid_out_as_claudes_window_lays_out_its_own(engine: str) -> N
               return box.scrollWidth <= box.clientWidth && box.scrollHeight <= box.clientHeight
             }"""
         )
+
+
+@pytest.mark.parametrize("how", ["shortcut", "link", "link by a key", "address"])
+def test_search_opens_with_its_field_focused_however_it_is_asked_for(
+    engine: str, how: str
+) -> None:
+    wire = Wire(faked=_faked())
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        link = page.locator(".side-nav [data-nav=search]")
+        expect(link).to_be_visible()
+        if how == "shortcut":
+            page.keyboard.press("Control+k")
+        elif how == "link":
+            link.click()
+        elif how == "link by a key":
+            link.focus()
+            page.keyboard.press("Enter")
+        else:
+            page.evaluate("location.hash = '/search'")
+        # What a screen reader says of it: a box named Search, in a dialog named so.
+        dialog = page.get_by_role("dialog", name="Search")
+        field = dialog.get_by_role("combobox", name="Search")
+        expect(field).to_be_focused()
+        expect(dialog.locator("[data-hmz=epic]")).to_have_count(50)
+        expect(field).to_be_focused()
+        # It is typed into at once.
+        page.keyboard.type("thing 7")
+        expect(field).to_have_value("thing 7")
+        if how == "link by a key":
+            page.keyboard.press("Escape")
+            expect(dialog).to_have_count(0)
+            expect(link).to_be_focused()
+
+
+@pytest.mark.parametrize(
+    ("address", "role", "name"),
+    [
+        ("/settings/general", "link", "General"),
+        ("/workspace/archived?scratch=1", "link", "Archived chats"),
+        ("/delete/no-such-chat", "button", "Cancel"),
+        ("/hosts/stop?workspace=/no/such/folder", "button", "Cancel"),
+    ],
+)
+def test_every_other_dialog_opens_focused_on_what_it_is_for(
+    engine: str, address: str, role: Any, name: str
+) -> None:
+    with served() as site, opened(site, engine=engine) as page:
+        page.evaluate("(to) => { location.hash = to }", address)
+        first = page.get_by_role("dialog").get_by_role(role, name=name, exact=True)
+        expect(first).to_be_focused()
 
 
 def test_search_is_moved_through_and_opened_by_the_keys(engine: str) -> None:
