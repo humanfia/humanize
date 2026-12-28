@@ -83,7 +83,7 @@ runtimes (`ubuntu-latest`, `macos-latest`, and `windows-latest`):
 | `ubuntu-3`, `ubuntu-4`, `ubuntu-5` | `ubuntu-latest` | `e2e/docs-1-of-3`, `e2e/docs-2-of-3` and `e2e/docs-3-of-3`: the scenes of `tests/e2e/docs/` on the built daemon, a third of the pages each, their pictures drawn and thrown away |
 | `ubuntu-6`, `ubuntu-7`, `ubuntu-8` | `ubuntu-latest` | `e2e/web-chromium`, and `e2e/web-webkit-1-of-2` and `e2e/web-webkit-2-of-2`: the web page over the built daemon, `tests/e2e/web/`, in Chromium, and in WebKit half of the files each; none may be skipped but what WebKit itself does not do |
 | `macos-0` | `macos-latest` | alone: `runtime/macos-build` (the programs and tests that the others run); at once: `e2e/macos` (the scenes of `tests/e2e/docs/` named in `MAC_SCENES`: a stand-in agent's work is run, stopped, put back and shared between worktrees), `runtime/macos-desktop` (the app and its headless DMG), `runtime/macos-tests` (what a Mac alone has: Seatbelt, how its processes end, a second launch of the app) |
-| `windows-0` | `windows-latest` | at once: `runtime/windows-desktop` (the NSIS installer; what it installs is started, shows its page and is uninstalled) and `runtime/windows-lint` (`clippy` of `hmz-desktop`) |
+| `windows-0` | `windows-latest` | at once: `runtime/windows-desktop` (the NSIS installer; what it installs is started, opens its window and is uninstalled) and `runtime/windows-lint` (`clippy` of `hmz-desktop`) |
 
 macOS and Windows run what is theirs alone, and some tests from end to end. **What Linux runs too, unit
 and integration tests above all, is not run there.** `.github/scripts/mac_tests.py` finds a Mac's own tests in
