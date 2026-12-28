@@ -1221,7 +1221,7 @@ fn mounted(
     let masters = if walled.open() {
         Vec::new()
     } else {
-        crate::transport::road::masters()
+        super::private::masters_in(|name| super::seat::var_os(name))
     };
     let line = command(walled, &raw, info, inner, bwrap, &others, &masters);
     // Refused before anything is started for it, the probe as the program.
