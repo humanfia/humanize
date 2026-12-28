@@ -623,7 +623,8 @@ task_runtime_windows_desktop() {
 # through the built daemon and in a browser.
 MAC_SCENES=(home_run user_stopping user_snapshots user_environment_panels tutorials_parallel_worktrees)
 task_e2e_macos() {
-  runs_scenes "${MAC_SCENES[@]/#/tests/e2e/docs/test_docs_}"
+  local scenes=("${MAC_SCENES[@]/#/tests/e2e/docs/test_docs_}")
+  runs_scenes "${scenes[@]/%/.py}"
 }
 
 # Each is run in a shell of its own. What one puts back it puts back as that shell ends (`EXIT`): the

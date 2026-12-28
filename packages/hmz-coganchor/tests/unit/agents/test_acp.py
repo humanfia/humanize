@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -623,6 +624,9 @@ def test_a_store_is_neither_read_nor_written_for_the_agent_through_a_hard_link(
     assert mine["result"] == {"content": "mine\n"}
 
 
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="only a Mac's volume folds case here"
+)
 def test_a_store_named_in_another_case_is_neither_read_nor_written_for_the_agent(
     spawner: Spawner,
     acp: _Agent,

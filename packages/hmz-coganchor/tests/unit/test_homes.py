@@ -6,6 +6,7 @@ import errno
 import json
 import os
 import re
+import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -917,6 +918,9 @@ def test_a_store_is_never_copied_into_a_home_through_a_hard_link(
         home.drop()
 
 
+@pytest.mark.skipif(
+    sys.platform != "darwin", reason="only a Mac's volume folds case here"
+)
 def test_a_store_named_in_another_case_is_never_copied_into_a_home_or_written_back(
     folding: Path, data_store: Path
 ) -> None:

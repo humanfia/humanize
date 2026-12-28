@@ -297,13 +297,6 @@ def walled_in(supervised: None, apart: None) -> None:
         )
 
 
-@pytest.fixture
-def unsupervised(_machine_temp: None) -> None:
-    """Skips a test of a machine that cannot supervise, where this one can: asked as above."""
-    if _supervises():
-        pytest.skip("this machine can supervise, so the turn would run supervised")
-
-
 @functools.cache
 def _resolved(path: str) -> str:
     """Where a module is, looked up once: all there are would be, after every test."""

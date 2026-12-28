@@ -9,6 +9,7 @@ that a new one is run without being named anywhere. `--build` compiles the Rust 
 from __future__ import annotations
 
 import argparse
+import ast
 import re
 import subprocess
 import sys
@@ -21,8 +22,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: What a `cfg` says that holds on a Mac alone.
 _MAC = r'(?:target_os = "macos"|target_vendor = "apple")'
-#: What skips a Python test but on a Mac.
-_SKIPS = re.escape('@pytest.mark.skipif(sys.platform != "darwin"')
+#: What skips a Python test but on a Mac, as `ast` writes it.
+_SKIPS = "pytest.mark.skipif(sys.platform != 'darwin'"
 
 #: The attributes of an item and what it is.
 _ITEM = re.compile(
@@ -46,7 +47,9 @@ class Test(NamedTuple):
 
 
 def _alone(told: str) -> bool:
-    """Whether a `cfg` among these attributes holds on a Mac alone."""
+    """Whether these attributes leave it out, or have it ignored, but on a Mac."""
+    if re.search(rf"#\[cfg_attr\(not\({_MAC}\), ignore\b", told):
+        return True
     return any(
         re.fullmatch(rf"{_MAC}|all\([^()]*{_MAC}[^()]*\)", one)
         for one in re.findall(r"#!?\[cfg\((.*)\)\]", told)
@@ -95,10 +98,12 @@ def _within(package: Path, file: Path) -> str:
 
 def _python(file: Path) -> list[str]:
     """The tests in a file that are skipped but on a Mac."""
-    text = file.read_text(encoding="utf-8")
-    return re.findall(
-        rf"^{_SKIPS}[^\n]*\n(?:@[^\n]*\n)*(?:async )?def (test_\w+)", text, re.MULTILINE
-    )
+    return [
+        one.name
+        for one in ast.parse(file.read_text(encoding="utf-8")).body
+        if isinstance(one, ast.FunctionDef | ast.AsyncFunctionDef)
+        and any(ast.unparse(by).startswith(_SKIPS) for by in one.decorator_list)
+    ]
 
 
 def found(root: Path = ROOT) -> list[Test]:
@@ -157,8 +162,8 @@ def commands(tests: list[Test]) -> list[tuple[list[str], set[str]]]:
             "--all-extras",
             "pytest",
             "-v",
-            "-p",
-            "no:xdist",
+            "-n",
+            "0",
         ]
         runs.append(([*pytest, "--color=no", *named], set().union(*files.values())))
     return runs

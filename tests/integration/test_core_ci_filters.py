@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import ast
 import importlib.util
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -551,10 +553,72 @@ def test_a_mac_and_windows_run_nothing_that_linux_runs_too() -> None:
     assert run.count("CARGO_PROFILE_") == 1
     for name in ("runtime_macos_build", "runtime_macos_tests", "runtime_macos_desktop"):
         assert tasks[name].startswith("  builds_for_this_mac\n")
-    scenes = re.search(r"^MAC_SCENES=\((.*)\)$", run, re.MULTILINE)
-    assert scenes
-    for scene in scenes[1].split():
-        assert (ROOT / f"tests/e2e/docs/test_docs_{scene}.py").is_file()
+
+
+def test_the_scenes_a_mac_runs_are_files_that_are_there(tmp_path: Path) -> None:
+    """By what `pytest` is given, and not by what the script reads like."""
+    given = tmp_path / "given"
+    standing_in = {
+        "bin/uv": f'#!/bin/sh\necho "$@" >>"{given}"\n',
+        "bin/uname": "#!/bin/sh\necho Darwin\n",
+        **{f"target/debug/{one}": "" for one in ("coganchor", "hmz-connector")},
+        "target/debug/hmz-daemon": "",
+    }
+    for at, text in standing_in.items():
+        (tmp_path / at).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / at).write_text(text)
+        (tmp_path / at).chmod(0o755)
+    shutil.copytree(CI_RUN_TASK.parent, tmp_path / ".github/scripts")
+    ran = subprocess.run(
+        [str(tmp_path / ".github/scripts/ci-run-task.sh"), "run", "e2e/macos"],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}",
+            "GITHUB_ACTIONS": "",
+            "CI_SHARED_DIRECTORY": str(tmp_path / "shared"),
+        },
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert ran.returncode == 0, ran.stderr
+    [pytest_] = [one for one in given.read_text().splitlines() if " pytest " in one]
+    scenes = [one for one in pytest_.split() if one.startswith("tests/")]
+    assert len(scenes) >= 5
+    for scene in scenes:
+        assert (ROOT / scene).is_file(), scene
+
+
+def _mac_tests() -> Any:
+    spec = importlib.util.spec_from_file_location(
+        "mac_tests", CI_RUN_TASK.with_name("mac_tests.py")
+    )
+    assert spec
+    assert spec.loader
+    mac_tests = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mac_tests)
+    return mac_tests
+
+
+def test_what_runs_a_macs_own_python_tests_finds_each_of_them() -> None:
+    """With the options of this project, which it adds to."""
+    mac_tests = _mac_tests()
+    [(command, names)] = [
+        one for one in mac_tests.commands(mac_tests.found()) if one[0][0] == "uv"
+    ]
+    options = command[command.index("pytest") + 1 :]
+    ran = subprocess.run(
+        [sys.executable, "-m", "pytest", *options, "--collect-only", "-qq"],
+        cwd=ROOT,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert ran.returncode == 0, ran.stdout + ran.stderr
+    assert len(names) >= 8
 
 
 def test_the_tests_a_mac_alone_has_are_found_in_the_source(tmp_path: Path) -> None:
@@ -592,6 +656,12 @@ async fn by_itself() {}
 #[ignore = "of nobody"]
 fn ignored() {}
 #[test]
+#[cfg_attr(not(target_os = "macos"), ignore = "a Mac's")]
+fn ignored_elsewhere() {}
+#[test]
+#[cfg_attr(target_os = "macos", ignore = "no Mac's")]
+fn ignored_here() {}
+#[test]
 fn everybody_has() {}
 """,
         "packages/one/tests/three.rs": """#![cfg(target_os = "macos")]
@@ -605,22 +675,21 @@ def test_of_a_mac(one): ...
 @pytest.mark.skipif(sys.platform == "darwin", reason="no Mac's")
 def test_of_no_mac(): ...
 def test_of_all(): ...
+WRITTEN = \"\"\"
+@pytest.mark.skipif(sys.platform != "darwin", reason="in a string")
+def test_of_nobody(): ...
+\"\"\"
 """,
     }
     for at, text in files.items():
         (tmp_path / at).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / at).write_text(text)
-    spec = importlib.util.spec_from_file_location(
-        "mac_tests", CI_RUN_TASK.with_name("mac_tests.py")
-    )
-    assert spec
-    assert spec.loader
-    mac_tests = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mac_tests)
+    mac_tests = _mac_tests()
     assert {tuple(one) for one in mac_tests.found(tmp_path)} == {
         ("one", "--lib", "in_a_file_of_its_own"),
         ("one", "--lib", "in_a_module"),
         ("one", "--test=two", "by_itself"),
+        ("one", "--test=two", "ignored_elsewhere"),
         ("one", "--test=three", "in_a_whole_file"),
         ("python", "packages/one/tests/unit/test_one.py", "test_of_a_mac"),
     }
