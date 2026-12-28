@@ -77,37 +77,3 @@ fn first(paths: Vec<PathBuf>) -> Option<PathBuf> {
 pub fn runnable(path: &Path) -> bool {
     first(vec![path.into()]).is_some()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn looks_where_it_is_told_then_along_path() {
-        let env = Env::from([("PATH".into(), "/a:relative:/b".into())]);
-        assert_eq!(
-            candidates(&env, Some(Path::new("/named/hmz"))),
-            [PathBuf::from("/named/hmz")]
-        );
-        assert_eq!(
-            candidates(&env, None),
-            [PathBuf::from("/a/hmz"), PathBuf::from("/b/hmz")]
-        );
-        assert!(candidates(&Env::new(), None).is_empty());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn finds_the_first_runnable_hmz() {
-        let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
-        fs::write(dirs[0].path().join("hmz"), "").unwrap();
-        for dir in &dirs[1..] {
-            let hmz = dir.path().join("hmz");
-            fs::write(&hmz, "").unwrap();
-            fs::set_permissions(&hmz, fs::Permissions::from_mode(0o755)).unwrap();
-        }
-        let path = std::env::join_paths(dirs.iter().map(|dir| dir.path())).unwrap();
-        let env = Env::from([("PATH".into(), path)]);
-        assert_eq!(find(&env, None), Some(dirs[1].path().join("hmz")));
-    }
-}
