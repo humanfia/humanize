@@ -302,11 +302,16 @@ def test_the_flows_page_installs_out_of_a_flowverse_and_says_what_is_newer(
         expect(
             shown.get_by_text("https://github.com/humanfia/flowverse")
         ).to_have_count(1)
-        assert official.evaluate("(el) => el.getBoundingClientRect().height") == 29
+        # Read in one step: the page may draw it anew between finding it and measuring it.
+        tall = page.evaluate(
+            """() => document.querySelector('[role=tab][data-verse=official]')
+                .getBoundingClientRect().height"""
+        )
+        assert tall == 29
         # Fetching it is an arrow with no frame, right after its name.
         fetch = shown.locator("[data-hmz=fetch-verse]")
         expect(fetch).to_have_attribute("title", "Fetch")
-        assert fetch.evaluate("(el) => getComputedStyle(el).borderTopWidth") == "0px"
+        expect(fetch).to_have_css("border-top-width", "0px")
         gap = page.evaluate(
             """() => document.querySelector('[data-hmz=fetch-verse]').getBoundingClientRect().left
                 - document.querySelector('.flow-detail h2').getBoundingClientRect().right"""
