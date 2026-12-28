@@ -183,6 +183,11 @@ task_pkg_coganchor() {
   local run_unit="${RUN_UNIT:-true}"
   local run_int="${RUN_INT:-true}"
   local run_musl_release="${RUN_MUSL_RELEASE:-false}"
+  # Every test runs in a container of its executable's own, or of its run of pytest's. What AppArmor
+  # allows there is the runner's to say: it is one kernel.
+  local clean=packages/hmz-coganchor/ci/in-container.sh
+  local -a contained=(--config "target.\"cfg(unix)\".runner = \"$clean\"")
+  local -a contained_as_root=(--config "target.\"cfg(unix)\".runner = \"$clean --root\"")
   _COGANCHOR_ORIG_USERNS="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true)"
 
   restore_coganchor_env() {
@@ -194,6 +199,16 @@ task_pkg_coganchor() {
   }
   trap restore_coganchor_env EXIT
 
+  # Ubuntu's AppArmor profile for bubblewrap, by which it works in every container while user
+  # namespaces are held back.
+  local profile=/etc/apparmor.d/bwrap-userns-restrict
+  if [[ ! -f "$profile" && -f /usr/share/apparmor/extra-profiles/bwrap-userns-restrict ]]; then
+    sudo install -m 644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict "$profile"
+  fi
+  if [[ -f "$profile" ]]; then
+    sudo apparmor_parser -r "$profile"
+  fi
+
   if [[ "$run_rust" == true ]]; then
     cargo fmt --check -p coganchor
     cargo clippy --locked -p coganchor --all-targets -- -D warnings
@@ -202,14 +217,14 @@ task_pkg_coganchor() {
     if [[ -n "${_COGANCHOR_ORIG_USERNS:-}" ]]; then
       sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$_COGANCHOR_ORIG_USERNS" >/dev/null 2>&1 || true
     fi
-    HMZ_LANDLOCK_TERMINALS=withheld cargo test --locked -p coganchor
+    HMZ_LANDLOCK_TERMINALS=withheld cargo test --locked -p coganchor "${contained[@]}"
 
     # Landlock fence tests again where an ordinary user may make namespaces (devpts of its own).
     ensure_linux_userns_open
-    HMZ_LANDLOCK_TERMINALS=own cargo test --locked -p coganchor --test unit04_fence
-    cargo test --locked -p coganchor --test flow_worker -- --include-ignored --skip of_root
-    cargo test --locked -p coganchor --config 'target."cfg(unix)".runner = "sudo"' --test flow_worker of_root -- --include-ignored
-    HMZ_LANDLOCK_TERMINALS=own cargo test --locked -p coganchor --test shared_cog -- --exact a_fenced_turn_is_answered_nothing_from_beyond_its_fence
+    HMZ_LANDLOCK_TERMINALS=own cargo test --locked -p coganchor "${contained[@]}" --test unit04_fence
+    cargo test --locked -p coganchor "${contained[@]}" --test flow_worker -- --include-ignored --skip of_root
+    cargo test --locked -p coganchor "${contained_as_root[@]}" --test flow_worker of_root -- --include-ignored
+    HMZ_LANDLOCK_TERMINALS=own cargo test --locked -p coganchor "${contained[@]}" --test shared_cog -- --exact a_fenced_turn_is_answered_nothing_from_beyond_its_fence
 
     if [[ "$run_musl_release" == true ]]; then
       if ! command -v musl-gcc >/dev/null 2>&1; then
@@ -229,7 +244,7 @@ task_pkg_coganchor() {
   PYTEST_XDIST_AUTO_NUM_WORKERS="$(pytest_workers)"
 
   if [[ "$run_unit" == true ]]; then
-    uv run --frozen --all-extras pytest packages/hmz-coganchor/tests/unit --durations=10
+    "$clean" --unfenced uv run --frozen --all-extras pytest packages/hmz-coganchor/tests/unit --durations=10
   fi
 
   if [[ "$run_int" == true ]]; then
@@ -239,29 +254,17 @@ task_pkg_coganchor() {
     if [[ -n "${_COGANCHOR_ORIG_USERNS:-}" ]]; then
       sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$_COGANCHOR_ORIG_USERNS" >/dev/null 2>&1 || true
     fi
-    uv run --frozen --all-extras pytest packages/hmz-coganchor/tests/integration/test_fence_landlock.py
+    "$clean" uv run --frozen --all-extras pytest packages/hmz-coganchor/tests/integration/test_fence_landlock.py
 
     # Bubblewrap fences under Ubuntu's AppArmor profile for bubblewrap.
-    local profile=/etc/apparmor.d/bwrap-userns-restrict
-    if [[ ! -f "$profile" && -f /usr/share/apparmor/extra-profiles/bwrap-userns-restrict ]]; then
-      sudo install -m 644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict "$profile"
-    fi
-    if [[ -f "$profile" ]]; then
-      sudo apparmor_parser -r "$profile"
-    fi
-    HMZ_BUBBLEWRAP_REQUIRED=1 uv run --frozen --all-extras pytest \
+    HMZ_BUBBLEWRAP_REQUIRED=1 "$clean" uv run --frozen --all-extras pytest \
       packages/hmz-coganchor/tests/integration/test_fence_bubblewrap.py \
       --timeout-method=thread
 
     ensure_linux_userns_open
-    uv run --frozen --all-extras pytest packages/hmz-coganchor/tests/integration \
+    "$clean" uv run --frozen --all-extras pytest packages/hmz-coganchor/tests/integration \
       --durations=25 --timeout-method=thread -o faulthandler_timeout=240
   fi
-}
-
-task_pkg_coganchor_py() {
-  test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
-  task_pkg_python hmz-coganchor
 }
 
 # How many test executables of the daemon run at once, and which of them take the longest.
@@ -642,7 +645,7 @@ dispatch_task() {
     hmz-sdk-javascript) task_pkg_sdk_javascript ;;
     hmz-connector) task_pkg_connector ;;
     hmz-coganchor) task_pkg_coganchor ;;
-    hmz-coganchor-py) task_pkg_coganchor_py ;;
+    hmz-coganchor-py) RUN_RUST=false RUN_UNIT=true RUN_INT=true task_pkg_coganchor ;;
     hmz-daemon) task_pkg_daemon ;;
     hmz-daemon/alone) task_daemon_alone ;;
     hmz-daemon/differential) task_daemon_differential ;;

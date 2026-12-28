@@ -33,6 +33,21 @@ updates:
       prefix: chore
       include: scope
 
+  # The Ubuntu that coganchor's tests run on: what it holds of the same release. Another release is
+  # taken when CI's runners take it, which its Dockerfile says as it is built.
+  - package-ecosystem: docker
+    directory: /packages/hmz-coganchor/ci
+    labels: []
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: ubuntu
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+    commit-message:
+      prefix: ci
+
   # The hooks pre-commit fetches for itself. ruff and pyright are `uv`'s, above.
   - package-ecosystem: pre-commit
     directory: /
