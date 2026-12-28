@@ -179,7 +179,8 @@ _MDIR_/daemon.sock, _MDIR_/ingress.sock, _MDIR_/ai-\*.sock
 
 _MDIR_/flow-\*.sock
 	Mode-0600 socket for one flow worker on this machine, removed with it: a
-	runner's for an epic, the daemon's to ask what a flow declares.
+	runner's for an epic, the daemon's to ask what a flow declares, or of one
+	started ahead.
 
 _MDIR_/coganchor.sock
 	The *coganchor controller* every other machine and every fence is reached

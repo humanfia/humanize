@@ -1482,6 +1482,35 @@ WHEN what a driver depends on is to be installed, as the driver is or as it is f
 - **WHEN** a client asks for something that needs the driver
 - **THEN** it is refused where what it depends on is not installed, and works as before where it is
 
+### Requirement: REQ-DAEMON-072 Flow worker started ahead
+
+WHERE a flow worker of `hmz-flowrt` was started ahead of any call on this machine, the daemon SHALL hand it the calls of one question or of one epic alone, and only where the interpreter, its installed packages, the arguments and the working directory are those it was started with.
+
+#### Scenario: Asking again
+- **GIVEN** a flow whose worker answered `flow.describe`, and a further worker waiting in `worker.take`
+- **WHEN** a client calls `flows.check` for that flow
+- **THEN** that worker loads the flow as its files are now and answers `flow.describe` and `flow.params`
+- **AND** it is ended and answers no other question
+
+#### Scenario: The installation changed
+- **GIVEN** a worker started ahead, and a package installed for its interpreter since
+- **WHEN** a client calls `flows.get`
+- **THEN** that worker is ended with no call handed to it, and another is started and answers
+
+### Requirement: REQ-DAEMON-073 Bounds of a flow worker started ahead
+
+WHILE no call has been handed to a flow worker started ahead, the daemon SHALL keep it for at most 60 seconds, as the only such one of its process, and exit as REQ-DAEMON-027 says though it is there.
+
+#### Scenario: Nobody asks
+- **GIVEN** a worker started ahead
+- **WHEN** 60 seconds pass with no question
+- **THEN** its `worker.take` is answered `stop` true
+
+#### Scenario: The last client leaves
+- **GIVEN** a detached daemon with a worker started ahead and no runner
+- **WHEN** its last session closes and 2 seconds pass
+- **THEN** the daemon ends that worker and exits with status `0`
+
 ### Requirement: REQ-DAEMON-074 Backups over protected connections only
 
 IF the `url` of a backup target is of a scheme other than `https`, `ssh` or `file`, THEN the daemon SHALL start no `git` for that target and record its backup as failed, naming the scheme. A `url` written `<user>@<host>:<path>` is of the scheme `ssh`, and a path of the scheme `file`.
