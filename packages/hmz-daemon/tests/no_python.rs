@@ -3,12 +3,14 @@
 
 mod common;
 
+use std::os::unix::fs::symlink;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
 use common::flows::{leaves, tasked};
-use common::pythons::script;
+use common::pythons::{self, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 struct Home {
@@ -227,5 +229,125 @@ fn req_daemon_018_the_drivers_that_need_a_python_are_listed_with_which_were_trie
         let (code, why) = home.refused("machines.discover", &json!({ "driver": driver }));
         assert_eq!(code, 503, "{why}");
         assert!(why.contains(&tried), "{why}");
+    }
+}
+
+/// A daemon whose one interpreter, a link as that of a virtual environment is, takes 2 seconds to say
+/// nothing until it is mended.
+struct Slow {
+    _daemon: DaemonGuard,
+    env: IsolatedEnv,
+}
+
+impl Slow {
+    fn new() -> Self {
+        let env = IsolatedEnv::new();
+        let at = |name: &str| env.tmp.path().join(name);
+        let does = format!(
+            "echo asked >> '{}'\n\
+             if [ -e '{}' ]; then exec '{}' \"$@\"; fi\n\
+             sleep 2",
+            at("asked").display(),
+            at("mended").display(),
+            at("other/python3").display(),
+        );
+        script(&at("base/python3"), &does);
+        std::fs::create_dir(at("bin")).unwrap();
+        symlink(at("base/python3"), at("bin/python3")).unwrap();
+        let mut command = env.cmd();
+        command.env("HMZ_PYTHON", at("bin/python3"));
+        let _daemon = env.spawns(command);
+        Self { _daemon, env }
+    }
+
+    fn at(&self, name: &str) -> PathBuf {
+        self.env.tmp.path().join(name)
+    }
+
+    /// Has the interpreter have both packages from now on, with nothing of its own file changed.
+    fn mends(&self) {
+        pythons::python(&self.at("other"));
+        std::fs::write(self.at("mended"), "").unwrap();
+    }
+
+    /// How often the interpreter was asked what it has.
+    fn asked(&self) -> usize {
+        let said = std::fs::read_to_string(self.at("asked")).unwrap_or_default();
+        said.lines().count()
+    }
+
+    fn client(&self) -> RpcClient {
+        let mut client = RpcClient::connect(&self.env.sock());
+        client.hello();
+        client
+    }
+
+    /// Whether a call that needs the interpreter finds it now. Where it does not, every driver of
+    /// Humanize's own is told of with no schema and with which interpreters were tried.
+    fn finds(&self, client: &mut RpcClient) -> bool {
+        let said = client.does("machines.drivers", json!({}));
+        let all = said["env_drivers"].as_array().unwrap();
+        let tried = format!("tried {}", self.at("bin/python3").display());
+        for one in all {
+            assert_eq!(one["schema"], Value::Null, "{one}");
+            assert!(one["error"].as_str().unwrap().contains(&tried), "{one}");
+        }
+        // The stand-in that has both packages brings no drivers.
+        all.is_empty()
+    }
+}
+
+/// REQ-DAEMON-018 (No usable interpreter): however many ask at once, an interpreter that is slow to
+/// say nothing is waited out once, and each is answered with it.
+#[test]
+fn req_daemon_018_an_interpreter_that_says_nothing_is_waited_out_once() {
+    let slow = Slow::new();
+    let mut clients: Vec<_> = (0..4).map(|_| slow.client()).collect();
+    let since = Instant::now();
+    std::thread::scope(|all| {
+        for client in &mut clients {
+            all.spawn(|| assert!(!slow.finds(client)));
+        }
+    });
+    let took = since.elapsed();
+    assert_eq!(slow.asked(), 1, "{took:?}");
+    assert!(took < Duration::from_secs(6), "{took:?}");
+}
+
+/// REQ-DAEMON-018: an interpreter put in the place of one that has neither package is found by the
+/// next call.
+#[test]
+fn req_daemon_018_an_interpreter_that_is_replaced_is_found_at_once() {
+    let slow = Slow::new();
+    let mut client = slow.client();
+    assert!(!slow.finds(&mut client));
+    pythons::python(&slow.at("base"));
+    assert!(slow.finds(&mut client));
+}
+
+/// REQ-DAEMON-018: so is that of a virtual environment made anew, a link to the same file.
+#[test]
+fn req_daemon_018_an_interpreter_that_is_linked_anew_is_found_at_once() {
+    let slow = Slow::new();
+    let mut client = slow.client();
+    assert!(!slow.finds(&mut client));
+    slow.mends();
+    std::fs::remove_file(slow.at("bin/python3")).unwrap();
+    symlink(slow.at("base/python3"), slow.at("bin/python3")).unwrap();
+    assert!(slow.finds(&mut client));
+}
+
+/// REQ-DAEMON-018: so is one that has both packages later, as they are installed for it, with
+/// nothing of its own file changed.
+#[test]
+fn req_daemon_018_an_interpreter_that_is_mended_where_it_is_is_found_soon() {
+    let slow = Slow::new();
+    let mut client = slow.client();
+    assert!(!slow.finds(&mut client));
+    slow.mends();
+    let since = Instant::now();
+    while !slow.finds(&mut client) {
+        assert!(since.elapsed() < Duration::from_secs(15), "not found yet");
+        std::thread::sleep(Duration::from_millis(200));
     }
 }

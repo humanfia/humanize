@@ -54,7 +54,7 @@ impl From<Unstarted> for String {
 }
 
 /// Whether a program that was not started is not there, or is none that this machine runs.
-fn is_none_to_run(why: &io::Error) -> bool {
+pub(super) fn is_none_to_run(why: &io::Error) -> bool {
     let Some(code) = why.raw_os_error() else {
         return true;
     };
