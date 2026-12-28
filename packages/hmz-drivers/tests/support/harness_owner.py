@@ -27,7 +27,7 @@ import jsonschema
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[4]
 DOCUMENT = json.loads(
     (ROOT / "protocol" / "harnessdriver" / "openrpc.json").read_text(encoding="utf-8")
 )

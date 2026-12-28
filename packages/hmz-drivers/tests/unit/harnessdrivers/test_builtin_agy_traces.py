@@ -10,7 +10,8 @@ from typing import Any
 import pytest
 
 from hmz.harnessdrivers.builtin.agy import agy_traces as agy
-from tests.support.daemon.logs import ALL, field, stamp, varint
+
+from .logs import ALL, field, stamp, varint
 
 T0 = 1_767_225_600
 WORKSPACE = "/work/repo"

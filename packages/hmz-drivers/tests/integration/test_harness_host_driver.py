@@ -19,9 +19,10 @@ import pytest
 from hmz.coganchor.agents import KINDS
 from hmz.drivers.manifest import HarnessDriver, read
 from tests.support import doubles_core
-from tests.support.harness_owner import BUILTIN, ROOT, SCRIPTED, Owner
-from tests.support.harness_talk import Talk, agent, allowed, homed
 from tests.support.loopback import Bound
+
+from ..support.harness_owner import BUILTIN, ROOT, SCRIPTED, Owner
+from ..support.harness_talk import Talk, agent, allowed, homed
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

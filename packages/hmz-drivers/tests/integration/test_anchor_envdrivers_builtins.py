@@ -23,7 +23,8 @@ import pytest
 
 from hmz.drivers.envdriving import finding
 from tests.support import doubles_anchor as doubles
-from tests.support.envdriver_process import Owner, lives, request, until
+
+from .envdriver_process import Owner, lives, request, until
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

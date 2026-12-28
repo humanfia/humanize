@@ -16,8 +16,9 @@ from hmz.drivers.harnessdriving import params
 from hmz.drivers.harnessdriving import turn as turning
 from hmz.drivers.harnessdriving.turn import Turn
 from hmz.flows.wire import Fault
-from tests.support.harness_here import Host, lacking, refusal, scripted, serving
-from tests.support.harness_talk import agent, steps
+
+from ...support.harness_talk import agent, steps
+from .harness_here import Host, lacking, refusal, scripted, serving
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

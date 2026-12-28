@@ -24,8 +24,9 @@ from hmz.drivers.harnessdriving.opening import opened
 from hmz.drivers.harnessdriving.served import Served
 from hmz.drivers.harnessdriving.turn import Turn
 from hmz.flows.wire import Fault
-from tests.support.harness_owner import SCRIPTED, unchanged
-from tests.support.harness_talk import opening
+
+from ...support.harness_owner import SCRIPTED, unchanged
+from ...support.harness_talk import opening
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping

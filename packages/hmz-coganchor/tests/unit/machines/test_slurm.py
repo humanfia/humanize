@@ -14,7 +14,7 @@ from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE, SUPERVISED
 from hmz.coganchor.transport import Road, Target
 
 if TYPE_CHECKING:
-    from tests.support.coganchor.machines import Handshake, Runs
+    from .doubles_machines import Handshake, Runs
 
 
 def after(argv: list[str], flag: str) -> list[str]:

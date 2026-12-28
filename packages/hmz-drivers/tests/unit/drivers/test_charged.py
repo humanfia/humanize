@@ -13,7 +13,8 @@ from hmz.coganchor.types import Billing, Counting
 from hmz.drivers._internal.peer import Cancelled, LostError
 from hmz.drivers.harnessdriving import accounts, faults, params
 from hmz.drivers.harnessdriving.channel import Channel
-from tests.support.harness_here import Host, Peer, refusal, scripted, serving
+
+from .harness_here import Host, Peer, refusal, scripted, serving
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

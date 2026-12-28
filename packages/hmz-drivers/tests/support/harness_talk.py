@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from tests.support.harness_owner import Owner
+    from .harness_owner import Owner
 
 
 def agent(**over: Any) -> dict[str, Any]:

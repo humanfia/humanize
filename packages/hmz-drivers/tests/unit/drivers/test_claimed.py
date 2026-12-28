@@ -18,8 +18,9 @@ from hmz.drivers.harnessdriving.serving import Harness
 from hmz.drivers.harnessdriving.session import Session
 from hmz.drivers.harnessdriving.turn import Turn
 from hmz.flows.wire import Fault
-from tests.support.harness_here import Peer, lacking, scripted, serving
-from tests.support.harness_talk import opening, steps
+
+from ...support.harness_talk import opening, steps
+from .harness_here import Peer, lacking, scripted, serving
 
 if TYPE_CHECKING:
     from collections.abc import Generator

@@ -29,6 +29,10 @@ directory. The directory decides when a test runs; there is no marker to write.
   and `packages/hmz-sdk-javascript/tests/` (`node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'`).
 - Shared Python test infrastructure (`suite.py`, `daemons.py`, `homes.py`, `standing.py`,
   `held.py`, `unit.py`, `integration.py`, `flows/`, doubles) lives in `tests/support/`.
+- What the tests of one package alone use lives in that package: beside the tests that import it,
+  or in `packages/<pkg>/tests/support/` where both its unit and its integration tests do, as in
+  `hmz-drivers`. Import it relatively (`from .logs import jsonl`): the package's directory has a
+  hyphen in its name, which an absolute import cannot spell.
 - The tests of `tests/` reach the daemon through its clients, its socket and its files, and run
   this checkout's Rust one. Pass `--daemon=python` to run the Python one of `target/oracle`,
   which says what the Rust one is to do. `tests/support/due.tsv` names the tests the Rust daemon

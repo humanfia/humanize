@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import Any
 
 from hmz.harnessdrivers.builtin.claude import claude_traces as claude
-from tests.support.daemon.logs import ALL, jsonl
+
+from .logs import ALL, jsonl
 
 T0 = 1_767_225_600  # 2026-01-01T00:00:00Z
 WORKSPACE = "/work/repo"

@@ -16,8 +16,9 @@ import pytest
 from tests.support import doubles_core
 from tests.support.daemon.agents_helpers import MCODE
 from tests.support.doubles_agents import Standins, standins
-from tests.support.harness_owner import BUILTIN, Owner
-from tests.support.harness_talk import Talk, agent, opening, placement
+
+from ..support.harness_owner import BUILTIN, Owner
+from ..support.harness_talk import Talk, agent, opening, placement
 
 if TYPE_CHECKING:
     from pathlib import Path

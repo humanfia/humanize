@@ -17,7 +17,10 @@ from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers.harnessdriving import configuring, params, placing
 from hmz.drivers.manifest import HarnessDriver, read
 from tests.support.doubles_agents import standins
-from tests.support.harness_here import (
+
+from ...support.harness_owner import BUILTIN
+from ...support.harness_talk import agent, homed
+from .harness_here import (
     Host,
     lacking,
     moves,
@@ -26,8 +29,6 @@ from tests.support.harness_here import (
     serving,
     there,
 )
-from tests.support.harness_owner import BUILTIN
-from tests.support.harness_talk import agent, homed
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

@@ -37,7 +37,8 @@ from hmz.flows import (
     FilesEnvMixin,
     ShellEnvMixin,
 )
-from tests.support.daemon.placing import placed
+
+from .placing import placed
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

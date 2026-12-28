@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING, Any
 import psutil
 import pytest
 
-from tests.support.harness_owner import SCRIPTED, Owner
-from tests.support.harness_talk import Talk, agent, allowed, homed, opening
+from ..support.harness_owner import SCRIPTED, Owner
+from ..support.harness_talk import Talk, agent, allowed, homed, opening
 
 if TYPE_CHECKING:
     from pathlib import Path

@@ -15,7 +15,7 @@ from hmz.coganchor.machines import (
 from hmz.coganchor.places import MANAGED, NATIVE_CLI, REMOTE, SUPERVISED
 
 if TYPE_CHECKING:
-    from tests.support.coganchor.machines import Handshake
+    from .doubles_machines import Handshake
 
 
 @dataclass(frozen=True, kw_only=True)

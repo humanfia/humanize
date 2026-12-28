@@ -23,7 +23,8 @@ from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
 )
 from hmz.harnessdrivers.engine import backends, litellm_params
 from tests.support.doubles_agents import Endpoint, serving
-from tests.support.litellm_calls import KEY, account, agent, refusing
+
+from .litellm_calls import KEY, account, agent, refusing
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

@@ -7,8 +7,9 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from tests.support import doubles_agents
-from tests.support.harness_owner import BUILTIN, Owner
-from tests.support.harness_talk import Talk, agent
+
+from ..support.harness_owner import BUILTIN, Owner
+from ..support.harness_talk import Talk, agent
 
 if TYPE_CHECKING:
     from pathlib import Path

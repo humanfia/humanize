@@ -20,7 +20,8 @@ import pytest
 
 from hmz.drivers.harnessdriving import adopting
 from hmz.drivers.manifest import HarnessDriver, read
-from tests.support.harness_owner import BUILTIN
+
+from ...support.harness_owner import BUILTIN
 
 if TYPE_CHECKING:
     from pathlib import Path

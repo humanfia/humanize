@@ -10,7 +10,8 @@ import pytest
 
 import hmz.tui._internal.reach.daemons as _hmz_reach_daemons
 from hmz.tui.pick import calls, runs
-from tests.support.tui import doubles_u14 as doubles
+
+from . import doubles_u14 as doubles
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

@@ -12,10 +12,11 @@ from hmz.coganchor.machines.docker import CPUS, GPUS, MEMORY, bound
 from hmz.coganchor.machines.swarm import Node, Unplaced, nodes, services, swarm_of
 from hmz.coganchor.places import ISOLATED, MANAGED, REMOTE, SUPERVISED
 from hmz.coganchor.transport import Endpoint
-from tests.support.coganchor.machines import operands
+
+from .doubles_machines import operands
 
 if TYPE_CHECKING:
-    from tests.support.coganchor.machines import Handshake, Runs
+    from .doubles_machines import Handshake, Runs
 
 ME = f"{os.getuid()}:{os.getgid()}"
 

@@ -11,7 +11,8 @@ import pytest
 
 from hmz.harnessdrivers.builtin.mimo import mimo_driver
 from hmz.harnessdrivers.builtin.opencode import opencode_driver
-from tests.support.daemon.logs import ALL
+
+from .logs import ALL
 
 if TYPE_CHECKING:
     from collections.abc import Callable

@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.sdk._internal.reach import FIRST, LONGEST, STAGGER, Backoff, race
-from tests.support.core.memory import Memory
+
+from .memory import Memory
 
 if TYPE_CHECKING:
     from hmz.sdk._internal.rpc import Pipe

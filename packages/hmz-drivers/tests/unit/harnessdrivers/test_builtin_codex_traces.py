@@ -6,7 +6,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from hmz.harnessdrivers.builtin.codex import traces as codex
-from tests.support.daemon.logs import ALL, jsonl
+
+from .logs import ALL, jsonl
 
 if TYPE_CHECKING:
     import pytest

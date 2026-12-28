@@ -13,9 +13,10 @@ from hmz.coganchor import fence
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers.harnessdriving import params
 from hmz.drivers.harnessdriving.checking import checked
-from tests.support.harness_here import scripted, serving
-from tests.support.harness_owner import BUILTIN
-from tests.support.harness_talk import agent, allowed, homed
+
+from ...support.harness_owner import BUILTIN
+from ...support.harness_talk import agent, allowed, homed
+from .harness_here import scripted, serving
 
 if TYPE_CHECKING:
     from pathlib import Path
