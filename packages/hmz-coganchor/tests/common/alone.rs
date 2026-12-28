@@ -11,6 +11,7 @@
 //! Mac's own libraries does not work in a fork. A debugger is to follow it into the second
 //! process, or to be given `HMZ_TESTS_ALONE` set: then the executable runs as it is.
 
+use std::ffi::OsString;
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::Path;
 use std::process::{Command, ExitStatus};
@@ -90,11 +91,11 @@ fn waits_for_the_tests(directory: &Path) -> io::Result<ExitStatus> {
             }
         }
     }
-    let mut args = env::args_os();
+    let mut args = arguments()?.into_iter();
     // Without them every test would run, whichever was asked for.
     let name = args
         .next()
-        .ok_or_else(|| io::Error::other("this C library tells no arguments before `main`"))?;
+        .ok_or_else(|| io::Error::other("it cannot tell its own arguments"))?;
     let mut tests = Command::new(env::current_exe()?)
         .arg0(name)
         .args(args)
@@ -117,6 +118,23 @@ fn waits_for_the_tests(directory: &Path) -> io::Result<ExitStatus> {
     {}
     TESTS.store(0, Ordering::SeqCst);
     tests.wait()
+}
+
+/// What this executable was started with, which before `main` the standard library knows with glibc
+/// but not with musl.
+#[cfg(target_os = "linux")]
+fn arguments() -> io::Result<Vec<OsString>> {
+    use std::os::unix::ffi::OsStringExt as _;
+
+    let said = fs::read("/proc/self/cmdline")?;
+    let said = said.strip_suffix(b"\0").unwrap_or(&said);
+    let each = said.split(|byte| *byte == 0);
+    Ok(each.map(|one| OsString::from_vec(one.to_vec())).collect())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn arguments() -> io::Result<Vec<OsString>> {
+    Ok(env::args_os().collect())
 }
 
 /// Ends every process that was started with the directory in its environment, and those they start
