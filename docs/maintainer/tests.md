@@ -49,6 +49,11 @@ directory. The directory decides when a test runs; there is no marker to write.
   which says what the Rust one is to do. `tests/support/due.tsv` names the tests the Rust daemon
   does not pass yet, each expected to fail: one that passes fails the run until its row is taken
   out, which `--settle` does.
+- What the daemon costs is measured by hand, on Linux, and by no check: in
+  `packages/hmz-daemon/tests/differential/`, `soak.py` says what grows over many rounds, `load.py`
+  what many epics, chats and clients take and hold, and `short.py` how long a short flow takes on
+  two daemons, such as two builds or the Python one and this checkout's. Each says at its top how
+  it is run. Compare memory by PSS, which counts a page that processes share once, and not by RSS.
 - A new package unit directory under `packages/<pkg>/tests/unit/` needs a `unit-<pkg>` filter in
   the `dispatch` job of `.github/workflows/pr-check.yml` and an entry in `full-check.yml`'s
   `RUNTIMES` map. A new package integration directory under `packages/<pkg>/tests/integration/`
