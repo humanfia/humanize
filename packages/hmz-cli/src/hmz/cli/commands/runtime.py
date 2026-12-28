@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 __all__ = ["COMMANDS"]
 
 #: The status `hmz runtime check` ends with where the runtime did not answer.
-UNANSWERED = 4
+UNANSWERED = 1
 
 #: What a runtime is written with beside its config: Humanize's own, never its driver's.
 _BESIDE = ("workdir", "fallback")
@@ -682,7 +682,8 @@ COMMANDS = (
                 exits=(
                     Exit(
                         UNANSWERED,
-                        "the runtime did not answer; its reason is in `said`",
+                        "the controller refused the request, or the runtime did not "
+                        "answer and its reason is in `said`",
                     ),
                 ),
                 methods=("runtimes.check",),
