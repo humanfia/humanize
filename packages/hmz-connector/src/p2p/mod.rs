@@ -156,3 +156,9 @@ impl Carriers {
         }
     }
 }
+
+/// What the releases before `chacha20poly1305` 0.11, `ed25519-dalek` 3 and `sha1` 0.11 made.
+#[cfg(test)]
+fn vectors() -> serde_json::Value {
+    serde_json::from_str(include_str!("../../tests/fixtures/p2p_vectors.json")).unwrap()
+}

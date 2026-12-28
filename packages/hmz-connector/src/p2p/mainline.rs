@@ -422,23 +422,16 @@ impl Medium for Mainline {
 mod tests {
     use super::*;
 
-    /// As the `ed25519-dalek` 2 and the `sha1` 0.10 of the releases before this made them.
     #[test]
     fn an_item_is_stored_where_an_earlier_release_looks_and_signed_as_it_did() {
-        let key = SigningKey::from_bytes(&[7; 32]);
+        let item = &crate::p2p::vectors()["mainline"];
+        let text = |name: &str| item[name].as_str().unwrap();
+        let seed: [u8; 32] = hex::decode(text("seed")).unwrap().try_into().unwrap();
+        let (key, salt) = (SigningKey::from_bytes(&seed), text("salt").as_bytes());
         let k = key.verifying_key().to_bytes();
-        assert_eq!(
-            hex::encode(k),
-            "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
-        );
-        assert_eq!(
-            hex::encode(target_hash(&k, b"slot")),
-            "3c6d106515ccffb486336b1245258fa6e2256a50"
-        );
-        assert_eq!(
-            hex::encode(key.sign(&signed_payload(b"slot", 5, b"hello")).to_bytes()),
-            "8db94ec3ef5caf680a31f2156fbb5ccf0d3a499b46b3de7988f0366fd962247a\
-             6102f88d138013884d58e3a5b33582b129e4a1c31c66d75034497acd566bd705"
-        );
+        assert_eq!(hex::encode(k), text("k"));
+        assert_eq!(hex::encode(target_hash(&k, salt)), text("target"));
+        let signed = signed_payload(salt, item["seq"].as_i64().unwrap(), text("v").as_bytes());
+        assert_eq!(hex::encode(key.sign(&signed).to_bytes()), text("sig"));
     }
 }

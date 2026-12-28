@@ -73,22 +73,21 @@ pub fn offer_id(blob: &[u8]) -> [u8; 16] {
 mod tests {
     use super::*;
 
-    /// Sealed by the `chacha20poly1305` 0.10 of the releases before this.
-    const SEALED: &str = "9734f3d8f8c6dd65701a0990b8e025316c28db7bf31690c0c1f428aa6377c63c86285ea599a1\
-         e23e553cab23434bfeaf515a058886902d8ba9ac48196ede";
-
     #[test]
     fn what_an_earlier_release_sealed_is_opened() {
-        let blob = hex::decode(SEALED).unwrap();
-        let opened = signal(&[7; 32], &blob, "offer", b"room");
-        assert_eq!(opened.as_deref(), Some("v=0"));
-        assert_eq!(signal(&[7; 32], &blob, "offer", b"moor"), None);
+        let vectors = crate::p2p::vectors();
+        let bytes = |name: &str| hex::decode(vectors["signal"][name].as_str().unwrap()).unwrap();
+        let (key, blob) = (bytes("key").try_into().unwrap(), bytes("sealed"));
+        let opened = signal(&key, &blob, "offer", b"room");
+        assert_eq!(opened.as_deref(), vectors["signal"]["sdp"].as_str());
+        assert_eq!(signal(&key, &blob, "offer", b"moor"), None);
     }
 
     #[test]
     fn what_is_too_short_to_be_sealed_opens_to_nothing() {
+        let key = rand::random();
         for length in 0..NONCE_LEN + 17 {
-            assert_eq!(signal(&[7; 32], &vec![0; length], "offer", b"room"), None);
+            assert_eq!(signal(&key, &vec![0; length], "offer", b"room"), None);
         }
     }
 }
