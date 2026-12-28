@@ -223,6 +223,8 @@ class Journal:
         atomic.writes(
             path,
             itertools.chain((_header(),), _compacted(past) if past is not None else ()),
+            # A new one is its user's alone, as the record beside it is.
+            mode=None if path.exists() else 0o600,
         )
         # Named on disk too, before anything kept in it is said to be kept.
         synced(path.parent)

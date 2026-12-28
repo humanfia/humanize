@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from typing import TYPE_CHECKING, Any, cast
 
@@ -84,6 +85,24 @@ def test_whole_lines_are_copied_as_they_land_and_the_rest_at_the_end(
     assert far.asked[-1][9:] == ["projects/-w/s1.jsonl", "4", "11"]
     tail.copy(["s1"], whole=True)
     assert copy.read_bytes() == b"one\ntwo\nthr"
+
+
+def test_a_copy_is_its_users_alone_and_one_there_keeps_its_mode(tmp_path: Path) -> None:
+    """The CLI may keep its own private there, whatever the umask would leave here."""
+    far = Far({"projects/-w/s1.jsonl": b"one\n", "projects/-w/s2.jsonl": b"one\n"})
+    new, there = (
+        tmp_path / "projects" / "-w" / f"{name}.jsonl" for name in ("s1", "s2")
+    )
+    there.parent.mkdir(parents=True)
+    there.touch()
+    there.chmod(0o640)
+    was = os.umask(0o002)
+    try:
+        _tail(far, tmp_path).copy(["s1", "s2"])
+    finally:
+        os.umask(was)
+    assert (new.read_bytes(), there.read_bytes()) == (b"one\n", b"one\n")
+    assert [one.stat().st_mode & 0o7777 for one in (new, there)] == [0o600, 0o640]
 
 
 def test_the_home_the_turn_was_given_is_the_one_read(tmp_path: Path) -> None:

@@ -810,7 +810,8 @@ async def test_a_duration_budget_is_a_deadline() -> None:
 
 @pytest.fixture
 def plain_writes(monkeypatch: pytest.MonkeyPatch) -> None:
-    def writes(at: Path, said: Iterable[bytes]) -> None:
+    def writes(at: Path, said: Iterable[bytes], *, mode: int | None = None) -> None:
+        del mode
         at.write_bytes(b"".join(said))
 
     monkeypatch.setattr(atomic, "writes", writes)
