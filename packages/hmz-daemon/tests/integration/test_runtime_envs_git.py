@@ -807,6 +807,84 @@ def test_a_grep_that_can_skip_binary_files_is_given_many_at_once(
     assert len(started.read_text().splitlines()) < 10
 
 
+def test_a_shell_that_warns_does_not_have_a_search_that_finds_nothing_refused(
+    any_grep: Path,
+) -> None:
+    work, shell = any_grep, any_grep.parent / "tools" / "sh"
+    shell.unlink()
+    shell.write_text('#!/bin/sh\necho "no such locale" >&2\nexec /bin/sh "$@"\n')
+    shell.chmod(0o755)
+    (work / "a.txt").write_text("needle\n")
+    said = {"env": "box", "pattern": "absent"}
+    box = {"box": cast("Any", Local(work))}
+
+    assert asyncio.run(envs.carried("hosts.env.grep", box, said)) == {
+        "matches": [],
+        "more": False,
+    }
+
+
+@pytest.mark.parametrize("any_grep", ["old", "short"], indirect=True)
+def test_a_search_with_no_find_to_list_the_files_is_refused(
+    any_grep: Path, loop: asyncio.AbstractEventLoop
+) -> None:
+    work = any_grep
+    (work / "a.txt").write_text("needle\n")
+    (work.parent / "tools" / "find").unlink()
+    box = {"box": cast("Any", Local(work))}
+    with pytest.raises(envs.EnvRefusal, match="no find") as refused:
+        asyncio.run(
+            envs.carried("hosts.env.grep", box, {"env": "box", "pattern": "needle"})
+        )
+    assert refused.value.code == 400
+
+    made = desk.Desk(post=_nothing, record=_nothing, guard=_nothing)
+    (env,) = made.refresh(
+        1, Holding(loop, [Held("work", "here", None, Browsing(work))]), going=True
+    )
+    with pytest.raises(desk.Refused, match="no find"):
+        made.asked("c1", "ada", "env.search", {"env": env["id"], "query": "needle"})
+
+
+@pytest.mark.parametrize("any_grep", ["old"], indirect=True)
+def test_a_grep_ended_by_a_signal_does_not_end_the_search_unsaid(
+    any_grep: Path, loop: asyncio.AbstractEventLoop
+) -> None:
+    work, tools = any_grep, any_grep.parent / "tools"
+    # Ends the first grep that is given files, and no other: `find` starts one for each lot.
+    (tools / "grep").rename(tools / "grep.real")
+    (tools / "grep").write_text(
+        f"""#!/bin/sh
+case "$*" in
+  *./*) (set -C; : >"{work.parent}/ended") 2>/dev/null && kill -s KILL "$$" ;;
+esac
+exec "{tools}/grep.real" "$@"
+"""
+    )
+    (tools / "grep").chmod(0o755)
+    (work / "a.txt").write_text("needle\n")
+    said = {"env": "box", "pattern": "needle"}
+    box = {"box": cast("Any", Local(work))}
+    with pytest.raises(envs.EnvRefusal, match="ended by signal 9"):
+        asyncio.run(envs.carried("hosts.env.grep", box, said))
+
+    # More names than one command line takes: the lots after the ended one are searched.
+    long = "n" * 200
+    for one in range(12000):
+        (work / f"{one}{long}").write_text("needle\n")
+    (work.parent / "ended").unlink()
+    found = asyncio.run(envs.carried("hosts.env.grep", box, said))
+    assert (len(found["matches"]), found["more"]) == (200, True)
+
+    made = desk.Desk(post=_nothing, record=_nothing, guard=_nothing)
+    (env,) = made.refresh(
+        1, Holding(loop, [Held("work", "here", None, Browsing(work))]), going=True
+    )
+    (work.parent / "ended").unlink()
+    found = made.asked("c1", "ada", "env.search", {"env": env["id"], "query": "needle"})
+    assert found["matches"]
+
+
 def test_a_path_that_reads_as_an_option_is_searched_as_a_path(
     any_grep: Path,
 ) -> None:

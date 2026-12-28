@@ -50,14 +50,18 @@ GREPS = (
 #: Searches as `hosts.env.grep` does, with no more lines than `$3`, grep alone being unable to
 #: stop early; then says grep's own exit status as the last line of stderr. The files a grep is
 #: given are those `find` lists, no link among them but the path asked for; the pattern is first
-#: tried on an empty line, and what cannot be written ends `find` too.
+#: tried on an empty line, and what cannot be written ends `find` too. A machine with no `find`
+#: says so, and so does a grep that a signal ends, the files after it searched all the same.
 _GREP = GREPS + (
     '{ if [ -n "$stays" ]; then grep -rnIsE "$named" -e "$1" -- "$2"; echo "$?" >&2; '
-    'elif echo | grep -E -e "$1" >/dev/null; [ "$?" -lt 2 ]; then '
+    'elif echo | grep -E -e "$1" >/dev/null; [ "$?" -ge 2 ]; then echo 2 >&2; '
+    "elif ! command -v find >/dev/null; then echo 'no find to list the files' >&2; echo 2 >&2; "
+    "else "
     'q=$1 named=$named find -H "./$2" -type f -exec sh -c '
     '\'grep -HnIsE "$named" -e "$q" -- "$@"; '
-    '[ "$?" -le 128 ] || kill -s PIPE "$PPID"\' sh {} + 2>/dev/null; echo 0 >&2; '
-    'else echo 2 >&2; fi; } | head -n "$3"'
+    'how=$?; [ "$how" -ne 141 ] || kill -s PIPE "$PPID"; '
+    '[ "$how" -le 128 ] || { echo "grep was ended by signal $((how - 128))" >&3; exit 2; }\' '
+    'sh {} + 3>&2 2>/dev/null && echo 0 >&2 || echo 2 >&2; fi; } | head -n "$3"'
 )
 
 #: A line found by a grep that ends a file's name with a colon: the name, the line, the text.

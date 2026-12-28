@@ -161,7 +161,8 @@ _FIND = (
 #: link is given the files `find` lists, and where it knows no long option, as BusyBox's does
 #: not, those of them that hold no NUL byte. A file's name ends with a NUL where the grep can
 #: end it so, and else with the colon. The tool is first asked of no file at all, and a query or
-#: a glob it cannot read ends the search there, its error said.
+#: a glob it cannot read ends the search there, its error said, as does a machine with no `find`
+#: for a grep that is to be given the files.
 #: Arguments: the query, `F` or `E`, `i` or `s`, the glob, and how many lines to print.
 _SEARCH = (
     "q=$1; how=$2; case_=$3; glob=$4; most=$5; set --; "
@@ -190,9 +191,10 @@ _SEARCH = (
     '[ "$case_" = i ] && set -- "$@" -i; '
     '[ -n "$glob" ] && set -- "$@" "--include=$glob"; '
     'grep "$@" -e "$q" -- . 2>/dev/null | head -n "$most"; '
-    'else [ "$case_" = i ] && how=${how}i; '
+    "else command -v find >/dev/null || { echo 'no find to list the files' >&2; exit 2; }; "
+    '[ "$case_" = i ] && how=${how}i; '
     'if [ "$named" = --null ]; then set -- \'grep "-HnI$how" --null -e "$q" -- "$@"; '
-    '[ "$?" -le 128 ] || kill -s PIPE "$PPID"\'; '
+    '[ "$?" -ne 141 ] || kill -s PIPE "$PPID"\'; '
     "else set -- 'for f do "
     'tr -d "\\000" <"$f" | cmp -s - "$f" && set -- "$@" "$f"; shift; done; '
     '[ "$#" -eq 0 ] || grep "-Hn$how" -e "$q" -- "$@"\'; fi; '
