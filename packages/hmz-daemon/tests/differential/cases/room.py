@@ -219,7 +219,24 @@ def kept_full(on: Side) -> None:
     keeping(on, client, shut.full)
 
 
-@case(drives=True, differs=_REFUSED)
+_UNREAD = "REQ-DAEMON-076: secrets that cannot be read are never listed as none"
+
+
+@case(
+    drives=True,
+    differs=_REFUSED
+    | {
+        r"/calls/15/error": (
+            _UNREAD,
+            (
+                r'\{"code": -32603, "message": "Something went wrong here: '
+                rf"The secrets could not be read: {_NO}"
+                r'"\}'
+            ),
+        ),
+        r"/calls/15/result": ("the same", _ABSENT),
+    },
+)
 def kept_unread(on: Side) -> None:
     """The files of settings, accounts and secrets cannot be read, though replaced they could be."""
     client, shut = _kept(on), Shut(on)

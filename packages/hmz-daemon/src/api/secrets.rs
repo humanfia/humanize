@@ -29,7 +29,7 @@ async fn kept(
 }
 
 async fn list(ask: Ask) -> RpcResult {
-    kept(ask, |_, secrets| Ok(secrets.listed())).await
+    kept(ask, |_, secrets| secrets.listed()).await
 }
 
 async fn generate(ask: Ask) -> RpcResult {

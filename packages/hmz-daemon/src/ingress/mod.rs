@@ -228,7 +228,7 @@ mod tests {
             assert!(closed.is_ok(), "{device} is still connected");
             assert_eq!(answered, "");
         }
-        let listed = app.part::<Secrets>().listed();
+        let listed = app.part::<Secrets>().listed().unwrap();
         assert!(
             listed[0]["used"].is_null(),
             "no session was admitted: {listed}"
@@ -272,7 +272,7 @@ mod tests {
         assert!(early.is_err(), "answered before the secret was used");
         frees.send(()).unwrap();
         assert_eq!(ours.read_u8().await.unwrap(), b'{');
-        let listed = secrets.listed();
+        let listed = secrets.listed().unwrap();
         assert!(listed[0]["used"].is_string(), "{listed}");
         admits.await.unwrap().unwrap();
         stalling.join().unwrap();

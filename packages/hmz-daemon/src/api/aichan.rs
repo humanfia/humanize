@@ -179,9 +179,15 @@ async fn recorded(app: &Arc<DaemonApp>, record: &str) -> Option<String> {
     ))
 }
 
+/// Every conversation, or why they cannot be read.
+fn all(ask: &Ask) -> Result<Vec<Entry>, RpcError> {
+    let all = aichan::kept(&ask.app).all();
+    all.map_err(|why| RpcError::internal(format!("{why:#}.")))
+}
+
 async fn list(ask: Ask) -> RpcResult {
     let mut listed = Vec::new();
-    for mut one in aichan::kept(&ask.app).all().into_iter().rev() {
+    for mut one in all(&ask)?.into_iter().rev() {
         let state = match hosted(&ask.app, &one) {
             None => "folded",
             Some(host) if turning(&host.status().await) => "running",
@@ -219,8 +225,9 @@ async fn list(ask: Ask) -> RpcResult {
 /// The conversation a call names by its `id`.
 fn held(ask: &Ask) -> Result<Entry, RpcError> {
     let of = ask.params["id"].as_i64().unwrap_or(0);
-    let mut all = aichan::kept(&ask.app).all().into_iter();
-    let found = all.find(|one| i64::try_from(store::ident(one)) == Ok(of));
+    let found = all(ask)?
+        .into_iter()
+        .find(|one| i64::try_from(store::ident(one)) == Ok(of));
     found.ok_or_else(|| RpcError::not_found(format!("There is no Ai-chan #{of}.")))
 }
 

@@ -1512,7 +1512,7 @@ async fn a_conversation_not_made_as_the_daemon_goes_leaves_no_runner() {
         !lock(&hosts.state).waiting.is_empty()
     })
     .await;
-    let made = kept.all().remove(0);
+    let made = kept.all().unwrap().remove(0);
     let text = |name: &str| made[name].as_str().unwrap().to_owned();
     let (workspace, slot) = (text("workspace"), text("slot"));
     let (far, mut asked) = daemon.dialled(&workspace, &slot);
@@ -1523,7 +1523,7 @@ async fn a_conversation_not_made_as_the_daemon_goes_leaves_no_runner() {
     far.closed().await;
     drop(start);
     assert!(said.await.unwrap().is_err());
-    assert!(kept.all().is_empty());
+    assert!(kept.all().unwrap().is_empty());
 
     let app = DaemonApp::new(Places::under(daemon.root.path()));
     let next = Daemon { app, ..daemon };
