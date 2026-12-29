@@ -102,7 +102,7 @@ When you mark a role away, its waiting question is withdrawn and the flow contin
 
 ## In the terminal
 
-In `hmz`, questions appear in the transcript: the prompt, its context blocks, and either numbered preset answers or `Form of N fields · Enter opens it`.
+In `hmz tui`, questions appear in the transcript: the prompt, its context blocks, and either numbered preset answers or `Form of N fields · Enter opens it`.
 
 ![The terminal interface: Ship this change?, the agent's note, a diff, a table of checks, and the line saying it is a form of 2 fields that Enter opens](/shots/user-questions-terminal.svg)
 

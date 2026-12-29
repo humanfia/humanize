@@ -62,7 +62,7 @@ class Hmz:
 | `backups` | `Backups` | [Backup targets](#backups). Internal type. |
 | `daemons` | `Registry` | Recorded remote daemons: `all()`, `find(name)`, `write(name, fields, replace=False)`, `remove(name)`, `offered()`, `imported(wanted)`. Internal type. |
 
-`workspace` and `home` are computed on each access. The remaining properties are created on first access and cached.
+`workspace` is computed on each access. The remaining properties are created on first access and cached.
 
 | Method | Returns | What it does |
 | --- | --- | --- |

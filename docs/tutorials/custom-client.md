@@ -1,12 +1,12 @@
 ---
 title: Write a client in another language
-description: Talk to the Humanize daemon from a Node script with no dependencies, by running hmz daemon connect --stdio and speaking JSON-RPC over its lines.
+description: Talk to the Humanize daemon from a Node script with no dependencies, by running hmz connector stdio and speaking JSON-RPC over its lines.
 ---
 
 # Write a client in another language
 
 Write a small Node script that talks to the Humanize daemon the way Humanize Desktop does: it
-runs `hmz daemon connect --stdio`, says hello, asks what the daemon serves, reads the epics of
+runs `hmz connector stdio`, says hello, asks what the daemon serves, reads the epics of
 a folder, and prints the notifications of a workspace it attaches to. Then point the same
 script at a daemon on another machine.
 
@@ -15,13 +15,13 @@ use the SDK instead: see [Drive Humanize from Python](drive-from-python.md).
 
 ## What you need
 
-- Humanize installed, so that `hmz` is on your `PATH`. See [Install and update](../user/install.md).
+- Humanize installed with its `stdio` connector (`'hmz[stdio]'`), so that `hmz` is on your `PATH`. See [Install and update](../user/install.md).
 - Node 18 or newer. The script uses only Node's own modules.
 - A project folder. This tutorial uses `~/shop`.
 
 ## 1. Start the pipe to the daemon
 
-`hmz daemon connect --stdio` carries its standard input and output to this machine's daemon,
+`hmz connector stdio` carries its standard input and output to this machine's daemon,
 and starts the daemon if none runs. With `--route`, it reaches the daemon of another machine
 instead (step 7).
 
@@ -34,7 +34,7 @@ import { createInterface } from 'node:readline'
 // Which daemon, and which of its folders. With no route: this machine's daemon.
 const [route, workspace = process.cwd()] = process.argv.slice(2)
 
-const args = ['daemon', 'connect', '--stdio']
+const args = ['connector', 'stdio']
 if (route) args.push('--route', route)
 const hmz = spawn('hmz', args, { stdio: ['pipe', 'pipe', 'inherit'] })
 if (process.env.SHOP_SECRET) {
@@ -191,20 +191,21 @@ git; yours prints the version you installed.
 ## 7. Reach another machine
 
 Give the script a [route](../reference/daemon.md#routes) and it reaches another daemon. The script
-does not change: `hmz daemon connect --stdio --route` opens the route, and your lines go
+does not change: `hmz connector stdio --route` opens the route, and your lines go
 through it. The workspace is a folder on that daemon's machine, so pass it too.
 
-Over SSH, the route is trusted and needs nothing more. `hmz` must be installed on the host:
+Over SSH, the route is trusted and needs nothing more. `'hmz[stdio]'` must be installed on the host:
 
 ```sh
 node client.mjs ssh://alex@studio /home/alex/shop
 ```
 
 Over TCP, the route is wrapped in TLS 1.3 keyed by a named secret of that daemon. On
-`studio`, listen on a port, then make a secret for your client from another terminal there:
+`studio`, where `'hmz[tcp]'` is installed, listen on a port, then make a secret for your client
+from another terminal there:
 
 ```sh
-hmz daemon serve --listen tcp://0.0.0.0:41817
+hmz serve --listen tcp://0.0.0.0:41817
 ```
 
 ```sh
@@ -249,7 +250,7 @@ answers what it answered the first time, and does not do it twice.
 
 ## What you did
 
-- Ran `hmz daemon connect --stdio` and skipped to its `{"hmz":"stdio/1"}` line.
+- Ran `hmz connector stdio` and skipped to its `{"hmz":"stdio/1"}` line.
 - Called `session.hello` first, with your protocol version and the kind `sdk`.
 - Listed the daemon's methods with `rpc.discover` and read epics with `runs.list`.
 - Attached to a workspace and printed its `epic.event` notifications until `live`.

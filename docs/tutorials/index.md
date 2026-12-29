@@ -37,7 +37,7 @@ Plug your own pieces into Humanize.
 
 - [Plug in your own env driver](custom-env-driver.md): write a driver that gives each environment a fresh directory, check a runtime of it and run a flow there.
 - [Plug in your own coding agent CLI](custom-harness-driver.md): write a harness driver for a CLI Humanize does not know, put it in a project and run a flow through it.
-- [Write a client in another language](custom-client.md): speak to the daemon over `hmz daemon connect --stdio` from a Node script with no dependencies.
+- [Write a client in another language](custom-client.md): speak to the daemon over `hmz connector stdio` from a Node script with no dependencies.
 
 ## Next
 

@@ -144,7 +144,7 @@ Drag across the transcript to copy from press to release. Double-click to copy a
 By default, the interface uses the web page's colours: dark, or light where your terminal reports a white background in `COLORFGBG`. Set `TEXTUAL_THEME` to use another theme instead:
 
 ```sh
-TEXTUAL_THEME=nord hmz
+TEXTUAL_THEME=nord hmz tui
 ```
 
 `TEXTUAL_THEME=terminal` uses your terminal's own 16 colours and background. Unknown theme names are ignored. Set `NO_COLOR=1` for the terminal's own colours too. See [Themes and language](themes.md).

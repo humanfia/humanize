@@ -211,7 +211,7 @@ While the epic runs, open the **Epic** panel and click **Open its 3 environments
 
 ### In the terminal
 
-In `hmz`, run `/flow @local/tested`. The configuration sheet shows one row per agent role and per `Env` role; open **reports** to set its location.
+In `hmz tui`, run `/flow @local/tested`. The configuration sheet shows one row per agent role and per `Env` role; open **reports** to set its location.
 
 ![The terminal's sheet for the tested flow: a coder row with its agent, and a reports row marked environment and not set](/shots/builder-environments-terminal.svg)
 

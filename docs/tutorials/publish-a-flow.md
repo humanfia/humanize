@@ -188,7 +188,7 @@ Open the **Flowverses** tab, select `team`, pick `v0.1.0` in the version list ne
 
 ## 7. Manage flows in the terminal
 
-In `hmz`, run `/flow` and press <kbd>enter</kbd>.
+In `hmz tui`, run `/flow` and press <kbd>enter</kbd>.
 
 1. Press <kbd>tab</kbd> to reach the buttons, then press <kbd>enter</kbd> on **Browse Flowverses**.
 2. Press <kbd>tab</kbd> and press <kbd>enter</kbd> on **Add flowverse…**.

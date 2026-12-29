@@ -151,7 +151,7 @@ await human.show((Markdown(text="The coder is done. Running the checks."),), ses
 
 ## See the question
 
-Start the flow in the app or `hmz` to see questions appear as the flow runs. See [Answer a flow's questions](../user/questions.md) for how to respond.
+Start the flow in the app or `hmz tui` to see questions appear as the flow runs. See [Answer a flow's questions](../user/questions.md) for how to respond.
 
 ### In the app
 

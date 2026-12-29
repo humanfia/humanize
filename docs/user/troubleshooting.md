@@ -86,7 +86,7 @@ Every error in the launch window has a **Documentation** button. See [Humanize D
 | What you see | Cause | Fix |
 | --- | --- | --- |
 | `… the daemon cannot be reached: <why>`, or `… the controller cannot be reached: <why>` | The daemon did not start, or stopped answering. | Read `daemon.log` for the reason. |
-| `hmz: the runs on this machine are held by an older Humanize (pid <pid>); stop it with that version` | You updated `hmz` while a daemon of the old version was still running. | Let its runs finish or stop them, run `kill <pid>`, then run `hmz` again. |
+| `hmz: the runs on this machine are held by an older Humanize (pid <pid>); stop it with that version` | You updated `hmz` while a daemon of the old version was still running. | Let its runs finish or stop them, run `kill <pid>`, then run your command again. |
 | `… held for frontends by a newer Humanize …` | The daemon is newer than the `hmz` you ran. | Run the newer `hmz`, or update this one: see [Install and update](install.md). |
 | `<name> did not accept this secret.` | The secret you typed for that daemon was rotated or revoked there, mistyped, or the address now reaches another machine. | Run `hmz secret list` on that machine. Make or rotate a secret there with `hmz secret create <name>` or `hmz secret rotate <name>`, then edit the daemon here and type the new secret. |
 | `<route> needs the secret of the daemon it reaches.` | A `tcp` or `p2p` route was saved with no secret, as one an earlier release kept is. | Edit the daemon and type a secret of it, made on that machine with `hmz secret create <name>`. |
@@ -105,13 +105,13 @@ SSH connections never prompt for a password and never accept an unknown host key
 2. If it prompts for a password or fails authentication, add your public key to the remote machine or load it into `ssh-agent`.
 3. If it rejects an unknown host key, connect once interactively (`ssh <host>`) to verify and record the host key, then click **Connect** in **Settings → Daemons**.
 4. If the remote machine is missing `hmz`, click **Connect** and choose **Install** in the dialog, or install `hmz` manually on that host.
-5. If `hmz` on the remote machine is too old (no `daemon` command), update it there to match your local build, then click **Connect**.
+5. If `hmz` on the remote machine is too old (no `hmz connector stdio`), update it there to match your local build, then click **Connect**.
 
 ### TCP and Tailscale failures {#tcp-and-tailscale-failures}
 
 A `tcp://host:port` route connects directly to a daemon listener using TLS 1.3 keyed by a secret. Tailscale connections use this same `tcp://` route with the machine's MagicDNS name or `100.x.y.z` Tailscale IP.
 
-1. On the remote machine, confirm `hmz daemon serve` is running with a matching `--listen tcp://<address>:<port>` flag or `listen` setting in `settings.toml`.
+1. On the remote machine, confirm `hmz serve` is running with a matching `--listen tcp://<address>:<port>` flag or `listen` setting in `settings.toml`.
 2. Confirm at least one secret exists on the remote machine (`hmz secret list`); create one with `hmz secret create <name>` if the list is empty.
 3. Verify the port is reachable from this machine (for example, `nc -vz <host> <port>`).
 4. For Tailscale:
@@ -127,7 +127,7 @@ See [Over Tailscale](daemons.md#over-tailscale) for setup steps.
 
 A `p2p` route locates the remote daemon through public signalling services and connects over a WebRTC data channel encrypted with the shared secret.
 
-1. On the remote machine, confirm `hmz daemon serve` is running with `p2p` enabled (via `--listen p2p` or `listen = ["p2p"]` in `settings.toml`).
+1. On the remote machine, confirm `hmz serve` is running with `p2p` enabled (via `--listen p2p` or `listen = ["p2p"]` in `settings.toml`).
 2. Confirm at least one secret exists (`hmz secret list`) and that the saved secret in **Settings → Daemons** matches it.
 3. Verify both machines have outbound access to public signalling services and allow WebRTC traffic (restrictive corporate firewalls or symmetric NATs can block direct connections).
 4. If the connection times out after 30 seconds, click **Connect** to retry or add a fallback `ssh://` or `tcp://` route under **Edit → Routes**.

@@ -82,7 +82,7 @@ Click the daemon bar at the bottom of the sidebar and pick another machine. The 
 
 ### List epics
 
-Run `/epics` in `hmz` to list the current directory's epics, newest first. You can open `/epics` even while an epic is running.
+Run `/epics` in `hmz tui` to list the current directory's epics, newest first. You can open `/epics` even while an epic is running.
 
 Each row shows the start time, flow, task, agents, spend, output tokens, duration and session count, and `backed up to` with the backup targets that hold it. If an epic did not finish normally, the row shows `failed`, `stopped`, `unfinished` or `still going`. It shows `resumable` when you can pick it up, and `●` when you were notified about it and have not opened it yet.
 

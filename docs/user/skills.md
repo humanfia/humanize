@@ -56,7 +56,7 @@ Every other CLI gets the line as typed. Antigravity expands a `/name` line itsel
 
 ### In the terminal
 
-In `hmz`, type the same prefix in a chat. After `/`, the CLI's commands and skills follow Humanize's own; after `$`, skills come before flows.
+In `hmz tui`, type the same prefix in a chat. After `/`, the CLI's commands and skills follow Humanize's own; after `$`, skills come before flows.
 
 ![The terminal interface after /p is typed in a chat: /prefer, then /price-check marked a skill](/shots/user-skills-terminal.svg)
 

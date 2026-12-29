@@ -62,7 +62,7 @@ If no flow is installed, the page shows `No flow installed yet.` and a button fo
 
 ## In the terminal {#in-the-terminal}
 
-Type `/flow @local/review_loop` in `hmz` and press <kbd>enter</kbd> to open the flow's setup page. Type plain `/flow` to list installed flows first.
+Type `/flow @local/review_loop` in `hmz tui` and press <kbd>enter</kbd> to open the flow's setup page. Type plain `/flow` to list installed flows first.
 
 ![The page of a flow in the terminal interface: a row for each role, Parameters, Budget, profiling and Backup](/shots/user-epics-roles.svg)
 

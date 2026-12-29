@@ -102,7 +102,7 @@ Humanize handles these commands itself and never passes them to the CLI.
 
 ## In the terminal
 
-In `hmz`, chats use the same four prefixes. Type `/` to open a list of up to ten rows above the prompt, showing Humanize commands first and CLI commands second. Type more letters to filter the list, use <kbd>↑</kbd> <kbd>↓</kbd> to move, press <kbd>tab</kbd> or <kbd>enter</kbd> to select a row, or press <kbd>esc</kbd> to hide the list.
+In `hmz tui`, chats use the same four prefixes. Type `/` to open a list of up to ten rows above the prompt, showing Humanize commands first and CLI commands second. Type more letters to filter the list, use <kbd>↑</kbd> <kbd>↓</kbd> to move, press <kbd>tab</kbd> or <kbd>enter</kbd> to select a row, or press <kbd>esc</kbd> to hide the list.
 
 ![The terminal interface in a chat: a slash lists Humanize's commands, /re adds Claude Code's /release-notes and /review, and a !git status line prints its output](/shots/user-chat-input-terminal.svg)
 

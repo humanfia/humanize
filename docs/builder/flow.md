@@ -180,7 +180,7 @@ A name finds only your own flows and installed flows. If you name an uninstalled
 
 ### In the terminal
 
-1. Type `/flow @local/tidy:main` in `hmz`.
+1. Type `/flow @local/tidy:main` in `hmz tui`.
 2. Assign an agent to `coder`, set the parameters and budget, and select **Save**.
 3. Type `/flow @local/tidy:main <task>` to start the run.
 

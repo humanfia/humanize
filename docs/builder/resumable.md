@@ -86,7 +86,7 @@ Keys must be strings. Values must be JSON-serializable or sessions; anything els
 
 ### In the app and the terminal
 
-Click **Resume** on the epic's page, or type `/resume` in `hmz` while the flow is on the screen. Both are offered only when an epic can be resumed. See [Resume a run](../user/resuming.md).
+Click **Resume** on the epic's page, or type `/resume` in `hmz tui` while the flow is on the screen. Both are offered only when an epic can be resumed. See [Resume a run](../user/resuming.md).
 
 ### From the command line
 
