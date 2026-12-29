@@ -39,6 +39,7 @@ from tests.support.doubles_daemon import (
     until,
     written,
 )
+from tests.support.homes import setting
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -212,17 +213,18 @@ def test_a_runner_that_died_with_no_daemon_is_settled_by_the_next_one(
 
 @pytest.fixture
 def sooner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Has every runner started from here mark its record as used at each tick, not hourly.
+    """Has what is done hourly or daily done at each tick, by daemons and runners started here.
 
-    Told as `folds` tells a host process, through a `sitecustomize` of its own.
+    A runner marks its record as used, and a daemon asks which release is the newest. Told as
+    `folds` tells a host process, through a `sitecustomize` of its own.
     """
     at = tmp_path / "sooner"
     at.mkdir()
     (at / "sitecustomize.py").write_text(
         "import sys\n"
         "if 'hmz.daemon.detached' in sys.orig_argv:\n"
-        "    from hmz.daemon import carrying\n"
-        "    carrying._RETOUCH = 0.0\n"
+        "    from hmz.daemon import carrying, routing\n"
+        "    carrying._RETOUCH = routing._REFETCH = 0.0\n"
     )
     monkeypatch.setenv("PYTHONPATH", str(at))
 
@@ -281,4 +283,40 @@ def test_a_runner_makes_no_directory_where_its_own_is_gone_and_is_found_again(
     shutil.rmtree(runtime)
     _ended(held.pid)
     _ended(third)
+    assert not temporary.exists()
+
+
+@pytest.mark.usefixtures("sooner")
+def test_a_daemon_makes_no_directory_where_its_own_is_gone(
+    workspace: Path, tmp_path: Path
+) -> None:
+    newest = tmp_path / "newest.json"
+    newest.write_text('{"info": {"version": "1.0.0"}}')
+    setting("releases", value=str(newest))
+    held = local.host()
+    _going(held)
+    kept = where.at() / "releases.json"
+    for _ in range(2):
+        assert until(kept.exists), (
+            "it asks again and again while its directory is there"
+        )
+        kept.unlink()
+    assert until(kept.exists)
+    daemon = where.held(where.at())["pid"]
+
+    # All at once, so that nothing is asked while half of it is there.
+    runtime = where.at().parent
+    runtime.rename(runtime.with_name("gone"))
+    temporary = machine_path()
+    ends = time.monotonic() + 3
+    while time.monotonic() < ends:
+        assert not temporary.exists()
+        time.sleep(0.05)
+    assert where.alive(daemon)
+
+    (workspace / "go").touch()
+    (ran,) = epic.epics(workspace)
+    assert until(lambda: not epic.going(ran))
+    _ended(held.pid)
+    _ended(daemon)
     assert not temporary.exists()
