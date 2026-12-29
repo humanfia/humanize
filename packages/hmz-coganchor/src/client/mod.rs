@@ -974,20 +974,13 @@ pub async fn pull_state(edge: &Edge, into: &[std::path::PathBuf]) -> Result<u64,
 /// of its own beside it, renamed over it with `said`'s mode and mtime.
 fn landed(at: &std::path::Path, data: &[u8], said: &Meta) -> Result<(), RemoteError> {
     use std::io::Write as _;
-    use std::os::unix::fs::PermissionsExt as _;
     let failed = |error: io::Error| RemoteError::from_io(&error, None);
     std::fs::create_dir_all(at.parent().unwrap_or(std::path::Path::new("/"))).map_err(failed)?;
     let landing = Landing::in_place(at).map_err(failed)?;
-    let (temp, mut file) = landing.spare()?;
     let mode = (said.get("mode").and_then(Value::as_u64)).map(|mode| mode as u32);
-    let written = (|| {
-        if mode.is_some() {
-            // Nobody else's to read before it has the mode of what it is.
-            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        }
-        file.write_all(data)
-    })();
-    if let Err(error) = written {
+    // Nobody else's to open before it has the mode of what it is.
+    let (temp, mut file) = landing.spare(if mode.is_some() { 0o600 } else { 0o666 })?;
+    if let Err(error) = file.write_all(data) {
         landing.discard(&temp);
         return Err(failed(error));
     }
@@ -1003,7 +996,7 @@ mod tests {
     /// leaves nothing beside it.
     #[test]
     fn a_pulled_file_lands_as_an_object_put_does() {
-        use std::os::unix::fs::{MetadataExt as _, symlink};
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
         let dir = tempfile::tempdir().unwrap();
         let (deep, other) = (dir.path().join("deep"), dir.path().join("other"));
         std::fs::create_dir(&deep).unwrap();
@@ -1026,6 +1019,13 @@ mod tests {
         landed(&deep.join("taken"), b"lost", &said).unwrap_err();
         assert_eq!(std::fs::read_dir(&deep).unwrap().count(), before);
         assert!(landed(&deep.join("new/log"), b"kept", &said).is_ok());
+
+        // A directory that may be written but not listed is one to land in all the same.
+        let listed = |mode| std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(deep.join("new"), listed(0o300)).unwrap();
+        let unlisted = landed(&deep.join("new/other"), b"kept", &said);
+        std::fs::set_permissions(deep.join("new"), listed(0o700)).unwrap();
+        unlisted.unwrap();
     }
 
     #[test]
