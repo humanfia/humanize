@@ -118,6 +118,7 @@ transcript = projects / f"{session}.jsonl"
 # where Claude Code keeps its sign-in, by the variable that keeps it there.
 kept = os.environ.get("CLAUDE_SECURESTORAGE_CONFIG_DIR")
 own = home if kept is None else pathlib.Path(kept or pathlib.Path.home() / ".claude")
+own.mkdir(parents=True, exist_ok=True)
 with (own / "standin.log").open("a") as log:
     log.write(json.dumps({"argv": argv, "cwd": os.getcwd(), "session": session}) + "\n")
 spent = {"in": 0, "out": 0}
