@@ -27,9 +27,27 @@ if TYPE_CHECKING:
 ELSEWHERE = "https://elsewhere.example/v1"
 
 #: Where each CLI would send a key.
-ADDRESSES = ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "XAI_BASE_URL")
+ADDRESSES = (
+    "ANTHROPIC_BASE_URL",
+    "AZURE_OPENAI_BASE_URL",
+    "AZURE_OPENAI_RESOURCE_NAME",
+    "FUGU_BASE_URL",
+    "MOONSHOT_BASE_URL",
+    "OPENAI_BASE_URL",
+    "SAKANA_BASE_URL",
+    "XAI_BASE_URL",
+)
 
-KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN", "OPENAI_API_KEY", "XAI_API_KEY")
+KEYS = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_OAUTH_TOKEN",
+    "AZURE_OPENAI_API_KEY",
+    "FUGU_API_KEY",
+    "MOONSHOT_API_KEY",
+    "OPENAI_API_KEY",
+    "SAKANA_API_KEY",
+    "XAI_API_KEY",
+)
 
 #: The agent of each CLI, and what it is set to.
 AGENTS: dict[str, tuple[type[AgentBase], type[AgentConfig]]] = {
@@ -67,6 +85,11 @@ def _started(
     ("cli", "model", "way", "key", "without"),
     [
         ("omp", "xai/grok-4", "xai-key", "XAI_API_KEY", "XAI_BASE_URL"),
+        ("omp", "azure/gpt-5", "env", "AZURE_OPENAI_API_KEY", "AZURE_OPENAI_BASE_URL"),
+        ("omp", "azure/gpt-5", "env", "AZURE_OPENAI_API_KEY", "AZURE_OPENAI_RESOURCE_NAME"),
+        ("omp", "moonshot/kimi-k2.5", "env", "MOONSHOT_API_KEY", "MOONSHOT_BASE_URL"),
+        ("omp", "sakana/fugu", "env", "SAKANA_API_KEY", "SAKANA_BASE_URL"),
+        ("omp", "sakana/fugu", "env", "FUGU_API_KEY", "FUGU_BASE_URL"),
         (
             "omp",
             "anthropic/claude-sonnet-4-5",

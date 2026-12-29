@@ -103,7 +103,9 @@ PROFILE = Profile(
     # omp is signed in to; one given a provider runs on that provider's key. Every
     # variable omp reads a key or a cloud's account out of is hushed for the second, so
     # that a key left in a shell is not the account a turn quietly runs as -- these are
-    # the ones its provider table and `--help` name.
+    # the ones its provider table and `--help` name -- and every address it would send one of
+    # those keys to instead of the vendor. `OPENAI_BASE_URL` is none of them: it reads that
+    # one only for a model with no address of its own, and each of its models has one.
     ambient=(
         "ABLITERATION_API_KEY",
         "AIAND_API_KEY",
@@ -121,6 +123,8 @@ PROFILE = Profile(
         "AWS_REGION",
         "AWS_SECRET_ACCESS_KEY",
         "AZURE_OPENAI_API_KEY",
+        "AZURE_OPENAI_BASE_URL",
+        "AZURE_OPENAI_RESOURCE_NAME",
         "BAILIAN_TOKEN_PLAN_API_KEY",
         "BASETEN_API_KEY",
         "BIGMODEL_API_KEY",
@@ -141,6 +145,7 @@ PROFILE = Profile(
         "FIREWORKS_API_KEY",
         "FOUNDRY_BASE_URL",
         "FUGU_API_KEY",
+        "FUGU_BASE_URL",
         "GEMINI_API_KEY",
         "GITLAB_TOKEN",
         "GMI_API_KEY",
@@ -164,6 +169,7 @@ PROFILE = Profile(
         "MISTRAL_API_KEY",
         "MODEL_API_KEY",
         "MOONSHOT_API_KEY",
+        "MOONSHOT_BASE_URL",
         "NANO_GPT_API_KEY",
         "NOVITA_API_KEY",
         "NVIDIA_API_KEY",
@@ -179,6 +185,7 @@ PROFILE = Profile(
         "QWEN_OAUTH_TOKEN",
         "QWEN_PORTAL_API_KEY",
         "SAKANA_API_KEY",
+        "SAKANA_BASE_URL",
         "SILICONFLOW_API_KEY",
         "SILICONFLOW_CN_API_KEY",
         "SYNTHETIC_API_KEY",
