@@ -253,6 +253,7 @@ jobs:
               - packages/hmz-coganchor/src/**
               - packages/hmz-connector/src/**
               - packages/hmz-desktop/src-tauri/src/**
+              - packages/hmz-desktop/scripts/build-dmg.py
               - packages/hmz-desktop/src-tauri/tauri.conf.json
               - packages/hmz-cli/scripts/cli_reference.py
               - packages/hmz-flowrt/scripts/wire_shapes.py

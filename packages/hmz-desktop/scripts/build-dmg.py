@@ -199,6 +199,24 @@ def _force_detach_device(device: str) -> None:
     )
 
 
+def _user_keychains() -> list[str]:
+    """List the keychains on the user's search list, first to last."""
+    listed = subprocess.run(
+        ["security", "list-keychains", "-d", "user"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return [line.strip().strip('"') for line in listed.splitlines() if line.strip()]
+
+
+def _search_keychains(keychains: list[str]) -> None:
+    """Make these the user's search list."""
+    subprocess.run(
+        ["security", "list-keychains", "-d", "user", "-s", *keychains], check=True
+    )
+
+
 def _sign_dmg(dmg_path: Path, identity: str, work_dir: Path) -> None:
     """Code-sign a DMG, importing `APPLE_CERTIFICATE` into a temp keychain if present."""
     cert_b64 = os.environ.get("APPLE_CERTIFICATE", "").strip()
@@ -214,6 +232,9 @@ def _sign_dmg(dmg_path: Path, identity: str, work_dir: Path) -> None:
     p12_path = work_dir / "signing-cert.p12"
     keychain_path = work_dir / "build-dmg.keychain-db"
 
+    # `codesign` finds a certificate only in a keychain that is searched, even in the one it is
+    # told of by `--keychain`.
+    searched = _user_keychains()
     p12_path.write_bytes(base64.b64decode(cert_b64))
     subprocess.run(
         ["security", "create-keychain", "-p", keychain_password, str(keychain_path)],
@@ -269,6 +290,7 @@ def _sign_dmg(dmg_path: Path, identity: str, work_dir: Path) -> None:
             ],
             check=True,
         )
+        _search_keychains([*searched, str(keychain_path)])
         subprocess.run(
             [
                 "codesign",
@@ -289,6 +311,7 @@ def _sign_dmg(dmg_path: Path, identity: str, work_dir: Path) -> None:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        _search_keychains(searched)
 
 
 def _notarize_dmg(dmg_path: Path) -> None:
