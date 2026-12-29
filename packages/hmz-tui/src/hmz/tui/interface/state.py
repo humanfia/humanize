@@ -549,6 +549,12 @@ class _State(App[None]):
         #: The lines typed here into the chat on the screen that its host has yet to tell
         #: of, oldest first: what it tells of them is not drawn a second time.
         self._typed: list[str] = []
+        #: Those of them that are not on the transcript being read, which was turned to since:
+        #: put there once what its host held has all been told, or as it tells of them before.
+        self._undrawn: list[str] = []
+        #: What was said in the chat on the screen before its agent had a conversation to say it
+        #: in, and by whom, as its host told it: put in that one as it opens.
+        self._said_ahead: list[tuple[str, str]] = []
         #: What the runs have said and the screen has not taken yet, oldest first, and
         #: whether the screen has been asked to take it.
         self._arriving = threading.Lock()

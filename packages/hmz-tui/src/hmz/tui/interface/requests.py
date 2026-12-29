@@ -85,6 +85,15 @@ class Requests:
         """Says a chat has begun: its host takes what it is asked, though it opens still."""
         self._waiting.put(place)
 
+    def held(self, place: Place, slot: str) -> None:
+        """Says a chat asked to start is held by another host, where what waits for it is said.
+
+        Args:
+          place: Where it was asked to start.
+          slot: The slot of the host holding it, of the same daemon and workspace.
+        """
+        self._waiting.put(lambda: self._holds(place, slot))
+
     def asks(self, does: Callable[[Asked], None]) -> None:
         """Asks each request put in, until there are no more.
 
@@ -130,6 +139,17 @@ class Requests:
                 self.put(lambda: self._opened(place, asked, does))
 
         threading.Thread(target=opens, daemon=True, name="humanize-opens").start()
+
+    def _holds(self, place: Place, slot: str) -> None:
+        """Has what waits for a chat asked of the host holding it."""
+        if (opening := self._opening.get(place)) is None:
+            return
+        opening[1][:] = [
+            one._replace(request={**one.request, "slot": slot})
+            if isinstance(one, Asked)
+            else one
+            for one in opening[1]
+        ]
 
     def _opened(self, place: Place, by: Asked, does: Callable[[Asked], None]) -> None:
         """Asks what waited for `by`, in order, where it is still waited for."""
