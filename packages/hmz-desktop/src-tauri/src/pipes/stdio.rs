@@ -273,7 +273,7 @@ echo "daemon: $daemon"
 "#;
 
 /// The uv fetched where the host has none: the one `hmz` itself pins.
-const UV: &str = "0.12.24";
+const UV: &str = "0.13.17";
 
 /// What follows the install of a release the app did not pick: one with no `hmz connector
 /// stdio` is removed again, and said to be too old.
