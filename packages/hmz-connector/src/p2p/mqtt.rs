@@ -130,16 +130,22 @@ impl Mqtt {
             .map_err(|e| anyhow!("{host}: publish failed: {e}"))?;
 
         loop {
-            match eventloop.poll().await {
-                Ok(Event::Incoming(Incoming::Publish(msg))) => {
-                    let payload = msg.payload.to_vec();
-                    if opens(&payload) {
-                        let _ = client.disconnect().await;
-                        return Ok(payload);
-                    }
+            // A broker that ends as it answers is told of by its end alone: what was read before
+            // that is left in the state.
+            let (events, ended) = match eventloop.poll().await {
+                Ok(event) => ([event].into(), None),
+                Err(why) => (std::mem::take(&mut eventloop.state.events), Some(why)),
+            };
+            for event in events {
+                if let Event::Incoming(Incoming::Publish(msg)) = event
+                    && opens(&msg.payload)
+                {
+                    let _ = client.disconnect().await;
+                    return Ok(msg.payload.to_vec());
                 }
-                Ok(_) => {}
-                Err(why) => bail!("{host}: {why}"),
+            }
+            if let Some(why) = ended {
+                bail!("{host}: {why}");
             }
         }
     }

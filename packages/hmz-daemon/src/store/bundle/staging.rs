@@ -15,6 +15,7 @@ use crate::epic::{
 use crate::places::Places;
 use crate::store::artifacts::ARTIFACTS;
 use crate::store::epics::{self, Kind, name_of};
+use crate::walking::walk;
 
 /// Why an epic is not brought in.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -314,7 +315,7 @@ fn settles(epic: &Path, beside: &Path) -> Result<(), String> {
         if !source.is_dir() || !target.starts_with(epic) {
             continue;
         }
-        for found in walkdir::WalkDir::new(&source).sort_by_file_name() {
+        for found in walk(&source).sort_by_file_name() {
             let found = found.map_err(|why| unwalked(&name, why, &source))?;
             if !found.file_type().is_file() {
                 continue;

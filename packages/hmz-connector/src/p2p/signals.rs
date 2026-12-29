@@ -21,7 +21,7 @@ struct WireSignal {
 pub fn seal(key: &[u8; 32], kind: &str, sdp: &str, aad: &[u8]) -> Vec<u8> {
     let cipher = ChaCha20Poly1305::new(key.into());
     let nonce_bytes: [u8; NONCE_LEN] = rand::random();
-    let nonce = Nonce::from_slice(&nonce_bytes);
+    let nonce = Nonce::from(nonce_bytes);
     let plaintext = serde_json::to_vec(&WireSignal {
         v: VERSION,
         kind: kind.to_owned(),
@@ -30,7 +30,7 @@ pub fn seal(key: &[u8; 32], kind: &str, sdp: &str, aad: &[u8]) -> Vec<u8> {
     .expect("JSON serialization of signal");
     let ciphertext = cipher
         .encrypt(
-            nonce,
+            &nonce,
             Payload {
                 msg: &plaintext,
                 aad,
@@ -45,19 +45,13 @@ pub fn seal(key: &[u8; 32], kind: &str, sdp: &str, aad: &[u8]) -> Vec<u8> {
 
 /// Unseals a blob and returns its `sdp` iff it matches `key`, `aad`, `v == 1`, and `type == kind`.
 pub fn signal(key: &[u8; 32], blob: &[u8], kind: &str, aad: &[u8]) -> Option<String> {
-    if blob.len() <= NONCE_LEN {
+    let (nonce, sealed) = blob.split_first_chunk::<NONCE_LEN>()?;
+    if sealed.is_empty() {
         return None;
     }
     let cipher = ChaCha20Poly1305::new(key.into());
-    let nonce = Nonce::from_slice(&blob[..NONCE_LEN]);
     let plaintext = cipher
-        .decrypt(
-            nonce,
-            Payload {
-                msg: &blob[NONCE_LEN..],
-                aad,
-            },
-        )
+        .decrypt(&Nonce::from(*nonce), Payload { msg: sealed, aad })
         .ok()?;
     let parsed: WireSignal = serde_json::from_slice(&plaintext).ok()?;
     if parsed.v == VERSION && parsed.kind == kind {
@@ -73,4 +67,27 @@ pub fn offer_id(blob: &[u8]) -> [u8; 16] {
     let mut id = [0u8; 16];
     id.copy_from_slice(&digest[..16]);
     id
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_an_earlier_release_sealed_is_opened() {
+        let vectors = crate::p2p::vectors();
+        let bytes = |name: &str| hex::decode(vectors["signal"][name].as_str().unwrap()).unwrap();
+        let (key, blob) = (bytes("key").try_into().unwrap(), bytes("sealed"));
+        let opened = signal(&key, &blob, "offer", b"room");
+        assert_eq!(opened.as_deref(), vectors["signal"]["sdp"].as_str());
+        assert_eq!(signal(&key, &blob, "offer", b"moor"), None);
+    }
+
+    #[test]
+    fn what_is_too_short_to_be_sealed_opens_to_nothing() {
+        let key = rand::random();
+        for length in 0..NONCE_LEN + 17 {
+            assert_eq!(signal(&key, &vec![0; length], "offer", b"room"), None);
+        }
+    }
 }

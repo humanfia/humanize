@@ -5,11 +5,13 @@ use std::process::{Command, Stdio};
 
 use regex::Regex;
 
+use crate::walking::walk;
+
 /// The scripts of this crate, by their names, and its sources, in which there are more.
 fn sources() -> Vec<(String, String)> {
     let top = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut found = Vec::new();
-    for one in walkdir::WalkDir::new(&top) {
+    for one in walk(&top) {
         let at = one.unwrap().into_path();
         let ends = at.extension().and_then(|one| one.to_str());
         // Not this one, which has examples of what is refused.

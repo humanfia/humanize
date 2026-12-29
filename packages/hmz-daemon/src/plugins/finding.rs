@@ -3,7 +3,6 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use walkdir::WalkDir;
 
 use super::{DiscoveredPlugin, Kind, PluginManifest, python};
 use crate::api::workspace::resolved;
@@ -15,6 +14,7 @@ use crate::catalog::scan::{Skipped, scan};
 use crate::catalog::source::name_of;
 use crate::catalog::verses::directories;
 use crate::places::Places;
+use crate::walking::{unwalkable, walk};
 
 /// What one installed driver was installed from, as its record says.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,8 +226,8 @@ fn root(places: &Places, at: &Path, origin: &str) -> Result<PathBuf, String> {
 
 /// Refuses a driver with a symbolic link in it.
 pub fn unlinked(root: &Path) -> Result<(), String> {
-    for one in WalkDir::new(root) {
-        let one = one.map_err(|why| why.to_string())?;
+    for one in walk(root) {
+        let one = one.map_err(|why| unwalkable(&why))?;
         if one.path_is_symlink() {
             let one = one.path().display();
             return Err(format!("driver contains a symbolic link: {one}"));

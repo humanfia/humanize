@@ -66,9 +66,9 @@ impl Nostr {
 
 fn signing_key(seed: &SeedFn) -> SigningKey {
     let raw = seed("nostr");
-    SigningKey::from_bytes(&raw).unwrap_or_else(|_| {
+    SigningKey::from_slice(&raw).unwrap_or_else(|_| {
         let hashed = Sha256::digest(raw);
-        SigningKey::from_bytes(&hashed).expect("valid secp256k1 key")
+        SigningKey::from_slice(&hashed).expect("valid secp256k1 key")
     })
 }
 
@@ -117,7 +117,7 @@ fn verify_event(event: &Value, expected_pubkey: &str) -> Option<(String, Vec<u8>
         return None;
     }
     let pk_bytes = hex::decode(pubkey).ok()?;
-    let vk = VerifyingKey::from_bytes(&pk_bytes).ok()?;
+    let vk = VerifyingKey::from_slice(&pk_bytes).ok()?;
     let sig_bytes = hex::decode(sig_hex).ok()?;
     let sig = Signature::try_from(sig_bytes.as_slice()).ok()?;
     vk.verify_raw(&digest, &sig).ok()?;
@@ -319,5 +319,56 @@ impl Medium for Nostr {
 
     fn trouble(&self) -> Vec<String> {
         self.trouble.lock().unwrap().values().cloned().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Signed by the `k256` 0.13 of the releases before this, each by the key of a seed: the
+    /// second is of a seed that is no key itself.
+    const SIGNED: [([u8; 32], &str); 2] = [
+        (
+            [7; 32],
+            r#"{"content":"aGVsbG8=","created_at":1798463990,"id":"5d782cdcc3f4c7514c5a7b57a6429254b933ef4b6f9611dd71c1ac1a1525aad9","kind":29333,"pubkey":"989c0b76cb563971fdc9bef31ec06c3560f3249d6ee9e5d83c57625596e05f6f","sig":"b5146caa6a025e8aa5e400ef05bf329fd2263f02b460dacb6e8b8147c274acf1e9135dafec69518153840d2aee8782477044493bbd0f0c07a94d42ee2773b5ba","tags":[["x","00ff"]]}"#,
+        ),
+        (
+            [0xff; 32],
+            r#"{"content":"aGVsbG8=","created_at":1798463990,"id":"6106c241d44044f5d08639f76a5e06266d7dd40b290b815b545f02507c63f26d","kind":29333,"pubkey":"d7546508bc40c907f4a0e2de2c086cf2160c5112ec2f19ae35925cfedf020446","sig":"a6fd285cd6a9c6938c664d801805b4eff72563ff99b0615fe1006f4da5f7a2c045adfa784751c991bdb598fde6495e99e99e9869c6b863caa7abe5bf80666bfd","tags":[["x","00ff"]]}"#,
+        ),
+    ];
+
+    #[test]
+    fn what_an_earlier_release_signed_is_of_the_same_key_and_holds() {
+        for (seed, event) in SIGNED {
+            let key = signing_key(&(Arc::new(move |_: &str| seed) as SeedFn));
+            let pubkey = hex::encode(key.verifying_key().to_bytes());
+            let event: Value = serde_json::from_str(event).unwrap();
+            assert_eq!(event["pubkey"], pubkey.as_str());
+            let (id, blob) = verify_event(&event, &pubkey).expect("signed by the room's key");
+            assert_eq!(
+                (id.as_str().into(), blob.as_slice()),
+                (event["id"].clone(), &b"hello"[..])
+            );
+            let mut other = event.clone();
+            let signed = event["sig"].as_str().unwrap();
+            let first = if signed.starts_with('0') { "1" } else { "0" };
+            other["sig"] = format!("{first}{}", &signed[1..]).into();
+            assert_eq!(verify_event(&other, &pubkey), None);
+        }
+    }
+
+    /// Whoever hears an event of the room can send one like it, its signature cut short.
+    #[test]
+    fn a_signature_of_any_other_length_is_of_nobody() {
+        let (_, event) = SIGNED[0];
+        let event: Value = serde_json::from_str(event).unwrap();
+        let pubkey = event["pubkey"].as_str().unwrap();
+        for length in (0..64).chain([65, 96, 128]) {
+            let mut cut = event.clone();
+            cut["sig"] = "00".repeat(length).into();
+            assert_eq!(verify_event(&cut, pubkey), None, "{length} bytes");
+        }
     }
 }

@@ -61,7 +61,9 @@ pub fn moment(said: &str) -> Option<f64> {
     // Where the clocks go forward past a time, as though they had not yet; where they go back
     // over one, the first.
     let at: DateTime = said.parse().ok()?;
-    let at = TimeZone::system().to_ambiguous_zoned(at).compatible();
+    let at = TimeZone::system()
+        .to_ambiguous_zoned_datetime(at)
+        .compatible();
     Some(seconds(at.ok()?.timestamp()))
 }
 

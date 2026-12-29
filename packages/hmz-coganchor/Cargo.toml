@@ -40,6 +40,8 @@ time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
 # The network layer (`net`): one tokio runtime under every carrier, NDJSON lines and JSON-RPC
 # 2.0 on them, and TLS 1.3 with an external PSK where a carrier is not trusted. OpenSSL, since
 # rustls has no external PSK; vendored, so the musl builds stay static and need no system copy.
+# `openssl-src` stays at 4.0 in Cargo.lock: 4.1 has AVX-512 code that the zig a release is built
+# with (publish.yml) does not compile for x86_64.
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "net", "io-util", "io-std", "fs", "process", "macros", "sync", "time", "signal"] }
 tokio-util = { version = "0.7", features = ["codec", "io"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }

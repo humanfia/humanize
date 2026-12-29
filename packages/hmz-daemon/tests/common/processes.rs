@@ -17,7 +17,7 @@ fn asks<T>(
     of: impl FnOnce(&sysinfo::Process) -> T,
 ) -> Option<T> {
     let pid = Pid::from_u32(pid.try_into().unwrap());
-    let mut system = System::new();
+    let mut system = System::new().unwrap();
     system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, what);
     system.process(pid).map(of)
 }
@@ -69,7 +69,7 @@ pub fn those_of(text: &str) -> Vec<(i32, String)> {
     let what = ProcessRefreshKind::nothing()
         .with_cmd(UpdateKind::Always)
         .with_environ(UpdateKind::Always);
-    let mut system = System::new();
+    let mut system = System::new().unwrap();
     system.refresh_processes_specifics(ProcessesToUpdate::All, true, what);
     let all = system.processes().iter().filter(|(_, one)| {
         let mut all = one.cmd().iter().chain(one.environ());

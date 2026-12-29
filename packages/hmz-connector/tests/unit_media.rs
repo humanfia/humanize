@@ -10,9 +10,11 @@ use hmz_connector::net::p2p::IceServers;
 use hmz_connector::net::psk;
 use hmz_connector::p2p::board::{self, Board};
 use hmz_connector::p2p::media::{AnswerFn, Medium, OpensFn, SeedFn};
+use hmz_connector::p2p::mqtt::Mqtt;
 use hmz_connector::p2p::racing::{Serving, dial};
 use hmz_connector::route::{Route, parse_host_port};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex, Notify};
 
 #[test]
@@ -261,4 +263,46 @@ async fn a_dial_that_times_out_says_what_became_of_each_medium() {
     let said = dialed.err().unwrap().to_string();
     assert!(said.contains("Timed out"), "{said}");
     assert!(said.contains("deaf: no way: refused"), "{said}");
+}
+
+/// The next packet of MQTT 3.1.1 (section 2.2) a client sends: its first byte, and what follows its
+/// length, which is less than 128 bytes.
+async fn packet(stream: &mut TcpStream) -> (u8, Vec<u8>) {
+    let kind = stream.read_u8().await.unwrap();
+    let mut rest = vec![0; usize::from(stream.read_u8().await.unwrap())];
+    stream.read_exact(&mut rest).await.unwrap();
+    (kind, rest)
+}
+
+/// REQ-CON-005: an answer is one however soon the broker that gave it is gone.
+#[tokio::test]
+async fn the_answer_a_broker_ends_with_is_heard() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let broker = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        assert_eq!(packet(&mut stream).await.0, 0x10, "CONNECT");
+        stream.write_all(&[0x20, 2, 0, 0]).await.unwrap();
+        let (kind, asked) = packet(&mut stream).await;
+        assert_eq!(kind, 0x82, "SUBSCRIBE");
+        // Its identifier, the length of the topic, the topic, and the QoS.
+        let topic = &asked[2..asked.len() - 1];
+        stream
+            .write_all(&[0x90, 3, asked[0], asked[1], 1])
+            .await
+            .unwrap();
+        assert_eq!(packet(&mut stream).await.0, 0x32, "PUBLISH");
+        let said = [topic, b"to an offer"].concat();
+        let answer = [&[0x30, u8::try_from(said.len()).unwrap()], &said[..]].concat();
+        // The end goes with the answer, so both are there as the client reads.
+        stream.write_all(&answer).await.unwrap();
+        stream.shutdown().await.unwrap();
+    });
+    let seed: SeedFn = Arc::new(|_| [7; 32]);
+    let opens: OpensFn = Arc::new(|said| said.starts_with(b"to "));
+    let came = Mqtt::new(vec![("127.0.0.1".to_owned(), port)], false)
+        .ask([3; 20], b"an offer".to_vec(), seed, opens)
+        .await;
+    broker.await.unwrap();
+    assert_eq!(came.unwrap(), b"to an offer");
 }

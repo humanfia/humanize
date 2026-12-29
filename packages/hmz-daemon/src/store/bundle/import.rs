@@ -20,6 +20,7 @@ use crate::epic::{CHATTED, JOURNAL, MANIFEST, loads, why_not};
 use crate::places::Places;
 use crate::store::artifacts::{ARTIFACTS, MOST, MOST_BYTES, MOST_TOTAL, hashed, is_digest};
 use crate::store::epics::{Kind, name_of};
+use crate::walking::walk;
 
 /// The most of a manifest, and of a record, that is read of an archive somebody sent.
 const MANIFEST_MOST: u64 = 64 << 20;
@@ -64,7 +65,7 @@ pub fn placed(places_: &Places, epic: &Path, origin: &str) -> Result<PathBuf, Re
         (Kind::Epic, JOURNAL)
     };
     let mut members = Vec::new();
-    for found in walkdir::WalkDir::new(epic).sort_by_file_name() {
+    for found in walk(epic).sort_by_file_name() {
         let found = found.map_err(|why| Refused::Bad(unwalked(&name, why, epic)))?;
         let under = found.path().strip_prefix(epic).unwrap_or(found.path());
         let under = under

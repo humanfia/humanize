@@ -62,7 +62,7 @@ fn opened(path: &Path) -> Result<(Opened, Vec<Member>), Fault> {
     for at in 0..archive.len() {
         let one = archive.by_index_raw(at)?;
         members.push(Member {
-            name: one.name().to_owned(),
+            name: one.name()?.into_owned(),
             link: one.is_symlink(),
             folder: one.is_dir(),
             size: one.size(),

@@ -417,3 +417,21 @@ impl Medium for Mainline {
         board::ask(self, room, offer, seed, opens, board::POLL).await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_item_is_stored_where_an_earlier_release_looks_and_signed_as_it_did() {
+        let item = &crate::p2p::vectors()["mainline"];
+        let text = |name: &str| item[name].as_str().unwrap();
+        let seed: [u8; 32] = hex::decode(text("seed")).unwrap().try_into().unwrap();
+        let (key, salt) = (SigningKey::from_bytes(&seed), text("salt").as_bytes());
+        let k = key.verifying_key().to_bytes();
+        assert_eq!(hex::encode(k), text("k"));
+        assert_eq!(hex::encode(target_hash(&k, salt)), text("target"));
+        let signed = signed_payload(salt, item["seq"].as_i64().unwrap(), text("v").as_bytes());
+        assert_eq!(hex::encode(key.sign(&signed).to_bytes()), text("sig"));
+    }
+}

@@ -683,7 +683,7 @@ fn is_ref(named: &str) -> bool {
 
 /// A name for a snapshot taken now, which sorts in the order they were.
 fn taken_now() -> String {
-    let now = Timestamp::now().to_zoned(TimeZone::UTC);
+    let now = Timestamp::now().to_zoned_datetime(TimeZone::UTC);
     let micros = now.subsec_nanosecond() / 1000;
     let day = now.strftime("%Y%m%dT%H%M%S");
     format!("{day}.{micros:06}Z-{}", names::random::<2>())

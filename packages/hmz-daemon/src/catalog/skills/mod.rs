@@ -6,7 +6,6 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
-use walkdir::WalkDir;
 
 use super::Catalog;
 use super::git;
@@ -16,6 +15,7 @@ use super::source::{is_within, name_of, protects_skills};
 use super::verses::directories;
 
 use crate::lifecycle::logs;
+use crate::walking::walk;
 
 /// The directory of a flow, or of a repository, that holds its skills.
 const SKILLS: &str = "skills";
@@ -40,7 +40,7 @@ pub fn is_remote(said: &str) -> bool {
 /// Every skill the roles of a flow name by a URL, in the order they are written. Read off its
 /// source, none of which is run.
 pub fn named(at: &Path) -> Vec<String> {
-    let files = WalkDir::new(at).sort_by_file_name().into_iter().flatten();
+    let files = walk(at).sort_by_file_name().into_iter().flatten();
     let files = files.filter(|one| one.path().extension().is_some_and(|end| end == "py"));
     let mut all = Vec::new();
     for file in files.filter(|one| one.path().is_file()) {

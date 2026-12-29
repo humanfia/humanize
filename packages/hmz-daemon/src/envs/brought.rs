@@ -24,6 +24,7 @@ use crate::seam::Failure;
 use crate::seam::env::{Entry, Hardware, Placement};
 use crate::seam::reach::{Controller, Need as Asked};
 use crate::session::lock;
+use crate::walking::walk;
 
 /// How long a machine's mirrors are left holding nothing before they are taken for ones a run
 /// that died left: far longer than an agent takes to mirror something there.
@@ -280,7 +281,7 @@ fn sweeps(root: &Path) {
         if !there.is_ok_and(|one| one.is_dir() && is_stale(&one)) {
             continue;
         }
-        let mut held = walkdir::WalkDir::new(one.path()).into_iter();
+        let mut held = walk(one.path()).into_iter();
         if held.all(|each| each.is_ok_and(|each| each.file_type().is_dir())) {
             let _ = std::fs::remove_dir_all(one.path());
         }

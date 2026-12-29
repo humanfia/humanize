@@ -8,7 +8,6 @@ use std::process::Command;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use walkdir::WalkDir;
 
 use super::Catalog;
 use super::index::{Index, Listed, prefix, versions};
@@ -21,6 +20,7 @@ use super::verses::{INSTALLED, away, directories};
 use crate::epic::whole;
 use crate::lifecycle::apart;
 use crate::plugins::{self, Kind, PluginManifest};
+use crate::walking::walk;
 
 /// What an installed flow's or driver's directory holds that says what it was installed from.
 pub const RECORD: &str = ".installed.json";
@@ -284,7 +284,7 @@ pub fn setup(held: &Path, manifest: &PluginManifest) -> Result<(), String> {
 fn unmovable(held: &Path) -> Option<PathBuf> {
     let made = name_of(held.parent()?);
     let says = |text: &[u8]| text.windows(made.len()).any(|some| some == made.as_bytes());
-    let mut files = WalkDir::new(held).sort_by_file_name().into_iter().flatten();
+    let mut files = walk(held).sort_by_file_name().into_iter().flatten();
     let one = files.find(|one| {
         if one.path_is_symlink() {
             let to = one.path().read_link().unwrap_or_default();
