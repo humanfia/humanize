@@ -830,6 +830,9 @@ def tags(url: str, *, theirs: bool = False) -> list[tuple[str, str]]:
             stdin=subprocess.DEVNULL,
             env=around,
             text=True,
+            # A repository may name a tag in bytes that are no text.
+            encoding="utf-8",
+            errors="replace",
             check=False,
             timeout=_PATIENCE,
         )
@@ -843,7 +846,7 @@ def tags(url: str, *, theirs: bool = False) -> list[tuple[str, str]]:
         )
     found: dict[str, str] = {}
     peeled: dict[str, str] = {}
-    for line in done.stdout.splitlines():
+    for line in done.stdout.split("\n"):
         sha, _, name = line.partition("\t")
         if not name.startswith("refs/tags/"):
             continue

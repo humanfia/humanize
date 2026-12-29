@@ -53,6 +53,13 @@ class Repository:
         self.git("checkout", "-q", "trunk")
         return made
 
+    def packs(self, name: bytes) -> str:
+        """Makes a ref whose name no file here need be able to have."""
+        made = self.refers("refs/heads/packed")
+        with (self._at / ".git" / "packed-refs").open("ab") as packed:
+            packed.write(made.encode() + b" " + name + b"\n")
+        return made
+
     def tags(self, name: str) -> str:
         """Makes an annotated tag, and answers the commit it is of."""
         made = self.refers(f"refs/heads/for-{name}")
@@ -175,3 +182,67 @@ def test_a_branch_named_as_a_short_commit_is_the_branch(repository: Repository) 
     commit = repository.refers("refs/heads/main")
     branch = repository.refers(f"refs/heads/{commit[:12]}")
     assert stands(repository, commit[:12]) == branch
+
+
+def test_a_branch_a_clone_on_this_machine_keeps_of_its_remote_is_that_one(
+    repository: Repository,
+) -> None:
+    main = repository.refers("refs/heads/main")
+    repository.git("update-ref", "refs/remotes/origin/main", repository.first)
+    assert stands(repository, "origin/main") == repository.first
+    assert stands(repository, "main") == main
+
+
+@pytest.mark.parametrize("under", ["refs/heads", "refs/tags"])
+def test_a_branch_or_a_tag_is_taken_before_what_is_kept_of_a_remote(
+    repository: Repository, under: str
+) -> None:
+    repository.git("update-ref", "refs/remotes/origin/main", repository.first)
+    made = repository.refers(f"{under}/origin/main")
+    assert stands(repository, "origin/main") == made
+
+
+@pytest.mark.parametrize(
+    "rev",
+    [
+        "origin/main",
+        "origin",
+        "remotes/origin/main",
+        "refs/remotes/origin/main",
+        "main~0",
+        "trunk~0",
+        "HEAD^0",
+        "@",
+        ":/first",
+        "v1-0-g{commit}",
+    ],
+)
+def test_what_only_a_clone_would_make_something_of_is_none(
+    repository: Repository, rev: str
+) -> None:
+    commit = repository.refers("refs/heads/main")
+    with pytest.raises(FlowNotFound, match="there is no such ref"):
+        pinned(repository.url, rev.format(commit=commit[:12]))
+
+
+def test_a_name_is_read_whole_whatever_git_lets_it_hold(repository: Repository) -> None:
+    main = repository.refers("refs/heads/main")
+    parted = repository.refers("refs/heads/main\u2028x/main")
+    ends = repository.refers("refs/heads/ends\u2028")
+    repository.packs(b"refs/heads/\xff/main")
+    assert stands(repository, "main") == main
+    assert stands(repository, "main\u2028x/main") == parted
+    assert stands(repository, "ends\u2028") == ends
+
+
+def test_a_tag_is_listed_whole_whatever_git_lets_it_hold(
+    repository: Repository,
+) -> None:
+    release = repository.refers("refs/tags/v1.0.0")
+    parted = repository.refers("refs/tags/v1.0.0\u2028x")
+    packed = repository.packs(b"refs/tags/\xff")
+    assert verses.tags(repository.url) == [
+        ("v1.0.0", release),
+        ("v1.0.0\u2028x", parted),
+        ("\ufffd", packed),
+    ]
