@@ -130,6 +130,7 @@ def test_a_model_of_bedrock_is_called_in_the_region_of_the_account(
     assert _sent("bedrock", model, AWS_PROFILE="p", AWS_REGION_NAME=region) == {
         "aws_profile_name": "p",
         "aws_region_name": region,
+        "api_key": "",
         **said,
     }
 

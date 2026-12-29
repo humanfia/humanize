@@ -7,7 +7,8 @@ that call is sent to, which credentials go with it and where they go is said her
 
 Where they go is said for every account, although litellm knows it for each provider: left
 unsaid, litellm takes it from a variable such as `OPENAI_BASE_URL`, and an account's key would
-go to whatever address the environment happens to name.
+go to whatever address the environment happens to name. So is that there is no key where an
+account signs in without one.
 """
 
 from __future__ import annotations
@@ -232,8 +233,11 @@ def credentials(
             name: _held(provider, held, variable) for variable, name in _CLOUDS[way][1]
         }
         if way == "bedrock":
-            return named | _bedrock(
-                model.removeprefix("bedrock/"), named["aws_region_name"]
+            # An empty key, for litellm to look for none in `AWS_BEARER_TOKEN_BEDROCK`.
+            return (
+                named
+                | {"api_key": ""}
+                | _bedrock(model.removeprefix("bedrock/"), named["aws_region_name"])
             )
         if way == "vertex":
             return named | {"api_base": _vertex(named["vertex_location"], regions)}
