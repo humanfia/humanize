@@ -299,7 +299,7 @@ def test_a_runtime_is_removed(
     assert json.loads(capsys.readouterr().out) == {"runtimes": []}
 
 
-def test_a_check_prints_what_was_answered_and_ends_4_where_nothing_was(
+def test_a_check_prints_what_was_answered_and_ends_1_where_nothing_was(
     runtimes: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
     said: dict[str, Any] = {"reached": True, "said": "", "cpus": 8.0, "gpus": ["0"]}
@@ -314,7 +314,7 @@ def test_a_check_prints_what_was_answered_and_ends_4_where_nothing_was(
     said = {"reached": False, "said": "no route"}
     runtimes.check.return_value = Checked(False, "no route", 0.0, 0, (), (), said)
 
-    assert main(["runtime", "check", "ssh", "box", "--json"]) == 4
+    assert main(["runtime", "check", "ssh", "box", "--json"]) == 1
     assert json.loads(capsys.readouterr().out) == said
 
 

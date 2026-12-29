@@ -79,8 +79,8 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | `130` | `run` or `chat` ended on SIGINT, or a [declared command](#declared-commands), or `daemon connect --stdio` was interrupted with Ctrl+C. |
 | `143` | `run` or `chat` ended on SIGTERM. |
 
-A declared command's help lists any status of its own, such as the `4` of `hmz runtime
-check` and the `5` of `hmz env exec`.
+A declared command's help lists any status of its own, such as the `5` of `hmz env
+exec`.
 
 ## Output streams
 
@@ -332,8 +332,8 @@ Help wraps to the terminal's width, up to 100 columns, and to 80 columns when st
 | `3` | The daemon could not be reached, did not answer in time, or went away while the command ran. |
 | `130` | The command was interrupted with Ctrl+C. Nothing more is printed, and whatever the daemon holds goes on. |
 
-A declared command's help lists any status of its own, such as the `4` of `hmz runtime
-check` and the `5` of `hmz env exec`.
+A declared command's help lists any status of its own, such as the `5` of `hmz env
+exec`.
 
 A command that removes something asks first and takes `-y`/`--yes` to skip the question. It asks on standard error and only at a terminal: with `--json`, or when standard input is not a terminal, it exits 1 without `--yes`, as it does for any answer but `y` or `yes`. Nothing is changed in either case.
 
@@ -5523,7 +5523,7 @@ One line per field of the answer: the field's name, then its value.
 
 | Status | Meaning |
 | --- | --- |
-| `4` | The runtime did not answer; its reason is in `said`. |
+| `1` | The controller refused the request, or the runtime did not answer and its reason is in `said`. |
 
 ### hmz runtime discover
 
