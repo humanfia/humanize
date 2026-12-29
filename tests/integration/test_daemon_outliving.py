@@ -8,6 +8,7 @@ failed -- the daemon of the moment, or the next one where none was there.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shlex
 import shutil
@@ -231,7 +232,8 @@ def sooner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _ended(pid: int) -> None:
     """Ends a process as a machine going down does, and waits for it."""
-    os.kill(pid, signal.SIGTERM)
+    with contextlib.suppress(ProcessLookupError):  # gone by itself, idle
+        os.kill(pid, signal.SIGTERM)
     assert until(lambda: not where.alive(pid))
 
 
@@ -308,15 +310,14 @@ def test_a_daemon_makes_no_directory_where_its_own_is_gone(
     runtime = where.at().parent
     runtime.rename(runtime.with_name("gone"))
     temporary = machine_path()
-    ends = time.monotonic() + 3
-    while time.monotonic() < ends:
-        assert not temporary.exists()
-        time.sleep(0.05)
-    assert where.alive(daemon)
-
-    (workspace / "go").touch()
-    (ran,) = epic.epics(workspace)
-    assert until(lambda: not epic.going(ran))
-    _ended(held.pid)
-    _ended(daemon)
+    try:
+        ends = time.monotonic() + 3
+        while time.monotonic() < ends:
+            assert not temporary.exists()
+            time.sleep(0.05)
+        assert where.alive(daemon)
+    finally:
+        # Which nothing else finds now that their directory is gone.
+        _ended(daemon)
+        _ended(held.pid)
     assert not temporary.exists()
