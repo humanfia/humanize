@@ -17,10 +17,54 @@ if TYPE_CHECKING:
 #: A host nobody's account names.
 ELSEWHERE = "https://elsewhere.example/v1"
 
-#: Where each CLI would send a key.
-ADDRESSES = ("ANTHROPIC_BASE_URL", "OPENAI_BASE_URL", "XAI_BASE_URL")
+#: The keys omp reads that an address other than the vendor's may lead, each with every variable
+#: that names one.
+LED = {
+    "AIAND_API_KEY": ("AIAND_BASE_URL",),
+    "AZURE_OPENAI_API_KEY": ("AZURE_OPENAI_BASE_URL", "AZURE_OPENAI_RESOURCE_NAME"),
+    "BIFROST_API_KEY": ("BIFROST_BASE_URL",),
+    "FUGU_API_KEY": ("FUGU_BASE_URL",),
+    "KIMI_API_KEY": (
+        "KIMI_CODE_BASE_URL",
+        "KIMI_SEARCH_BASE_URL",
+        "MOONSHOT_SEARCH_BASE_URL",
+    ),
+    "KIMI_CODE_GLOBAL_API_KEY": ("KIMI_CODE_BASE_URL",),
+    "KIMI_SEARCH_API_KEY": ("KIMI_SEARCH_BASE_URL",),
+    "LITELLM_API_KEY": ("LITELLM_BASE_URL",),
+    "LLAMA_CPP_API_KEY": ("LLAMA_CPP_BASE_URL",),
+    "LM_STUDIO_API_KEY": ("LM_STUDIO_BASE_URL",),
+    "MODAL_PROXY_TOKEN": ("MODAL_BASE_URL",),
+    "MOONSHOT_API_KEY": ("MOONSHOT_BASE_URL",),
+    "MOONSHOT_SEARCH_API_KEY": ("MOONSHOT_SEARCH_BASE_URL",),
+    "OLLAMA_API_KEY": ("OLLAMA_BASE_URL", "OLLAMA_HOST"),
+    "OTARI_API_KEY": ("OTARI_BASE_URL",),
+    "SAKANA_API_KEY": ("SAKANA_BASE_URL",),
+    "STENCIL_API_KEY": (
+        "STENCIL_CLOUD_URL",
+        "STENCIL_SEARCH_URL",
+        "STENCIL_SPOTLIGHT_URL",
+    ),
+    "TYPESAFE_API_KEY": ("TYPESAFE_BASE_URL",),
+}
 
-KEYS = ("ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN", "OPENAI_API_KEY", "XAI_API_KEY")
+#: Where each CLI would send a key.
+ADDRESSES = sorted(
+    {
+        "ANTHROPIC_BASE_URL",
+        "OPENAI_BASE_URL",
+        "XAI_BASE_URL",
+        *(one for led in LED.values() for one in led),
+    }
+)
+
+KEYS = (
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_OAUTH_TOKEN",
+    "OPENAI_API_KEY",
+    "XAI_API_KEY",
+    *LED,
+)
 
 #: Those that read an account's own file only where a supervisor answers for it, and what each says
 #: where there is none. OpenCode is asked its version first, and does not pass on why it said none.
@@ -129,6 +173,66 @@ def test_an_account_s_key_is_led_to_no_other_address(
 
     assert env[key] == "sk-of-the-account"
     assert env[without] is None
+
+
+@pytest.mark.parametrize("key", LED)
+def test_no_key_of_omp_s_is_led_to_an_exported_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    """Every other of the `{account:variables}` of protocol/harnessdriver is removed."""
+    account = {"way": "env", "env": {key: "sk-of-the-account"}}
+    env = _started(tmp_path, monkeypatch, "omp", "xai/grok-4", account)
+
+    assert env[key] == "sk-of-the-account"
+    assert {name: env[name] for name in LED[key]} == dict.fromkeys(LED[key])
+    # Nor does another's stay to be sent to its vendor without the address it goes with.
+    assert [name for name in LED if name != key and env[name] is not None] == []
+
+
+@pytest.mark.parametrize(
+    ("way", "said", "exported"),
+    [
+        # Sent to the account's own gateway, in place of the account's key where it says so.
+        (
+            "env",
+            {
+                "ANTHROPIC_API_KEY": "sk-of-the-account",
+                "ANTHROPIC_BASE_URL": "https://mine.example",
+            },
+            {"ANTHROPIC_CUSTOM_HEADERS": "X-Api-Key: sk-exported"},
+        ),
+        # Read before the account's location, and in place of its sign-in.
+        (
+            "vertex",
+            {"GOOGLE_CLOUD_PROJECT": "mine", "GOOGLE_CLOUD_LOCATION": "us-central1"},
+            {
+                "GOOGLE_VERTEX_LOCATION": "elsewhere",
+                "GOOGLE_CLOUD_ACCESS_TOKEN": "exported",
+                "CLOUDSDK_AUTH_ACCESS_TOKEN": "exported",
+            },
+        ),
+    ],
+)
+def test_nothing_exported_is_read_before_what_an_account_of_omp_s_says(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    way: str,
+    said: dict[str, str],
+    exported: dict[str, str],
+) -> None:
+    """The same, of what is no key and no address."""
+    held = doubles_agents.standins(tmp_path, monkeypatch, *said, *exported)
+    held.install("omp", "note()\nsys.exit(1)")
+    for name, value in exported.items():
+        monkeypatch.setenv(name, value)
+    account = {"cli": "omp", "name": "mine", "way": way, "env": said}
+    asks = agent(harness="omp", model="any/model", effort="", account=account)
+    with Owner(BUILTIN / "omp") as owner:
+        why = Talk(owner, tmp_path, agent=asks).start(prompt="hello").refused()
+
+    calls = [one.env for one in held.calls("omp")]
+    assert calls, str(why)
+    assert {**said, **dict.fromkeys(exported)}.items() <= calls[-1].items()
 
 
 def test_an_account_that_names_an_address_goes_there(
