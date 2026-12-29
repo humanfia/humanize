@@ -50,7 +50,7 @@ On first launch, the app installs its matching version of `hmz` into your defaul
 
 ![The launch window on Windows goes from Starting to Installing Humanize CLI, step by step](/shots/user-install-first-launch.svg)
 
-*The first launch on Windows: Getting uv, Getting Python, Installing hmz.*
+*The first launch on Windows: Getting uv, Getting Python, Installing hmz, Getting hmz-daemon.*
 
 ## Install the CLI
 
@@ -96,7 +96,7 @@ If the shell says `hmz: command not found`, run `uv tool update-shell` (or `pipx
 
 ## The daemon's programs {#programs}
 
-The daemon, `hmz-daemon`, and `coganchor`, which runs the agents, are ready-made programs. The first command that needs the daemon fetches both, about 49 MB, from the GitHub release of the same version as `hmz`. It checks them against the SHA-256 that `hmz` was released with, and keeps them in `~/.local/share/hmz/programs/<version>/`. The programs of the two releases fetched last are kept, and older ones removed.
+The daemon, `hmz-daemon`, and `coganchor`, which runs the agents, are ready-made programs. The first command that needs the daemon, where none runs yet, fetches both, about 49 MB, from the GitHub release of the same version as `hmz`. It checks them against the SHA-256 that `hmz` was released with, and keeps them in `~/.local/share/hmz/programs/<version>/`. The programs of the two releases fetched last are kept, and older ones removed.
 
 There are programs for:
 
@@ -118,7 +118,7 @@ This fetches the programs of the installed `hmz` where they are not there yet, a
 - before a Python program uses Humanize, since the Python SDK fetches nothing
 - when something says that there is no `hmz-daemon`, as in a Python project that pins an older `hmz`, whose programs were removed since
 
-The download goes through the proxy that `HTTPS_PROXY` names, and trusts the certificates in the file that `SSL_CERT_FILE` names.
+The download goes through the proxy that `HTTPS_PROXY` names. It trusts the public certificate authorities, not the ones added to your system. **Where your network's proxy re-signs TLS**, set `SSL_CERT_FILE` to a PEM file that holds the proxy's certificate authority.
 
 ### Without a connection to GitHub {#offline}
 
@@ -198,14 +198,14 @@ A `uv tool` installation made on an older Python stays on the newest release tha
 
 After upgrading from 0.4.5 or earlier with `pip`, or with a `pipx` that uses `pip`, install Humanize once more. `hmz` prints the command that does it. `pip` removes the old package after it installs the new ones, and with it the files that moved from one package to another. `uv` does not need this.
 
-After upgrading from 0.5 with `pip`, the package `hmz-daemon` of 0.5 stays behind, and `pip` reports that it requires an older `hmz-coganchor`. Nothing uses it any more. Removing it also removes files that `hmz-drivers` has now, so put those back, with the version that `pip show hmz-drivers` prints:
+After upgrading from 0.5 with `pip`, its packages `hmz-daemon` and `hmz-core` stay behind. Nothing uses them any more. `pip` reports that `hmz-daemon` requires an older `hmz-coganchor`, but the upgrade is done. Removing the two also removes files that `hmz-drivers` and `hmz-flowrt` have now, so put those back at once, with the version that `pip show hmz-drivers` prints:
 
 ```sh
-pip uninstall hmz-daemon
-pip install --force-reinstall --no-deps hmz-drivers==<version>
+python -m pip uninstall hmz-daemon hmz-core
+python -m pip install --force-reinstall --no-deps hmz-drivers==<version> hmz-flowrt==<version>
 ```
 
-With a `pipx` that uses `pip`, run `pipx reinstall hmz` instead. `uv tool` removes the package itself.
+With a `pipx` that uses `pip`, run `pipx reinstall hmz` instead. `uv tool` removes both packages itself.
 
 ![The command hmz update saying the installed version is the newest release](/shots/user-install-update.svg)
 
