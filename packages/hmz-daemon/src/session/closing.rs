@@ -66,7 +66,7 @@ impl Daemon {
         assert!(closed.is_ok(), "it is still open");
         assert_eq!(said, "");
         assert!(session.is_none(), "it was taken on");
-        assert_eq!(self.app.part::<Secrets>().listed(), json!([]));
+        assert_eq!(self.app.part::<Secrets>().listed().unwrap(), json!([]));
         assert!(self.app.sessions.listed().is_empty(), "it is still held");
     }
 }

@@ -1496,6 +1496,25 @@ WHILE a session is one admitted through `ingress.sock`, the daemon SHALL carry o
 - **WHEN** it calls `runners.hello`
 - **THEN** the daemon answers `403`
 
+### Requirement: REQ-DAEMON-076 Unreadable secrets are said
+
+IF `secrets.json` exists and cannot be read or parsed, THEN the daemon SHALL refuse `secrets.list` with `-32603` and a message that names the file.
+
+#### Scenario: Secrets that are not JSON
+- **GIVEN** a `secrets.json` that is not JSON
+- **WHEN** a client calls `secrets.list`
+- **THEN** it is refused with `-32603`
+- **AND** the file's bytes are unchanged
+
+### Requirement: REQ-DAEMON-077 Unreadable Ai-chan conversations are said
+
+IF the kept Ai-chan conversations exist and cannot be read or parsed, THEN the daemon SHALL refuse `aichan.list`, `aichan.rename` and `aichan.forget` with `-32603` and a message that gives the reason.
+
+#### Scenario: Conversations that cannot be parsed
+- **GIVEN** kept Ai-chan conversations that cannot be parsed
+- **WHEN** a client calls `aichan.list`
+- **THEN** it is refused with `-32603`
+
 ## Invariants
 
 ### Invariant: INV-DAEMON-001 Default-deny outbound effects

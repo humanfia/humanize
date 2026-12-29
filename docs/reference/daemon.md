@@ -118,6 +118,7 @@ An untrusted session proves it holds one of the daemon's named secrets. Make the
 | Managed over | A trusted session only. Elsewhere: `Secrets are managed over a trusted route.` |
 | Unknown name | `There is no secret <name>.` |
 | Bad name | `<name> is not a secret name.` |
+| Unreadable `secrets.json` | No session is admitted, nothing is changed, and `hmz secret` fails and names the file |
 
 ### TLS with a secret
 

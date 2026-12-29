@@ -269,6 +269,37 @@ fn req_daemon_001_a_conversation_that_cannot_be_written_down_is_a_failure() {
     assert_eq!(std::fs::read(&kept).unwrap(), said);
 }
 
+/// REQ-DAEMON-077: conversations that are there and cannot be read are said to be so, and are
+/// neither listed as none nor taken for gone; where there is no file, there are none.
+#[test]
+fn req_daemon_077_unreadable_conversations_are_said() {
+    let home = Home::new();
+    assert!(listed(&home).is_empty());
+    let one = made(&home, json!({"task": "hello"}));
+    let kept = PathBuf::from(&one.chat.workspace).join("conversations.yaml");
+    let said = std::fs::read(&kept).unwrap();
+    for broken in ["{", "id: 1\n"] {
+        std::fs::write(&kept, broken).unwrap();
+        for (method, params) in [
+            ("aichan.list", json!({})),
+            ("aichan.rename", json!({"id": one.id, "title": "Another"})),
+            ("aichan.forget", json!({"id": one.id})),
+        ] {
+            let (code, why) = refused(&home.client().call(method, params));
+            assert_eq!(code, -32603, "{method}: {why}");
+            assert!(
+                why.contains("conversations.yaml cannot be read"),
+                "{method}: {why}"
+            );
+            assert_eq!(std::fs::read_to_string(&kept).unwrap(), broken, "{method}");
+        }
+    }
+    // Once it can be read again she is there, on the host she had.
+    std::fs::write(&kept, said).unwrap();
+    let held = listed(&home);
+    assert_eq!((held.len(), &held[0]["state"]), (1, &json!("waiting")));
+}
+
 /// REQ-DAEMON-001: nothing but bubblewrap keeps her harness from the daemon's own socket, so a
 /// machine set to Landlock refuses her.
 #[test]

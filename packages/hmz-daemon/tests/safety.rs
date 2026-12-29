@@ -120,6 +120,28 @@ fn inv_daemon_002_an_unreadable_secrets_file_is_left_alone() {
     }
 }
 
+/// REQ-DAEMON-076: secrets that are there and cannot be read are said to be so, naming the file,
+/// and are never listed as none; where there is no file, there are none.
+#[test]
+fn req_daemon_076_unreadable_secrets_are_said() {
+    let env = IsolatedEnv::new();
+    let at = env.data.join("hmz").join("secrets.json");
+    let _daemon = env.spawn_foreground();
+    let mut client = local(&env);
+    assert!(!at.exists());
+    assert_eq!(client.does("secrets.list", json!({})), json!([]));
+    for broken in ["{", "", "[]"] {
+        put(&at, broken);
+        let said = client.call("secrets.list", json!({}));
+        assert_eq!(said["error"]["code"], -32603, "{broken:?}: {said}");
+        let why = said["error"]["message"].as_str().unwrap();
+        assert!(why.contains(at.to_str().unwrap()), "{broken:?}: {why}");
+        assert_eq!(std::fs::read_to_string(&at).unwrap(), broken);
+    }
+    put(&at, "{}");
+    assert_eq!(client.does("secrets.list", json!({})), json!([]));
+}
+
 /// INV-DAEMON-001: whatever id a call names, nothing outside that id's own directory is deleted.
 #[test]
 fn inv_daemon_001_no_id_reaches_another_directory() {
