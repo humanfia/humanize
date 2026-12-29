@@ -164,6 +164,8 @@ def git_parts(said: str) -> tuple[str, str | None, str]:
         raise ValueError(f"{said!r} names no repository")
     if at and not ref:
         raise ValueError(f"{said!r} has an @ with no ref after it")
+    if ref.startswith("-"):
+        raise ValueError(f"{plain(said)!r} has an @ with an option of git after it")
     where = inside(fragment.strip("/"), said)
     fetched = split._replace(path=path, fragment="").geturl()
     return fetched, ref or None, "" if where == "." else where

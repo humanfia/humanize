@@ -175,13 +175,13 @@ class DexecDriver:
                 f"dexec hands out no GPU, and {role!r} asks for {req.gpu_count}"
             )
         image = req.image or config.image
-        status, _, _ = await _docker(config.docker, "image", "inspect", image)
+        status, _, _ = await _docker(config.docker, "image", "inspect", "--", image)
         if status:
             # Pulled before the runtime is held, for as long as it takes: nobody waits on it.
             if req.progress is not None:
                 req.progress(f"pulling {image}")
             status, _, err = await _docker(
-                config.docker, "pull", "--quiet", image, patience=None
+                config.docker, "pull", "--quiet", "--", image, patience=None
             )
             if status:
                 raise EnvUnavailable(f"dexec cannot pull {image}: {err}")
@@ -215,7 +215,7 @@ class DexecDriver:
                 req.progress(f"starting {name} from {image}")
             try:
                 status, _, err = await _docker(
-                    config.docker, *argv, image, "sleep", "infinity"
+                    config.docker, *argv, "--", image, "sleep", "infinity"
                 )
             except BaseException:
                 # Given up on, or no answer, while it starts: whatever the daemon made of

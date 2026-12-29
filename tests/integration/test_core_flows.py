@@ -110,6 +110,20 @@ def test_two_runs_fetching_one_git_flow_at_once_both_get_it(
     assert [one.name for one in kept.iterdir()] == [_commit(repository)]
 
 
+@pytest.mark.parametrize("rev", ["-f", "--force"])
+@pytest.mark.usefixtures("daemon")
+def test_a_rev_git_would_read_as_an_option_is_no_rev(
+    repository: Path, project: Path, rev: str
+) -> None:
+    ref = f"git+file://{repository}@{rev}#fetched"
+
+    with pytest.raises(Refused, match="could not be fetched: there is no such ref"):
+        Hmz(project).exec(["-f", ref, "-p", "budget.cost=1", "go"])
+
+    assert not (project / "fetched.txt").exists()
+    assert not (machine() / "pinned").exists()
+
+
 @pytest.mark.parametrize(
     ("failing", "there"),
     [(errno.ENOTEMPTY, "unrelated"), (errno.EACCES, ".git")],
