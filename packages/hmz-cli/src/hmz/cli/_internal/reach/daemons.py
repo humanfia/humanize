@@ -584,7 +584,7 @@ echo "daemon: $daemon"
 )
 
 #: Installs `hmz` as `{wanted}` names it, `hmz==<version>` or the bare `hmz` of the latest
-#: release, fetching uv first where there is none; `{checked}` is what follows the install.
+#: release, fetching uv first where there is none; `{then}` is what follows the install.
 _INSTALL = _PATH + (
     "export UV_NO_MODIFY_PATH=1; "
     "if ! command -v uv >/dev/null 2>&1; then "
@@ -593,11 +593,16 @@ _INSTALL = _PATH + (
     f"then curl -LsSf https://astral.sh/uv/{UV}/install.sh | sh; "
     f"else wget -qO- https://astral.sh/uv/{UV}/install.sh | sh; fi; "
     "command -v uv >/dev/null 2>&1 || exit 1; fi; "
-    "uv tool install --force --python '>=3.13' '{wanted}'{checked}"
+    "uv tool install --force --python '>=3.13' '{wanted}'{then}"
 )
 
-#: What follows the install of a release this build did not pick: one with no `hmz connector
-#: stdio` is removed again, and said to be too old.
+#: What follows every install: the programs that release runs are fetched there, since opening a
+#: route has not the time to. Failing to is no failure of the install: a release older than this
+#: knows no `--programs`, and the first use of the daemon tries again.
+_PROGRAMS = " && { hmz update --programs || :; }"
+
+#: What follows that of a release this build did not pick: one with no `hmz connector stdio` is
+#: removed again, and said to be too old.
 _CHECKED = (
     " && { hmz connector stdio --help >/dev/null 2>&1 || "
     "{ uv tool uninstall hmz >/dev/null 2>&1; "
@@ -1304,7 +1309,8 @@ class _Remote:
             return f"Whether hmz {there} there runs epics is unknown; not replaced"
         self._tells(INSTALLING, wanted)
         lines: list[str] = []
-        script = _INSTALL.format(wanted=named, checked="" if pinned else _CHECKED)
+        then = _PROGRAMS if pinned else _PROGRAMS + _CHECKED
+        script = _INSTALL.format(wanted=named, then=then)
         installing = self._started([*on, ssh.remote(["sh", "-c", script])])
         for line in _lines(installing, _INSTALLING):
             lines.append(line)

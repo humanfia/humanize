@@ -53,7 +53,7 @@ filesystem:
 network:
   outbound:
     - https://api.github.com:443/repos/humanfia/humanize/releases?per_page=30
-    - https://github.com:443/humanfia/humanize/releases/download/*  # latest.json and the update it names, and where GitHub redirects them
+    - https://github.com:443/humanfia/humanize/releases/download/*  # latest.json and the update it names, and where GitHub redirects them; also fetched in WSL and by the ssh host, installing hmz there
     - https://github.com:443/astral-sh/uv/releases/download/0.13.17/uv-{arch}-unknown-linux-gnu.tar.gz
     - ssh://{route:host}:*  # through `ssh`
     - https://astral.sh:443/uv/0.13.17/install.sh  # fetched by the ssh host, installing hmz there
@@ -86,7 +86,7 @@ subprocess:
     - /bin/sh  # the app's own scripts, here and in WSL; and the shell of a user whose SHELL is not set
     - wsl.exe
     - /usr/bin/env  # `env -i`, in WSL
-    - hmz
+    - hmz  # in WSL, and on the host of an ssh route, the install: `hmz update --programs`
     - uv
     - ssh
     - /usr/bin/open

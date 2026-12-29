@@ -7,7 +7,12 @@ const invoke = (command, args) => window.__TAURI_INTERNALS__.invoke(command, arg
 
 const NO_WSL = 'WSL missing'
 
-const STEPS = { uv: 'Getting uv', python: 'Getting Python', hmz: 'Installing hmz' }
+const STEPS = {
+  uv: 'Getting uv',
+  python: 'Getting Python',
+  hmz: 'Installing hmz',
+  programs: 'Getting hmz-daemon',
+}
 
 // Each state the app tells, as drawn: its heading, what it says, and which buttons it offers.
 const STATES = {

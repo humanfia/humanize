@@ -93,8 +93,9 @@ def test_the_cli_is_installed_in_wsl_as_a_reel() -> None:
         (
             "installing",
             {"updating": False, "step": "hmz", "line": "Installed 61 packages"},
-            2.2,
+            1.2,
         ),
+        ("installing", {"updating": False, "step": "programs", "line": ""}, 2.2),
     )
     for state, detail, hold in steps:
         frame = shots._draw(_sheet(state, detail), reel._defs)  # pyright: ignore[reportPrivateUsage]

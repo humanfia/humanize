@@ -112,7 +112,7 @@ On Windows, epics run in WSL. After you quit the app, WSL may shut down an idle 
 
 The window opens showing `Starting`. On macOS, the page loads right away.
 
-On Windows, the app checks the default WSL distribution for a matching `hmz` version and installs or updates it if needed. The window shows `Installing Humanize CLI` or `Updating Humanize CLI`, the current step (`Getting uv`, `Getting Python`, `Installing hmz`), and the latest line of installer output before opening the page.
+On Windows, the app checks the default WSL distribution for a matching `hmz` version and installs or updates it if needed. The window shows `Installing Humanize CLI` or `Updating Humanize CLI`, the current step (`Getting uv`, `Getting Python`, `Installing hmz`, `Getting hmz-daemon`), and the latest line of installer output before opening the page.
 
 ![The launch window on Windows: Starting, then Installing Humanize CLI with a progress bar through Getting uv, Getting Python and Installing hmz](/shots/user-desktop-install.svg)
 
@@ -125,7 +125,7 @@ Every error screen includes a **Documentation** button that opens this page.
 | Heading | Cause | Fix |
 | --- | --- | --- |
 | `WSL missing` | WSL or a Linux distribution is not installed, or WSL did not start within 60 seconds. | Run `wsl --install` in PowerShell, then click **Retry**. |
-| `Install failed` or `Update failed` | The installation failed. The window shows the last 12 lines of output. | Check your connection and click **Retry**. If a compatible `hmz` is already installed, click **Continue** to use it. |
+| `Install failed` or `Update failed` | The installation failed, or the programs of `hmz` could not be downloaded. The window shows the last 12 lines of output. | Check your connection and click **Retry**. If the window says uv finds no `hmz` of that version, retry in a few minutes. If a compatible `hmz` is already installed, click **Continue** to use it. |
 | `Update waiting` | Epics are running in an older, incompatible `hmz`. | Wait for the epics to finish so the app can update, or click **Update now** to update immediately (this may stop them). |
 | `Not found` | The app installs no `hmz` (a development build, or its `config.json` names one) and found none to run in WSL. | Install `hmz` in WSL, or set `hmz` in the app's `config.json` to one that exists, then click **Retry**. |
 
