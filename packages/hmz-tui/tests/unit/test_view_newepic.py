@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
+from textual import events
 from textual.app import App
 from textual.widgets import OptionList
 
@@ -208,6 +209,23 @@ async def test_nothing_starts_on_half_an_answer_and_what_is_missing_is_on_its_ro
         assert "✗ Describe the task" in _said(page)
         assert not opened.daemon.of("flows.check")
         assert not opened.started
+
+
+async def test_a_start_that_comes_with_the_task_starts_with_all_of_it() -> None:
+    opened = Opened(Daemon())
+    app = _Stands()
+    async with app.run_test(size=(100, 40)) as pilot:
+        page = await opened.ready(pilot)
+        assert page.under() == TASK
+
+        # In one read of the terminal, so none is handled before the last is in.
+        for one in "ship":
+            app.post_message(events.Key(one, one))
+        app.post_message(events.Key("ctrl+s", None))
+        await _settled(pilot, lambda: bool(opened.started))
+
+    ((_, start),) = opened.started
+    assert start["task"] == "ship"
 
 
 async def test_start_has_the_daemon_check_the_set_up_and_then_starts_it() -> None:

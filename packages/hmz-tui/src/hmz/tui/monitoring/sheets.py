@@ -169,6 +169,9 @@ class Entry(Sheet[tuple[str, str]]):
         self._said = ""
         self._fill()
 
+    def _action_onward(self) -> None:
+        self._turn("onward")
+
     def action_onward(self) -> None:
         """Takes the name and asks what it says, or writes the line down."""
         if not self._naming:

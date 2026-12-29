@@ -294,7 +294,10 @@ class Humanize(_Flows):
         # Asked of whatever is on the screen rather than of one widget, since a key may be
         # pressed before the offers themselves have been laid out.
         offering = any(offers.has_class("offering") for offers in self.query("#offers"))
-        return not (action == "attach_previous" and offering)
+        # Nor where they are still to be worked out: the prompt has tab then, behind the
+        # letters it came with, and gives it back where nothing is offered.
+        behind = any(editor.behind for editor in self.query(Editor))
+        return not (action == "attach_previous" and (offering or behind))
 
     def action_quit(self) -> None:  # pyright: ignore[reportIncompatibleMethodOverride]
         """Leaves, having first stopped whatever was running.
@@ -655,6 +658,17 @@ class Humanize(_Flows):
     def action_attach_previous(self) -> None:
         """Reads the one before it, which is what tab is for."""
         self._attach_by(-1)
+
+    def steps_back(self) -> bool:
+        """Reads the view before this one, for a tab the prompt had and offered nothing on.
+
+        Returns:
+          Whether tab does that where the interface stands: with nothing up over the log.
+        """
+        if len(self.screen_stack) > 1:
+            return False
+        self.action_attach_previous()
+        return True
 
     def _attach_by(self, step: int) -> None:
         """Moves what is being read one step round the ring, either way.
