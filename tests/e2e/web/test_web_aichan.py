@@ -104,10 +104,14 @@ def _box(of: Locator) -> FloatRect:
     return drawn(of)
 
 
+def _titled(drawer: Locator) -> Locator:
+    """The title of every row, in the order they stand."""
+    return drawer.locator("[data-hmz=aichan-conversation] .aichan-title")
+
+
 def _titles(drawer: Locator) -> list[str]:
-    return drawer.locator(
-        "[data-hmz=aichan-conversation] .aichan-title"
-    ).all_inner_texts()
+    """What the titles say this moment, in a drawer that has slid open."""
+    return _titled(drawer).all_inner_texts()
 
 
 def _swipe(page: Page, row: Locator, by: int) -> None:
@@ -314,13 +318,17 @@ def test_her_conversations_are_listed_as_a_chat_app_lists_them(
         drawer = _drawer(page)
         rows = drawer.locator("[data-hmz=aichan-conversation]")
         expect(rows).to_have_count(4)
-        # The latest said in first: not the order they were made in.
-        assert _titles(drawer) == [
-            "What happened today, every bit of it, one line for each thing that was done",
-            "Stop the refactor",
-            "Run the tests",
-            "Ai-chan #1",
-        ]
+        # The latest said in first: not the order they were made in. Waited for: the drawer
+        # slides open from no width, at which WebKit says that nothing in it has any text.
+        expect(_titled(drawer)).to_have_text(
+            [
+                "What happened today, every bit of it, one line for each thing that was done",
+                "Stop the refactor",
+                "Run the tests",
+                "Ai-chan #1",
+            ],
+            use_inner_text=True,
+        )
         # A face, a title and one line: nothing of its scope, its nous, its permission
         # or how it stands, and no button of its own.
         for at in range(4):
