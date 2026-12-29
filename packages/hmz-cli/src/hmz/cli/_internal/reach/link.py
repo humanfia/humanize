@@ -19,6 +19,7 @@ import json
 import queue
 import secrets
 import threading
+import time
 from typing import TYPE_CHECKING, Any, Protocol, Self, cast
 
 from hmz.cli._internal import where
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
 
     from hmz.cli._internal.rpc import Call, Peer
 
-__all__ = ["Link", "dialed", "reached", "remote"]
+__all__ = ["Link", "attaching", "dialed", "reached", "remote"]
 
 #: How long the daemon is given to say hello back.
 _PATIENCE = 10.0
@@ -39,6 +40,14 @@ _PATIENCE = 10.0
 #: How long an attach may take: the host is started for it, which the daemon gives up after 40 s,
 #: as the one before it may have had to end first.
 _STARTING = 50.0
+
+#: How many times an attach is asked for where its host has just closed, and how long is waited
+#: between: a host found on its way out is found gone the next time.
+_ATTACHES = 3
+_AGAIN = 0.5
+
+#: What a daemon refuses an attach with where the host closed as it was attached to.
+_CLOSED = (409, "this host has closed")
 
 #: The calls to an epic that are writes, which carry an `idem` of their own.
 _WRITES = frozenset(
@@ -464,6 +473,33 @@ def dialed(
     return peer, said
 
 
+def attaching(asks: Callable[[], Any]) -> Any:
+    """Asks for an attach, and again, a few times, where its host has just closed.
+
+    An idle host goes as it is attached to now and then. It took nobody on, so that asking
+    again does nothing twice, and the daemon starts another where one is needed.
+
+    Args:
+      asks: What calls `epic.attach` once.
+
+    Returns:
+      What it was answered.
+
+    Raises:
+      Refused: If it was refused for another reason, or its host had closed each time.
+    """
+    from hmz.cli._internal.model import Refused
+
+    for _ in range(_ATTACHES - 1):
+        try:
+            return asks()
+        except Refused as why:
+            if (why.code, str(why)) != _CLOSED:
+                raise
+        time.sleep(_AGAIN)
+    return asks()
+
+
 def _named(name: str, kind: str) -> str:
     """What a frontend is called: its name, or whoever is at this end and its kind."""
     if name:
@@ -712,15 +748,17 @@ def remote(
     held.append(link)
     client.heard(heard)
     try:
-        attached: Any = client.call(
-            "epic.attach",
-            {
-                "workspace": workspace,
-                "slot": slot,
-                "replay": True,
-                **({"figures": True} if figures else {}),
-            },
-            seconds=_STARTING,
+        attached = attaching(
+            lambda: client.call(
+                "epic.attach",
+                {
+                    "workspace": workspace,
+                    "slot": slot,
+                    "replay": True,
+                    **({"figures": True} if figures else {}),
+                },
+                seconds=_STARTING,
+            )
         )
     except (Refused, TimeoutError) as why:
         client.close()

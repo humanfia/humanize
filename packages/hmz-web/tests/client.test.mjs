@@ -184,6 +184,59 @@ test('an epic subscription fallen behind is attached again to the slot it was gi
   client.close()
 })
 
+/** A daemon whose hosts close under the next attaches: as many as its `closing` says. */
+function closes(closing, why = 'this host has closed', data = { lost: true }) {
+  const served = daemon({
+    methods: {
+      'epic.attach': () => {
+        if (served.closing-- > 0) throw new RpcError(ERRORS.CONFLICT, why, data)
+        return { sub: `c${served.calls.length}`, client: 'c', workspace: '/w', slot: '' }
+      },
+    },
+  })
+  served.closing = closing
+  served.attaches = () => served.calls.filter((call) => call.method === 'epic.attach').map((call) => call.params)
+  return served
+}
+
+test('an attach refused as its host closes is asked again, whether it was carried there or not', async () => {
+  for (const data of [{ lost: true }, undefined]) {
+    const served = closes(1, 'this host has closed', data)
+    const client = connect(entry(), [provider(served)])
+    const sub = await client.attach({ workspace: '/w', slot: '' }, () => {})
+    assert.equal(sub.sub, 'c3')
+    assert.deepEqual(served.attaches(), [{ workspace: '/w', slot: '' }, { workspace: '/w', slot: '' }])
+    client.close()
+  }
+})
+
+test('an attach is refused where hosts go on closing, and at once for any other reason', async () => {
+  for (const [why, tries] of [['this host has closed', 3], ['This epic has ended.', 1]]) {
+    const served = closes(Infinity, why)
+    const client = connect(entry(), [provider(served)])
+    await assert.rejects(client.attach({ workspace: '/w', slot: '' }, () => {}), { code: ERRORS.CONFLICT, message: why })
+    assert.equal(served.attaches().length, tries)
+    client.close()
+  }
+})
+
+test('a subscription attached again after a drop outlives a host that closes, unless it is closed meanwhile', async () => {
+  for (const left of [false, true]) {
+    const served = closes(0)
+    const client = connect(entry(), [provider(served)])
+    const ended = []
+    const sub = await client.attach({ workspace: '/w', slot: '' }, () => {}, (why) => ended.push(why))
+    served.closing = 1
+    drop(served)
+    await until(() => served.attaches().length === 2)
+    if (left) await sub.close()
+    await sleep(800)
+    assert.equal(served.attaches().length, left ? 2 : 3)
+    assert.deepEqual(ended, [])
+    client.close()
+  }
+})
+
 test('a new chat attached to is attached to again by the slot it was given, not as a new one', async () => {
   const served = daemon({
     methods: {
