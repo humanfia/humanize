@@ -187,7 +187,7 @@ class Host:
 
     def runs_epics(self) -> None:
         """Has its daemon running, which holds its epics: this process, as one alive."""
-        mine = self.tmp / f"hmz-{os.getuid()}"
+        mine = self.tmp / f"hmz-{_UID}"
         mine.mkdir(mode=0o700, exist_ok=True)
         (mine / "daemon.json").write_text(f'{{\n  "pid": {os.getpid()}\n}}\n')
 
@@ -265,6 +265,8 @@ def faked(
             host.home / ".local" / "bin" / "getconf",
             _GETCONF.format(tmp=str(host.tmp)),
         ),
+        # Nor is one of this user's in the `/tmp` both have.
+        (host.home / ".local" / "bin" / "id", _ID),
     ):
         at.write_text(script)
         at.chmod(0o755)
@@ -272,6 +274,14 @@ def faked(
     host.installs(version or installed("hmz"))
     return host
 
+
+#: The number of the user there, by which its daemon's directory is named: nobody's here.
+_UID = os.getuid() + 1_000_000
+
+#: `id`, answering with that.
+_ID = f"""#!/bin/sh
+if [ "$*" = -u ]; then echo {_UID}; else exec /usr/bin/id "$@"; fi
+"""
 
 #: `getconf`, answering where the machine's temporary directory is with its own.
 _GETCONF = """#!/bin/sh
