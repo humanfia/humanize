@@ -457,7 +457,7 @@ fn req_daemon_068_a_service_that_does_not_answer() {
          printf '%s\\n' $$ $! > \"${0%/*}/../pids\"\nwait\nsleep 1000",
     );
     let mut command = system.hers(&["LOGNAME", "USER"]);
-    command.env("TOKIO_WORKER_THREADS", "1");
+    processes::on_one_processor(&mut command);
     let _daemon = system.env.spawns(command);
     let gone = unknown("~dana");
     for (method, params, refusal) in [
