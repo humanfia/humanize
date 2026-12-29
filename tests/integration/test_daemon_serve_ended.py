@@ -1,4 +1,4 @@
-"""What goes on once `hmz serve` ends: the runs, and what one ended by force leaves behind.
+"""What `hmz serve` runs beside it, and what goes on once it ends: the runs, first of all.
 
 The Linux login service has systemd end `hmz serve` alone and start another in its place, so
 that the runs it holds go on, as hmz-ctl(1) has flow runners do. What it started ends with it,
@@ -50,7 +50,8 @@ def serves(tmp_path: Path) -> Iterator[_Serves]:
 
     def starts(*argv: str, terminal: int | None = None) -> subprocess.Popen[bytes]:
         one = subprocess.Popen(
-            [sys.executable, "-m", "hmz", "serve", *argv],
+            # `-P` as the installed `hmz` is: nothing is imported from where it is run.
+            [sys.executable, "-Pm", "hmz", "serve", *argv],
             env={**os.environ, "SHELL": shell},
             stdin=subprocess.DEVNULL if terminal is None else terminal,
             stdout=terminal,
@@ -161,6 +162,27 @@ def test_a_serve_starts_a_daemon_once_the_one_that_ran_before_it_ends(
     serving.terminate()
     assert serving.wait(30) == 0
     assert until(lambda: not where.alive(theirs))
+
+
+def test_what_a_serve_starts_imports_nothing_from_where_it_is_run(
+    serves: _Serves, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A project's own module, named as one of the standard library's that they import.
+    marks = tmp_path / "imported"
+    (project(tmp_path, monkeypatch) / "argparse.py").write_text(
+        "import sys\n"
+        f"with open({str(marks)!r}, 'a') as marks:\n"
+        "    print(sys.argv, file=marks)\n"
+        "del sys.path[0], sys.modules['argparse']\n"
+        "import argparse\n"
+    )
+
+    listen, port = _listener()
+    serves(*listen)
+    _daemon()
+    assert until(lambda: _listens(port))
+
+    assert not marks.exists(), marks.read_text()
 
 
 def test_a_serve_goes_on_while_the_machine_directory_cannot_be_used(
