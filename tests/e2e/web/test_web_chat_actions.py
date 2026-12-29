@@ -923,7 +923,12 @@ def test_an_archived_chat_of_no_folder_is_listed_put_back_and_deleted_in_setting
         expect(nowhere.locator("h4")).to_have_count(0)
         expect(listed).to_have_count(1)
         listed.locator("[data-hmz=archived-delete]").click()
-        page.locator("[data-hmz=dialog-delete] [data-hmz=delete-confirm]").click()
+        dialog = page.locator("[data-hmz=dialog-delete]")
+        dialog.locator("[data-hmz=delete-confirm]").click()
+        # Which closes only once the daemon has deleted it. The settings were over the view of
+        # that very chat: a new one stands in its place.
+        expect(dialog).to_have_count(0)
+        expect(page.locator("div[data-hmz=new-chat]")).to_be_visible()
         expect(listed).to_have_count(0)
         assert _call(page, "chat.list", {"archived": True})["chats"] == []
 

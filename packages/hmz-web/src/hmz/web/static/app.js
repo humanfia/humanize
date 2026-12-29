@@ -90,6 +90,11 @@ let asked = null
 let renaming = ''
 /** What the view drawn is kept by once it put its own query in the address: come back to, it stands. */
 let stayed = ''
+/**
+ * The query put in the address while another was asked for and not routed yet, and the path it was
+ * put in for: said once the page turns out to be at that path still.
+ */
+let unsaid = null
 
 /** What a view is kept by: the parts of its address's path, and its query. */
 function keyOf(path) {
@@ -98,8 +103,8 @@ function keyOf(path) {
 }
 
 /** Where the page is: the parts of the address's path, after the daemon it names, and its query. */
-export function where() {
-  const raw = location.hash.replace(/^#/, '').replace(/^\/?@[^/?]*/, '') || '/new/chat'
+export function where(address = location.hash) {
+  const raw = address.replace(/^#/, '').replace(/^\/?@[^/?]*/, '') || '/new/chat'
   const url = new URL(raw.startsWith('/') ? raw : `/${raw}`, 'http://page')
   return { parts: url.pathname.split('/').filter(Boolean).map(decodeURIComponent), query: url.searchParams }
 }
@@ -126,7 +131,9 @@ export function onto(name) {
 export function stays(query) {
   // An address not routed yet is the next view's: a view finishing what it read in that moment
   // would otherwise put its own query into it, and the next view would open on that.
-  if (location.hash !== routedTo) return
+  const at = where(routedTo).parts.join('/')
+  if (location.hash !== routedTo) return void (unsaid = { at, query })
+  if (unsaid && unsaid.at === at) unsaid = null
   const { parts } = where()
   // Only into the address of what is drawn: one gone on to, not drawn yet, is not its to say.
   const here = parts.join('/')
@@ -265,6 +272,8 @@ async function routing(mine) {
   if (same) {
     // What the view called itself while the dialog was over it.
     if (renaming) renamed(renaming)
+    // Put in just as this address was asked for, which the view does once.
+    else if (unsaid && unsaid.at === parts.join('/')) stays(unsaid.query)
     // Asked for again without the query it put in the address -- its folder -- it stands as it is,
     // and so says it again.
     else if (stayed && key !== stayed) {
@@ -275,6 +284,7 @@ async function routing(mine) {
     return
   }
   renaming = ''
+  unsaid = null
   await view(mine, parts, query, key)
 }
 

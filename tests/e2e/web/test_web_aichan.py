@@ -608,6 +608,8 @@ def test_a_delete_answered_late_leaves_what_was_opened_meanwhile_and_takes_a_slo
         ) as page,
     ):
         go(page, "/new/chat")
+        # The folder a new conversation is held to, once the page has read which it shows.
+        expect(page).to_have_url(re.compile(r"#/new/chat\?workspace="))
         drawer = _drawer(page)
         rows = drawer.locator("[data-hmz=aichan-conversation]")
         expect(rows).to_have_count(4)

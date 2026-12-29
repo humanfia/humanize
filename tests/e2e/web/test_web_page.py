@@ -2697,6 +2697,64 @@ def test_a_new_chat_asked_for_again_goes_on_saying_its_folder_in_its_address(
         expect(page).to_have_url(folder)
 
 
+def test_a_new_chat_asked_for_again_as_it_learns_its_folder_says_it_in_its_address(
+    project: Path, engine: str
+) -> None:
+    """The view stands, and what it said while the address was another's is said after all."""
+    wire = Wire()
+    # No folder is known to the view, nor is one in the address, until the test says so.
+    wire.holds("workspaces.list")
+    with (
+        served() as site,
+        opened(site, engine=engine, routed=wire.routes) as page,
+    ):
+        expect(page.locator("[data-hmz=composer-text]")).to_be_visible()
+        assert "workspace=" not in page.url
+        page.evaluate(
+            """async (folder) => {
+                const { stays } = await import('/app.js')
+                await new Promise((routed) => {
+                    addEventListener('hashchange', routed, { once: true })
+                    location.hash = '/new/chat'
+                    // As the view does once it has read its folder, before the page has heard
+                    // that the address is another.
+                    stays({ workspace: folder, scratch: '' })
+                })
+            }""",
+            str(site.here),
+        )
+        expect(page).to_have_url(
+            re.compile(
+                f"[?&]workspace={re.escape(urllib.parse.quote(str(site.here), safe=''))}"
+            )
+        )
+        wire.lets_through()
+
+
+def test_what_a_dialog_says_as_it_closes_is_never_in_the_address_of_the_view_under_it(
+    project: Path, engine: str
+) -> None:
+    with served() as site, opened(site, engine=engine) as page:
+        go(page, "/new/chat")
+        expect(page).to_have_url(re.compile(r"#/new/chat\?workspace="))
+        folder = page.url
+        go(page, "/search")
+        expect(page.locator("[data-hmz=dialog-search]")).to_be_visible()
+        page.evaluate(
+            """async (to) => {
+                const { stays } = await import('/app.js')
+                await new Promise((routed) => {
+                    addEventListener('hashchange', routed, { once: true })
+                    location.hash = to
+                    stays({ q: 'half a word' })
+                })
+            }""",
+            folder.partition("#")[2],
+        )
+        expect(page.locator("[data-hmz=dialog-search]")).to_have_count(0)
+        expect(page).to_have_url(folder)
+
+
 def test_what_is_pressed_on_an_epic_says_it_is_busy_until_its_reply(
     project: Path, engine: str, talking: None
 ) -> None:
