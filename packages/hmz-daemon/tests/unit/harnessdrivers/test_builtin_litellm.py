@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import types
+import urllib.request
 from typing import TYPE_CHECKING, Any
 
 import dotenv
@@ -43,8 +44,18 @@ if TYPE_CHECKING:
 _DEFAULTS: dict[str, Any] = {"model": "openai/gpt-x", "effort": ""}
 
 
+class _Unswitched:
+    """What of litellm says whether it calls every provider as its proxy."""
+
+    @staticmethod
+    def should_use_litellm_proxy_by_default() -> bool:
+        return False
+
+
 class _LiteLLM(types.ModuleType):
     """`litellm`, as far as a turn reaches into it."""
+
+    LiteLLMProxyChatConfig = _Unswitched
 
     def __init__(self) -> None:
         super().__init__("litellm")
@@ -54,6 +65,7 @@ class _LiteLLM(types.ModuleType):
         self.answers: list[list[Any]] = []
         self.raising: Exception | None = None
         self.schemas = True
+        self.model_cost: dict[str, object] = {}
 
     def completion(self, **kwargs: Any) -> Iterator[Any]:
         # The messages as they were sent, not the list the turn goes on adding to.
@@ -67,14 +79,28 @@ class _LiteLLM(types.ModuleType):
         return self.schemas
 
 
+class _Wires:
+    """`BaseOpenAILLM`, which has no transport to give: OpenAI's client makes its own then."""
+
+    @staticmethod
+    def _get_sync_http_client() -> None:
+        return None
+
+
 @pytest.fixture
 def litellm(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _LiteLLM:
     """The stand-in, importable as `litellm`, with a home of the test's own."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv(LOCAL_MAP, "True")
+    # A proxy this machine has is one more module of litellm's to stand in for.
+    monkeypatch.setattr(urllib.request, "getproxies", dict)
     held = _LiteLLM()
     held.chunks = _answer("Hello", " there")
     monkeypatch.setitem(sys.modules, "litellm", held)
+    # The one module of it that is imported by name, whether the real one was loaded before or not.
+    common = types.ModuleType("litellm.llms.openai.common_utils")
+    vars(common)["BaseOpenAILLM"] = _Wires
+    monkeypatch.setitem(sys.modules, common.__name__, common)
     return held
 
 
@@ -245,6 +271,7 @@ def test_litellm_puts_no_env_file_above_it_into_the_environment(
     fails to import: `dotenv` is as it was after both.
     """
     monkeypatch.setenv(LOCAL_MAP, "True")
+    monkeypatch.setattr(urllib.request, "getproxies", dict)
     # Put there and taken away again, so that what comes of either here is undone after.
     monkeypatch.setitem(sys.modules, "litellm", None)
     monkeypatch.delitem(sys.modules, "litellm")

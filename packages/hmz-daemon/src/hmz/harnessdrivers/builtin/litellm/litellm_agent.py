@@ -20,9 +20,11 @@ trace read it.
 
 The account is whatever litellm is handed: under an account of Humanize's, its key, its
 gateway or its cloud, passed on the call rather than through the environment -- a turn is a
-call in this process, and this process's environment is everybody's. With no account, litellm
-reads the variables it always reads, which is the machine's own account for every vendor it
-speaks.
+call in this process, and this process's environment is everybody's. The address goes with it,
+so that no variable leads an account's key anywhere but to its own provider, nor adds an
+organization or a header to it. With no account, litellm reads the variables it always reads,
+which is the machine's own account for every vendor it speaks. A variable is one somebody
+exported: litellm is kept from the `.env` it would load by itself.
 
 In a chat every line is said as text, with no catalog of native input: there is no harness to
 read a `/`, `!` or `@`, only a model, and a line is what the model is sent.
@@ -42,9 +44,12 @@ import socket
 import sys
 import threading
 import time
+import urllib.request
 import uuid
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar, Protocol, cast
+from http.cookiejar import CookieJar, DefaultCookiePolicy
+from typing import TYPE_CHECKING, ClassVar, Protocol, Self, cast
+from urllib.parse import urlsplit
 
 from hmz.harnessdrivers.engine import (
     IN_SHAPE,
@@ -58,6 +63,7 @@ from hmz.harnessdrivers.engine import (
     Usage,
     Watchdog,
     litellm_params,
+    models,
     say,
     serve,
 )
@@ -65,7 +71,9 @@ from hmz.harnessdrivers.engine import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
     from pathlib import Path
+    from types import ModuleType
 
+    import httpx
     from pydantic import BaseModel
 
     from hmz.harnessdrivers.engine import Fence, ReflectiveTool
@@ -100,6 +108,9 @@ class _LiteLLM(Protocol):
     def completion(self, **kwargs: object) -> Iterable[object]: ...
 
     def supports_response_schema(self, model: str) -> bool: ...
+
+    @property
+    def model_cost(self) -> Mapping[str, object]: ...
 
 
 class _Dotenv(Protocol):
@@ -211,7 +222,7 @@ class LiteLLMSession(SessionBase):
                 # A parameter one provider takes and another refuses -- a reasoning effort
                 # sent to a model with none -- is left off rather than failing the turn.
                 "drop_params": True,
-                **self._credentials(),
+                **self._credentials(module, model),
             }
             if effort := self.effort:
                 call["reasoning_effort"] = effort
@@ -466,22 +477,33 @@ class LiteLLMSession(SessionBase):
         """The litellm model string this turn is sent to, as :func:`litellm_params.spelled` says."""
         return litellm_params.spelled(self._agent.config.model, self._agent.provider)
 
-    def _credentials(self) -> dict[str, str]:
+    def _credentials(self, module: _LiteLLM, model: str) -> dict[str, object]:
         """What the account this turn runs under is, as litellm's own parameters.
 
         Passed on the call rather than set in the environment, which is this process's and
         every other turn's. Nothing at all with no account, for litellm to read the variables
         of this machine's own as it always does.
 
+        Args:
+          module: litellm, whose catalogue says which models have locations of their own.
+          model: The model the turn is sent to.
+
         Raises:
-          Failed: For an account made some way this backend does not offer.
+          Failed: For an account made some way this backend does not offer, or one that lacks
+            an answer its way asks for.
         """
         provider = self._agent.provider
+        if provider is None:
+            return {}
+        known = _mapping(module.model_cost.get(model))
+        served = [str(one) for one in _listed(known.get("supported_regions"))]
         try:
-            return litellm_params.credentials(provider)
+            said = litellm_params.credentials(provider, model, served)
+            return {**said, **_alone(model, said)}
         except ValueError as why:
-            named = provider.name if provider is not None else ""
-            raise Failed(1, ["litellm", named], output="", stderr=str(why)) from why
+            raise Failed(
+                1, ["litellm", provider.name], output="", stderr=str(why)
+            ) from why
 
     def _file(self, session_id: str) -> Path:
         """Where one conversation of this agent is kept."""
@@ -625,11 +647,152 @@ def _litellm() -> _LiteLLM:
     try:
         with _IMPORTING, _no_env_file():
             module = importlib.import_module("litellm")
+            _past_proxies(module)
     except ModuleNotFoundError as why:
         if why.name != "litellm":
             raise
         raise ModuleNotFoundError(_EXTRA) from why
     return cast("_LiteLLM", module)
+
+
+class _Road:
+    """How litellm's requests leave: past any proxy to this machine, and as they would elsewhere.
+
+    A transport of httpx's, asked at each request, so that a redirect is judged by where it
+    leads and an address litellm takes from a variable, or from itself, by what it is. Every
+    turn has the same two ways: neither keeps a cookie, which would tell one account's turn
+    from another's, nor counts its connections, nor speaks HTTP/2, where two turns would
+    share the one that is cut to stop either.
+    """
+
+    def __init__(self, direct: httpx.BaseTransport, usual: httpx.Client) -> None:
+        self._direct, self._usual = direct, usual
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        if models.on_this_machine(request.url.host):
+            return self._direct.handle_request(request)
+        return self._usual.send(request, stream=True, follow_redirects=False)
+
+    def close(self) -> None:
+        """Nothing: every client of litellm's has this one, and closes it with itself."""
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+
+def _past_proxies(module: ModuleType) -> None:
+    """Has litellm call an endpoint of this machine past any proxy the environment names.
+
+    By the two places it has for a transport of one's own, OpenAI's client and every other
+    being made apart. Neither is set where no proxy is named, as it goes straight then, nor
+    where either has been: here, in an earlier turn, or by whoever this process is of.
+    """
+    if any(
+        getattr(module, one, None) is not None
+        for one in ("client_session", "sync_transport")
+    ):
+        return
+    named = urllib.request.getproxies()
+    if not any(named.get(one) for one in ("http", "https", "all")):
+        return
+    httpx = importlib.import_module("httpx")
+    handler = importlib.import_module("litellm.llms.custom_httpx.http_handler")
+    # As litellm makes its own: by the certificates it was told of.
+    said = {
+        "verify": handler.get_ssl_configuration(),
+        "cert": os.environ.get("SSL_CERTIFICATE", module.ssl_certificate),
+        "limits": httpx.Limits(max_connections=None, max_keepalive_connections=20),
+    }
+    kept = CookieJar(DefaultCookiePolicy(allowed_domains=()))
+    road = _Road(
+        httpx.HTTPTransport(**said, trust_env=False), httpx.Client(**said, cookies=kept)
+    )
+    session = httpx.Client(transport=road, cookies=kept, follow_redirects=True)
+    vars(module).update(client_session=session, sync_transport=road)
+
+
+#: What OpenAI's client takes from the environment beside the key it is given, each with what it
+#: is where nothing is: the organization, which litellm sets too, the project, the headers, and
+#: Azure's token, which it sends in place of the key.
+_BESIDE: Mapping[str, object] = {
+    "organization": None,
+    "project": None,
+    "_custom_headers": {},
+    "_azure_ad_token": None,
+}
+
+#: The versions of Azure's API that are called as OpenAI's own is.
+_UNDATED = frozenset({"v1", "latest", "preview"})
+
+
+def _only(held: object) -> property:
+    """An attribute that is `held`, whatever it is set to."""
+
+    def says(_: object) -> object:
+        return held
+
+    def sets(_: object, said: object) -> None:
+        del said
+
+    return property(says, sets)
+
+
+def _alone(model: str, said: Mapping[str, str]) -> dict[str, object]:
+    """The client litellm is to send an account's key with, where it would make one of OpenAI's.
+
+    One made by litellm sends what the environment has beside the key. litellm uses a client it
+    is handed as it is, and signs in to nothing for it.
+
+    Args:
+      model: The model the turn is sent to, its provider in front.
+      said: The account, as litellm's parameters.
+
+    Returns:
+      The parameter it is handed as; nothing for a provider litellm calls without such a client.
+    """
+    prefix, _, served = model.partition("/")
+    module = importlib.import_module("litellm")
+    if (
+        said.get("api_base")
+        and said.get("api_key")
+        and module.LiteLLMProxyChatConfig.should_use_litellm_proxy_by_default()
+    ):
+        # Every provider is called as a proxy of litellm's is then, at the address given.
+        prefix = "openai"
+    if prefix not in {"openai", "azure"}:
+        return {}
+    if prefix == "azure" and module._is_non_openai_azure_model(model):
+        # Mistral's and Cohere's, whose address litellm calls as one that speaks OpenAI's API.
+        prefix = "openai"
+    base = said["api_base"]
+    kind = "OpenAI"
+    where = {"base_url": base}
+    if prefix == "azure":
+        # As litellm makes its own of an address, which may name the deployment already, or be
+        # Cloudflare's, where the deployment comes last but for a model of the o-series.
+        dated = module.AZURE_DEFAULT_API_VERSION
+        series = module.AzureOpenAIO1Config().is_o_series_model(model=served)
+        version, by = said.get("api_version") or dated, "azure_endpoint"
+        kind = "AzureOpenAI"
+        if urlsplit(base).hostname == "gateway.ai.cloudflare.com" and not series:
+            base, by = f"{base.removesuffix('/')}/{served}", "base_url"
+        elif version in _UNDATED:
+            base, by, kind = f"{base}/openai/v1/", "base_url", "OpenAI"
+        elif "/openai/deployments" in base:
+            by = "base_url"
+        where = {by: base}
+        if kind == "AzureOpenAI":
+            where["api_version"] = version
+    made = getattr(importlib.import_module("openai"), kind)
+    held = {name: _only(nothing) for name, nothing in _BESIDE.items()}
+    # litellm's own transport, which knows the certificates and the proxies it was told of.
+    common = importlib.import_module("litellm.llms.openai.common_utils")
+    wire = common.BaseOpenAILLM._get_sync_http_client()
+    alone = type(kind, (made,), held)
+    return {"client": alone(api_key=said["api_key"], http_client=wire, **where)}
 
 
 def _unless_wedged(session: LiteLLMSession, model: str) -> None:

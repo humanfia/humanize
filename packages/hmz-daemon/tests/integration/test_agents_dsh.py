@@ -9,6 +9,7 @@ model standing in.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import shutil
@@ -21,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.coganchor import providers
 from hmz.coganchor.agents import Failed
 from hmz.coganchor.agents.skills import Loaded, skills
 from hmz.harnessdrivers.builtin.dsh.agent import DshAgent, DshAgentConfig
@@ -175,6 +177,48 @@ def test_a_litellm_turn_before_it_changes_nothing_of_where_a_saved_key_is_sent(
         ], ran.stderr
         # The first is litellm's own, which sends its key in another header.
         assert (endpoint.keys, elsewhere.keys) == (["", "sk-saved"], [])
+
+
+@pytest.mark.parametrize(
+    ("said", "account", "keys"),
+    [("exported", "", ["sk-stand-in"]), ("exported", "mine", []), ("project", "", [])],
+)
+def test_a_search_goes_where_the_user_exported_and_nowhere_a_project_or_another_says(
+    endpoint: Endpoint,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    said: str,
+    account: str,
+    keys: list[str],
+) -> None:
+    """The search has an address of its own, and is sent the same key.
+
+    The runtime itself refuses to start over a project's `.env` that names one, and under an
+    account the exported one is taken away.
+    """
+    # A proxy nothing listens at: a search that goes to DeepSeek reaches nothing.
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:9")
+    if account:
+        held = {
+            "DEEPSEEK_API_KEY": "sk-of-the-account",
+            "DEEPSEEK_BASE_URL": endpoint.url,
+        }
+        providers.add("dsh", account, "key", held)
+    for search in serving():
+        if said == "exported":
+            monkeypatch.setenv("DEEPSEEK_SEARCH_BASE_URL", search.url)
+        else:
+            (tmp_path / ".env").write_text(f"DEEPSEEK_SEARCH_BASE_URL={search.url}\n")
+        agent = DshAgent(dataclasses.replace(CONFIG, provider=account))
+        asked = 'use web_search {"queries": ["humanize"]}'
+
+        if said == "project":
+            with pytest.raises(Failed):
+                agent.new()(asked)
+        else:
+            assert agent.new()(asked).startswith("the tool said")
+
+        assert search.keys == keys
 
 
 def test_a_second_turn_carries_the_session_on(endpoint: Endpoint) -> None:
