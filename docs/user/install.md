@@ -139,13 +139,13 @@ Removing the app leaves `hmz` and your epics intact, and removing `hmz` leaves t
 | The app, Windows | **Quit** from the tray icon, then **Settings → Apps → Installed apps**. | `%APPDATA%\ai.humanfia.hmz`, `%LOCALAPPDATA%\ai.humanfia.hmz` and `%ProgramData%\ai.humanfia.hmz` |
 | The CLI | `uv tool uninstall hmz`, `pipx uninstall hmz` or `pip uninstall hmz` (in WSL on Windows) | `~/.config/hmz`, `~/.local/share/hmz`, `~/.local/state/hmz` and `~/.cache/hmz` (or `hmz` in the folders `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` name), and `.hmz/` in each project where you keep flows |
 
-If you ever ran `hmz service install`, run `hmz service uninstall` before you remove the CLI.
+If you ever ran `hmz service install`, run `hmz service uninstall` before you remove the CLI. Running epics go on without the service, so let them finish or stop them first.
 
 To erase your epics, chats, accounts, and installed flows, delete `~/.local/share/hmz`. See [Files on disk](../reference/files.md) for the full list of files.
 
 ## Good to know
 
-- After `hmz update`, running epics and chats keep the old release until they end, and `hmz update` tells you so. The daemon moves to the new release once it restarts, without stopping them, except under the Linux login service and when upgrading from a release before 0.4.0: see [The daemon](daemon.md#update-while-a-daemon-is-running).
+- After `hmz update`, running epics and chats keep the old release until they end, and `hmz update` tells you so. The daemon moves to the new release once it restarts, without stopping them, except under a Linux login service that 0.5.0-beta.1 or earlier installed and when upgrading from a release before 0.4.0: see [The daemon](daemon.md#update-while-a-daemon-is-running).
 - `hmz update` refuses to update an installation made from a checkout or URL. Update those at their source.
 - `hmz update` only installs full releases, never pre-releases. The app updates to a pre-release only if it is already running one.
 - The app cannot update itself while running from the disk image. Move it to Applications first.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
+import subprocess
 import sys
 import types
 from typing import TYPE_CHECKING, Any
@@ -13,6 +14,8 @@ import hmz.where
 from hmz.cli import main, tree
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import pytest
 
 
@@ -199,6 +202,36 @@ def test_service_install_missing_daemon_exits_4(
     payload = json.loads(capsys.readouterr().out)
     assert payload["error"]["code"] == 501
     assert "hmz-daemon" in payload["error"]["message"]
+
+
+def test_the_login_service_leaves_the_runners_where_it_ends(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """hmz-ctl(1): runners go on through a restart of the controller.
+
+    systemd ends all that is left of a unit as the unit ends, runners too, unless the unit
+    says to end its own process alone.
+    """
+    from hmz.cli import service
+
+    program = tmp_path / "hmz"
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    unit = tmp_path / "hmz-daemon.service"
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "argv", [str(program)])
+    monkeypatch.setitem(
+        sys.modules, "hmz.daemon.serving", types.ModuleType("hmz.daemon.serving")
+    )
+    monkeypatch.setattr(hmz.where, "configured", lambda: tmp_path)
+    monkeypatch.setattr(hmz.where, "unit_path", mock.Mock(return_value=unit))
+    done = subprocess.CompletedProcess[str]([], 0, "", "")
+    monkeypatch.setattr(service.subprocess, "run", mock.Mock(return_value=done))
+
+    assert main(["service", "install"]) == 0
+
+    _, _, serves = unit.read_text().partition("[Service]\n")
+    assert "KillMode=process" in serves.partition("\n\n")[0].splitlines()
 
 
 def test_entry_point_command_dispatch(
