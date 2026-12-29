@@ -458,7 +458,7 @@ async fn a_session_closed_is_not_opened_again() {
     let bench = Bench::new();
     let session = bench.session().await;
     session.close().await;
-    assert!(session.natives().await.is_empty());
+    assert!(session.natives().await.is_err());
     assert_eq!(bench.asked("double", "session.open").len(), 1);
 
     let session = bench.session().await;
@@ -473,7 +473,7 @@ async fn a_session_closed_is_not_opened_again() {
     waited("session being opened", opening).await;
     session.close().await;
     std::fs::remove_file(&held).unwrap();
-    assert!(asks.await.unwrap().is_empty());
+    assert!(asks.await.unwrap().is_err());
     let ids = |method: &str| {
         let asked = bench.asked("double", method);
         let ids = asked.iter().map(|one| one["session_id"].clone());

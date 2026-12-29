@@ -360,8 +360,8 @@ impl AgentSession for Session {
     fn placement(&self) -> Option<Placement> {
         None
     }
-    async fn natives(&self) -> Vec<NativeCommand> {
-        Vec::new()
+    async fn natives(&self) -> Result<Vec<NativeCommand>, Failure> {
+        Ok(Vec::new())
     }
     fn runs_at(&self) -> (String, String) {
         ("model".to_owned(), String::new())
