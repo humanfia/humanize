@@ -112,7 +112,7 @@ export function composer({ placeholder, label, submit, tools = [], value = '', e
   })
   // Measured again whenever its box changes, so one built before it is shown fits once shown.
   new ResizeObserver(() => requestAnimationFrame(grow)).observe(text)
-  return { node: form, text, tray, left, said, send, stops, again: () => offered?.again() }
+  return { node: form, text, tray, left, said, send, stops, again: () => offered?.again(), anew: () => offered?.anew() }
 }
 
 /**
@@ -168,8 +168,12 @@ function completer(text, complete) {
   let asked = 0
   /** What says it closed by itself, while it is open. */
   let done = null
+  /** Whether what is typed is still to be offered something: not since the list was closed. */
+  let wanted = false
+  /** Whether something was typed since the list was last read, whose best is then the one picked. */
+  let further = false
 
-  async function again() {
+  async function reads() {
     const mine = ++asked
     let got = null
     try {
@@ -178,11 +182,23 @@ function completer(text, complete) {
       got = null
     }
     if (mine !== asked) return
+    const was = further ? null : items[active]
+    further = false
     shown = got && got.groups.some((one) => one.items.length) ? got : null
     items = shown ? shown.groups.flatMap((one) => one.items) : []
-    // Typed further, the best of what is offered now is the one picked.
-    active = 0
+    active = was ? Math.max(0, items.findIndex((one) => one.name === was.name && one.tag === was.tag)) : 0
     draw()
+  }
+
+  /** Typed further, the best of what is offered now is the one picked. */
+  function again() {
+    wanted = further = true
+    return reads()
+  }
+
+  /** What there is to offer was read again: said of what is typed, what was picked still picked, unless the list was closed. */
+  async function anew() {
+    if (wanted) await reads()
   }
 
   function draw() {
@@ -237,6 +253,7 @@ function completer(text, complete) {
 
   function close() {
     asked++
+    wanted = false
     shown = null
     items = []
     draw()
@@ -248,6 +265,7 @@ function completer(text, complete) {
   return {
     node: list,
     again,
+    anew,
     close,
     /** Whether a key was the list's: moving through it, taking from it, or closing it. */
     key(event) {

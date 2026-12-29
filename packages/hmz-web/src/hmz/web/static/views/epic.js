@@ -1306,6 +1306,7 @@ export function mount(root, { parts, query }) {
       call('flows.list', { workspace: detail.workspace }).then(
         (found) => {
           flowsHere = found.flows.map((one) => ({ sigil: '$', name: one.name, about: one.about || '', how: '', source: 'flow' }))
+          offeredAnew()
         },
         () => {},
       )
@@ -1313,6 +1314,7 @@ export function mount(root, { parts, query }) {
         (settings) => {
           preferHere = settings.prefer
           draw()
+          offeredAnew()
         },
         () => {},
       )
@@ -1338,6 +1340,13 @@ export function mount(root, { parts, query }) {
     talk?.permission.host(read)
     pathsListed.clear()
     draw()
+    offeredAnew()
+  }
+
+  /** What the chat's boxes complete was read: what is typed in one already is offered it, with no key pressed. */
+  function offeredAnew() {
+    talk?.anew()
+    carry?.anew()
   }
 
   /** What a chat's lines are read against: its catalogue, or, with none, what hmz and the workspace offer. */
