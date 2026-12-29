@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TextIO, cast
 
 from .connector import KNOWN_CONNECTORS
-from .tree import DONE, MISSING, REFUSED, missing_plugin
+from .tree import DONE, REFUSED, missing_plugin
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -35,8 +35,12 @@ _LOOKS = 5.0
 #: Runs the program after it as one that is told to end where the process named first, which
 #: started it, is no longer there: `PR_SET_PDEATHSIG`, kept across the exec.
 _TIED = """
-import ctypes, os, signal, sys
-ctypes.CDLL(None).prctl(1, ctypes.c_ulong(signal.SIGTERM))
+import os, signal, sys
+try:
+    import ctypes
+    ctypes.CDLL(None).prctl(1, ctypes.c_ulong(signal.SIGTERM))
+except (ImportError, AttributeError, OSError):
+    pass  # A Python or a system without it: untied, rather than not run.
 if os.getppid() == int(sys.argv[1]):
     os.execv(sys.argv[2], sys.argv[2:])
 """
@@ -224,9 +228,12 @@ def serve(argv: list[str]) -> int:
         print(f"hmz serve: {why}", file=sys.stderr)
         return REFUSED
 
-    children = [
-        _Child(name="ctl", argv=_tied([sys.executable, "-m", "hmz", "ctl", "run"]))
-    ]
+    children: list[_Child] = []
+    if importlib.util.find_spec("hmz.daemon") is not None:
+        ctl = [sys.executable, "-m", "hmz", "ctl", "run"]
+        children.append(_Child(name="ctl", argv=_tied(ctl)))
+    elif not _controller_running():
+        return missing_plugin("serve", "hmz-daemon")
 
     for spec in active_specs:
         kind = _connector_kind(spec)
@@ -255,16 +262,11 @@ def serve(argv: list[str]) -> int:
             for child in children:
                 if child.proc is None:
                     if now >= child.next_start:
-                        if child.name == "ctl":
-                            if _controller_running():
-                                # Another's, such as one started on demand: it is let be,
-                                # and one is started here once it ends.
-                                child.next_start = now + _LOOKS
-                                continue
-                            if importlib.util.find_spec("hmz.daemon.serving") is None:
-                                with _saying(sys.stderr):
-                                    missing_plugin("serve", "hmz-daemon")
-                                return MISSING
+                        if child.name == "ctl" and _controller_running():
+                            # Another's, such as one started on demand: it is let be, and one
+                            # is started here once it ends.
+                            child.next_start = now + _LOOKS
+                            continue
                         try:
                             is_connector = child.name.startswith("connector-")
                             child.proc = subprocess.Popen(
