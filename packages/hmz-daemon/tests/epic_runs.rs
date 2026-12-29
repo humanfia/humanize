@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use common::flows::{hears, leaves, tasked, waits};
-use common::processes::runs;
+use common::processes::{children, runs};
 use common::pythons::{as_this_one, installed, python, ran, script, works};
 use common::{IsolatedEnv, RpcClient};
 
@@ -577,6 +577,41 @@ impl Drop for Hanging {
             unsafe { libc::kill(one, libc::SIGKILL) };
         }
     }
+}
+
+/// REQ-DAEMON-016: a runner whose host stays open lets go of the process of a harness driver that no
+/// session has used for a minute, and the next epic starts another.
+#[test]
+fn req_daemon_016_a_runner_lets_go_of_a_driver_nobody_uses() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = json!({"workspace": env.workspace, "slot": ""});
+    let runner = client.does("hosts.open", at.clone())["pid"].as_i64();
+    let runner = i32::try_from(runner.unwrap()).unwrap();
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let start = tasked(&env, &sub, "return");
+    let drivers = || {
+        let mut all = children(runner);
+        all.retain(|one| one.1.contains("harness_driver.py"));
+        all.into_iter().map(|one| one.0).collect::<Vec<_>>()
+    };
+    client.does("epic.start", start.clone());
+    assert_eq!(hears(&mut client, "ended")["how"], "done");
+    let first = drivers();
+    assert_eq!(first.len(), 1, "{first:?}");
+    let until = Instant::now() + Duration::from_secs(90);
+    while !drivers().is_empty() {
+        assert!(Instant::now() < until, "its process is kept");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert!(runs(runner));
+    client.does("epic.start", start);
+    assert_eq!(hears(&mut client, "ended")["how"], "done");
+    let next = drivers();
+    assert!(next.len() == 1 && next != first, "{first:?} {next:?}");
+    leaves(&env, &mut client);
 }
 
 /// REQ-DAEMON-026: a runner that goes leaves no harness driver, nor what that started in its

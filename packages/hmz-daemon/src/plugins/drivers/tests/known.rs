@@ -422,6 +422,58 @@ async fn one_that_prunes_its_own_logs_at_every_call_is_not_asked_for_ever() {
     }
 }
 
+/// REQ-DAEMON-036, REQ-DAEMON-038: an edited driver that does not say what it is keeps no other
+/// edited one from saying so.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_edited_that_hangs_keeps_no_other_from_being_asked() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    let of = |id: &str| {
+        let one = driver(&places.harnessdrivers_dir().join(id), "{}");
+        let manifest = std::fs::read_to_string(one.at.join(FILE)).unwrap();
+        let named = manifest.replace("id = \"one\"", &format!("id = \"{id}\""));
+        std::fs::write(one.at.join(FILE), named).unwrap();
+        one.at
+    };
+    let (hangs, good) = (of("hangs"), of("good"));
+    let pool = pool(None);
+    let logs = Arc::new(Reads::at(places.clone(), pool.clone()).reading());
+    for one in ["hangs", "good"] {
+        assert!(logs.info(one).await.is_some());
+    }
+    std::fs::write(hangs.join("says.json"), r#"{"driver.info": {"hang": 1}}"#).unwrap();
+    std::fs::write(good.join("says.json"), "{} ").unwrap();
+    let waits = {
+        let logs = logs.clone();
+        tokio::spawn(async move { logs.info("hangs").await })
+    };
+    until("it was not asked anew", async || {
+        heard(&hangs, "driver.info") == 2
+    })
+    .await;
+    // Less than the time the other is given to answer, and long enough for a busy machine.
+    let said = tokio::time::timeout(Duration::from_secs(30), logs.info("good")).await;
+    assert!(said.expect("it waits for the other").is_some());
+    assert!(!waits.is_finished());
+    assert_eq!(hellos(&good), 2);
+    waits.abort();
+    pool.close().await;
+}
+
+/// REQ-DAEMON-038: whoever asks of one edited driver at once is answered what one process of it says.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_edited_is_asked_once_for_all_who_ask() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    let one = driver(&places.harnessdrivers_dir().join("one"), "{}");
+    let logs = Reads::at(places, pool(None)).reading();
+    assert!(logs.info("one").await.is_some());
+    std::fs::write(one.at.join("says.json"), "{} ").unwrap();
+    let (first, second) = tokio::join!(logs.info("one"), logs.info("one"));
+    assert!(first.is_some() && first == second);
+    assert_eq!(hellos(&one.at), 2);
+}
+
 /// REQ-DAEMON-016: to drive an agent, what a package depends on is installed as it is looked at, and
 /// one that proves not to load then is passed over at once.
 #[tokio::test]

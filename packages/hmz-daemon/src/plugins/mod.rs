@@ -57,7 +57,7 @@ impl Kind {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExecSpec {
     pub command: Vec<String>,
     #[serde(rename = "exec-command", default)]
@@ -113,7 +113,7 @@ pub fn left_to_the_flow(spec: &FlowSpec, is_given: impl Fn(&str) -> bool) -> BTr
     all.filter(|one| is_of_a_machine(one)).cloned().collect()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginManifest {
     /// `0` for a Python driver, or `1` for a program that speaks the driver's contract.
     pub format: String,
