@@ -249,8 +249,6 @@ def _vertex(
     A model Google serves in some locations alone is called in the first of them where the
     account's is not among them, as litellm does.
     """
-    if model.isdigit():
-        return {}  # Google's own library calls these, at the location, and by no variable
     maker, _, served = model.partition("/")
     if maker == "xai" or (maker == "openai" and not served.startswith("gpt-oss-")):
         # Of the Model Garden, whose address litellm takes whole: one endpoint for all that

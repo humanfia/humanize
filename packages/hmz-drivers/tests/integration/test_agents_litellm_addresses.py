@@ -279,6 +279,28 @@ def test_the_address_is_the_one_litellm_goes_to_where_nothing_names_another(
     assert {f"{one.url.host}{one.url.path}" for one in abroad} == {address}
 
 
+@pytest.mark.parametrize("model", ["1234567890", "gemini/1234567890"])
+def test_a_tuned_gemini_is_called_at_its_endpoint_by_its_id_alone(
+    elsewhere: Endpoint,
+    abroad: list[httpx.Request],
+    monkeypatch: pytest.MonkeyPatch,
+    model: str,
+) -> None:
+    """Without Google's own library, by which litellm calls the first where it has no address."""
+    monkeypatch.setitem(sys.modules, "vertexai", None)
+
+    with pytest.raises(Failed):
+        agent(monkeypatch, "vertex", model).new()("hello")
+
+    assert elsewhere.asked == []
+    assert {f"{one.url.host}{one.url.path}" for one in abroad} == {
+        (
+            "europe-west4-aiplatform.googleapis.com/v1/projects/mine/locations/europe-west4"
+            "/endpoints/1234567890:streamGenerateContent"
+        )
+    }
+
+
 def test_an_account_is_refused_while_every_call_is_sent_to_a_proxy(
     elsewhere: Endpoint, abroad: list[httpx.Request], monkeypatch: pytest.MonkeyPatch
 ) -> None:
