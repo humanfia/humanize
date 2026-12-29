@@ -342,6 +342,17 @@ def _ended_cleanly() -> Generator[None]:
             signal.raise_signal(came[0])
 
 
+def _trusted() -> str:
+    """The one file of the authorities trusted: the same that sentry-sdk takes for a report."""
+    import certifi
+
+    return (
+        os.environ.get("SSL_CERT_FILE")
+        or os.environ.get("REQUESTS_CA_BUNDLE")
+        or certifi.where()
+    )
+
+
 def _opened(url: str) -> http.client.HTTPResponse:
     """Asks for a URL over TLS, by the proxy the environment names, wherever it leads.
 
@@ -367,16 +378,16 @@ def _opened(url: str) -> http.client.HTTPResponse:
                 raise urllib.error.URLError(f"it leads to {scheme}, and not to https")
             return super().redirect_request(req, fp, code, msg, headers, newurl)
 
-    # As `create_default_context` makes one, but for the file of TLS secrets that would write.
+    # Not `create_default_context`, which trusts the system's as well, and writes TLS secrets to
+    # the file `SSLKEYLOGFILE` names. This one checks the certificate and whose it is all the same.
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.load_default_certs()
-    system = ssl.get_default_verify_paths()
-    if not system.cafile and system.capath:
-        # Of a directory OpenSSL reads only what is named by its hash. On RHEL and NixOS, where
-        # a Python that uv installed looks, it holds one file of them all and no such name.
-        for name in ("ca-certificates.crt", "ca-bundle.crt"):
-            with contextlib.suppress(OSError):
-                context.load_verify_locations(Path(system.capath) / name)
+    trusted = _trusted()
+    try:
+        context.load_verify_locations(cafile=trusted)
+    except OSError as why:
+        raise OSError(
+            f"the certificates to trust cannot be read from {trusted}: {why.strerror or why}"
+        ) from why
     opener = urllib.request.OpenerDirector()
     for one in (
         urllib.request.ProxyHandler(),

@@ -23,7 +23,7 @@ import sys
 import tarfile
 import threading
 import time
-from pathlib import Path
+import urllib.request
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -33,6 +33,7 @@ from hmz.cli import main, programs
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
+    from pathlib import Path
 
 VERSION = "0.6.0-beta.1"
 
@@ -273,6 +274,7 @@ def released(
         monkeypatch.delenv(name)
     monkeypatch.setenv("HTTPS_PROXY", f"http://127.0.0.1:{github.port}")
     monkeypatch.setenv("SSL_CERT_FILE", str(github.authority))
+    monkeypatch.delenv("REQUESTS_CA_BUNDLE", raising=False)
     one = Released(tmp_path, github, monkeypatch)
     monkeypatch.setattr(programs, "MANIFEST", one.manifest)
     return one
@@ -448,20 +450,104 @@ def test_nobody_else_is_taken_for_github(
     assert released.left() == []
 
 
-@pytest.mark.skipif(
-    Path(ssl.get_default_verify_paths().openssl_cafile).exists(),
-    reason="its certificates are in the one file OpenSSL looks for",
+@pytest.fixture
+def another(tmp_path: Path) -> str:
+    """The file of an authority that did not sign for GitHub here."""
+    (tmp_path / "another").mkdir()
+    return str(_certified(tmp_path / "another")[0])
+
+
+@pytest.mark.parametrize(
+    ("file", "bundle", "shipped"),
+    [
+        pytest.param("github", "another", "another", id="SSL_CERT_FILE"),
+        pytest.param(None, "github", "another", id="REQUESTS_CA_BUNDLE"),
+        pytest.param("", "github", "another", id="REQUESTS_CA_BUNDLE, the other empty"),
+        pytest.param(None, None, "github", id="certifi"),
+        pytest.param("", "", "github", id="certifi, both empty"),
+        # The first there is, and no other beside it.
+        pytest.param("another", "github", "github", id="not after SSL_CERT_FILE"),
+        pytest.param(None, "another", "github", id="not after REQUESTS_CA_BUNDLE"),
+    ],
 )
-def test_the_system_may_keep_its_certificates_in_one_file(
-    released: Released, github: GitHub, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_one_file_alone_says_who_is_trusted(
+    file: str | None,
+    bundle: str | None,
+    shipped: str,
+    another: str,
+    released: Released,
+    github: GitHub,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """As RHEL does, in the directory where OpenSSL looks for one of each."""
-    monkeypatch.delenv("SSL_CERT_FILE")
+    """REQ-CLI-017, and `{tls:ca}` of protocol/cli/effects.yaml, as sentry-sdk chooses it."""
+    files = {"github": str(github.authority), "another": another, "": ""}
+    for name, one in (("SSL_CERT_FILE", file), ("REQUESTS_CA_BUNDLE", bundle)):
+        if one is None:
+            monkeypatch.delenv(name, raising=False)
+        else:
+            monkeypatch.setenv(name, files[one])
+    monkeypatch.setattr("certifi.where", lambda: files[shipped])
+    trusted = (file or bundle or shipped) == "github"
+    assert main(["update", "--programs", "-q"]) == (0 if trusted else 1)
+    assert released.left() == ([VERSION] if trusted else [])
+    assert ("certificate" in capsys.readouterr().err) is not trusted
+
+
+def test_the_certificates_of_the_system_are_not_read(
+    released: Released,
+    github: GitHub,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """protocol/cli/effects.yaml: neither those nor `SSL_CERT_DIR` is on its lists."""
+    from cryptography import x509
+
+    # OpenSSL looks for an authority there by the hash of its name: of the DER of it, but for
+    # the head of the sequence it is.
+    pem = github.authority.read_bytes()
+    name = x509.load_pem_x509_certificate(pem).subject.public_bytes()[2:]
+    hashed = int.from_bytes(
+        hashlib.sha1(name, usedforsecurity=False).digest()[:4], "little"
+    )
     (tmp_path / "certs").mkdir()
-    (tmp_path / "certs" / "ca-bundle.crt").symlink_to(github.authority)
+    (tmp_path / "certs" / f"{hashed:08x}.0").write_bytes(pem)
+    monkeypatch.delenv("SSL_CERT_FILE")
     monkeypatch.setenv("SSL_CERT_DIR", str(tmp_path / "certs"))
-    assert main(["update", "--programs", "-q"]) == 0
-    assert released.left() == [VERSION]
+    # What does read them takes GitHub for itself by that.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_default_certs()
+    with urllib.request.urlopen(released.url, context=context) as answer:  # noqa: S310 -- https
+        assert answer.read() == github.body
+    assert main(["update", "--programs"]) == 1
+    assert "certificate" in capsys.readouterr().err
+    assert released.left() == []
+
+
+@pytest.mark.parametrize("name", ["SSL_CERT_FILE", "REQUESTS_CA_BUNDLE"])
+@pytest.mark.parametrize("holds", [None, ""])
+def test_certificates_that_cannot_be_read_are_said_by_their_file(
+    name: str,
+    holds: str | None,
+    released: Released,
+    github: GitHub,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """And no others are taken in their place."""
+    named = tmp_path / "named.pem"
+    if holds is not None:
+        named.write_text(holds)
+    monkeypatch.setenv("REQUESTS_CA_BUNDLE", str(github.authority))
+    monkeypatch.delenv("SSL_CERT_FILE")
+    monkeypatch.setenv(name, str(named))
+    monkeypatch.setattr("certifi.where", lambda: str(github.authority))
+    assert main(["update", "--programs"]) == 1
+    assert str(named) in capsys.readouterr().err.splitlines()[-1]
+    assert github.asked == []
+    assert released.left() == []
 
 
 def test_only_the_programs_agreed_on_are_taken(

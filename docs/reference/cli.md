@@ -358,7 +358,7 @@ After an update, and where `hmz` already is the newest release, it also fetches 
 
 `--programs` does that alone: it updates nothing and asks no daemon.
 
-How far the download is goes to stderr, unless `-q` or `--json` is given: a clock on a terminal, and elsewhere a line for each tenth of it. Interrupting it leaves nothing behind.
+How far the download is goes to stderr, unless `-q` or `--json` is given: a clock on a terminal, and elsewhere a line for each tenth of it. Interrupting it leaves nothing behind. On a network whose proxy signs TLS again with its own certificate, set `SSL_CERT_FILE` to a file that holds the authority of that proxy: the certificates of the system are not read.
 
 | Result | Output | Exit |
 | --- | --- | --- |

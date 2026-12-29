@@ -935,6 +935,7 @@ name = "hmz-cli"
 version = "0.0.0"
 source = { editable = "packages/hmz-cli" }
 dependencies = [
+    { name = "certifi" },
     { name = "cryptography" },
     { name = "hmz-sdk" },
     { name = "packaging" },
@@ -948,6 +949,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "certifi", specifier = ">=2026.10.23" },
     { name = "cryptography", specifier = ">=49" },
     { name = "hmz-sdk", editable = "packages/hmz-sdk-python" },
     { name = "packaging", specifier = ">=26.2" },
