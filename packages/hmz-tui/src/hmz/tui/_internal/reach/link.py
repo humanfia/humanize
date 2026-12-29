@@ -486,14 +486,16 @@ def attaching(asks: Callable[[], Any]) -> Any:
       What it was answered.
 
     Raises:
-      Refused: If it was refused for another reason, or its host had closed each time.
+      Refused: If it was refused for another reason, or its host had closed each time; or
+        `RpcError`, where that is what `asks` is refused with.
     """
     from hmz.tui._internal.model import Refused
+    from hmz.tui._internal.rpc import RpcError
 
     for _ in range(_ATTACHES - 1):
         try:
             return asks()
-        except Refused as why:
+        except (Refused, RpcError) as why:
             if (why.code, str(why)) != _CLOSED:
                 raise
         time.sleep(_AGAIN)

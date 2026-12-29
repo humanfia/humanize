@@ -1237,17 +1237,19 @@ def _started_there(folder: str, start: Mapping[str, Any]) -> str:
 
     from hmz.tui._internal import where
     from hmz.tui._internal.reach import local
-    from hmz.tui._internal.reach.link import dialed
+    from hmz.tui._internal.reach.link import attaching, dialed
     from hmz.tui._internal.rpc import Closed, RpcError
 
     local.start()
     peer, _ = dialed(where.at(), kind="tui")
     try:
-        attached = peer.call(
-            "epic.attach",
-            {"workspace": folder, "slot": "", "replay": False, "scratch": not folder},
-            timeout=_PATIENCE,
-        )
+        asked = {
+            "workspace": folder,
+            "slot": "",
+            "replay": False,
+            "scratch": not folder,
+        }
+        attached = attaching(lambda: peer.call("epic.attach", asked, timeout=_PATIENCE))
         peer.call(
             "epic.start",
             {
