@@ -529,21 +529,58 @@ fn pin(fence: &Fence, reached: &mut Vec<(String, Option<std::os::fd::OwnedFd>)>)
         }
         let mut points = pinnable(fence, &led, cut)?;
         points.push(real);
-        for parent in points.iter().flat_map(|point| point.ancestors().skip(1)) {
-            let path = parent
-                .to_str()
-                .ok_or_else(|| io::Error::other("a mount path is not UTF-8"))?;
-            if !changes(fence, &led, path) || reached.iter().any(|(at, _)| at == path) {
-                continue;
-            }
-            let (fd, at) = fence.reach(path, false)?;
-            if cfg!(target_os = "linux") && fd.is_none() {
-                return Err(io::Error::other(format!(
-                    "{path}: cannot pin a carve-out's parent"
-                )));
-            }
-            reached.push((at, fd));
+        pin_above(fence, &led, &points, reached)?;
+    }
+    Ok(())
+}
+
+/// Pin, as [`pin`] does for a carve-out, what is above each of `masters`, the directories of ssh
+/// masters, which are masked too: moved aside, one could be replaced with a program's own. No
+/// link is pinned, and one on the way to them refuses no fence, as it does for a store.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn pin_masters(
+    fence: &Fence,
+    masters: &[PathBuf],
+    reached: &mut Vec<(String, Option<std::os::fd::OwnedFd>)>,
+) -> io::Result<()> {
+    let led = Fence {
+        write: reached.iter().map(|(at, _)| at.clone()).collect(),
+        tmp: String::new(),
+        ..fence.clone()
+    };
+    for one in masters {
+        let one = one.to_string_lossy();
+        let points: Vec<PathBuf> = (links(&one).into_iter())
+            .chain(real(&one))
+            .map(PathBuf::from)
+            .collect();
+        pin_above(fence, &led, &points, reached)?;
+    }
+    Ok(())
+}
+
+/// Pin each directory above `points`, whose names lead through no link, that a fenced program can
+/// change ([`changes`]) and that is in `reached` not yet.
+fn pin_above(
+    fence: &Fence,
+    led: &Fence,
+    points: &[PathBuf],
+    reached: &mut Vec<(String, Option<std::os::fd::OwnedFd>)>,
+) -> io::Result<()> {
+    for parent in points.iter().flat_map(|point| point.ancestors().skip(1)) {
+        let path = parent
+            .to_str()
+            .ok_or_else(|| io::Error::other("a mount path is not UTF-8"))?;
+        if !changes(fence, led, path) || reached.iter().any(|(at, _)| at == path) {
+            continue;
         }
+        let (fd, at) = fence.reach(path, false)?;
+        if cfg!(target_os = "linux") && fd.is_none() {
+            return Err(io::Error::other(format!(
+                "{path}: cannot pin a carve-out's parent"
+            )));
+        }
+        reached.push((at, fd));
     }
     Ok(())
 }
@@ -1203,10 +1240,17 @@ fn mounted(
     use std::os::fd::AsRawFd;
     use std::os::unix::process::CommandExt;
 
+    // The directories of Humanize's own ssh masters.
+    let masters = if walled.open() {
+        Vec::new()
+    } else {
+        super::private::masters_in(|name| super::seat::var_os(name))
+    };
     // Never resolve explicit host PIDs. Check again after resolving
     // aliases and adding the descriptors that pin writable parents.
     let mut reached = written(walled)?;
     pin(walled, &mut reached)?;
+    pin_masters(walled, &masters, &mut reached)?;
     reached.retain(|(at, _)| !under(at, PROC));
     let raw: Vec<(String, Option<RawFd>)> = reached
         .iter()
@@ -1217,12 +1261,6 @@ fn mounted(
     let others = std::fs::read_to_string("/proc/self/mountinfo")
         .and_then(|info| other_mounts(&info, devpts))
         .map_err(|why| io::Error::other(format!("cannot read /proc/self/mountinfo: {why}")))?;
-    // The directories of Humanize's own ssh masters.
-    let masters = if walled.open() {
-        Vec::new()
-    } else {
-        super::private::masters_in(|name| super::seat::var_os(name))
-    };
     let line = command(walled, &raw, info, inner, bwrap, &others, &masters);
     // Refused before anything is started for it, the probe as the program.
     too_old(&line, bwrap).map_err(io::Error::other)?;
@@ -2525,6 +2563,37 @@ mod tests {
             pinned.contains(&format!("{root}/parent/.cache").as_str()),
             "{pinned:?}"
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_written_directory_that_holds_ssh_masters_is_pinned() {
+        let (_dir, root) = tmp();
+        let path = |name: &str| format!("{root}/{name}");
+        std::fs::create_dir_all(path("real/parent/masters")).unwrap();
+        std::fs::create_dir(path("links")).unwrap();
+        std::os::unix::fs::symlink("../real/parent", path("links/one")).unwrap();
+        let masters = |name: &str| [PathBuf::from(path(name)), path("gone").into()];
+        let pinned = |name: &str, write: &[&String]| {
+            let fence = Fence {
+                read: vec!["/".into()],
+                write: write.iter().map(|one| (*one).clone()).collect(),
+                ..Fence::default()
+            };
+            let mut reached = written(&fence).unwrap();
+            pin_masters(&fence, &masters(name), &mut reached).unwrap();
+            let at = reached.into_iter().map(|(at, _)| at);
+            at.collect::<std::collections::BTreeSet<String>>()
+        };
+
+        let held = ["real", "real/parent"].map(path);
+        let own = pinned("real/parent/masters", &[&root]);
+        assert_eq!(own, held.iter().cloned().chain([root.clone()]).collect());
+        // Named through a link, with what holds the link too.
+        let named = pinned("links/one/masters", &[&root]);
+        assert_eq!(named, own.into_iter().chain([path("links")]).collect());
+        // Nothing for a fence that writes nothing above them.
+        assert!(pinned("links/one/masters", &[]).is_empty());
     }
 
     #[test]

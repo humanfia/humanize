@@ -658,6 +658,24 @@ def test_a_shared_cogs_turn_reaches_no_ssh_connection_its_environment_names() ->
     assert out.split() == [b"reached", b"FileNotFoundError"]
 
 
+def test_what_holds_the_shared_ssh_connections_cannot_be_moved_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A temporary directory beneath what the fence writes stays at its name, as a store does."""
+    _fenced_here(net=False)
+    parent = tmp_path / "parent"
+    (parent / "temporary").mkdir(parents=True)
+    monkeypatch.setenv("TMPDIR", str(parent / "temporary"))
+    fence = Fence(read=("/",), write=(str(parent),))
+
+    moved = ("mv", f"{parent}/temporary", f"{parent}/aside")
+    done = _run_true(fence, tmp_path, *moved)
+
+    assert done.returncode == 1, done.stderr
+    assert not (parent / "aside").exists()
+    assert (parent / "temporary" / f"hmz-ssh-{os.getuid()}").is_dir()
+
+
 def test_a_port_the_program_listens_on_is_reached_past_a_cut_network(
     tmp_path: Path,
 ) -> None:
