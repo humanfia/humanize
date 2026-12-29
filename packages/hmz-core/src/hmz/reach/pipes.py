@@ -27,7 +27,7 @@ __all__ = [
     "stdio",
 ]
 
-#: What `hmz daemon connect --stdio` writes before the daemon's first byte, and what the carrier
+#: What `hmz connector stdio` writes before the daemon's first byte, and what the carrier
 #: of an `ssh` or `wsl` route begins after.
 SYNC = b'{"hmz":"stdio/1"}\n'
 
@@ -86,7 +86,7 @@ class StreamPipe:
 
 
 class ProcessPipe:
-    """The standard input and output of a child: `hmz daemon connect --stdio`, wherever it runs.
+    """The standard input and output of a child: `hmz connector stdio`, wherever it runs.
 
     What the child says on its standard error is kept, and its last line is what a carrier
     that ended badly raises: `ssh` saying why it could not reach the host. What it says on its
@@ -229,7 +229,7 @@ def _carried(source: Pipe, sink: Pipe) -> bool:
 def splice(one: Pipe, other: Pipe) -> None:
     """Copies each pipe's bytes to the other until either ends, then closes both.
 
-    Which is the whole of `hmz daemon connect --stdio`: its standard streams spliced to the
+    Which is the whole of `hmz connector stdio`: its standard streams spliced to the
     socket of the daemon of its machine, or to the daemon a route reaches. It returns once either
     way has ended rather than once both have: a read of a pipe that is a file descriptor is not
     woken by its closing, and this process's standard input may say nothing more for as long as

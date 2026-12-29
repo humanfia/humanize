@@ -1,4 +1,4 @@
-"""`hmz flowverse`: where flows are installed from, and what is installed out of them.
+"""`hmz flow source`: where flows are installed from, and what is installed out of them.
 
 `hmz flow install` and `hmz flow rm`, which install a flow out of a flowverse and remove it, are
 declared here too, in `INSTALLING`: they answer what every command here answers.

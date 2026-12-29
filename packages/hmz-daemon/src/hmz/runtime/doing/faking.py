@@ -1,4 +1,4 @@
-"""Running a flow on fakes through a private daemon: what `hmz.sdk.fakes` hands off to.
+"""Running a flow on fakes through a private daemon, for Humanize's own tests.
 
 The fakes are :mod:`hmz.runtime.flowing.fakes`'s, offered here as the same objects. What is here
 is running a flow on them as every epic is run, through a daemon: a private daemon of the

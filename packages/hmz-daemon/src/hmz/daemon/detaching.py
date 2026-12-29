@@ -5,7 +5,7 @@ running :mod:`hmz.daemon.detached`, in a session of its own and in the environme
 client; each host's flow runner is started apart by the daemon in the same way, and dials the
 daemon back (:mod:`hmz.daemon.hosts`).
 
-A daemon `hmz daemon serve` runs without a terminal, as the service `hmz daemon install` writes
+A daemon `hmz serve` runs without a terminal, as the service `hmz service install` writes
 does, is handed a bare environment by its service manager, which misses the CLIs and keys a
 shell profile adds, so it takes its user's login shell's once as it starts.
 
@@ -40,7 +40,7 @@ _OWN = ("PWD", "OLDPWD", "SHLVL", "_")
 
 
 def settles() -> None:
-    """Import the login environment when `hmz daemon serve` starts without a terminal.
+    """Import the login environment when `hmz serve` starts it without a terminal.
 
     The `PATH` it starts with keeps only its absolute entries (:func:`path_kept_absolute`)
     before the login shell is looked for on it, and so does the one it takes from that shell.

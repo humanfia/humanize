@@ -1,4 +1,4 @@
-"""`hmz epic`: an epic held by a daemon, started, followed and steered as one of its frontends.
+"""`hmz run`: an epic held by a daemon, started, followed and steered as one of its frontends.
 
 Each command attaches to the host of a workspace and slot (`epic.attach`), asks its one thing
 of the subscription that opens, and lets go again; `attach`, `claim` and `start --follow` stay
