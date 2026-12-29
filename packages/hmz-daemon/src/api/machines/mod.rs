@@ -172,7 +172,7 @@ async fn driving(app: &DaemonApp, workspace: &Path, driver: &str) -> Result<Aski
     let found = discover_plugins(&app.places, Kind::Env).remove(driver);
     let plugin = found.ok_or_else(|| {
         let none = || format!("there is no env driver {driver}");
-        let sources = || project(&app.places, workspace, Kind::Env, Some(driver));
+        let sources = || project(workspace, Kind::Env, Some(driver));
         let source = || Some(sources().into_iter().next()?.why);
         lacks(Kind::Env, driver)
             .or_else(source)

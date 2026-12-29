@@ -62,7 +62,7 @@ async fn looked(ask: &Ask, kind: Kind, name: Option<&str>) -> Result<Looked, Rpc
         let Catalog { places, workspace } = &catalog;
         Ok(Looked {
             found: drivers(places, kind),
-            project: project(places, workspace, kind, name.as_deref()),
+            project: project(workspace, kind, name.as_deref()),
             python: python(),
         })
     });
