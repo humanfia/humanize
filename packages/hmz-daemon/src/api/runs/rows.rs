@@ -96,7 +96,7 @@ impl<'a> Told<'a> {
 }
 
 /// The epic or chat of every conversation with Ai-chan, kept or forgotten.
-fn hers(places: &Places) -> HashSet<String> {
+pub fn hers(places: &Places) -> HashSet<String> {
     let mut held = HashSet::new();
     for machine in std::fs::read_dir(places.ai_dir())
         .into_iter()
@@ -105,7 +105,7 @@ fn hers(places: &Places) -> HashSet<String> {
     {
         let listed = |name: &str| -> Vec<Value> {
             let said = std::fs::read_to_string(machine.path().join(name)).unwrap_or_default();
-            serde_yaml_ng::from_str(&said).unwrap_or_default()
+            crate::yaml::read(&said).unwrap_or_default()
         };
         let kept = listed("conversations.yaml");
         held.extend(kept.iter().map(|one| text(one.get("record"))));

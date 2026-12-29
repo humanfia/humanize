@@ -71,12 +71,10 @@ updates:
     cooldown:
       default-days: 7
     # What reads settings.toml and hmz.toml, which are TOML 1.0 as protocol/ has it and as Python's
-    # `tomllib` reads them: later than these, it takes TOML 1.1 as well and cannot be told not to.
+    # `tomllib` reads them: later than this, it takes TOML 1.1 as well and cannot be told not to.
     ignore:
       - dependency-name: toml
         versions: [">=0.9"]
-      - dependency-name: toml_edit
-        versions: [">=0.23"]
     groups:
       cargo:
         patterns: ["*"]

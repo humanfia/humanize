@@ -131,6 +131,29 @@ fn a_ref_whose_name_is_taken_is_passed_over() {
     assert_eq!(held.catalog.index(&named(&held, LOCAL)).skipped.len(), 1);
 }
 
+/// In the quotes of TOML that ask for the fewest escapes.
+#[test]
+fn a_ref_holds_any_url_as_it_was_said() {
+    for (name, quotes) in [
+        ("plain", "\""),
+        ("it's", "\""),
+        (r#"a"b"#, "'"),
+        (r"a\b", "'"),
+        (r#"a"b\c'd"#, "'''"),
+    ] {
+        let held = Fixture::new();
+        let there = held.at(name);
+        verse(&there, ".");
+        let url = there.to_str().unwrap();
+        assert_eq!(held.catalog.add(url, "mine").unwrap().url, url);
+        let text = fs::read_to_string(held.mine("mine").join(manifest::FILE)).unwrap();
+        let said = text.lines().last().unwrap();
+        assert_eq!(said, format!("url = {quotes}{url}{quotes}"));
+        let read: toml::Value = toml::from_str(&text).unwrap();
+        assert_eq!(read["ref"]["url"].as_str(), Some(url));
+    }
+}
+
 #[test]
 fn a_repository_is_added_fetched_again_and_removed() {
     let held = Fixture::new();

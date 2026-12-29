@@ -174,7 +174,7 @@ async fn begins(
 fn flow(sent: &[Vec<Value>]) -> Value {
     let said = sent.last().unwrap();
     assert_eq!(said[3]["filename"], "flow.yaml");
-    serde_yaml_ng::from_str(said[4].as_str().unwrap()).unwrap()
+    crate::yaml::read(said[4].as_str().unwrap()).unwrap()
 }
 
 /// Whoever is told of a run and does nothing with it.

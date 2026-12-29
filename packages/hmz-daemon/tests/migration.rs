@@ -81,6 +81,8 @@ fn what_cannot_be_brought_over_is_nothing_found() {
     for (at, text) in [
         ("settings.yaml", "[not, a mapping]"),
         ("settings.yaml", "a: [unended"),
+        ("settings.yaml", "a: !x 1"),
+        ("settings.yaml", "? [a]\n: 1"),
         ("epics/-w/one/epic.jsonl", "{\"event\": \"ended\"}\n"),
         ("epics/-w/one/other.txt", ""),
         ("server.json", "{}"),
@@ -98,6 +100,17 @@ fn what_cannot_be_brought_over_is_nothing_found() {
     let run = "{\"event\": \"began\", \"kind\": \"flow\", \"workspace\": \"/w\"}\n";
     put(&env.tmp.path().join(".hmz/epics/-w/one/epic.jsonl"), run);
     assert_eq!(checked(&env).1["found"], json!(true));
+}
+
+/// `hmz migrate` takes the last of a key said twice, so there is something for it to do.
+#[test]
+fn settings_that_say_a_key_twice_are_found() {
+    for text in ["a: 1\na: 2\n", "on: {a: 1, a: 2}\n1: x\n"] {
+        let env = IsolatedEnv::new();
+        std::fs::remove_file(env.settings_toml()).unwrap();
+        put(&env.tmp.path().join(".hmz/settings.yaml"), text);
+        assert_eq!(checked(&env).1["found"], json!(true), "{text}");
+    }
 }
 
 #[test]
