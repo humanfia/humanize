@@ -70,6 +70,27 @@ def test_attaching_as_a_host_closes_asks_again(
     )
 
 
+def test_a_host_that_closes_is_not_started_again_unless_asked_to_be(
+    client: mock.Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """openrpc.json, `hosts.status`: where no host is held, it is refused 404."""
+    monkeypatch.setattr("time.sleep", mock.Mock())
+    client.call.side_effect = [
+        {},
+        Refused("this host has closed", code=409, data={"lost": True}),
+        Refused("no runs are held in /w", code=404),
+    ]
+
+    with pytest.raises(Refused, match="no runs are held in /w"):
+        Epics(client).attach("/w", slot="", start=False)
+
+    assert [one.args for one in client.call.call_args_list] == [
+        ("hosts.status", {"workspace": "/w", "slot": ""}),
+        ("epic.attach", {"workspace": "/w", "slot": ""}),
+        ("hosts.status", {"workspace": "/w", "slot": ""}),
+    ]
+
+
 def test_attaching_where_hosts_go_on_closing_is_refused_after_a_few_tries(
     client: mock.Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
