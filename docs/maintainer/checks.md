@@ -18,7 +18,7 @@ changed:
 | You changed | Also run |
 | --- | --- |
 | `packages/hmz-coganchor/` | `cargo fmt --check -p coganchor`, `cargo clippy --locked -p coganchor --all-targets -- -D warnings`, `cargo test --locked -p coganchor` |
-| `packages/hmz-desktop/` | the same three with `-p humanize`; then in `packages/hmz-desktop/`: `pnpm install` and `pnpm tauri build --debug --bundles app,dmg` (`--bundles nsis` on Windows) |
+| `packages/hmz-desktop/` | the same three with `-p humanize`; then in `packages/hmz-desktop/`: `pnpm install` and `pnpm tauri build --debug --bundles app` and, for its disk image, `uv run scripts/build-dmg.py --app <Humanize Desktop.app> --output <file>.dmg` (`--bundles nsis` alone on Windows) |
 | `packages/hmz-sdk-javascript/` | `node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'` |
 | `packages/hmz-web-ui/` | `node --test 'packages/hmz-web-ui/tests/*.test.mjs'`, and the files of `tests/e2e/web/` that cover it |
 | `packages/hmz-web-ui/vendor/` or `packages/hmz-web-ui/package.json` | in `packages/hmz-web-ui/`: `pnpm install && pnpm build`, and commit what it wrote to `packages/hmz-web-ui/static/vendor/` |
