@@ -134,12 +134,16 @@ macos_app() {
       dmg_args+=(--notarize)
     fi
   fi
-  uv run scripts/build-dmg.py "${dmg_args[@]}"
+  # The key of the updates is none of its business.
+  env -u TAURI_SIGNING_PRIVATE_KEY -u TAURI_SIGNING_PRIVATE_KEY_PASSWORD \
+    uv run --locked scripts/build-dmg.py "${dmg_args[@]}"
   trap 'hdiutil detach "$RUNNER_TEMP/dmg" -force >/dev/null 2>&1 || true' EXIT
   hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$dmg_out"
   test -f "$RUNNER_TEMP/dmg/.DS_Store" || { echo "::error::The disk image was not laid out."; exit 1; }
   test -f "$RUNNER_TEMP/dmg/.background.tiff" || { echo "::error::The disk image has no background."; exit 1; }
   test -d "$RUNNER_TEMP/dmg/Humanize Desktop.app" || { echo "::error::The disk image is missing the app."; exit 1; }
+  # dmgbuild goes on where `ditto` has left something of the app out.
+  codesign --verify --deep --strict "$RUNNER_TEMP/dmg/Humanize Desktop.app" || { echo "::error::The app on the disk image is not the one that was signed."; exit 1; }
   test -L "$RUNNER_TEMP/dmg/Applications" || { echo "::error::The disk image is missing the Applications symlink."; exit 1; }
   hdiutil detach "$RUNNER_TEMP/dmg"
   if [[ "$updater" == false ]]; then

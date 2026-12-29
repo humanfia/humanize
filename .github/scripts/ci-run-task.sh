@@ -606,7 +606,7 @@ task_runtime_macos_desktop() {
     test "$named" = Humanize || { echo "::error::The menu bar names the app $named, not Humanize."; exit 1; }
     dmg_out="${RUNNER_TEMP:-/tmp}/Humanize Desktop.dmg"
     mount_dir="${RUNNER_TEMP:-/tmp}/dmg"
-    uv run scripts/build-dmg.py \
+    uv run --locked scripts/build-dmg.py \
       --app "../../target/debug/bundle/macos/Humanize Desktop.app" \
       --output "$dmg_out"
     trap 'hdiutil detach "$mount_dir" -force >/dev/null 2>&1 || true' EXIT
@@ -614,6 +614,8 @@ task_runtime_macos_desktop() {
     test -f "$mount_dir/.DS_Store" || { echo "::error::The disk image was not laid out."; exit 1; }
     test -f "$mount_dir/.background.tiff" || { echo "::error::The disk image has no background."; exit 1; }
     test -d "$mount_dir/Humanize Desktop.app" || { echo "::error::The disk image is missing the app."; exit 1; }
+    # dmgbuild goes on where `ditto` has left something of the app out.
+    codesign --verify --deep --strict "$mount_dir/Humanize Desktop.app" || { echo "::error::The app on the disk image is not the one that was signed."; exit 1; }
     test -L "$mount_dir/Applications" || { echo "::error::The disk image is missing the Applications symlink."; exit 1; }
     hdiutil detach "$mount_dir"
   )

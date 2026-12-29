@@ -19,6 +19,7 @@ import base64
 import json
 import os
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
@@ -199,6 +200,24 @@ def _force_detach_device(device: str) -> None:
     )
 
 
+def _user_keychains() -> list[str]:
+    """List the keychains on the user's search list, first to last."""
+    listed = subprocess.run(
+        ["security", "list-keychains", "-d", "user"],
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout
+    return [line.strip()[1:-1] for line in listed.splitlines() if line.strip()]
+
+
+def _search_keychains(keychains: list[str]) -> None:
+    """Make these the user's search list."""
+    subprocess.run(
+        ["security", "list-keychains", "-d", "user", "-s", *keychains], check=True
+    )
+
+
 def _sign_dmg(dmg_path: Path, identity: str, work_dir: Path) -> None:
     """Code-sign a DMG, importing `APPLE_CERTIFICATE` into a temp keychain if present."""
     cert_b64 = os.environ.get("APPLE_CERTIFICATE", "").strip()
@@ -269,6 +288,9 @@ def _sign_dmg(dmg_path: Path, identity: str, work_dir: Path) -> None:
             ],
             check=True,
         )
+        # `codesign` finds a certificate only in a keychain that is searched, even in the one it
+        # is told of by `--keychain`.
+        _search_keychains([*_user_keychains(), str(keychain_path)])
         subprocess.run(
             [
                 "codesign",
@@ -289,6 +311,10 @@ def _sign_dmg(dmg_path: Path, identity: str, work_dir: Path) -> None:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
+        # Deleted, it is off the list as well, or else is taken off: the others stay as they are.
+        searched = _user_keychains()
+        if str(keychain_path) in searched:
+            _search_keychains([one for one in searched if one != str(keychain_path)])
 
 
 def _notarize_dmg(dmg_path: Path) -> None:
@@ -478,6 +504,9 @@ def main(argv: list[str] | None = None) -> int:
     """CLI entry point."""
     parser = build_arg_parser()
     args = parser.parse_args(argv)
+
+    # Told to end, it still puts the user's keychains back and leaves no certificate behind.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
 
     defaults = load_tauri_dmg_defaults(args.config)
     volume_name, settings = build_dmg_settings(
