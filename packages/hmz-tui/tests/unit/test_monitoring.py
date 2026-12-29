@@ -7,12 +7,16 @@ from typing import TYPE_CHECKING
 from unittest import mock
 
 import pytest
+from textual import events, on
+from textual.app import App
 from textual.content import Content
+from textual.widgets import OptionList
 
 import hmz.tui.pick.flowsetup
 from hmz.tui._internal.model.board import ANYONE, FLOW
 from hmz.tui._internal.model.flows import EnvRole
-from hmz.tui._internal.model.watching import Shape, Under
+from hmz.tui._internal.model.watching import Figures, Shape, Under
+from hmz.tui.interface.prompt import Editor
 from hmz.tui.monitoring.model import (
     OUTWORLDER,
     BoardSeen,
@@ -32,10 +36,13 @@ from hmz.tui.monitoring.model import (
     place_row,
     session_row,
 )
+from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.monitoring.sheets import Entry, details
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from textual.pilot import Pilot
 
 _GIB = 1 << 30
 
@@ -582,3 +589,133 @@ def test_the_flows_an_epic_called_are_said_under_it() -> None:
         for _, value in rows
     ]
     assert [one.split("   ")[0] for one in flows] == ["outer", "  ▸ inner"]
+
+
+class _Watching(App[None]):
+    """The monitor alone, over a run of one agent."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.opened: set[str] = set()
+        self.sent: list[str] = []
+        self.read: list[str | None] = []
+
+    def on_mount(self) -> None:
+        self.push_screen(
+            Monitoring(
+                monitor=Figures,
+                drawn=lambda: [Drawn("coder")],
+                setup=lambda: ("ship", ("coder",), [], None),
+                opened=self.opened,
+            ),
+            self.read.append,
+        )
+
+    @on(Editor.Sent)
+    def _took(self, event: Editor.Sent) -> None:
+        self.sent.append(event.text)
+
+    async def ready(self, pilot: Pilot[None]) -> Editor:
+        """Waits until the prompt has the keys and the agent is under the cursor."""
+        for _ in range(500):
+            await pilot.pause(0.01)
+            if self.screen.query(Editor) and self.screen.query_one(Editor).has_focus:
+                break
+        assert self.screen.query_one("#graph", OptionList).highlighted is not None
+        return self.screen.query_one(Editor)
+
+
+async def _at_once(pilot: Pilot[None], *arrived: str | events.Paste) -> None:
+    """Has keys arrive in one read of the terminal, none of them handled before the last is in.
+
+    Args:
+      pilot: What drives the interface.
+      arrived: What is typed, a key by its name where that is longer, or something pasted.
+    """
+    for one in arrived:
+        if isinstance(one, events.Paste):
+            pilot.app.post_message(one)
+        elif one == "space":
+            pilot.app.post_message(events.Key(one, " "))
+        else:
+            pilot.app.post_message(events.Key(one, one if len(one) == 1 else None))
+    for _ in range(3):
+        await pilot.pause()
+
+
+@pytest.mark.parametrize(
+    ("arrived", "typed"),
+    [
+        (("a", "space", "b"), "a b"),
+        (("a", "space", "space"), "a  "),
+        ((events.Paste("ab"), "space"), "ab "),
+        (("ctrl+j", "space"), "\n "),
+        (("a", "enter", "b", "space"), "b "),
+    ],
+    ids=["letter", "space", "paste", "line-break", "after-a-line-sent"],
+)
+async def test_a_space_that_comes_with_what_was_typed_before_it_is_typed_too(
+    arrived: tuple[str | events.Paste, ...], typed: str
+) -> None:
+    app = _Watching()
+    async with app.run_test() as pilot:
+        editor = await app.ready(pilot)
+
+        await _at_once(pilot, *arrived)
+
+        assert editor.text == typed
+        assert app.opened == set()
+
+
+@pytest.mark.parametrize(
+    "before",
+    [(), ("a", "enter"), (events.Paste(""),)],
+    ids=["nothing", "a-line-sent", "an-empty-paste"],
+)
+async def test_a_space_that_comes_with_nothing_typed_before_it_opens_the_agent_out(
+    before: tuple[str | events.Paste, ...],
+) -> None:
+    app = _Watching()
+    async with app.run_test() as pilot:
+        editor = await app.ready(pilot)
+
+        await _at_once(pilot, *before, "space")
+
+        assert app.opened == {"coder"}
+        assert editor.text == ""
+
+
+async def test_a_space_on_a_prompt_emptied_again_opens_the_agent_out_and_shuts_it() -> (
+    None
+):
+    app = _Watching()
+    async with app.run_test() as pilot:
+        editor = await app.ready(pilot)
+
+        await pilot.press("a", "space")
+        assert editor.text == "a "
+        await pilot.press("backspace", "backspace", "space")
+        assert app.opened == {"coder"}
+        await pilot.press("space")
+        assert app.opened == set()
+        assert editor.text == ""
+
+
+async def test_the_keys_that_come_with_what_was_typed_before_them_are_the_prompts() -> (
+    None
+):
+    app = _Watching()
+    async with app.run_test() as pilot:
+        editor = await app.ready(pilot)
+
+        await _at_once(pilot, "a", "b", "left", "right")
+        assert editor.cursor_location == (0, 2)
+        await pilot.press("backspace", "backspace")
+
+        await _at_once(pilot, "a", "b", "enter")
+        assert app.sent == ["ab"]
+        assert app.read == []
+
+        # And the monitor's again, over a prompt with nothing typed at it.
+        await pilot.press("right")
+        assert app.read == [None]
