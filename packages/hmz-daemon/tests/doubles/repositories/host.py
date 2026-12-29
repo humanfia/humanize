@@ -124,9 +124,15 @@ class Own(BaseRequestHandler):
         )
 
 
-trusts = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-trusts.minimum_version = ssl.TLSVersion.TLSv1_2
-trusts.load_cert_chain(sys.argv[2], sys.argv[3])
+def shown(certificate: str, key: str) -> ssl.SSLContext:
+    """What the protected one speaks: TLS 1.2 or later, as whoever the certificate names."""
+    speaks = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    speaks.minimum_version = ssl.TLSVersion.TLSv1_2
+    speaks.load_cert_chain(certificate, key)
+    return speaks
+
+
+trusts = shown(sys.argv[2], sys.argv[3])
 plain = Bound(("127.0.0.1", 0), Asked)
 secure = Protected(("127.0.0.1", 0), Asked)
 own = ThreadingTCPServer(("127.0.0.1", 0), Own)
