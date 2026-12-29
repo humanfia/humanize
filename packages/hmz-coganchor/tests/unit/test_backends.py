@@ -328,6 +328,22 @@ def test_reachable_names_each_host_once() -> None:
     assert backends.reachable(profile, said) == ("api.x", "auth.x")
 
 
+@pytest.mark.parametrize(
+    "search",
+    [
+        "KIMI_SEARCH_BASE_URL",
+        "MOONSHOT_SEARCH_BASE_URL",
+        "STENCIL_SEARCH_URL",
+        "STENCIL_SPOTLIGHT_URL",
+    ],
+)
+def test_reachable_leaves_out_where_a_search_is_asked(search: str) -> None:
+    model = "STENCIL_CLOUD_URL"
+    profile = _profile(ambient=(model, search), hosts=("api.x",))
+    said = {model: "https://model.example", search: "https://search.example"}
+    assert backends.reachable(profile, said) == ("api.x", "model.example")
+
+
 def test_reachable_follows_a_switch_onto_a_cloud() -> None:
     claude = backends.named("claude")
     assert claude is not None
