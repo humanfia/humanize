@@ -260,11 +260,25 @@ export function copier(label, text) {
   return button
 }
 
+// Reuse the browser's calendar data across the turns of a graph and the rows of a list.
+let dates
+function formats() {
+  const language = locale()
+  if (dates?.language !== language || !dates) {
+    dates = {
+      language,
+      full: new Intl.DateTimeFormat(language, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+      short: new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric' }),
+    }
+  }
+  return dates
+}
+
 /** When something happened, as a moment in this browser's own time, written as the page's language writes one. */
 export function when(stamp) {
   const at = moment(stamp)
   if (!at) return ''
-  return at.toLocaleString(locale(), { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return formats().full.format(at)
 }
 
 /** How long ago something happened, as somebody says it. */
@@ -275,7 +289,7 @@ export function ago(stamp, now = Date.now()) {
   if (seconds < 45) return t('just now')
   if (seconds < 3600) return t('{n}m ago', { n: Math.round(seconds / 60) })
   if (seconds < 86400) return t('{n}h ago', { n: Math.round(seconds / 3600) })
-  return at.toLocaleDateString(locale(), { month: 'short', day: 'numeric' })
+  return formats().short.format(at)
 }
 
 /** A moment an epic wrote down, or a number of seconds since the epoch. */
