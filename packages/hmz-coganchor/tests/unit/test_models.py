@@ -511,10 +511,11 @@ def test_an_account_naming_an_endpoint_is_answered_by_it(
     assert sent.get_header("Authorization") == "Bearer sk-test"
 
 
+@pytest.mark.parametrize("host", ["127.0.0.1", "127.1", "0.0.0.0"])  # noqa: S104 -- called, not bound
 def test_an_endpoint_of_this_machine_is_asked_past_any_proxy(
-    backend: Callable[..., Ran], monkeypatch: pytest.MonkeyPatch
+    backend: Callable[..., Ran], monkeypatch: pytest.MonkeyPatch, host: str
 ) -> None:
-    """A proxy is handed the key of no endpoint on loopback, and is asked of every other."""
+    """A proxy is handed the key of no endpoint of this machine, and is asked of every other."""
     backend()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
     said = {"data": [{"id": "one"}]}
@@ -524,7 +525,9 @@ def test_an_endpoint_of_this_machine_is_asked_past_any_proxy(
         for name in ("no_proxy", "NO_PROXY"):
             monkeypatch.delenv(name, raising=False)
 
-        monkeypatch.setenv("ANTHROPIC_BASE_URL", served.address)
+        monkeypatch.setenv(
+            "ANTHROPIC_BASE_URL", served.address.replace("127.0.0.1", host)
+        )
         assert [one.name for one in models.ask("claude")] == ["one"]
         assert served.heard == [("/v1/models", "Bearer sk-test")]
         assert proxy.heard == []
@@ -594,6 +597,37 @@ def test_an_endpoint_that_is_not_http_asks_the_cli(
     monkeypatch.setenv("GROK_XAI_API_BASE_URL", "file:///etc")
     assert [one.name for one in models.ask("grok")] == ["grok-shipped"]
     assert endpoint.sent == []
+
+
+@pytest.mark.parametrize(
+    ("host", "here"),
+    [
+        ("localhost", True),
+        ("LocalHost", True),
+        ("localhost.", True),
+        ("api.localhost", True),
+        ("127.0.0.1", True),
+        ("127.8.8.8", True),
+        ("127.1", True),
+        ("2130706433", True),
+        ("::1", True),
+        ("::ffff:127.0.0.1", True),
+        ("0.0.0.0", True),  # noqa: S104 -- no address is bound
+        ("::", True),
+        ("", False),
+        ("notlocalhost", False),
+        ("localhost.example", False),
+        ("127.0.0.1.example", False),
+        ("gw.example", False),
+        ("10.0.0.1", False),
+        ("::ffff:10.0.0.1", False),
+        ("münchen.example", False),
+    ],
+)
+def test_a_host_of_this_machine_is_known_however_it_is_spelled(
+    host: str, here: bool
+) -> None:
+    assert models.on_this_machine(host) is here
 
 
 def test_listed_writes_nothing_down_and_says_where_what_is_kept_stands(

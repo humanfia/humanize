@@ -241,14 +241,31 @@ def _bedrock(model: str, region: str) -> dict[str, str]:
     return {"aws_bedrock_runtime_endpoint": f"https://bedrock-runtime.{region}.{ends}"}
 
 
-def _vertex(location: str, regions: Sequence[str]) -> str:
+def _vertex(
+    model: str, project: str, location: str, regions: Sequence[str]
+) -> dict[str, str]:
     """Where a model of Vertex AI is called, which is where its location is served from.
 
     A model Google serves in some locations alone is called in the first of them where the
     account's is not among them, as litellm does.
     """
+    if model.isdigit():
+        return {}  # Google's own library calls these, at the location, and by no variable
+    maker, _, served = model.partition("/")
+    if maker == "xai" or (maker == "openai" and not served.startswith("gpt-oss-")):
+        # Of the Model Garden, whose address litellm takes whole: one endpoint for all that
+        # have a publisher, and one apiece for those somebody deployed, by its id.
+        named = model if maker == "xai" else served
+        version, at = ("v1", "openapi") if "/" in named else ("v1beta1", named)
+        path = f"{version}/projects/{project}/locations/{location}/endpoints/{at}"
+        return {"api_base": f"{_google(location)}/{path}"}
     if regions and location not in regions:
         location = regions[0]
+    return {"api_base": _google(location)}
+
+
+def _google(location: str) -> str:
+    """The host a location of Vertex AI is served from."""
     if location == "global":
         return "https://aiplatform.googleapis.com"
     if "-" not in location:
@@ -320,7 +337,10 @@ def credentials(
                 | _bedrock(model.removeprefix("bedrock/"), named["aws_region_name"])
             )
         if way == "vertex":
-            return named | {"api_base": _vertex(named["vertex_location"], regions)}
+            project, location = named["vertex_project"], named["vertex_location"]
+            return named | _vertex(
+                model.removeprefix("vertex_ai/"), project, location, regions
+            )
         return named
     answers = [_held(provider, held, asked.env) for asked in held.asks]
     vendor = prefix(provider)
