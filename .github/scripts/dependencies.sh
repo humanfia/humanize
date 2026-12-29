@@ -32,10 +32,12 @@ fi
 
 "$deny" --locked check bans licenses sources
 
-# Both, whatever the first finds.
+# All of them, whatever the first finds.
 known=0
 "$deny" --locked check advisories || known=1
 uv audit --frozen --preview-features audit-command || known=1
+uv audit --frozen --preview-features audit-command \
+  --script packages/hmz-desktop/scripts/build-dmg.py || known=1
 if ((known)); then
   if [[ "${GITHUB_EVENT_NAME:-}" == pull_request ]]; then
     echo "::warning::A dependency has a new advisory or was withdrawn, or nobody could say: see above. It fails the nightly run and a release."

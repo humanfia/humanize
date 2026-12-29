@@ -72,12 +72,14 @@ and holds them to `deny.toml` with [cargo-deny](https://embarkstudios.github.io/
 | --- | --- | --- |
 | the licence of each crate of `Cargo.lock`, that each is from crates.io, and that no version is `*` | fails | fails |
 | advisories on the crates, unmaintained ones among them, and versions that were yanked | warns | fails |
-| advisories on the packages of `uv.lock`, by `uv audit` | warns | fails |
+| advisories on the packages of `uv.lock` and of `packages/hmz-desktop/scripts/build-dmg.py.lock`, by `uv audit` | warns | fails |
 
 An advisory is published when it is, and is no fault of a pull request that was open that day: `main` turns
 red the night after, and a release waits. Then, by a pull request on `main`:
 
-- take a version without it: `cargo update -p <crate>`, or `uv lock --upgrade-package <package>`;
+- take a version without it: `cargo update -p <crate>`, or `uv lock --upgrade-package <package>`,
+  with `--script packages/hmz-desktop/scripts/build-dmg.py` for what builds the disk image, which has a
+  lock of its own;
 - or, where there is none yet, or it does not reach this code, or the update has to wait, add a line to
   `ignore` in `deny.toml`, with its id, a reason that somebody else can check, and what the line goes with.
   For a Python package, that is `ignore` of `[tool.uv.audit]` in `pyproject.toml`, with the reason in a

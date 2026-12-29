@@ -146,7 +146,8 @@ def test_an_advisory_holds_up_a_release_and_no_pull_request(
     # What was found is there to read, and one that finds something hides nothing of the other.
     assert "found something" in said
     assert any("advisories" in one for one in told)
-    assert any(one.startswith("uv audit --frozen") for one in told)
+    audits = [one for one in told if one.startswith("uv audit --frozen")]
+    assert ["build-dmg.py" in one for one in audits] == [False, True]
 
 
 @pytest.mark.parametrize("event", ["", *EVENTS])
