@@ -162,6 +162,15 @@ def test_a_repository_that_cannot_be_fetched_is_said_at_once(
         brought(tmp_path, [URL])
 
 
+def test_a_repository_git_would_read_as_an_option_is_not_cloned(
+    tmp_path: Path, git: Git
+) -> None:
+    git.repos["--quiet"] = ["x"]
+    with pytest.raises(OSError, match="an option of git"):
+        brought(tmp_path, ["--quiet#x"])
+    assert git.cloned == []
+
+
 def test_an_empty_url_is_skipped(tmp_path: Path, git: Git) -> None:
     assert brought(tmp_path, ["#x", " "]) == []
     assert git.cloned == []

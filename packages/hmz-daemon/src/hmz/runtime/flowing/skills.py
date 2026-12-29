@@ -292,6 +292,8 @@ def fetched(url: str) -> Path:
     """
     from .verses import clone, refresh
 
+    if url.startswith("-"):
+        raise OSError(f"{url} is an option of git, not a repository of skills")
     at = cached(url)
     if (at / ".git").exists():
         try:
