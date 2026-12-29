@@ -2758,7 +2758,7 @@ Prints the env driver's id, name and place, then its folder, object, env mixins,
 
 ### hmz driver env install
 
-Copies the env driver into your own, or, for `@FLOWVERSE/ID`, into that flowverse's, and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running.
+Copies the env driver into your own, or, for `@FLOWVERSE/ID`, into that flowverse's, and installs the Python packages it depends on with uv. An installed one of the same id is replaced. Refused while an epic is running. A package may run a command of its own as it is installed or updated, with all your rights and outside the sandbox. Install only what you trust.
 
 ```text
 hmz driver env install SOURCE [options]
@@ -2934,7 +2934,7 @@ Prints the driver's id, product and place, then its folder, object, aliases, age
 
 ### hmz driver harness install
 
-Copies the harness driver package into your own and installs the Python packages it depends on with uv. An installed one of the same id is replaced. The response loads the installed driver. Refused while an epic is running.
+Copies the harness driver package into your own and installs the Python packages it depends on with uv. An installed one of the same id is replaced. The response loads the installed driver. Refused while an epic is running. A package may run a command of its own as it is installed or updated, with all your rights and outside the sandbox. Install only what you trust.
 
 ```text
 hmz driver harness install SOURCE
@@ -4064,7 +4064,7 @@ What was copied and where to.
 
 ### hmz flow install
 
-Installs the newest `v&lt;semver>` version of a flow that is not a prerelease, or the version `--version` names: a tag, or `current` for a flow the flowverse holds. For a flow already installed this updates it or switches its version. Refused while an epic is running.
+Installs the newest `v&lt;semver>` version of a flow that is not a prerelease, or the version `--version` names: a tag, or `current` for a flow the flowverse holds. For a flow already installed this updates it or switches its version. Refused while an epic is running. A package may run a command of its own as it is installed or updated, with all your rights and outside the sandbox. Install only what you trust.
 
 ```text
 hmz flow install FLOW [options]
@@ -5961,7 +5961,7 @@ One line per secret: its name, when it was made, and when it last admitted a ses
 
 ### hmz secret create
 
-Make a new secret under a name.
+Makes a new secret under a name and prints it once. Whoever holds a secret can do on this machine what you can.
 
 ```text
 hmz secret create NAME
@@ -5985,7 +5985,7 @@ The secret alone on standard output, and on standard error that it is not shown 
 
 ### hmz secret rotate
 
-Replace a secret with a new one and close its sessions.
+Replaces a secret with a new one, prints it once and closes the sessions of the old one. Whoever holds a secret can do on this machine what you can.
 
 ```text
 hmz secret rotate NAME

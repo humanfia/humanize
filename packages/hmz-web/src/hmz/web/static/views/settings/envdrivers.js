@@ -8,7 +8,7 @@
 
 import { kindSaid, learnKinds } from '../../chips/environment.js'
 import { confirming } from '../../confirm.js'
-import { acting, empty, fill, h, icon, problem } from '../../dom.js'
+import { acting, empty, fill, h, icon, problem, runsAsYou } from '../../dom.js'
 import { t } from '../../i18n.js'
 import { toast } from '../../ui.js'
 
@@ -118,6 +118,7 @@ export function draw(holder, query, parts, scope) {
       installing,
       h('h2', {}, t('Install an env driver')),
       h('p', { class: 'dim' }, t('A directory or an archive on the daemon’s machine, git+<url>[@<ref>][#<dir>], an https:// archive, or @<verse>/<id> out of a flowverse.')),
+      runsAsYou(),
       h(
         'form',
         { class: 'form', onsubmit: (event) => event.preventDefault() },

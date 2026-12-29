@@ -114,6 +114,8 @@ COMMANDS = (
             Command(
                 "create",
                 "make a new secret under a name",
+                says="Makes a new secret under a name and prints it once. Whoever "
+                "holds a secret can do on this machine what you can.",
                 args=(_NAME,),
                 examples=(
                     Example(
@@ -134,6 +136,9 @@ COMMANDS = (
             Command(
                 "rotate",
                 "replace a secret with a new one and close its sessions",
+                says="Replaces a secret with a new one, prints it once and closes the "
+                "sessions of the old one. Whoever holds a secret can do on this "
+                "machine what you can.",
                 args=(_NAME,),
                 examples=(
                     Example(

@@ -786,6 +786,9 @@ def test_env_drivers_are_listed_installed_and_removed(
         expect(docker).to_contain_text("accelerated")
         expect(docker.get_by_role("button", name="Remove")).to_have_count(0)
         installing = page.locator("[data-hmz=install-env-driver]")
+        expect(installing.locator("[data-hmz=install-runs]")).to_contain_text(
+            "Install only what you trust."
+        )
         installing.locator("#env-driver-source").fill(str(source))
         installing.get_by_role("button", name="Install").click()
         toy = listing.locator("[data-hmz=env-driver][data-id=toy2]")

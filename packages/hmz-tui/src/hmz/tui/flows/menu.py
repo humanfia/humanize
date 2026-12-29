@@ -69,6 +69,7 @@ from .wording import (
     offered,
     origin_said,
     passed_over,
+    runs_as_you,
     standing,
     version_marks,
     where_cut,
@@ -608,15 +609,19 @@ class Flows(Drafts[Chosen]):
         if self._page == HOME:
             return t("Flows to run, and the flowverses more are installed from.")
         if self._page == INSTALLED:
-            return t(
+            said = t(
                 "Flows ready to run here; pick one to set it up and run it, or install "
                 "more from a flowverse."
             )
+            return f"{said}\n{runs_as_you()}" if self._updates() else said
         if self._page == ROLES:
-            return t(
+            said = t(
                 "Set up each role, an agent (CLI, account, model and effort) or an "
                 "environment. Then set what the flow takes and what an epic may spend."
             )
+            # Opened on its own it has no Update, so there is nothing to say of one.
+            behind = not self._only and self._newer_of_cursor() is not None
+            return f"{said}\n{runs_as_you()}" if behind else said
         if self._page == VERSES:
             return t(
                 "Flowverses flows are installed from: git repositories, archives and "
@@ -624,16 +629,18 @@ class Flows(Drafts[Chosen]):
                 "one happen at once."
             )
         if self._page == VERSE:
-            return t(
+            said = t(
                 "The flows {name} lists, each at its default version. Open one for its "
                 "other versions; installing happens at once.",
                 name=escape(self._verse),
             )
+            return f"{said}\n{runs_as_you()}"
         said = t(
             "Versions of {name}: v<semver> tags newest first, then other tags. Pick "
             "one to install it or switch to it.",
             name=escape(self._listed),
         )
+        said = f"{said}\n{runs_as_you()}"
         found = self._index(self._verse).find(self._listed)
         if found is None:
             return said

@@ -37,6 +37,7 @@ __all__ = [
     "offered",
     "origin_said",
     "passed_over",
+    "runs_as_you",
     "standing",
     "version_marks",
     "where_cut",
@@ -193,6 +194,14 @@ def flow_line(found: Listed) -> list[str]:
     if found.kind == "ref":
         said.append(t("points at {where}", where=where_from(found.url)))
     return said
+
+
+def runs_as_you() -> str:
+    """What installing or updating one may do, said wherever that is done."""
+    return t(
+        "A package may run a command of its own as it is installed or updated, with all "
+        "your rights and outside the sandbox. Install only what you trust."
+    )
 
 
 def about_flow(found: Listed, shelf: Shelf | None = None) -> list[str]:
