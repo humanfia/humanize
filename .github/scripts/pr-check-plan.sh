@@ -7,6 +7,8 @@
 #   PR_INVENTORY   the packages and topics there are, in YAML
 #   REPO, BASE     what the workflow is compared with, asked of GitHub with GH_TOKEN
 #
+# A check's `rust_cache_key` is that of the machine of full-check.yml that runs the same on `main`.
+#
 # Writes `matrix`, `built_matrix` and `debug_bins` to $GITHUB_OUTPUT.
 set -euo pipefail
 here=.github/workflows/pr-check.yml
@@ -95,7 +97,7 @@ jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" \
        else [] end)
     + (if hit("rust-hmz-connector") then
          [item("hmz-connector"; "hmz-connector"; {
-           timeout: 20, needs_rust: true, rust_cache_key: "connector-native"
+           timeout: 20, needs_rust: true, rust_cache_key: "ubuntu-0-native"
          })]
        else [] end)
     + ( (hit("rust-hmz-coganchor")) as $rs
@@ -104,7 +106,7 @@ jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" \
       | if ($rs or $u or $i) then
           [item("hmz-coganchor"; "hmz-coganchor"; {
             timeout: 30, needs_uv: true, needs_rust: $rs,
-            rust_cache_key: "coganchor-native",
+            rust_cache_key: "ubuntu-0-native",
             needs_debug_bins: $i,
             run_rust: $rs, run_unit: $u, run_int: $i
           })]
@@ -112,11 +114,11 @@ jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" \
     + (if hit("rust-hmz-daemon") then
          [item("hmz-daemon"; "hmz-daemon"; {
            timeout: 30, needs_uv: true, needs_rust: true,
-           rust_cache_key: "daemon-native", needs_bwrap: true, needs_coganchor: true
+           rust_cache_key: "coganchor-musl", needs_bwrap: true, needs_coganchor: true
          }),
          item("hmz-daemon/alone"; "hmz-daemon/alone"; {
            timeout: 30, needs_uv: true, needs_rust: true,
-           rust_cache_key: "daemon-alone", needs_bwrap: true, needs_coganchor: true
+           rust_cache_key: "coganchor-musl", needs_bwrap: true, needs_coganchor: true
          }),
          item("hmz-daemon/differential"; "hmz-daemon/differential"; {
            timeout: 20, needs_uv: true, needs_debug_bins: true, needs_bwrap: true

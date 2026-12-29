@@ -186,10 +186,15 @@ built from, and a run that hits a cache writes nothing:
 | the npm package pyright fetches | `uv.lock` |
 | the npm packages that validate `protocol/` | their versions, in `env` (`REDOCLY`, `ASYNCAPI`) |
 | the debug `coganchor`, `hmz-connector` and `hmz-daemon` the Linux integration tests run | the system, the workspace's Cargo files and the crates' sources; `debug-bins` (in `full-check.yml`, `dispatch`) warms them once on miss before matrix jobs restore them |
-| Rust's `target/` (`rust-cache`) | the workspace's lockfile and the toolchain |
+| Rust's `target/` (`rust-cache`) | the machine of `full-check.yml` that compiled it (`rust_cache_key`), the workspace's lockfile and the toolchain |
 | all 5 Landlock kernels | the kernel versions, `ci/kernel.config` and `ci/landlock-kernel-matrix.sh`; and, of a run that ended before all were built, how many there are: the next goes on from those |
 | pnpm's store | the `pnpm-lock.yaml` of `docs/`, `packages/hmz-desktop/` and `packages/hmz-web/` together; in `docs.yml`, that of `docs/` alone |
 | the docs' Chromium (`docs` task) | `docs/pnpm-lock.yaml` |
+
+All of them have 10 GB together, and past that GitHub drops what was read longest ago. Rust's `target/`
+is up to a gigabyte for each machine and uv's a quarter of one, so only runs on `main` write those: a
+pull request's check, or a run on another branch, reads what the machine that runs the same tasks
+compiled there, and compiles the workspace's own crates and what its lockfile changed.
 
 ## Following a failure
 
