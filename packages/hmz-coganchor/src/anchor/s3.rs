@@ -117,7 +117,7 @@ struct Temp {
 impl Temp {
     /// A new temporary beside `landing`, and the file, open to write.
     fn new(landing: &Arc<Landing>) -> S3Result<(Temp, File)> {
-        let (name, file) = landing.spare().map_err(refusal)?;
+        let (name, file) = landing.spare(0o666).map_err(refusal)?;
         let temp = Temp {
             landing: Arc::clone(landing),
             name,
