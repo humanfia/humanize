@@ -602,6 +602,8 @@ class _Client:
         self.listener: Callable[[str, dict[str, Any]], None] | None = None
         self.ended = threading.Event()
         self.closed = False
+        #: What each `epic.attach` is refused with, before one is answered.
+        self.refuses: list[Exception] = []
 
     def heard(self, listener: Callable[[str, dict[str, Any]], None]) -> None:
         self.listener = listener
@@ -617,6 +619,8 @@ class _Client:
         self.limits[method] = seconds
         self.calls.append((method, dict(params or {}), idem))
         if method == "epic.attach":
+            if self.refuses:
+                raise self.refuses.pop(0)
             assert self.listener is not None
             # Told before the answer is read: kept until the link knows its `sub`.
             self.listener("epic.event", {"sub": "s1", "message": {"type": "started"}})
@@ -668,3 +672,45 @@ def test_a_remote_link_to_a_daemon_not_reached_is_refused() -> None:
 
     with pytest.raises(OSError, match="box is not reached"):
         remote(remotes, "box", "/w")
+
+
+@pytest.mark.parametrize("data", [{"lost": True}, None])
+def test_a_remote_link_asks_again_as_a_host_closes(
+    monkeypatch: pytest.MonkeyPatch, data: dict[str, Any] | None
+) -> None:
+    """openrpc.json, `info.description`: refused with `lost` or without, nobody was taken on."""
+    monkeypatch.setattr("time.sleep", mock.Mock())
+    client = _Client()
+    client.refuses = [Refused("this host has closed", code=409, data=data)]
+
+    link = remote(mock.Mock(client=mock.Mock(return_value=client)), "box", "/w")
+
+    assert link.client == "c7"
+    assert [method for method, _, _ in client.calls] == ["epic.attach"] * 2
+    assert client.calls[0] == client.calls[1]
+    assert not client.closed
+
+
+@pytest.mark.parametrize(
+    ("why", "tries"),
+    [
+        (Refused("this host has closed", code=409, data={"lost": True}), 3),
+        (Refused("This chat has folded away.", code=409), 1),
+        (Refused("this host has closed", code=503), 1),
+        (TimeoutError("no answer"), 1),
+    ],
+)
+def test_a_remote_link_refused_for_good_says_why(
+    monkeypatch: pytest.MonkeyPatch, why: Exception, tries: int
+) -> None:
+    slept = mock.Mock()
+    monkeypatch.setattr("time.sleep", slept)
+    client = _Client()
+    client.refuses = [why] * 9
+
+    with pytest.raises(OSError, match=f"^{why}$"):
+        remote(mock.Mock(client=mock.Mock(return_value=client)), "box", "/w")
+
+    assert len(client.calls) == tries
+    assert slept.call_count == tries - 1
+    assert client.closed

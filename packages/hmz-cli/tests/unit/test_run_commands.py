@@ -11,6 +11,7 @@ import pytest
 
 import hmz.sdk
 from hmz.cli import main, tree
+from hmz.sdk.families.epics import Epics
 
 
 @pytest.fixture
@@ -43,6 +44,32 @@ def _told(attached: mock.MagicMock, *messages: dict[str, Any]) -> None:
 
     attached.next.side_effect = tells
     attached.__iter__.side_effect = lambda: iter(messages)
+
+
+def test_starting_as_an_idle_host_closes_starts_on_the_next(
+    client: mock.MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """openrpc.json, `info.description`: a host that had closed took nobody on."""
+    monkeypatch.setattr("time.sleep", mock.Mock())
+    asked: list[str] = []
+
+    def answers(method: str, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        asked.append(method)
+        if asked == ["epic.attach"]:
+            why = "this host has closed"
+            raise hmz.sdk.Refused(why, code=409, data={"lost": True})
+        if method == "epic.attach":
+            return {"sub": "s1", "client": "c1", "workspace": "/w", "slot": ""}
+        return {"run": 1, "workspace": "/w", "slot": "", "attempt": "a1b2c3d4"}
+
+    client.call.side_effect = answers
+    client.epics = Epics(client)
+
+    assert main(["run", "start", "goal", "win", "-w", "/w"]) == 0
+    assert asked[:3] == ["epic.attach", "epic.attach", "epic.start"]
+    assert "Epic 1 started in /w." in capsys.readouterr().out
 
 
 def test_starting_says_what_the_line_gave_and_returns_at_once(

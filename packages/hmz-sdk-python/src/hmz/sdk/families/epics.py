@@ -12,6 +12,8 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
+from hmz.sdk._internal.reach.link import attaching
+
 from . import Family
 
 if TYPE_CHECKING:
@@ -536,6 +538,8 @@ class Epics(Family):
     ) -> Attached:
         """Attaches to a host as one frontend, starting the host where the slot has none.
 
+        Asked again, a few times, where the host has just closed.
+
         Args:
           workspace: The workspace, an absolute path of the daemon's machine.
           slot: None or "" for the workspace's own host, `exec:<hex>` for an exec slot's,
@@ -551,20 +555,22 @@ class Epics(Family):
 
         Raises:
           hmz.sdk.Refused: For a workspace that is no directory, and with code 409 for an
-            exec slot whose epic has ended.
+            exec slot whose epic has ended, or where the host had closed each time.
           RuntimeError: If the client was given a listener of its own.
         """
         # Before the call, so that what the host says while it is answered is kept.
         self._listens()
-        said = self._call(
-            "epic.attach",
-            workspace=workspace,
-            slot=slot,
-            replay=replay,
-            since=None if since is None else dict(since),
-            figures=figures,
-            scratch=scratch,
-            wait=wait,
+        said = attaching(
+            lambda: self._call(
+                "epic.attach",
+                workspace=workspace,
+                slot=slot,
+                replay=replay,
+                since=None if since is None else dict(since),
+                figures=figures,
+                scratch=scratch,
+                wait=wait,
+            )
         )
         return Attached(self, said, self._heard("epic.event", str(said["sub"])))
 
