@@ -70,6 +70,7 @@ def update(argv: list[str]) -> int:
     from packaging.version import Version
 
     from . import programs
+    from ._internal.reach import daemon as daemon_bin
 
     quiet = args.quiet or args.json
 
@@ -106,11 +107,12 @@ def update(argv: list[str]) -> int:
             return _fail(0, str(why))
         of = programs.release()
         assert of is not None  # noqa: S101 -- or nothing could be fetched
+        at = daemon_bin.programs()
         if args.json:
-            said = {"version": of.version, "path": str(of.at), "fetched": fetched}
+            said = {"version": of.version, "path": str(at), "fetched": fetched}
             print(json.dumps(said, ensure_ascii=False))
         else:
-            print(f"The programs of hmz {of.version} are in {of.at}")
+            print(f"The programs of hmz {of.version} are in {at}")
         return DONE
 
     chosen = _how()

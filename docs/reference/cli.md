@@ -358,6 +358,8 @@ After an update, and where `hmz` already is the newest release, it also fetches 
 
 `--programs` does that alone: it updates nothing and asks no daemon.
 
+How far the download is goes to stderr, unless `-q` or `--json` is given: a clock on a terminal, and elsewhere a line for each tenth of it. Interrupting it leaves nothing behind.
+
 | Result | Output | Exit |
 | --- | --- | --- |
 | Already current | `hmz <version> is the newest release` | `0` |

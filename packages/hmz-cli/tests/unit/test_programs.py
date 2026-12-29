@@ -14,6 +14,7 @@ import io
 import json
 import os
 import platform
+import shutil
 import signal
 import socket
 import ssl
@@ -44,6 +45,9 @@ BUILDS = [
     for machine in ("x86_64", "aarch64")
 ]
 PROGRAMS = ["hmz-daemon", *BUILDS]
+
+#: What finds the daemon for each client there is: the one that starts it is not always `hmz`'s.
+CLIENTS = [f"hmz.{one}._internal.reach.daemon" for one in ("cli", "sdk", "tui", "web")]
 
 MACHINE = {"amd64": "x86_64", "arm64": "aarch64"}.get(
     platform.machine().lower(), platform.machine().lower()
@@ -202,6 +206,9 @@ class Released:
         digest = hashlib.sha256(self.github.body).hexdigest()
         said = {"version": version, "sha256": {builds: digest}}
         self.manifest.write_text(json.dumps(said))
+        # As each package's metadata has it, which is this checkout's here.
+        for one in CLIENTS:
+            self._patch.setattr(f"{one}.version", lambda: version)
 
     @property
     def at(self) -> Path:
@@ -234,7 +241,9 @@ class Released:
         """The same hmz, in a process of its own."""
         line = (
             "import sys; from pathlib import Path; from hmz.cli import main, programs; "
-            f"programs.MANIFEST = Path({str(self.manifest)!r}); sys.exit(main(sys.argv[1:]))"
+            f"programs.MANIFEST = Path({str(self.manifest)!r}); "
+            f"programs.daemon_bin.version = lambda: {self.version!r}; "
+            "sys.exit(main(sys.argv[1:]))"
         )
         return subprocess.Popen(
             [sys.executable, "-c", line, *argv],
@@ -246,14 +255,13 @@ class Released:
 
 @pytest.fixture
 def nowhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Directories of its own, and no `hmz-daemon` to find."""
+    """Directories of its own, and a checkout that has built no `hmz-daemon`."""
     for name in ("CONFIG", "DATA", "STATE", "CACHE"):
         monkeypatch.setenv(f"XDG_{name}_HOME", str(tmp_path / name.lower()))
     (tmp_path / "run").mkdir(mode=0o700)
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
-    # As each package looks for it: the client that starts one is not the command line's alone.
-    for one in ("cli", "sdk", "tui", "web"):
-        monkeypatch.setattr(f"hmz.{one}._internal.reach.daemon.found", lambda: None)
+    for one in CLIENTS:
+        monkeypatch.setattr(f"{one}._target", lambda: None)
 
 
 @pytest.fixture
@@ -326,7 +334,13 @@ def test_the_place_of_the_programs_is_said_to_a_reader(
     assert main(["update", "--programs"]) == 0
     said = capsys.readouterr()
     assert str(released.at) in said.out
-    assert said.err == ""
+
+    # And nothing else, once they are there: an app shows a line on standard error as it comes.
+    asked = len(released.github.asked)
+    assert main(["update", "--programs"]) == 0
+    again = capsys.readouterr()
+    assert (again.out, again.err) == (said.out, "")
+    assert len(released.github.asked) == asked
 
 
 def test_an_archive_unpacked_by_hand_is_used_as_it_is(
@@ -412,10 +426,12 @@ def test_an_archive_that_does_not_come_is_said_with_what_to_do(
     assert main(["update", "--programs"]) == 1
     said = capsys.readouterr()
     assert said.out == ""
-    assert said.err.startswith("hmz update: ")
-    assert len(said.err.splitlines()) == 1
+    # The last line says it all: what comes before is how far it was.
+    last = said.err.splitlines()[-1]
+    assert last.startswith("hmz update: ")
+    assert said.err.count("hmz update: ") == 1
     for told in (released.url, why, "`hmz update --programs`", str(released.at)):
-        assert told in said.err
+        assert told in last
     assert "word" not in said.err
     assert not any(one.startswith("http://") for one in github.asked)
     assert released.left() == ["0.5.0"]
@@ -522,8 +538,6 @@ def test_what_a_fetch_going_on_has_is_let_be(released: Released) -> None:
 
 def _while_fetching(released: Released) -> list[Path]:
     """What is there half-way through a fetch, which is then stopped."""
-    import shutil
-
     shutil.rmtree(released.at)
     released.github.halfway.clear()
     released.github.halts.clear()
@@ -544,15 +558,48 @@ def _until(holds: Callable[[], object]) -> None:
         time.sleep(0.01)
 
 
-def test_an_interrupt_leaves_nothing_behind(released: Released, github: GitHub) -> None:
+@pytest.mark.parametrize(
+    ("by", "status"),
+    [
+        ([signal.SIGINT], 130),
+        ([signal.SIGHUP], -signal.SIGHUP),
+        ([signal.SIGTERM], -signal.SIGTERM),
+        # As an app that quits sends them, the second while the first is seen to.
+        ([signal.SIGHUP, signal.SIGTERM], -signal.SIGHUP),
+    ],
+    ids=str,
+)
+def test_what_ends_a_fetch_leaves_nothing_behind(
+    by: list[signal.Signals], status: int, released: Released, github: GitHub
+) -> None:
     github.halts.clear()
-    going = released.starts("update", "--programs")
+    going = released.starts("update", "--programs", "-q")
     assert github.halfway.wait(30)
     _until(released.left)
-    going.send_signal(signal.SIGINT)
+    for one in by:
+        going.send_signal(one)
     out, err = going.communicate(timeout=30)
-    assert (going.returncode, out, err) == (130, "", "")
+    assert (going.returncode, out, err) == (status, "", "")
     assert released.left() == []
+
+
+def test_a_hangup_that_is_ignored_does_not_end_a_fetch(
+    released: Released, github: GitHub
+) -> None:
+    """As under `nohup`."""
+    github.halts.clear()
+    old = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    try:
+        going = released.starts("update", "--programs", "-q")
+    finally:
+        signal.signal(signal.SIGHUP, old)
+    assert github.halfway.wait(30)
+    _until(released.left)
+    going.send_signal(signal.SIGHUP)
+    github.halts.set()
+    going.communicate(timeout=30)
+    assert going.returncode == 0
+    assert released.left() == [VERSION]
 
 
 def test_two_at_once_both_end_well(released: Released, github: GitHub) -> None:
@@ -568,8 +615,45 @@ def test_two_at_once_both_end_well(released: Released, github: GitHub) -> None:
     assert len([one for one in released.at.rglob("*") if one.is_file()]) == 5
 
 
+@pytest.mark.parametrize("fails", [False, True])
+def test_how_far_it_is_is_said_in_whole_lines_off_a_terminal(
+    fails: bool, released: Released, github: GitHub
+) -> None:
+    """For what reads them one by one, as Humanize Desktop does; why it failed is the last."""
+    large = tarfile.TarInfo("large")
+    large.size = 8 << 20
+    held = io.BytesIO()
+    with tarfile.open(fileobj=held, mode="w:gz", compresslevel=0) as tar:
+        tar.addfile(large, io.BytesIO(bytes(large.size)))
+        with tarfile.open(fileobj=io.BytesIO(github.body)) as programs_of_it:
+            for one in programs_of_it:
+                tar.addfile(one, programs_of_it.extractfile(one))
+    github.body = held.getvalue()
+    released.becomes(VERSION)
+    if fails:
+        github.body = github.body[:-1] + bytes([github.body[-1] ^ 1])
+    going = released.starts("update", "--programs")
+    out, err = going.communicate(timeout=60)
+    assert going.returncode == (1 if fails else 0)
+    assert err.endswith("\n")
+    assert "\r" not in err
+    assert "\x1b" not in err
+    said = err.splitlines()
+    if fails:
+        assert out == ""
+        why = said.pop()
+        assert why.startswith("hmz update: ")
+        assert released.url in why
+        assert "SHA-256" in why
+    start = f"fetching hmz-daemon {VERSION}"
+    assert said[0] == start
+    assert len(said) == 11
+    assert said[-1] == f"{start} · 8 of 8 MB"
+    assert all(one.startswith(start) for one in said)
+
+
 @pytest.mark.parametrize("given", [[], ["-q"], ["--json"], ["--no-color"]])
-def test_how_far_it_is_is_shown_on_a_terminal_alone(
+def test_how_far_it_is_is_shown_on_a_terminal(
     given: list[str], released: Released, capsys: pytest.CaptureFixture[str]
 ) -> None:
     class Terminal(io.StringIO):
@@ -627,7 +711,11 @@ def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(hmz.cli.update, "_running", mock.Mock(return_value="0.6.0b1"))
     monkeypatch.setattr(sys, "prefix", str(tmp_path))
     (tmp_path / "uv-receipt.toml").touch()
-    monkeypatch.setattr("shutil.which", mock.Mock(return_value="/bin/uv"))
+    uv = tmp_path / "path" / "uv"
+    uv.parent.mkdir()
+    uv.write_text("#!/bin/sh\n")
+    uv.chmod(0o755)
+    monkeypatch.setenv("PATH", str(uv.parent), prepend=os.pathsep)
 
 
 @pytest.mark.usefixtures("installed")

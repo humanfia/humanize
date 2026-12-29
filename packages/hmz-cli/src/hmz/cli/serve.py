@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import cast
 
 from hmz.cli._internal.reach import connector as connector_bin
+from hmz.cli._internal.reach import daemon as daemon_bin
 
 from . import programs
 from .connector import missing_connector
@@ -305,9 +306,13 @@ def serve(argv: list[str]) -> int:
         # Ignored rather than handled, so that the connectors started here ignore it too.
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
 
-    child_env = dict(os.environ)
-    if not child_env.get("HMZ_PYTHON"):
-        child_env["HMZ_PYTHON_FOUND"] = sys.executable
+    # A connector starts a daemon by the `hmz` this Python has. The daemon runs flows and drivers
+    # on the one it is told of, which this is only where it has them.
+    connector_env, daemon_env = dict(os.environ), dict(os.environ)
+    if not os.environ.get("HMZ_PYTHON"):
+        connector_env["HMZ_PYTHON_FOUND"] = sys.executable
+        if (python := daemon_bin.python()) is not None:
+            daemon_env["HMZ_PYTHON_FOUND"] = python
 
     try:
         while not stopping:
@@ -355,9 +360,11 @@ def serve(argv: list[str]) -> int:
                         try:
                             is_connector = child.name.startswith("connector-")
                             if not is_connector:
-                                child.proc = subprocess.Popen(child.argv, env=child_env)
+                                child.proc = subprocess.Popen(
+                                    child.argv, env=daemon_env
+                                )
                             else:
-                                child.proc = _connects(child.argv, child_env)
+                                child.proc = _connects(child.argv, connector_env)
                                 threading.Thread(
                                     target=_forward_announced,
                                     args=(child.proc,),

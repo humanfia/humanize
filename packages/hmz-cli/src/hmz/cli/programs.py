@@ -22,8 +22,10 @@ import json
 import os
 import platform
 import shutil
+import signal
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Final, NamedTuple
@@ -34,7 +36,7 @@ from hmz.cli._internal.reach import daemon as daemon_bin
 if TYPE_CHECKING:
     import http.client
     import urllib.request
-    from collections.abc import Mapping
+    from collections.abc import Generator, Mapping
 
 __all__ = [
     "MANIFEST",
@@ -44,7 +46,6 @@ __all__ = [
     "daemon",
     "fetches",
     "release",
-    "there",
 ]
 
 #: What a release is given: its version, and the SHA-256 of its archive for each machine.
@@ -101,11 +102,6 @@ class Release(NamedTuple):
     sha256: Mapping[str, str]
     """What its archive for each machine hashes to, by `<os>-<arch>`."""
 
-    @property
-    def at(self) -> Path:
-        """The directory its programs are in, whether or not they are there."""
-        return _programs() / self.version
-
 
 def release() -> Release | None:
     """The release this `hmz` is of, or None where it is run from a checkout."""
@@ -114,14 +110,6 @@ def release() -> Release | None:
     except FileNotFoundError:
         return None
     return Release(said["version"], said["sha256"])
-
-
-def there() -> Path | None:
-    """The `hmz-daemon` in the programs directory of this release, whoever put it there."""
-    if (of := release()) is None:
-        return None
-    path = of.at / daemon_bin.BINARY
-    return path if os.path.isfile(path) and os.access(path, os.X_OK) else None  # noqa: PTH113
 
 
 def daemon(*, quiet: bool = False) -> Path | None:
@@ -136,12 +124,10 @@ def daemon(*, quiet: bool = False) -> Path | None:
     Raises:
       Unfetched: If there is none, and it could not be fetched.
     """
-    if (path := there() or daemon_bin.found()) is not None:
+    if (path := daemon_bin.found()) is not None or release() is None:
         return path
-    if release() is None:
-        return None
     fetches(quiet=quiet)
-    return there()
+    return daemon_bin.found()
 
 
 def brings(*, quiet: bool = False) -> bool:
@@ -164,6 +150,11 @@ def brings(*, quiet: bool = False) -> bool:
     return fetches(quiet=quiet)
 
 
+def _there() -> bool:
+    """Whether the programs directory of this release has its `hmz-daemon`, whoever put it there."""
+    return shutil.which(daemon_bin.programs() / daemon_bin.BINARY) is not None
+
+
 def _runs() -> bool:
     """Whether a daemon listens on this machine, or something is wrong with where it would.
 
@@ -184,15 +175,15 @@ def fetches(*, quiet: bool = False) -> bool:
     """Has the programs of this release in their directory.
 
     Args:
-      quiet: Whether nothing is said of it while it goes on. Nothing is where no terminal reads
-        standard error either.
+      quiet: Whether nothing is said of it while it goes on. How far it is goes to standard
+        error: a clock on a terminal, and elsewhere a line for each tenth of it.
 
     Returns:
       Whether they were fetched, rather than there already.
 
     Raises:
       Unfetched: If they could not be, or there are none: of a checkout, or for this machine.
-        Nothing of the attempt is left.
+        Nothing of the attempt is left, as nothing is where a signal ends this process.
     """
     of = release()
     if of is None:
@@ -200,7 +191,7 @@ def fetches(*, quiet: bool = False) -> bool:
             "this hmz is run from its source, which no release has programs for; "
             + daemon_bin.hint()
         )
-    if there() is not None:
+    if _there():
         return False
     machine = _MACHINES.get(platform.machine().lower(), platform.machine().lower())
     here = f"{platform.system().lower()}-{machine}"
@@ -216,7 +207,7 @@ def fetches(*, quiet: bool = False) -> bool:
         raise Unfetched(
             f"{daemon_bin.BINARY} {of.version} is not here, and {url} could not be fetched: "
             f"{_told(why)}; try again with `hmz update --programs`, or unpack that archive "
-            f"into {of.at}"
+            f"into {daemon_bin.programs()}"
         ) from why
     _clears(of)
     return True
@@ -259,9 +250,9 @@ def _downloads(of: Release, url: str, sha256: str, *, quiet: bool) -> None:
     Raises:
       Exception: Any of :func:`_failures`, with nothing of the attempt left.
     """
-    from .output import Out, terminal
+    from .output import Out
 
-    came, size = 0, 0
+    came, size, tenths = 0, 0, 0
 
     def says() -> str:
         far = f" · {came // _MEGA} of {size // _MEGA} MB" if size else ""
@@ -270,8 +261,9 @@ def _downloads(of: Release, url: str, sha256: str, *, quiet: bool) -> None:
     with Out() as out:
         if not quiet:
             out.spins(says)
-            if not out.clocked and sys.stderr is not None and terminal(sys.stderr):
-                out.aside(says())
+        lines = not quiet and not out.clocked and sys.stderr is not None
+        if lines:
+            out.line((says(), ""))
         with _opened(url) as answer:
             size = int(answer.headers.get("Content-Length") or 0)
             if size > _LARGEST:
@@ -280,9 +272,12 @@ def _downloads(of: Release, url: str, sha256: str, *, quiet: bool) -> None:
             places.data().mkdir(mode=0o700, parents=True, exist_ok=True)
             programs = _programs()
             programs.mkdir(mode=0o755, exist_ok=True)
-            with tempfile.TemporaryDirectory(
-                prefix=_WORKING, dir=programs, ignore_cleanup_errors=True
-            ) as working:
+            with (
+                _ended_cleanly(),
+                tempfile.TemporaryDirectory(
+                    prefix=_WORKING, dir=programs, ignore_cleanup_errors=True
+                ) as working,
+            ):
                 with (Path(working) / "archive").open("w+b") as archive:
                     hashed = hashlib.sha256()
                     while piece := answer.read(_PIECE):
@@ -291,6 +286,9 @@ def _downloads(of: Release, url: str, sha256: str, *, quiet: bool) -> None:
                             raise OSError(f"it is too large: over {_LARGEST} bytes")
                         hashed.update(piece)
                         archive.write(piece)
+                        if lines and size and came * 10 // size > tenths:
+                            tenths = came * 10 // size
+                            out.line((says(), ""))
                     if came < size:
                         raise OSError(f"it ended after {came} of {size} bytes")
                     if hashed.hexdigest() != sha256:
@@ -300,7 +298,48 @@ def _downloads(of: Release, url: str, sha256: str, *, quiet: bool) -> None:
                         )
                     archive.seek(0)
                     _unpacks(archive, Path(working) / of.version)
-                _places(Path(working) / of.version, of.at)
+                _places(Path(working) / of.version, daemon_bin.programs())
+
+
+class _Ended(BaseException):
+    """A signal is to end this process."""
+
+
+@contextlib.contextmanager
+def _ended_cleanly() -> Generator[None]:
+    """Lets what is within clean up after itself before a hangup or a termination ends this.
+
+    Whatever else handles or ignores either of them goes on doing so.
+    """
+    from .output import unclocking
+
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    came: list[int] = []
+
+    def ends(signum: int, _frame: object) -> None:
+        # Once: the next one is not to cut short the cleaning up after the first.
+        if not came:
+            came.append(signum)
+            raise _Ended
+
+    taken = [
+        one
+        for one in (signal.SIGHUP, signal.SIGTERM)
+        if signal.getsignal(one) is signal.SIG_DFL
+    ]
+    unclocks = unclocking()
+    try:
+        for one in taken:
+            signal.signal(one, ends)
+        yield
+    finally:
+        for one in taken:
+            signal.signal(one, signal.SIG_DFL)
+        if came:
+            unclocks()
+            signal.raise_signal(came[0])
 
 
 def _opened(url: str) -> http.client.HTTPResponse:
@@ -392,7 +431,7 @@ def _places(made: Path, at: Path) -> None:
         try:
             made.rename(at)
         except OSError:
-            if there() is not None:
+            if _there():
                 return
             if not at.exists(follow_symlinks=False) or tried == _TRIES - 1:
                 raise

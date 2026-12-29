@@ -210,7 +210,7 @@ def _check_daemon() -> Check:
 
     from . import programs
 
-    if (binary := programs.there() or daemon_bin.found()) is not None:
+    if (binary := daemon_bin.found()) is not None:
         return Check("daemon", "ok", f"hmz-daemon found at {binary}")
     if (of := programs.release()) is None:
         return Check(
@@ -220,7 +220,7 @@ def _check_daemon() -> Check:
         "daemon",
         "warn",
         f"the hmz-daemon of {of.version} is not here yet",
-        f"looked for in {of.at}",
+        f"looked for in {daemon_bin.programs()}",
         "the first command that needs it fetches it, as `hmz update --programs` does",
     )
 
@@ -308,11 +308,7 @@ def _is_unfetched() -> bool:
 
     from . import programs
 
-    return (
-        programs.release() is not None
-        and daemon_bin.found() is None
-        and programs.there() is None
-    )
+    return programs.release() is not None and daemon_bin.found() is None
 
 
 def _check_controller(target: str) -> list[Check]:
