@@ -1,10 +1,16 @@
 //! What a called flow, a turn and a whole run spent, as each is told and written down.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
+
+use futures_util::future::join_all;
 use serde_json::{Map, Value, json};
 
 use super::bench::{Bench, Wire, agent};
 use super::calls::{begins, limit};
 use super::ending::until;
+use super::steps::{Moment, Said, Stepped, Steps, Then};
 use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::seam::money::{Counting, Usage};
@@ -253,6 +259,131 @@ async fn a_run_that_cannot_write_down_what_it_spent_goes_no_further() {
         ran.await.unwrap();
         assert_eq!(bench.agent.requests().len(), usize::from(!before));
     }
+}
+
+/// A flow of one agent, whose turns and record say their moments.
+fn stepped() -> (Bench, Arc<Steps>) {
+    let steps = Steps::new(|_| 0.5);
+    let mut bench = takes([]);
+    bench.agents = Some(Arc::new(Stepped(steps.clone())));
+    bench.records = Some(Arc::new(Said(bench.kept.clone(), steps.clone())));
+    (bench, steps)
+}
+
+/// Whether anything else gets its turn while this thread waits for the disk.
+fn others_go_on() -> bool {
+    let (says, hears) = mpsc::channel();
+    tokio::spawn(async move { says.send(()) });
+    hears.recv_timeout(Duration::from_secs(10)).is_ok()
+}
+
+/// However long the disk takes for what was spent, as a turn begins, as it ends and as the run
+/// does, everything else goes on meanwhile, on a machine of one processor too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn nothing_else_waits_while_what_was_spent_is_written_down() {
+    let (bench, steps) = stepped();
+    let kept: Arc<Mutex<Vec<(String, bool)>>> = Arc::default();
+    let keeps = kept.clone();
+    steps.at(move |moment, event| {
+        if moment == Moment::Keeping {
+            lock(&keeps).push((event.to_owned(), others_go_on()));
+        }
+        Then::GoesOn
+    });
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let worker = &top["agents"]["worker"]["agent"];
+        let session = wire.opens(worker).await?;
+        wire.turns(&top, (worker, &session), json!(null)).await?;
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    let all = ["spending", "spending", "usage"].map(|event| (event.to_owned(), true));
+    assert_eq!(*lock(&kept), all);
+}
+
+/// Nor does anything wait where one turn ends while what another spent is being written down,
+/// which it has to wait for itself.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn nothing_else_waits_while_turns_that_end_at_once_are_written_down() {
+    let (bench, steps) = stepped();
+    let went_on = Arc::new(AtomicBool::new(false));
+    let (says, answered) = (went_on.clone(), AtomicBool::new(false));
+    let of = Arc::downgrade(&steps);
+    steps.at(move |moment, prompt| {
+        match (moment, prompt) {
+            (Moment::UnderWay, _) => return Then::Holds,
+            (Moment::Answered, "second") => answered.store(true, Ordering::SeqCst),
+            (Moment::Counted, "first") => {
+                of.upgrade().unwrap().lets_go("second");
+                let began = Instant::now();
+                while !answered.load(Ordering::SeqCst) && began.elapsed().as_secs() < 10 {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                // By then the second waits to be written down, or else this finds less.
+                std::thread::sleep(Duration::from_millis(100));
+                let is_answered = answered.load(Ordering::SeqCst);
+                says.store(is_answered && others_go_on(), Ordering::SeqCst);
+            }
+            _ => {}
+        }
+        Then::GoesOn
+    });
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let worker = &top["agents"]["worker"]["agent"];
+        let (one, two) = (wire.opens(worker).await?, wire.opens(worker).await?);
+        let turn = |session, prompt| {
+            let (wire, top) = (&wire, &top);
+            async move {
+                let prompt = json!({"prompt": prompt});
+                wire.turns(top, (worker, session), prompt).await
+            }
+        };
+        let (first, second, ()) = tokio::join!(turn(&one, "first"), turn(&two, "second"), async {
+            until("both are taken", || steps.asked().len() == 2).await;
+            steps.lets_go("first");
+        });
+        first?;
+        second?;
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    assert!(went_on.load(Ordering::SeqCst));
+    // In the order they ended, dollars only once none is under way.
+    let known = [None, None, Some(1.0), Some(1.0)];
+    assert_eq!(told(&bench), known.map(|one| [one, None]));
+}
+
+/// Of turns that begin at once none is taken where the first cannot be written down, those that
+/// wait for that meanwhile no more than any later one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_turn_that_waits_while_another_cannot_be_written_down_goes_no_further() {
+    let (bench, steps) = stepped();
+    let kept = bench.kept.clone();
+    steps.at(move |moment, _| {
+        if moment == Moment::Keeping {
+            // By then the other waits for this one, or else this finds less.
+            std::thread::sleep(Duration::from_millis(200));
+            lock(&kept.made)[0].fills();
+        }
+        Then::GoesOn
+    });
+    let spec = bench.launch.spec.clone();
+    let ran = bench.runs(|wire: Wire| async move {
+        let top = wire.begins(&spec).await?;
+        let worker = &top["agents"]["worker"]["agent"];
+        let (one, two) = (wire.opens(worker).await?, wire.opens(worker).await?);
+        let turns = [&one, &two].map(|session| wire.turns(&top, (worker, session), json!(null)));
+        for turned in join_all(turns).await {
+            assert_eq!(turned.unwrap_err().kind(), "FlowRuntimeError");
+        }
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+    assert_eq!(steps.asked(), [""; 0], "no agent is asked for anything");
 }
 
 /// While any turn is under way, a question to a person asked meanwhile or not, the record says no

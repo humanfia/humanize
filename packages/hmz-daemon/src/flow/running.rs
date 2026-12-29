@@ -26,6 +26,7 @@ use super::worker::Worker;
 use super::workers::Workers;
 use crate::host::Board;
 use crate::lifecycle::logs;
+use crate::plugins::waited;
 use crate::run::ending::ending;
 use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
@@ -393,8 +394,10 @@ impl Flowing {
                 None => ran,
             },
         };
-        let settled = *lock(&epic.turning) == 0;
-        epic.says_spent("usage", settled);
+        waited(|| {
+            let settled = *lock(&epic.turning) == 0;
+            epic.says_spent("usage", settled);
+        });
         epic.accounted_for.store(true, Ordering::Relaxed);
         ran
     }
