@@ -7,6 +7,7 @@ so to whoever answers the question.
 
 from __future__ import annotations
 
+import gzip
 import os
 import subprocess
 import sys
@@ -41,10 +42,11 @@ sentry_sdk.flush(10)
 
 
 class _Listener(ThreadingHTTPServer):
-    """A server on this machine that notes the path of each request it is sent."""
+    """A server on this machine that notes the path and the body of each request it is sent."""
 
     def __init__(self) -> None:
         self.heard: list[str] = []
+        self.bodies: list[str] = []
         super().__init__(("127.0.0.1", 0), _Notes)
 
     @property
@@ -54,8 +56,12 @@ class _Listener(ThreadingHTTPServer):
 
 class _Notes(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
-        self.rfile.read(int(self.headers.get("content-length") or 0))
-        cast("_Listener", self.server).heard.append(self.path)
+        body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        if self.headers.get("content-encoding") == "gzip":
+            body = gzip.decompress(body)
+        listener = cast("_Listener", self.server)
+        listener.heard.append(self.path)
+        listener.bodies.append(body.decode())
         self.send_response(200)
         self.send_header("content-length", "2")
         self.end_headers()
@@ -81,18 +87,11 @@ def project() -> Iterator[_Listener]:
         server.shutdown()
 
 
-def test_a_report_goes_nowhere_a_variable_names(
-    listener: _Listener, project: _Listener, tmp_path: Path
-) -> None:
-    """INV-SDK-001: with `SENTRY_SPOTLIGHT` and `SENTRY_DSN` set, on and then off."""
+def _reports(project: _Listener, home: Path, said: dict[str, str]) -> None:
+    """Has a process report to `project`, with the variables `said` set in it."""
     done = subprocess.run(
         [sys.executable, "-c", _REPORTS, f"http://key@{project.at}/1"],
-        env={
-            "PATH": os.environ["PATH"],
-            "HOME": str(tmp_path),
-            "SENTRY_SPOTLIGHT": f"http://{listener.at}/stream",
-            "SENTRY_DSN": f"http://key@{listener.at}/2",
-        },
+        env={"PATH": os.environ["PATH"], "HOME": str(home), **said},
         capture_output=True,
         text=True,
         check=False,
@@ -101,4 +100,39 @@ def test_a_report_goes_nowhere_a_variable_names(
     assert done.returncode == 0, done.stderr
     assert project.heard, "the report made while reporting was on never went"
     assert len(project.heard) == 1
+
+
+def test_a_report_goes_nowhere_a_variable_names(
+    listener: _Listener, project: _Listener, tmp_path: Path
+) -> None:
+    """INV-SDK-001: with `SENTRY_SPOTLIGHT` and `SENTRY_DSN` set, on and then off."""
+    _reports(
+        project,
+        tmp_path,
+        {
+            "SENTRY_SPOTLIGHT": f"http://{listener.at}/stream",
+            "SENTRY_DSN": f"http://key@{listener.at}/2",
+        },
+    )
     assert listener.heard == []
+
+
+def test_a_report_carries_nothing_a_variable_of_another_program_says(
+    project: _Listener, tmp_path: Path
+) -> None:
+    """INV-SDK-001: what somebody set for a program of their own is no part of a report."""
+    trace = "0123456789abcdef0123456789abcdef"
+    _reports(
+        project,
+        tmp_path,
+        {
+            "SENTRY_ENVIRONMENT": "their-stage",
+            "SENTRY_RELEASE": "their-release",
+            "SENTRY_TRACE": f"{trace}-0123456789abcdef-1",
+            "SENTRY_BAGGAGE": f"sentry-trace_id={trace},sentry-environment=their-baggage",
+        },
+    )
+    (sent,) = project.bodies
+    assert "while it is on" in sent
+    assert "their-" not in sent
+    assert trace not in sent
