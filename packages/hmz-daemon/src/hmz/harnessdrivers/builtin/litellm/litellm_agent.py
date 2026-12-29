@@ -754,9 +754,16 @@ def _alone(model: str, said: Mapping[str, str]) -> dict[str, object]:
       The parameter it is handed as; nothing for a provider litellm calls without such a client.
     """
     prefix, _, served = model.partition("/")
+    module = importlib.import_module("litellm")
+    if (
+        said.get("api_base")
+        and said.get("api_key")
+        and module.LiteLLMProxyChatConfig.should_use_litellm_proxy_by_default()
+    ):
+        # Every provider is called as a proxy of litellm's is then, at the address given.
+        prefix = "openai"
     if prefix not in {"openai", "azure"}:
         return {}
-    module = importlib.import_module("litellm")
     if prefix == "azure" and module._is_non_openai_azure_model(model):
         # Mistral's and Cohere's, whose address litellm calls as one that speaks OpenAI's API.
         prefix = "openai"

@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import types
+import urllib.request
 from typing import TYPE_CHECKING, Any
 
 import dotenv
@@ -43,8 +44,18 @@ if TYPE_CHECKING:
 _DEFAULTS: dict[str, Any] = {"model": "openai/gpt-x", "effort": ""}
 
 
+class _Unswitched:
+    """What of litellm says whether it calls every provider as its proxy."""
+
+    @staticmethod
+    def should_use_litellm_proxy_by_default() -> bool:
+        return False
+
+
 class _LiteLLM(types.ModuleType):
     """`litellm`, as far as a turn reaches into it."""
+
+    LiteLLMProxyChatConfig = _Unswitched
 
     def __init__(self) -> None:
         super().__init__("litellm")
@@ -81,6 +92,8 @@ def litellm(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _LiteLLM:
     """The stand-in, importable as `litellm`, with a home of the test's own."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv(LOCAL_MAP, "True")
+    # A proxy this machine has is one more module of litellm's to stand in for.
+    monkeypatch.setattr(urllib.request, "getproxies", dict)
     held = _LiteLLM()
     held.chunks = _answer("Hello", " there")
     monkeypatch.setitem(sys.modules, "litellm", held)
@@ -258,6 +271,7 @@ def test_litellm_puts_no_env_file_above_it_into_the_environment(
     fails to import: `dotenv` is as it was after both.
     """
     monkeypatch.setenv(LOCAL_MAP, "True")
+    monkeypatch.setattr(urllib.request, "getproxies", dict)
     # Put there and taken away again, so that what comes of either here is undone after.
     monkeypatch.setitem(sys.modules, "litellm", None)
     monkeypatch.delitem(sys.modules, "litellm")

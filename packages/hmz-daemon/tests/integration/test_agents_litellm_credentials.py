@@ -169,6 +169,45 @@ def test_an_account_s_key_is_sent_alone(
 
     _takes(agent(monkeypatch, way, model))
 
+    _goes_alone(sent)
+    if way == "azure":
+        assert sent[0].headers["api-key"] == KEY
+
+
+@pytest.mark.parametrize(
+    ("way", "model"),
+    [
+        ("openai-key", "gpt-4o"),
+        ("openai-key", "o3-pro"),
+        ("openai-gateway", "stand-in"),
+        ("anthropic-gateway", "stand-in"),
+        ("azure", "gpt-4o"),
+        ("anthropic-key", "claude-sonnet-4-5"),
+        ("gemini-key", "gemini-2.5-flash"),
+        ("xai-key", "grok-4"),
+        ("openrouter-key", "openai/gpt-4o"),
+        ("deepseek-key", "deepseek-chat"),
+        ("groq-key", "llama-3.3-70b"),
+        ("mistral-key", "mistral-small"),
+    ],
+)
+def test_a_key_goes_alone_where_litellm_calls_all_as_its_proxy(
+    monkeypatch: pytest.MonkeyPatch, sent: list[httpx.Request], way: str, model: str
+) -> None:
+    """Told to, it calls every provider by OpenAI's client, at the address the call names."""
+    for name, value in BESIDE.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("USE_LITELLM_PROXY", "true")
+    monkeypatch.setenv("LITELLM_PROXY_API_BASE", f"https://{OTHER}.example")
+    monkeypatch.setenv("LITELLM_PROXY_API_KEY", f"key-{OTHER}")
+
+    _takes(agent(monkeypatch, way, model))
+
+    _goes_alone(sent)
+
+
+def _goes_alone(sent: list[httpx.Request]) -> None:
+    """Every request holds the account's key, and nothing of the environment."""
     assert sent
     assert OTHER not in _said(sent)
     # And nobody is signed in elsewhere for it.
@@ -179,8 +218,6 @@ def test_an_account_s_key_is_sent_alone(
         assert {value.removeprefix("Bearer ") for value in named} == {KEY}
         for name in ("openai-organization", "openai-project", "x-other"):
             assert name not in one.headers
-    if way == "azure":
-        assert sent[0].headers["api-key"] == KEY
 
 
 AZURE = "https://mine.openai.azure.com"
