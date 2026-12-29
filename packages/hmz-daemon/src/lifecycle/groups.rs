@@ -16,7 +16,9 @@ const LATE: Duration = Duration::from_millis(50);
 /// Kills a group whose leader this process started and has not waited for, by which its number is
 /// nobody else's.
 pub fn kills(group: i32) {
-    kills_by(|| tells(group), || false);
+    for pause in Killing::new(|| tells(group), || false) {
+        std::thread::sleep(pause);
+    }
 }
 
 /// The same, without holding up the thread it is called on.
@@ -33,9 +35,12 @@ pub async fn kills_left(group: i32, is_anothers: impl Fn() -> bool) {
 }
 
 /// Kills by `tells`, which answers whether there was anybody to tell, for as long as there is and
-/// it `is_anothers` not.
+/// it `is_anothers` not. On Linux as well: it may tell several groups, and whoever goes from one to
+/// another meanwhile is told nothing.
 pub fn kills_by(tells: impl FnMut() -> bool, is_anothers: impl Fn() -> bool) {
-    for pause in Killing::new(tells, is_anothers) {
+    let mut killing = Killing::new(tells, is_anothers);
+    killing.is_whole = false;
+    for pause in killing {
         std::thread::sleep(pause);
     }
 }
