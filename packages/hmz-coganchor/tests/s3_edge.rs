@@ -395,6 +395,36 @@ async fn multipart_lands_whole_or_not_at_all() {
     assert!(leftovers(dir.path()).is_empty());
 }
 
+/// A part waits for its upload to be completed, however long: until then it is for nobody the
+/// mode the object lands with keeps out, whether asked for or that of what it replaces.
+#[tokio::test]
+async fn a_part_is_as_private_as_the_object_it_is_of() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("kept"), b"before").unwrap();
+    fs::set_permissions(dir.path().join("kept"), fs::Permissions::from_mode(0o600)).unwrap();
+    let mut edge = edge(dir.path()).await;
+    let b = bucket("e0");
+    let asked = [("x-amz-meta-mode", "33152")];
+    for (key, headers) in [("new", &asked[..]), ("kept", &[])] {
+        let url = CreateMultipartUpload::new(&b, None, key).sign(HOUR);
+        let created = edge
+            .send(Method::POST, url.as_str(), headers, Bytes::new())
+            .await;
+        let created = CreateMultipartUpload::parse_response(&created.text()).unwrap();
+        let url = b.upload_part(None, key, 1, created.upload_id()).sign(HOUR);
+        let sent = edge
+            .send(Method::PUT, url.as_str(), &[], Bytes::from_static(b"told"))
+            .await;
+        assert_eq!(sent.status, StatusCode::OK, "{}", sent.text());
+    }
+    let parts = leftovers(dir.path());
+    assert_eq!(parts.len(), 2);
+    for part in parts {
+        let mode = fs::metadata(dir.path().join(&part)).unwrap().mode();
+        assert_eq!(mode & 0o777, 0o600, "{part}");
+    }
+}
+
 #[tokio::test]
 async fn deletes() {
     let dir = tempfile::tempdir().unwrap();

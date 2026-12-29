@@ -32,6 +32,7 @@ use serde_json::Value;
 use crate::anchor::ExportTable;
 use crate::anchor::exports::{Reached, normalise, normpath};
 use crate::beneath::{Last, Stat, entries};
+use crate::fence::policy::search;
 use crate::meta;
 use crate::proto::json::{from_os, to_os};
 use crate::proto::{Meta, Op, RemoteError};
@@ -499,7 +500,7 @@ impl Landing {
         let (Some(parent), Some(name)) = (at.parent(), at.file_name()) else {
             return Err(io::Error::from(Errno::EINVAL));
         };
-        let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC;
+        let flags = search() | OFlag::O_DIRECTORY;
         Ok(Landing {
             dir: nix::fcntl::open(parent, flags, Mode::empty())?,
             name: name.to_owned(),
@@ -509,9 +510,13 @@ impl Landing {
 
     /// A temporary file of its own beside the landing, `<name>.hmz-<pid>-<n>.tmp`, made where
     /// nothing is (`n` is unique within this process): its name, and the file, open to write.
-    pub(crate) fn spare(&self) -> Result<(OsString, File), RemoteError> {
+    /// Whoever has it open reads all that is written to it, whatever its mode is made later: it
+    /// is made for nobody the mode it is to land with, as [`Landing::commit`] takes `mode`, keeps
+    /// out.
+    pub(crate) fn spare(&self, mode: Option<u32>) -> Result<(OsString, File), RemoteError> {
         let flags =
             OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+        let mode = self.mode(mode).unwrap_or(0o666) & 0o666 | 0o600;
         loop {
             let seq = WRITERS.fetch_add(1, Ordering::Relaxed);
             let mut temp = self.name.clone();
@@ -520,13 +525,26 @@ impl Landing {
                 &self.dir,
                 temp.as_os_str(),
                 flags,
-                Mode::from_bits_truncate(0o666),
+                Mode::from_bits_truncate(mode as libc::mode_t),
             ) {
                 Ok(fd) => return Ok((temp, File::from(fd))),
                 Err(Errno::EEXIST) => continue,
                 Err(errno) => return Err(named(errno, &self.beside(&temp))),
             }
         }
+    }
+
+    /// The mode a file lands with: `mode`, else that of the file it replaces, if any.
+    fn mode(&self, mode: Option<u32>) -> Option<u32> {
+        mode.or_else(|| {
+            fstatat(
+                &self.dir,
+                self.name.as_os_str(),
+                AtFlags::AT_SYMLINK_NOFOLLOW,
+            )
+            .ok()
+            .map(|info| Stat(info).mode())
+        })
     }
 
     /// Lands `file`, written as the temporary `temp`: gives it `mode`, else the mode of the
@@ -540,15 +558,7 @@ impl Landing {
         mtime_ns: Option<i64>,
     ) -> Result<Stat, RemoteError> {
         let failed = |errno: Errno| named(errno, &self.beside(temp));
-        let mode = mode.or_else(|| {
-            fstatat(
-                &self.dir,
-                self.name.as_os_str(),
-                AtFlags::AT_SYMLINK_NOFOLLOW,
-            )
-            .ok()
-            .map(|info| Stat(info).mode())
-        });
+        let mode = self.mode(mode);
         let landed = (|| {
             if let Some(mode) = mode {
                 fchmod(
@@ -610,7 +620,7 @@ mod tests {
     /// Writes `data` where a write of `path` lands, as `fs.write` and S3 do.
     fn land(t: &ExportTable, path: &str, data: &[u8], mode: Option<u32>) -> Stat {
         let landing = Landing::at(t.walk(path, Last::Landing).unwrap());
-        let (temp, mut file) = landing.spare().unwrap();
+        let (temp, mut file) = landing.spare(mode).unwrap();
         file.write_all(data).unwrap();
         landing.commit(&temp, file, mode, None).unwrap()
     }
@@ -626,6 +636,23 @@ mod tests {
 
     fn mtime_ns(info: &fs::Metadata) -> i64 {
         info.mtime() * 1_000_000_000 + info.mtime_nsec()
+    }
+
+    /// Whoever opens a file while it may be opened reads on whatever its mode is made later.
+    #[test]
+    fn a_temporary_is_made_for_nobody_its_mode_keeps_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let landing = Landing::in_place(&dir.path().join("f")).unwrap();
+        let made = |mode| {
+            let (_, file) = landing.spare(mode).unwrap();
+            file.metadata().unwrap().mode() & 0o777
+        };
+        assert_eq!(made(Some(0o600)), 0o600);
+        assert_eq!(made(Some(0o100_400)), 0o600);
+        assert_eq!(made(Some(0o755)) & 0o133, 0);
+        fs::write(dir.path().join("f"), "kept").unwrap();
+        fs::set_permissions(dir.path().join("f"), fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(made(None), 0o600);
     }
 
     #[test]
