@@ -26,11 +26,11 @@ import json
 import os
 import secrets
 import stat
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, BinaryIO
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
-    from pathlib import Path
 
 __all__ = ["appended", "creates", "synced", "writes"]
 
@@ -52,7 +52,8 @@ def writes(
         is not there yet what the umask leaves of `0666`, as opening it would have. A mode
         is set on the file before anything is written into it, so that a key kept `0600` is
         never readable by anybody else, not even for a moment.
-      dir_fd: A directory held open that `at` is a name in, or None for `at` as a path.
+      dir_fd: A directory held open that `at` is a name in, or None for `at` as a path. A
+        file not there yet is made `0600` in it where no `mode` is given.
 
     Raises:
       OSError: If it cannot be written, with nothing of the attempt left beside it.
@@ -84,7 +85,8 @@ def creates(
     Args:
       at: The file. The directory it is in must already be there.
       said: What it is to hold, as for :func:`writes`.
-      mode: The permissions it is to have, or None for what the umask leaves of `0666`.
+      mode: The permissions it is to have, or None for what the umask leaves of `0666`, and
+        for `0600` in a `dir_fd`.
       dir_fd: As for :func:`writes`.
 
     Raises:
@@ -107,7 +109,9 @@ def appended(
 ) -> None:
     """Appends one line to a record, whole, in one write, after a line of its own.
 
-    How every line of a record is written, by the run and by anything beside it.
+    How every line of a record is written, by the run and by anything beside it. A record not
+    there yet is made `0600`, its user's alone whatever the umask: it holds what they asked
+    for. One that is there keeps its mode.
 
     Where the record ends partway through a line -- what a process killed while writing it
     left -- that is cut off where `cut`, which only one that holds the epic alone may do;
@@ -121,7 +125,7 @@ def appended(
       synced: Whether the line is to last a crash of the machine before this returns.
     """
     line = (json.dumps(said) + "\n").encode()
-    held = os.open(at, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
+    held = os.open(at, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600)
     try:
         end = os.lseek(held, 0, os.SEEK_END)
         if end and os.pread(held, 1, end - 1) != b"\n":
@@ -166,7 +170,7 @@ def _written(
     Args:
       at: The file it is to become.
       said: What it is to hold.
-      mode: The permissions it is to have, or None for what the umask leaves of `0666`.
+      mode: The permissions it is to have, or None as for :func:`creates`.
       dir_fd: As for :func:`writes`.
 
     Returns:
@@ -175,11 +179,12 @@ def _written(
     Raises:
       OSError: If it cannot be written, with nothing of the attempt left.
     """
-    beside, handle = _opened(at, 0o666 if mode is None else 0o600, dir_fd)
+    beside, opened = _opened(at, dir_fd, private=mode is not None)
     try:
-        with os.fdopen(handle, "wb") as writing:
+        with opened as writing:
             if mode is not None:
-                os.fchmod(handle, mode)  # exactly, which is more than the umask allows
+                # Exactly, which is more than the umask allows.
+                os.fchmod(writing.fileno(), mode)
             if isinstance(said, str):
                 writing.write(said.encode("utf-8"))
             elif isinstance(said, bytes):
@@ -187,7 +192,7 @@ def _written(
             else:
                 writing.writelines(said)
             writing.flush()
-            os.fsync(handle)
+            os.fsync(writing.fileno())
     except BaseException:
         _unlinked(beside, dir_fd)
         raise
@@ -195,8 +200,8 @@ def _written(
 
 
 def _opened(
-    at: str | os.PathLike[str], mode: int, dir_fd: int | None
-) -> tuple[str, int]:
+    at: str | os.PathLike[str], dir_fd: int | None, *, private: bool
+) -> tuple[str, BinaryIO]:
     """Makes a file beside another under a name nothing else has, and opens it to write.
 
     Made rather than `mkstemp`'d because `mkstemp` is always `0600`, and a file with no mode
@@ -205,23 +210,27 @@ def _opened(
 
     Args:
       at: The file it is to replace.
-      mode: What it is made with, before the umask.
       dir_fd: As for :func:`writes`.
+      private: Whether it is made `0600`, as one in a `dir_fd` always is, rather than with
+        what the umask leaves of `0666`.
 
     Returns:
-      Where it is, and a descriptor open on it for writing.
+      Where it is, and it open for writing.
     """
     said: str = os.fspath(at)
     head, name = os.path.split(said)
     while True:
         beside = os.path.join(head, f".{name}.{secrets.token_hex(8)}.new")  # noqa: PTH118
         try:
-            return beside, os.open(
+            if not private and dir_fd is None:
+                return beside, Path(beside).open("xb")
+            held = os.open(
                 beside,
                 os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-                mode,
+                0o600,
                 dir_fd=dir_fd,
             )
+            return beside, os.fdopen(held, "wb")
         except FileExistsError:
             continue
 

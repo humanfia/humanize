@@ -31,7 +31,7 @@ use std::os::fd::{FromRawFd as _, RawFd};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 
 use nix::sys::signal::{SigSet, Signal};
 
@@ -646,7 +646,7 @@ fn as_it_is(argv: &[OsString], seat: &Seat) -> Ended {
 /// Wait for a turn's child alone, or forward signals and reap orphans in a standalone wrapper.
 pub(crate) fn waited_in(seat: &Seat, pid: libc::pid_t) -> Ended {
     if seat.alone() {
-        return Ended::Code(waited_aimed(pid, pid, None, || {}));
+        return Ended::Code(waited_aimed(pid, pid, None, || {}, || {}));
     }
     match seat.waited_raw(pid) {
         Ok(status) => Ended::of_raw(status),
@@ -656,6 +656,24 @@ pub(crate) fn waited_in(seat: &Seat, pid: libc::pid_t) -> Ended {
 
 /// The process the signals meant for the program are passed on to.
 static PROGRAM: AtomicI32 = AtomicI32::new(0);
+
+/// Whether a stop signal came while the program, or what it runs in, was still there.
+static ASKED: AtomicBool = AtomicBool::new(false);
+
+/// Whether a stop signal came once the program had ended.
+static STOPPED: AtomicBool = AtomicBool::new(false);
+
+/// Whether this process was told to stop once its program had ended: what is still done for
+/// the program then is to end ([`waited_aimed`]).
+pub(super) fn stopped() -> bool {
+    STOPPED.load(Ordering::SeqCst)
+}
+
+/// Whether this process was told to stop before that, which leaves its program time to say its
+/// last words, and them the time to be passed on, but none to waste.
+pub(super) fn asked() -> bool {
+    ASKED.load(Ordering::SeqCst)
+}
 
 const STOP_SIGNALS: [Signal; 4] = [
     Signal::SIGINT,
@@ -684,34 +702,47 @@ extern "C" fn passed(signal: libc::c_int) {
     if pid > 0 {
         // SAFETY: kill is async-signal-safe.
         unsafe { libc::kill(pid, signal) };
+        ASKED.store(true, Ordering::SeqCst);
+    } else {
+        STOPPED.store(true, Ordering::SeqCst);
     }
+}
+
+/// A terminal interrupt, which the program was sent as this process was.
+extern "C" fn shared(_: libc::c_int) {
+    ASKED.store(true, Ordering::SeqCst);
 }
 
 /// Reap orphans while waiting for `pid`, passing signals to `aimed` (the relay's outer
 /// PID when waiting for bubblewrap). A terminal interrupt already reaches the group.
-/// `meanwhile` runs once signals are passed on, before the wait.
+/// `meanwhile` runs once signals are passed on, before the wait. `parting` runs once the program
+/// has ended, while a stop signal still kills nothing: one that comes then is what [`stopped`]
+/// says, and the program's own status is what this process ends with.
 pub(crate) fn waited_aimed(
     pid: libc::pid_t,
     aimed: libc::pid_t,
     mask: Option<SigSet>,
     meanwhile: impl FnOnce(),
+    parting: impl FnOnce(),
 ) -> i32 {
     use nix::sys::signal::{SaFlags, SigAction, SigHandler, sigaction};
+    ASKED.store(false, Ordering::SeqCst);
+    STOPPED.store(false, Ordering::SeqCst);
     PROGRAM.store(aimed, Ordering::SeqCst);
     // An interrupt sent before the relay joined the group reached only the
-    // wrapper. Forward it before SIG_IGN discards it.
+    // wrapper. Forward it: the handler below does not.
     if aimed != pid && pending_stop() == Some(Signal::SIGINT) {
         passed(libc::SIGINT);
     }
     let mut was = Vec::new();
     for signal in STOP_SIGNALS {
         let handler = if signal == Signal::SIGINT {
-            SigHandler::SigIgn
+            SigHandler::Handler(shared)
         } else {
             SigHandler::Handler(passed)
         };
         let action = SigAction::new(handler, SaFlags::SA_RESTART, SigSet::empty());
-        // SAFETY: the handler only calls kill, which is async-signal-safe.
+        // SAFETY: the handlers only call kill and store a flag, which are async-signal-safe.
         if let Ok(before) = unsafe { sigaction(signal, &action) } {
             was.push((signal, before));
         }
@@ -743,11 +774,20 @@ pub(crate) fn waited_aimed(
             };
         }
     };
+    PROGRAM.store(0, Ordering::SeqCst);
+    // A terminal interrupt reaches no program any more: it stops this process as the others do.
+    let action = SigAction::new(
+        SigHandler::Handler(passed),
+        SaFlags::SA_RESTART,
+        SigSet::empty(),
+    );
+    // SAFETY: the handler only stores a flag now, which is async-signal-safe.
+    let _ = unsafe { sigaction(Signal::SIGINT, &action) };
+    parting();
     for (signal, before) in was {
         // SAFETY: putting back what was there.
         let _ = unsafe { sigaction(signal, &before) };
     }
-    PROGRAM.store(0, Ordering::SeqCst);
     status
 }
 

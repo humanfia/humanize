@@ -805,7 +805,15 @@ class _Methods:
             if gated and not sub.session.trusted and not _paired_terminals():
                 raise _refused(409, _NO_TERMINALS)
             said = {k: v for k, v in call.params.items() if k not in ("sub", "idem")}
-            answer = sub.hosted.ask(sub.client, {"do": do, **said})
+            if do == "env.git.rewind":
+                with self._router.hosts.rewinding(
+                    sub.hosted, str(said["env"])
+                ) as working:
+                    answer = sub.hosted.ask(
+                        sub.client, {"do": do, **said, "working": working}
+                    )
+            else:
+                answer = sub.hosted.ask(sub.client, {"do": do, **said})
             if not answer.get("ok"):
                 raise _refused(409, str(answer.get("why") or "refused"))
             return {k: v for k, v in answer.items() if k != "ok"}

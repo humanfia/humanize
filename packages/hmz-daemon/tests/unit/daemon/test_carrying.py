@@ -11,6 +11,7 @@ import pytest
 
 from hmz import where
 from hmz.daemon.carrying import HOST_LOG, Carrier, Printed, keeps, logged, settles
+from hmz.runtime.doing.rewinding import Machine, Working
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -190,6 +191,31 @@ def test_env_is_answered_as_the_host_answers_it_attaching_nobody(
     assert said == {"result": {"ok": True, "envs": []}}
     host.env.assert_called_once_with({"do": "hosts.env.list"})
     host.attach.assert_not_called()
+
+
+def test_the_turns_of_a_host_are_held_in_the_order_the_daemon_said_so() -> None:
+    held = mock.Mock(closed=False)
+    held.hold.return_value = [Working("coder", "/w")]
+    held.env_on.return_value = {"ok": False, "why": "gone"}
+    carrier = Carrier(held, {"pid": 1})
+    here = {"driver": "local", "provider": "", "target": ""}
+
+    said = _Call("hold", hold="h1", on=here)
+    carrier.serve(said)  # pyright: ignore[reportArgumentType]
+    # Carried out by the time it is served, and so before anything said after it.
+    assert said.said == {"result": {"working": [{"role": "coder", "workdir": "/w"}]}}
+    carrier.serve(_Call("hold", hold="h2", on=None))  # pyright: ignore[reportArgumentType]
+    carrier.serve(_Call("unhold", hold="h1"))  # pyright: ignore[reportArgumentType]
+
+    assert held.mock_calls == [
+        mock.call.hold("h1", Machine("local", "", "")),
+        mock.call.hold("h2", None),
+        mock.call.unhold("h1"),
+    ]
+    assert _carried(carrier, "env_on", env="1:x") == {
+        "result": {"ok": False, "why": "gone"}
+    }
+    held.env_on.assert_called_once_with("1:x")
 
 
 def test_status_says_what_the_host_said_of_itself(host: mock.Mock) -> None:

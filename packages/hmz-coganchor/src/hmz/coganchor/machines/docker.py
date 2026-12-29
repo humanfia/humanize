@@ -454,6 +454,7 @@ def _gpus_in(
         "none",
         *given,
         *_QUERY,
+        "--",
         image,
         *_QUERIED,
     )
@@ -636,6 +637,8 @@ class Docker(MachineBase):
                     *config.run_args,
                     *self._resources(),
                     *gpus,
+                    # An image spelled as an option is still the image, for docker to refuse.
+                    "--",
                     config.image,
                     *idling(),
                 ),
@@ -856,6 +859,7 @@ def whose(
                 "none",
                 "--mount",
                 bound(workspace),
+                "--",
                 image,
                 "/bin/sh",
                 "-c",

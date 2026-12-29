@@ -32,9 +32,11 @@ from __future__ import annotations
 
 import datetime
 import http.client
+import ipaddress
 import json
 import os
 import re
+import socket
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -52,7 +54,7 @@ if TYPE_CHECKING:
 
     from hmz.coganchor.backends import Profile
 
-__all__ = ["ask", "asked", "offered", "stale", "where"]
+__all__ = ["ask", "asked", "offered", "on_this_machine", "stale", "where"]
 
 #: How long a backend is given to say what it runs. Generous, because this is a coding agent
 #: starting up and some of them take the better part of a minute over it. Nothing waits on
@@ -376,9 +378,51 @@ class _Nearby(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-#: What asks, with that in place of urllib's own -- which follows anywhere and takes the
-#: headers with it. Built once: it holds nothing between requests.
-_OPENING = urllib.request.build_opener(_Nearby)
+def on_this_machine(host: str) -> bool:
+    """Whether a URL that names this host leads to this machine itself.
+
+    Such a one is called past any proxy the environment names: one elsewhere could not reach
+    it, and none is to be handed its credential or what is said to it. The name is not looked
+    up, so one that only resolves to this machine is not known.
+
+    Args:
+      host: The host as the URL names it, an IPv6 address without its brackets.
+
+    Returns:
+      True for `localhost` and the names under it, which are nobody else's, and for an address
+      of loopback or the one of no host, which leads here too, in any spelling of it.
+    """
+    name = host.lower().removesuffix(".")
+    if name == "localhost" or name.endswith(".localhost"):
+        return True
+    try:
+        at = ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            # As the system reads what is no dotted quad: `127.1`, `2130706433`.
+            at = ipaddress.ip_address(socket.inet_aton(host))
+        except (OSError, UnicodeError):  # a name
+            return False
+    if isinstance(at, ipaddress.IPv6Address) and at.ipv4_mapped is not None:
+        at = at.ipv4_mapped
+    return at.is_loopback or at.is_unspecified
+
+
+def _asks(host: str) -> urllib.request.OpenerDirector:
+    """What asks an endpoint, with :class:`_Nearby` in place of urllib's own.
+
+    Which follows anywhere and takes the headers with it. An endpoint on this machine is asked
+    past any proxy the environment names, as :func:`on_this_machine` says.
+
+    Args:
+      host: Where the endpoint is, as its URL names it.
+
+    Returns:
+      The opener, which holds nothing between requests.
+    """
+    if on_this_machine(host):
+        return urllib.request.build_opener(_Nearby, urllib.request.ProxyHandler({}))
+    return urllib.request.build_opener(_Nearby)
 
 
 def _listing(base: str, secret: str) -> list[str]:
@@ -410,7 +454,8 @@ def _listing(base: str, secret: str) -> list[str]:
     if asked.type not in {"http", "https"}:
         msg = f"a catalogue comes over http, not {asked.type}"
         raise ValueError(msg)
-    with _OPENING.open(asked, timeout=_REACHING) as answer:
+    opening = _asks(urllib.parse.urlsplit(at).hostname or "")
+    with opening.open(asked, timeout=_REACHING) as answer:
         body: object = json.loads(answer.read(_MOST))
     if not isinstance(body, dict):
         return []

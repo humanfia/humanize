@@ -252,7 +252,10 @@ def test_none_there_is_asked_about_and_installed_on_yes(host: Host) -> None:
         ending = time.monotonic() + PATIENCE
         while len(host.installed().splitlines()) < 2:
             seen.add(remotes.state("box")["state"])
-            assert time.monotonic() < ending
+            assert time.monotonic() < ending, (
+                f"timed out waiting for reinstall: state={remotes.state('box')}, "
+                f"seen={seen}, pids={host.pids()}, installed={host.installed()!r}"
+            )
             time.sleep(0.01)
         assert "asking" not in seen
         assert _stands(remotes, "box", "up", "failed")["state"] == "up"

@@ -530,7 +530,7 @@ class Daemons:
 
 #: The release of uv fetched onto a host that has none, through astral's installer for it:
 #: the one Humanize Desktop pins.
-UV = "0.12.24"
+UV = "0.13.17"
 
 #: What a daemon's state may be.
 IDLE, CONNECTING, ASKING, INSTALLING, UP, FAILED = (

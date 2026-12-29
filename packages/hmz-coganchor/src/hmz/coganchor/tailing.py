@@ -492,6 +492,8 @@ class Tail:
     def _opened(self, path: str) -> int | None:
         """The copy here of `path`, made where missing, reached and opened through no link.
 
+        One made is its user's alone, as the CLI may keep its own there: it is what was said.
+
         Returns:
           A descriptor open to read and write it, the caller's; None where something other
           than a file of its own is in the way.
@@ -509,7 +511,7 @@ class Tail:
             opened = os.open(
                 name,
                 os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
-                0o666,
+                0o600,
                 dir_fd=directory,
             )
         except OSError as why:

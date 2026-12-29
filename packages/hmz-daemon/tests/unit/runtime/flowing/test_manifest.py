@@ -359,6 +359,8 @@ def test_a_url_reads(url: str, read_as: Source) -> None:
         "git+https:///a",
         "git+https://example.com/",
         "git+https://example.com/a@",
+        "git+https://example.com/a@-f",
+        "git+https://example.com/a@--force#dir",
         "git+https://example.com/a#../up",
         "git+https://example.com/a#/abs/../../x",
         "https://example.com/page",

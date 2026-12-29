@@ -60,7 +60,7 @@ hmz env git snapshots
 hmz env git rewind refs/hmz/snapshots/round-1
 ```
 
-`rewind` asks before it acts, because a rewind cannot be undone; `--yes` skips the question. It is refused while an agent has an open turn in the environment. Use `--env` to pick an environment other than the first.
+`rewind` asks before it acts, because a rewind cannot be undone; `--yes` skips the question. It is refused while an agent of any chat or epic [has an open turn there](#good-to-know). Use `--env` to pick an environment other than the first.
 
 Because each snapshot is a git ref in the repository, git reads them at any time:
 
@@ -96,7 +96,9 @@ See [Worktrees, clones and scratch](../builder/worktrees.md).
 A rewind cannot be undone. Every committed or uncommitted change since the snapshot is lost: the branch resets to the snapshot's checked-out commit, and files added after the snapshot are deleted.
 :::
 
-Rewinding is refused while an agent has an open turn in that environment. The error names the role and says `stop it first`; wait for the turn to end or [stop the run](stopping.md).
+Rewinding is refused while an agent has an open turn in the worktree it puts back, whichever chat or epic on this machine the agent belongs to. A side question counts too, under the name `btw`. The error names the role and says `stop it first`; wait for the turn to end or [stop the run](stopping.md). Rewinding is also refused when another chat or epic does not answer in time, because it may have an open turn there.
+
+A turn that is about to start on the same machine during a rewind waits until the files are back. You can still stop it while it waits.
 
 A rewind changes files only and records an entry in the run's history. Agents keep their sessions and still remember what they did.
 

@@ -37,6 +37,8 @@ Cursor became Grok Build in late 2026. `cursor-agent` runs either Cursor's own C
 
 `kimi` needs Kimi Code 2.7.0 or later (tested with 2.9.1). With an older version, the first turn fails with a message that gives the command to upgrade.
 
+Humanize detects OpenCode 1.x and 2.x on the machine running the agent. With OpenCode 2, each turn uses a private server in the session's workspace, under the same permissions as the CLI. OpenCode 2 supports file attachments but not `run --command` or `--pure`. MiMo Code uses its own CLI options independently of the installed OpenCode version.
+
 `litellm` is a bare model with no shell or files, not a coding agent. See [Gateways, LiteLLM and custom CLIs](gateways.md) to use it or to add any other CLI that speaks the Agent Client Protocol.
 
 After installing an agent, sign in once in its own CLI or add an account in Humanize. See [Accounts](accounts.md).
@@ -153,7 +155,8 @@ On startup, the daemon queries in the background every account it has never quer
 
 - If no coding agent is installed, the terminal says `hmz: No coding agent is installed.`.
 - If no installed agent supports a flow role, the app shows **No harness installed here can fill it.**
-- MiniMax Code needs version 0.8.1 or later. It runs with `--no-ptc`, so its tools show as themselves rather than inside one `run_code` script. If it answers with a different model than the one asked for, the chat shows a notice naming both. Its sessions stay in `~/.minimax/v2`: a turn works on its own copy of the session it carries on, and what it writes there is copied back when the turn ends.
+- MiniMax Code needs version 0.8.1 or later. It runs with `--no-ptc`, so its tools show as themselves rather than inside one `run_code` script. If it answers with a different model than the one asked for, the chat shows a notice naming both. Its sessions stay in `~/.minimax/v2` by default.
+- On macOS, a managed MiniMax Code installation can write its process records in `~/.minimax-code/.mcode-active/` under `workspace-write`. With an existing `auth/` directory, local turns use the account's own data directory and refresh lock, with a separate copy of `config.yaml` per turn. Keep `auth/` and `.mcode-active/` as real directories, not symlinks. MiniMax Code 0.9.2 cannot load flow-specific tools or skills from that config copy. Humanize refuses those turns before sending the prompt; use a separate data directory without `auth/` for an API-key account that needs them.
 - If a CLI has reported no models yet, the terminal says so under its empty model list; select **Refresh models** to query it.
 - When nothing is saved for a chat or a role, the terminal never selects `litellm` by itself, and selects `dsh` only when its key is set.
 - In the terminal, changing `CLI` clears both `Account` and `Model`, and picking a model sets its highest effort unless the effort already set still applies.

@@ -230,14 +230,14 @@ def serve(argv: list[str]) -> int:
 
     children: list[_Child] = []
     if importlib.util.find_spec("hmz.daemon") is not None:
-        ctl = [sys.executable, "-m", "hmz", "ctl", "run"]
+        ctl = [sys.executable, "-Pm", "hmz", "ctl", "run"]
         children.append(_Child(name="ctl", argv=_tied(ctl)))
     elif not _controller_running():
         return missing_plugin("serve", "hmz-daemon")
 
     for spec in active_specs:
         kind = _connector_kind(spec)
-        cmd = [sys.executable, "-m", "hmz", "connector", kind]
+        cmd = [sys.executable, "-Pm", "hmz", "connector", kind]
         if kind == "tcp":
             cmd.append(spec.removeprefix("tcp://"))
         children.append(_Child(name=f"connector-{kind}", argv=_tied(cmd)))

@@ -100,7 +100,7 @@ This machine's daemon holds the epic, starting first if needed. Every role is gi
 
 | Parameter | Accepts |
 | --- | --- |
-| `flow` | A name as `-f` takes it, a path, or a ref. Or a `Flow` (what `@flow` and `load` return) or the module that holds one, sent to the daemon as the flow it was imported out of: `<where>:<key>` for a `Flow`, `<where>` for a module, where `<where>` is the nearest directory above the module's file that holds an `hmz.toml`, and `<key>` the entry point that `hmz.toml` declares the `Flow` as. The object itself is never sent, so the epic still outlives your program. |
+| `flow` | A name as `-f` takes it, a path, or a ref. A path object is always a path: `Path("x")` is the directory `x` in the workspace, while the string `"x"` is the flow named `x`. Or a `Flow` (what `@flow` and `load` return) or the module that holds one, sent to the daemon as the flow it was imported out of: `<where>:<key>` for a `Flow`, `<where>` for a module, where `<where>` is the nearest directory above the module's file that holds an `hmz.toml`, and `<key>` the entry point that `hmz.toml` declares the `Flow` as. The object itself is never sent, so the epic still outlives your program. |
 | `task` | The task text. |
 | `agents` | Mapping of role to an `-a` spec without `<role>=` (such as `"claude/claude-haiku-4-5:low"`), or the `AgentSpec` tuple of a `Line`. |
 | `envs` | Mapping of role to an `-e` spec without `<role>=`, or an `EnvSpec` iterable. |

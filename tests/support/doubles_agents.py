@@ -49,6 +49,16 @@ LOG = pathlib.Path({log!r})
 WATCHED = {watched!r}
 argv = sys.argv[1:]
 flags = dict(zip(argv, argv[1:]))
+if {name!r} == "opencode" and argv == ["--version"]:
+    version = pathlib.Path(sys.argv[0]).with_name("opencode.version")
+    print(version.read_text() if version.exists() else "1.19.6")
+    sys.exit(0)
+if {name!r} in ("opencode", "mimo") and argv[:1] == ["export"]:
+    assert not sys.stdin.read()
+    if pathlib.Path(sys.argv[0]).with_name("missing").exists():
+        sys.exit("Session not found")
+    print(json.dumps({{"info": {{"id": argv[1]}}}}))
+    sys.exit(0)
 if argv[-3:] == ["auth", "status", "--json"]:
     # What Claude Code's `auth status` says: a sign-in to a plan that includes its use, unless
     # an `auth.json` beside the stand-in says otherwise. Not a call a test counts.
@@ -286,6 +296,8 @@ class Endpoint:
 
     url: str
     asked: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+    #: The `x-api-key` of each request, or "" of one without.
+    keys: list[str] = field(default_factory=list[str])
     shut: threading.Event = field(default_factory=threading.Event)
 
 
@@ -546,6 +558,7 @@ class _Answers(BaseHTTPRequestHandler):
         asked: dict[str, Any] = json.loads(
             self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}"
         )
+        self.endpoint.keys.append(self.headers.get("x-api-key") or "")
         self.endpoint.asked.append(asked)
         if self.path.rstrip("/").endswith("/messages"):
             self._answering(asked)

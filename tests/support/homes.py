@@ -934,15 +934,17 @@ def _clones_nothing_elsewhere() -> Iterator[None]:
     verses = hmz.runtime.flowing.verses
     clones, tags = verses.clone, verses.tags
 
-    def only_from_here(url: str, at: Path, ref: str | None = None) -> None:
+    def only_from_here(
+        url: str, at: Path, ref: str | None = None, *, theirs: bool = False
+    ) -> None:
         if _elsewhere(url):
             raise OSError(f"the suite does not clone {url}")
-        clones(url, at, ref)
+        clones(url, at, ref, theirs=theirs)
 
-    def tags_from_here(url: str) -> list[tuple[str, str]]:
+    def tags_from_here(url: str, *, theirs: bool = False) -> list[tuple[str, str]]:
         if _elsewhere(url):
             raise OSError(f"the suite does not ask {url} for its tags")
-        return tags(url)
+        return tags(url, theirs=theirs)
 
     def downloads_nothing(url: str, at: Path) -> None:
         raise OSError(f"the suite does not download {url} to {at}")

@@ -12,6 +12,7 @@ import base64
 import contextlib
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -242,3 +243,54 @@ def test_connect_stdio_gives_up_on_a_daemon_silent_past_the_opening_time() -> No
         f"hmz: the daemon cannot be reached: {route} did not open within 1 seconds.\n"
     )
     silent.close()
+
+
+def terminated(child: subprocess.Popen[bytes]) -> tuple[int, bytes, bytes]:
+    """How a child ends on SIGTERM while its standard input stays open, and what it said."""
+    assert child.stdout is not None
+    assert child.stderr is not None
+    try:
+        child.send_signal(signal.SIGTERM)
+        code = child.wait(10)
+        return code, child.stdout.read(), child.stderr.read()
+    finally:
+        child.kill()
+        child.communicate()
+
+
+def test_connect_stdio_terminated_while_awaiting_the_secret_line_leaves_at_once() -> (
+    None
+):
+    # It says so on standard error as it begins to read the line, its handlers then in place.
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import os, sys; from hmz.connector_stdio import main; read = os.read; "
+                "os.read = lambda fd, size: "
+                "(fd == 0 and os.write(2, b'reading\\n'), read(fd, size))[1]; "
+                "sys.exit(main(['--route', 'tcp://127.0.0.1:9']))"
+            ),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    assert child.stderr is not None
+    assert child.stderr.readline() == b"reading\n"
+    assert terminated(child) == (0, b"", b"")
+
+
+def test_connect_stdio_terminated_while_the_route_opens_leaves_at_once() -> None:
+    """A listener that takes the connection and never answers its handshake."""
+    silent = TcpListener("127.0.0.1", 0)
+    child = connects(str(silent.route), b'{"secret": "' + made().encode() + b'"}\n')
+    held = silent.accept()
+    try:
+        # The client has begun its handshake.
+        assert held.recv(1)
+        assert terminated(child) == (0, b"", b"")
+    finally:
+        held.close()
+        silent.close()

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import errno
 import json
 import logging
 import logging.handlers
@@ -55,6 +56,12 @@ _DRAINING = 5.0
 
 #: Poll interval for watching `ingress.sock` EOF.
 _WATCHING = 1.0
+
+#: Wait before accepting again once a client could not be accepted.
+_AGAIN = 1.0
+
+#: What accept() fails with once the listening socket itself is of no more use.
+_BROKEN = frozenset({errno.EBADF, errno.EINVAL, errno.ENOTSOCK})
 
 #: Maximum queued log records before dropping to avoid blocking on slow stderr.
 _LOGGED_MOST = 1024
@@ -223,9 +230,10 @@ class TcpConnector:
             with contextlib.suppress(Exception):
                 one()
 
-    def _wanted(self) -> bool:
+    def _listens(self, listening: TcpListener) -> bool:
+        """Whether this listener is still the one held: not closed, nor another one wanted."""
         with self._lock:
-            return self._secreted and not self._closed
+            return self._secreted and not self._closed and listening.close in self._held
 
     def _holds(self, closing: Callable[[], object]) -> bool:
         with self._lock:
@@ -278,13 +286,22 @@ class TcpConnector:
         if not self._holds(listening.close):
             return
         self._said(str(listening.route), "")
-        while self._wanted():
+        while self._listens(listening):
             try:
                 pipe = listening.accept()
-            except OSError:
-                if not self._wanted():
+            except OSError as why:
+                if not self._listens(listening):
                     return
-                raise
+                if why.errno in _BROKEN:
+                    raise
+                _log.warning("a TCP client could not be accepted: %s", why)
+                if why.errno == errno.ECONNABORTED:
+                    continue  # That client is gone, and the next one is not kept waiting.
+                # Not at once: out of descriptors, the same client would only fail again.
+                with self._lock:
+                    if self._listens(listening):
+                        self._lock.wait(_AGAIN)
+                continue
             self._accepts(pipe)
 
     def _accepts(self, pipe: Pipe) -> None:
@@ -363,8 +380,6 @@ class TcpConnector:
                 daemon=True,
             ).start()
             splice(secured, SocketPipe(ingress, trusted=False))
-            secured = None
-            ingress = None
         except (OSError, RuntimeError) as why:
             _log.warning("a TCP client could not be carried to ingress: %s", why)
         finally:

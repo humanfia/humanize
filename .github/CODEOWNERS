@@ -1,2 +1,2 @@
-# CI and the release flow are reviewed by the maintainers.
-/.github/ @humanfia/maintainers
+# CI and the release flow are reviewed by the Flow Infra team.
+/.github/ @humanfia/flow-infra

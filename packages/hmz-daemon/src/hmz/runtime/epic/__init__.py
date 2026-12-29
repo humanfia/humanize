@@ -709,19 +709,14 @@ class Epic:
                 # A copy rather than the file itself: the run it came from is closed, and the
                 # engine compacts what it picks up before it appends to it. The bytes read as
                 # it was checked, never read again.
-                with (at / RESUME).open("xb") as writing:
-                    writing.write(taken.journal)
-                    writing.flush()
-                    os.fsync(writing.fileno())
+                _privately(at / RESUME, taken.journal)
             elif record == JOURNAL and began.get("resumable"):
                 # Its journal from the first, saving nothing yet: so that one that is not
                 # there is progress that cannot be read, never progress none was saved of.
-                with (at / RESUME).open("xb") as writing:
-                    writing.write(
-                        json.dumps(HEADER, separators=(",", ":")).encode() + b"\n"
-                    )
-                    writing.flush()
-                    os.fsync(writing.fileno())
+                _privately(
+                    at / RESUME,
+                    json.dumps(HEADER, separators=(",", ":")).encode() + b"\n",
+                )
             if record == JOURNAL and self._held is not None:
                 # Which file its lock is: a copy of the epic put where it was holds another,
                 # which nothing holds, and says nothing of whether this run goes. Where that
@@ -1116,6 +1111,21 @@ class Epic:
             appended(self._at / self._journal, line, synced=synced)
 
 
+def _privately(at: Path, said: bytes) -> None:
+    """Makes a new file of an epic's or a chat's, on disk before this returns: `0600`.
+
+    Its user's alone whatever the umask, as a record :func:`~hmz.atomic.appended` makes is.
+
+    Raises:
+      OSError: Where it cannot be made, or one is there.
+    """
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC
+    with os.fdopen(os.open(at, flags, 0o600), "wb") as writing:
+        writing.write(said)
+        writing.flush()
+        os.fsync(writing.fileno())
+
+
 def _before(taken: Taking) -> dict[str, Any]:
     """What a `began` says of the epic it picks up: its name, and what its line spent before.
 
@@ -1355,9 +1365,7 @@ def forked(chat: Path) -> Path:
         _unspent(),
         {"event": "ended", "at": _now(), "how": "stopped"},
     ]
-    (at / CHATTED).write_text(
-        "".join(json.dumps(one) + "\n" for one in lines), encoding="utf-8"
-    )
+    _privately(at / CHATTED, "".join(json.dumps(one) + "\n" for one in lines).encode())
     return at
 
 
@@ -1471,9 +1479,7 @@ def adopted(
         _unspent(),
         {"event": "ended", "at": _now(), "how": "stopped"},
     ]
-    (at / CHATTED).write_text(
-        "".join(json.dumps(one) + "\n" for one in lines), encoding="utf-8"
-    )
+    _privately(at / CHATTED, "".join(json.dumps(one) + "\n" for one in lines).encode())
     return at
 
 

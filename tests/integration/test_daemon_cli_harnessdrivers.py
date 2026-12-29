@@ -109,6 +109,7 @@ def _packaged(said: list[dict[str, Any]]) -> list[tuple[str, str]]:
 def test_listing_skips_a_project_driver_without_importing_it(
     capsys: pytest.CaptureFixture[str], workspace: Path
 ) -> None:
+    """INV-HRNDRV-001: discovery reads only the manifest of a workspace driver."""
     source = _package(workspace / ".hmz" / "harnessdrivers" / "toy", dependencies="")
     (module,) = source.glob("*.py")
     marker = workspace / "imported"
@@ -139,6 +140,7 @@ def test_a_project_source_cannot_hide_an_installed_driver(
 
     mine = workspace / ".hmz" / "harnessdrivers"
     _package(mine / "toy", dependencies="")
+    # REQ-HRNDRV-002: a manifest missing the required driver fields is rejected.
     (mine / "bad").mkdir()
     (mine / "bad" / "hmz.toml").write_text('format = "0"\ntype = "harness-driver"\n')
     broken = _package(data() / "harnessdrivers" / "broken", "broken", dependencies="")

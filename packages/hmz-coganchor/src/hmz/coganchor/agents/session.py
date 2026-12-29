@@ -1611,6 +1611,15 @@ class SessionBase(ABC):
             )
 
     @property
+    def cut_off(self) -> bool:
+        """Whether the turn now running was cut off, by whoever interrupted it.
+
+        What a watcher that keeps a turn waiting as it begins looks at: such a turn ends as
+        soon as it is let go on, and no agent is given it.
+        """
+        return self._working and bool(self._cut)
+
+    @property
     def native_turn(self) -> bool:
         """Whether the turn being taken is a person's native input (see :meth:`stream`)."""
         return self._native_turn
@@ -1815,6 +1824,11 @@ class SessionBase(ABC):
                 # with: a turn that was refused still has to end on one `result`, or a flow
                 # reading it would be waiting for an answer nobody is going to give.
                 yield self._heard(Event(kind="result", text=submitted.because))
+                return
+            if why := self._cutting():
+                # Cut off while a watcher kept it waiting to begin: no agent is given it.
+                self._short(why, "")
+                yield self._heard(Event(kind="result", text=""))
                 return
             again = 0
             while True:

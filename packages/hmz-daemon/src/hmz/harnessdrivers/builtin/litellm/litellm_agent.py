@@ -63,7 +63,7 @@ from hmz.harnessdrivers.engine import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping
+    from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
     from pathlib import Path
 
     from pydantic import BaseModel
@@ -100,6 +100,12 @@ class _LiteLLM(Protocol):
     def completion(self, **kwargs: object) -> Iterable[object]: ...
 
     def supports_response_schema(self, model: str) -> bool: ...
+
+
+class _Dotenv(Protocol):
+    """The part of `dotenv` litellm uses as it is imported."""
+
+    load_dotenv: Callable[..., bool]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -587,11 +593,38 @@ class LiteLLMSession(SessionBase):
 LOCAL_MAP = "LITELLM_LOCAL_MODEL_COST_MAP"
 
 
+#: Held while litellm is imported, so that two turns starting at once put `dotenv` back as it was.
+_IMPORTING = threading.Lock()
+
+
+@contextlib.contextmanager
+def _no_env_file() -> Generator[None]:
+    """Has `dotenv.load_dotenv` load nothing while litellm is imported.
+
+    litellm loads the nearest `.env` above its own directory into the environment, which every
+    agent of this process shares and takes for the user's own: installed within a project, that
+    file is the project's.
+    """
+    try:
+        dotenv = cast("_Dotenv", importlib.import_module("dotenv"))
+    except ModuleNotFoundError:
+        # litellm needs it, so its import is what says what is missing.
+        yield
+        return
+    real = dotenv.load_dotenv
+    dotenv.load_dotenv = lambda *_, **__: False
+    try:
+        yield
+    finally:
+        dotenv.load_dotenv = real
+
+
 def _litellm() -> _LiteLLM:
     """Loads litellm only when a turn needs it."""
     os.environ.setdefault(LOCAL_MAP, "True")
     try:
-        module = importlib.import_module("litellm")
+        with _IMPORTING, _no_env_file():
+            module = importlib.import_module("litellm")
     except ModuleNotFoundError as why:
         if why.name != "litellm":
             raise

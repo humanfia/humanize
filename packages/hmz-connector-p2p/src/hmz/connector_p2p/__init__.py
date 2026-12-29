@@ -375,8 +375,6 @@ class P2pConnector:
                 daemon=True,
             ).start()
             splice(secured, SocketPipe(ingress, trusted=False))
-            secured = None
-            ingress = None
         except (OSError, RuntimeError) as why:
             _log.warning("a P2P client could not be carried to ingress: %s", why)
         finally:

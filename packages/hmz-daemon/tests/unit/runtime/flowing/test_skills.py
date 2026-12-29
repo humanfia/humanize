@@ -43,7 +43,8 @@ class Git:
         self.refreshed: list[Path] = []
         self.down = False
 
-    def clone(self, url: str, at: Path) -> None:
+    def clone(self, url: str, at: Path, *, theirs: bool) -> None:
+        assert theirs, "a flow named it"
         if url not in self.repos:
             raise OSError(f"no repository at {url}")
         self.cloned.append(url)
@@ -51,7 +52,8 @@ class Git:
         for name in self.repos[url]:
             skill(at, name)
 
-    def refresh(self, at: Path) -> None:
+    def refresh(self, at: Path, *, theirs: str) -> None:
+        assert theirs in self.repos, "a flow named it, by this URL"
         if self.down:
             raise OSError("network down")
         self.refreshed.append(at)
@@ -162,20 +164,36 @@ def test_a_repository_that_cannot_be_fetched_is_said_at_once(
         brought(tmp_path, [URL])
 
 
+def test_a_repository_git_would_read_as_an_option_is_not_cloned(
+    tmp_path: Path, git: Git
+) -> None:
+    git.repos["--quiet"] = ["x"]
+    with pytest.raises(OSError, match="an option of git"):
+        brought(tmp_path, ["--quiet#x"])
+    assert git.cloned == []
+
+
 def test_an_empty_url_is_skipped(tmp_path: Path, git: Git) -> None:
     assert brought(tmp_path, ["#x", " "]) == []
     assert git.cloned == []
 
 
 def test_a_clone_fetched_before_is_refreshed_and_kept_when_that_fails(
-    git: Git,
+    git: Git, caplog: pytest.LogCaptureFixture
 ) -> None:
     git.repos[URL] = ["x"]
     at = fetched(URL)
     assert at == cached(URL)
     assert fetched(URL) == at
+    assert caplog.messages == []
     git.down = True
     assert fetched(URL) == at
+    assert caplog.messages == [
+        (
+            f"{URL} could not be fetched again, so its skills are those fetched before: "
+            "network down"
+        )
+    ]
     assert git.cloned == [URL]
     assert git.refreshed == [at]
 

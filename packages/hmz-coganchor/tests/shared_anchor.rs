@@ -270,3 +270,40 @@ fn an_anchor_of_another_build_is_drained_and_replaced() {
     );
     new.close();
 }
+
+/// `exec.output`: a command waits once what it wrote waits for the channel, and all of it comes.
+#[test]
+fn a_command_waits_for_a_channel_nobody_reads() {
+    let machine = Machine::new();
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = machine.attach(Path::new(BIN), "600");
+    a.serving(dir.path());
+    let much = 64 << 20;
+    let script = format!(
+        "while [ ! -e go ]; do sleep 0.05; done; head -c {much} /dev/zero; echo done > done"
+    );
+    let exec = a.ok(
+        "exec.start",
+        json!({"scope": "s", "argv": ["sh", "-c", script], "cwd": "/w", "env": {}, "tty": false}),
+    );
+    std::fs::write(dir.path().join("go"), b"").unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(!dir.path().join("done").exists(), "all of it was taken");
+    let mut read = 0;
+    loop {
+        let mut said = String::new();
+        assert!(a.stdout.read_line(&mut said).unwrap() > 0, "closed");
+        let said: Value = serde_json::from_str(&said).unwrap();
+        assert_eq!(said["params"]["exec"], exec["exec"]);
+        if said["method"] == "exec.exited" {
+            assert_eq!(said["params"]["exit_code"], 0);
+            break;
+        }
+        let data = said["params"]["data"].as_str().unwrap();
+        let data = base64::Engine::decode(&base64::prelude::BASE64_STANDARD, data).unwrap();
+        read += data.len();
+    }
+    assert_eq!(read, much);
+    assert!(dir.path().join("done").exists());
+    a.close();
+}

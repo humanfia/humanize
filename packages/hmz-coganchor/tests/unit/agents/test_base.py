@@ -891,6 +891,32 @@ def test_interrupting_a_turn_ends_it_on_what_was_said() -> None:
     ]
 
 
+def test_a_turn_cut_off_as_a_watcher_kept_it_waiting_is_given_to_no_agent() -> None:
+    given: list[str] = []
+
+    def script(_session: Turns, prompt: str) -> Iterable[Event]:
+        given.append(prompt)
+        yield Event("result", "done")
+
+    agent = Scripted(script=script)
+    said = heard(agent)
+    session = agent.new()
+
+    def waits(_agent: AgentBase, _session: SessionBase | None, event: Event) -> None:
+        if event.kind == "begins" and event.text == "go":
+            session.interrupt(why="enough")
+            assert session.cut_off
+
+    agent.watch(waits)
+
+    assert session("go") == ""
+    assert given == []
+    assert [one.kind for one in said][-1] == "ends"
+    assert not session.cut_off
+    assert session("again") == "done"
+    assert given == ["again"]
+
+
 def test_a_turn_cut_off_by_a_failure_answers_with_what_it_said() -> None:
     def script(session: Turns, prompt: str) -> Iterable[Event]:
         del prompt

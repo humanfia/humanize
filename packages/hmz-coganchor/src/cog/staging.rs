@@ -10,8 +10,10 @@
 //! credential is not: a refreshed token has to be durable the moment it is written, so writes
 //! reach the account's own file and drop the copy, and the next read makes a new one.
 //!
-//! A copy is held against the file it was made from once a second ([`FRESH`]), for the writer
-//! this run cannot see: another agent of the same account refreshing the same token.
+//! A copy is held against the file it was made from at every read, for the writer this run cannot
+//! see: another agent of the same account refreshing the same token. A CLI told that its token has
+//! expired reads the file again before it refreshes that itself, and is signed out for good where
+//! it is given the token the other has spent.
 //!
 //! It is a cache of a secret: the directory is `0700`, the copies `0600`, under a name nobody
 //! can guess, and removed when the run ends ([`Staging::close`]). A cog killed outright runs
@@ -29,7 +31,6 @@ use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use nix::errno::Errno;
 use nix::fcntl::{AtFlags, OFlag, openat};
@@ -46,26 +47,28 @@ const CALLED: &str = "hmz.";
 /// of bytes, and something of megabytes is a CLI's history rather than its account.
 pub const MOST: u64 = 1 << 20;
 
-/// How long a copy is trusted without looking at the file it was made from (`_FRESH`).
-pub const FRESH: Duration = Duration::from_secs(1);
-
 /// What is never copied (`_LOCK`): a lock file is a rendezvous between processes, and a copy
 /// of one is a lock the other process cannot see.
 const LOCK: &str = ".lock";
 
 /// What the account's own file was when a decision was made about it: inode, size, and the
-/// moment it last changed in nanoseconds. `None` is `_NOTHING`, a path that was not there (or
-/// could not be looked at), which no real file equals.
-type Was = Option<(u64, u64, i128)>;
+/// moment it last changed in nanoseconds.
+type Was = (u64, u64, i128);
+
+/// What a file is now, as it was looked at.
+fn is(status: &fs::Metadata) -> Was {
+    let seconds = i128::from(status.mtime()) * 1_000_000_000;
+    let changed = seconds + i128::from(status.mtime_nsec());
+    (status.ino(), status.size(), changed)
+}
 
 /// One credential as this run last found it (`_Held`).
 #[derive(Debug, Clone)]
 struct Held {
     /// The copy, or `None` for a path answered with itself: a directory, a link, a lock,
-    /// something too large, something that could not be copied, or nothing at all.
+    /// something too large, or something that could not be copied.
     at: Option<PathBuf>,
     was: Was,
-    looked: Instant,
 }
 
 /// The copies one redirected run answers reads from, and the directory they are in.
@@ -120,17 +123,65 @@ impl Staging {
     /// or `None` to answer it with `path` itself: where it is not one to copy, or where `may`
     /// does not let it be read for the program.
     pub fn reading(&mut self, path: &str, may: &May) -> Option<PathBuf> {
-        self.reading_at(path, Instant::now(), may)
-    }
-
-    /// [`Staging::reading`] at the moment `now`.
-    pub fn reading_at(&mut self, path: &str, now: Instant, may: &May) -> Option<PathBuf> {
+        // Where its links lead, its last name not followed: what is judged and read.
+        let found = Resolved::of(path).and_then(|resolved| {
+            let entry = resolved.entry()?;
+            let status = entry.metadata()?;
+            Ok((resolved, entry, status))
+        });
+        let Ok((resolved, entry, status)) = found else {
+            // Nothing there, or nothing this process may look at: answered with the account's own
+            // path, which fails there.
+            self.wrote(path);
+            return None;
+        };
+        let was = is(&status);
         if let Some(held) = self.held.get(path)
-            && now.saturating_duration_since(held.looked) < FRESH
+            && held.was == was
         {
             return held.at.clone();
         }
-        self.copy(path, now, may)
+        self.wrote(path);
+        // A directory is listed and written into, a link is asked about rather than read, and
+        // a lock is other processes' business: each is answered with the real one. So is what
+        // the program's fence does not let be read for it.
+        let at = if !status.file_type().is_file()
+            || status.size() > MOST
+            || path.ends_with(LOCK)
+            || !resolved.allowed(may, false, Some(&entry))
+        {
+            None
+        } else {
+            let name = resolved.name.to_string_lossy().into_owned();
+            // A credential that could not be copied is one to read where it is. What is read
+            // is the file judged, or nothing.
+            resolved
+                .reopened(&entry)
+                .and_then(|file| {
+                    // No more than a credential can be, whatever it has grown to since.
+                    let mut blob = Vec::new();
+                    (&file).take(MOST + 1).read_to_end(&mut blob)?;
+                    if blob.len() as u64 > MOST {
+                        return Err(io::ErrorKind::FileTooLarge.into());
+                    }
+                    // One written meanwhile may have been read in part.
+                    if is(&file.metadata()?) != was {
+                        return Err(io::ErrorKind::Interrupted.into());
+                    }
+                    Ok(blob)
+                })
+                .and_then(|blob| self.planted(&name, &blob, &status))
+                .ok()
+                .flatten()
+        };
+        self.held.insert(
+            path.to_owned(),
+            Held {
+                at: at.clone(),
+                was,
+            },
+        );
+        at
     }
 
     /// Drops the copy of a credential something is about to change: the write reaches the
@@ -162,82 +213,6 @@ impl Staging {
     /// This run's directory, if one has been made.
     pub fn directory(&self) -> Option<&Path> {
         self.at.as_ref().map(|(at, _)| at.as_path())
-    }
-
-    /// Makes the copy of one credential, or decides there is not one to make (`_copy`).
-    fn copy(&mut self, path: &str, now: Instant, may: &May) -> Option<PathBuf> {
-        // Where its links lead, its last name not followed: what is judged and read.
-        let found = Resolved::of(path).and_then(|resolved| {
-            let entry = resolved.entry()?;
-            let status = entry.metadata()?;
-            Ok((resolved, entry, status))
-        });
-        let (resolved, entry, status) = match found {
-            Ok(found) => found,
-            Err(_) => {
-                // Nothing there, or nothing this process may look at: answered with the
-                // account's own path, which fails there, and held so it is not asked again.
-                self.wrote(path);
-                self.held.insert(
-                    path.to_owned(),
-                    Held {
-                        at: None,
-                        was: None,
-                        looked: now,
-                    },
-                );
-                return None;
-            }
-        };
-        let was = Some((
-            status.ino(),
-            status.size(),
-            i128::from(status.mtime()) * 1_000_000_000 + i128::from(status.mtime_nsec()),
-        ));
-        if let Some(held) = self.held.get_mut(path)
-            && held.was == was
-        {
-            held.looked = now;
-            return held.at.clone();
-        }
-        self.wrote(path);
-        // A directory is listed and written into, a link is asked about rather than read, and
-        // a lock is other processes' business: each is answered with the real one. So is what
-        // the program's fence does not let be read for it.
-        let at = if !status.file_type().is_file()
-            || status.size() > MOST
-            || path.ends_with(LOCK)
-            || !resolved.allowed(may, false, Some(&entry))
-        {
-            None
-        } else {
-            let name = resolved.name.to_string_lossy().into_owned();
-            // A credential that could not be copied is one to read where it is. What is read
-            // is the file judged, or nothing.
-            resolved
-                .reopened(&entry)
-                .and_then(|file| {
-                    // No more than a credential can be, whatever it has grown to since.
-                    let mut blob = Vec::new();
-                    file.take(MOST + 1).read_to_end(&mut blob)?;
-                    if blob.len() as u64 > MOST {
-                        return Err(io::ErrorKind::FileTooLarge.into());
-                    }
-                    Ok(blob)
-                })
-                .and_then(|blob| self.planted(&name, &blob, &status))
-                .ok()
-                .flatten()
-        };
-        self.held.insert(
-            path.to_owned(),
-            Held {
-                at: at.clone(),
-                was,
-                looked: now,
-            },
-        );
-        at
     }
 
     /// Writes one credential into this run's directory at `0600`, named as the account names
@@ -430,30 +405,31 @@ mod tests {
     fn a_second_read_is_the_same_copy() {
         let (_shm, home, mut staging) = staged();
         let path = file(&home, "auth.json", "a");
-        let now = Instant::now();
 
-        let first = staging.reading_at(&path, now, &any).unwrap();
-        // Past the freshness window but unchanged: the copy is kept.
-        let again = staging.reading_at(&path, now + FRESH * 2, &any).unwrap();
+        let first = staging.reading(&path, &any).unwrap();
 
-        assert_eq!(first, again);
+        assert_eq!(staging.reading(&path, &any).unwrap(), first);
     }
 
+    /// Another turn renewed it, and the token there was is spent: whoever asks again reads the
+    /// new one, however soon.
     #[test]
-    fn a_change_seen_after_the_window_makes_a_new_copy_and_drops_the_old() {
+    fn a_change_is_seen_by_the_very_next_read_which_drops_the_old_copy() {
         let (_shm, home, mut staging) = staged();
         let path = file(&home, "auth.json", "old");
-        let now = Instant::now();
-        let first = staging.reading_at(&path, now, &any).unwrap();
+        for new in ["newer", "a new one again"] {
+            let first = staging.reading(&path, &any).unwrap();
 
-        fs::write(&path, "newer").unwrap();
-        // Within the window the copy is trusted without looking.
-        assert_eq!(staging.reading_at(&path, now, &any).unwrap(), first);
-        let second = staging.reading_at(&path, now + FRESH, &any).unwrap();
+            let aside = file(&home, "auth.json.tmp", new);
+            fs::rename(aside, &path).unwrap();
+            let second = staging.reading(&path, &any).unwrap();
 
-        assert_ne!(first, second);
-        assert!(!first.exists());
-        assert_eq!(fs::read_to_string(second).unwrap(), "newer");
+            assert_ne!(first, second);
+            assert!(!first.exists());
+            assert_eq!(fs::read_to_string(second).unwrap(), new);
+        }
+        fs::remove_file(&path).unwrap();
+        assert_eq!(staging.reading(&path, &any), None, "signed out");
     }
 
     #[test]
@@ -494,16 +470,29 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_file_that_appears_is_copied_once_the_window_passes() {
+    fn a_missing_file_that_appears_is_copied_at_once() {
         let (_shm, home, mut staging) = staged();
         let path = home.path().join("auth.json").to_str().unwrap().to_owned();
-        let now = Instant::now();
-        assert_eq!(staging.reading_at(&path, now, &any), None);
+        assert_eq!(staging.reading(&path, &any), None);
 
         fs::write(&path, "a").unwrap();
 
-        assert_eq!(staging.reading_at(&path, now, &any), None);
-        assert!(staging.reading_at(&path, now + FRESH, &any).is_some());
+        assert!(staging.reading(&path, &any).is_some());
+    }
+
+    /// One caught while it is written in place is no more than the program would have read of it,
+    /// and only until it is whole.
+    #[test]
+    fn one_half_written_is_not_kept() {
+        let (_shm, home, mut staging) = staged();
+        let path = file(&home, "auth.json", "{\"token\":");
+        staging.reading(&path, &any);
+
+        let mut writing = fs::File::options().append(true).open(&path).unwrap();
+        writing.write_all(b" 2}").unwrap();
+        let copy = staging.reading(&path, &any).unwrap();
+
+        assert_eq!(fs::read_to_string(copy).unwrap(), "{\"token\": 2}");
     }
 
     #[test]

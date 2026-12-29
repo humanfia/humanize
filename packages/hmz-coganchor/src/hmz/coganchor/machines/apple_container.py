@@ -405,6 +405,9 @@ class AppleContainer(MachineBase):
                     *mounted(workspace),
                     *config.run_args,
                     *self._resources(),
+                    # An image spelled as an option is still the image, for `container` to
+                    # refuse.
+                    "--",
                     config.image,
                     # What the container does while the turns come and go, as a docker
                     # container does.

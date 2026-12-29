@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
 import pytest
 
 from hmz.daemon.hosts import Hosted, Hosts, Subscription, swept
 from hmz.rpc import Closed, RpcError, Unsent
+
+if TYPE_CHECKING:
+    from hmz.rpc import Peer
 
 
 class _Session:
@@ -345,3 +349,220 @@ def test_a_second_runner_of_one_slot_is_refused_409(
 
     assert refused.value.code == 409
     assert hosts.get("/w", "") is first
+
+
+HERE = {"driver": "local", "provider": "", "target": ""}
+
+
+class _Runner:
+    """The daemon's end of a runner's link: what it was told, and what it answers."""
+
+    closed = False
+
+    def __init__(
+        self,
+        *working: str,
+        hold: Exception | None = None,
+        status: dict[str, Any] | None = None,
+    ) -> None:
+        self.told: list[tuple[str, Any]] = []
+        self.asked: list[str] = []
+        self._working = [{"role": one, "workdir": "/w"} for one in working]
+        self._hold = hold
+        self._status = status
+
+    def notify(self, method: str, params: dict[str, Any]) -> None:
+        self.told.append((method, params["hold"]))
+
+    def call(
+        self, method: str, params: dict[str, Any], *, timeout: float | None = None
+    ) -> Any:
+        del params, timeout
+        self.asked.append(method)
+        if method == "status":
+            if self._status is None:
+                raise TimeoutError
+            return self._status
+        if self._hold is not None:
+            raise self._hold
+        return {
+            "env_on": {"ok": True, "on": HERE},
+            "hold": {"working": self._working},
+        }[method]
+
+
+@pytest.fixture
+def running(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> set[Path]:
+    """The records of the runners still running, none until a test says so."""
+    from hmz import where
+    from hmz.daemon import hosts as hosting
+
+    said: set[Path] = set()
+    monkeypatch.setattr(where, "at", lambda: tmp_path)
+    monkeypatch.setattr(where, "running", said.__contains__)
+    monkeypatch.setattr(hosting, "_ANSWERING", 0.3)
+    return said
+
+
+def _dials(hosts: Hosts, runner: _Runner, slot: str = "") -> Hosted:
+    return hosts.hello(cast("Peer", runner), _hello(slot=slot))
+
+
+def _recorded(at: Path, slot: str) -> Path:
+    from hmz import where
+
+    where.hosts(at)
+    record = where.hosted(at, "/w", slot)
+    record.write_text(json.dumps({"pid": 42, "workspace": "/w", "slot": slot}))
+    return record
+
+
+UNKNOWN = (
+    "The host of /w (pid {}) does not answer, so whether a turn of its is open here is not "
+    "known, and nothing is rewound."
+)
+
+
+@pytest.mark.usefixtures("running")
+def test_every_other_host_holds_its_turns_while_one_rewinds() -> None:
+    hosts = Hosts(mock.Mock())
+    own, other, late = _Runner("own"), _Runner("coder"), _Runner()
+    by = _dials(hosts, own)
+    _dials(hosts, other, "chat:1")
+
+    with hosts.rewinding(by, "1:x") as working:
+        assert working == [{"role": "coder", "workdir": "/w"}]
+        # One that dials meanwhile is told before anything can be asked of it.
+        _dials(hosts, late, "exec:1")
+        ((method, hold),) = late.told
+        assert method == "hold"
+        assert other.told == []
+
+    assert (own.asked, other.asked, late.asked) == (["env_on"], ["hold"], [])
+    assert other.told == [("unhold", hold)]
+    assert late.told == [("hold", hold), ("unhold", hold)]
+    # One whose link closed before it was told so is let go on as it dials again.
+    after = _Runner()
+    _dials(hosts, after, "exec:2")
+    assert after.told == [("unhold", hold)]
+
+
+@pytest.mark.parametrize("failure", [TimeoutError(), Closed("gone")])
+def test_nothing_is_rewound_while_a_host_does_not_say_what_it_has_open(
+    failure: Exception, tmp_path: Path, running: set[Path]
+) -> None:
+    hosts = Hosts(mock.Mock())
+    by = _dials(hosts, _Runner())
+    silent = _Runner(hold=failure)
+    _dials(hosts, silent, "chat:1")
+    # Its link may have closed, its runner still running.
+    record = _recorded(tmp_path, "chat:1")
+    running.add(record)
+
+    with pytest.raises(RpcError) as refused, hosts.rewinding(by, "1:x"):
+        pass
+
+    pid = 7 if isinstance(failure, TimeoutError) else 42
+    assert (refused.value.code, refused.value.message) == (409, UNKNOWN.format(pid))
+    assert [method for method, _ in silent.told] == ["unhold"]
+    # Once it has ended, it has nothing open.
+    if isinstance(failure, Closed):
+        running.clear()
+        with hosts.rewinding(by, "1:x") as working:
+            assert working == []
+
+
+def test_a_runner_that_runs_and_has_not_dialled_is_waited_for(
+    tmp_path: Path, running: set[Path]
+) -> None:
+    hosts = Hosts(mock.Mock())
+    by = _dials(hosts, _Runner())
+    running.add(_recorded(tmp_path, "chat:1"))
+
+    with pytest.raises(RpcError) as refused, hosts.rewinding(by, "1:x"):
+        pass
+    assert refused.value.message == UNKNOWN.format(42)
+
+    dialling = threading.Timer(0.1, _dials, args=(hosts, _Runner("coder"), "chat:1"))
+    dialling.start()
+    with hosts.rewinding(by, "1:x") as working:
+        assert working == [{"role": "coder", "workdir": "/w"}]
+    dialling.join()
+
+
+def test_a_host_that_said_it_went_is_not_waited_for_while_it_ends(
+    tmp_path: Path, running: set[Path]
+) -> None:
+    hosts = Hosts(mock.Mock())
+    by = _dials(hosts, _Runner())
+    gone = _dials(hosts, _Runner("coder"), "chat:1")
+    # As it backs its chat up, its link closed.
+    running.add(_recorded(tmp_path, "chat:1"))
+    gone.told(mock.Mock(method="went", params={"state": "idle"}))
+    hosts.went(gone)
+
+    with hosts.rewinding(by, "1:x") as working:
+        assert working == []
+
+
+@pytest.mark.parametrize(
+    ("status", "why"),
+    [
+        ({"state": "idle"}, ""),
+        ({"state": "running", "turn": "done"}, ""),
+        ({"state": "running", "turn": "running"}, "runs an earlier release of hmz"),
+        ({"state": "running"}, "runs an earlier release of hmz"),
+        ({"state": "stopping"}, "runs an earlier release of hmz"),
+        (None, "does not answer"),
+    ],
+)
+@pytest.mark.usefixtures("running")
+def test_a_host_of_an_earlier_release_may_have_a_turn_open_while_it_runs_something(
+    status: dict[str, Any] | None, why: str
+) -> None:
+    hosts = Hosts(mock.Mock())
+    by = _dials(hosts, _Runner())
+    _dials(hosts, _Runner(hold=RpcError(-32603, "no such call"), status=status), "ai:1")
+
+    if not why:
+        with hosts.rewinding(by, "1:x") as working:
+            assert working == []
+        return
+    with pytest.raises(RpcError, match=why), hosts.rewinding(by, "1:x"):
+        pass
+
+
+@pytest.mark.usefixtures("running")
+def test_a_host_of_an_earlier_release_rewinds_only_while_nobody_else_works() -> None:
+    hosts = Hosts(mock.Mock())
+    by = _dials(hosts, _Runner(hold=RpcError(-32603, "no such call")))
+    other = _Runner()
+    _dials(hosts, other, "chat:1")
+    with hosts.rewinding(by, "1:x") as working:
+        assert working == []
+
+    _dials(hosts, _Runner("coder"), "chat:2")
+    with (
+        pytest.raises(RpcError, match="cannot tell whether coder of another host"),
+        hosts.rewinding(by, "1:x"),
+    ):
+        pass
+
+
+@pytest.mark.usefixtures("running")
+def test_an_environment_that_is_not_there_is_refused_before_any_turn_is_held() -> None:
+    hosts = Hosts(mock.Mock())
+    own = mock.Mock(closed=False)
+    own.call.return_value = {"ok": False, "why": "There is no environment 9:x."}
+    other = _Runner()
+    by = hosts.hello(own, _hello())
+    _dials(hosts, other, "chat:1")
+
+    with pytest.raises(RpcError) as refused, hosts.rewinding(by, "9:x"):
+        pass
+
+    assert (refused.value.code, refused.value.message) == (
+        409,
+        "There is no environment 9:x.",
+    )
+    assert (other.asked, other.told) == ([], [])

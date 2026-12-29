@@ -268,7 +268,11 @@ def start() -> bool:
             # fastapi and more come with the extras -- which took a host's start, reporting
             # before it serves, past the seconds a frontend waits for it.
             auto_enabling_integrations=False,
+            # Off, whatever `SENTRY_SPOTLIGHT` names: reports go to one place.
+            spotlight=False,
             release=_version(),
+            # Said, or it is what `SENTRY_ENVIRONMENT` says, which is about a program of theirs.
+            environment="production",
             before_send=_before_send,
         )
     except Exception:  # noqa: BLE001 -- a reporter that cannot start reports nothing
@@ -296,7 +300,9 @@ def stop() -> None:
     with contextlib.suppress(Exception):
         sentry_sdk.get_client().close(timeout=1.0)
     with contextlib.suppress(Exception):
-        sentry_sdk.init(dsn="")
+        # Said again here, since this is an SDK of its own with none of the options above. With no
+        # rate at all it would hand a trace to every request this process makes and every child.
+        sentry_sdk.init(dsn="", spotlight=False, traces_sample_rate=0.0)
 
 
 def about(name: str, said: Callable[[], object]) -> None:
@@ -499,6 +505,9 @@ def _before_send(event: Any, hint: Any) -> Any:
     # whole of it goes rather than the parts of it anybody has thought of.
     for gone in ("server_name", "user", "request", "modules", "extra"):
         event.pop(gone, None)
+    # Nothing here is traced. What the SDK attaches is a number of its own, or the trace and the
+    # baggage that `SENTRY_TRACE` and `SENTRY_BAGGAGE` hold for a program of theirs.
+    event.get("contexts", {}).pop("trace", None)
     for one in event.get("exception", {}).get("values", []):
         for frame in one.get("stacktrace", {}).get("frames", []):
             frame.pop("vars", None)

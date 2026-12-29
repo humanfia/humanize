@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import threading
 import time
@@ -120,6 +121,142 @@ def test_opens_when_secret_appears_and_closes_when_none_remain(
     finally:
         one.close()
     assert listeners[1].closed.wait(10)
+
+
+class _Failing(_FakeListener):
+    """A listener that has no descriptor for a client until `room` is set."""
+
+    def __init__(self, host: str, port: int) -> None:
+        super().__init__(host, port)
+        self.tries = 0
+        self.room = threading.Event()
+        self.taken = threading.Event()
+
+    def accept(self) -> Any:
+        self.tries += 1
+        if self.closed.is_set():
+            raise OSError(errno.EBADF, "Bad file descriptor")
+        if not self.room.is_set():
+            raise OSError(errno.EMFILE, "Too many open files")
+        self.taken.set()
+        return super().accept()
+
+
+def _failing(monkeypatch: pytest.MonkeyPatch) -> list[_Failing]:
+    listeners: list[_Failing] = []
+
+    def make(host: str, port: int) -> _Failing:
+        listeners.append(_Failing(host, port))
+        return listeners[-1]
+
+    monkeypatch.setattr(hmz.connector_tcp, "TcpListener", make)
+    return listeners
+
+
+def test_a_client_that_cannot_be_accepted_leaves_the_listener_open(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    listeners = _failing(monkeypatch)
+    opened: list[str] = []
+    one = TcpConnector(
+        "127.0.0.1", 0, secrets=_store("laptop"), opened=opened.append, present=True
+    )
+    try:
+        assert _until(lambda: listeners and listeners[0].tries)
+        # Tried again, but not over and over: what it failed for would only be met again.
+        time.sleep(0.3)
+        assert listeners[0].tries < 10
+        listeners[0].room.set()
+        assert _until(lambda: listeners[0].taken.is_set() or len(listeners) > 1)
+        assert len(listeners) == 1
+        assert not listeners[0].closed.is_set()
+        assert opened == ["tcp://127.0.0.1:7443"]
+        assert one.state == ""
+    finally:
+        one.close()
+
+
+def test_clients_gone_before_they_are_accepted_keep_nobody_waiting(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Aborting(_FakeListener):
+        gone = 100
+
+        def accept(self) -> Any:
+            if self.gone:
+                self.gone -= 1
+                raise OSError(errno.ECONNABORTED, "Software caused connection abort")
+            return super().accept()
+
+    listeners: list[Aborting] = []
+
+    def make(host: str, port: int) -> Aborting:
+        listeners.append(Aborting(host, port))
+        return listeners[-1]
+
+    monkeypatch.setattr(hmz.connector_tcp, "TcpListener", make)
+    one = TcpConnector(
+        "127.0.0.1",
+        0,
+        secrets=_store("laptop"),
+        opened=lambda _: None,
+        present=True,
+    )
+    try:
+        assert _until(lambda: listeners and not listeners[0].gone)
+        assert len(listeners) == 1
+        assert not listeners[0].closed.is_set()
+    finally:
+        one.close()
+
+
+def test_a_listener_that_broke_is_opened_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    listeners: list[_FakeListener] = []
+
+    def make(host: str, port: int) -> _FakeListener:
+        listeners.append(_FakeListener(host, port))
+        if len(listeners) == 1:
+            broken = mock.Mock(side_effect=OSError(errno.EINVAL, "Invalid argument"))
+            monkeypatch.setattr(listeners[0], "accept", broken)
+        return listeners[-1]
+
+    monkeypatch.setattr(hmz.connector_tcp, "TcpListener", make)
+    opened: list[str] = []
+    one = TcpConnector(
+        "127.0.0.1", 0, secrets=_store("laptop"), opened=opened.append, present=True
+    )
+    try:
+        assert _until(lambda: len(opened) == 2)
+        assert listeners[0].closed.is_set()
+        assert not listeners[1].closed.is_set()
+    finally:
+        one.close()
+
+
+def test_a_secret_removed_and_made_again_as_accepting_fails_opens_a_new_listener(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    listeners = _failing(monkeypatch)
+    one = TcpConnector(
+        "127.0.0.1",
+        0,
+        secrets=_store("laptop"),
+        opened=lambda _: None,
+        present=True,
+    )
+    try:
+        assert _until(lambda: listeners and listeners[0].tries)
+        one.secrets(present=False)
+        one.secrets(present=True)
+        assert _until(lambda: len(listeners) == 2)
+        assert listeners[0].closed.is_set()
+        assert _until(lambda: listeners[1].tries)
+        assert not listeners[1].closed.is_set()
+        assert one.state == ""
+    finally:
+        one.close()
 
 
 class _Stuck(logging.Handler):

@@ -146,9 +146,9 @@
    "text": "One line per field of the answer: the field's name, then its value."
   },
   {
-   "wants": "exit status 4 of `hmz runtime check`: the runtime did not answer; its reason is in `said`; keep the backticks",
+   "wants": "exit status 1 of `hmz runtime check`: the controller refused the request, or the runtime did not answer and its reason is in `said`; keep the backticks",
    "where": "meaning of an exit status in --help, lower case start, no full stop",
-   "text": "the runtime did not answer; its reason is in `said`"
+   "text": "the controller refused the request, or the runtime did not answer and its reason is in `said`"
   },
   {
    "wants": "JSON field cpus: how many CPUs it has",
