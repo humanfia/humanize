@@ -20,6 +20,11 @@ calls of the daemon's own, which no client ever sees, that the runner answers:
 - `detach` `{client}`: lets a frontend go.
 - `env` `{said}`: a `hosts.env.*` on the epic going, which no frontend asks, answered as
   :meth:`hmz.runtime.Host.env` answers it.
+- `env_on` `{env}`: which machine an environment is on, answered as
+  :meth:`hmz.runtime.Host.env_on` answers it.
+- `hold` `{hold, on}`: holds the turns about to begin on a machine, or on any where `on` is null,
+  while another host rewinds files there, answering those open there already as `working`; and
+  `unhold` `{hold}` lets them begin. A runner of an earlier release answers neither.
 - `status`: how the runner stands, with what it said of itself.
 - `detach_all`: lets every frontend go, answering how many.
 - `close`, a notification: closes the runner's runs.
@@ -144,6 +149,10 @@ class Carrier:
                 target=_quietly, args=(self._host.close,), daemon=True
             ).start()
             return
+        if call.method in ("hold", "unhold"):
+            # In the order the daemon said them, ahead of whatever it asks next: neither waits.
+            self._carries(call)
+            return
         threading.Thread(
             target=self._carries, args=(call,), daemon=True, name="hmz-host-call"
         ).start()
@@ -180,6 +189,16 @@ class Carrier:
             return host.chatted(dict(said["said"]))
         if method == "env":
             return host.env(dict(said["said"]))
+        if method == "env_on":
+            return host.env_on(said.get("env"))
+        if method == "hold":
+            from hmz.runtime.doing.rewinding import Machine
+
+            working = host.hold(str(said["hold"]), Machine.heard(said.get("on")))
+            return {"working": [one.said() for one in working]}
+        if method == "unhold":
+            host.unhold(str(said["hold"]))
+            return {}
         if method == "detach":
             host.detach(str(said["client"]))
             return {}

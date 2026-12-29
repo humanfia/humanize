@@ -149,7 +149,7 @@ def repo(tmp_path: Path) -> Path:
     return where
 
 
-def _nothing(*_: object) -> None:
+def _nothing(*_: object) -> Any:
     """What a frontend is told, or a guard says, where the test does not look."""
 
 

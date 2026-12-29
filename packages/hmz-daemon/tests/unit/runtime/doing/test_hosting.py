@@ -7,8 +7,9 @@ import subprocess
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
@@ -16,12 +17,13 @@ from unittest import mock
 import pytest
 
 from hmz.coganchor.agents import BetweenTurns
-from hmz.flows import BudgetExceeded, FlowNotFound
+from hmz.flows import BudgetExceeded, EnvDriverKind, FlowNotFound
 from hmz.model import Refused
 from hmz.rpc import PROTOCOL
 from hmz.runtime import Host, flowing
-from hmz.runtime.doing import hosting
+from hmz.runtime.doing import hosting, rewinding
 from hmz.runtime.doing.hosting import record
+from hmz.runtime.flowing.spi import Placement
 from tests.support.daemon.doubles_hosting import (
     PATIENCE,
     Agent,
@@ -2792,6 +2794,90 @@ def test_an_aside_about_an_earlier_runs_session_is_kept_apart_until_it_closes(
     assert made.copies[-1].keeps == kept
     assert alice.asks("unaside", side="s1") == {"ok": True}
     assert not kept.exists()
+
+
+@dataclass(eq=False)
+class Answering(Working):
+    """A side conversation whose answer waits until it is let go of."""
+
+    asked: threading.Event = field(default_factory=threading.Event)
+    answers: threading.Event = field(default_factory=threading.Event)
+
+    def __call__(self, prompt: str) -> str:
+        self.asked.set()
+        assert self.answers.wait(PATIENCE)
+        return f"about {prompt}"
+
+
+@dataclass(eq=False)
+class Asked(Recalling):
+    """An agent whose copies open one side conversation."""
+
+    side: Answering = field(default_factory=Answering)
+
+    def clone(self, *, config: Config, name: str, skills: tuple[str, ...]) -> Agent:
+        del config, name, skills
+        return self
+
+    def new(self, cwd: str | None) -> Session:
+        del cwd
+        return self.side
+
+
+@pytest.mark.parametrize("live", [True, False], ids=["of-this-run", "of-an-earlier"])
+def test_a_side_question_is_a_turn_open_where_its_session_works(
+    live: bool, host: Host, where: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = Asked()
+    _recalling(monkeypatch, agent)
+    alice = Told(host, "alice")
+    about: dict[str, Any] = {"runs": "claude/opus", "cwd": "/w"}
+    if live:
+        run = _started(alice, where)
+        assert run.opener is not None
+        works = Placement(EnvDriverKind.LOCAL, "", PurePosixPath("/w"))
+        run.opener("builder", agent, Working(), works)
+        about = {"key": "NeiKos496/1"}
+    side = alice.asks("aside", **about)["side"]
+
+    def open_now() -> list[rewinding.Working]:
+        said = host.hold("look", rewinding.Machine("local", "", ""))
+        host.unhold("look")
+        return said
+
+    assert open_now() == []
+    # One asked while files are put back is asked of its agent once they are.
+    host.hold("rewind", None)
+    with ThreadPoolExecutor(1) as threads:
+        answer = threads.submit(alice.asks, "aside", side=side, prompt="it")
+        assert not agent.side.asked.wait(0.2)
+        assert open_now() == []
+        host.unhold("rewind")
+        assert agent.side.asked.wait(PATIENCE)
+        assert open_now() == [rewinding.Working("btw", "/w")]
+        agent.side.answers.set()
+        assert answer.result(PATIENCE) == {"ok": True, "answer": "about it"}
+    assert open_now() == []
+
+
+def test_a_side_question_closed_as_it_waits_for_a_rewind_is_never_asked(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = Asked()
+    _recalling(monkeypatch, agent)
+    alice = Told(host, "alice")
+    side = alice.asks("aside", runs="claude/opus", cwd="/w")["side"]
+    host.hold("rewind", None)
+    with ThreadPoolExecutor(1) as threads:
+        answer = threads.submit(alice.asks, "aside", side=side, prompt="it")
+        assert not agent.side.asked.wait(0.2)
+        assert alice.asks("unaside", side=side) == {"ok": True}
+        assert answer.result(PATIENCE) == {
+            "ok": False,
+            "why": "the aside was closed before it was asked",
+        }
+    host.unhold("rewind")
+    assert not agent.side.asked.is_set()
 
 
 def test_an_aside_that_cannot_be_opened_leaves_nothing_behind(

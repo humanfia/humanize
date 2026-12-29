@@ -57,11 +57,11 @@ import threading
 import time
 import weakref
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Generator, Sequence
 
     from hmz.coganchor.agents import (
         AgentBase,
@@ -77,6 +77,7 @@ if TYPE_CHECKING:
     from hmz.model.chat import Prefer
     from hmz.runtime.chatting import Role
     from hmz.runtime.doing.core import Hmz, Holding
+    from hmz.runtime.doing.rewinding import Machine, Working
     from hmz.runtime.doing.running import Chatting, Run
     from hmz.runtime.flowing.spi import Placement
     from hmz.runtime.kept import Runs
@@ -496,18 +497,6 @@ def _placed(where: Placement | None) -> dict[str, Any] | None:
     }
 
 
-def _works_at(where: Placement, driver: Any) -> bool:
-    """Whether a session placed `where` works in the directory a driver is at."""
-    try:
-        return (
-            str(where.workdir) == str(driver.workdir)
-            and str(where.driver) == str(driver.driver)
-            and where.provider == driver.provider
-        )
-    except Exception:  # noqa: BLE001 -- a driver that cannot say where it is is nowhere
-        return False
-
-
 #: Every request about an environment, each served by :class:`hmz.runtime.doing.desk.Desk`.
 _ENV_METHODS = (
     "env.list",
@@ -535,6 +524,9 @@ _ENV_METHODS = (
     "env.git.snapshots",
     "env.git.rewind",
 )
+
+#: The role a side conversation's turn is said to be open under.
+_ASIDE = "btw"
 
 #: Where in the state directory a side conversation kept apart from the run it is about keeps
 #: a directory of its own.
@@ -666,6 +658,8 @@ class _Aside:
     side: str
     client: str
     session: SessionBase
+    #: The role it is said to work under and where it works, or None where nobody said.
+    placed: tuple[str, Placement] | None = None
     busy: bool = False
 
 
@@ -818,8 +812,16 @@ class Host:
         from hmz.runtime.doing.desk import Desk
 
         self._desk = Desk(
-            post=self._post_to, record=self._env_record, guard=self._working_at
+            post=self._post_to, record=self._env_record, guard=self._guards
         )
+        #: Every session with a turn open, of whichever run and beside them: the role it was
+        #: opened for and where it works, which says whose files a rewind would put back.
+        self._turning: weakref.WeakKeyDictionary[SessionBase, tuple[str, Placement]] = (
+            weakref.WeakKeyDictionary()
+        )
+        #: The rewinds going, of this host or another, by name: the machine of each, or None
+        #: for any, and until when the turns about to begin on it wait at most.
+        self._holds: dict[str, tuple[Machine | None, float]] = {}
         #: Held while the environments are listed, so that a list made before the run
         #: ended never lands after the one made as it did.
         self._listing = threading.Lock()
@@ -2378,17 +2380,95 @@ class Host:
             if not self._closed:
                 self._record(message)
 
-    def _working_at(self, run: int, driver: Any) -> str | None:
-        """The role of a session with a turn open where a driver works, if any."""
+    def env_on(self, env: object) -> dict[str, Any]:
+        """The machine an environment here is on, which the daemon asks before a rewind.
+
+        Args:
+          env: The environment, by its id.
+
+        Returns:
+          `ok` and `on`; or `ok` False and `why`.
+        """
+        from hmz.runtime.doing.desk import Refused
+
+        try:
+            return _ok(on=self._desk.machine(env).said())
+        except Refused as why:
+            return _no(str(why))
+
+    def hold(self, hold: str, on: Machine | None) -> list[Working]:
+        """Has every turn about to begin on a machine wait, as files are put back there.
+
+        Until it is let go of by :meth:`unhold`, and for a while at most.
+
+        Args:
+          hold: What names the rewind.
+          on: The machine, or None for any.
+
+        Returns:
+          The sessions with a turn open there already, a side question's among them.
+        """
+        from hmz.runtime.doing.rewinding import LONGEST, Machine, Working
+
         with self._lock:
-            for shown in (self._current, self._stopping):
-                if shown is None or shown.number != run:
-                    continue
-                for session in list(shown.working):
-                    placed = shown.placed.get(session)
-                    if placed is not None and _works_at(placed[1], driver):
-                        return placed[0]
-        return None
+            self._holds[hold] = (on, time.monotonic() + LONGEST)
+            return [
+                Working(role, str(where.workdir))
+                for role, where in self._turning.values()
+                if Machine.of(where).may_be(on)
+            ]
+
+    def unhold(self, hold: str) -> None:
+        """Lets the turns held for a rewind begin, once it is over.
+
+        Args:
+          hold: What names the rewind.
+        """
+        with self._lock:
+            self._holds.pop(hold, None)
+            self._spoke.notify_all()
+
+    @contextlib.contextmanager
+    def _guards(self, on: Machine) -> Generator[list[Working]]:
+        """Holds the turns of this host on a machine for a rewind of its own."""
+        hold = secrets.token_hex(8)
+        try:
+            yield self.hold(hold, on)
+        finally:
+            self.unhold(hold)
+
+    def _turns_open(
+        self,
+        session: SessionBase,
+        placed: tuple[str, Placement] | None,
+        over: Callable[[], bool],
+    ) -> None:
+        """Opens a session's turn, once no rewind goes on where it works.
+
+        On the turn's own thread and under the lock, which is given up while it waits: so that
+        a rewind finds either the turn open, or the turn waiting for it.
+
+        Args:
+          session: Whose turn it is.
+          placed: The role it works under and where, or None for one that works nowhere.
+          over: Whether the turn was ended as it waited, which is then not opened: no agent is
+            given it.
+        """
+        from hmz.runtime.doing.rewinding import Machine
+
+        if placed is None:
+            return
+        on = Machine.of(placed[1])
+        while True:
+            now = time.monotonic()
+            until = [ends for held, ends in self._holds.values() if on.may_be(held)]
+            if max(until, default=now) <= now:
+                break
+            if over():
+                return
+            # Nothing announces that a turn was ended.
+            self._spoke.wait(min(max(until) - now, _TICK))
+        self._turning[session] = placed
 
     # ---------------------------------------------------------------- what opened
 
@@ -2550,9 +2630,14 @@ class Host:
         """Says one thing a turn said, and keeps up what it means for the lines waiting."""
         handing = False
         with self._lock:
-            key = self._key_of(current, agent, session)
             if event.kind == "begins" and session is not None:
+                self._turns_open(
+                    session,
+                    current.placed.get(session),
+                    lambda: agent.stopped or session.cut_off,
+                )
                 current.working.add(session)
+            key = self._key_of(current, agent, session)
             self._record(record(agent, session, event, key=key, run=current.number))
             # What is waiting is the run going now's, and a run on its way out has none.
             ours = current is self._current
@@ -2562,6 +2647,7 @@ class Host:
             elif event.kind == "ends":
                 if session is not None:
                     current.working.discard(session)
+                    self._turning.pop(session, None)
                 # Said before what it held is settled, which may give up the lock a while.
                 self._snap_sessions(current)
                 if ours:
@@ -3365,9 +3451,13 @@ class Host:
             return self._turns(frontend, str(side), str(said.get("prompt") or ""))
         key = str(said.get("key") or "")
         runs = str(said.get("runs") or "")
+        placed: tuple[str, Placement] | None = None
         with self._lock:
             shown = self._last
             found = shown.known.get(key) if shown is not None and key else None
+            if shown is not None and found is not None:
+                where = shown.placed.get(found[1])
+                placed = None if where is None else (_ASIDE, where[1])
         if key and found is None:
             return _no(f"{key} has no conversation to ask")
         if found is not None:
@@ -3379,13 +3469,15 @@ class Host:
             made = _made(runs)
             if made is None:
                 return _no(f"{runs} is not an agent that can be made here")
+            cwd = str(said.get("cwd") or self._hmz.workspace)
             opened, forked = _recalled(
                 made,
                 str(said.get("recall") or ""),
                 str(said.get("kept") or ""),
-                str(said.get("cwd") or self._hmz.workspace),
+                cwd,
                 fork=bool(said.get("fork")),
             )
+            placed = (_ASIDE, _here(cwd))
         else:
             return _no("an aside is about a conversation, or asks an agent")
         with self._lock:
@@ -3393,7 +3485,7 @@ class Host:
                 _closed_all([opened])
                 return _no("this frontend has gone")
             side = f"s{next(self._sides)}"
-            self._asides[side] = _Aside(side, frontend.client, opened)
+            self._asides[side] = _Aside(side, frontend.client, opened, placed)
         return _ok(side=side, forked=forked)
 
     def _turns(self, frontend: _Frontend, side: str, prompt: str) -> dict[str, Any]:
@@ -3405,9 +3497,18 @@ class Host:
                 return _no("the aside is still answering the last question")
             aside.busy = True
         try:
+            with self._lock:
+                self._turns_open(
+                    aside.session,
+                    aside.placed,
+                    lambda: self._asides.get(side) is not aside,
+                )
+                if self._asides.get(side) is not aside:
+                    return _no("the aside was closed before it was asked")
             answer = str(aside.session(prompt) or "").strip()
         finally:
             with self._lock:
+                self._turning.pop(aside.session, None)
                 aside.busy = False
         return _ok(answer=answer)
 
@@ -3647,6 +3748,14 @@ def _made(runs: str) -> AgentBase | None:
         )
     except Exception:  # noqa: BLE001 -- a spec nothing is made from answers as such
         return None
+
+
+def _here(cwd: str) -> Placement:
+    """Where a side conversation carried on from an earlier run works: here, in a directory."""
+    from hmz.flows import EnvDriverKind
+    from hmz.runtime.flowing.spi import Placement
+
+    return Placement(EnvDriverKind.LOCAL, "", PurePosixPath(cwd))
 
 
 def _read_only(source: AgentBase, name: str, **instead: Any) -> AgentBase:
