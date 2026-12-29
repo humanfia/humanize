@@ -211,7 +211,7 @@ class Daemon:
           Fault: What it was refused with.
           LostError: The connection ended first.
         """
-        steps = self._carried(next(self._ids), method, params)
+        steps = self._carried(next(self._ids), method, params, set())
         answers: list[dict[str, Any]] | None = None
         while True:
             try:
@@ -245,12 +245,21 @@ class Daemon:
           LostError: The connection ended first.
         """
         id_ = next(self._ids) if id is None else id
-        steps = self._carried(id_, method, params)
+        left: set[str] = set()
+        steps = self._carried(id_, method, params, left)
         brought: list[dict[str, Any]] = []
 
-        def crossed(answer: dict[str, Any]) -> None:
+        def undoes(answer: dict[str, Any]) -> None:
             if undo is not None and "result" in answer:
                 self.loosens(*undo(answer["result"]))
+
+        def crossed(answer: dict[str, Any]) -> None:
+            undoes(answer)
+            self._leaves(_names(answer))
+
+        def made(answer: dict[str, Any]) -> None:
+            if "result" in answer:
+                self._leaves({str(answer["result"]["id"])})
 
         answers: list[dict[str, Any]] | None = None
         try:
@@ -260,12 +269,15 @@ class Daemon:
                 except StopIteration as over:
                     return cast("dict[str, Any]", over.value)
                 own = any(one.id == id_ for one in asked)
-                answers = await self._gathered(asked, crossed if own else None)
+                makes = asked[0].method == "blob.create"
+                late = crossed if own else made if makes else None
+                answers = await self._gathered(asked, late)
                 if own:
                     brought = answers
         except asyncio.CancelledError:
             if brought:
-                crossed(brought[0])
+                undoes(brought[0])
+            self._leaves(left)
             raise
 
     async def done(
@@ -290,7 +302,11 @@ class Daemon:
         )
         await self._drives(
             self._carried(
-                next(self._ids), "worker.done", {"id": id}, last=(which, said, shape)
+                next(self._ids),
+                "worker.done",
+                {"id": id},
+                set(),
+                last=(which, said, shape),
             )
         )
 
@@ -328,8 +344,17 @@ class Daemon:
           Fault: A blob is not what its name says, or does not hold what stands there.
         """
         shape = self._shapes.params(str(call.get("method")))
-        await self._drives(self._restored(call, _Holding(shape)))
+        left: set[str] = set()
+        try:
+            await self._drives(self._restored(call, _Holding(shape), left))
+        except asyncio.CancelledError:
+            self._leaves(left)
+            raise
         return cast("dict[str, Any]", call["params"])
+
+    def forgoes(self, call: dict[str, Any]) -> None:
+        """Lets go of the blobs of a call :meth:`takes` handed out that nobody is to carry out."""
+        self._leaves(_names(call))
 
     def tells(self, method: str, params: Mapping[str, Any]) -> None:
         """Sends a notification; where the daemon is gone nobody hears it."""
@@ -465,6 +490,11 @@ class Daemon:
         self._loosening.add(task)
         task.add_done_callback(self._loosening.discard)
 
+    def _leaves(self, blobs: set[str]) -> None:
+        """Lets go of blobs of a call that was given up, which the daemon keeps until then."""
+        for one in blobs:
+            self.loosens("blob.close", {"blob": one})
+
     # ---------------------------------------------------------------- lines, and their blobs
 
     async def _drives[T](self, steps: _Steps[T]) -> T:
@@ -481,6 +511,7 @@ class Daemon:
         id_: int,
         method: str,
         params: Mapping[str, Any],
+        left: set[str],
         last: tuple[str, Mapping[str, Any], Shape] | None = None,
     ) -> _Steps[dict[str, Any]]:
         """A call, from the blobs its parameters need to those its result names.
@@ -489,6 +520,7 @@ class Daemon:
           id_: Its id.
           method: What is called.
           params: Its parameters.
+          left: Has the blobs yet to be let go of added to it, for whoever goes no further.
           last: One more of them: its name, its value and its shape, where that is not what the
             contract says of the method. The value is what is moved into blobs.
         """
@@ -507,37 +539,40 @@ class Daemon:
         if len(whole) > LONGEST or b'"$blob"' in whole:
             said, moved = fit(value, shape, LONGEST - len(whole) + len(encode(value)))
             for one in moved:
-                kept.append((yield from self._keeps(one)))  # noqa: PERF401 -- a yield
+                kept.append((yield from self._keeps(one, left)))  # noqa: PERF401 -- a yield
             whole = line(said)
             if len(whole) > LONGEST:
                 much = f"{method} is given more than a line can carry"
                 raise Fault(TOO_LARGE, "TooLarge", much)
         (answer,) = yield [_Ask(method, id_, whole)]
         if kept:
+            left.update(_names(answer))
             yield [self._ask("blob.close", {"blob": one}) for one in kept]
+            left.difference_update(kept)
         if "error" in answer:
             fault = Fault.read(answer["error"])
             yield from self._restored(
-                {"params": fault.data}, _Holding(self._shapes.error())
+                {"params": fault.data}, _Holding(self._shapes.error()), left
             )
             try:
                 raise fault
             finally:
                 # In a cycle with its own traceback otherwise, and all its frames hold with it.
                 del fault
-        yield from self._restored(answer, _Holding(self._shapes.result(method)))
+        yield from self._restored(answer, _Holding(self._shapes.result(method)), left)
         return cast("dict[str, Any]", answer["result"])
 
     def _ask(self, method: str, params: Mapping[str, Any]) -> _Ask:
         id_ = next(self._ids)
         return _Ask(method, id_, _line({"id": id_, "method": method, "params": params}))
 
-    def _keeps(self, moved: Moved) -> _Steps[str]:
+    def _keeps(self, moved: Moved, left: set[str]) -> _Steps[str]:
         data = moved.data
         (made,) = yield [
             self._ask("blob.create", {"size": len(data), "sha256": moved.sha256})
         ]
         blob = str(_result(made)["id"])
+        left.add(blob)
         for asked in itertools.batched(
             range(0, len(data), _PIECE), _AT_ONCE, strict=False
         ):
@@ -553,9 +588,12 @@ class Daemon:
         moved.kept(blob)
         return blob
 
-    def _restored(self, value: dict[str, Any], shape: Shape) -> _Steps[None]:
+    def _restored(
+        self, value: dict[str, Any], shape: Shape, left: set[str]
+    ) -> _Steps[None]:
         """Puts back the blobs named within a member of an object, and lets go of them."""
         held = named(value, shape)
+        left.update(one.id for one in held)
         for one in held:
             data = bytearray()
             for asked in itertools.batched(
@@ -579,6 +617,11 @@ class Daemon:
             yield [
                 self._ask("blob.close", {"blob": one}) for one in {o.id for o in held}
             ]
+
+
+def _names(message: dict[str, Any]) -> set[str]:
+    """The ids of the blobs a message names, whatever stands where."""
+    return {one.id for one in named(message, Shape({}))}
 
 
 def _line(message: Mapping[str, Any]) -> bytes:

@@ -206,6 +206,198 @@ fn a_blob_holds_what_the_contract_says_stands_there() {
     assert_eq!(kind(refused), "InvalidParams");
 }
 
+/// REQ-FLOW-018, INV-FLOW-009: the hash of a blob is made once, not again for every piece read.
+#[test]
+fn a_large_blob_is_read_in_many_pieces() {
+    let blobs = Blobs::new(1 << 30);
+    let data: Vec<u8> = (0..8usize << 20).map(|at| (at % 251) as u8).collect();
+    let hash = hex::encode(Sha256::digest(&data));
+    let id = blobs.create(data.len() as u64, &hash).unwrap();
+    for (at, some) in data.chunks(1 << 20).enumerate() {
+        blobs
+            .write(&id, (at as u64) << 20, &STANDARD.encode(some))
+            .unwrap();
+    }
+    let began = std::time::Instant::now();
+    let mut read = Vec::new();
+    while read.len() < data.len() {
+        let some = blobs.read(&id, read.len() as u64, 1024).unwrap();
+        read.extend(STANDARD.decode(some).unwrap());
+        // Hashed again for each of the 8192 pieces, it takes minutes.
+        assert!(began.elapsed() < std::time::Duration::from_secs(30));
+    }
+    assert!(read == data);
+}
+
+/// INV-FLOW-009.
+#[test]
+fn a_blob_that_is_not_its_hash_is_refused_each_time() {
+    let blobs = Blobs::new(100);
+    let sha256 = hex::encode(Sha256::digest(b"abc"));
+    let id = blobs.create(3, &sha256).unwrap();
+    blobs.write(&id, 0, "YWJk").unwrap();
+    let name = json!({"id": id, "size": 3, "sha256": sha256});
+    for _ in 0..3 {
+        assert_eq!(kind(blobs.read(&id, 0, 3)), "Conflict");
+        assert_eq!(kind(blobs.bytes(&name)), "Conflict");
+    }
+}
+
+/// REQ-FLOW-018: what the blobs a message names come to is held to what may be kept, each counted
+/// as often as it is named.
+#[test]
+fn a_message_unpacks_to_no_more_than_may_be_kept() {
+    let blobs = Blobs::new(1000);
+    let shape = Contract::flow().params("flow.run");
+    let restored = |names: &[&Value]| {
+        let mut said = json!({"flow": "f", "task": "", "params": {"all": names}});
+        blobs.restore(&mut said, shape).map(|()| said)
+    };
+    let large = blobs.keep(vec![b'x'; 600]);
+    assert_eq!(kind(restored(&[&large, &large])), "TooLarge");
+    // Another message may name it again.
+    for _ in 0..3 {
+        let said = restored(&[&large]).unwrap();
+        assert_eq!(said["params"]["all"][0], json!("x".repeat(600)));
+    }
+    blobs.close(large[KEY]["id"].as_str().unwrap());
+    let small = blobs.keep(vec![b'y'; 400]);
+    let said = restored(&[&small, &small]).unwrap();
+    assert_eq!(said["params"]["all"][1], json!("y".repeat(400)));
+    assert_eq!(kind(restored(&[&small, &small, &small])), "TooLarge");
+    // One alone is let by whatever its size: this side may keep one that is larger.
+    blobs.close(small[KEY]["id"].as_str().unwrap());
+    let huge = blobs.keep(vec![b'z'; 5000]);
+    let said = restored(&[&huge]).unwrap();
+    assert_eq!(said["params"]["all"][0], json!("z".repeat(5000)));
+}
+
+/// REQ-FLOW-018: blobs of no bytes take room too.
+#[test]
+fn only_so_many_blobs_are_kept_at_once() {
+    let blobs = Blobs::new(1000);
+    let first = blobs.create(0, "").unwrap();
+    for _ in 1..65_536 {
+        blobs.create(0, "").unwrap();
+    }
+    assert_eq!(kind(blobs.create(0, "")), "TooLarge");
+    blobs.close(&first);
+    // Closed again, it makes no more room.
+    blobs.close(&first);
+    blobs.create(0, "").unwrap();
+    assert_eq!(kind(blobs.create(0, "")), "TooLarge");
+}
+
+/// REQ-FLOW-018: what closes gives back the room it took, and no more.
+#[test]
+fn a_closed_blob_gives_its_room_back() {
+    let blobs = Blobs::new(1000);
+    let first = blobs.create(600, "").unwrap();
+    assert_eq!(kind(blobs.create(401, "")), "TooLarge");
+    let second = blobs.create(400, "").unwrap();
+    assert_eq!(kind(blobs.create(1, "")), "TooLarge");
+    blobs.close(&second);
+    blobs.close(&second);
+    assert_eq!(kind(blobs.create(401, "")), "TooLarge");
+    blobs.close(&first);
+    blobs.create(1000, "").unwrap();
+}
+
+/// REQ-FLOW-018: there is no room for more of this side's own while the other has yet to let go of
+/// as much as may be kept, however few these are, and what the other makes counts to its own.
+#[test]
+fn there_is_no_room_while_too_much_is_unread() {
+    let blobs = Blobs::new(1000);
+    let id = |name: &Value| name[KEY]["id"].as_str().unwrap().to_owned();
+    blobs.create(1000, "").unwrap();
+    blobs.has_room().unwrap();
+    let first = blobs.keep(vec![0; 600]);
+    blobs.has_room().unwrap();
+    let second = blobs.keep(vec![0; 600]);
+    assert_eq!(kind(blobs.has_room()), "TooLarge");
+    blobs.close(&id(&first));
+    blobs.close(&id(&first));
+    blobs.has_room().unwrap();
+    blobs.close(&id(&second));
+    let huge = blobs.keep(vec![0; 5000]);
+    assert_eq!(kind(blobs.has_room()), "TooLarge");
+    // What this side lets go of itself is not waited for, and is read as any other.
+    let lent = blobs.keep(vec![0; 5000]);
+    blobs.lends(&id(&lent));
+    blobs.lends(&id(&lent));
+    blobs.read(&id(&lent), 0, 1).unwrap();
+    blobs.close(&id(&huge));
+    blobs.has_room().unwrap();
+    blobs.close(&id(&lent));
+    let huge = blobs.keep(vec![0; 5000]);
+    assert_eq!(kind(blobs.has_room()), "TooLarge");
+    blobs.close(&id(&huge));
+    blobs.has_room().unwrap();
+    while blobs.create(0, "").is_ok() {}
+    assert_eq!(kind(blobs.has_room()), "TooLarge");
+}
+
+/// REQ-FLOW-018: room is waited for while the other side goes on reading, and no longer.
+#[tokio::test(start_paused = true)]
+async fn room_is_waited_for_while_anything_is_read() {
+    use std::time::Duration;
+    let blobs = Blobs::new(1000);
+    let name = blobs.keep(vec![0; 5000]);
+    let id = name[KEY]["id"].as_str().unwrap();
+    let patience = Duration::from_secs(30);
+    let began = tokio::time::Instant::now();
+    assert_eq!(kind(blobs.room(patience).await), "TooLarge");
+    assert!((30..31).contains(&began.elapsed().as_secs()));
+    let reads = async {
+        for at in 0..10 {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            blobs.read(id, at, 1).unwrap();
+        }
+        tokio::time::sleep(Duration::from_secs(20)).await;
+        blobs.close(id);
+    };
+    let (room, ()) = tokio::join!(blobs.room(patience), reads);
+    room.unwrap();
+    // What the other side makes and closes itself says nothing of what it reads.
+    let theirs: Vec<String> = (0..3).map(|_| blobs.create(10, "").unwrap()).collect();
+    let name = blobs.keep(vec![0; 5000]);
+    let began = tokio::time::Instant::now();
+    let closes = async {
+        for one in &theirs {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            blobs.close(one);
+        }
+    };
+    let (room, ()) = tokio::join!(
+        async {
+            let room = blobs.room(patience).await;
+            (room, began.elapsed().as_secs())
+        },
+        closes
+    );
+    assert_eq!((kind(room.0).as_str(), room.1), ("TooLarge", 30));
+    // One this side turns out to let go of itself makes room at once.
+    let began = tokio::time::Instant::now();
+    let (room, ()) = tokio::join!(blobs.room(patience), async {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        blobs.lends(name[KEY]["id"].as_str().unwrap());
+    });
+    room.unwrap();
+    assert_eq!(began.elapsed().as_secs(), 5);
+}
+
+/// REQ-FLOW-018: what holds text, or whatever a flow likes, may be long, and nothing else.
+#[test]
+fn what_is_never_long_is_told_by_the_contract() {
+    let flow = Contract::flow();
+    for method in ["call.end", "env.release", "session.close", "call.status"] {
+        assert!(flow.result(method).is_short(), "{method}");
+    }
+    for method in ["env.read", "env.exec", "agent.run", "call.begin", "none"] {
+        assert!(!flow.result(method).is_short(), "{method}");
+    }
+}
+
 /// What CPython 3.14's `json.dumps` writes for the same values.
 #[test]
 fn json_is_written_as_python_writes_it() {

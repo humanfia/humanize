@@ -287,6 +287,217 @@ async fn a_blob_that_is_not_whole_is_taken_by_no_call() {
     ran.await.unwrap();
 }
 
+/// Carries out whatever it is asked, and answers what it was given.
+#[derive(Default)]
+struct Echoes(std::sync::Mutex<Vec<String>>);
+
+#[async_trait::async_trait]
+impl crate::flow::talk::Dispatch for Echoes {
+    async fn call(
+        &self,
+        _: &hmz_wire::flow::RequestId,
+        method: &str,
+        params: Value,
+        _: &crate::flow::talk::Speaker,
+    ) -> Result<Value, hmz_wire::Fault> {
+        self.0.lock().unwrap().push(method.to_owned());
+        Ok(params)
+    }
+}
+
+/// REQ-FLOW-018: while a worker neither reads nor closes any of as much as is kept for it, a call
+/// whose answer may be long is refused as `TooLarge` before anything is done. One that gives
+/// something back is not, nor is one the worker may do nothing else meanwhile.
+#[tokio::test(start_paused = true)]
+async fn a_worker_that_reads_nothing_is_refused_before_anything_is_done() {
+    let talk = crate::flow::talk::Talk::keeping(150_000);
+    let speaker = crate::flow::talk::Speaker::default();
+    let done = Echoes::default();
+    let asks = async |method: &str, params: Value| {
+        let line = json!({"jsonrpc": "2.0", "id": "a", "method": method, "params": params});
+        let line = line.to_string();
+        let said = talk.answer(line.as_bytes(), &speaker, &done).await;
+        serde_json::from_slice::<Value>(&said.unwrap()).unwrap()
+    };
+    let long = json!({"text": "x".repeat(100_000)});
+    let first = asks("agent.run", long.clone()).await["result"]["text"]["$blob"]["id"].clone();
+    assert!(first.is_string());
+    assert!(asks("agent.run", long.clone()).await["result"]["text"]["$blob"].is_object());
+    let why = asks("agent.run", long.clone()).await["error"].clone();
+    assert_eq!(why["code"], 413);
+    assert_eq!(why["data"]["kind"], "TooLarge");
+    let began = tokio::time::Instant::now();
+    for method in ["call.end", "agent.derive"] {
+        assert_eq!(asks(method, json!({})).await["result"], json!({}));
+    }
+    assert!(began.elapsed() < Duration::from_secs(1));
+    asks("blob.close", json!({"blob": first})).await;
+    assert!(asks("agent.run", long).await["result"]["text"]["$blob"].is_object());
+    let done = done.0.into_inner().unwrap();
+    let twice = ["agent.run", "agent.run"];
+    assert_eq!(done[..2], twice);
+    assert_eq!(done[2..], ["call.end", "agent.derive", "agent.run"]);
+}
+
+/// REQ-FLOW-018: one that goes on reading what it was answered has its calls wait for that, not
+/// refused.
+#[tokio::test(start_paused = true)]
+async fn a_worker_that_is_still_reading_has_its_calls_wait() {
+    let talk = crate::flow::talk::Talk::keeping(150_000);
+    let speaker = crate::flow::talk::Speaker::default();
+    let asks = async |id: &str, method: &str, params: Value| {
+        let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+        let line = line.to_string();
+        let done = Echoes::default();
+        let said = talk.answer(line.as_bytes(), &speaker, &done).await;
+        serde_json::from_slice::<Value>(&said.unwrap()).unwrap()
+    };
+    let long = json!({"text": "x".repeat(200_000)});
+    let first = asks("1", "agent.run", long.clone()).await["result"]["text"]["$blob"].clone();
+    let reads = async {
+        for at in 0..10 {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            let piece = json!({"blob": first["id"], "offset": at, "length": 1});
+            assert!(asks("r", "blob.read", piece).await["result"].is_object());
+        }
+        asks("c", "blob.close", json!({"blob": first["id"]})).await;
+    };
+    let (said, ()) = tokio::join!(asks("2", "agent.run", long), reads);
+    assert!(said["result"]["text"]["$blob"].is_object(), "{said}");
+}
+
+/// REQ-FLOW-018: nor is a call refused once there is room, however that came to be.
+#[tokio::test(start_paused = true)]
+async fn a_call_waits_for_what_is_given_up_too() {
+    use hmz_wire::flow::{FlowDescribeParams, WorkerCall};
+    let talk = crate::flow::talk::Talk::keeping(150_000);
+    let speaker = crate::flow::talk::Speaker::default();
+    let (at, entry) = ("/flow".into(), "x".repeat(200_000));
+    let waiting = talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams { at, entry }));
+    let line = json!({"jsonrpc": "2.0", "id": "a", "method": "echo", "params": {"text": "x"}});
+    let line = line.to_string();
+    let began = tokio::time::Instant::now();
+    let (said, ()) = tokio::join!(talk.answer(line.as_bytes(), &speaker, &Nobody), async {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        talk.gives_up(&waiting.id);
+    });
+    let said: Value = serde_json::from_slice(&said.unwrap()).unwrap();
+    assert_eq!(said["result"], json!({"text": "x"}));
+    assert!(began.elapsed() < Duration::from_secs(6));
+}
+
+/// REQ-FLOW-015: a `worker.take` whose own id leaves no room for the next call is told so, and the
+/// call is there for the one after it.
+#[tokio::test]
+async fn a_call_there_is_no_room_for_is_not_lost() {
+    use hmz_wire::flow::{FlowDescribeParams, WorkerCall};
+    let talk = crate::flow::talk::Talk::new();
+    let speaker = crate::flow::talk::Speaker::default();
+    let (at, entry) = ("/flow".into(), "x".repeat(63_000));
+    talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams { at, entry }));
+    let takes = async |id: &str| {
+        let line = json!({
+            "jsonrpc": "2.0", "id": id, "method": "worker.take",
+            "params": {"protocol": "1", "wait": 0},
+        });
+        let line = line.to_string();
+        let said = talk.answer(line.as_bytes(), &speaker, &Nobody).await;
+        serde_json::from_slice::<Value>(&said.unwrap()).unwrap()
+    };
+    let why = takes(&"t".repeat(5000)).await["error"].clone();
+    assert_eq!(why["data"]["kind"], "TooLarge");
+    let said = takes("t").await;
+    assert_eq!(said["result"]["calls"].as_array().unwrap().len(), 1);
+}
+
+/// REQ-FLOW-018: what the worker never hears of is not kept: that of a call given up before it was
+/// handed out, and of an answer that is too long even so.
+#[tokio::test]
+async fn nothing_is_kept_of_what_is_never_said() {
+    use hmz_wire::flow::{FlowDescribeParams, WorkerCall};
+    let talk = crate::flow::talk::Talk::keeping(150_000);
+    let speaker = crate::flow::talk::Speaker::default();
+    let (at, entry) = ("/flow".into(), "x".repeat(200_000));
+    let waiting = talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams { at, entry }));
+    assert!(talk.blobs.has_room().is_err());
+    talk.gives_up(&waiting.id);
+    talk.blobs.has_room().unwrap();
+    let mut many: serde_json::Map<String, Value> = (0..20_000)
+        .map(|at| (format!("k{at}"), at.into()))
+        .collect();
+    many.insert("text".into(), "x".repeat(200_000).into());
+    let echo = json!({"jsonrpc": "2.0", "id": "a", "method": "echo", "params": many});
+    let echo = echo.to_string();
+    let said = talk.answer(echo.as_bytes(), &speaker, &Nobody).await;
+    let said: Value = serde_json::from_slice(&said.unwrap()).unwrap();
+    let why = &said["error"]["message"];
+    assert_eq!(why, "What echo answers is too long for a line.");
+    talk.blobs.has_room().unwrap();
+    // Nor of one whose connection closed first.
+    let line = json!({
+        "jsonrpc": "2.0", "id": "a", "method": "echo", "params": {"text": "x".repeat(200_000)},
+    });
+    let line = line.to_string();
+    let said = talk.answer(line.as_bytes(), &speaker, &Nobody).await;
+    assert!(talk.blobs.has_room().is_err());
+    talk.unheard(&said.unwrap());
+    talk.blobs.has_room().unwrap();
+}
+
+/// REQ-FLOW-015, REQ-FLOW-018: as many calls go as one line carries, and one it does not carry
+/// goes with the next, whatever the size they come to.
+#[tokio::test]
+async fn calls_that_nearly_fill_a_line_are_all_handed_out() {
+    use hmz_wire::flow::{FlowDescribeParams, WorkerCall};
+    let speaker = crate::flow::talk::Speaker::default();
+    let id = "t".repeat(100);
+    let take = json!({
+        "jsonrpc": "2.0", "id": id, "method": "worker.take",
+        "params": {"protocol": "1", "wait": 0},
+    });
+    let take = take.to_string();
+    for size in (32_000..32_500).step_by(5) {
+        let talk = crate::flow::talk::Talk::new();
+        for size in [32_000, size] {
+            let (at, entry) = ("/flow".into(), "x".repeat(size));
+            talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams { at, entry }));
+        }
+        let mut came = 0;
+        for _ in 0..2 {
+            let said = talk.answer(take.as_bytes(), &speaker, &Nobody).await;
+            let said: Value = serde_json::from_slice(&said.unwrap()).unwrap();
+            let calls = said["result"]["calls"].as_array();
+            came += calls.unwrap_or_else(|| panic!("{size}: {said}")).len();
+        }
+        assert_eq!(came, 2, "{size}");
+    }
+}
+
+/// REQ-FLOW-018: what a blob holds is not searched for others, so a call handed out names its own
+/// where they stand, and is whole once those are read.
+#[tokio::test]
+async fn a_long_call_names_its_blobs_where_they_stand() {
+    use hmz_wire::flow::{FlowDescribeParams, WorkerCall};
+    let talk = crate::flow::talk::Talk::keeping(150_000);
+    let speaker = crate::flow::talk::Speaker::default();
+    let (at, entry) = ("/flow".into(), "x".repeat(200_000));
+    talk.starts(WorkerCall::FlowDescribe(FlowDescribeParams { at, entry }));
+    let take = json!({
+        "jsonrpc": "2.0", "id": "t", "method": "worker.take",
+        "params": {"protocol": "1", "wait": 0},
+    });
+    let take = take.to_string();
+    let said = talk.answer(take.as_bytes(), &speaker, &Nobody).await;
+    let said: Value = serde_json::from_slice(&said.unwrap()).unwrap();
+    let params = &said["result"]["calls"][0]["params"];
+    assert_eq!(params["at"], "/flow");
+    assert_eq!(params["entry"]["$blob"]["size"], 200_000);
+    // It is the only one there is.
+    talk.blobs
+        .close(params["entry"]["$blob"]["id"].as_str().unwrap());
+    talk.blobs.has_room().unwrap();
+}
+
 /// REQ-FLOW-017: a call is given up once, whoever gives it up again: what a flow does to end
 /// would be given up too.
 #[tokio::test]
