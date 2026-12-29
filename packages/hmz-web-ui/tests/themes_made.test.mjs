@@ -80,3 +80,15 @@ test('a theme forgotten leaves neither side, nor its pictures, and is chosen no 
   // Every theme left has its two sides still.
   for (const one of themes()) assert.deepEqual(sides(one.key).map((it) => it.base), ['light', 'dark'])
 })
+
+test('a picture kept for what is no plane of the page is not copied', async () => {
+  const images = JSON.parse('{"page":{"fit":"tile"},"__proto__":{"fit":"cover"},"nowhere":{"fit":"cover"},"panel":null}')
+  const odd = { id: 'odd', name: 'Odd', base: 'light', pair: 'odd', colors: {}, images }
+  for (const area of ['page', '__proto__', 'nowhere', 'panel']) await picture('odd', area, PICTURE)
+
+  const [one] = await create([odd, { ...odd, base: 'dark', images: {} }], 'Copied')
+
+  assert.deepEqual(Object.keys(one.images), ['page'])
+  assert.deepEqual(one.images.page, { fit: 'tile' })
+  assert.equal(Object.getPrototypeOf(one.images), Object.prototype)
+})

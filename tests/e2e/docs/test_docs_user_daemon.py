@@ -1,8 +1,8 @@
 """The pictures of `docs/user/daemon.md`: this machine's daemon, as each interface shows it.
 
 The app's list of daemons with this machine's on it, the same in the terminal, and what
-`hmz daemon` prints: its help, a daemon served with a listener, and one refused beside
-another. Run it by naming it:
+`hmz serve` prints: its help, a daemon served with a listener, and what
+`hmz ctl run` reports when the controller is already running. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_user_daemon.py`.
 """
 
@@ -51,11 +51,11 @@ async def test_this_machines_daemon_in_the_terminal(world: World) -> None:
 
 
 def test_the_commands(world: World) -> None:
-    shots.cli(["hmz", "daemon", "--help"], f"{_PAGE}-help")
+    shots.cli(["hmz", "serve", "--help"], f"{_PAGE}-help")
 
 
 def test_a_second_daemon_is_refused(world: World) -> None:
-    shots.cli(["hmz", "daemon", "serve"], f"{_PAGE}-already")
+    shots.cli(["hmz", "ctl", "run"], f"{_PAGE}-already")
 
 
 def _interrupts(after: float) -> threading.Thread:
@@ -69,7 +69,7 @@ def _interrupts(after: float) -> threading.Thread:
                     line = one.cmdline()
                 except psutil.Error:
                     continue
-                if line[-4:-1] == ["daemon", "serve", "--listen"]:
+                if line[-3:-1] == ["serve", "--listen"]:
                     time.sleep(after)
                     os.kill(one.pid, signal.SIGINT)
                     return
@@ -90,5 +90,5 @@ def test_a_daemon_is_served_with_a_listener(
     # Its user's login shell is asked for its environment: one that says nothing of ours.
     monkeypatch.setenv("SHELL", "/bin/sh")
     stopping = _interrupts(after=12)
-    shots.cli(["hmz", "daemon", "serve", "--listen", _LISTEN], f"{_PAGE}-serve")
+    shots.cli(["hmz", "serve", "--listen", _LISTEN], f"{_PAGE}-serve")
     stopping.join()

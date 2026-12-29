@@ -9,6 +9,7 @@ as in a container, holds no capability.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import json
 import os
@@ -22,6 +23,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -29,6 +31,9 @@ from hmz.coganchor import binary
 from hmz.coganchor.fence import NONE, READ, WRITE, Fence
 from hmz.places import data
 from tests.support.doubles_anchor import GATED, LOADER, helper
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 
 def _free() -> int:
@@ -542,6 +547,135 @@ def test_a_write_through_a_link_cannot_move_a_store_aside(
     assert not (parent / "aside").exists()
 
 
+#: Says of each socket named whether a connection to it is taken.
+_DIALS = """
+import socket, sys
+for at in sys.argv[1:]:
+    with socket.socket(socket.AF_UNIX) as one:
+        try:
+            one.connect(at)
+            print("reached")
+        except OSError as why:
+            print(type(why).__name__)
+"""
+
+
+@contextlib.contextmanager
+def _shared_connection() -> Generator[tuple[Path, list[str]]]:
+    """A directory with a live socket where Humanize keeps its ssh connections, and one beside.
+
+    Yields a directory to run in, in which `other/` is the one that holds them, and the line of
+    a program that says whether it reaches each: the socket beside first.
+    """
+    base = os.environ.get("TMPDIR", "/tmp")
+    with (
+        tempfile.TemporaryDirectory(
+            prefix="d", dir=base, ignore_cleanup_errors=True
+        ) as named,
+        socket.socket(socket.AF_UNIX) as beside,
+        socket.socket(socket.AF_UNIX) as shared,
+    ):
+        top = Path(named).resolve()
+        (top / "own").mkdir(mode=0o700)
+        masters = top / "other" / f"hmz-ssh-{os.getuid()}"
+        masters.mkdir(mode=0o700, parents=True)
+        for one, at in ((beside, top / "other/s"), (shared, masters / "s")):
+            one.bind(str(at))
+            one.listen()
+        dialled = [str(top / "other/s"), str(masters / "s")]
+        yield top, [sys.executable, "-I", "-c", _DIALS, *dialled]
+
+
+def test_no_directory_its_environment_names_gives_a_program_a_shared_ssh_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another process of the user's may keep its own by a variable this one passes over."""
+    _fenced_here(net=False)
+    with _shared_connection() as (top, dial):
+        monkeypatch.setenv("TMPDIR", str(top / "own"))
+        monkeypatch.setenv("TMP", str(top / "other"))
+        done = _run_true(Fence(read=("/",)), tmp_path, *dial)
+    assert done.stdout.split() == ["reached", "FileNotFoundError"], done.stderr
+
+
+def test_a_shared_cogs_turn_reaches_no_ssh_connection_its_environment_names() -> None:
+    """One cog runs the turns of processes whose environments are not its own."""
+    _fenced_here(net=False)
+    with contextlib.ExitStack() as ending:
+        top, dial = ending.enter_context(_shared_connection())
+        held = ending.enter_context(
+            subprocess.Popen(
+                [str(binary.here()), "attach", "cog", "--idle", "600"],
+                env={**os.environ, "XDG_RUNTIME_DIR": str(top / "own")},
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                text=True,
+            )
+        )
+
+        def end_cog() -> None:
+            # A shared cog stays for its next turn: this one's record says which it is.
+            with contextlib.suppress(FileNotFoundError, ProcessLookupError):
+                record = json.loads((top / "own/hmz/cog.json").read_text())
+                os.kill(record["pid"], signal.SIGTERM)
+
+        ending.callback(end_cog)
+        ending.callback(held.kill)
+        # One that says nothing is ended, and its silence fails the test.
+        late = threading.Timer(60, held.kill)
+        late.start()
+        ending.callback(late.cancel)
+        assert held.stdin is not None
+        assert held.stdout is not None
+        env = {"PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": str(top / "other")}
+        turn = {
+            "turn": "one",
+            "options": {
+                "plain": True,
+                "fence": json.loads(Fence(read=("/",)).dumps()),
+                "sandbox": "bwrap",
+            },
+            "argv": dial,
+            "env": env,
+        }
+        calls = (
+            ("node.hello", {"protocol": "3.0.0"}),
+            ("node.configure", {"role": "cog"}),
+            ("turn.start", turn),
+        )
+        for number, (method, params) in enumerate(calls, 1):
+            call = {"jsonrpc": "2.0", "id": number, "method": method, "params": params}
+            held.stdin.write(json.dumps(call) + "\n")
+        held.stdin.flush()
+        out = b""
+        for line in held.stdout:
+            said = json.loads(line)
+            assert "error" not in said, said
+            if said.get("method") == "turn.output":
+                out += base64.b64decode(said["params"]["data"])
+            elif said.get("method") == "turn.exited":
+                break
+    assert out.split() == [b"reached", b"FileNotFoundError"]
+
+
+def test_what_holds_the_shared_ssh_connections_cannot_be_moved_aside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A temporary directory beneath what the fence writes stays at its name, as a store does."""
+    _fenced_here(net=False)
+    parent = tmp_path / "parent"
+    (parent / "temporary").mkdir(parents=True)
+    monkeypatch.setenv("TMPDIR", str(parent / "temporary"))
+    fence = Fence(read=("/",), write=(str(parent),))
+
+    moved = ("mv", f"{parent}/temporary", f"{parent}/aside")
+    done = _run_true(fence, tmp_path, *moved)
+
+    assert done.returncode == 1, done.stderr
+    assert not (parent / "aside").exists()
+    assert (parent / "temporary" / f"hmz-ssh-{os.getuid()}").is_dir()
+
+
 def test_a_port_the_program_listens_on_is_reached_past_a_cut_network(
     tmp_path: Path,
 ) -> None:
@@ -567,16 +701,72 @@ def test_a_port_the_program_listens_on_is_reached_past_a_cut_network(
     pytest.fail("every port was taken before the wrapper bound it")
 
 
-def _listening(work: Path, home: Path, port: int) -> subprocess.Popen[str]:
-    """A program fenced by bubblewrap with its network cut, echoing one connection at `port`."""
+@pytest.mark.parametrize("told", [signal.SIGTERM, signal.SIGINT])
+def test_a_wrapper_told_to_stop_after_its_program_keeps_the_status_and_leaves_nothing(
+    tmp_path: Path, told: signal.Signals
+) -> None:
+    """A stop that comes while the program's last words wait for a slow caller.
+
+    The wrapper ends with the program's own status, and takes along the directories it made.
+    """
+    _fenced_here(net=True)
+    work = tmp_path / "work"
+    work.mkdir()
+    # Says as much as every buffer on the way holds, to a caller that reads none of it.
+    serve = (
+        "c, _ = s.accept(); c.recv(4); c.setblocking(False); quiet = 0\n"
+        "import time\n"
+        "while quiet < 10:\n"
+        "    try: c.send(b'x' * 65536); quiet = 0\n"
+        "    except BlockingIOError: quiet += 1; time.sleep(0.05)\n"
+        "raise SystemExit(3)\n"
+    )
+    with contextlib.ExitStack() as held_open:
+        # Short enough for a socket's name.
+        made = tempfile.mkdtemp(prefix="d", dir=os.environ.get("TMPDIR", "/tmp"))
+        held_open.callback(shutil.rmtree, made)
+        for _ in range(20):
+            port = _free()
+            held = _listening(work, tmp_path / "nobody", port, serve, tmp=made)
+            held_open.callback(held.wait)
+            held_open.callback(held.kill)
+            caller = _reached(held, port)
+            if _taken(held, 1):
+                continue
+            assert caller is not None, held.stderr
+            caller.settimeout(60)
+            held_open.enter_context(caller).sendall(b"ping")
+            assert caller.recv(1, socket.MSG_PEEK) == b"x"
+            # Once `bwrap` has gone, the wrapper still has the last words to pass on.
+            children = Path(f"/proc/{held.pid}/task/{held.pid}/children")
+            with contextlib.suppress(FileNotFoundError, ProcessLookupError):
+                while held.poll() is None and children.read_text():
+                    time.sleep(0.005)
+            held.send_signal(told)
+            assert held.wait(30) == 3, held.stderr
+            assert list(Path(made).glob("hmz.*")) == []
+            return
+    pytest.fail("every port was taken before the wrapper bound it")
+
+
+#: A program that echoes one connection of the listener `s`.
+_ECHO = "c, _ = s.accept(); c.sendall(c.recv(4)); c.close()\n"
+
+
+def _listening(
+    work: Path, home: Path, port: int, serve: str = _ECHO, *, tmp: str | None = None
+) -> subprocess.Popen[str]:
+    """A program fenced by bubblewrap with its network cut, that listens at `port` with `s`.
+
+    What the wrapper makes for itself, it makes in `tmp` where that is given.
+    """
     fence = Fence.of(
         rules=[(".", READ)], online=False, workdir=work, home=home
     ).granting(listen=[port])
-    serve = (
+    listens = (
         "import socket\n"
         "s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n"
         f"s.bind(('127.0.0.1', {port})); s.listen()\n"
-        "c, _ = s.accept(); c.sendall(c.recv(4)); c.close()\n"
     )
     return subprocess.Popen(
         [
@@ -589,10 +779,10 @@ def _listening(work: Path, home: Path, port: int) -> subprocess.Popen[str]:
             sys.executable,
             "-I",
             "-c",
-            serve,
+            listens + serve,
         ],
         cwd=work,
-        env=os.environ,
+        env=os.environ | ({"TMPDIR": tmp} if tmp else {}),
         stderr=subprocess.PIPE,
         text=True,
     )
@@ -601,14 +791,30 @@ def _listening(work: Path, home: Path, port: int) -> subprocess.Popen[str]:
 def _answered(held: subprocess.Popen[str], port: int) -> bytes | None:
     """What a connection to `port` on this machine is answered, once anything listens there.
 
+    None where the wrapper ended before anything answered.
+    """
+    for _ in range(100):
+        caller = _reached(held, port)
+        if caller is None:
+            return None
+        try:
+            return _echoed(caller)
+        except OSError:
+            time.sleep(0.1)
+    pytest.fail("nothing answered at the port outside")
+
+
+def _reached(held: subprocess.Popen[str], port: int) -> socket.socket | None:
+    """A connection to `port` on this machine, once anything listens there.
+
     The bridge outside is up as soon as the wrapper is, and waits for the inside. None where
-    the wrapper ended before anything answered.
+    the wrapper ended first.
     """
     for _ in range(100):
         if held.poll() is not None:
             return None
         try:
-            return _echoed(socket.create_connection(("127.0.0.1", port)))
+            return socket.create_connection(("127.0.0.1", port))
         except OSError:
             time.sleep(0.1)
     pytest.fail("nothing listened at the port outside")
@@ -619,10 +825,10 @@ def _answered(held: subprocess.Popen[str], port: int) -> bytes | None:
 _TAKEN = "hmz internal fence: [Errno 98] Address already in use"
 
 
-def _taken(held: subprocess.Popen[str]) -> bool:
+def _taken(held: subprocess.Popen[str], within: float = 10) -> bool:
     """Whether the wrapper ended for another process holding its port, as it says it did."""
     try:
-        code = held.wait(10)
+        code = held.wait(within)
     except subprocess.TimeoutExpired:
         return False
     said = held.stderr.read() if held.stderr is not None else ""

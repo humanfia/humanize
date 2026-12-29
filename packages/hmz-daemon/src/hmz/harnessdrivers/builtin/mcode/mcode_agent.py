@@ -52,10 +52,13 @@ of that interface are the interface's, with no flag of `exec` to ask for any of 
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import os
 import re
-from dataclasses import dataclass
+import sys
+from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import yaml
@@ -77,16 +80,19 @@ from hmz.harnessdrivers.engine import (
     merged,
     merger,
     models,
+    opened,
+    program,
     strict,
     unlinked,
 )
 from hmz.model.accounts import AUTO
 
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
-    from pathlib import Path
+from .mcode_profile import PROFILE
 
-    from hmz.harnessdrivers.engine import Fence
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable, Iterator
+
+    from hmz.harnessdrivers.engine import Fence, Home, Loaded, Virtual
 
 #: What the CLI is installed as.
 _COMMAND = "mcode"
@@ -493,6 +499,57 @@ def _forgotten(
     at.write_text(yaml.safe_dump(held, sort_keys=False), encoding="utf-8")
 
 
+def _registration() -> Path | None:
+    """The managed installation's PID directory, never a path supplied by its marker."""
+    prefix = Path.home() / ".minimax-code"
+    command = program(_COMMAND)
+    if not command or Path(command) != prefix / "bin" / _COMMAND:
+        return None
+    active = prefix / ".mcode-active"
+    try:
+        with os.fdopen(opened(prefix / "install.json"), encoding="utf-8") as marker:
+            raw: object = json.load(marker)
+        if not isinstance(raw, dict):
+            return None
+        install = cast("dict[str, object]", raw)
+        if not (
+            install.get("updateOwner") == "npm-prefix"
+            and install.get("packageName") == "@minimax-ai/code"
+            and install.get("prefix") == str(prefix)
+        ):
+            return None
+        # Make the first registration directory as privately as mcode would, holding
+        # the prefix throughout. Never grant a link or create a missing installation.
+        parent = unlinked(str(prefix))
+        try:
+            with contextlib.suppress(FileExistsError):
+                os.mkdir(active.name, mode=0o700, dir_fd=parent)
+        finally:
+            os.close(parent)
+        os.close(unlinked(str(active)))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as why:
+        raise Unrecoverable(
+            1, [_COMMAND], "", f"mcode: unsafe {active}: {why}"
+        ) from why
+    return active
+
+
+@merger
+def _explicit(
+    home: Path,
+    given: object,
+    readable: Callable[[str], bool],
+    writable: Callable[[str], bool],
+) -> None:
+    """An explicit config must exist, even for an account with no config.yaml yet."""
+    del given, readable, writable
+    settings = home / _SETTINGS
+    if not settings.exists():
+        settings.write_text("{}\n", encoding="utf-8")
+
+
 class MiniMaxCodeSession(CommandSessionBase):
     """A MiniMax Code session, carried on by the id its first turn was given.
 
@@ -583,6 +640,53 @@ class MiniMaxCodeSession(CommandSessionBase):
         if self._id is not None:
             argv += ["--session", self._id]
         return argv, prompt
+
+    def _spawning(
+        self, argv: list[str]
+    ) -> tuple[Any, dict[str, str] | None, Home | None]:
+        """Keep a local Mac sign-in at its native path; move only the turn's config.
+
+        0.9.2 rejects a linked auth directory and keys its Keychain account by that
+        directory's path. A copy would lose both the account and the refresh lock.
+        On macOS the CLI already owns its sessions locally, without a supervisor.
+        """
+        if sys.platform != "darwin" or self._agent.config.machine is not None:
+            return super()._spawning(argv)
+        environ = self._environ()
+        auth = PROFILE.directory(environ) / "auth"
+        try:
+            os.close(unlinked(str(auth)))
+        except FileNotFoundError:
+            return super()._spawning(argv)
+        except OSError as why:
+            raise Unrecoverable(
+                1, [_COMMAND], "", f"mcode: unsafe {auth}: {why}"
+            ) from why
+        if self._agent.toolbox.offered() or self._carrying():
+            # Neither mcp.json nor skills can be moved with --config. Never silently
+            # omit a flow's tools or install them into the user's own account.
+            raise Unrecoverable(
+                1,
+                [_COMMAND],
+                "",
+                "mcode: a local macOS sign-in cannot isolate flow tools or skills; "
+                "use an API-key account in a separate data directory",
+            )
+        merges = [merged(_explicit)]
+        if not self._agent.config.memory:
+            merges.append(merged(_forgotten))
+        home = self._agent.homed((), merges)
+        assert home is not None  # noqa: S101 -- local, with an explicit config
+        try:
+            # Keep the same home variable as other turns, so an inherited profile
+            # cannot select a different account after the directory was checked.
+            home = replace(home, sets=((PROFILE.home_var, str(home.real)),))
+            command = [*argv, "--config", str(home.at / _SETTINGS)]
+            launch = self._agent.spawned(command, self.cwd, home)
+            return launch, home.environ(environ), home
+        except BaseException:
+            home.drop()
+            raise
 
     def _merges(self) -> tuple[tuple[str, str], ...]:
         """What each turn merges into the virtual home it is started in.
@@ -844,6 +948,17 @@ class MiniMaxCodeAgent(AgentBase):
             f"{_COMMAND}"
         )
 
+    def virtual(
+        self,
+        skills: Iterable[Loaded] | None = None,
+        merges: Iterable[tuple[str, str]] = (),
+    ) -> Virtual | None:
+        """A config-only home has no credential links, session copies or writeback."""
+        spec = super().virtual(skills, merges)
+        if spec is None or merged(_explicit) not in spec.merges:
+            return spec
+        return replace(spec, private=("*",), made=(), lodges="", rewrites=(_SETTINGS,))
+
     def _locks(self) -> Path:
         """Where a fenced turn takes the lock beside its home instead, which its fence writes.
 
@@ -865,10 +980,14 @@ class MiniMaxCodeAgent(AgentBase):
           The fence, or None for an agent nobody said one for.
         """
         fence = super().fenced()
-        if fence is None or self.keeps is not None:
-            # Where its sessions are kept is written already, the lock beside them with it.
+        if fence is None:
             return fence
-        return fence.granting(write=[self._locks()])
+        if self.keeps is None:
+            fence = fence.granting(write=[self._locks()])
+        if sys.platform == "darwin" and self.config.machine is None and not fence.open:
+            if (active := _registration()) is not None:
+                fence = fence.granting(write=[active])
+        return fence
 
     def _keeping_swaps(self) -> tuple[tuple[str, str], ...]:
         """Where its sessions are kept, and where a fenced turn takes the lock beside its home.

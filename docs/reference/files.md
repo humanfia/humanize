@@ -221,22 +221,24 @@ A directory ending in `….part.<pid>` is a copy in progress; `….part.gone.<ra
 | File | Present | Holds |
 | --- | --- | --- |
 | `artifacts/<sha256>` | When a flow registered files | The bytes of a file the run registered, kept once per distinct content. |
-| `epic.jsonl` | Always | The epic record: one JSON event a line, each with `event` and `at`. Appended as things happen, never rewritten. See [Events and records](events.md). |
-| `epic.<flow>_<hex6>.jsonl` | One per call of a flow by a flow | The call record, in the same format. Its first event names the record it was called under. A flow called twice has two. |
-| `resume.jsonl` | Resumable flows only, from the moment the epic is made | The resume journal: one compact JSON object a line, starting with `{"t":"journal","v":1}`. An epic that resumes another starts from a copy of that epic's journal. An epic of a resumable flow without it cannot be resumed: what it saved is not known. |
+| `epic.jsonl` | Always | The epic record: one JSON event a line, each with `event` and `at`. Appended as things happen, never rewritten. Made with mode `0600`. See [Events and records](events.md). |
+| `epic.<flow>_<hex6>.jsonl` | One per call of a flow by a flow | The call record, in the same format. Its first event names the record it was called under. A flow called twice has two. Made with mode `0600`. |
+| `resume.jsonl` | Resumable flows only, from the moment the epic is made | The resume journal: one compact JSON object a line, starting with `{"t":"journal","v":1}`. Made with mode `0600`. An epic that resumes another starts from a copy of that epic's journal. An epic of a resumable flow without it cannot be resumed: what it saved is not known. |
 | `profile.jsonl` | When the environment was profiled | One JSON object a line for each process seen. |
 | `flow-profile.jsonl` | When the flow was profiled | One JSON object a line: `t`, `dt`, `stack`. Written when the epic ends. |
 | `.held` | Where its run could hold its lock | Empty, mode `0600`. The process running the epic holds an exclusive lock on it until the epic ends. Whatever writes to the epic's record from outside the run holds it shared for that moment. An exclusively locked `.held` means the epic is running. The record's `began` says which file it is (`held`): a `.held` that is not that file, as in a copy of the epic made while it ran, says nothing of whether the epic is running. On a file system that gives no file handles it is told by its inode number alone, which a copy that keeps inode numbers, as some snapshots do, is not told apart by. |
 | `.taken` | Once an epic resumed it | Mode `0600`: the name of the epic that resumed this one, or of one imported beside it that goes on from it, and a newline. Made once and whole, once that epic is in place, so that this one stays resumed when that epic is deleted: delete `.taken` too to resume this one again. |
 | `resume.lost` | Where a run could not write all it had to into its journal | `resume.jsonl`, put aside: what it holds is not all the run kept, and the epic cannot be resumed. |
 | `host.log` | Epics a daemon holds | What the daemon's host process and the CLIs it started wrote to standard error. Mode `0600`. Appended, never rotated. |
-| `sessions/<cli>/` | When sessions were kept | The sessions of that CLI, laid out as the CLI lays them out under its own home. This is the only copy. |
+| `sessions/<cli>/` | When sessions were kept | The sessions of that CLI, laid out as the CLI lays them out under its own home. This is the only copy. One copied here from the machine its CLI ran on is made with mode `0600`. |
 | `sessions/<cli>/.kept/<id>/` | When a flow stored a session in its state | A copy of that session. |
 | `traces/<YYYYMMDDTHHMMSSZ>.trace.json` | After a trace was asked for with no output named | A Chrome trace of the epic. See [Trace formats](tracing.md). |
 | `traces/export.trace.json` | After an export from the terminal interface of an earlier Humanize | A Chrome trace. Humanize no longer writes it. |
 | `manifest.json`, `transcript.md` | Imported epics only | Copies of those members of the `.hmzepic` archive. |
 
 Humanize never deletes an epic's directory or its files. You can delete the directory when the epic is not running.
+
+A record, a journal or a copied session that is there already, as one an earlier release made, keeps its mode. The files of an epic or a chat brought in from an archive or a backup have the modes they come with.
 
 Whether an epic is running, and whether it was resumed already, is known across machines only where the file system carries `flock` locks and exclusive file creation between them and shows each machine what another made at once. Elsewhere an epic running on another machine can read as stopped here, and be resumed from both.
 
@@ -252,7 +254,7 @@ Importing an epic writes to `<data>/epics/<ws>/<epic name>/`, using `<ws>` from 
 
 | File | Holds |
 | --- | --- |
-| `chat.jsonl` | The chat record: one JSON event a line, appended, never rewritten. |
+| `chat.jsonl` | The chat record: one JSON event a line, appended, never rewritten. Made with mode `0600`. |
 | `.held` | As an epic's. Locked exclusively while the chat is going. |
 | `sessions/<cli>/` | The conversation, laid out as the CLI lays it out. This is the only copy. |
 | `host.log` | As an epic's. |
@@ -342,7 +344,7 @@ Every directory Humanize makes for one process alone in the temporary directory 
 
 | Path | Holds | Removed |
 | --- | --- | --- |
-| `${XDG_RUNTIME_DIR:-<tmp>}/hmz-ssh-<uid>/` | Shared ssh connections. Mode `0700`. Under `/tmp` when the path would be too long for a socket. Excluded from every non-open bubblewrap or Seatbelt fence, which makes each of the three, `$XDG_RUNTIME_DIR`'s, `<tmp>`'s and `/tmp`'s, where it can, to exclude it: bubblewrap hides it, Seatbelt carves it out. | Each socket, 120 seconds after its last use |
+| `${XDG_RUNTIME_DIR:-<tmp>}/hmz-ssh-<uid>/` | Shared ssh connections. Mode `0700`. Under `/tmp` when the path would be too long for a socket. Excluded from every non-open bubblewrap or Seatbelt fence, which makes each of the three, `$XDG_RUNTIME_DIR`'s, `<tmp>`'s and `/tmp`'s, where it can, to exclude it: bubblewrap hides it, Seatbelt carves it out. Each keeps out those that are already in `/run/user/<uid>` and in the other places named by the environment of the agent or of Humanize too. | Each socket, 120 seconds after its last use |
 | `<scratch>/hmz.<pid>-<16 hex digits>-<8 hex digits>/` | Linux only. Copies of an account's credential files staged for one CLI process by a `coganchor` given a sandbox that names no directory for them, in that sandbox's own temporary directory. Mode `0700`. | When that process ends |
 
 ## A workspace

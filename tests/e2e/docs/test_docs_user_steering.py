@@ -173,8 +173,12 @@ async def _started(pilot: Pilot[None]) -> None:
     await shows(pilot, "ctrl+c twice to stop")
 
 
-def test_a_line_is_said_in_the_app(world: World) -> None:
-    world.says(_says(4, 22, 8))
+def test_a_line_is_said_in_the_app(world: World, tmp_path: Path) -> None:
+    # The reviewer must not send the actor back before the queued line is pictured.
+    queued = tmp_path / "queued"
+    lines = _says(4, 0, 8)
+    lines["meticulous reviewer"]["wait_for_file"] = str(queued)
+    world.says(lines)
     name = _epic(world)
     with world.page(desktop=True) as page:
         go(page, f"/epics/{name}")
@@ -217,6 +221,7 @@ def test_a_line_is_said_in_the_app(world: World) -> None:
         expect(box).to_have_value("")
         page.wait_for_timeout(600)
         reel.web(page, hold=1.6, keys="enter", caption="it waits for the next turn")
+        queued.touch()
         expect(page.get_by_text("alex@web said")).to_be_visible()
         page.wait_for_timeout(800)
         reel.web(page, hold=2.0, caption="the next turn takes it")

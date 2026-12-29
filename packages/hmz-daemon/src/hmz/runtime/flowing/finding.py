@@ -406,7 +406,7 @@ def resolved(named_: str) -> FlowImpl:
     from .loading import load
 
     try:
-        found_ = load(named_, {})
+        found_ = load(named_, {}, theirs=False)
     except FlowRefError:
         # A name said the way names were before the `@` is no name now, and is told what is.
         asked = _split(named_)[0]

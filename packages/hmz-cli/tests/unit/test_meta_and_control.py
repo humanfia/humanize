@@ -3,8 +3,14 @@
 from __future__ import annotations
 
 import importlib.metadata
+import importlib.util
+import itertools
 import json
+import os
+import signal
+import subprocess
 import sys
+import threading
 import types
 from typing import TYPE_CHECKING, Any
 from unittest import mock
@@ -13,6 +19,8 @@ import hmz.where
 from hmz.cli import main, tree
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     import pytest
 
 
@@ -191,6 +199,33 @@ def test_serve_missing_connector_for_explicit_listen_exits_4(
     assert "hmz-connector-tcp is not installed" in err
 
 
+def test_serve_without_a_daemon_to_start_goes_on_beside_anothers(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """hmz-serve(1): it exits 4 only where the controller is required and not installed."""
+
+    def absent(name: str) -> None:
+        # As the import system does where the package holding a module is not there.
+        if name.count(".") > 1:
+            raise ModuleNotFoundError(name)
+
+    monkeypatch.setattr(importlib.util, "find_spec", absent)
+    monkeypatch.setattr(hmz.where, "connects", mock.Mock())
+    held = mock.Mock(return_value={})
+    monkeypatch.setattr(hmz.where, "held", held)
+    assert main(["serve"]) == 4
+    assert "hmz-daemon is not installed" in capsys.readouterr().err
+
+    # Another's runs as it starts, and ends before it looks again.
+    held.side_effect = itertools.chain([{"pid": os.getpid()}], itertools.repeat({}))
+    ends = threading.Timer(6.0, os.kill, (os.getpid(), signal.SIGTERM))
+    ends.start()
+    try:
+        assert main(["serve"]) == 0
+    finally:
+        ends.cancel()
+
+
 def test_service_install_missing_daemon_exits_4(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -199,6 +234,36 @@ def test_service_install_missing_daemon_exits_4(
     payload = json.loads(capsys.readouterr().out)
     assert payload["error"]["code"] == 501
     assert "hmz-daemon" in payload["error"]["message"]
+
+
+def test_the_login_service_leaves_the_runners_where_it_ends(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """hmz-ctl(1): runners go on through a restart of the controller.
+
+    systemd ends all that is left of a unit as the unit ends, runners too, unless the unit
+    says to end its own process alone.
+    """
+    from hmz.cli import service
+
+    program = tmp_path / "hmz"
+    program.write_text("#!/bin/sh\n")
+    program.chmod(0o755)
+    unit = tmp_path / "hmz-daemon.service"
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(sys, "argv", [str(program)])
+    monkeypatch.setitem(
+        sys.modules, "hmz.daemon.serving", types.ModuleType("hmz.daemon.serving")
+    )
+    monkeypatch.setattr(hmz.where, "configured", lambda: tmp_path)
+    monkeypatch.setattr(hmz.where, "unit_path", mock.Mock(return_value=unit))
+    done = subprocess.CompletedProcess[str]([], 0, "", "")
+    monkeypatch.setattr(service.subprocess, "run", mock.Mock(return_value=done))
+
+    assert main(["service", "install"]) == 0
+
+    _, _, serves = unit.read_text().partition("[Service]\n")
+    assert "KillMode=process" in serves.partition("\n\n")[0].splitlines()
 
 
 def test_entry_point_command_dispatch(

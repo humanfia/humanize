@@ -351,14 +351,31 @@ def scripted(said):
         ident = f"toolu_{uuid.uuid4().hex[:12]}"
         used = [{"type": "tool_use", "id": ident, "name": tool["name"],
                  "input": tool.get("input", {})}]
-        out({"type": "assistant", "message": {"id": str(uuid.uuid4()), "model": model,
+        request = str(uuid.uuid4())
+        streams = "--include-partial-messages" in flags
+        if streams:
+            out({"type": "stream_event", "event": {"type": "message_start", "message": {
+                 "id": request, "model": model,
+                 "usage": {"input_tokens": 900, "output_tokens": 1}}}})
+        out({"type": "assistant", "message": {"id": request, "model": model,
              "content": used, "usage": {"input_tokens": 900, "output_tokens": 60}}})
+        if streams:
+            out({"type": "stream_event", "event": {"type": "message_delta",
+                 "usage": {"output_tokens": 60}}})
+        spent["in"] += 900
+        spent["out"] += 60
         record("assistant", used)
         time.sleep(tool.get("takes", 0))
         result = [{"type": "tool_result", "tool_use_id": ident,
                    "content": tool.get("result", "")}]
         out({"type": "user", "message": {"role": "user", "content": result}})
         record("user", result)
+    if marker := line.get("wait_for_file"):
+        deadline = time.monotonic() + 120
+        while not pathlib.Path(marker).is_file():
+            if time.monotonic() >= deadline:
+                raise TimeoutError(f"scene did not create {marker}")
+            time.sleep(0.1)
     time.sleep(line.get("after", 0))
     if "fail" in line:
         out({"type": "result", "subtype": "error_during_execution", "is_error": True,
@@ -394,9 +411,10 @@ def _stand_in() -> str:
     # What a turn spends: by how much was said, not ten tokens in and seven out.
     patched('spent["in"] += 10', 'spent["in"] += 2400 + 3 * len(text)')
     patched('spent["out"] += 7', 'spent["out"] += 60 + len(answered or "") // 3')
+    # The live reply assigns this mapping to usage; the transcript embeds it inline.
     patched(
-        '"usage": {"input_tokens": 10, "output_tokens": 7}',
-        '"usage": {"input_tokens": 2400 + 3 * len(text),'
+        '{"input_tokens": 10, "output_tokens": 7}',
+        '{"input_tokens": 2400 + 3 * len(text),'
         ' "output_tokens": 60 + len(answered or "") // 3}',
         2,
     )
@@ -784,6 +802,8 @@ class World:
             a tool call, and in a trace as a span `takes` seconds long;
           - `writes`: files it writes in the project, `{"shop/checkout.py": "<the whole
             file>"}`, so that the environment's Changes show a real diff;
+          - `wait_for_file`: the absolute path of a file the scene creates when the
+            agent can continue, before the delay in `after`;
           - `after`: seconds it thinks before answering, so that a scene can take a picture
             of a turn under way;
           - `fail`: the words its turn fails with, in place of an answer;

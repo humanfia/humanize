@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.atomic import creates, writes
+from hmz.atomic import appended, creates, writes
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -188,3 +188,24 @@ def test_creates_links_a_link_put_in_the_way_as_a_link(tmp_path: Path) -> None:
 
     assert secret.stat().st_nlink == 1
     assert list(into.glob(".copy.*.new")) == []
+
+
+def test_a_new_record_is_its_users_alone_and_one_there_keeps_its_mode(
+    tmp_path: Path,
+) -> None:
+    """What a run was asked and did is nobody else's to read, whatever the umask leaves."""
+    new, there = tmp_path / "new.jsonl", tmp_path / "there.jsonl"
+    there.touch()
+    there.chmod(0o640)
+
+    was = os.umask(0)
+    try:
+        for record in (new, there):
+            appended(record, {"event": "began"})
+            appended(record, {"event": "ended"}, synced=True)
+    finally:
+        os.umask(was)
+
+    said = b'{"event": "began"}\n{"event": "ended"}\n'
+    assert (new.read_bytes(), there.read_bytes()) == (said, said)
+    assert (mode(new), mode(there)) == (0o600, 0o640)

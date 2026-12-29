@@ -12,6 +12,7 @@ from hmz.model.verses import (
     OFFICIAL,
     USER,
     called,
+    git_parts,
     pathed,
     placed,
     plain,
@@ -153,3 +154,23 @@ def test_tilded_writes_a_path_under_the_home_directory_from_a_tilde(
     at: Path, home: Path, expected: str
 ) -> None:
     assert tilded(at, home) == expected
+
+
+@pytest.mark.parametrize("ref", ["-f", "--force", "--force/x"])
+def test_a_ref_git_would_read_as_an_option_is_refused(ref: str) -> None:
+    with pytest.raises(ValueError, match="an option of git"):
+        git_parts(f"git+https://example.org/flows@{ref}#review")
+
+
+def test_a_refused_ref_says_nothing_of_what_was_signed_into_the_url() -> None:
+    with pytest.raises(ValueError, match="an option of git") as refused:
+        git_parts("git+https://me:sesame@example.org/flows@-f")
+    assert "sesame" not in str(refused.value)
+
+
+def test_a_ref_may_hold_a_dash_anywhere_else() -> None:
+    assert git_parts("git+https://example.org/flows@feat/-x-#review") == (
+        "https://example.org/flows",
+        "feat/-x-",
+        "review",
+    )

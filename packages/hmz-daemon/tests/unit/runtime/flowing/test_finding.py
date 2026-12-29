@@ -269,8 +269,9 @@ def test_resolved_fetches_a_repository_ref_on_this_thread(
     checkout = places.project / "checkout"
     flow_dir(checkout, "zz_far")
 
-    def pinned(url: str, rev: str | None) -> Path:
+    def pinned(url: str, rev: str | None, *, theirs: bool) -> Path:
         del url, rev
+        assert not theirs, "the user named it"
         return checkout
 
     monkeypatch.setattr(loading, "pinned", pinned)

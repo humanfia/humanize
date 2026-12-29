@@ -25,6 +25,7 @@ from hmz.runtime.envdriving import (
     remove,
     site,
 )
+from hmz.runtime.envdriving.loaded import loaded
 from hmz.runtime.flowing import verses
 from hmz.runtime.flowing.index import fetched, index
 from hmz.runtime.flowing.manifest import (
@@ -369,6 +370,38 @@ def test_what_a_driver_depends_on_is_installed_once_for_this_python(
     assert site(other) != at
 
 
+def test_req_daemon_071_a_dependency_naming_a_variable_is_used_only_where_it_is_installed(
+    home: Path, uv: Uv
+) -> None:
+    del home
+    said = loads(
+        _toml(dependencies=("six", "dep @ https://h.example/${HOME}/dep-1.zip"))
+    )
+    assert isinstance(said, EnvDriver)
+    at = site(said)
+    assert at is not None
+
+    with pytest.raises(OSError, match="may name no variable of the environment"):
+        prepared(said)
+    assert uv.argv == []
+
+    at.mkdir(parents=True)
+    assert prepared(said) == at
+
+
+def test_what_signs_a_dependency_that_is_not_installed_is_not_shown(home: Path) -> None:
+    del home
+    at = "h.example/d-1-py3-none-any.whl"
+    depends = ("six", f"d @ https://me:hun@ter2@{at}")
+    _package(finding.user() / "toy", dependencies=depends)
+    (toy,) = drivers().drivers
+
+    with pytest.raises(OSError, match="not installed") as refused:
+        loaded(toy, prepare=False)
+
+    assert f"depends on six, d @ https://***@{at}, which are" in str(refused.value)
+
+
 def test_a_failed_dependency_install_installs_nothing(
     home: Path, tmp_path: Path, uv: Uv
 ) -> None:
@@ -392,10 +425,13 @@ def test_no_uv_is_said(
         return None
 
     monkeypatch.setattr(installing.shutil, "which", which)
-    source = _package(tmp_path / "toy", dependencies=("six",))
+    signed = "dep @ git+https://me:hunter2@h.example/dep"
+    source = _package(tmp_path / "toy", dependencies=("six", signed))
 
-    with pytest.raises(OSError, match="takes uv, which is not on PATH"):
+    with pytest.raises(OSError, match="takes uv, which is not on PATH") as why:
         install(str(source))
+    assert "dep @ git+https://***@h.example/dep" in str(why.value)
+    assert "hunter2" not in str(why.value)
 
 
 def test_an_archive_and_a_ref_are_installed_too(home: Path, tmp_path: Path) -> None:
@@ -450,7 +486,8 @@ def team(home: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A flowverse called `team` holding the driver `toy` and a flow, read where it is."""
     del home
 
-    def tags(_url: str) -> list[tuple[str, str]]:
+    def tags(_url: str, *, theirs: bool) -> list[tuple[str, str]]:
+        assert not theirs, "a ref of a directory of the user's own is the user's"
         return []
 
     monkeypatch.setattr(verses, "tags", tags)

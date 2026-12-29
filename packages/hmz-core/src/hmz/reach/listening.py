@@ -63,7 +63,9 @@ class TcpListener:
           OSError: Once it is closed.
         """
         one, _ = self._sock.accept()
-        one.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        # A client already gone may refuse it, which is no fault of the listener's.
+        with contextlib.suppress(OSError):
+            one.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         return SocketPipe(one, trusted=False)
 
     def close(self) -> None:

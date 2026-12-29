@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from hmz.runtime.flowing.environing import MachineEnvDriver
     from hmz.runtime.flowing.spi import EnvDriver
 
-__all__ = ["NO_FLOW", "EnvRefusal", "answered", "browsed", "carried", "listed"]
+__all__ = ["GREPS", "NO_FLOW", "EnvRefusal", "answered", "browsed", "carried", "listed"]
 
 #: How a host with no epic going refuses each of them.
 NO_FLOW = "no flow is running, so no env is open"
@@ -35,12 +35,33 @@ _MOST = 1 << 20
 #: Where a line `hosts.env.grep` answers is cut, in characters.
 _LINE = 400
 
-#: Searches as `hosts.env.grep` does, with no more lines than `$3`, grep alone being unable to
-#: stop early; then says grep's own exit status as the last line of stderr. A file's name
-#: ends with a NUL where grep knows `--null`, which BusyBox's does not, and else with the colon.
-_GREP = (
+#: Asks what a machine's grep can do: `$named` is `--null` where it can end a file's name with a
+#: NUL, which BusyBox's cannot, and else `-H`; `$stays` is set where its `-r` is known to search
+#: nothing a link met on the way leads to, as GNU's since 2.12. Any other is given the files.
+#: `GREP_OPTIONS`, which some put before what they are told, is unset first.
+GREPS = (
+    "unset GREP_OPTIONS; "
     'grep --null -q x /dev/null 2>/dev/null; [ "$?" -lt 2 ] && named=--null || named=-H; '
-    '{ grep -rnIsE "$named" -e "$1" -- "$2"; echo "$?" >&2; } | head -n "$3"'
+    "case $(grep --version 2>/dev/null </dev/null) in "
+    '*"(GNU grep) 2."1[2-9]*|*"(GNU grep) 2."2[0-9]*|'
+    '*"(GNU grep) "[3-9]*|*"(GNU grep) "[1-9][0-9]*) stays=1 ;; *) stays= ;; esac; '
+)
+
+#: Searches as `hosts.env.grep` does, with no more lines than `$3`, grep alone being unable to
+#: stop early; then says grep's own exit status as the last line of stderr. The files a grep is
+#: given are those `find` lists, no link among them but the path asked for; the pattern is first
+#: tried on an empty line, and what cannot be written ends `find` too. A machine with no `find`
+#: says so, and so does a grep that a signal ends, the files after it searched all the same.
+_GREP = GREPS + (
+    '{ if [ -n "$stays" ]; then grep -rnIsE "$named" -e "$1" -- "$2"; echo "$?" >&2; '
+    'elif echo | grep -E -e "$1" >/dev/null; [ "$?" -ge 2 ]; then echo 2 >&2; '
+    "elif ! command -v find >/dev/null; then echo 'no find to list the files' >&2; echo 2 >&2; "
+    "else "
+    'q=$1 named=$named find -H "./$2" -type f -exec sh -c '
+    '\'grep -HnIsE "$named" -e "$q" -- "$@"; '
+    'how=$?; [ "$how" -ne 141 ] || kill -s PIPE "$PPID"; '
+    '[ "$how" -le 128 ] || { echo "grep was ended by signal $((how - 128))" >&3; exit 2; }\' '
+    'sh {} + 3>&2 2>/dev/null && echo 0 >&2 || echo 2 >&2; fi; } | head -n "$3"'
 )
 
 #: A line found by a grep that ends a file's name with a colon: the name, the line, the text.

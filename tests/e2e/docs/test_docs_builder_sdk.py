@@ -128,19 +128,17 @@ archive, manifest = epics.bundled(last, output=".")
 print("archive:", archive.name)
 """
 
-#: "Run on objects of your own": a scripted agent, held by a private daemon, `fake.py`.
-_FAKE = """
-from hmz.sdk import Hmz, fakes
+#: "Run a project flow": one worker, one turn.
+_PROJECT = """
+from hmz.sdk import Hmz
 
-worker = fakes.FakeAgentDriver(reply="Added WELCOME10.")
 run = Hmz().run(
-    "@local/tidy", "Add a coupon code to checkout", agents={"worker": worker}, budget={"cost": 1}
+    "@local/tidy", "Add a coupon code to checkout",
+    agents={"worker": "claude/claude-haiku-4-5"}, budget={"output_tokens": 20000},
 )
 print(run.run())
-print(worker.sessions[0].prompts)
 """
 
-#: The project's own flow `fake.py` runs, `.hmz/flows/tidy/`: one worker, one turn.
 _TIDY = """
 from hmz.flows import (
     Agent,
@@ -252,5 +250,5 @@ def test_the_scripts_no_picture_is_taken_of_work(world: World) -> None:
     for printed in ("['worker']", "['work']", "['careful']"):
         assert printed in said, said
     write_flow(world.workspace / ".hmz" / "flows" / "tidy", _TIDY)
-    said = _ran(world, "fake.py", _FAKE)
-    assert said == "Added WELCOME10.\n['Add a coupon code to checkout']\n", said
+    said = _ran(world, "project.py", _PROJECT)
+    assert said.strip() == _WORK["text"], said

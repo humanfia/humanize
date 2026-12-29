@@ -52,6 +52,7 @@ from .spi import EnvEntry, Placement
 if TYPE_CHECKING:
     import builtins
     from collections.abc import Callable, Mapping, Sequence
+    from typing import BinaryIO
 
     from ptyprocess import PtyProcess  # pyright: ignore[reportMissingTypeStubs]
 
@@ -446,7 +447,9 @@ class _Claim:
 
 
 def _claimed(path: Path) -> _Claim:
-    """Holds the lock file beside a temporary copy.
+    """Holds the lock file beside a temporary copy, made one only its user may open.
+
+    Whoever can open it, if only to read, can hold it.
 
     Raises:
       TempCloneBusy: If another process holds it.
@@ -454,7 +457,7 @@ def _claimed(path: Path) -> _Claim:
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     while True:
-        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o644)
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -481,18 +484,37 @@ def _claimed(path: Path) -> _Claim:
 # ---------------------------------------------------------------------------------- files
 
 
+def _filled(out: BinaryIO, data: bytes, keeps: int | None) -> None:
+    """Writes a new file whole, with the mode it is to have, if any, before anything in it."""
+    if keeps is not None:
+        os.fchmod(out.fileno(), keeps)
+    out.write(data)
+    if keeps is not None and keeps & (stat.S_ISUID | stat.S_ISGID):
+        out.flush()
+        os.fchmod(out.fileno(), keeps)  # the kernel takes these off a file written into
+
+
 def _written(path: Path, data: bytes) -> None:
-    """Replaces a file whole: written beside it and renamed over it, with its mode kept."""
+    """Replaces a file whole: written beside it and renamed over it, with its mode kept.
+
+    That mode is set before anything is written, so that what goes into a private file is
+    never readable by anybody else. A new one gets what the umask leaves of `0666`.
+    """
     if path.is_symlink():
         path = path.resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{secrets.token_hex(6)}.hmz-tmp")
-    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC, 0o666)
+    keeps = None
+    with contextlib.suppress(FileNotFoundError):
+        keeps = stat.S_IMODE(path.stat().st_mode)
+    if keeps is None:
+        opened = temporary.open("xb")
+    else:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_CLOEXEC
+        opened = os.fdopen(os.open(temporary, flags, 0o600), "wb")
     try:
-        with os.fdopen(fd, "wb") as out:
-            out.write(data)
-        with contextlib.suppress(FileNotFoundError):
-            temporary.chmod(stat.S_IMODE(path.stat().st_mode))
+        with opened as out:
+            _filled(out, data, keeps)
         temporary.replace(path)
     except BaseException:
         with contextlib.suppress(OSError):
@@ -670,24 +692,26 @@ def _written_beneath(root: PurePosixPath, path: PurePosixPath, data: bytes) -> N
     """Replaces a file under the workspace whole, as :func:`_written` does, beneath it.
 
     Written beside where it lands in the directory held open, and renamed over it there:
-    the mode of the file it replaces is kept.
+    the mode of the file it replaces is kept, and set before anything is written.
     """
     at, name = _beneath(root, path, _Last.LAND)
     temporary = f".{secrets.token_hex(6)}.hmz-tmp"
     try:
+        keeps = None
+        with contextlib.suppress(FileNotFoundError):
+            was = os.stat(name, dir_fd=at, follow_symlinks=False)
+            if stat.S_ISREG(was.st_mode):
+                keeps = stat.S_IMODE(was.st_mode)
         fd = os.open(
             temporary,
             os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
-            0o666,
+            # A new file of the user's own is as the umask says, as from any editor.
+            0o666 if keeps is None else 0o600,
             dir_fd=at,
         )
         try:
             with os.fdopen(fd, "wb") as out:
-                out.write(data)
-                with contextlib.suppress(FileNotFoundError):
-                    was = os.stat(name, dir_fd=at, follow_symlinks=False)
-                    if stat.S_ISREG(was.st_mode):
-                        os.fchmod(fd, stat.S_IMODE(was.st_mode))
+                _filled(out, data, keeps)
             os.replace(temporary, name, src_dir_fd=at, dst_dir_fd=at)
         except BaseException:
             with contextlib.suppress(OSError):

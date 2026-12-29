@@ -765,6 +765,86 @@
   ]
  },
  {
+  "said": "ssh://-oProxyCommand=id",
+  "error": "malformed target 'ssh://-oProxyCommand=id'; '-oProxyCommand=id' is not an ssh destination"
+ },
+ {
+  "said": "ssh://-oProxyCommand=id:22",
+  "error": "malformed target 'ssh://-oProxyCommand=id:22'; '-oProxyCommand=id' is not an ssh destination"
+ },
+ {
+  "said": "ssh://-l@box",
+  "error": "malformed target 'ssh://-l@box'; '-l@box' is not an ssh destination"
+ },
+ {
+  "said": "ssh://me@-box",
+  "describe": "ssh://me@-box",
+  "scheme": "ssh",
+  "host": "me@-box",
+  "port": 0,
+  "path": "",
+  "options": [],
+  "cache": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz",
+  "mirrors": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors",
+  "owned": false,
+  "line": [
+   "ssh",
+   "-o",
+   "ControlPath=none",
+   "-T",
+   "-o",
+   "BatchMode=no",
+   "-o",
+   "ServerAliveInterval=30",
+   "me@-box",
+   "exec prog 'a b' 'it'\"'\"'s'"
+  ]
+ },
+ {
+  "said": "ssh://box -v",
+  "error": "malformed target 'ssh://box -v'; 'box -v' is not an ssh destination"
+ },
+ {
+  "said": "ssh://box\t:22",
+  "error": "malformed target 'ssh://box\\t:22'; 'box\\t' is not an ssh destination"
+ },
+ {
+  "said": "ssh://box\u0000",
+  "error": "malformed target 'ssh://box\\x00'; 'box\\x00' is not an ssh destination"
+ },
+ {
+  "said": "docker://--privileged",
+  "error": "malformed target 'docker://--privileged'; '--privileged' is not a container's name"
+ },
+ {
+  "said": "docker://-u?user=0",
+  "error": "malformed target 'docker://-u?user=0'; '-u' is not a container's name"
+ },
+ {
+  "said": "docker://c1 c2",
+  "error": "malformed target 'docker://c1 c2'; 'c1 c2' is not a container's name"
+ },
+ {
+  "said": "docker://c1@ssh://-oProxyCommand=id",
+  "error": "unsupported docker endpoint 'ssh://-oProxyCommand=id'; expected local, unix:///PATH, tcp://HOST:PORT[?tls=DIR], ssh://[USER@]HOST[:PORT][?KEYWORD=VALUE&...] or context:NAME"
+ },
+ {
+  "said": "docker://c1@ssh://me@-oProxyCommand=id",
+  "error": "unsupported docker endpoint 'ssh://me@-oProxyCommand=id'; expected local, unix:///PATH, tcp://HOST:PORT[?tls=DIR], ssh://[USER@]HOST[:PORT][?KEYWORD=VALUE&...] or context:NAME"
+ },
+ {
+  "said": "docker://c1@ssh://box -v",
+  "error": "unsupported docker endpoint 'ssh://box -v'; expected local, unix:///PATH, tcp://HOST:PORT[?tls=DIR], ssh://[USER@]HOST[:PORT][?KEYWORD=VALUE&...] or context:NAME"
+ },
+ {
+  "said": "apple-container://-u",
+  "error": "malformed target 'apple-container://-u'; '-u' is not a container's name"
+ },
+ {
+  "said": "apple-container://c1 c2",
+  "error": "malformed target 'apple-container://c1 c2'; 'c1 c2' is not a container's name"
+ },
+ {
   "said": "docker://c1",
   "describe": "docker://c1",
   "scheme": "docker",

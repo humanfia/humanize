@@ -48,11 +48,14 @@ from hmz.flows import (
     ShellEnvMixin,
     TemporaryClonedDirEnvMixin,
 )
+from hmz.runtime.doing import rewinding
 
 from . import gitdesk
+from .envs import GREPS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Sequence
+    from contextlib import AbstractContextManager
     from pathlib import PurePosixPath
 
 __all__ = [
@@ -112,6 +115,12 @@ _BEHIND = CREDIT
 #: How long one operation on a driver may take before it is given up on, in seconds.
 _PATIENCE = 120.0
 
+#: How long, in seconds, a machine is given to say who works in what a rewind puts back.
+_WITHIN_PATIENCE = 30.0
+
+#: How long, in seconds, a rewind given up on is given to be killed, before any turn may begin.
+_KILLING = 10.0
+
 #: How much of the files read is kept, by bytes, for reading the same one again in chunks.
 _CACHED = 128 << 20
 
@@ -153,22 +162,24 @@ _FIND = (
 )
 
 #: Searches the files `_FIND` lists: with `rg --json` where there is `rg`, which is told to
-#: search hidden files too and to heed no `.ignore` file, which git knows nothing of, and
-#: outside a repository to heed no ignore file at all and to leave `node_modules` out; else
-#: with `git grep` inside a repository; else with `grep`, which where it knows no long option,
-#: as BusyBox's does not, is given the files `find` lists that hold no NUL byte. A file's name
-#: ends with a NUL where the grep can end it so, and else with the colon. The tool is first
-#: asked of no file at all, and a query or a glob it cannot read ends the search there, its
-#: error said.
+#: search hidden files too, to heed no settings of the user's, which may have it search other
+#: files, nor an `.ignore` file, which git knows nothing of, and to follow no link, and outside
+#: a repository to heed no ignore file at all and to leave `node_modules` out; else with
+#: `git grep` inside a repository; else with `grep`, which where it is not known to follow no
+#: link is given the files `find` lists, and where it knows no long option, as BusyBox's does
+#: not, those of them that hold no NUL byte. A file's name ends with a NUL where the grep can
+#: end it so, and else with the colon. The tool is first asked of no file at all, and a query or
+#: a glob it cannot read ends the search there, its error said, as does a machine with no `find`
+#: for a grep that is to be given the files.
 #: Arguments: the query, `F` or `E`, `i` or `s`, the glob, and how many lines to print.
 _SEARCH = (
     "q=$1; how=$2; case_=$3; glob=$4; most=$5; set --; "
     "if command -v rg >/dev/null 2>&1; then echo rg; "
-    "set -- --json --max-columns 1000 --max-columns-preview; "
+    "set -- --no-config --json --max-columns 1000 --max-columns-preview; "
     '[ "$how" = F ] && set -- "$@" --fixed-strings; '
     '[ "$case_" = i ] && set -- "$@" --ignore-case || set -- "$@" --case-sensitive; '
     '[ -n "$glob" ] && set -- "$@" --glob "$glob"; '
-    "set -- \"$@\" --hidden --no-ignore-dot --glob '!.git'; "
+    "set -- \"$@\" --hidden --no-follow --no-ignore-dot --glob '!.git'; "
     "git rev-parse --is-inside-work-tree >/dev/null 2>&1 || "
     "set -- \"$@\" --no-ignore --glob '!node_modules'; "
     'rg "$@" -e "$q" -- /dev/null >/dev/null; [ "$?" -lt 2 ] || exit 2; '
@@ -182,17 +193,21 @@ _SEARCH = (
     'grep "$@" 2>/dev/null | head -n "$most"; '
     "else echo grep; "
     'grep "-$how" -e "$q" /dev/null; [ "$?" -lt 2 ] || exit 2; '
-    "if grep --null --include=x --exclude-dir=x -q x /dev/null 2>/dev/null; "
-    '[ "$?" -lt 2 ]; then '
+    + GREPS
+    + 'if [ -n "$stays" ]; then '
     'set -- -rnI --null --exclude-dir=.git --exclude-dir=node_modules "-$how"; '
     '[ "$case_" = i ] && set -- "$@" -i; '
     '[ -n "$glob" ] && set -- "$@" "--include=$glob"; '
     'grep "$@" -e "$q" -- . 2>/dev/null | head -n "$most"; '
-    'else [ "$case_" = i ] && how=${how}i; '
+    "else command -v find >/dev/null || { echo 'no find to list the files' >&2; exit 2; }; "
+    '[ "$case_" = i ] && how=${how}i; '
+    'if [ "$named" = --null ]; then set -- \'grep "-HnI$how" --null -e "$q" -- "$@"; '
+    '[ "$?" -ne 141 ] || kill -s PIPE "$PPID"\'; '
+    "else set -- 'for f do "
+    'tr -d "\\000" <"$f" | cmp -s - "$f" && set -- "$@" "$f"; shift; done; '
+    '[ "$#" -eq 0 ] || grep "-Hn$how" -e "$q" -- "$@"\'; fi; '
     "how=$how q=$q find . \\( -name .git -o -name node_modules \\) -prune -o "
-    '-type f -name "${glob:-*}" -exec sh -c \''
-    'for f do tr -d "\\000" <"$f" | cmp -s - "$f" && set -- "$@" "$f"; shift; done; '
-    '[ "$#" -eq 0 ] || grep "-Hn$how" -e "$q" -- "$@"\' sh {} + '
+    '-type f -name "${glob:-*}" -exec sh -c "$1" sh {} + '
     '2>/dev/null | head -n "$most"; fi; fi'
 )
 
@@ -437,15 +452,18 @@ class Desk:
         *,
         post: Callable[[str, dict[str, Any]], object],
         record: Callable[[dict[str, Any]], None],
-        guard: Callable[[int, Any], str | None],
+        guard: Callable[
+            [rewinding.Machine], AbstractContextManager[Sequence[rewinding.Working]]
+        ],
     ) -> None:
         """A desk listing nothing yet.
 
         Args:
           post: Says a message to one frontend, by its client id: what a terminal printed.
           record: Writes a record into the run's history, for every frontend.
-          guard: The role of a session with a turn open in an environment -- by its run and
-            driver -- or None for none; a rewind is refused while there is one.
+          guard: Has every turn of this host about to begin on a machine wait while it is
+            entered, and answers those open there already: what a rewind is done under, and
+            refused where one is in what it puts back.
         """
         self._post = post
         self._record = record
@@ -1355,17 +1373,74 @@ class Desk:
         ref = said.get("ref")
         if not isinstance(ref, str) or not ref:
             raise Refused("what to rewind to is said")
-        working = self._guard(env.run, env.driver)
-        if working is not None:
-            raise Refused(f"{working} is working here; stop it first")
-        try:
-            self._on(env, driver.rewind(ref))
-        except Refused:
-            raise
-        except Exception as why:  # noqa: BLE001 -- an unknown ref, said as git said it
-            raise Refused(str(why) or type(why).__name__) from None
+        # Those of the other hosts, as the daemon says them beside it.
+        elsewhere = [rewinding.Working.heard(one) for one in said.get("working") or ()]
+        with self._guard(rewinding.Machine.of(driver.placement())) as working:
+            role = self._worked_by(env, [*working, *elsewhere])
+            if role is not None:
+                raise Refused(f"{role} is working here; stop it first")
+            ended = threading.Event()
+
+            async def puts_back() -> None:
+                try:
+                    await driver.rewind(ref)
+                finally:
+                    ended.set()
+
+            try:
+                self._on(env, puts_back())
+            except Refused:
+                # Given up on: no turn begins while git still writes.
+                if not env.loop.is_closed():
+                    ended.wait(_KILLING)
+                raise
+            except Exception as why:  # noqa: BLE001 -- an unknown ref, said as git said it
+                raise Refused(str(why) or type(why).__name__) from None
         self._used(env, by, "rewound")
         return {}
+
+    def machine(self, env: object) -> rewinding.Machine:
+        """The machine an environment is on, for the other hosts to be asked who works there.
+
+        Raises:
+          Refused: Where there is no such environment, or it has closed.
+        """
+        return rewinding.Machine.of(self._env({"env": env}).driver.placement())
+
+    def _worked_by(self, env: _Env, working: Sequence[rewinding.Working]) -> str | None:
+        """The role of a session at work in what rewinding an environment puts back, if any.
+
+        Raises:
+          Refused: Where the machine cannot say whether one is.
+        """
+        own = str(env.driver.placement().workdir)
+        for one in working:
+            if one.workdir == own:
+                return one.role
+        if not working:
+            return None
+        argv = ["/bin/sh", "-c", rewinding.WITHIN, "humanize"]
+        argv.extend(one.workdir for one in working)
+        try:
+            ran = self._on(
+                env,
+                env.driver.exec(argv, timeout=_WITHIN_PATIENCE),
+                _WITHIN_PATIENCE + 5,
+            )
+        except Refused:
+            raise
+        except Exception as why:  # noqa: BLE001 -- not known, so nothing is overwritten
+            ran = (1, "", str(why) or type(why).__name__)
+        code, out, err = int(ran[0]), str(ran[1]).split(), str(ran[2]).strip()
+        if code or len(out) != len(working):
+            raise Refused(
+                f"whether {working[0].role} is working here cannot be told, so nothing is "
+                f"rewound: {err}"
+            )
+        return next(
+            (one.role for one, here in zip(working, out, strict=True) if here != "0"),
+            None,
+        )
 
 
 # ---------------------------------------------------------------------------- helpers

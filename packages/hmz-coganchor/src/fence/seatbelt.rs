@@ -128,7 +128,7 @@ impl Sockets {
                 .collect();
         Sockets::at(
             &machines,
-            &crate::transport::road::masters(),
+            &crate::fence::private::masters_in(|name| crate::fence::seat::var_os(name)),
             callback,
             &fence.write,
         )

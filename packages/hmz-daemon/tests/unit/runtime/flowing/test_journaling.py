@@ -29,13 +29,17 @@ if TYPE_CHECKING:
 def _writes_plainly(monkeypatch: pytest.MonkeyPatch) -> None:
     """The atomic write of coganchor's, as a plain one: what it writes is what is asserted."""
 
-    def writes(at: Path, said: str | bytes | Iterable[bytes]) -> None:
+    def writes(
+        at: Path, said: str | bytes | Iterable[bytes], *, mode: int | None = None
+    ) -> None:
         if isinstance(said, str):
             at.write_text(said)
         elif isinstance(said, bytes):
             at.write_bytes(said)
         else:
             at.write_bytes(b"".join(said))
+        if mode is not None:
+            at.chmod(mode)
 
     monkeypatch.setattr(atomic, "writes", writes)
 
@@ -76,6 +80,23 @@ async def test_a_fresh_journal_is_a_header(tmp_path: Path) -> None:
     journal.close()
     assert past is None
     assert lines(path) == [{"t": "journal", "v": 1}]
+
+
+async def test_a_new_journal_is_its_users_alone_and_one_there_keeps_its_mode(
+    tmp_path: Path,
+) -> None:
+    new, there = tmp_path / "new.jsonl", tmp_path / "there.jsonl"
+    there.write_text(
+        '{"t":"journal","v":1}\n'
+        '{"t":"call","id":1,"parent":0,"digest":"d","seq":0,"ref":"m:f"}\n'
+    )
+    there.chmod(0o640)
+    loop = asyncio.get_running_loop()
+
+    Journal.opened(new, loop, resume=False)[0].close()
+    Journal.opened(there, loop, resume=True)[0].close()
+
+    assert [one.stat().st_mode & 0o7777 for one in (new, there)] == [0o600, 0o640]
 
 
 async def test_resuming_what_is_not_there_is_refused_rather_than_started_afresh(

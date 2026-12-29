@@ -32,6 +32,7 @@ use serde_json::Value;
 use crate::anchor::ExportTable;
 use crate::anchor::exports::{Reached, normalise, normpath};
 use crate::beneath::{Last, Stat, entries};
+use crate::fence::policy::search;
 use crate::meta;
 use crate::proto::json::{from_os, to_os};
 use crate::proto::{Meta, Op, RemoteError};
@@ -494,9 +495,23 @@ impl Landing {
         }
     }
 
+    /// The landing of `at` itself, a path of this machine's in a directory there is.
+    pub(crate) fn in_place(at: &std::path::Path) -> io::Result<Landing> {
+        let (Some(parent), Some(name)) = (at.parent(), at.file_name()) else {
+            return Err(io::Error::from(Errno::EINVAL));
+        };
+        let flags = search() | OFlag::O_DIRECTORY;
+        Ok(Landing {
+            dir: nix::fcntl::open(parent, flags, Mode::empty())?,
+            name: name.to_owned(),
+            real: at.to_string_lossy().into_owned(),
+        })
+    }
+
     /// A temporary file of its own beside the landing, `<name>.hmz-<pid>-<n>.tmp`, made where
-    /// nothing is (`n` is unique within this process): its name, and the file, open to write.
-    pub(crate) fn spare(&self) -> Result<(OsString, File), RemoteError> {
+    /// nothing is (`n` is unique within this process) with `mode`, less what the umask withholds:
+    /// its name, and the file, open to write.
+    pub(crate) fn spare(&self, mode: libc::mode_t) -> Result<(OsString, File), RemoteError> {
         let flags =
             OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
         loop {
@@ -507,7 +522,7 @@ impl Landing {
                 &self.dir,
                 temp.as_os_str(),
                 flags,
-                Mode::from_bits_truncate(0o666),
+                Mode::from_bits_truncate(mode),
             ) {
                 Ok(fd) => return Ok((temp, File::from(fd))),
                 Err(Errno::EEXIST) => continue,
@@ -597,7 +612,7 @@ mod tests {
     /// Writes `data` where a write of `path` lands, as `fs.write` and S3 do.
     fn land(t: &ExportTable, path: &str, data: &[u8], mode: Option<u32>) -> Stat {
         let landing = Landing::at(t.walk(path, Last::Landing).unwrap());
-        let (temp, mut file) = landing.spare().unwrap();
+        let (temp, mut file) = landing.spare(0o666).unwrap();
         file.write_all(data).unwrap();
         landing.commit(&temp, file, mode, None).unwrap()
     }
@@ -613,6 +628,15 @@ mod tests {
 
     fn mtime_ns(info: &fs::Metadata) -> i64 {
         info.mtime() * 1_000_000_000 + info.mtime_nsec()
+    }
+
+    /// Who opens a file while it may keeps reading it whatever its mode is made later.
+    #[test]
+    fn a_temporary_is_private_from_the_start_where_it_is_to_be() {
+        let dir = tempfile::tempdir().unwrap();
+        let landing = Landing::in_place(&dir.path().join("f")).unwrap();
+        let (_, file) = landing.spare(0o600).unwrap();
+        assert_eq!(file.metadata().unwrap().mode() & 0o077, 0);
     }
 
     #[test]

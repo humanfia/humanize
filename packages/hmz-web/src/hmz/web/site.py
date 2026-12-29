@@ -49,6 +49,8 @@ from .bridge import Dials
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from hmz.rpc import Peer
+
 __all__ = ["Site"]
 
 #: How many ports any would do for are tried before one free on both loopbacks is given up on.
@@ -747,26 +749,14 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Security-Policy", _ARTIFACT_POLICY)
             self._ends(size)
-
-            offset = 0
-            while offset < size:
-                length = min(_ARTIFACT_CHUNK, size - offset)
-                part = peer.call(
-                    "files.read",
-                    {"handle": handle, "offset": offset, "length": length},
-                    timeout=30,
-                )
-                chunk = base64.b64decode(str(part.get("data", "")), validate=True)
-                if not chunk:
-                    break
-                if offset + len(chunk) > size:
-                    self.close_connection = True
-                    break
-                self.wfile.write(chunk)
-                offset += len(chunk)
-                if part.get("eof"):
-                    break
-            if offset != size:
+            try:
+                self._streams(peer, handle, size)
+            except (BrokenPipeError, ConnectionResetError):
+                raise
+            except Exception:  # noqa: BLE001 -- its traceback logged, for want of an answer
+                # The 200 is on its way: a refusal now would be read as the artifact's bytes.
+                # Ended short of its length, the browser sees that the download failed.
+                traceback.print_exc(file=sys.stderr)
                 self.close_connection = True
         finally:
             if handle is not None:
@@ -774,6 +764,26 @@ class _Handler(BaseHTTPRequestHandler):
                     peer.call("files.close", {"handle": handle}, timeout=5)
             with contextlib.suppress(Exception):
                 peer.close()
+
+    def _streams(self, peer: Peer, handle: str, size: int) -> None:
+        """Sends the bytes of what was opened as `handle`, whose headers are sent already."""
+        offset = 0
+        while offset < size:
+            length = min(_ARTIFACT_CHUNK, size - offset)
+            part = peer.call(
+                "files.read",
+                {"handle": handle, "offset": offset, "length": length},
+                timeout=30,
+            )
+            chunk = base64.b64decode(str(part.get("data", "")), validate=True)
+            if not chunk or offset + len(chunk) > size:
+                break
+            self.wfile.write(chunk)
+            offset += len(chunk)
+            if part.get("eof"):
+                break
+        if offset != size:
+            self.close_connection = True
 
     def _file(self, path: str) -> None:
         """One of the files the page is made of."""

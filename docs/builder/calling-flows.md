@@ -142,6 +142,8 @@ A ref without `:<key>` selects the one entry point its flow declares; naming a f
 
 Use a `git+` ref to run a flow without installing it. Supported URL schemes are `https`, `http`, `ssh`, `file`, and `git`. Omitting `@<rev>` uses the default branch, and omitting `#<subdir>` uses the repository's root. The directory after `#` must hold an `hmz.toml`, or name an archive holding one. `load` does not fetch the repository; Humanize clones it when you first call the flow or read a property like `expected_params`.
 
+A private repository needs a sign-in kept for its host on the machine the flow runs on: a git credential helper, such as `gh auth setup-git` sets up, or an `ssh` URL and a key. `git` is not given `GIT_ASKPASS` for a repository a flow names, and `GH_TOKEN` or `GITHUB_TOKEN` only where GitHub has it; see [Repositories somebody else names](../reference/environment.md#repositories-somebody-else-names).
+
 `load` raises these exceptions:
 
 | Exception | When |

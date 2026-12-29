@@ -49,7 +49,7 @@ dev = [
     # 2, which is where it began to bring a layout model and its runtime along.
     "pymupdf>=1.26,<2",
     "pyright>=1.1.414",
-    "pytest>=8",
+    "pytest>=9.0.3",
     "pytest-asyncio>=1.4.0",
     "pytest-timeout>=2.3",
     "pytest-xdist>=3.8.0",

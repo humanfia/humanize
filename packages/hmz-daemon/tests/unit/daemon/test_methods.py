@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
 from pathlib import Path
@@ -16,6 +17,8 @@ from hmz.daemon.methods import ENV, EPIC, families, methods, slot, workspace
 from hmz.rpc import RpcError
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from hmz.daemon.routing import Router
     from hmz.rpc import Call, Handler
 
@@ -138,8 +141,21 @@ class _Session:
 
 
 class _Router:
+    #: The turns the other hosts have open, and every rewind they were held for.
+    open: tuple[dict[str, str], ...] = ()
+
     def __init__(self, session: _Session) -> None:
         self._session = session
+        self.rewinds: list[tuple[object, str]] = []
+
+    @property
+    def hosts(self) -> _Router:
+        return self
+
+    @contextlib.contextmanager
+    def rewinding(self, by: object, env: str) -> Generator[list[dict[str, str]]]:
+        self.rewinds.append((by, env))
+        yield list(self.open)
 
     def session(self, call: object) -> _Session:
         del call
@@ -190,7 +206,26 @@ def test_a_call_to_an_environment_asks_the_host_by_its_whole_name(one: str) -> N
     )
 
     assert answered == {"etag": "e"}
-    assert hosted.asked == [("c1", {"do": f"env.{one}", "env": "1:work", "path": "a"})]
+    # A rewind says beside it what the other hosts have open.
+    beside: dict[str, Any] = {"working": []} if one == "git.rewind" else {}
+    assert hosted.asked == [
+        ("c1", {"do": f"env.{one}", "env": "1:work", "path": "a", **beside})
+    ]
+
+
+def test_a_rewind_says_what_other_hosts_have_open_and_never_what_its_client_says() -> (
+    None
+):
+    hosted = _Hosted({"ok": True})
+    router = _Router(_Session(_Sub(hosted), trusted=True))
+    router.open = ({"role": "coder", "workdir": "/w"},)
+    served = methods(cast("Router", router), {})
+
+    served["env.git.rewind"](_call("env.git.rewind", env="1:work", ref="a", working=[]))
+
+    assert router.rewinds == [(hosted, "1:work")]
+    ((_, said),) = hosted.asked
+    assert said["working"] == [{"role": "coder", "workdir": "/w"}]
 
 
 def test_a_refusal_of_the_host_is_answered_409_with_its_why() -> None:
@@ -315,7 +350,8 @@ def test_a_paired_device_still_reaches_everything_else(
 
     served[f"env.{one}"](_call(f"env.{one}", env="1:w"))
 
-    assert hosted.asked == [("c1", {"do": f"env.{one}", "env": "1:w"})]
+    beside: dict[str, Any] = {"working": []} if one == "git.rewind" else {}
+    assert hosted.asked == [("c1", {"do": f"env.{one}", "env": "1:w", **beside})]
 
 
 class _Attaching:

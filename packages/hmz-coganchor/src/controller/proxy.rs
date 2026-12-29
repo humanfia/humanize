@@ -34,8 +34,16 @@ impl Anchor {
 pub struct Flow {
     /// The handle of the anchor it runs on.
     pub anchor: String,
-    /// What the session sends it, in order: a method of the anchor's and its params.
-    orders: mpsc::UnboundedSender<(String, Map<String, Value>)>,
+    /// What it is sent, in order.
+    orders: mpsc::UnboundedSender<Order>,
+}
+
+/// What a command or a tunnel is sent.
+enum Order {
+    /// By the session: a method of the anchor's and its params.
+    Said(String, Map<String, Value>),
+    /// Whether its session is behind in reading what it writes.
+    Behind(bool),
 }
 
 /// The parameters each `fs.*` call takes beside `anchor`.
@@ -131,14 +139,14 @@ async fn started(session: &Arc<Session>, p: &Params, kind: &str) -> Result<Value
         session.controller.next(kind),
         session.controller.next("sub"),
     );
+    let (orders, queued) = mpsc::unbounded_channel();
     tokio::spawn(deliver(
         Arc::clone(session),
         Arc::clone(&node),
         key,
-        heard,
+        (heard, orders.clone()),
         sub.clone(),
     ));
-    let (orders, queued) = mpsc::unbounded_channel();
     tokio::spawn(hand_on(Arc::clone(&node), queued, kind.to_owned(), remote));
     let flow = Arc::new(Flow {
         anchor: named_anchor,
@@ -195,19 +203,36 @@ pub fn control(session: &Session, p: &Params) -> Result<Value, Fault> {
         .get(&named)
         .cloned()
         .ok_or_else(|| Fault::missing(format!("There is no {key} {named}.")))?;
-    let _ = flow.orders.send((p.method.clone(), params));
+    let _ = flow.orders.send(Order::Said(p.method.clone(), params));
     Ok(Value::Object(Map::new()))
 }
 
-/// Hands on what the session sends a flow, one call after another, until the flow is
-/// forgotten.
+/// Hands on what a flow is sent, one call after another, until the flow is forgotten. A command
+/// is held while its session says so, and while that is behind.
 async fn hand_on(
     node: Arc<Node>,
-    mut queued: mpsc::UnboundedReceiver<(String, Map<String, Value>)>,
+    mut queued: mpsc::UnboundedReceiver<Order>,
     kind: String,
     remote: String,
 ) {
-    while let Some((method, mut params)) = queued.recv().await {
+    const HOLD: &str = "exec.hold";
+    let (mut held, mut behind) = (false, false);
+    while let Some(order) = queued.recv().await {
+        let (method, mut params) = match order {
+            Order::Said(method, params) => {
+                if method == HOLD {
+                    held = params.get("held").and_then(Value::as_bool) == Some(true);
+                }
+                (method, params)
+            }
+            Order::Behind(is) => {
+                behind = is;
+                (HOLD.to_owned(), Map::new())
+            }
+        };
+        if method == HOLD {
+            params.insert("held".into(), Value::from(held || behind));
+        }
         params.insert(kind.clone(), Value::from(remote.clone()));
         if let Err(fault) = node.call(&method, Value::Object(params)).await {
             tracing::debug!(
@@ -220,14 +245,18 @@ async fn hand_on(
 }
 
 /// Sends the session what the anchor notifies of a flow, as `exec.output`/`exec.exited` or
-/// `tunnel.data` under `sub`; a node that ends first ends the flow.
+/// `tunnel.data` under `sub`; a node that ends first ends the flow. A session closes over too much
+/// that waits for it: a command that writes faster than its session reads is held meanwhile, and
+/// until all that had come of it by then has been sent on, which is as much as a distant anchor
+/// says before it hears of the hold.
 async fn deliver(
     session: Arc<Session>,
     node: Arc<Node>,
     key: String,
-    mut heard: super::link::Heard,
+    (mut heard, orders): (super::link::Heard, mpsc::UnboundedSender<Order>),
     sub: String,
 ) {
+    let mut held = false;
     while let Some((method, params)) = heard.recv().await {
         let mut said = match params {
             Value::Object(said) => said,
@@ -242,6 +271,19 @@ async fn deliver(
                 session.notify(&method, Value::Object(said));
                 if last {
                     break;
+                }
+                if method == "exec.output" && (held || session.is_behind()) {
+                    if !held {
+                        held = true;
+                        let _ = orders.send(Order::Behind(true));
+                    }
+                    if session.is_behind() || heard.is_empty() {
+                        session.catches_up().await;
+                    }
+                    if heard.is_empty() {
+                        held = false;
+                        let _ = orders.send(Order::Behind(false));
+                    }
                 }
             }
             "exec.exited" => {

@@ -62,11 +62,12 @@ from hmz.flows import (
     FlowNotFound,
     FlowRefError,
 )
-from hmz.model.verses import AT, split
+from hmz.model.verses import AT, plain, split
 
 from .engine import FlowImpl, current
 from .finding import ENTRY, placed
 from .manifest import FILE, NAME, Flow, ManifestError, archived, opened, read
+from .signing import failed, told
 from .verses import pathed
 
 if TYPE_CHECKING:
@@ -105,6 +106,9 @@ _SCHEMES = frozenset({"https", "http", "ssh", "file", "git"})
 
 #: A commit, written out in full.
 _SHA = re.compile(r"[0-9a-f]{40}\Z")
+
+#: What git takes for a commit's id written short: four digits and up, in either case.
+_SHORT = re.compile(r"[0-9a-fA-F]{4,64}\Z")
 
 #: The `@` that ends a repository's path and starts its rev: one that does not start a part.
 _AT = re.compile(r"(?<!/)@")
@@ -734,8 +738,16 @@ def forget(under: str | os.PathLike[str] | None = None) -> None:
 # ---------------------------------------------------------------------------- resolving
 
 
-def load(ref: str, caller_globals: Mapping[str, Any]) -> FlowImpl | Remote:
+def load(
+    ref: str, caller_globals: Mapping[str, Any], *, theirs: bool = True
+) -> FlowImpl | Remote:
     """The flow a ref names, from where it was asked for.
+
+    Args:
+      ref: The ref.
+      caller_globals: The globals of whoever asks.
+      theirs: Whether a flow names it, whoever wrote that flow, rather than the user, which
+        says what git is told where it is a repository's.
 
     Raises:
       FlowRefError: If `ref` is not a ref, or is relative with nothing to be relative to.
@@ -747,9 +759,9 @@ def load(ref: str, caller_globals: Mapping[str, Any]) -> FlowImpl | Remote:
     node = current()
     run = None if node is None else node.run
     if said.url is not None:
-        remote = Remote(said, ref)
+        remote = Remote(said, ref, theirs=theirs)
         if run is not None:
-            fetched = run.fetched.get((said.url, said.rev))
+            fetched = run.fetched.get((said.url, said.rev, theirs))
             if (
                 fetched is not None
                 and fetched.done()
@@ -1029,11 +1041,12 @@ class Remote:
     Answers to :class:`hmz.flows.Flow`; once fetched, it is that flow.
     """
 
-    __slots__ = ("_ref", "_said", "flow")
+    __slots__ = ("_ref", "_said", "_theirs", "flow")
 
-    def __init__(self, said: Ref, ref: str) -> None:
+    def __init__(self, said: Ref, ref: str, *, theirs: bool) -> None:
         self._said = said
         self._ref = ref
+        self._theirs = theirs
         self.flow: FlowImpl | None = None
 
     def __repr__(self) -> str:
@@ -1066,7 +1079,7 @@ class Remote:
             run = None if node is None else node.run
             said = self._said
             assert said.url is not None  # noqa: S101 -- only a VCS ref is remote
-            flow = self.settle(pinned(said.url, said.rev), run)
+            flow = self.settle(pinned(said.url, said.rev, theirs=self._theirs), run)
         return flow
 
     async def fetched(self) -> FlowImpl:
@@ -1078,11 +1091,11 @@ class Remote:
         assert said.url is not None  # noqa: S101 -- only a VCS ref is remote
         node = current()
         run = None if node is None else node.run
-        key = (said.url, said.rev)
+        key = (said.url, said.rev, self._theirs)
         fetching = None if run is None else run.fetched.get(key)
         if fetching is None:
             fetching = asyncio.ensure_future(
-                asyncio.to_thread(pinned, said.url, said.rev)
+                asyncio.to_thread(pinned, said.url, said.rev, theirs=self._theirs)
             )
             if run is not None:
                 run.fetched[key] = fetching
@@ -1168,7 +1181,7 @@ def cached(url: str, commit: str) -> Path | None:
     return at if (at / ".git").exists() else None
 
 
-def pinned(url: str, rev: str | None) -> Path:
+def pinned(url: str, rev: str | None, *, theirs: bool = False) -> Path:
     """A checkout of a repository at the commit a ref stands at now, cloned if need be.
 
     Kept in this machine's own directory by the URL and the commit, so a commit is cloned once
@@ -1177,25 +1190,42 @@ def pinned(url: str, rev: str | None) -> Path:
     commit at once may each clone it, and whichever comes second to rename its clone into place
     uses the checkout already there.
 
+    Args:
+      url: Where the repository is, as git takes it.
+      rev: The branch, tag or commit, or None for the default branch.
+      theirs: Whether somebody else than the user named it, which says what git is told.
+
     Raises:
       FlowNotFound: If it cannot be fetched, or has no such ref.
     """
+    by = url if theirs else ""
     try:
         kept = _pins(url)
     except OSError as error:
         # Somebody else's directory under this user's name in a temporary directory everybody
         # shares, which is a checkout there is nowhere to keep rather than a crash.
         raise FlowNotFound(f"{url} could not be fetched: {error}") from error
+    if rev is not None and rev.startswith("-"):
+        # Given to git beside its options, and no branch or tag starts so.
+        raise FlowNotFound(
+            f"{plain(url)}@{rev} could not be fetched: there is no such ref"
+        )
     with _FETCHING_LOCK:
         lock = _FETCHING.setdefault(str(kept), threading.Lock())
     with lock:
-        sha = rev if rev is not None and _SHA.match(rev) else _remote_sha(url, rev)
+        sha = rev if rev is not None and _SHA.match(rev) else _remote_sha(url, rev, by)
+        if sha is None and not _SHORT.match(rev or ""):
+            # Not left to the clone, where names are not the repository's: `origin/main` is its
+            # `main` there.
+            raise FlowNotFound(
+                f"{plain(url)}@{rev or 'HEAD'} could not be fetched: there is no such ref"
+            )
         if sha is not None and (kept / sha / ".git").exists():
             return kept / sha
         kept.mkdir(parents=True, exist_ok=True)
         beside = kept / f".{uuid.uuid4().hex}"
         try:
-            _git("clone", "--quiet", "--no-checkout", url, str(beside))
+            _git("clone", "--quiet", "--no-checkout", url, str(beside), theirs=by)
             _git(
                 "-C",
                 str(beside),
@@ -1203,8 +1233,9 @@ def pinned(url: str, rev: str | None) -> Path:
                 "--quiet",
                 "--detach",
                 sha or rev or "HEAD",
+                theirs=by,
             )
-            sha = _asked("-C", str(beside), "rev-parse", "HEAD")
+            sha = _asked("-C", str(beside), "rev-parse", "HEAD", theirs=by)
             at = kept / sha
             if not (at / ".git").exists():
                 try:
@@ -1224,32 +1255,54 @@ def pinned(url: str, rev: str | None) -> Path:
         return at
 
 
-def _remote_sha(url: str, rev: str | None) -> str | None:
-    """The commit a ref stands at in a remote repository, or None where it names none."""
+def _remote_sha(url: str, rev: str | None, theirs: str) -> str | None:
+    """The commit a ref stands at in a remote repository, or None where it names none.
+
+    A branch before a tag of the same name, as `git clone --branch` takes them, and what the
+    repository keeps of a remote of its own last.
+    """
+    rev = rev or "HEAD"
     try:
-        said = _asked("ls-remote", url, rev or "HEAD")
+        # Every ref whose last parts are these is answered, not only the one of this name; and an
+        # annotated tag is an object of its own, whose commit is answered as `<tag>^{}`.
+        said = _asked("ls-remote", url, rev, f"{rev}^{{}}", theirs=theirs)
     except OSError as error:
         raise FlowNotFound(f"{url} could not be reached: {error}") from error
-    lines = [line.split() for line in said.splitlines() if line.strip()]
-    peeled = [one[0] for one in lines if len(one) == 2 and one[1].endswith("^{}")]  # noqa: PLR2004
-    return peeled[0] if peeled else lines[0][0] if lines else None
+    lines = (line.partition("\t") for line in said.split("\n"))
+    at = {name: sha for sha, _, name in lines}
+    for under in ("", "refs/heads/", "refs/tags/", "refs/", "refs/remotes/"):
+        found = at.get(f"{under}{rev}^{{}}") or at.get(f"{under}{rev}")
+        if found:
+            return found
+    return None
 
 
-def _git(*said: str) -> None:
-    _asked(*said)
+def _git(*said: str, theirs: str = "") -> None:
+    _asked(*said, theirs=theirs)
 
 
-def _asked(*said: str) -> str:
+def _asked(*said: str, theirs: str = "") -> str:
     """Runs git, answering with what it printed.
+
+    Args:
+      *said: The command.
+      theirs: The URL somebody else than the user named the repository by, or "" for one the
+        user named, whose git is started as this process was.
 
     Raises:
       OSError: If git is not there, or failed.
     """
+    git, around = told(theirs) if theirs else (["git"], None)
     try:
         done = subprocess.run(
-            ["git", *said],
+            [*git, *said],
+            stdin=subprocess.DEVNULL if theirs else None,
+            env=around,
             capture_output=True,
             text=True,
+            # A repository may name a ref in bytes that are no text.
+            encoding="utf-8",
+            errors="replace",
             check=False,
             timeout=_PATIENCE,
         )
@@ -1258,8 +1311,9 @@ def _asked(*said: str) -> str:
     except subprocess.TimeoutExpired as slow:
         raise OSError(f"git {said[0]} took longer than {_PATIENCE:.0f}s") from slow
     if done.returncode != 0:
-        raise OSError(done.stderr.strip() or f"git {said[0]} failed")
-    return done.stdout.strip()
+        raise failed(done.stderr.strip() or f"git {said[0]} failed", theirs)
+    # Only the line's end: a ref's name may end in what Python takes for space.
+    return done.stdout.strip("\n")
 
 
 def modules() -> Iterator[FlowModule]:

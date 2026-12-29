@@ -93,6 +93,11 @@ def _turn(agent: _Held, backend: str, work: Path, code: str, *args: str) -> str:
     """What a program inside the fence the agent's next turn is held to says."""
     fence = agent.fenced()
     assert fence is not None
+    return _put_up(fence, backend, work, code, *args)
+
+
+def _put_up(fence: Fence, backend: str, work: Path, code: str, *args: str) -> str:
+    """What a program inside this fence says."""
     done = subprocess.run(
         [
             str(binary.here()),
@@ -164,6 +169,62 @@ def test_a_skill_a_turn_replaced_with_a_link_reads_nothing_it_leads_to(
         assert _turn(agent, backend, work, _READS, str(secret)) == "refused"
     finally:
         agent.stop()
+
+
+#: Of each path named, reads it and writes one beside it, and says which it could.
+_TRIES = """
+import sys
+for at in sys.argv[1:]:
+    said = []
+    for name, mode in ((at, "r"), (at + ".new", "w")):
+        try:
+            open(name, mode).close()
+            said.append(mode)
+        except OSError:
+            pass
+    print("".join(said) or "refused")
+"""
+
+
+#: `XDG_RUNTIME_DIR` as a link itself, and as a directory reached through one.
+LINKED = ["linked", "above/run"]
+
+
+@pytest.mark.parametrize("named", LINKED)
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_a_machine_directory_named_through_a_link_is_out_of_reach(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str, named: str
+) -> None:
+    """A fence writing all around the machine directory lets nothing in it be reached.
+
+    By neither of its names, `named` in `top` being the one `XDG_RUNTIME_DIR` gives it.
+    """
+    top = tmp_path.resolve()
+    run = top / "top" / "run"
+    kept = run / "hmz" / "homes" / "kept"
+    kept.parent.mkdir(parents=True)
+    for one in (run, run / "hmz"):
+        one.chmod(0o700)
+    for one in (kept, run / "beside"):
+        one.write_text("kept\n")
+    (top / "linked").symlink_to(run)
+    (top / "above").symlink_to(top / "top")
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(top / named))
+    through = top / named / "hmz" / "homes" / "kept"
+
+    said = _put_up(
+        Fence(read=("/",), write=(str(run),)),
+        backend,
+        top,
+        _TRIES,
+        *(str(one) for one in (run / "beside", kept, through)),
+    )
+    beside, *held = said.split()
+
+    # Landlock withdraws the write that holds the machine directory, and leaves the rest read.
+    assert beside.startswith("r")
+    assert held == ["refused", "refused"]
+    assert [one.name for one in kept.parent.iterdir()] == ["kept"]
 
 
 def test_a_skill_copied_for_an_agent_holds_none_of_humanizes_stores(

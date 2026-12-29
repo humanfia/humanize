@@ -140,6 +140,14 @@ fn sandboxed(fence: &Fence, port: Option<u16>, script: &str) -> (bool, String) {
     let line = command(fence, port, &Sockets::default(), &argv);
     let out = std::process::Command::new(&line[0])
         .args(&line[1..])
+        .env_remove("NO_PROXY")
+        .env_remove("no_proxy")
+        .env_remove("HTTP_PROXY")
+        .env_remove("http_proxy")
+        .env_remove("HTTPS_PROXY")
+        .env_remove("https_proxy")
+        .env_remove("ALL_PROXY")
+        .env_remove("all_proxy")
         .output()
         .unwrap();
     (
@@ -219,7 +227,10 @@ fn offline_sandbox_reaches_only_the_proxy() {
     let (ok, why) = sandboxed(
         &fence,
         Some(proxy.port),
-        &format!("{curl} --proxy http://127.0.0.1:{} {url}", proxy.port),
+        &format!(
+            "{curl} --noproxy '' --proxy http://127.0.0.1:{} {url}",
+            proxy.port
+        ),
     );
     assert!(ok, "{why}");
     proxy.stop();
@@ -737,6 +748,27 @@ fn the_machine_directorys_sockets_are_shut_but_the_turns_own() {
                 "{text}"
             );
         }
+    }
+}
+
+/// The directory of ssh masters that the turn's environment names is shut as this process's own
+/// is, whichever of the variables names it.
+#[test]
+fn the_ssh_masters_a_turns_environment_names_are_shut() {
+    let dir = tempfile::tempdir().unwrap();
+    let top = realpath(dir.path().to_str().unwrap());
+    let named = format!("hmz-ssh-{}", nix::unistd::getuid());
+    let fence = Fence {
+        read: strings(&["/"]),
+        ..Fence::default()
+    };
+    for var in ["XDG_RUNTIME_DIR", "TMPDIR", "TEMP", "TMP"] {
+        let masters = format!("{top}/{var}/{named}");
+        std::fs::create_dir_all(&masters).unwrap();
+        let env = vec![(var.into(), format!("{top}/{var}").into())];
+        let _held = coganchor::fence::seat::hold(Some(env), None);
+        let sockets = Sockets::of(&fence, None).unwrap();
+        assert!(sockets.masters.contains(&masters), "{var}: {sockets:?}");
     }
 }
 

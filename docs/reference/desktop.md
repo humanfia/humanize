@@ -44,7 +44,7 @@ humanize.exe run.hmzepic                                                    # Wi
 | What | Version | When | Where it goes |
 | --- | --- | --- | --- |
 | `hmz` | The app's version (app `0.5.0-rc.1` installs hmz `0.5.0rc1`) | Windows only, at launch, when WSL has no `hmz` or one of another version | WSL, as a uv tool |
-| `uv` | `0.12.24` | Windows only, when WSL has no `uv` on `PATH`, in `~/.local/bin` or in `~/.cargo/bin` | `~/.local/bin/uv` in WSL |
+| `uv` | `0.13.17` | Windows only, when WSL has no `uv` on `PATH`, in `~/.local/bin` or in `~/.cargo/bin` | `~/.local/bin/uv` in WSL |
 | The app's own update | Newer than the running version | 5 seconds after launch, then every 6 hours | Replaces the app |
 
 On Windows, the app runs this command in the WSL home directory to install `hmz`, keeping any `<extras>` from an existing installation:

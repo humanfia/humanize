@@ -128,7 +128,7 @@ You can omit the directory only when the runtime has a saved **Workdir**. In the
 
 ### Manage runtimes
 
-`hmz runtime` does what the Runtimes page does. Every command takes `--json` and `--daemon NAME`; run any of them with `--help` for its fields and examples.
+`hmz runtime` does what the Runtimes page does. Every command takes `--json` and `-t`/`--target NAME`; run any of them with `--help` for its fields and examples.
 
 ```sh
 hmz runtime drivers
@@ -147,7 +147,7 @@ hmz runtime rm docker sandbox
 | `hmz runtime drivers` | Lists the env drivers a runtime can be saved for, built in or installed, with the schema of each one's fields. |
 | `hmz runtime show DRIVER [NAME]` | Prints a runtime's fields as `field=value`, or, without `NAME`, every field the driver takes with its default. |
 | `hmz runtime add DRIVER NAME [FIELD=VALUE...]` | Adds a runtime of any driver. The driver checks its fields and refuses one it does not take, saying why. With `--replace`, changes a saved one and keeps the fields you do not set. |
-| `hmz runtime check DRIVER NAME` | Has the runtime's driver check it and prints what it has. Exits with status 4 if it did not answer. |
+| `hmz runtime check DRIVER NAME` | Has the runtime's driver check it and prints what it has. Exits with status 1 if it did not answer. |
 | `hmz runtime discover DRIVER [--source PATH]` | Lists the runtimes a driver finds set up already, such as the hosts of your SSH config. |
 | `hmz runtime import DRIVER [NAME...]` | Saves what `discover` lists, each one or those named. With `--update`, refreshes ones imported before. |
 | `hmz runtime rm DRIVER NAME` | Removes a runtime. |
