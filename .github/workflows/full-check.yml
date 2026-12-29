@@ -421,12 +421,15 @@ jobs:
           cp target/debug/hmz-connector "$RUNNER_TEMP/musl-debug-bins/hmz-connector"
           cp target/debug/hmz-daemon "$RUNNER_TEMP/musl-debug-bins/hmz-daemon"
 
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # They are long in building, and `actions/cache` keeps nothing of a run that fails or is out of
+      # time: what there is of them is kept after the tasks, for the next run to go on from.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: kernels
         if: ${{ matrix.needs_landlock_kernels }}
         with:
           path: ~/.cache/landlock-kernels
           key: landlock-kernels-5.15-6.8-6.10-6.12-7.1-${{ hashFiles('packages/hmz-coganchor/ci/kernel.config', 'packages/hmz-coganchor/ci/landlock-kernel-matrix.sh') }}
+          restore-keys: landlock-kernels-5.15-6.8-6.10-6.12-7.1-${{ hashFiles('packages/hmz-coganchor/ci/kernel.config', 'packages/hmz-coganchor/ci/landlock-kernel-matrix.sh') }}-
 
       - name: Install Linux runtime tools
         if: ${{ matrix.needs_bwrap || matrix.needs_landlock_kernels }}
@@ -443,6 +446,20 @@ jobs:
           # zizmor inside pre-commit queries GitHub for pinned action tags.
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/full-check-run.sh
+
+      - name: Count the Landlock kernels there are
+        id: kernels-built
+        if: ${{ always() && matrix.needs_landlock_kernels }}
+        env:
+          WHOLE: ${{ steps.kernels.outputs.cache-primary-key }}
+          RESTORED: ${{ steps.kernels.outputs.cache-matched-key }}
+        run: .github/scripts/landlock-kernels-key.sh
+
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ always() && steps.kernels-built.outputs.key != '' }}
+        with:
+          path: ~/.cache/landlock-kernels
+          key: ${{ steps.kernels-built.outputs.key }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()

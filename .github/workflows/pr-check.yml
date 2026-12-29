@@ -280,6 +280,7 @@ jobs:
               - .github/scripts/full-check-analyze.py
               - .github/scripts/full-check-plan.sh
               - .github/scripts/full-check-run.sh
+              - .github/scripts/landlock-kernels-key.sh
               - .github/scripts/limited.py
               - .github/scripts/linux-tools.sh
               - .github/scripts/mac_tests.py

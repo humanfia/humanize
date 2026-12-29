@@ -158,7 +158,7 @@ built from, and a run that hits a cache writes nothing:
 | the npm packages that validate `protocol/` | their versions, in `env` (`REDOCLY`, `ASYNCAPI`) |
 | the debug `coganchor`, `hmz-connector` and `hmz-daemon` the Linux integration tests run | the system, the workspace's Cargo files and the crates' sources; `debug-bins` (in `full-check.yml`, `dispatch`) warms them once on miss before matrix jobs restore them |
 | Rust's `target/` (`rust-cache`) | the workspace's lockfile and the toolchain |
-| all 5 Landlock kernels | the kernel versions, `ci/kernel.config` and `ci/landlock-kernel-matrix.sh` |
+| all 5 Landlock kernels | the kernel versions, `ci/kernel.config` and `ci/landlock-kernel-matrix.sh`; and, of a run that ended before all were built, how many there are: the next goes on from those |
 | pnpm's store | the `pnpm-lock.yaml` of `docs/`, `packages/hmz-desktop/` and `packages/hmz-web/` together; in `docs.yml`, that of `docs/` alone |
 | the docs' Chromium (`docs` task) | `docs/pnpm-lock.yaml` |
 
