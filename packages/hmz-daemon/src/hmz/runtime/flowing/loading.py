@@ -62,7 +62,7 @@ from hmz.flows import (
     FlowNotFound,
     FlowRefError,
 )
-from hmz.model.verses import AT, split
+from hmz.model.verses import AT, plain, split
 
 from .engine import FlowImpl, current
 from .finding import ENTRY, placed
@@ -1186,6 +1186,11 @@ def pinned(url: str, rev: str | None) -> Path:
         # Somebody else's directory under this user's name in a temporary directory everybody
         # shares, which is a checkout there is nowhere to keep rather than a crash.
         raise FlowNotFound(f"{url} could not be fetched: {error}") from error
+    if rev is not None and rev.startswith("-"):
+        # Given to git beside its options, and no branch or tag starts so.
+        raise FlowNotFound(
+            f"{plain(url)}@{rev} could not be fetched: there is no such ref"
+        )
     with _FETCHING_LOCK:
         lock = _FETCHING.setdefault(str(kept), threading.Lock())
     with lock:
