@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import threading
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any, cast
 
 import pydantic
@@ -1031,6 +1032,18 @@ def test_located_handles_strings_paths_modules_and_invalid_objects(
 
     assert located("@local/plain:plain") == "@local/plain:plain"
     assert located(tmp_path) == str(tmp_path)
+    # Said as a string, `x` names a flow on offer: as a path, the directory here.
+    for path, said in {
+        "x": "./x",
+        "flows/x": "./flows/x",
+        "@local/x": "./@local/x",
+        ".": ".",
+        "../x": "../x",
+        ".hidden/x": ".hidden/x",
+        "~/x": "~/x",
+    }.items():
+        assert located(PurePosixPath(path)) == said
+        assert located(path) == path
 
     flow_dir = tmp_path / "demo"
     flow_dir.mkdir()
