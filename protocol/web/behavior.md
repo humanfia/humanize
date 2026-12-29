@@ -50,15 +50,15 @@ The web server SHALL attach the exact Content-Security-Policy header declared in
 
 ### Requirement: REQ-WEB-005 Python of a daemon it starts
 
-WHEN the web client starts this machine's daemon, installed with the Python that the web client runs on, and `HMZ_PYTHON` is not set, the web client SHALL start it with `HMZ_PYTHON_FOUND` naming that Python, and with `HMZ_PYTHON` left unset.
+WHEN the web client starts this machine's daemon, the Python that the web client runs on has the packages `hmz-flowrt` and `hmz-drivers`, and `HMZ_PYTHON` is not set, the web client SHALL start it with `HMZ_PYTHON_FOUND` naming that Python, and with `HMZ_PYTHON` left unset.
 
 #### Scenario: Installed for one user
-- **GIVEN** `hmz-daemon` and the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
+- **GIVEN** the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
 - **WHEN** the web client connects to the local daemon
 - **THEN** a flow of format 0 can be run through that daemon
 
 #### Scenario: Named by nobody
-- **GIVEN** `hmz-daemon` installed with the Python that the web client runs on, `HMZ_PYTHON` not set, and no daemon running
+- **GIVEN** those packages installed with the Python that the web client runs on, `HMZ_PYTHON` not set, and no daemon running
 - **WHEN** the web client connects to the local daemon
 - **THEN** that daemon has `HMZ_PYTHON_FOUND` naming that Python, and no `HMZ_PYTHON`
 
@@ -75,6 +75,20 @@ WHEN a route of kind `p2p` is dialled, `hmz web` SHALL leave finding the daemon 
 - **GIVEN** a daemon that is reached by `p2p` alone
 - **WHEN** the page opens that daemon
 - **THEN** the daemon answers, and every connection that leads off this machine is one of `hmz-connector`'s
+
+### Requirement: REQ-WEB-007 The daemon it starts
+
+WHEN the web client starts this machine's daemon, the web client SHALL start the first `hmz-daemon` of its own version there is of: the one in `${XDG_DATA_HOME}/hmz/programs/<version>/`, the one its checkout built, and the one on `PATH`.
+
+#### Scenario: One of another version on PATH
+- **GIVEN** an `hmz-daemon` of another version on `PATH` and one of the web client's version in its programs directory
+- **WHEN** the web client starts the daemon
+- **THEN** the one in the programs directory runs
+
+#### Scenario: None but one of another version
+- **GIVEN** only an `hmz-daemon` of another version on `PATH`
+- **WHEN** the web client starts the daemon
+- **THEN** that one is not started
 
 ## Invariants
 

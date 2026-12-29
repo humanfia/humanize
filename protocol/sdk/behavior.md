@@ -88,15 +88,15 @@ The `hmz.sdk` package SHALL preserve `Runtimes` and `Hmz.runtimes` as backward-c
 
 ### Requirement: REQ-SDK-007 Python of a daemon it starts
 
-WHEN the SDK starts this machine's daemon, installed with the Python that the SDK runs on, and `HMZ_PYTHON` is not set, the SDK SHALL start it with `HMZ_PYTHON_FOUND` naming that Python, and with `HMZ_PYTHON` left unset.
+WHEN the SDK starts this machine's daemon, the Python that the SDK runs on has the packages `hmz-flowrt` and `hmz-drivers`, and `HMZ_PYTHON` is not set, the SDK SHALL start it with `HMZ_PYTHON_FOUND` naming that Python, and with `HMZ_PYTHON` left unset.
 
 #### Scenario: Installed for one user
-- **GIVEN** `hmz-daemon` and the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
+- **GIVEN** the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
 - **WHEN** a program connects to the local daemon through the SDK
 - **THEN** a flow of format 0 can be run through that daemon
 
 #### Scenario: Named by nobody
-- **GIVEN** `hmz-daemon` installed with the Python that the SDK runs on, `HMZ_PYTHON` not set, and no daemon running
+- **GIVEN** those packages installed with the Python that the SDK runs on, `HMZ_PYTHON` not set, and no daemon running
 - **WHEN** a program connects to the local daemon through the SDK
 - **THEN** that daemon has `HMZ_PYTHON_FOUND` naming that Python, and no `HMZ_PYTHON`
 
@@ -127,6 +127,20 @@ WHEN it writes `settings.toml`, the SDK SHALL hold an exclusive lock on `.settin
 - **GIVEN** no `settings.toml` and no `.settings.toml.lock`
 - **WHEN** a program calls `hmz.daemons.write` with a name and its routes
 - **THEN** `settings.toml` and an empty `.settings.toml.lock` are there, each of mode 0600, and nothing else is left beside them
+
+### Requirement: REQ-SDK-010 The daemon it starts
+
+WHEN the SDK starts this machine's daemon, the SDK SHALL start the first `hmz-daemon` of its own version there is of: the one in `${XDG_DATA_HOME}/hmz/programs/<version>/`, the one its checkout built, and the one on `PATH`.
+
+#### Scenario: One of another version on PATH
+- **GIVEN** an `hmz-daemon` of another version on `PATH` and one of the SDK's version in its programs directory
+- **WHEN** the SDK starts the daemon
+- **THEN** the one in the programs directory runs
+
+#### Scenario: None but one of another version
+- **GIVEN** only an `hmz-daemon` of another version on `PATH`
+- **WHEN** the SDK starts the daemon
+- **THEN** that one is not started
 
 ## Invariants
 

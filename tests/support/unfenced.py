@@ -11,16 +11,12 @@ import contextlib
 import os
 import signal
 import sys
-from typing import TYPE_CHECKING
 
 import pytest
 
 from hmz.sdk._internal.reach import daemon
-from tests.support.daemons import of_this_test
+from tests.support import daemons
 from tests.support.doubles_daemon import hosting
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 #: Runs the daemon named under the filter. The numbers of the calls refused are the same on
 #: every architecture (`clone3`, `landlock_*`), but for `clone` and `unshare`, given for x86-64
@@ -58,32 +54,31 @@ os.execv({daemon!r}, [{daemon!r}, *sys.argv[1:]])
 """
 
 
-def cannot_fence(at: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def cannot_fence() -> None:
     """Has this machine unable to fence from here on.
 
     Its daemon is ended, and the controllers it left; any started after finds neither Landlock
-    nor user namespaces.
-
-    Args:
-      at: Where the program that starts it so is written.
-      monkeypatch: What sets `PATH`, on which that program is the first `hmz-daemon`.
+    nor user namespaces. The program that starts it so is kept in the test's own home, where
+    every client looks first.
     """
     if sys.platform != "linux":
         pytest.skip("only Linux can be told to refuse a process its fences")
-    program = at / "unfenced" / daemon.BINARY
-    program.parent.mkdir()
+    program = daemons.program(os.environ["XDG_DATA_HOME"])
+    # What it links to, where there is one there already: it is not to run itself.
+    real = daemon.here().resolve()
+    program.parent.mkdir(parents=True, exist_ok=True)
+    program.unlink(missing_ok=True)
     program.write_text(
         _FILTERED.replace("{python}", sys.executable).replace(
-            "{daemon!r}", repr(str(daemon.here()))
+            "{daemon!r}", repr(str(real))
         )
     )
     program.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{program.parent}{os.pathsep}{os.environ['PATH']}")
     # Else the test goes on over a machine that can fence.
     assert daemon.here() == program
     with hosting():
         pass
-    for pid, name in of_this_test(os.environ["XDG_RUNTIME_DIR"]):
+    for pid, name in daemons.of_this_test(os.environ["XDG_RUNTIME_DIR"]):
         if name.startswith("coganchor"):
             with contextlib.suppress(OSError):
                 os.kill(pid, signal.SIGKILL)

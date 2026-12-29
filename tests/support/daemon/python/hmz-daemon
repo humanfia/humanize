@@ -1,6 +1,6 @@
 #!/bin/sh
-# The Python daemon of `target/oracle`, asked for as the clients ask for `hmz-daemon`: found on
-# `PATH` ahead of the Rust one by a run of the suite told `--daemon=python`.
+# The Python daemon of `target/oracle`, asked for as the clients ask for `hmz-daemon`: linked to
+# from the programs directory of each home by a run of the suite told `--daemon=python`.
 set -eu
 here=$(CDPATH='' cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd)
 venv=$here/../../../../target/oracle/.venv/bin

@@ -28,6 +28,7 @@ import pytest
 from packaging.utils import parse_wheel_filename
 
 from hmz.cli._internal.reach import daemon as daemon_bin
+from tests.support import daemons
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -283,7 +284,14 @@ def _status(env: Path) -> dict[str, Any]:
 
 @pytest.fixture
 def ended(environment: Path) -> Iterator[Path]:
-    """The environment, whose daemon is stopped after the test."""
+    """The environment, whose daemon is stopped after the test.
+
+    A client looks for its daemon among the programs of its version and not beside its Python,
+    so the one of the environment is put there (REQ-CLI-016).
+    """
+    program = daemons.program(os.environ["XDG_DATA_HOME"])
+    program.parent.mkdir(parents=True, exist_ok=True)
+    program.symlink_to(environment / "bin" / daemon_bin.BINARY)
     try:
         yield environment
     finally:

@@ -16,6 +16,7 @@ filesystem:
   read:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `ssh_reuse` and `connector` alone
     - ${XDG_STATE_HOME}/hmz/web-port
+    - ${XDG_DATA_HOME}/hmz/programs/*/hmz-daemon
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ${TMPDIR}/hmz-{uid}/daemon.json
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
@@ -83,7 +84,7 @@ env:
     - WEBSOCKETS_SERVER
   write:
     - TMPDIR  # on the daemon it starts
-    - HMZ_PYTHON_FOUND  # on the daemon it starts, where that daemon is installed beside this Python and `HMZ_PYTHON` is not set
+    - HMZ_PYTHON_FOUND  # where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
     - UV_NO_MODIFY_PATH  # on the install of hmz on an ssh host
     - PATH  # on an ssh host, for its probe and an install there: ~/.local/bin and ~/.cargo/bin first
 
