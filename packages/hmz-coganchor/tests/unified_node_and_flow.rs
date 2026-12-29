@@ -24,6 +24,7 @@ use coganchor::net::{Secret, psk};
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use serde_json::{Value, json};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 #[path = "common/alone.rs"]
 mod alone;
@@ -1341,15 +1342,23 @@ fn a_command_that_writes_faster_than_its_client_reads_waits() {
 /// each is, 27 MiB in all.
 const MUCH: (usize, usize) = (320, 87380);
 
-/// An anchor whose one command has written [`MUCH`] before it hears anything the controller says of
-/// it, as a distant one has. The port it listens at, under `secret`; then `said` once the controller
-/// has all of that, and the `exec.*` calls it is made, in order.
-fn anchor_of_much(secret: Secret) -> (u16, Receiver<(String, Value)>) {
+/// An anchor whose one command has written `pieces` of [`MUCH`]'s size before it hears anything the
+/// controller says of it, as a distant one has, and as many again at each `more`. The port it
+/// listens at, under `secret`; then `said` once the controller has all of that, and the `exec.*`
+/// calls it is made, in order: `exec.hold` is answered once no `more` can come.
+fn anchor_of_much(
+    secret: Secret,
+    pieces: usize,
+    more: UnboundedReceiver<()>,
+) -> (u16, Receiver<(String, Value)>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let port = listener.local_addr().unwrap().port();
     let (tell, told) = std::sync::mpsc::channel();
     let serves = async move {
+        let mut more = Some(more);
+        let (over, near) = tokio::sync::watch::channel(());
+        let mut over = Some(over);
         let listener = tokio::net::TcpListener::from_std(listener).unwrap();
         let (stream, _) = listener.accept().await.unwrap();
         let (secured, _) = psk::answer(stream, move |_| Some((String::new(), secret.clone())))
@@ -1364,17 +1373,31 @@ fn anchor_of_much(secret: Secret) -> (u16, Receiver<(String, Value)>) {
                 "scope.open" => call.answer(Ok(json!({"exports": []}))),
                 "exec.start" => {
                     call.answer(Ok(json!({"exec": "much"})));
-                    let (pieces, size) = MUCH;
                     let output =
-                        json!({"exec": "much", "stream": "stdout", "data": "A".repeat(size)});
-                    for _ in 0..pieces {
-                        peer.notify("exec.output", output.clone()).unwrap();
-                    }
-                    // Whatever this is answered, it is once all before it has been taken.
+                        json!({"exec": "much", "stream": "stdout", "data": "A".repeat(MUCH.1)});
                     let (peer, tell) = (peer.clone(), tell.clone());
+                    let (mut more, over) = (more.take().unwrap(), over.take());
                     tokio::spawn(async move {
-                        let _ = peer.call("nothing", json!({})).await;
-                        let _ = tell.send(("said".to_owned(), Value::Null));
+                        loop {
+                            for _ in 0..pieces {
+                                peer.notify("exec.output", output.clone()).unwrap();
+                            }
+                            // Whatever this is answered, it is once all before it has been taken.
+                            let _ = peer.call("nothing", json!({})).await;
+                            let _ = tell.send(("said".to_owned(), Value::Null));
+                            if more.recv().await.is_none() {
+                                break;
+                            }
+                        }
+                        drop(over);
+                    });
+                }
+                "exec.hold" => {
+                    let _ = tell.send((method, call.params.clone()));
+                    let mut near = near.clone();
+                    tokio::spawn(async move {
+                        let _ = near.changed().await;
+                        call.answer(Ok(json!({})));
                     });
                 }
                 _ => {
@@ -1406,7 +1429,8 @@ fn a_command_waits_until_what_it_wrote_has_been_sent_on() {
     let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
     let secret = Secret::generate();
     let token = secret.text();
-    let (port, told) = anchor_of_much(secret);
+    let (_, no_more) = unbounded_channel();
+    let (port, told) = anchor_of_much(secret, MUCH.0, no_more);
     let mut client = RpcClient::connect(&started.socket);
     client.hello();
     let target = format!("tcp://127.0.0.1:{port}");
@@ -1446,6 +1470,65 @@ fn a_command_waits_until_what_it_wrote_has_been_sent_on() {
         client.told.push(said);
     }
     assert_eq!(next(), held(false));
+}
+
+// `exec.output`, `exec.signal`: a client that reads by fits is behind again and again before a
+// distant anchor has answered that the command is to wait. What it sends the command does not wait
+// behind all of that: only what the command is to do now is said.
+#[test]
+fn what_a_command_is_sent_waits_behind_one_hold_alone() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let secret = Secret::generate();
+    let token = secret.text();
+    // Each time more than a client may be behind by.
+    let (pieces, times) = (128, 3);
+    let (more, asked) = unbounded_channel();
+    let (port, told) = anchor_of_much(secret, pieces, asked);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let target = format!("tcp://127.0.0.1:{port}");
+    let opened = client.ok(
+        "anchors.open",
+        json!({"target": target, "token": token, "exports": []}),
+    );
+    let ran = client.ok(
+        "exec.start",
+        json!({
+            "anchor": opened["anchor"], "argv": ["cat", "/dev/zero"], "cwd": "/w", "env": {},
+            "tty": false,
+        }),
+    );
+    let next = || told.recv_timeout(Duration::from_secs(60)).unwrap();
+    let mut asked = Vec::new();
+    for time in 1..=times {
+        if time > 1 {
+            more.send(()).unwrap();
+        }
+        // All of it waits for the client before that reads any.
+        loop {
+            match next() {
+                (said, _) if said == "said" => break,
+                call => asked.push(call),
+            }
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        let output = |one: &&Value| one["method"] == "exec.output";
+        while client.told.iter().filter(output).count() < time * pieces {
+            let said = client.hear();
+            client.told.push(said);
+        }
+    }
+    client.ok("exec.signal", json!({"exec": ran["exec"], "sig": 15}));
+    drop(more);
+    let signalled = ("exec.signal".to_owned(), json!({"exec": "much", "sig": 15}));
+    while asked.last() != Some(&signalled) {
+        asked.push(next());
+    }
+    // The one it had yet to answer, and what has become of it since.
+    let before = &asked[..asked.len() - 1];
+    assert!(before.len() <= 2, "{before:?}");
 }
 
 /// A callback connection of a worker, greeted: `said` is what the worker wrote of
