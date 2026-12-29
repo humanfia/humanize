@@ -114,6 +114,13 @@ class MimoCodeSession(OpencodeSession):
             environment[_MODEL] = served
         return environment
 
+    def _permissions(self) -> dict[str, str | dict[str, str]]:
+        """MiMo's notebook editor has its own permission, separate from edit."""
+        allowed = super()._permissions()
+        if allowed.get("edit") == "deny":
+            allowed["notebook_edit"] = "deny"
+        return allowed
+
     def _offers(self, lodged: list[str]) -> bool:
         """Whether this turn writes the config variable, as opencode's does or to forget.
 
