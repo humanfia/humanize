@@ -184,6 +184,8 @@ def test_an_account_s_key_is_sent_alone(
 
 
 AZURE = "https://mine.openai.azure.com"
+#: What litellm calls on Azure as it does any endpoint of OpenAI's API.
+NOT_OPENAI = ("mistral-large-latest", "codestral-latest", "command-a-03-2025")
 
 
 @pytest.mark.parametrize(
@@ -193,7 +195,10 @@ AZURE = "https://mine.openai.azure.com"
         ("openai-gateway", "stand-in", {}),
         *(
             ("azure", model, {"AZURE_API_BASE": base, "AZURE_API_VERSION": version})
-            for model in ("gpt-4o", "gpt-5", "o3-mini", "o_series/mine", "o3-pro")
+            for model in (
+                *("gpt-4o", "gpt-5", "o3-mini", "o_series/mine", "o3-pro"),
+                *NOT_OPENAI,
+            )
             for version in ("2024-10-21", "v1", "preview")
             for base in (
                 AZURE,
@@ -213,7 +218,7 @@ def test_a_key_sent_alone_is_sent_where_and_as_litellm_sends_it(
 ) -> None:
     """Nothing but the variables is left out."""
     _takes(agent(monkeypatch, way, model, **env))
-    ours = [(str(one.url), one.content, one.headers.get("api-key")) for one in sent]
+    ours = _keyed(sent)
     sent.clear()
 
     def nothing(*_: object) -> dict[str, object]:
@@ -223,8 +228,14 @@ def test_a_key_sent_alone_is_sent_where_and_as_litellm_sends_it(
     _takes(agent(monkeypatch, way, model, **env))
 
     assert ours
-    assert ours == [
-        (str(one.url), one.content, one.headers.get("api-key")) for one in sent
+    assert ours == _keyed(sent)
+
+
+def _keyed(sent: list[httpx.Request]) -> list[tuple[object, ...]]:
+    """Where each request went, what it said, and the key in whichever header it was."""
+    return [
+        (str(one.url), one.content, *map(one.headers.get, ("api-key", "authorization")))
+        for one in sent
     ]
 
 

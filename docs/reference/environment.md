@@ -298,7 +298,9 @@ litellm
   OPENAI_API_KEY OPENROUTER_API_KEY VERTEXAI_LOCATION VERTEXAI_PROJECT XAI_API_KEY
 ```
 
-`litellm` is a model called from Humanize's own process, not a CLI: nothing is stripped, and the account's key, address and other answers are passed with each call instead. An account's key is sent alone: `OPENAI_ORGANIZATION`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `OPENAI_CUSTOM_HEADERS`, `AZURE_OPENAI_AD_TOKEN` and an Azure sign-in (`AZURE_CLIENT_ID`, `AZURE_USERNAME`, `AZURE_PASSWORD`) are not used under one.
+`litellm` is a model called from Humanize's own process, not a CLI: nothing is stripped, and the account's key, address and other answers are passed with each call instead. An account's key is sent alone: `OPENAI_ORGANIZATION`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `OPENAI_CUSTOM_HEADERS`, `AZURE_OPENAI_AD_TOKEN` and an Azure sign-in (`AZURE_CLIENT_ID`, `AZURE_USERNAME`, `AZURE_PASSWORD`) are not used under one. Nor is an exported address: `AWS_BEDROCK_RUNTIME_ENDPOINT` and `VERTEXAI_API_BASE` apply to a turn without an account alone, as an account made by the methods `bedrock` and `vertex` has no field for an address.
+
+A `litellm` turn calls an endpoint on this machine, such as `http://127.0.0.1:8000/v1`, directly, past the proxy `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` names. While one of them names a SOCKS proxy, LiteLLM itself does not load unless the `socksio` package is installed.
 
 ## Set by Humanize
 

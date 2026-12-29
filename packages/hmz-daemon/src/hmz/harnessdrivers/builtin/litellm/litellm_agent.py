@@ -44,9 +44,11 @@ import socket
 import sys
 import threading
 import time
+import urllib.request
 import uuid
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar, Protocol, cast
+from http.cookiejar import CookieJar, DefaultCookiePolicy
+from typing import TYPE_CHECKING, ClassVar, Protocol, Self, cast
 from urllib.parse import urlsplit
 
 from hmz.harnessdrivers.engine import (
@@ -61,6 +63,7 @@ from hmz.harnessdrivers.engine import (
     Usage,
     Watchdog,
     litellm_params,
+    models,
     say,
     serve,
 )
@@ -68,7 +71,9 @@ from hmz.harnessdrivers.engine import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
     from pathlib import Path
+    from types import ModuleType
 
+    import httpx
     from pydantic import BaseModel
 
     from hmz.harnessdrivers.engine import Fence, ReflectiveTool
@@ -642,11 +647,71 @@ def _litellm() -> _LiteLLM:
     try:
         with _IMPORTING, _no_env_file():
             module = importlib.import_module("litellm")
+            _past_proxies(module)
     except ModuleNotFoundError as why:
         if why.name != "litellm":
             raise
         raise ModuleNotFoundError(_EXTRA) from why
     return cast("_LiteLLM", module)
+
+
+class _Road:
+    """How litellm's requests leave: past any proxy to this machine, and as they would elsewhere.
+
+    A transport of httpx's, asked at each request, so that a redirect is judged by where it
+    leads and an address litellm takes from a variable, or from itself, by what it is. Every
+    turn has the same two ways: neither keeps a cookie, which would tell one account's turn
+    from another's, nor counts its connections, nor speaks HTTP/2, where two turns would
+    share the one that is cut to stop either.
+    """
+
+    def __init__(self, direct: httpx.BaseTransport, usual: httpx.Client) -> None:
+        self._direct, self._usual = direct, usual
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        if models.on_this_machine(request.url.host):
+            return self._direct.handle_request(request)
+        return self._usual.send(request, stream=True, follow_redirects=False)
+
+    def close(self) -> None:
+        """Nothing: every client of litellm's has this one, and closes it with itself."""
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+
+def _past_proxies(module: ModuleType) -> None:
+    """Has litellm call an endpoint of this machine past any proxy the environment names.
+
+    By the two places it has for a transport of one's own, OpenAI's client and every other
+    being made apart. Neither is set where no proxy is named, as it goes straight then, nor
+    where either has been: here, in an earlier turn, or by whoever this process is of.
+    """
+    if any(
+        getattr(module, one, None) is not None
+        for one in ("client_session", "sync_transport")
+    ):
+        return
+    named = urllib.request.getproxies()
+    if not any(named.get(one) for one in ("http", "https", "all")):
+        return
+    httpx = importlib.import_module("httpx")
+    handler = importlib.import_module("litellm.llms.custom_httpx.http_handler")
+    # As litellm makes its own: by the certificates it was told of.
+    said = {
+        "verify": handler.get_ssl_configuration(),
+        "cert": os.environ.get("SSL_CERTIFICATE", module.ssl_certificate),
+        "limits": httpx.Limits(max_connections=None, max_keepalive_connections=20),
+    }
+    kept = CookieJar(DefaultCookiePolicy(allowed_domains=()))
+    road = _Road(
+        httpx.HTTPTransport(**said, trust_env=False), httpx.Client(**said, cookies=kept)
+    )
+    session = httpx.Client(transport=road, cookies=kept, follow_redirects=True)
+    vars(module).update(client_session=session, sync_transport=road)
 
 
 #: What OpenAI's client takes from the environment beside the key it is given, each with what it
@@ -691,13 +756,16 @@ def _alone(model: str, said: Mapping[str, str]) -> dict[str, object]:
     prefix, _, served = model.partition("/")
     if prefix not in {"openai", "azure"}:
         return {}
+    module = importlib.import_module("litellm")
+    if prefix == "azure" and module._is_non_openai_azure_model(model):
+        # Mistral's and Cohere's, whose address litellm calls as one that speaks OpenAI's API.
+        prefix = "openai"
     base = said["api_base"]
     kind = "OpenAI"
     where = {"base_url": base}
     if prefix == "azure":
         # As litellm makes its own of an address, which may name the deployment already, or be
         # Cloudflare's, where the deployment comes last but for a model of the o-series.
-        module = importlib.import_module("litellm")
         dated = module.AZURE_DEFAULT_API_VERSION
         series = module.AzureOpenAIO1Config().is_o_series_model(model=served)
         version, by = said.get("api_version") or dated, "azure_endpoint"
