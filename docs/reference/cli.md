@@ -276,7 +276,7 @@ hmz ctl runners [--running] [--target NAME] [--json]
 
 ## hmz serve
 
-Run the daemon and the network connectors in the foreground, until SIGINT or SIGTERM.
+Run the daemon and the network connectors in the foreground, until SIGINT or SIGTERM. SIGHUP is ignored, so closing the terminal does not stop them.
 
 ```text
 hmz serve [--listen SPEC]...

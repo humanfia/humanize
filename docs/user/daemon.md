@@ -108,7 +108,7 @@ Every host and agent inherits the daemon's environment. A daemon started on dema
 
 The daemon keeps the caller's `HUMANIZE_HOME`, `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, and `XDG_RUNTIME_DIR`. Variables the caller left unset stay unset. If the runtime directory is unusable, the daemon and its children use the caller's effective temporary directory as `TMPDIR` so they can find the same socket.
 
-For an installed service, the caller is the shell where you ran `hmz service install`. Install from the environment your clients use. To refresh the recorded locations, uninstall and install the service again from that environment, but [not a Linux service that 0.5.0-beta.1 or earlier installed](#run-it-at-login) while runs go on.
+For an installed service, the caller is the shell where you ran `hmz service install`. Install from the environment your clients use. To refresh the recorded locations, first let any runs finish: a host looks for the next daemon only where its own was. Then uninstall and install the service again from that environment.
 
 Because the login service has no terminal, the daemon reads the environment of your login shell to find coding agent CLIs on your `PATH`. A csh or tcsh login reads its rc file and `.login` with `prompt` set, so interactive profile sections run. Sh-family shells export their environment directly, including exported Bash functions. If the shell fails or does not answer within 5 seconds, the daemon reports the failure on standard error and keeps its own environment. Either way, it appends missing directories to `PATH` in this order: `~/.local/bin`, `$UV_TOOL_BIN_DIR`, `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, and `/bin`.
 

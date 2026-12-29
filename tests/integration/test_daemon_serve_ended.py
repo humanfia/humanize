@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import pty
 import signal
 import socket
 import subprocess
@@ -47,11 +48,13 @@ def serves(tmp_path: Path) -> Iterator[_Serves]:
     started: list[subprocess.Popen[bytes]] = []
     shell = login_shell(tmp_path / "login")
 
-    def starts(*argv: str) -> subprocess.Popen[bytes]:
+    def starts(*argv: str, terminal: int | None = None) -> subprocess.Popen[bytes]:
         one = subprocess.Popen(
             [sys.executable, "-m", "hmz", "serve", *argv],
             env={**os.environ, "SHELL": shell},
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.DEVNULL if terminal is None else terminal,
+            stdout=terminal,
+            stderr=terminal,
             start_new_session=True,
         )
         started.append(one)
@@ -84,6 +87,16 @@ def _daemon(but: int = 0) -> int:
 
     assert until(answers), "no daemon came up"
     return found
+
+
+def _listener() -> tuple[tuple[str, str], int]:
+    """What has `hmz serve` listen on a port of this machine that is free, and that port."""
+    # A listener opens only while there is a secret.
+    Secrets().generate("phone")
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    return ("--listen", f"tcp://127.0.0.1:{port}"), port
 
 
 def _listens(port: int) -> bool:
@@ -150,13 +163,71 @@ def test_a_serve_starts_a_daemon_once_the_one_that_ran_before_it_ends(
     assert until(lambda: not where.alive(theirs))
 
 
-def test_a_serve_goes_on_through_a_hangup(serves: _Serves) -> None:
+def test_a_serve_goes_on_while_the_machine_directory_cannot_be_used(
+    serves: _Serves,
+) -> None:
     serving = serves()
     daemon = _daemon()
+    machine = where.at()
+
+    # As it is refused where somebody else could write to it.
+    machine.chmod(0o777)
+    os.kill(daemon, signal.SIGKILL)
+    time.sleep(2.0)
+    machine.chmod(0o700)
+    assert serving.poll() is None
+    assert _daemon(but=daemon)
+
+    # One that finds it so as it starts is refused, and says why.
+    serving.terminate()
+    assert serving.wait(30) == 0
+    machine.chmod(0o777)
+    assert serves().wait(30) == 1
+
+
+def _connector(serving: subprocess.Popen[bytes]) -> int:
+    """The pid of the connector `serving` runs."""
+    listed = subprocess.run(
+        ["ps", "-A", "-o", "pid=,ppid=,args="],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    (found,) = (
+        int(pid)
+        for pid, parent, args in (one.split(None, 2) for one in listed.splitlines())
+        if int(parent) == serving.pid and " connector " in args
+    )
+    return found
+
+
+def test_a_serve_goes_on_once_its_terminal_is_closed(serves: _Serves) -> None:
+    listen, port = _listener()
+    terminal, theirs = pty.openpty()
+    serving = serves(*listen, terminal=theirs)
+    os.close(theirs)
+    assert until(lambda: _listens(port))
+    daemon = _daemon()
+
+    # As closing a terminal does: whatever is written there from now on fails.
+    os.close(terminal)
     serving.send_signal(signal.SIGHUP)
     with pytest.raises(subprocess.TimeoutExpired):
         serving.wait(2)
     assert _daemon() == daemon
+
+    # What it says of each that ends, and of the listener opened anew, has nowhere to go.
+    os.kill(daemon, signal.SIGTERM)
+    again = _daemon(but=daemon)
+    connector = _connector(serving)
+    os.kill(connector, signal.SIGKILL)
+    assert until(lambda: not where.alive(connector))
+    assert until(lambda: _listens(port))
+    assert _daemon() == again, "the connector's end took the daemon with it"
+    assert local.host().alive, "a daemon with nowhere to write holds no run"
+
+    serving.terminate()
+    assert serving.wait(30) == 0
 
 
 @pytest.mark.skipif(
@@ -166,12 +237,7 @@ def test_a_serve_goes_on_through_a_hangup(serves: _Serves) -> None:
 def test_what_a_killed_serve_started_makes_way_for_the_next(
     serves: _Serves,
 ) -> None:
-    # A listener opens only while there is a secret.
-    Secrets().generate("phone")
-    with socket.socket() as free:
-        free.bind(("127.0.0.1", 0))
-        port = free.getsockname()[1]
-    listen = ("--listen", f"tcp://127.0.0.1:{port}")
+    listen, port = _listener()
     first = serves(*listen)
     assert until(lambda: _listens(port))
     left = _daemon()
