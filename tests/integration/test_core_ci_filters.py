@@ -59,6 +59,9 @@ FULL_CHECK = ROOT / ".github/workflows/full-check.yml"
 #: What runs one check, here as on a runner.
 CI_RUN_TASK = ROOT / ".github/scripts/ci-run-task.sh"
 
+#: What says by which key the Landlock kernels a run has are kept.
+KERNELS_KEY = ROOT / ".github/scripts/landlock-kernels-key.sh"
+
 #: What pnpm installs packages for, each from the lock beside it.
 INSTALLED = (
     ROOT / "docs/package.json",
@@ -968,6 +971,92 @@ def test_a_machine_keeps_the_store_of_pnpm_where_its_tasks_fill_it() -> None:
         if step.get("uses", "").startswith("actions/setup-node@")
     )
     assert node["with"]["cache"] == "${{ matrix.keeps_pnpm_store && 'pnpm' || '' }}"
+
+
+def test_the_landlock_kernels_built_are_kept_however_the_run_ends() -> None:
+    """They are long in building, and a run that ends in the midst of them has some.
+
+    `actions/cache` keeps nothing of a run that fails or runs out of time: the next one would begin
+    again, and end the same.
+    """
+    steps = yaml.safe_load(FULL_CHECK.read_text())["jobs"]["run"]["steps"]
+    at = "~/.cache/landlock-kernels"
+    of_them = [s for s in steps if s.get("with", {}).get("path") == at]
+    assert [s["uses"].split("@")[0] for s in of_them] == [
+        "actions/cache/restore",
+        "actions/cache/save",
+    ]
+    restore, save = of_them
+    (key,) = (s for s in steps if KERNELS_KEY.name in s.get("run", ""))
+    order = [steps.index(s) for s in (restore, key, save)]
+    ran = next(
+        i for i, s in enumerate(steps) if "full-check-run.sh" in s.get("run", "")
+    )
+    assert order[0] < ran < order[1] < order[2]
+
+    whole = restore["with"]["key"]
+    assert restore["with"]["restore-keys"].strip() == f"{whole}-"
+    assert key["env"] == {
+        "WHOLE": "${{ steps.kernels.outputs.cache-primary-key }}",
+        "RESTORED": "${{ steps.kernels.outputs.cache-matched-key }}",
+    }
+    assert restore["id"] == "kernels"
+    assert key["if"] == "${{ always() && matrix.needs_landlock_kernels }}"
+    assert save["if"] == f"${{{{ always() && steps.{key['id']}.outputs.key != '' }}}}"
+    assert save["with"]["key"] == f"${{{{ steps.{key['id']}.outputs.key }}}}"
+
+    # The same kernels in the task, in the key and in what counts them.
+    task = re.search(r'for pair in ((?:"[\d.]+ \d+" ?)+)', CI_RUN_TASK.read_text())
+    counted = re.search(
+        r"^for version in ([\d. ]+); do$", KERNELS_KEY.read_text(), re.MULTILINE
+    )
+    assert task
+    assert counted
+    versions = re.findall(r'"([\d.]+) ', task[1])
+    assert counted[1].split() == versions
+    assert whole.startswith(f"landlock-kernels-{'-'.join(versions)}-${{{{ hashFiles(")
+
+
+@pytest.mark.parametrize(
+    ("built", "restored", "key"),
+    [
+        ((), "", ""),
+        (("5.15",), "", "whole-1"),
+        (("5.15", "6.8", "6.10"), "whole-1", "whole-3"),
+        (("5.15", "6.8", "6.10"), "whole-3", ""),
+        (("5.15", "6.8", "6.10", "6.12", "7.1"), "whole-3", "whole"),
+        (("5.15", "6.8", "6.10", "6.12", "7.1"), "", "whole"),
+        (("5.15", "6.8", "6.10", "6.12", "7.1"), "whole", ""),
+    ],
+    ids=["none", "one", "more", "no-more", "the-rest", "all", "all-restored"],
+)
+def test_landlock_kernels_are_kept_where_there_are_more_than_before(
+    tmp_path: Path, built: tuple[str, ...], restored: str, key: str
+) -> None:
+    """One whose build was cut short has its directory and no `bzImage`, and does not count."""
+    kernels = tmp_path / ".cache/landlock-kernels"
+    for version in ("5.15", "6.8", "6.10", "6.12", "7.1"):
+        at = kernels / f"linux-{version}-abc"
+        if version in built:
+            at.mkdir(parents=True)
+            (at / "bzImage").touch()
+        elif built:
+            at.mkdir(parents=True)
+            (at / "bzImage.tmp").touch()
+            break
+    output = tmp_path / "output"
+    subprocess.run(
+        ["bash", str(KERNELS_KEY)],
+        env={
+            "PATH": "/usr/bin:/bin",
+            "HOME": str(tmp_path),
+            "GITHUB_OUTPUT": str(output),
+            "WHOLE": "whole",
+            "RESTORED": restored,
+        },
+        check=True,
+    )
+    assert output.read_text() == f"key={key}\n"
 
 
 def test_no_check_is_merged_without() -> None:
