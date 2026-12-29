@@ -26,27 +26,53 @@ if TYPE_CHECKING:
 #: A host nobody's account names.
 ELSEWHERE = "https://elsewhere.example/v1"
 
+#: The keys omp reads that an address other than the vendor's may lead, each with every variable
+#: that names one.
+LED = {
+    "AIAND_API_KEY": ("AIAND_BASE_URL",),
+    "AZURE_OPENAI_API_KEY": ("AZURE_OPENAI_BASE_URL", "AZURE_OPENAI_RESOURCE_NAME"),
+    "BIFROST_API_KEY": ("BIFROST_BASE_URL",),
+    "FUGU_API_KEY": ("FUGU_BASE_URL",),
+    "KIMI_API_KEY": (
+        "KIMI_CODE_BASE_URL",
+        "KIMI_SEARCH_BASE_URL",
+        "MOONSHOT_SEARCH_BASE_URL",
+    ),
+    "KIMI_CODE_GLOBAL_API_KEY": ("KIMI_CODE_BASE_URL",),
+    "KIMI_SEARCH_API_KEY": ("KIMI_SEARCH_BASE_URL",),
+    "LITELLM_API_KEY": ("LITELLM_BASE_URL",),
+    "LLAMA_CPP_API_KEY": ("LLAMA_CPP_BASE_URL",),
+    "LM_STUDIO_API_KEY": ("LM_STUDIO_BASE_URL",),
+    "MODAL_PROXY_TOKEN": ("MODAL_BASE_URL",),
+    "MOONSHOT_API_KEY": ("MOONSHOT_BASE_URL",),
+    "MOONSHOT_SEARCH_API_KEY": ("MOONSHOT_SEARCH_BASE_URL",),
+    "OLLAMA_API_KEY": ("OLLAMA_BASE_URL", "OLLAMA_HOST"),
+    "OTARI_API_KEY": ("OTARI_BASE_URL",),
+    "SAKANA_API_KEY": ("SAKANA_BASE_URL",),
+    "STENCIL_API_KEY": (
+        "STENCIL_CLOUD_URL",
+        "STENCIL_SEARCH_URL",
+        "STENCIL_SPOTLIGHT_URL",
+    ),
+    "TYPESAFE_API_KEY": ("TYPESAFE_BASE_URL",),
+}
+
 #: Where each CLI would send a key.
-ADDRESSES = (
-    "ANTHROPIC_BASE_URL",
-    "AZURE_OPENAI_BASE_URL",
-    "AZURE_OPENAI_RESOURCE_NAME",
-    "FUGU_BASE_URL",
-    "MOONSHOT_BASE_URL",
-    "OPENAI_BASE_URL",
-    "SAKANA_BASE_URL",
-    "XAI_BASE_URL",
+ADDRESSES = sorted(
+    {
+        "ANTHROPIC_BASE_URL",
+        "OPENAI_BASE_URL",
+        "XAI_BASE_URL",
+        *(one for led in LED.values() for one in led),
+    }
 )
 
 KEYS = (
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_OAUTH_TOKEN",
-    "AZURE_OPENAI_API_KEY",
-    "FUGU_API_KEY",
-    "MOONSHOT_API_KEY",
     "OPENAI_API_KEY",
-    "SAKANA_API_KEY",
     "XAI_API_KEY",
+    *LED,
 )
 
 #: The agent of each CLI, and what it is set to.
@@ -85,17 +111,6 @@ def _started(
     ("cli", "model", "way", "key", "without"),
     [
         ("omp", "xai/grok-4", "xai-key", "XAI_API_KEY", "XAI_BASE_URL"),
-        ("omp", "azure/gpt-5", "env", "AZURE_OPENAI_API_KEY", "AZURE_OPENAI_BASE_URL"),
-        (
-            "omp",
-            "azure/gpt-5",
-            "env",
-            "AZURE_OPENAI_API_KEY",
-            "AZURE_OPENAI_RESOURCE_NAME",
-        ),
-        ("omp", "moonshot/kimi-k2.5", "env", "MOONSHOT_API_KEY", "MOONSHOT_BASE_URL"),
-        ("omp", "sakana/fugu", "env", "SAKANA_API_KEY", "SAKANA_BASE_URL"),
-        ("omp", "sakana/fugu", "env", "FUGU_API_KEY", "FUGU_BASE_URL"),
         (
             "omp",
             "anthropic/claude-sonnet-4-5",
@@ -151,6 +166,20 @@ def test_an_account_s_key_is_led_to_no_other_address(
 
     assert env[key] == "sk-of-the-account"
     assert env[without] is None
+
+
+@pytest.mark.parametrize("key", LED)
+def test_no_key_of_omp_s_is_led_to_an_exported_address(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, key: str
+) -> None:
+    providers.add("omp", "mine", "env", {key: "sk-of-the-account"})
+
+    env = _started(tmp_path, monkeypatch, "omp", "xai/grok-4", "mine")
+
+    assert env[key] == "sk-of-the-account"
+    assert {name: env[name] for name in LED[key]} == dict.fromkeys(LED[key])
+    # Nor does another's stay to be sent to its vendor without the address it goes with.
+    assert [name for name in LED if name != key and env[name] is not None] == []
 
 
 def test_an_account_that_names_an_address_goes_there(

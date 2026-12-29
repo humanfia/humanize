@@ -891,6 +891,17 @@ def named(backend: str) -> Profile | None:
 #: refreshed at.
 _ROUTING = ("_URL", "_BASE", "_HOST", "_ENDPOINT", "_ORIGIN", "_ISSUER")
 
+#: Those among them that lead a key of `omp`'s to a search rather than to a model, which a turn
+#: without a network has no need of and is not to reach.
+_SEARCHES = frozenset(
+    {
+        "KIMI_SEARCH_BASE_URL",
+        "MOONSHOT_SEARCH_BASE_URL",
+        "STENCIL_SEARCH_URL",
+        "STENCIL_SPOTLIGHT_URL",
+    }
+)
+
 
 def reachable(profile: Profile, environ: Mapping[str, str]) -> tuple[str, ...]:
     """The hosts a turn of this backend may still reach when a flow grants it no network.
@@ -925,7 +936,11 @@ def reachable(profile: Profile, environ: Mapping[str, str]) -> tuple[str, ...]:
       lets reach nothing: one it knows no hosts for is one it cannot keep a hole open for.
     """
     routing = [profile.endpoint] if profile.endpoint else []
-    routing += [one for one in profile.ambient if one.endswith(_ROUTING)]
+    routing += [
+        one
+        for one in profile.ambient
+        if one.endswith(_ROUTING) and one not in _SEARCHES
+    ]
     said = [environ.get(one, "") for one in routing]
     for switch, (spelled, hosts, overrides) in _CLOUDS.items():
         if switch not in profile.ambient or not environ.get(switch):
