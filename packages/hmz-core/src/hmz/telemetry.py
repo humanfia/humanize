@@ -296,13 +296,14 @@ def stop() -> None:
     except ImportError:  # pragma: no cover -- an install missing its own dependency
         return
     # Closed rather than left holding a transport: an SDK that is still initialised is one
-    # that would go on collecting whatever its integrations collect.
+    # that would go on collecting whatever its integrations collect. Taken away before it is
+    # closed, which may take the whole second: until then it reports what nothing catches.
     with contextlib.suppress(Exception):
-        sentry_sdk.get_client().close(timeout=1.0)
-    with contextlib.suppress(Exception):
+        reporting = sentry_sdk.get_client()
         # None in its place, rather than one with no address: that one goes by the environment
         # for all it is not told, and asks git in the working directory for a release.
         sentry_sdk.get_global_scope().set_client(None)
+        reporting.close(timeout=1.0)
 
 
 def about(name: str, said: Callable[[], object]) -> None:

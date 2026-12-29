@@ -71,8 +71,31 @@ telemetry.crash(KeyError("once it is on again"))
 sentry_sdk.flush(10)
 """
 
+#: A process that reports one failure and has reporting turned off, where another thread ends on
+#: an error of its own while the last reports are still being let go.
+_LATE = """
+import sys, threading
+import sentry_sdk
+from hmz import telemetry
+telemetry.DSN = sys.argv[1]
+telemetry.answered(enable_sentry=True)
+telemetry.crash(RuntimeError("while it is on"))
+client = sentry_sdk.get_client()
+close = client.close
+def fails():
+    raise ValueError("once it is off")
+def closes(*given, **named):
+    late = threading.Thread(target=fails)
+    late.start()
+    late.join()
+    close(*given, **named)
+client.close = closes
+telemetry.answered(enable_sentry=False)
+"""
+
 #: A process as `_REPORTS` is, that prints which variables sentry-sdk asked the environment for by
-#: name: while reporting was on, and from when it was turned off.
+#: name: while reporting was on, and from when it was turned off. It fails while reporting is on
+#: only where it is told to.
 _NOTED = """
 import json, os, sys
 import sentry_sdk
@@ -88,8 +111,9 @@ def notes(environ, name):
 type(os.environ).__getitem__ = notes
 telemetry.DSN = sys.argv[1]
 telemetry.answered(enable_sentry=True)
-telemetry.crash(RuntimeError("while it is on"))
-sentry_sdk.flush(10)
+if sys.argv[2] == "failed":
+    telemetry.crash(RuntimeError("while it is on"))
+    sentry_sdk.flush(10)
 on = sorted(asked)
 asked.clear()
 telemetry.answered(enable_sentry=False)
@@ -231,11 +255,13 @@ def test_no_request_and_no_child_is_given_a_trace(
     assert given.strip() == "[]"
 
 
+@pytest.mark.parametrize("so_far", ["failed", "nothing failed"])
 def test_nothing_is_asked_of_the_environment_once_reporting_is_off(
-    project: _Listener, tmp_path: Path
+    project: _Listener, tmp_path: Path, so_far: str
 ) -> None:
     """INV-SDK-001: sentry-sdk asks for no variable from when it is turned off."""
-    on, off = json.loads(_done(tmp_path, {}, _NOTED, f"http://key@{project.at}/1"))
+    to = f"http://key@{project.at}/1"
+    on, off = json.loads(_done(tmp_path, {}, _NOTED, to, so_far))
     assert "SENTRY_SPOTLIGHT" in on, "what it asks for is not noted"
     assert off == []
 
@@ -252,6 +278,15 @@ def test_no_git_is_run_by_reporting_or_by_turning_it_off(
     said = {"PATH": f"{git.parent}{os.pathsep}{os.environ['PATH']}"}
     _reports(project, tmp_path, said)
     assert not ran.exists(), ran.read_text(encoding="utf-8")
+
+
+def test_an_error_on_another_thread_is_not_reported_while_reporting_is_being_turned_off(
+    project: _Listener, tmp_path: Path
+) -> None:
+    """INV-SDK-001: what was reported before still goes, and nothing that comes after."""
+    _done(tmp_path, {}, _LATE, f"http://key@{project.at}/1")
+    (body,) = project.bodies
+    assert "while it is on" in body
 
 
 def test_reporting_turned_on_again_reports(project: _Listener, tmp_path: Path) -> None:
