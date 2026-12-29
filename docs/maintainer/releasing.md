@@ -85,6 +85,66 @@ workflow and commit.
   signed with another: if the key is lost, every installed app must be downloaded again by
   hand.
 
+### The JavaScript SDK on npm {#npm}
+
+Once the GitHub release is public, the job `publish to npm` stamps the version into
+`packages/hmz-sdk-javascript`, packs it once, and publishes that file as `@humanfia/hmz-sdk`, by
+[trusted publishing](https://docs.npmjs.com/trusted-publishers) and with provenance: no token is
+stored. Nothing waits for the job, so whatever happens in it the release itself is out.
+
+| Version | dist-tag |
+| --- | --- |
+| `X.Y.0-beta.N`, where npm has no newer beta | `beta` |
+| `X.Y.Z`, where npm has no newer stable version | `latest` |
+| `X.Y.Z`, a patch of an older line, where npm has no newer one of that line | `release-X.Y` |
+| any other, such as one a rerun publishes once the next version is out | `superseded` |
+
+The job publishes only where the repository variable `NPM_PUBLISH` is `true`. Until then it passes
+with a warning that the JavaScript SDK was not published. A maintainer sets it up once:
+
+1. Own the npm organization `humanfia`, which is the scope `@humanfia`, with two-factor
+   authentication on for your account.
+2. Publish a first version by hand, from a checkout of `main`, as npm takes a trusted publisher
+   only for a package that exists. It is `0.0.0`, which no release is, and `latest` is on it until
+   the first stable release:
+
+   ```sh
+   cd packages/hmz-sdk-javascript
+   npm login
+   npm publish
+   ```
+
+3. Create the GitHub environment `npm`, and let only `release/*` deploy to it, as for `pypi`.
+4. Set the variable:
+
+   ```sh
+   gh variable set NPM_PUBLISH --repo humanfia/humanize --body true
+   ```
+
+5. Right before the next release, add the trusted publisher on npmjs.com, in the package's
+   **Settings**: GitHub Actions, organization `humanfia`, repository `humanize`, workflow
+   `publish.yml`, environment `npm`, with `npm publish` among the allowed actions. npm drops one
+   that has published nothing within 2 days, and does not check what you type until a run
+   publishes. One that expired or is wrong cannot be edited: delete it and add another.
+6. After that release, choose **Require two-factor authentication and disallow tokens** under
+   **Publishing access** in the same settings. Trusted publishing goes on working.
+
+Check what it published with `npm view @humanfia/hmz-sdk dist-tags`, and its provenance with
+`npm audit signatures` in a project that has it installed.
+
+A job that failed is rerun in the same run, as any other. It passes where npm already has this very
+file. Otherwise:
+
+| It says | Do |
+| --- | --- |
+| `npm holds another @humanfia/hmz-sdk X.Y.Z` | somebody published that version by other means: find out who before anything else. npm takes a version once, so the next release is the first that can be right |
+| `npm has no @humanfia/hmz-sdk` | do step 2 |
+| `ENEEDAUTH` | the trusted publisher is missing, expired, or names something else: do step 5 again |
+| `You cannot publish over the previously published versions` | an earlier attempt did publish it, and npm's cache did not say so yet: rerun it after five minutes |
+
+A version that is broken is deprecated on npm, beside being yanked on PyPI:
+`npm deprecate @humanfia/hmz-sdk@X.Y.Z "<the version to use instead>"`.
+
 ## Release a version
 
 1. **Prepare `release/X.Y`.**
