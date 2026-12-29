@@ -45,7 +45,7 @@ hmz secret create laptop
 
 A name is up to 32 lowercase letters, digits and `-`, starting with a letter or digit. Secrets are managed only from the machine itself, or over SSH or WSL: a session opened with a secret cannot list or change them.
 
-A `tcp` or `p2p` listener opens only while at least one secret exists; until then, `hmz serve` says why on its standard error. A `tcp` listener needs `hmz[tcp]` installed there, and a `p2p` one `hmz[p2p]`: see [Install and update](install.md#install-the-cli). Only `hmz serve` opens listeners: a daemon another command starts on demand opens none, so keep `hmz serve` running there, or install it as a service with `hmz service install`. If a daemon is already running there, `hmz serve` opens the listeners for that one. Set the `listen` key in [settings.toml](../reference/settings.md) to open the same listeners every time `hmz serve` starts:
+A `tcp` or `p2p` listener opens only while at least one secret exists; until then, `hmz serve` says why on its standard error. A `tcp` listener needs `hmz[tcp]` installed there, and a `p2p` one `hmz[p2p]`. A `p2p` route also needs `hmz[p2p]` on the machine you connect from. See [Install and update](install.md#install-the-cli). Only `hmz serve` opens listeners: a daemon another command starts on demand opens none, so keep `hmz serve` running there, or install it as a service with `hmz service install`. If a daemon is already running there, `hmz serve` leaves it alone, opens the listeners for it, and starts one of its own when it ends. Set the `listen` key in [settings.toml](../reference/settings.md) to open the same listeners every time `hmz serve` starts:
 
 ```toml
 listen = ["tcp://0.0.0.0:41817", "p2p"]

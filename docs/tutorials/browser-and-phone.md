@@ -127,7 +127,7 @@ To switch machines, open the sidebar and tap the daemon bar at the bottom. Tap *
 
 ![The daemon bar's menu switches the page from Local to devbox](/shots/tutorials-browser-and-phone-switch.svg)
 
-The computer running `hmz web` connects to `devbox`, not your phone, so `devbox` must be reachable from that computer on port 41817. Each browser stores its own list of daemons. If no port on `devbox` is reachable, add `p2p` to its `listen` list and choose **P2P** instead of **TCP**: it needs only the secret.
+The computer running `hmz web` connects to `devbox`, not your phone, so `devbox` must be reachable from that computer on port 41817. Each browser stores its own list of daemons. If no port on `devbox` is reachable, connect over P2P instead. Both computers need the `p2p` extra: install `'hmz[tcp,p2p]'` on `devbox`, and `'hmz[web,p2p]'` on the computer that runs `hmz web`, then start `hmz web` again. On `devbox`, add `p2p` to the `listen` list and restart `hmz serve`, or run `hmz service uninstall` and `hmz service install`. Then choose **P2P** instead of **TCP** in the form: it needs only the secret.
 
 ## What you did
 

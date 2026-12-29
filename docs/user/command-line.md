@@ -167,7 +167,7 @@ Signals already ignored at startup stay ignored, such as SIGHUP under `nohup`. I
 | 0 | The flow returned, or its budget ran out. | The command finished. |
 | 1 | The flow failed, or the daemon was unreachable. | The turn failed, the daemon refused the request, or a delete was not confirmed. |
 | 2 | The command was refused before starting. | The command line could not be read. |
-| 3 | | The daemon was unreachable. |
+| 3 | | The daemon was unreachable. `hmz tui`, `hmz web`, `hmz connector stdio` and `hmz skill` exit 1 instead. |
 | 4 | | A required plugin extra is not installed (e.g. `hmz[tui]`, `hmz[web]`, `hmz[stdio]`, `hmz[tcp]`, `hmz[p2p]`). |
 | 128 + N | Signal N stopped it. | Signal N ended it. |
 

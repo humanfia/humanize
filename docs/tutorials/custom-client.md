@@ -123,7 +123,8 @@ Add to `client.mjs`:
 
 ```js [client.mjs]
 const spec = await call('rpc.discover')
-console.log(`discover: ${spec.methods.length} methods`)
+const served = spec.methods.some((method) => method.name === 'runs.list')
+console.log(`discover: runs.list is ${served ? '' : 'not '}served`)
 
 const runs = await call('runs.list', { workspace, limit: 5 })
 console.log(`runs: ${runs.total} epics in ${workspace}`)
@@ -167,7 +168,7 @@ node client.mjs
 
 ```text
 hello: hmz 0.0.0, protocol 4.14.0, device local
-discover: 156 methods
+discover: runs.list is served
 runs: 0 epics in /Users/alex/shop
 event: welcome
 event: clients
@@ -220,7 +221,7 @@ SHOP_SECRET=<the secret> node client.mjs tcp://studio:41817 /home/alex/shop
 
 ```text
 hello: hmz 0.0.0, protocol 4.14.0, device shop-client
-discover: 156 methods
+discover: runs.list is served
 runs: 0 epics in /home/alex/shop
 event: welcome
 event: clients
