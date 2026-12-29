@@ -21,7 +21,7 @@ every matched item 1-to-1, each a check of the name below:
 
 | Task | Runs | Selected when the change touched |
 | --- | --- | --- |
-| `static` | every pre-commit hook, the specs of `protocol/` through their validators, and the wheel and sdist of every PyPI package but `hmz-daemon` checked with `twine` | always |
+| `static` | every pre-commit hook, the specs of `protocol/` through their validators, the wheel and sdist of every PyPI package but `hmz-daemon` checked with `twine`, and [what the locks name](#dependencies) | always |
 | `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/` or `packages/hmz/pyproject.toml` |
 | `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui` | each pure/lightweight Python package's unit (and package-integration, for `hmz-cli`) tests | that package or what its tests import |
 | `hmz-web` | `hmz-web` Python unit tests, browser ES module tests (`node --test`), and vendored bundle verification (`pnpm build`) | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, or `protocol/daemon/openrpc.json` |
@@ -62,6 +62,35 @@ every filter against test imports). A change to `.github/scripts/ci-run-task.sh`
 touching 3,000+ files runs all PR checks. Every other file of `.github/scripts` is named in the filter
 of what it runs or of its tests, which the same test holds. `dispatch` fails if any suite lacks a filter or any
 filter lacks a suite.
+
+## Dependencies
+
+`static` runs `.github/scripts/dependencies.sh` in both workflows, which reads the locks, builds nothing,
+and holds them to `deny.toml` with [cargo-deny](https://embarkstudios.github.io/cargo-deny/):
+
+| What it looks at | On a pull request | Every night, on `release/*` and before a release |
+| --- | --- | --- |
+| the licence of each crate of `Cargo.lock`, that each is from crates.io, and that no version is `*` | fails | fails |
+| advisories on the crates, unmaintained ones among them, and versions that were yanked | warns | fails |
+| advisories on the packages of `uv.lock`, by `uv audit` | warns | fails |
+
+An advisory is published when it is, and is no fault of a pull request that was open that day: `main` turns
+red the night after, and a release waits. Then, by a pull request on `main`:
+
+- take a version without it: `cargo update -p <crate>`, or `uv lock --upgrade-package <package>`;
+- or, where there is none yet, or it does not reach this code, or the update has to wait, add a line to
+  `ignore` in `deny.toml`, with its id, a reason that somebody else can check, and what the line goes with.
+  For a Python package, that is `ignore` of `[tool.uv.audit]` in `pyproject.toml`, with the reason in a
+  comment.
+
+A line of `deny.toml` that nothing meets any more is warned of: delete it. The pnpm locks are left to
+Dependabot, whose alerts cover them.
+
+What a release is built with is held by hash as well: `release-build.sh toolchain` takes Zig and
+`cargo-zigbuild` from PyPI by `sha256`, so raise a version there together with its hashes, from
+`https://pypi.org/pypi/<name>/<version>/json`. The image of the container of `e2e/machines` is
+pulled by the digest in `tests/e2e/machines/Dockerfile`, which Dependabot raises. A swarm asks the registry
+for the tag itself, so its task may be of a newer one.
 
 ## `full-check.yml` (`dispatch` → `run` → `analyze`)
 
@@ -169,7 +198,7 @@ built from, and a run that hits a cache writes nothing:
   `uv run pytest packages/<pkg>/tests/integration`, or `uv run pytest tests/integration/test_<topic>_*.py`,
   or reproduce the exact CI command with `.github/scripts/ci-run-task.sh run <task>`.
 - `static` prints the diff each hook wants: run `uv run pre-commit run --all-files`, commit
-  what it changed, and push.
+  what it changed, and push. For the dependencies run `.github/scripts/dependencies.sh`.
 - `hmz-daemon`, `hmz-daemon/alone` and `hmz-daemon/differential` run between them what
   `cargo test -p hmz-wire -p hmz-daemon` runs. The first goes through `.github/scripts/side_by_side.py`:
   most of its test executables wait for processes, so several run at once, and each is printed whole
