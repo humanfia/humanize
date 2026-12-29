@@ -766,7 +766,7 @@ pub fn temporary() -> PathBuf {
 /// The machine directory, without creating it when drawing a fence.
 pub(crate) fn machine_path() -> PathBuf {
     let user = nix::unistd::getuid().as_raw();
-    match running(user) {
+    match running() {
         Some(run) => run.join("hmz"),
         None => temporary().join(format!("hmz-{user}")),
     }
@@ -882,11 +882,18 @@ pub fn machine() -> io::Result<PathBuf> {
     Ok(mine)
 }
 
-/// `XDG_RUNTIME_DIR`, where it names an absolute directory of this user's.
-fn running(uid: u32) -> Option<PathBuf> {
-    let said = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+/// `XDG_RUNTIME_DIR`, where it names one ([`runtime`]).
+fn running() -> Option<PathBuf> {
+    runtime(std::env::var_os("XDG_RUNTIME_DIR")?.into())
+}
+
+/// `said`, as an `XDG_RUNTIME_DIR` says it, where it names a runtime directory: an absolute
+/// directory of this user's, any link followed. The fences put up here go by this too, which
+/// keep out the machine directory in it.
+pub(crate) fn runtime(said: PathBuf) -> Option<PathBuf> {
     let found = fs::metadata(&said).ok()?;
-    (said.is_absolute() && found.is_dir() && found.uid() == uid).then_some(said)
+    let ours = found.is_dir() && found.uid() == nix::unistd::getuid().as_raw();
+    (said.is_absolute() && ours).then_some(said)
 }
 
 /// `shlex.quote` on bytes: the word itself where it is only `[A-Za-z0-9_@%+=:,./-]`, `''` for
