@@ -529,6 +529,26 @@ def test_a_chat_is_drawn_as_a_chat_apps_session(project: Path, engine: str) -> N
         assert _box(page, "[data-hmz=say]")["width"] >= 480
 
 
+def test_what_is_typed_before_a_chats_commands_are_read_is_offered_them_once_they_are(
+    project: Path, engine: str
+) -> None:
+    wire, held = _wired()
+    read = {"entries": _ENTRIES, **held}
+    wire.faked["chat.commands"] = lambda _: None
+    with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
+        _chats(page, wire)
+        say = page.locator("[data-hmz=say] textarea")
+        offered = page.locator("[data-hmz=completions]")
+        say.fill("/mod")
+        # Its host has not said its commands yet: no name hmz keeps starts so.
+        expect(offered).to_be_hidden()
+        wire.answer(page, "chat.commands", read)
+        # Nothing more is typed.
+        expect(offered.locator(".complete-name")).to_have_text(["/model"])
+        expect(say).to_have_value("/mod")
+        expect(say).to_be_focused()
+
+
 def test_a_flows_epic_keeps_its_bar_its_tabs_and_its_words(
     project: Path, engine: str
 ) -> None:
