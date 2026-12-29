@@ -27,13 +27,13 @@ from weakref import WeakKeyDictionary
 from rich.markup import escape
 from textual import on, work
 from textual.binding import Binding
-from textual.screen import Screen
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia, stored
 from hmz.tui._internal.model.verses import plain
 from hmz.tui._internal.words import t
+from hmz.tui.closing import Closes
 from hmz.tui.pick.calls import LOCAL_DAEMON
 from hmz.tui.pick.runs import (
     Exporting,
@@ -163,7 +163,7 @@ def _drawn(one: Moving) -> str:
     return f"[$primary]{humanfia.POINT}[/] {escape(one.doing)}  {bar}  {seconds}"
 
 
-class Transfer(Screen[None]):
+class Transfer(Closes[None]):
     """A page a transfer is started from, and every transfer the interface has is read on."""
 
     DEFAULT_CSS = """
