@@ -918,6 +918,44 @@ fn req_daemon_042_a_driver_comes_from_wherever_it_is_said_to_be() {
     }
 }
 
+/// REQ-DAEMON-042: a driver of either kind is installed at the branch its source names, whatever else
+/// has a name that ends so, and refused where the repository has no ref of that name.
+#[test]
+fn req_daemon_042_a_driver_is_installed_at_the_ref_its_source_names() {
+    let home = Home::new();
+    let mut client = home.client();
+    for kind in ["env", "harness"] {
+        let repository = home.at(kind);
+        own(&repository, kind, "one", "");
+        put(&repository.join("version"), "main");
+        git(&repository, &["init", "--quiet", "--initial-branch=main"]);
+        git(&repository, &["add", "--all"]);
+        git(&repository, &["commit", "--quiet", "-m", "x"]);
+        git(&repository, &["tag", "x"]);
+        git(&repository, &["checkout", "--quiet", "-b", "tags/x"]);
+        put(&repository.join("version"), "branch");
+        git(&repository, &["commit", "--quiet", "--all", "-m", "y"]);
+        git(&repository, &["checkout", "--quiet", "main"]);
+        let mut installs = |of: &str| {
+            let source = format!("git+file://{}@{of}", repository.display());
+            let method = format!("{kind}drivers.install");
+            client.call(&method, json!({ "source": source }))
+        };
+        let copy = home.data(&format!("{kind}drivers/one"));
+        for of in ["origin/main", "origin/tags/x", "main~0", "@"] {
+            let why = format!("@{of} could not be fetched: there is no such ref");
+            refused(&installs(of), 400, &why);
+            assert!(!copy.exists(), "{of}");
+        }
+        for (of, version) in [("tags/x", "branch"), ("refs/tags/x", "main")] {
+            let said = installs(of);
+            assert!(said.get("result").is_some(), "{said}");
+            let is = std::fs::read_to_string(copy.join("version")).unwrap();
+            assert_eq!(is, version, "{of}");
+        }
+    }
+}
+
 /// REQ-DAEMON-047: a driver of a repository nothing protects on its way here is refused by the
 /// scheme that names it, with nothing asked of its host and nothing installed.
 #[test]
