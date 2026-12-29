@@ -143,7 +143,7 @@ Set `host` or `alias`. Configured fields override your ssh config.
 | `port` | integer | `0` | Port, 0 to 65535. `0` uses the config's port or 22. |
 | `identity_file` | string | `""` | Path to the private key. |
 | `proxy_jump` | string | `""` | Jump host or hosts. |
-| `options` | map | `{}` | Extra ssh options passed as `-o KEYWORD=VALUE`. Cannot include `F`, `HostName`, `User`, `Port`, `IdentityFile`, or `ProxyJump`: use the fields. |
+| `options` | map | `{}` | Extra ssh options passed as `-o KEYWORD=VALUE`. Cannot include `F`, `HostName`, `User`, `Port`, `IdentityFile`, or `ProxyJump`: use the fields. In an option that takes several words, such as `UserKnownHostsFile`, a word that holds a space goes in single quotes. |
 | `alias` | string | `""` | The `Host` entry imported from an ssh config. `ssh` resolves it through that config. |
 | `config` | string | `""` | Path to the source ssh config file, if not the default. |
 | `path` | list | `[]` | Extra directories put ahead of the host's resolved `PATH` when locating and running native CLIs, each absolute or under `~/`, without `:`. |

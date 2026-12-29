@@ -11,6 +11,8 @@ import pytest
 
 import hmz.sdk
 from hmz.cli import main, tree
+from hmz.sdk.families.epics import Epics
+from hmz.sdk.families.hosts import Hosts
 
 
 @pytest.fixture
@@ -43,6 +45,32 @@ def _told(attached: mock.MagicMock, *messages: dict[str, Any]) -> None:
 
     attached.next.side_effect = tells
     attached.__iter__.side_effect = lambda: iter(messages)
+
+
+def test_starting_as_an_idle_host_closes_starts_on_the_next(
+    client: mock.MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """openrpc.json, `info.description`: a host that had closed took nobody on."""
+    monkeypatch.setattr("time.sleep", mock.Mock())
+    asked: list[str] = []
+
+    def answers(method: str, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        asked.append(method)
+        if asked == ["epic.attach"]:
+            why = "this host has closed"
+            raise hmz.sdk.Refused(why, code=409, data={"lost": True})
+        if method == "epic.attach":
+            return {"sub": "s1", "client": "c1", "workspace": "/w", "slot": ""}
+        return {"run": 1, "workspace": "/w", "slot": "", "attempt": "a1b2c3d4"}
+
+    client.call.side_effect = answers
+    client.epics = Epics(client)
+
+    assert main(["run", "start", "goal", "win", "-w", "/w"]) == 0
+    assert asked[:3] == ["epic.attach", "epic.attach", "epic.start"]
+    assert "Epic 1 started in /w." in capsys.readouterr().out
 
 
 def test_starting_says_what_the_line_gave_and_returns_at_once(
@@ -182,19 +210,48 @@ def test_a_start_refused_leaves_the_roles_as_they_were(
     attached.afk.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "met",
+    [
+        [],
+        [hmz.sdk.Refused("this host has closed", code=409, data={"lost": True})],
+    ],
+    ids=["none is held", "it closes as it is attached to"],
+)
 def test_a_command_but_start_attaches_only_to_a_host_that_is_held(
-    client: mock.MagicMock, capsys: pytest.CaptureFixture[str]
+    client: mock.MagicMock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    met: list[hmz.sdk.Refused],
 ) -> None:
-    client.hosts.status.side_effect = hmz.sdk.Refused(
-        "no runs are held in /w", code=404
-    )
+    monkeypatch.setattr("time.sleep", mock.Mock())
+    client.epics = Epics(client)
+    client.hosts = Hosts(client)
 
     for line in (["say", "hello"], ["stop"], ["attach"], ["board"], ["afk"]):
+        asked: list[str] = []
+        closing = list(met)
+
+        def answers(
+            method: str,
+            *_args: Any,
+            asked: list[str] = asked,
+            closing: list[hmz.sdk.Refused] = closing,
+            **_kwargs: Any,
+        ) -> dict[str, Any]:
+            asked.append(method)
+            if method == "hosts.status" and not closing:
+                raise hmz.sdk.Refused("no runs are held in /w", code=404)
+            if method == "epic.attach":
+                raise closing.pop()
+            return {}
+
+        client.call.side_effect = answers
         assert main(["run", *line, "-w", "/w"]) == 1
         assert capsys.readouterr().err == (
             f"hmz run {line[0]}: no runs are held in /w\n"
         )
-    client.epics.attach.assert_not_called()
+        assert asked == ["hosts.status", "epic.attach"] * len(met) + ["hosts.status"]
 
 
 def test_a_board_not_told_before_the_host_lets_go_is_not_an_empty_one(
@@ -263,7 +320,7 @@ def test_attaching_to_a_host_with_no_epic_going_says_so_and_ends(
     assert main(["run", "attach", "-w", "/w"]) == 0
 
     assert capsys.readouterr().err.splitlines()[-1] == "No epic is going here."
-    client.epics.attach.assert_called_once_with("/w", slot="", replay=True)
+    client.epics.attach.assert_called_once_with("/w", slot="", replay=True, start=False)
     attached.__exit__.assert_called_once()
 
 
@@ -284,7 +341,9 @@ def test_attaching_as_json_writes_each_message_a_line_until_the_end(
     said = capsys.readouterr()
     assert [json.loads(line) for line in said.out.splitlines()] == told
     assert said.err == ""
-    client.epics.attach.assert_called_once_with("/w", slot="", replay=False)
+    client.epics.attach.assert_called_once_with(
+        "/w", slot="", replay=False, start=False
+    )
 
 
 def test_a_host_that_lets_go_and_an_interrupt_end_the_following(
@@ -591,7 +650,9 @@ def test_quitting_closes_the_host_the_frontend_is_attached_to(
 
     assert main(["run", "quit", "-w", "/w", "--slot", "exec:ab"]) == 0
     assert capsys.readouterr().out == "Host closed.\n"
-    client.hosts.status.assert_called_once_with("/w", "exec:ab")
+    client.epics.attach.assert_called_once_with(
+        "/w", slot="exec:ab", replay=False, start=False
+    )
     attached.quit.assert_called_once_with()
 
     assert main(["run", "quit", "-w", "/w", "--slot", "exec:ab", "--json"]) == 0

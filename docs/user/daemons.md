@@ -34,7 +34,7 @@ hmz serve --listen tcp://0.0.0.0:41817
 hmz secret create laptop
 ```
 
-`create` prints the secret once, as 8 groups of 4 letters and digits joined by `-`, such as `k3vq-7m2a-…`. Copy it now: Humanize never shows it again. Make one secret for each machine or browser you let in, named for it, so that you can take one away without the others.
+`create` prints the secret once, as 8 groups of 4 letters and digits joined by `-`, such as `k3vq-7m2a-…`. Copy it now: Humanize never shows it again. Make one secret for each machine or browser you let in, named for it, so that you can take one away without the others. Whoever holds a secret can do on that machine what you can: see [Security](security.md#other-machines).
 
 | Command | What it does |
 | --- | --- |

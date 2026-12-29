@@ -1311,6 +1311,32 @@ def test_the_login_service_runs_as_it_is_written_last(
     assert ("restart" in doing) == (before == "older")
 
 
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_the_login_service_is_written_for_its_user_alone(
+    unit: Any, platform: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """hmz-service(1): it names what runs as the user at login, which nobody else may write.
+
+    One already there keeps the mode its user gave it.
+    """
+    del unit
+    at = tmp_path / "hmz-daemon.service"
+    if platform == "darwin":
+        monkeypatch.setattr(sys, "platform", platform)
+        monkeypatch.setenv("HOME", str(tmp_path))
+        agents = tmp_path / "Library" / "LaunchAgents"
+        at = agents / "ai.humanfia.hmz.daemon.plist"
+    was = os.umask(0)
+    try:
+        assert main(["service", "install"]) == 0
+        assert at.stat().st_mode & 0o7777 == 0o600
+        at.chmod(0o644)
+        assert main(["service", "install"]) == 0
+        assert at.stat().st_mode & 0o7777 == 0o644
+    finally:
+        os.umask(was)
+
+
 @pytest.mark.parametrize("ends", ["refused", "not run", "interrupted"])
 @pytest.mark.parametrize("step", ["daemon-reload", "enable", "restart"])
 def test_a_login_service_not_seen_to_start_anew_is_started_by_the_next_install(

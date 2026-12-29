@@ -34,6 +34,8 @@ class Asked(NamedTuple):
       failed: What to do with the refusal itself, or None.
       afar: The daemon of another machine and its workspace whose chat is asked, or None.
       late: Whether `then` and `refused` are for a screen that has gone on to another host too.
+      at: Where what is asked of no chat was asked from, or None where that is no matter: its
+        refusal is told a screen that has gone on from there as that of a chat is.
     """
 
     request: dict[str, Any]
@@ -43,6 +45,7 @@ class Asked(NamedTuple):
     failed: Callable[[Exception], object] | None = None
     afar: tuple[str, str] | None = None
     late: bool = False
+    at: Place | None = None
 
     @property
     def do(self) -> str:
@@ -72,12 +75,24 @@ class Requests:
         ] = {}
 
     def put(self, asked: Asked | Callable[[], object] | None) -> None:
-        """Puts in a request, something to be done in its turn, or None for no more."""
+        """Puts in a request, something to be done in its turn, or None for no more.
+
+        A request that what is done answers is asked there and then, before any other.
+        """
         self._waiting.put(asked)
 
     def began(self, place: Place) -> None:
         """Says a chat has begun: its host takes what it is asked, though it opens still."""
         self._waiting.put(place)
+
+    def held(self, place: Place, slot: str) -> None:
+        """Says a chat asked to start is held by another host, where what waits for it is said.
+
+        Args:
+          place: Where it was asked to start.
+          slot: The slot of the host holding it, of the same daemon and workspace.
+        """
+        self._waiting.put(lambda: self._holds(place, slot))
 
     def asks(self, does: Callable[[Asked], None]) -> None:
         """Asks each request put in, until there are no more.
@@ -90,7 +105,8 @@ class Requests:
             if isinstance(asked, Asked):
                 self._takes(asked, does)
             elif callable(asked):
-                asked()
+                if isinstance(then := asked(), Asked):
+                    self._takes(then, does)
             elif (by := self._opening.get(asked)) and by[0].do == "chat.start":
                 # Where it is moved it began long ago, and is told nothing until it has moved.
                 self._opened(asked, by[0], does)
@@ -123,6 +139,17 @@ class Requests:
                 self.put(lambda: self._opened(place, asked, does))
 
         threading.Thread(target=opens, daemon=True, name="humanize-opens").start()
+
+    def _holds(self, place: Place, slot: str) -> None:
+        """Has what waits for a chat asked of the host holding it."""
+        if (opening := self._opening.get(place)) is None:
+            return
+        opening[1][:] = [
+            one._replace(request={**one.request, "slot": slot})
+            if isinstance(one, Asked)
+            else one
+            for one in opening[1]
+        ]
 
     def _opened(self, place: Place, by: Asked, does: Callable[[Asked], None]) -> None:
         """Asks what waited for `by`, in order, where it is still waited for."""

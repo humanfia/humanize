@@ -12,6 +12,7 @@ use super::runs::{Driven, Run, Starting};
 use super::{Done, Host, No, State, members};
 use crate::aichan::role;
 use crate::chat::{self, FOLDED, Kind, RESERVED};
+use crate::hosts::CLOSED;
 use crate::lifecycle::logs;
 use crate::seam::run::{ChatChange, ChatSpec, Chatting, mono};
 use crate::session::lock;
@@ -181,7 +182,11 @@ impl Host {
             "at": super::runs::wall(),
         }));
         self.begins(starting, number, Driven::Chat(run.clone()), started)?;
-        let mut answer = members(json!({"run": number, "chat": self.named(number).await?}));
+        let named = match self.named(number).await? {
+            None if !ai => return Err(No::with(409, CLOSED)),
+            named => named.unwrap_or_default(),
+        };
+        let mut answer = members(json!({"run": number, "chat": named}));
         if said.get("remember") == Some(&json!(true)) {
             // Once the start is taken, so that one refused leaves the agent there was.
             let kept = chat::remember(&self.places, at.as_ref(), &checked.agent);
@@ -196,19 +201,19 @@ impl Host {
     }
 
     /// A chat started, by its name once it has one, however long its agent and its environment take
-    /// to open: there is nothing else to carry it on by. "" where it was stopped before that. One
-    /// that was refused ended before its record was made, and its start is refused with why.
-    async fn named(&self, number: u64) -> Result<String, No> {
+    /// to open: there is nothing else to carry it on by. None where its host was closed before that.
+    /// One that was refused ended before its record was made, and its start is refused with why.
+    async fn named(&self, number: u64) -> Result<Option<String>, No> {
         let mut spoke = lock(&self.state).spoke.subscribe();
         loop {
             if let Some(run) = lock(&self.state).held.get(&number) {
                 if let Some(at) = run.driven.running().at() {
                     let name = at.file_name().unwrap_or_default();
-                    return Ok(name.to_string_lossy().into_owned());
+                    return Ok(Some(name.to_string_lossy().into_owned()));
                 }
                 if !run.going {
                     let Some(why) = run.failed.clone() else {
-                        return Ok(String::new());
+                        return Ok(None);
                     };
                     let mut no = No::from(why);
                     no.code.get_or_insert(400);
@@ -218,7 +223,7 @@ impl Host {
                 }
             }
             if spoke.changed().await.is_err() {
-                return Ok(String::new());
+                return Ok(None);
             }
         }
     }

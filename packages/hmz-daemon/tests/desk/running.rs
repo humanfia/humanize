@@ -210,8 +210,8 @@ impl AgentSession for Idle {
     fn placement(&self) -> Option<Placement> {
         Some(self.0.lock().unwrap().clone())
     }
-    async fn natives(&self) -> Vec<NativeCommand> {
-        Vec::new()
+    async fn natives(&self) -> Result<Vec<NativeCommand>, Failure> {
+        Ok(Vec::new())
     }
     fn runs_at(&self) -> (String, String) {
         Default::default()

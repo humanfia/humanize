@@ -214,8 +214,8 @@ fn inv_daemon_002_secrets_are_made_replaced_and_removed() {
     assert_eq!(std::fs::read_to_string(file(&env)).unwrap(), "{}\n");
 }
 
-/// REQ-DAEMON-024: a secrets file that cannot be parsed is left byte for byte as it is by every
-/// call that would write it, admits no device, and lists none.
+/// REQ-DAEMON-024, REQ-DAEMON-076: a secrets file that cannot be parsed is left byte for byte as it
+/// is by every call that would write it, admits no device, and is said to be so where it is listed.
 #[test]
 fn req_daemon_024_a_broken_secrets_file_is_kept_and_admits_nobody() {
     let env = IsolatedEnv::new();
@@ -252,7 +252,10 @@ fn req_daemon_024_a_broken_secrets_file_is_kept_and_admits_nobody() {
             assert!(why.contains("secrets.json"), "{method}: {said}");
             assert!(std::fs::read(file(&env)).unwrap() == broken, "{shown}");
         }
-        assert_eq!(client.does("secrets.list", json!({})), json!([]), "{shown}");
+        let said = client.call("secrets.list", json!({}));
+        assert_eq!(said["error"]["code"], -32603, "{shown}: {said}");
+        let why = said["error"]["message"].as_str().unwrap_or_default();
+        assert!(why.contains("secrets.json"), "{shown}: {said}");
         assert!(closed(&mut device(&env, "phone")), "admitted by {shown}");
     }
 
@@ -267,9 +270,11 @@ fn req_daemon_024_a_broken_secrets_file_is_kept_and_admits_nobody() {
         return;
     }
     let said = client.call("secrets.generate", json!({"name": "tablet"}));
+    let listed = client.call("secrets.list", json!({}));
     let admitted = !closed(&mut device(&env, "phone"));
     may(0o600);
     assert!(said.get("error").is_some(), "{said}");
+    assert_eq!(listed["error"]["code"], -32603, "{listed}");
     assert!(!admitted);
     assert_eq!(std::fs::read_to_string(file(&env)).unwrap(), good);
 }

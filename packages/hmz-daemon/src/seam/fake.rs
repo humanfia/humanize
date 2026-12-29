@@ -446,8 +446,8 @@ impl AgentSession for FakeSession {
         Some(lock(&self.placement).clone())
     }
 
-    async fn natives(&self) -> Vec<NativeCommand> {
-        lock(&self.script.natives).clone()
+    async fn natives(&self) -> Result<Vec<NativeCommand>, Failure> {
+        Ok(lock(&self.script.natives).clone())
     }
 
     fn runs_at(&self) -> (String, String) {

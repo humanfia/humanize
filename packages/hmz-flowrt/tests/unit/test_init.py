@@ -116,3 +116,17 @@ def test_a_worker_its_script_starts_keeps_nothing_of_a_flow(tmp_path: Path) -> N
     )
 
     assert "True\n" in said.stdout + said.stderr
+
+
+def test_a_worker_imports_what_only_some_flows_need_no_sooner_than_they_do() -> None:
+    """Every start of a flow waits for whatever is imported before it."""
+    # Not `lzma`, though only what finds a flow names it: pydantic imports it by way of `zipfile`.
+    late = ("hmz.flows.hooks", "hmz.flows._internal.finding", "tarfile")
+    script = f"""
+import sys
+import hmz.flows.worker
+from hmz.flows._internal import client, engine, link, serving
+early = [one for one in {late!r} if one in sys.modules]
+assert not early, early
+"""
+    subprocess.run([sys.executable, "-Pc", script], check=True, timeout=60)

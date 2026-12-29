@@ -4,7 +4,7 @@
 mod chatting;
 mod common;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -83,4 +83,48 @@ fn req_daemon_025_an_attach_whose_answer_was_lost_says_so() {
     let said = home.client().call("epic.attach", at);
     assert_eq!(refused(&said), (409, "this host has closed".to_owned()));
     assert_eq!(said["error"]["data"], json!({"lost": true}));
+}
+
+/// openrpc.json, `epic.attach`: whoever attaches as the host of a workspace closes, once nobody is
+/// on it, either has it and keeps it or is refused with 409: nobody is taken on and let go of at
+/// once. Asked again, the workspace has a host.
+#[test]
+fn req_daemon_025_one_who_attaches_as_a_host_closes_has_it_or_is_refused() {
+    let home = Home::new();
+    let at = json!({"workspace": home.workspace()});
+    let (mut kept, mut late) = (0, 0);
+    let until = Instant::now() + Duration::from_secs(60);
+    while kept < 5 || late < 2 {
+        assert!(
+            Instant::now() < until,
+            "{kept} kept a host, {late} were late"
+        );
+        // The one who leaves has it look, twice a second, whether it is to close.
+        let mut first = home.client();
+        first.attaches(&at);
+        drop(first);
+        for _ in 0..200 {
+            let mut client = home.client();
+            let said = client.call("epic.attach", at.clone());
+            if said.get("error").is_some() {
+                assert_eq!(refused(&said), (409, "this host has closed".to_owned()));
+                late += 1;
+                client.attaches(&at);
+                break;
+            }
+            let sub = &said["result"]["sub"];
+            loop {
+                let told = client.next().expect("it is live");
+                assert_eq!(told["params"]["sub"], *sub, "{told}");
+                let kind = &told["params"]["message"]["type"];
+                assert_ne!(kind, "gone", "{told}");
+                if kind == "live" {
+                    break;
+                }
+            }
+            let status = client.does("hosts.status", at.clone());
+            assert!(status["attached"].as_u64().unwrap() >= 1, "{status}");
+            kept += 1;
+        }
+    }
 }

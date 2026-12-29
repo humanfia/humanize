@@ -108,6 +108,8 @@ mod tests {
 
     use tempfile::TempDir;
 
+    use super::super::described;
+    use super::super::known::Known;
     use super::*;
     use crate::plugins::{Kind, load_manifest};
 
@@ -167,7 +169,8 @@ mod tests {
     async fn one_that_does_not_say_what_it_is_is_waited_for_thirty_seconds() {
         let (held, plugin) = double(&["silent"]);
         let heard = || std::fs::read_to_string(held.path().join("heard.jsonl")).unwrap_or_default();
-        let told = tokio::spawn(super::super::described(plugin));
+        let known = Known::default();
+        let told = tokio::spawn(async move { described(&known, plugin).await });
         until("it was not asked", || heard().contains("driver.info")).await;
 
         passes(Duration::from_secs(28)).await;

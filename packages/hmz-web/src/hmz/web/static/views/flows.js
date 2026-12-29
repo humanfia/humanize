@@ -16,7 +16,7 @@
 import { call, given, hash, poll, refresh } from '../api.js'
 import { stays } from '../app.js'
 import { confirming } from '../confirm.js'
-import { acting, empty, fill, h, icon, iconButton, permitted, problem } from '../dom.js'
+import { acting, empty, fill, h, icon, iconButton, permitted, problem, runsAsYou } from '../dom.js'
 import { t } from '../i18n.js'
 import { entryOf, flowOf, harnessName, naming, verseName, versionName } from '../names.js'
 import { afterPress } from '../press.js'
@@ -266,6 +266,7 @@ export function mount(root, { query }) {
     const entries = entryOf(name) ? offered.filter((one) => flowOf(one.name) === whole && entryOf(one.name)) : []
     open(
       h('header', {}, h('div', {}, h('div', { class: 'kicker' }, installed ? `${verseName(installed.verse)} · ${installed.version}` : t('flow')), h('h2', {}, flow.name)), h('div', { class: 'row' }, actions)),
+      update ? runsAsYou() : null,
       flow.description ? h('p', { class: 'prose' }, flow.description) : null,
       h(
         'dl',
@@ -469,7 +470,7 @@ export function mount(root, { query }) {
       index.edited ? h('p', { class: 'note' }, t('Something is written into it: fetching resets it to what its repository says.')) : null,
       index.error ? h('p', { class: 'error', role: 'alert', 'data-hmz': 'verse-error' }, index.error) : null,
       index.flows.length
-        ? h('div', { class: 'releases', 'data-hmz': 'index' }, index.flows.map((one) => release(name, one, entered)))
+        ? [runsAsYou(), h('div', { class: 'releases', 'data-hmz': 'index' }, index.flows.map((one) => release(name, one, entered)))]
         : nothing(),
       skippedOf(index.skipped, (one) => one.at, 'verse-skipped'),
     )

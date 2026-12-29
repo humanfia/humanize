@@ -26,10 +26,9 @@ import platform
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, NamedTuple
+from typing import Any, Literal, NamedTuple, cast
 
-from pydantic import BaseModel, ConfigDict
-
+from hmz.drivers._internal.checked import Checked
 from hmz.drivers._internal.places import data, here
 from hmz.drivers.manifest import (
     EnvDriver,
@@ -75,7 +74,8 @@ DIRECTORIES: dict[DriverType, str] = {
 RECORD = ".installed.json"
 
 
-class Installed(BaseModel):
+@dataclass(frozen=True, slots=True)
+class Installed:
     """What one installed driver's record says it was installed from.
 
     Attributes:
@@ -86,8 +86,6 @@ class Installed(BaseModel):
       url: Where it came from: a URL, a path, or the flowverse's URL.
       path: The directory it was copied out of, inside the repository or the flowverse.
     """
-
-    model_config = ConfigDict(extra="ignore", frozen=True)
 
     id: str
     verse: str = ""
@@ -159,11 +157,21 @@ def builtin() -> Path:
 def record(at: Path) -> Installed | None:
     """What an installed driver's directory says it is, or None where it says nothing readable."""
     try:
-        return Installed.model_validate(
-            json.loads((at / RECORD).read_text(encoding="utf-8"))
-        )
+        held: object = json.loads((at / RECORD).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
+    if not isinstance(held, dict):
+        return None
+    said = Checked(cast("dict[str, Any]", held))
+    installed = Installed(
+        id=said.required("id"),
+        verse=said.text("verse"),
+        version=said.text("version", "current"),
+        commit=said.text("commit"),
+        url=said.text("url"),
+        path=said.text("path"),
+    )
+    return None if said.wrong else installed
 
 
 def places(kind: DriverType, shipped: Path) -> list[tuple[Origin, Path, str]]:

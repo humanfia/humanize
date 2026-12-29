@@ -49,6 +49,11 @@ directory. The directory decides when a test runs; there is no marker to write.
   which says what the Rust one is to do. `tests/support/due.tsv` names the tests the Rust daemon
   does not pass yet, each expected to fail: one that passes fails the run until its row is taken
   out, which `--settle` does.
+- What the daemon costs is measured by hand, on Linux, and by no check: in
+  `packages/hmz-daemon/tests/differential/`, `soak.py` says what grows over many rounds, `load.py`
+  what many epics, chats and clients take and hold, and `short.py` how long a short flow takes on
+  two daemons, such as two builds or the Python one and this checkout's. Each says at its top how
+  it is run. Compare memory by PSS, which counts a page that processes share once, and not by RSS.
 - A new package unit directory under `packages/<pkg>/tests/unit/` needs a `unit-<pkg>` filter in
   the `dispatch` job of `.github/workflows/pr-check.yml` and an entry in `full-check.yml`'s
   `RUNTIMES` map. A new package integration directory under `packages/<pkg>/tests/integration/`
@@ -81,3 +86,40 @@ directory. The directory decides when a test runs; there is no marker to write.
   `~/.codex/auth.json` or `~/.claude/.credentials.json` in a container or temporary home signs
   your machine out. Run the CLI as local, or mount its own home where it is. The run fails if
   a temporary directory holds such a token.
+
+## The port ledger
+
+The daemon was a Python program before it was a Rust one.
+`packages/hmz-daemon/tests/port-ledger.tsv` says what became of each test there was at commit
+`3c92922b0`: a row a file, with these columns.
+
+| Column | Says |
+| --- | --- |
+| `file at 3c92922b0` | the file of tests, by its path then |
+| `tests` | how many test functions it had |
+| `state` | one of the three below |
+| `now in` | the files that hold its tests now, some with the one test in them that does (`file::test`) |
+| `gone` | how many of its tests have a subject that is no more, so that nothing is left to hold |
+| `not ported` | how many have a subject that is still there and that nothing holds: a loss |
+| `which` | which tests those are, and what holds some of the others |
+
+| State | Means |
+| --- | --- |
+| `restored` | each test that is not gone is there under its old name, in a file of `now in` |
+| `ported` | what the tests held is held, but some of it by tests of other names, or in Rust |
+| `gone` | every test of the file is gone |
+
+`which` holds up to three kinds of part, with `; ` between two:
+
+- `gone, for <why>: <test> <test>`, and `not ported: <test> <test>`. The columns count these names.
+  A test with words in brackets behind it is not counted: only the part the brackets name is
+  gone, or the rest is held as they say.
+- `held: <test> by <what>, <test> by <what> and <what>`, where what holds it is `<file>::<test>`,
+  the file by the end of its path, a recorded scene (`<scene>.json`), or a test of one of the files
+  of `now in`. A row need not name
+  every test that has another name now: `now in` has the files to look in.
+
+`tests/integration/test_core_port_ledger.py` fails when a file or a test that a row names is not
+there, or a count is not that of the names. So a test that is renamed or moved takes its row along.
+It does not read the old commit: whether a row counts and names what its file had is for whoever
+changes the row to see.

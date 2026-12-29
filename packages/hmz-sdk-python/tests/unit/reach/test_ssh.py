@@ -21,7 +21,11 @@ from tests.support.homes import setting
         ((), ()),
         ((("F", "/cfg"),), ("-F", "/cfg")),
         ((("Port", "2"), ("User", "me")), ("-o", "Port=2", "-o", "User=me")),
-        ((("ProxyCommand", "nc %h %p"),), ("-o", 'ProxyCommand="nc %h %p"')),
+        (
+            (("ProxyCommand", "nc %h %p"), ("IdentityFile", "/a/id two")),
+            ("-o", "ProxyCommand=nc %h %p", "-o", 'IdentityFile="/a/id two"'),
+        ),
+        ((("identityfile", "/a/id two"),), ("-o", 'identityfile="/a/id two"')),
     ],
 )
 def test_ssh_options_become_flags_in_order(

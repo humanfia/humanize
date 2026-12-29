@@ -13,7 +13,6 @@ from rich.markup import escape
 from textual import on, work
 from textual.binding import Binding
 from textual.containers import Horizontal
-from textual.screen import Screen
 from textual.widgets import OptionList, Static, TextArea
 from textual.widgets.option_list import Option
 
@@ -21,6 +20,7 @@ from hmz.tui._internal.model.board import ANYONE, FLOW
 from hmz.tui._internal.model.figures import lasting, money, short, thousands
 from hmz.tui._internal.model.watching import Shape
 from hmz.tui._internal.words import t
+from hmz.tui.closing import Closes
 from hmz.tui.pick.agents import _IDLE, _WORKING, reads
 from hmz.tui.pick.flowsetup import setting
 from hmz.tui.pick.marks import _DOT, _INDENT, _LABEL
@@ -205,7 +205,7 @@ class _Row(NamedTuple):
     landing: bool = True
 
 
-class Monitoring(Screen[str | None]):
+class Monitoring(Closes[str | None]):
     """The run, drawn full screen: a node per agent, opened out to its sessions, and the board.
 
     The graph is the screen. What somebody comes here for is the shape of the run and where it
@@ -341,8 +341,6 @@ class Monitoring(Screen[str | None]):
         self._places: dict[str, Placed] = {}
         #: The run a session at a time, taken where the run an agent at a time was.
         self._by_session = Shape({}, frozenset(), {})
-        #: Whether this has answered already, and is on its way down to a log.
-        self._left = False
         #: Whether the run is drawn as a list rather than as a graph, which `ctrl+t` turns.
         self._listed = listed
         #: The agents opened out, which space and a click change.
@@ -479,14 +477,11 @@ class Monitoring(Screen[str | None]):
         """Goes down to a log, once however many times it is asked for.
 
         A double click is two clicks, and the second of them may land before the first has
-        taken this screen away: a second answer to it would pop whatever is under it.
+        taken this screen away: the first is the answer.
 
         Args:
           reading: The view to read, or None for the one that was being read.
         """
-        if self._left:
-            return
-        self._left = True
         self.dismiss(reading)
 
     def action_exomyth(self) -> None:

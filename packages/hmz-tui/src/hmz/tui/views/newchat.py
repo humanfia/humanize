@@ -24,12 +24,12 @@ from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.geometry import Offset
 from textual.message import Message
-from textual.screen import Screen
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
 from hmz.tui._internal.words import t
+from hmz.tui.closing import Closes
 from hmz.tui.pick.calls import apart
 from hmz.tui.shell import Hints, View
 
@@ -59,6 +59,7 @@ from .chips import (
 if TYPE_CHECKING:
     from textual import events
     from textual.app import App, ComposeResult
+    from textual.screen import Screen
 
 __all__ = ["VIEWS", "Chip", "NewChat", "opens"]
 
@@ -126,7 +127,7 @@ class Chip(Static, can_focus=True):
         self.post_message(self.Pressed(self))
 
 
-class NewChat(Screen[None]):
+class NewChat(Closes[None]):
     """The New chat page: chips, the first message, and what waits on its person."""
 
     DEFAULT_CSS = """

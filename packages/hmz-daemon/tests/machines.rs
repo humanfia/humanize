@@ -4,7 +4,7 @@ mod common;
 
 use std::os::unix::fs::PermissionsExt;
 
-use common::{DaemonGuard, IsolatedEnv, RpcClient, contract};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, contract, double};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
@@ -676,6 +676,59 @@ fn req_daemon_008_drivers_are_described() {
     }
     assert!(all.iter().all(|one| one["id"] != "local"));
     assert_eq!(lab.client.does("runtimes.drivers", json!({})), said);
+}
+
+/// REQ-DAEMON-008, REQ-DAEMON-016: what a driver said it is is answered on without another process
+/// of it, until a file of its package is another; one that could not say is asked at every call.
+#[test]
+fn req_daemon_016_an_env_driver_is_asked_once_what_it_is() {
+    let env = IsolatedEnv::new();
+    let (at, asked) = (
+        env.data.join("hmz/envdrivers/toy"),
+        env.tmp.path().join("heard"),
+    );
+    std::fs::create_dir_all(&at).unwrap();
+    let manifest = format!(
+        "format = \"1\"\ntype = \"env-driver\"\nid = \"toy\"\nname = \"Toy\"\n\
+         [exec]\ncommand = [\"python3\", {}]\n",
+        json!(double("driver").join("driver.py"))
+    );
+    std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+    let says = |said: &Value| std::fs::write(at.join("says.json"), said.to_string()).unwrap();
+    says(&json!({}));
+    let mut command = env.cmd();
+    command.env("HMZ_TEST_HEARD", &asked);
+    let _daemon = env.spawns(command);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let mut toy = || {
+        let said = client.does("machines.drivers", json!({}));
+        let all = said["env_drivers"].as_array().unwrap();
+        let toy = all.iter().find(|one| one["id"] == "toy").unwrap();
+        let heard = std::fs::read_to_string(&asked).unwrap();
+        let hellos = heard.lines().filter(|one| *one == "toy driver.hello");
+        (toy.clone(), hellos.count())
+    };
+
+    let (first, hellos) = toy();
+    assert_eq!((&first["error"], hellos), (&json!(""), 1), "{first}");
+    assert_eq!(toy(), (first.clone(), 1));
+
+    let schema = json!({ "type": "object", "properties": { "host": { "type": "string" } } });
+    let info = json!({ "id": "toy", "config_schema": schema, "capabilities": ["discover"] });
+    says(&json!({ "driver.info": { "answer": info } }));
+    for _ in 0..2 {
+        let (edited, hellos) = toy();
+        assert_eq!((&edited["schema"], hellos), (&schema, 2), "{edited}");
+        assert_eq!(edited["discovers"], true);
+    }
+
+    says(&json!({ "driver.info": { "refuse": ["EnvUnavailable", "Not now."] } }));
+    for asked in [3, 4] {
+        let (refused, hellos) = toy();
+        assert_eq!((&refused["schema"], hellos), (&Value::Null, asked));
+        assert_eq!(refused["error"], "Not now.");
+    }
 }
 
 proptest! {

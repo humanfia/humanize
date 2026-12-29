@@ -57,7 +57,7 @@ impl Kind {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExecSpec {
     pub command: Vec<String>,
     #[serde(rename = "exec-command", default)]
@@ -113,7 +113,7 @@ pub fn left_to_the_flow(spec: &FlowSpec, is_given: impl Fn(&str) -> bool) -> BTr
     all.filter(|one| is_of_a_machine(one)).cloned().collect()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginManifest {
     /// `0` for a Python driver, or `1` for a program that speaks the driver's contract.
     pub format: String,
@@ -293,9 +293,10 @@ pub fn discover_plugins(places: &Places, kind: Kind) -> BTreeMap<String, Discove
     found
 }
 
-/// Does what opens archives and reads whole packages where whoever asks may be a thread that serves,
-/// whose other work is taken over meanwhile.
-fn waited<T>(does: impl FnOnce() -> T) -> T {
+/// Does what waits for the disk or for a program, as opening archives, reading whole packages, an
+/// fsync or looking for a Python do, where whoever asks may be a thread that serves, whose other work
+/// is taken over meanwhile.
+pub(crate) fn waited<T>(does: impl FnOnce() -> T) -> T {
     use tokio::runtime::{Handle, RuntimeFlavor};
     match Handle::try_current().map(|one| one.runtime_flavor()) {
         Ok(RuntimeFlavor::MultiThread) => tokio::task::block_in_place(does),
@@ -324,12 +325,12 @@ pub struct Launch {
 pub fn launch(plugin: &DiscoveredPlugin) -> Result<Launch, String> {
     let Some(exec) = &plugin.manifest.exec else {
         return Ok(Launch {
-            program: python()?.program,
+            program: waited(python)?.program,
             args: ["-Pm", "hmz.drivers"].map(str::to_owned).into(),
             cwd: None,
         });
     };
-    let (program, args) = started(&plugin.root, &exec.command)?;
+    let (program, args) = waited(|| started(&plugin.root, &exec.command))?;
     Ok(Launch {
         program,
         args,

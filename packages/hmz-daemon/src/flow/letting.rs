@@ -7,6 +7,7 @@ use super::calls::REAP;
 use super::epic::Epic;
 use super::tree::{Call, Releasable};
 use crate::lifecycle::logs;
+use crate::plugins::waited;
 use crate::session::lock;
 
 impl Epic {
@@ -91,8 +92,10 @@ impl Epic {
             }
         }
         self.changed();
+        // Whoever has that lock may be waiting for the disk.
+        let none_turns = || waited(|| *lock(&self.turning) == 0);
         tokio::select! {
-            () = self.are_reaped(|| *lock(&self.turning) == 0) => {}
+            () = self.are_reaped(none_turns) => {}
             () = self.parts.clock.sleep(REAP) => {
                 logs("cleaning up after a run took longer than 30 s");
             }

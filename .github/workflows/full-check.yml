@@ -365,6 +365,7 @@ jobs:
         if: ${{ matrix.needs_uv }}
         with:
           python-version: "3.13"
+          save-cache: ${{ github.ref == 'refs/heads/main' }}
 
       - name: uv sync
         if: ${{ matrix.needs_uv }}
@@ -398,6 +399,7 @@ jobs:
         if: ${{ matrix.needs_rust }}
         with:
           shared-key: ${{ matrix.rust_cache_key }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: coganchor-built

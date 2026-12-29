@@ -101,16 +101,12 @@ impl Conversations {
             Err(why) if why.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             said => said.with_context(cannot)?,
         };
-        let said: Option<Vec<Value>> = serde_yaml_ng::from_str(&said).with_context(cannot)?;
+        let said: Option<Vec<Value>> = crate::yaml::read(&said).with_context(cannot)?;
         Ok(said.unwrap_or_default())
     }
 
-    /// Every conversation, in the order made.
-    pub fn all(&self) -> Vec<Entry> {
-        self.kept().unwrap_or_default()
-    }
-
-    fn kept(&self) -> anyhow::Result<Vec<Entry>> {
+    /// Every conversation, in the order made, or why they cannot be read.
+    pub fn all(&self) -> anyhow::Result<Vec<Entry>> {
         let held = self.read(KEPT)?.into_iter();
         let held = held.filter_map(|one| match one {
             Value::Object(one) => Some(one),
@@ -121,7 +117,7 @@ impl Conversations {
     }
 
     pub fn of(&self, slot: &str) -> Option<Entry> {
-        let mut held = self.all().into_iter();
+        let mut held = self.all().ok()?.into_iter();
         held.find(|one| text(one, "slot") == slot)
     }
 
@@ -135,7 +131,7 @@ impl Conversations {
 
     /// The chat of every conversation that has one, kept or forgotten, by its name.
     pub fn records(&self) -> anyhow::Result<Vec<String>> {
-        let kept = self.kept()?;
+        let kept = self.all()?;
         let kept = kept.iter().map(|one| text(one, "record").to_owned());
         let forgotten = self.read(FORGOTTEN)?.into_iter();
         let forgotten = forgotten.filter_map(|one| one.as_str().map(str::to_owned));
@@ -146,7 +142,7 @@ impl Conversations {
     /// As many of them as can be read: what is forgotten stays hidden where what is kept cannot
     /// be read, and the other way about.
     pub fn hidden(&self) -> Vec<String> {
-        let kept = self.all().into_iter();
+        let kept = self.all().unwrap_or_default().into_iter();
         let kept = kept.map(|one| text(&one, "record").to_owned());
         let forgotten = self.read(FORGOTTEN).unwrap_or_default().into_iter();
         let forgotten = forgotten.filter_map(|one| one.as_str().map(str::to_owned));
@@ -162,7 +158,7 @@ impl Conversations {
     /// directory of its own.
     pub fn made(&self, said: Entry) -> anyhow::Result<Entry> {
         let _alone = lock(&self.writing);
-        let mut held = self.kept()?;
+        let mut held = self.all()?;
         let next = held.iter().map(ident).max().unwrap_or(0) + 1;
         let now = utc_stamp();
         let mut made = Entry::new();
@@ -181,7 +177,7 @@ impl Conversations {
     /// Writes down what changed of a conversation, where it is not forgotten.
     pub fn changed(&self, slot: &str, said: Entry) -> anyhow::Result<()> {
         let _alone = lock(&self.writing);
-        let mut held = self.kept()?;
+        let mut held = self.all()?;
         let Some(one) = held.iter_mut().find(|one| text(one, "slot") == slot) else {
             return Ok(());
         };
@@ -193,7 +189,7 @@ impl Conversations {
     /// none is written down yet.
     pub fn forgot(&self, slot: &str, record: &str) -> anyhow::Result<()> {
         let _alone = lock(&self.writing);
-        let mut held = self.kept()?;
+        let mut held = self.all()?;
         let Some(at) = held.iter().position(|one| text(one, "slot") == slot) else {
             return Ok(());
         };
@@ -257,7 +253,7 @@ mod tests {
     fn conversations_are_kept_one_after_another_and_forgotten_for_good() {
         let root = tempfile::tempdir().unwrap();
         let kept = Conversations::within(root.path().join("ai/m"));
-        assert!(kept.all().is_empty());
+        assert!(kept.all().unwrap().is_empty());
         let first = kept
             .made(entry(
                 json!({"title": "no: \"é\"\n\u{7f}\u{1f600}\\", "slot": "ai:1"}),
@@ -267,7 +263,7 @@ mod tests {
             .made(entry(json!({"title": "2001-01-01", "slot": "ai:2"})))
             .unwrap();
         assert_eq!((ident(&first), ident(&second)), (1, 2));
-        assert_eq!(kept.all(), [first.clone(), second.clone()]);
+        assert_eq!(kept.all().unwrap(), [first.clone(), second.clone()]);
         assert!(kept.scratch(1).is_dir());
         let mode = |at: PathBuf| std::fs::metadata(at).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(kept.at.join(KEPT)), 0o600);
@@ -281,7 +277,7 @@ mod tests {
         kept.forgot("ai:1", "another").unwrap();
         kept.forgot("ai:2", "named-late").unwrap();
         kept.forgot("ai:2", "again").unwrap();
-        assert!(kept.all().is_empty() && !kept.scratch(1).exists());
+        assert!(kept.all().unwrap().is_empty() && !kept.scratch(1).exists());
         // Still hers, though there is no conversation.
         assert_eq!(kept.records().unwrap(), ["a-chat", "named-late"]);
         // One that cannot be read hides nothing less of the other.
@@ -296,7 +292,7 @@ mod tests {
         #[test]
         fn whatever_is_said_is_read_back(said in proptest::collection::vec("(?s).*", 0..4)) {
             let held: Vec<Value> = said.iter().map(|one| json!({"title": one, "id": 7})).collect();
-            let read: Vec<Value> = serde_yaml_ng::from_str(&yaml(&held)).unwrap();
+            let read: Vec<Value> = crate::yaml::read(&yaml(&held)).unwrap();
             proptest::prop_assert_eq!(read, held);
         }
     }
@@ -314,9 +310,9 @@ mod tests {
             (ident(&one), text(&one, "created")),
             (3, "2026-01-02T03:04:05Z")
         );
-        assert_eq!(kept.all().len(), 1);
+        assert_eq!(kept.all().unwrap().len(), 1);
         std::fs::write(root.path().join(KEPT), "a: [").unwrap();
-        assert!(kept.all().is_empty());
+        assert!(kept.all().is_err());
         // And never written over.
         assert!(kept.made(Entry::new()).is_err());
         assert!(kept.changed("ai:0a", Entry::new()).is_err());

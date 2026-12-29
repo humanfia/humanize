@@ -16,7 +16,9 @@ const LATE: Duration = Duration::from_millis(50);
 /// Kills a group whose leader this process started and has not waited for, by which its number is
 /// nobody else's.
 pub fn kills(group: i32) {
-    kills_by(|| tells(group), || false);
+    for pause in Killing::new(|| tells(group), || false) {
+        std::thread::sleep(pause);
+    }
 }
 
 /// The same, without holding up the thread it is called on.
@@ -33,18 +35,27 @@ pub async fn kills_left(group: i32, is_anothers: impl Fn() -> bool) {
 }
 
 /// Kills by `tells`, which answers whether there was anybody to tell, for as long as there is and
-/// it `is_anothers` not.
+/// it `is_anothers` not. On Linux as well: it may tell several groups, and whoever goes from one to
+/// another meanwhile is told nothing.
 pub fn kills_by(tells: impl FnMut() -> bool, is_anothers: impl Fn() -> bool) {
-    for pause in Killing::new(tells, is_anothers) {
+    let mut killing = Killing::new(tells, is_anothers);
+    killing.is_whole = false;
+    for pause in killing {
         std::thread::sleep(pause);
     }
 }
 
+/// Whether a number is that of one group: to `killpg`, 0 is the group of whoever calls it, and 1
+/// may be everybody this user can signal.
+pub fn is_one(group: i32) -> bool {
+    group > 1
+}
+
 /// Kills those who are in a group now, and answers whether there was anybody. macOS refuses to
-/// signal one of which all have ended.
+/// signal one of which all have ended. A number that is not that of one group is told nothing.
 pub fn tells(group: i32) -> bool {
     // SAFETY: a plain system call.
-    unsafe { libc::killpg(group, libc::SIGKILL) == 0 }
+    is_one(group) && unsafe { libc::killpg(group, libc::SIGKILL) } == 0
 }
 
 /// Tells a group each time it is asked for the next pause, after which there is more to tell.
@@ -136,6 +147,17 @@ mod tests {
             let found = if is_whole { 0 } else { told.min(comes) };
             assert_eq!(pauses.len(), found, "{comes} {anothers} {is_whole}");
             assert!(pauses.iter().all(|one| (SOON..=LATE).contains(one)));
+        }
+    }
+
+    /// REQ-DAEMON-026: a number that stands for more than one group is never told anything. Asked
+    /// of the number alone: told by mistake, it would end whoever runs this.
+    #[test]
+    fn a_number_that_stands_for_more_than_a_group_is_none() {
+        assert!(is_one(2));
+        assert!(is_one(i32::MAX));
+        for never in [1, 0, -1, -2, i32::MIN] {
+            assert!(!is_one(never), "{never}");
         }
     }
 

@@ -1,8 +1,9 @@
-"""Harness and env driver identifier types owned by `hmz-flowrt`."""
+"""Harness, env driver and hook identifier types owned by `hmz-flowrt`."""
 
 from __future__ import annotations
 
 import re
+from enum import StrEnum, auto
 from typing import TYPE_CHECKING, ClassVar
 
 if TYPE_CHECKING:
@@ -13,6 +14,7 @@ __all__ = [
     "HARNESS_ID",
     "EnvDriverKind",
     "HarnessKind",
+    "HookKind",
 ]
 
 HARNESS_ID = re.compile(r"[a-z][a-z0-9-]*\Z")
@@ -150,3 +152,30 @@ for _name, _id in (
     _OWN[_id] = str.__new__(EnvDriverKind, _id)
     setattr(EnvDriverKind, _name, _OWN[_id])
 del _name, _id
+
+
+class HookKind(StrEnum):
+    """Every moment a hook can be hung on, across every harness."""
+
+    #: A session is about to take its first turn.
+    SESSION_START = auto()
+    #: A prompt is about to go to the agent.
+    USER_PROMPT_SUBMIT = auto()
+    #: The agent has reached for a tool, which has not run yet.
+    PRE_TOOL_USE = auto()
+    #: The harness is asking whether a tool may run.
+    PERMISSION_REQUEST = auto()
+    #: The agent has stopped to tell its user something.
+    NOTIFICATION = auto()
+    #: A turn is about to end.
+    STOP = auto()
+    #: A session is being closed.
+    SESSION_END = auto()
+    #: The agent has started a subagent of its own.
+    SUBAGENT_START = auto()
+    #: One of those is about to finish.
+    SUBAGENT_STOP = auto()
+    #: The agent has stopped mid-turn to ask its user a question.
+    ASK_USER = auto()
+    #: An outworlder made with `Outworlder.new()` has been asked to take a turn.
+    OUTWORLDER_RUN = auto()

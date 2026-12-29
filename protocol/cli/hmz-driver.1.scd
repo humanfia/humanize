@@ -36,7 +36,9 @@ archive (.zip, .tar, .tar.gz, .tgz, .tar.xz) whose root *hmz.toml* declares
 Active drivers of each kind are resolved nearest first across *user*,
 *flowverse*, and *builtin*. Shadowed and skipped entries are reported with
 reasons. Only install trusted code: *env install* and *harness install* refuse
-packages containing symbolic links or local dependency references.
+packages containing symbolic links or local dependency references. A driver's
+set-up command, and the build of a Python package it depends on, run as the
+controller's user, outside any sandbox, as the driver is installed.
 
 *env list*, *env show*, *env install*, *env rm*
 	List active, shadowed, and skipped env drivers; inspect one env driver;

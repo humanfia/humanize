@@ -276,7 +276,7 @@ impl Reports {
 /// What a run was made of, each part under its name.
 async fn described(about: Vec<(String, About)>) -> Vec<(String, String)> {
     let each = about.into_iter().map(|(name, said)| async {
-        let said = move || serde_yaml_ng::to_string(&plainly(said()?)).ok();
+        let said = move || crate::yaml::written(&plainly(said()?)).ok();
         let said = tokio::task::spawn_blocking(said);
         let said = tokio::time::timeout(DESCRIBING, said).await;
         Some((name, said.ok()?.ok()??))

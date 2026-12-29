@@ -6,8 +6,9 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, PoisonError};
 
-use hmz_daemon::epic::{self, Liveness};
+use hmz_daemon::epic::{self, Had, Liveness};
 use hmz_daemon::places::Places;
 use serde_json::{Value, json};
 
@@ -33,6 +34,9 @@ unsafe impl GlobalAlloc for Counts {
 
 #[global_allocator]
 static COUNTS: Counts = Counts;
+
+/// What is held is counted for the whole process, so that its tests go one after another.
+static ALONE: Mutex<()> = Mutex::new(());
 
 /// What was held at the most while something was done, and what still is of it, in bytes.
 fn holds<T>(does: impl FnOnce() -> T) -> (T, usize, usize) {
@@ -62,6 +66,7 @@ const AT: &str = "2026-01-01T00:00:00.000Z";
 /// it meanwhile and nothing after.
 #[test]
 fn a_long_record_is_never_held_whole() {
+    let _alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
     let root = tempfile::tempdir().unwrap();
     let own = |name: &str| root.path().join(name).join("hmz");
     let places = Places {
@@ -152,4 +157,29 @@ fn a_long_record_is_never_held_whole() {
     let last = state["k3"].as_str().unwrap();
     assert!(last.ends_with("v2999"), "{last}");
     assert_eq!(state.len(), 4);
+}
+
+/// A list nobody searches goes over no task: one can be as long as whoever wrote it liked.
+#[test]
+fn a_task_nobody_searches_is_not_gone_over() {
+    let _alone = ALONE.lock().unwrap_or_else(PoisonError::into_inner);
+    let had = Had {
+        flow: "local:f".into(),
+        task: "Sweep ".repeat(MB / 6 + 1),
+        ..Had::default()
+    };
+    for (how, flow, is_found) in [
+        ("", "", true),
+        ("done", "local:f", true),
+        ("failed", "", false),
+        ("", "local:g", false),
+    ] {
+        let (found, most, _) = holds(|| epic::found(&had, "done", how, flow, ""));
+        assert_eq!(found, is_found, "{how} {flow}");
+        assert!(most < MB / 16, "{how} {flow}: {most} bytes at the most");
+    }
+    // Nor is one of another ending or flow, whatever is searched for.
+    let (found, most, _) = holds(|| epic::found(&had, "done", "failed", "", "sweep"));
+    assert!(!found && most < MB / 16, "{most} bytes at the most");
+    assert!(epic::found(&had, "done", "", "", "sWEEP"));
 }

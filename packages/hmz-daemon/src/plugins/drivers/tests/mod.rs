@@ -119,6 +119,111 @@ async fn a_process_is_shared_and_ends_once_it_is_idle() {
     assert_eq!(hellos(root.path()), 2);
 }
 
+/// REQ-DAEMON-016 (Listing harness drivers): one that was only asked what it is ends sooner than one
+/// that was used, and what it said is known without another; one used meanwhile, or since, stays.
+#[tokio::test]
+async fn one_only_asked_what_it_is_is_let_go_sooner() {
+    let root = tempfile::tempdir().unwrap();
+    let one = harness(root.path(), "{}");
+    let owner = pool(None).0.owner.clone();
+    let pool = Drivers::keeping(owner, Some(IDLE), Some(KNOWN));
+    let info = pool.info(&one).await.unwrap().unwrap();
+    let slot = lock(&pool.0.held)[root.path()].clone();
+    let is_kept = async || slot.process.lock().await.is_some();
+    assert!(is_kept().await);
+    passes(KNOWN + Duration::from_secs(1)).await;
+    until("one only asked is kept", async || !is_kept().await).await;
+    let known = pool.info(&one).await.unwrap().unwrap();
+    assert!(Arc::ptr_eq(&known, &info) && !is_kept().await);
+    assert_eq!(hellos(root.path()), 1);
+
+    // Asked in the process somebody uses.
+    pool.forget(root.path()).await;
+    let used = pool.using(&one).await.unwrap();
+    pool.info(&one).await.unwrap().unwrap();
+    let slot = lock(&pool.0.held)[root.path()].clone();
+    let is_kept = async || slot.process.lock().await.is_some();
+    let settles = Duration::from_millis(300);
+    for used in [Some(used), None] {
+        passes(KNOWN * 2).await;
+        tokio::time::sleep(settles).await;
+        assert!(is_kept().await, "{}", used.is_some());
+        drop(used);
+    }
+    assert_eq!(hellos(root.path()), 2);
+    passes(IDLE).await;
+    until("one used no more is kept", async || !is_kept().await).await;
+}
+
+/// REQ-DAEMON-016: what a driver said it is is of the program its process runs: of one edited where it
+/// is that is so until the process ends, and the next is asked anew.
+#[tokio::test]
+async fn one_edited_says_what_it_is_once_its_process_has_ended() {
+    let root = tempfile::tempdir().unwrap();
+    let one = harness(root.path(), "{}");
+    let owner = pool(None).0.owner.clone();
+    let pool = Drivers::keeping(owner, Some(IDLE), Some(KNOWN));
+    let used = pool.using(&one).await.unwrap();
+    let was = pool.info(&one).await.unwrap().unwrap();
+    let mut said = json!(*was);
+    said["profile"]["home_dir"] = json!(".other");
+    let says = json!({ "driver.info": { "answer": said } }).to_string();
+    std::fs::write(root.path().join("says.json"), says).unwrap();
+    let same = pool.info(&one).await.unwrap().unwrap();
+    assert!(Arc::ptr_eq(&same, &was));
+
+    drop(used);
+    let slot = lock(&pool.0.held)[root.path()].clone();
+    passes(IDLE + Duration::from_secs(1)).await;
+    until("it was kept", async || slot.process.lock().await.is_none()).await;
+    let now = pool.info(&one).await.unwrap().unwrap();
+    assert_eq!(now.profile.home_dir, ".other");
+    assert_eq!(hellos(root.path()), 2);
+}
+
+/// REQ-DAEMON-016: a driver that writes in its own package as it ends is not asked at every look.
+#[tokio::test]
+async fn one_that_writes_as_it_ends_is_not_asked_at_every_look() {
+    let root = tempfile::tempdir().unwrap();
+    let mut one = harness(root.path(), "{}");
+    let log = root.path().join("log");
+    std::fs::write(&log, "").unwrap();
+    let command = &mut one.manifest.exec.as_mut().unwrap().command;
+    let script = format!("{}; echo ended >> {}", command.join(" "), log.display());
+    *command = vec!["sh".into(), "-c".into(), script];
+    let pool = pool(Some(Duration::from_millis(50)));
+    let was = pool.info(&one).await.unwrap().unwrap();
+    until("it does not end", async || {
+        std::fs::read_to_string(&log).unwrap() == "ended\n"
+    })
+    .await;
+    for _ in 0..3 {
+        let now = pool.info(&one).await.unwrap().unwrap();
+        assert!(Arc::ptr_eq(&now, &was));
+    }
+    assert_eq!(hellos(root.path()), 1);
+}
+
+/// REQ-DAEMON-016: the process of a driver is not started beside one of it that nobody used and
+/// that is still ending, as a session of that may go on in the new one.
+#[tokio::test]
+async fn none_is_started_beside_one_that_is_ending() {
+    let root = tempfile::tempdir().unwrap();
+    let mut one = harness(root.path(), "{}");
+    let ended = root.path().join("ended");
+    let command = &mut one.manifest.exec.as_mut().unwrap().command;
+    let script = format!("{}; sleep 2; touch {}", command.join(" "), ended.display());
+    *command = vec!["sh".into(), "-c".into(), script];
+    let pool = pool(Some(Duration::from_millis(50)));
+    drop(pool.using(&one).await.unwrap());
+    let slot = lock(&pool.0.held)[root.path()].clone();
+    until("it was kept", async || slot.process.lock().await.is_none()).await;
+    assert!(!ended.exists());
+    let _next = pool.using(&one).await.unwrap();
+    assert!(ended.exists(), "it was started beside the other");
+    assert_eq!(hellos(root.path()), 2);
+}
+
 /// A package put in the place of another is driven from then on, and who used the one there was
 /// goes on with it.
 #[tokio::test]

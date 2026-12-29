@@ -419,7 +419,9 @@ impl Epic {
             }
         });
         if let Some(kept) = kept {
-            return (kept.id, true, kept.state.clone());
+            let state = kept.state().into_iter();
+            let state = state.map(|(key, value)| (key.to_owned(), value.to_owned()));
+            return (kept.id, true, state.collect());
         }
         let id = self.journals_next();
         journal.call(id, parent.journaled, digest, seq, &said.flow.r#ref);

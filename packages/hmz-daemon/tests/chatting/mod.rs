@@ -95,6 +95,43 @@ impl Home {
         client
     }
 
+    /// Starts the daemon anew with one thread for all it serves, as on a machine with one processor.
+    pub fn serves_on_one_thread(&mut self) {
+        self.daemon.take();
+        let mut command = self.env.cmd();
+        command.env("TOKIO_WORKER_THREADS", "1");
+        self.daemon = Some(self.env.spawns(command));
+    }
+
+    /// Waits until the daemon waits for a file's lock that another holds.
+    pub fn awaits_a_lock(&self) {
+        if !Path::new("/proc/locks").exists() {
+            return std::thread::sleep(Duration::from_millis(300));
+        }
+        let pid = self.daemon.as_ref().unwrap().0.id().to_string();
+        eventually("waiting for a lock", || {
+            let locks = std::fs::read_to_string("/proc/locks").unwrap();
+            let waits = |one: &str| {
+                let words: Vec<_> = one.split_whitespace().collect();
+                words.contains(&"->") && words.contains(&"FLOCK") && words.contains(&&*pid)
+            };
+            locks.lines().any(waits).then_some(())
+        });
+    }
+
+    /// Whether somebody who comes now is answered. One who is not is still waited for by the end of
+    /// what is given back.
+    pub fn is_served(&self) -> (bool, std::thread::JoinHandle<()>) {
+        let (served, serves) = std::sync::mpsc::channel();
+        let sock = self.env.sock();
+        let other = std::thread::spawn(move || {
+            let said = RpcClient::connect(&sock).hello();
+            let _ = served.send(said.get("result").is_some());
+        });
+        let is_served = serves.recv_timeout(Duration::from_secs(10));
+        (is_served == Ok(true), other)
+    }
+
     pub fn workspace(&self) -> String {
         self.env.workspace.to_string_lossy().into_owned()
     }

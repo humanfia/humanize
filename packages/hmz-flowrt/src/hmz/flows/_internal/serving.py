@@ -133,7 +133,11 @@ class Worker:
         """Does what one call asks for, and answers it."""
         which, said = "result", cast("Mapping[str, Any]", {})
         try:
-            self._starts(id_)
+            try:
+                self._starts(id_)
+            except asyncio.CancelledError:
+                self._daemon.forgoes(call)
+                raise
             params = await self._daemon.restores(call)
             said = await self._does(method, params)
         except BaseException as error:  # noqa: BLE001 -- what the call is answered with

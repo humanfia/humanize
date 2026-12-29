@@ -21,7 +21,9 @@ pub fn one(ask: &Ask, going: &[Going]) -> RpcResult {
     let mut ran_in = RanIn::default();
     let workspace = ran_in.of(&ran).to_owned();
     let beside = epics.all(Some(&workspace));
-    let all = beside.iter().map(|one| (one.at.clone(), liveness(&one.at)));
+    // One that ended is held by no host, whether it still goes or not.
+    let open = beside.iter().filter(|one| one.ended.is_empty());
+    let all = open.map(|one| (one.at.clone(), liveness(&one.at)));
     let held = held_by(&beside, going, &all.collect::<HashMap<_, _>>());
     let held = held.get(&ran.at).copied();
     let told = Told::of(ask);

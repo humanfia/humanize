@@ -11,6 +11,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use chatting::{Chat, Home, eventually, refused};
+use common::RpcClient;
 use common::partial::Partial;
 use common::processes::is_there;
 
@@ -208,6 +209,180 @@ fn req_daemon_032_a_turn_is_stopped_while_another_conversation_is_opened() {
     chat.say("echo three");
     assert_eq!(chat.between(), format!("{NOT_KEPT}\n\nthree"));
     assert_eq!(home.prompts(), ["leave", "echo three"]);
+}
+
+/// How often a harness was asked something.
+fn counted(home: &Home, method: &str) -> usize {
+    let heard = home.heard().into_iter();
+    heard.filter(|one| one["method"] == method).count()
+}
+
+/// Stops a chat whose first turn is yet to be at its harness, and answers what it then shows.
+fn stopped_early(chat: &mut Chat) -> String {
+    let status = chat.calls("hosts.status", json!({}));
+    assert_eq!(status["result"]["turn"], json!("running"), "{status}");
+    let stopped = chat.calls("chat.stop", json!({}));
+    assert_eq!(stopped["result"], json!({}), "{stopped}");
+    let shown = chat.between();
+    let none = chat.calls("chat.stop", json!({}));
+    assert_eq!(refused(&none).0, 409, "{none}");
+    shown
+}
+
+/// openrpc.json, `chat.stop`: the turn that begins a chat is open while its conversation is being
+/// opened: stopped then, no agent is given it, and the chat takes the next line.
+#[test]
+fn req_daemon_032_a_chat_is_stopped_before_its_first_turn() {
+    let home = Home::new();
+    let slow = home.told("slow");
+    let mut chat = Chat::start(&home, "echo one");
+    eventually("being opened", || {
+        (counted(&home, "session.open") == 1).then_some(())
+    });
+    assert_eq!(stopped_early(&mut chat), "That turn was stopped.");
+    // The next is stopped as well, with the agent the chat was given meanwhile.
+    let given = json!({"chat": chat.chat, "agent": "talker/n:high"});
+    home.client().does("chat.agent", given);
+    chat.say("echo two");
+    eventually("being opened again", || {
+        (counted(&home, "session.open") == 2).then_some(())
+    });
+    assert_eq!(home.last("session.open")["agent"]["model"], json!("n"));
+    assert_eq!(stopped_early(&mut chat), "That turn was stopped.");
+    std::fs::remove_file(slow).unwrap();
+    assert_eq!(chat.answered("echo three"), "three");
+    assert_eq!(home.prompts(), ["echo three"]);
+    assert_eq!(chat.answered("recall"), "echo three");
+}
+
+/// openrpc.json, `chat.stop`: so is the turn that carries a chat on, said as it is carried on or to
+/// one that stood by, and what was said in it before is not lost.
+#[test]
+fn req_daemon_032_a_chat_carried_on_is_stopped_before_its_first_turn() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    for stands in [false, true] {
+        let before = counted(&home, "session.open");
+        let mut again = Chat::resume(&home, &chat, if stands { "" } else { "echo two" });
+        if stands {
+            again.between();
+        }
+        let slow = home.told("slow");
+        if stands {
+            again.say("echo two");
+        }
+        eventually("being opened", || {
+            (counted(&home, "session.open") > before).then_some(())
+        });
+        assert_eq!(stopped_early(&mut again), "That turn was stopped.");
+        std::fs::remove_file(slow).unwrap();
+        assert_eq!(again.answered("recall").lines().next(), Some("echo one"));
+        again.ends();
+        home.stands(&chat, "resting");
+    }
+    assert_eq!(home.prompts(), ["echo one", "recall", "recall"]);
+}
+
+/// Starts a chat on a slot that is known, whose harness does not say yet whether it can be had, and
+/// gives what its start is answered.
+fn starts_unsure(home: &Home) -> (Value, std::thread::JoinHandle<Value>) {
+    let at = json!({"workspace": home.workspace(), "slot": "chat:0a"});
+    let mut given = at.clone();
+    (given["agent"], given["task"]) = (json!("talker/m:high"), json!("echo one"));
+    let mut client = home.client();
+    let started = std::thread::spawn(move || client.call("chat.start", given));
+    eventually("asked after", || {
+        (counted(home, "agent.check") > 0).then_some(())
+    });
+    (at, started)
+}
+
+/// openrpc.json, `chat.stop`: a chat stopped while it is still to be made is made and named, and
+/// waits for the next line.
+#[test]
+fn req_daemon_032_a_chat_is_stopped_before_it_has_a_name() {
+    let home = Home::new();
+    let unsure = home.told("unsure");
+    let (at, started) = starts_unsure(&home);
+    assert_eq!(home.client().does("chat.stop", at.clone()), json!({}));
+    std::fs::remove_file(unsure).unwrap();
+    let said = started.join().unwrap();
+    assert_ne!(said["result"]["chat"], json!(""), "{said}");
+    let mut chat = Chat::follows(&home, &home.workspace(), "chat:0a");
+    assert_eq!(chat.between(), "That turn was stopped.");
+    assert_eq!(counted(&home, "session.open"), 0);
+    assert_eq!(chat.answered("echo two"), "two");
+    assert_eq!(home.prompts(), ["echo two"]);
+}
+
+/// openrpc.json, `chat.start`: it answers the name of the chat. One whose host is stopped before
+/// the chat has a name began none: its start is refused, and leaves nothing.
+#[test]
+fn req_daemon_016_a_chat_that_ends_before_it_has_a_name_is_refused() {
+    let home = Home::new();
+    home.told("unsure");
+    let (at, started) = starts_unsure(&home);
+    home.client().does("hosts.stop", at);
+    let said = started.join().unwrap();
+    assert_eq!(refused(&said).0, 409, "{said}");
+    let given = json!({"workspace": home.workspace()});
+    let chats = home.client().does("chat.list", given);
+    assert_eq!(chats["chats"], json!([]), "{chats}");
+    eventually("gone", || {
+        let said = home.client().does("hosts.list", json!({}));
+        said["held"].as_array().unwrap().is_empty().then_some(())
+    });
+    assert_eq!(counted(&home, "session.open"), 0);
+}
+
+/// openrpc.json, `chat.start`, `chat.say`: one that is told to end before it has a name is
+/// answered by it all the same, and ends after its first turn.
+#[test]
+fn req_daemon_016_a_chat_told_to_end_before_it_has_a_name_is_named() {
+    let home = Home::new();
+    let unsure = home.told("unsure");
+    let (mut at, started) = starts_unsure(&home);
+    at["text"] = json!("");
+    home.client().does("chat.say", at);
+    std::fs::remove_file(unsure).unwrap();
+    let said = started.join().unwrap();
+    let named = said["result"]["chat"].as_str().expect("its name");
+    assert_eq!(home.stands(named, "resting")["id"], json!(named));
+    assert_eq!(home.prompts(), ["echo one"]);
+}
+
+/// REQ-DAEMON-016 (A driver process dies): one that dies as it is asked for its commands after a
+/// turn takes with it neither the answer nor the commands it had listed, which a line is still
+/// read by.
+#[test]
+fn req_daemon_016_a_driver_that_dies_as_it_lists_takes_no_commands_with_it() {
+    let home = Home::new();
+    let mut chat = Chat::start(&home, "echo one");
+    chat.between();
+    let natives = |chat: &mut Chat| {
+        let said = chat.calls("chat.commands", json!({}))["result"]["entries"].clone();
+        let mut said = said.as_array().unwrap().clone();
+        said.retain(|one| one["source"] == "native");
+        said
+    };
+    let had = natives(&mut chat);
+    assert!(!had.is_empty());
+    let mute = home.told("mute");
+    assert_eq!(chat.answered("leave"), "gone");
+    left(&home);
+    assert_eq!(natives(&mut chat), had);
+    std::fs::remove_file(mute).unwrap();
+    let (code, why) = refused(&chat.calls("chat.say", json!({"text": "/login"})));
+    assert_eq!(code, 400, "{why}");
+    chat.say("!echo printed");
+    let shell = chat.until("the command", |one| one["type"] == "shell");
+    assert_eq!(shell["out"], json!("printed\n"), "{shell}");
+    chat.between();
+    // Another process takes the next turn, with what was printed, in the same conversation.
+    chat.answered("echo two");
+    assert!(home.prompts().last().unwrap().contains("printed"));
+    let said = chat.answered("recall");
+    assert!(said.starts_with("echo one\nleave\n"), "{said}");
 }
 
 /// REQ-DAEMON-032: a turn that failed is over only once that is said, however long its harness
@@ -826,6 +1001,90 @@ fn req_daemon_001_chats_are_listed_renamed_and_archived() {
             assert_eq!(refused(&said), none, "{method}");
         }
     }
+}
+
+/// Sends a call whose answer is read later.
+fn sends(client: &mut RpcClient, method: &str, params: Value) {
+    let sent = json!({"jsonrpc": "2.0", "id": 77, "method": method, "params": params});
+    client.send_raw(&sent.to_string());
+}
+
+/// openrpc.json `chat.archive`, `chat.unarchive`, `chat.delete`: what is asked of a chat while an
+/// earlier call still waits to write its record is done after it, and is not lost.
+#[test]
+fn what_is_asked_of_a_chat_is_done_in_the_order_asked() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let record = home.record(&chat);
+    let (mut one, mut two) = (home.client(), home.client());
+    let mut both = |first: (&str, Value), then: &str| {
+        let held = std::fs::File::open(record.join("chat.jsonl")).unwrap();
+        held.lock().unwrap();
+        sends(&mut one, first.0, first.1);
+        home.awaits_a_lock();
+        sends(&mut two, then, json!({ "chat": chat }));
+        // Long enough for it to be done ahead, were it not to wait.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        held.unlock().unwrap();
+        [one.read_json(), two.read_json()]
+    };
+    let [archived, unarchived] = both(("chat.archive", json!({ "chat": chat })), "chat.unarchive");
+    assert_eq!(archived["result"]["archived"], json!(true), "{archived}");
+    assert_eq!(unarchived["result"]["archived"], json!(false));
+    assert_eq!(home.get(&chat)["archived"], json!(false));
+
+    let title = json!({"chat": chat, "title": "Another"});
+    let [renamed, deleted] = both(("chat.rename", title), "chat.delete");
+    assert_eq!(renamed["result"]["title"], json!("Another"), "{renamed}");
+    assert_eq!(deleted["result"], json!({}), "{deleted}");
+    assert!(!record.exists());
+}
+
+/// REQ-DAEMON-022: a chat asked to be deleted while an earlier call waits to write its record is
+/// left as it is, where that is given up meanwhile.
+#[test]
+fn req_daemon_022_a_chat_whose_deletion_is_given_up_is_kept() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let record = home.record(&chat);
+    let (mut one, mut two) = (home.client(), home.client());
+    let held = std::fs::File::open(record.join("chat.jsonl")).unwrap();
+    held.lock().unwrap();
+    sends(&mut one, "chat.archive", json!({ "chat": chat }));
+    home.awaits_a_lock();
+    sends(&mut two, "chat.delete", json!({ "chat": chat }));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let gives_up = json!({"jsonrpc": "2.0", "method": "session.cancel", "params": {"id": 77}});
+    two.send_raw(&gives_up.to_string());
+    assert_eq!(refused(&two.read_json()).0, -32800);
+    held.unlock().unwrap();
+    assert_eq!(one.read_json()["result"]["archived"], json!(true));
+    assert!(record.exists());
+}
+
+/// openrpc.json `chat.rename`: whoever else writes a chat's record is waited for, which one that has
+/// stopped does for long, and nobody else waits with it.
+#[test]
+fn a_chat_whose_record_another_holds_keeps_nobody_waiting() {
+    let mut home = Home::new();
+    let chat = home.had(&["echo one"]);
+    home.serves_on_one_thread();
+    let written = home.written(&chat).len();
+    let mut client = home.client();
+    let at = home.record(&chat).join("chat.jsonl");
+    let held = std::fs::File::open(at).unwrap();
+    held.lock().unwrap();
+    let given = json!({"chat": chat, "title": "Another"});
+    sends(&mut client, "chat.rename", given);
+    home.awaits_a_lock();
+    let (served, other) = home.is_served();
+    let waited = home.written(&chat).len() == written;
+    held.unlock().unwrap();
+    other.join().unwrap();
+    assert!(served, "nobody else is served");
+    assert!(waited, "it did not wait");
+    assert_eq!(client.read_json()["result"]["title"], json!("Another"));
+    assert_eq!(home.get(&chat)["title"], json!("Another"));
 }
 
 /// REQ-DAEMON-037: a chat with no target to be backed up to is refused, and never said queued.

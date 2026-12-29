@@ -4,7 +4,7 @@
 mod common;
 
 use std::fs::File;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -345,6 +345,56 @@ fn req_daemon_022_a_slow_call_delays_no_other() {
     // Answered, its id is free again.
     client.send_raw(&request("slow", "hosts.list", json!({})));
     assert_eq!(client.read_json()["id"], "slow");
+}
+
+/// asyncapi.yaml: a call of one session never delays another session, however many the one has
+/// waiting; and each of those is answered once what it waits for comes.
+#[test]
+fn many_slow_calls_of_one_session_delay_no_other() {
+    // More than the daemon has threads to wait with.
+    const CALLS: u64 = 600;
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let archive = env.tmp.path().join("slow.hmzepic");
+    nix::unistd::mkfifo(&archive, nix::sys::stat::Mode::S_IRWXU).unwrap();
+    let mut busy = local(&env);
+    for id in 0..CALLS {
+        busy.send_raw(&request(id, "runs.import", json!({"path": archive})));
+    }
+    // Answered behind them, so they have all been taken on.
+    busy.send_raw(&request("behind", "hosts.list", json!({})));
+    assert_eq!(busy.read_json()["id"], "behind");
+
+    let mut other = local(&env);
+    other.patience = Duration::from_secs(10);
+    let made = other.does("files.create", json!({"name": "a", "size": 1}));
+    other.does("files.close", json!({"handle": made["handle"]}));
+    other.does("secrets.list", json!({}));
+    other.does("paths.complete", json!({"typed": "/"}));
+
+    // Opened to be written and closed, the pipe has come to its end for whoever reads it by then:
+    // again and again, until it is gone with the test's directory.
+    std::thread::spawn(move || {
+        loop {
+            let mut pipe = File::options();
+            let opened = pipe
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK)
+                .open(&archive);
+            if opened.is_err_and(|why| why.kind() == ErrorKind::NotFound) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    });
+    let mut answered = Vec::new();
+    for _ in 0..CALLS {
+        let said = busy.read_json();
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        answered.push(said["id"].as_u64().unwrap());
+    }
+    answered.sort_unstable();
+    assert_eq!(answered, (0..CALLS).collect::<Vec<_>>());
 }
 
 /// REQ-DAEMON-022: a call cancelled while it runs is answered once; the cancel is not, nor is one

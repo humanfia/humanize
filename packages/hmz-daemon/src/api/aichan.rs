@@ -179,9 +179,15 @@ async fn recorded(app: &Arc<DaemonApp>, record: &str) -> Option<String> {
     ))
 }
 
+/// Every conversation, or why they cannot be read.
+fn all(ask: &Ask) -> Result<Vec<Entry>, RpcError> {
+    let all = aichan::kept(&ask.app).all();
+    all.map_err(|why| RpcError::internal(format!("{why:#}.")))
+}
+
 async fn list(ask: Ask) -> RpcResult {
     let mut listed = Vec::new();
-    for mut one in aichan::kept(&ask.app).all().into_iter().rev() {
+    for mut one in all(&ask)?.into_iter().rev() {
         let state = match hosted(&ask.app, &one) {
             None => "folded",
             Some(host) if turning(&host.status().await) => "running",
@@ -219,8 +225,9 @@ async fn list(ask: Ask) -> RpcResult {
 /// The conversation a call names by its `id`.
 fn held(ask: &Ask) -> Result<Entry, RpcError> {
     let of = ask.params["id"].as_i64().unwrap_or(0);
-    let mut all = aichan::kept(&ask.app).all().into_iter();
-    let found = all.find(|one| i64::try_from(store::ident(one)) == Ok(of));
+    let found = all(ask)?
+        .into_iter()
+        .find(|one| i64::try_from(store::ident(one)) == Ok(of));
     found.ok_or_else(|| RpcError::not_found(format!("There is no Ai-chan #{of}.")))
 }
 
@@ -233,7 +240,9 @@ async fn rename(ask: Ask) -> RpcResult {
     }
     let mut said = Entry::new();
     said.insert("title".into(), json!(title));
-    let changed = aichan::kept(&ask.app).changed(store::text(&one, "slot"), said);
+    let kept = aichan::kept(&ask.app);
+    // It waits for whatever else is written of any conversation, one being forgotten among them.
+    let changed = workspace::aside(move || kept.changed(store::text(&one, "slot"), said)).await?;
     changed.map_err(|why| RpcError::internal(format!("It cannot be renamed: {why:#}.")))?;
     Ok(json!({}))
 }
@@ -256,7 +265,10 @@ async fn forget(ask: Ask) -> RpcResult {
     if host.as_ref().is_some_and(|one| !ask.app.hosts.closes(one)) {
         return Err(unforgotten("the daemon is going".to_owned()));
     }
-    let forgot = aichan::kept(&ask.app).forgot(store::text(&one, "slot"), &record);
+    let (kept, slot) = (aichan::kept(&ask.app), store::text(&one, "slot").to_owned());
+    // With the directory it worked in, which may hold much.
+    let forgot = workspace::aside(move || kept.forgot(&slot, &record)).await;
+    let forgot = forgot.and_then(|done| done.map_err(|why| unforgotten(format!("{why:#}"))));
     match (forgot, host) {
         (Ok(()), Some(host)) => host.stop(),
         // Its runner may have dialled since it was looked for, and been taken up for what was
@@ -270,7 +282,7 @@ async fn forget(ask: Ask) -> RpcResult {
             if let Some(host) = host {
                 host.stays();
             }
-            return Err(unforgotten(format!("{why:#}")));
+            return Err(why);
         }
     }
     Ok(json!({}))

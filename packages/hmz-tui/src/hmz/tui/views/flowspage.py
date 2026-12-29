@@ -25,12 +25,12 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from rich.markup import escape
 from textual import on, work
 from textual.binding import Binding
-from textual.screen import Screen
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
 from hmz.tui._internal.words import t
+from hmz.tui.closing import Closes
 from hmz.tui.flows import menu, questions, shelf, wording
 from hmz.tui.pick.calls import LOCAL_DAEMON
 from hmz.tui.pick.flowsetup import declaration, declared_of, forget_declared, why_not
@@ -131,7 +131,7 @@ def _fetched(one: Flowverse) -> str:
     return ""
 
 
-class FlowsPage(Screen[None]):
+class FlowsPage(Closes[None]):
     """The Flows page: Installed and Flowverses, and what is done to a flow from each."""
 
     DEFAULT_CSS = """
@@ -386,6 +386,7 @@ class FlowsPage(Screen[None]):
         if behind:
             newer = t("{n} flows have a newer version", n=behind)
             about += f" · [$warning]{humanfia.SQUARE} {newer}[/]"
+            about += f"\n{wording.runs_as_you()}"
         return rows, "\n".join([about, *wording.passed_over(self._shelf.skipped())])
 
     def _verses(self) -> tuple[list[tuple[str, Callable[[bool], str]]], str]:
@@ -505,6 +506,7 @@ class FlowsPage(Screen[None]):
                     name=escape(self._verse),
                 )
             )
+            said.append(wording.runs_as_you())
         if listed.error:
             said.append(bad(escape(listed.error)))
         said.extend(wording.passed_over(listed.skipped))
@@ -540,6 +542,7 @@ class FlowsPage(Screen[None]):
             "one to install it or switch to it.",
             name=escape(self._listed),
         )
+        said = f"{said}\n{wording.runs_as_you()}"
         if found is None:
             return rows, said
         return rows, "\n".join([said, *wording.about_flow(found, self._shelf)])
@@ -556,6 +559,8 @@ class FlowsPage(Screen[None]):
             if newer:
                 said += f"  [$warning]{humanfia.SQUARE} {_NEWER} {escape(newer)}[/]"
             lines[0] += f"  {said}"
+            if newer:
+                lines.append(wording.runs_as_you())
         if one.about:
             lines.append(escape(one.about))
         declared = declared_of(one.name, self._shelf.daemon)

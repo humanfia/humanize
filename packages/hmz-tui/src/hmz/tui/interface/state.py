@@ -25,7 +25,6 @@ from rich.console import Group
 from rich.markup import escape
 from rich.panel import Panel
 from rich.text import Text
-from textual.app import App
 from textual.filter import NoColor
 from textual.theme import Theme
 
@@ -34,6 +33,7 @@ from hmz.tui._internal.model.agents import Runs, read_back
 from hmz.tui._internal.model.figures import short
 from hmz.tui._internal.model.notices import preferences
 from hmz.tui._internal.words import speak, t
+from hmz.tui.closing import Stage
 from hmz.tui.envs.reach import Reach
 from hmz.tui.followed import Followed
 from hmz.tui.history import History
@@ -377,7 +377,7 @@ class _Kept:
     packed: bool = False
 
 
-class _State(App[None]):
+class _State(Stage[None]):
     """What the interface holds, and the transcripts it keeps."""
 
     #: Two counts `__init__` starts at nought and the layers above add to, declared here so that
@@ -549,6 +549,12 @@ class _State(App[None]):
         #: The lines typed here into the chat on the screen that its host has yet to tell
         #: of, oldest first: what it tells of them is not drawn a second time.
         self._typed: list[str] = []
+        #: Those of them that are not on the transcript being read, which was turned to since:
+        #: put there once what its host held has all been told, or as it tells of them before.
+        self._undrawn: list[str] = []
+        #: What was said in the chat on the screen before its agent had a conversation to say it
+        #: in, and by whom, as its host told it: put in that one as it opens.
+        self._said_ahead: list[tuple[str, str]] = []
         #: What the runs have said and the screen has not taken yet, oldest first, and
         #: whether the screen has been asked to take it.
         self._arriving = threading.Lock()
@@ -1308,6 +1314,16 @@ class _State(App[None]):
             return run.kind == "chat"
         return not self._flow_shown
 
+    def _on_chat(self) -> bool:
+        """Whether the log is on this interface's own chat, or on the next one to start.
+
+        Not where the chat it has had goes on elsewhere, with the workspace's own host on the
+        log: an Ai-chan conversation or another daemon's epic was left for it.
+        """
+        if self._ai is not None or self._afar is not None or not self.chatting():
+            return False
+        return self._slot.startswith("chat:") or not (self._chat_id or self._chat_slot)
+
     def _forceable(self) -> bool:
         """Whether a flow is stopping that nobody here has forced yet."""
         return self._stopping is not None and self._stopping not in self._forcing
@@ -1372,7 +1388,7 @@ class _State(App[None]):
     def showing(self) -> str:
         """The chat or the epic on the log, by its id or its name; "" for neither."""
         if self.chatting():
-            return self._chat_now or self._chat_id
+            return self._chat_now or (self._chat_id if self._on_chat() else "")
         return self._epic_now
 
     def _on_screen(

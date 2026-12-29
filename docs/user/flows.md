@@ -200,6 +200,7 @@ hmz workspace complete '~/co'   # complete a partly typed path
 ## Good to know
 
 - Listing flows reads their manifests. Showing, checking or running a flow can import its Python code. Use flows only from sources you trust.
+- Installing or updating a flow can run a set-up command that it names, as you and outside the sandbox.
 - Never add a repository that a sandboxed agent can write as a flowverse, or install a flow from one: with a git that lacks the fix for CVE-2024-32004, cloning it can run commands the repository names. See [Security](security.md#good-to-know).
 - Fetching updates the list of available versions without changing your installed flows, and overwrites any local changes in the clone of a git flowverse.
 - You cannot uninstall a flow while another installed flow depends on it. Uninstall the dependent flow first.

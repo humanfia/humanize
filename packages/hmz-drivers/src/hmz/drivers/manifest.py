@@ -61,29 +61,21 @@ import re
 import shutil
 import stat
 import tarfile
-import threading
 import tomllib
 import uuid
 import zipfile
 import zlib
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
+from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple
 from urllib.parse import unquote, urlsplit
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    ValidationError,
-    field_validator,
-    model_validator,
-)
-
+from hmz.drivers._internal.checked import Checked
 from hmz.drivers._internal.model.verses import git_parts, inside
 from hmz.drivers._internal.places import MANIFEST as FILE
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterator
+    from collections.abc import Callable, Collection, Iterator
 
 __all__ = [
     "AGENT_MIXINS",
@@ -122,7 +114,7 @@ __all__ = [
 NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*\Z")
 
 #: The one format of it there is, as a string: `format = "0"`.
-FORMAT = "0"
+FORMAT: Literal["0"] = "0"
 
 #: What an `hmz.toml` may say it is.
 TYPES = ("flow", "flowverse", "env-driver", "harness-driver", "ref")
@@ -166,6 +158,16 @@ _HARNESS = re.compile("[a-z][a-z0-9-]*")
 
 #: The `order` of a harness driver that gives none: after every one that does.
 ORDERLESS = 1000
+
+#: The modes of a reflective tool a harness may take.
+MODES = ("cli", "mcp")
+
+#: What an env pool of an env driver may be.
+POOLS: tuple[Literal["accelerated", "compute", "none"], ...] = (
+    "accelerated",
+    "compute",
+    "none",
+)
 
 #: What a mixin an env driver can give is called, as a role's type names it.
 _MIXIN = re.compile("[a-z][a-z0-9_-]*")
@@ -275,35 +277,19 @@ def _archive(said: str) -> Source:
 # ------------------------------------------------------------------------ the models
 
 
-class _Manifest(BaseModel):
+@dataclass(frozen=True, kw_only=True)
+class _Manifest:
     """What every `hmz.toml` says: its format and what it is.
 
     Keys nobody here knows are let through unread, so that a file written for a later
     Humanize of the same format still reads in this one.
     """
 
-    model_config = ConfigDict(extra="ignore", frozen=True, defer_build=True)
-
-    format: Literal["0"]
-
-    @model_validator(mode="before")
-    @classmethod
-    def _format(cls, value: Any) -> Any:
-        """Refuses a format written as a number, saying how it is written instead."""
-        said: object = value
-        held = (
-            cast("dict[str, object]", said).get("format")
-            if isinstance(said, dict)
-            else None
-        )
-        if held is not None and not isinstance(held, str):
-            raise ValueError(
-                f'format is the string "{FORMAT}" -- format = "{FORMAT}" -- not {held!r}'
-            )
-        return value
+    format: ClassVar[Literal["0"]] = FORMAT
 
 
-class Entry(BaseModel):
+@dataclass(frozen=True, kw_only=True)
+class Entry:
     """One entry point of a flow, as `[entries.<key>]` declares it.
 
     Attributes:
@@ -313,16 +299,9 @@ class Entry(BaseModel):
       description: One line about it, over the one `@flow` gives it; "" for that one.
     """
 
-    model_config = ConfigDict(extra="ignore", frozen=True, defer_build=True)
-
     function: str
     name: str = ""
     description: str = ""
-
-    @field_validator("function")
-    @classmethod
-    def _function(cls, value: str) -> str:
-        return _pointed(value, "<module>:<function>, as loop:ralph is")
 
     @property
     def module(self) -> str:
@@ -335,22 +314,7 @@ class Entry(BaseModel):
         return self.function.partition(":")[2]
 
 
-def _identifier(said: str) -> bool:
-    return said.isidentifier() and not keyword.iskeyword(said)
-
-
-def _pointed(value: str, shown: str) -> str:
-    """`<module>:<attr>`, each part an identifier, as written without the blanks around it.
-
-    Raises:
-      ValueError: For anything else, saying it is not `shown`.
-    """
-    module, colon, attr = value.strip().partition(":")
-    if not colon or not all(_identifier(one) for one in [*module.split("."), attr]):
-        raise ValueError(f"{value!r} is not {shown}")
-    return f"{module}:{attr}"
-
-
+@dataclass(frozen=True, kw_only=True)
 class _Located(_Manifest):
     """A flow or a flowverse: something with a name, and maybe a place it is published."""
 
@@ -358,20 +322,13 @@ class _Located(_Manifest):
     description: str = ""
     url: str | None = None
 
-    @field_validator("url")
-    @classmethod
-    def _url(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        source(value)
-        return value.strip()
-
     @property
     def source(self) -> Source | None:
         """Where it is published, read; None where it says nowhere."""
         return source(self.url) if self.url is not None else None
 
 
+@dataclass(frozen=True, kw_only=True)
 class Flow(_Located):
     """A flow.
 
@@ -383,32 +340,12 @@ class Flow(_Located):
       entries: Its entry points by key, the `<key>` of `<id>:<key>`: at least one.
     """
 
-    type: Literal["flow"]
+    type: ClassVar[Literal["flow"]] = "flow"
     id: str
     entries: dict[str, Entry]
 
-    @field_validator("id")
-    @classmethod
-    def _id(cls, value: str) -> str:
-        if not _ID.fullmatch(value):
-            raise ValueError(f"{value!r} is not a flow id: {_ID.pattern}")
-        return value
 
-    @field_validator("entries")
-    @classmethod
-    def _entries(cls, value: dict[str, Entry]) -> dict[str, Entry]:
-        if not value:
-            raise ValueError(
-                "a flow declares at least one entry point, as [entries.main]"
-            )
-        for key in value:
-            if not NAME.match(key):
-                raise ValueError(
-                    f"{key!r} is not an entry key: [A-Za-z0-9_][A-Za-z0-9_.-]*"
-                )
-        return value
-
-
+@dataclass(frozen=True, kw_only=True)
 class Flowverse(_Located):
     """A flowverse.
 
@@ -420,20 +357,16 @@ class Flowverse(_Located):
         it: `.` for the root itself.
     """
 
-    type: Literal["flowverse"]
+    type: ClassVar[Literal["flowverse"]] = "flowverse"
     flows: str
-
-    @field_validator("flows")
-    @classmethod
-    def _flows(cls, value: str) -> str:
-        return inside(value.strip(), value)
 
     def under(self, root: Path) -> Path:
         """The directory its flows are searched in, for a flowverse whose root is `root`."""
         return root / self.flows
 
 
-class Driver(BaseModel):
+@dataclass(frozen=True, kw_only=True)
+class Driver:
     """What an env driver's `[driver]` says it is and can do.
 
     Attributes:
@@ -450,41 +383,11 @@ class Driver(BaseModel):
         None for a driver that reaches none but those saved.
     """
 
-    model_config = ConfigDict(
-        extra="ignore", frozen=True, populate_by_name=True, defer_build=True
-    )
-
     object: str
-    env_mixins: tuple[str, ...] = Field(default=(), alias="env-mixins")
+    env_mixins: tuple[str, ...] = ()
     pool: Literal["accelerated", "compute", "none"] = "none"
-    here_default: bool = Field(default=False, alias="here-default")
+    here_default: bool = False
     address: str | None = None
-
-    @field_validator("object")
-    @classmethod
-    def _object(cls, value: str) -> str:
-        return _pointed(value, "<module>:<object>, as docker_driver:DockerDriver is")
-
-    @field_validator("address")
-    @classmethod
-    def _address(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        try:
-            re.compile(value)
-        except re.error as why:
-            raise ValueError(f"{value!r} is no regular expression: {why}") from None
-        return value
-
-    @field_validator("env_mixins")
-    @classmethod
-    def _mixins(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        for one in value:
-            if not _MIXIN.fullmatch(one):
-                raise ValueError(f"{one!r} is not an env mixin: {_MIXIN.pattern}")
-        if len(set(value)) != len(value):
-            raise ValueError("env-mixins names a mixin twice")
-        return value
 
     @property
     def module(self) -> str:
@@ -505,51 +408,12 @@ def shown(dependency: str) -> str:
     return re.sub(r"//[^/]+@", "//***@", dependency)
 
 
+@dataclass(frozen=True, kw_only=True)
 class _Packaged(_Located):
     """A package of code Humanize imports: what it depends on, and the Pythons it runs on."""
 
-    model_config = ConfigDict(
-        extra="ignore", frozen=True, populate_by_name=True, defer_build=True
-    )
-
     dependencies: tuple[str, ...] = ()
-    requires_python: str | None = Field(default=None, alias="requires-python")
-
-    @field_validator("dependencies")
-    @classmethod
-    def _dependencies(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        from packaging.requirements import InvalidRequirement, Requirement
-
-        held: list[str] = []
-        for one in value:
-            try:
-                requirement = Requirement(one)
-            except InvalidRequirement as why:
-                said = str(why).replace(one, shown(one))  # Which repeats it.
-                raise ValueError(
-                    f"{shown(one)!r} is no PEP 508 requirement: {said}"
-                ) from None
-            if requirement.url:
-                url = urlsplit(requirement.url)
-                if not url.scheme or not url.netloc or url.scheme.endswith("file"):
-                    raise ValueError(f"{shown(one)!r} refers to a local dependency")
-            held.append(one.strip())
-        return tuple(held)
-
-    @field_validator("requires_python")
-    @classmethod
-    def _python(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        from packaging.specifiers import InvalidSpecifier, SpecifierSet
-
-        try:
-            SpecifierSet(value)
-        except InvalidSpecifier:
-            raise ValueError(
-                f"{value!r} is no PEP 440 version specifier, as >=3.12 is"
-            ) from None
-        return value.strip()
+    requires_python: str | None = None
 
     def runs_on(self, version: str) -> bool:
         """Whether it runs on this version of Python, as `requires-python` says."""
@@ -560,6 +424,7 @@ class _Packaged(_Located):
         return SpecifierSet(self.requires_python).contains(version, prereleases=True)
 
 
+@dataclass(frozen=True, kw_only=True)
 class EnvDriver(_Packaged):
     """An env driver.
 
@@ -574,19 +439,13 @@ class EnvDriver(_Packaged):
         says them, or None for any.
     """
 
-    type: Literal["env-driver"]
+    type: ClassVar[Literal["env-driver"]] = "env-driver"
     id: str
     driver: Driver
 
-    @field_validator("id")
-    @classmethod
-    def _id(cls, value: str) -> str:
-        if not _DRIVER.fullmatch(value):
-            raise ValueError(f"{value!r} is not an env driver id: {_DRIVER.pattern}")
-        return value
 
-
-class HarnessDriverTable(BaseModel):
+@dataclass(frozen=True, kw_only=True)
+class HarnessDriverTable:
     """What a harness's `[driver]` says it is and serves.
 
     Attributes:
@@ -604,73 +463,12 @@ class HarnessDriverTable(BaseModel):
       order: Where it is offered among the harnesses, lower first; those of one order by id.
     """
 
-    model_config = ConfigDict(
-        extra="ignore", frozen=True, populate_by_name=True, defer_build=True
-    )
-
     object: str
     aliases: tuple[str, ...] = ()
-    agent_mixins: tuple[str, ...] = Field(default=(), alias="agent-mixins")
-    reflective: tuple[Literal["cli", "mcp"], ...] = ("cli", "mcp")
+    agent_mixins: tuple[str, ...] = ()
+    reflective: tuple[str, ...] = MODES
     environment: bool = True
-    order: int = Field(default=ORDERLESS, ge=0)
-
-    @model_validator(mode="before")
-    @classmethod
-    def _shell(cls, value: Any) -> Any:
-        """Takes `mcp` alone by default for a driver working nowhere, which has no shell."""
-        said: object = value
-        if (
-            isinstance(said, dict)
-            and cast("dict[str, object]", said).get("environment") is False
-            and "reflective" not in said
-        ):
-            return {**cast("dict[str, object]", said), "reflective": ("mcp",)}
-        return value
-
-    @model_validator(mode="after")
-    def _nowhere(self) -> HarnessDriverTable:
-        if not self.environment and "cli" in self.reflective:
-            raise ValueError(
-                "reflective names cli, and a driver with environment = false has no shell"
-            )
-        return self
-
-    @field_validator("object")
-    @classmethod
-    def _object(cls, value: str) -> str:
-        return _pointed(value, "<module>:<object>, as claude_harness:Claude is")
-
-    @field_validator("aliases")
-    @classmethod
-    def _aliases(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        for one in value:
-            if not _HARNESS.fullmatch(one):
-                raise ValueError(f"{one!r} is not a harness alias: {_HARNESS.pattern}")
-        if len(set(value)) != len(value):
-            raise ValueError("aliases names one name twice")
-        return value
-
-    @field_validator("agent_mixins")
-    @classmethod
-    def _mixins(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        for one in value:
-            if one not in AGENT_MIXINS:
-                raise ValueError(
-                    f"{one!r} is not an agent mixin: one of {', '.join(AGENT_MIXINS)}"
-                )
-        if len(set(value)) != len(value):
-            raise ValueError("agent-mixins names a mixin twice")
-        return value
-
-    @field_validator("reflective")
-    @classmethod
-    def _reflective(
-        cls, value: tuple[Literal["cli", "mcp"], ...]
-    ) -> tuple[Literal["cli", "mcp"], ...]:
-        if len(set(value)) != len(value):
-            raise ValueError("reflective names a mode twice")
-        return value
+    order: int = ORDERLESS
 
     @property
     def module(self) -> str:
@@ -683,6 +481,7 @@ class HarnessDriverTable(BaseModel):
         return self.object.partition(":")[2]
 
 
+@dataclass(frozen=True, kw_only=True)
 class HarnessDriver(_Packaged):
     """A harness: what drives one coding agent CLI.
 
@@ -696,22 +495,9 @@ class HarnessDriver(_Packaged):
       requires_python: The PEP 440 versions of Python it runs on, or None for any.
     """
 
-    type: Literal["harness-driver"]
+    type: ClassVar[Literal["harness-driver"]] = "harness-driver"
     id: str
     driver: HarnessDriverTable
-
-    @field_validator("id")
-    @classmethod
-    def _id(cls, value: str) -> str:
-        if not _HARNESS.fullmatch(value):
-            raise ValueError(f"{value!r} is not a harness id: {_HARNESS.pattern}")
-        return value
-
-    @model_validator(mode="after")
-    def _named_once(self) -> HarnessDriver:
-        if self.id in self.driver.aliases:
-            raise ValueError(f"aliases names {self.id}, which is its id already")
-        return self
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -719,7 +505,8 @@ class HarnessDriver(_Packaged):
         return (self.id, *self.driver.aliases)
 
 
-class Target(BaseModel):
+@dataclass(frozen=True, kw_only=True)
+class Target:
     """What a ref's `[ref]` says: what it stands for, and where that is.
 
     Attributes:
@@ -727,18 +514,11 @@ class Target(BaseModel):
       url: Where it is.
     """
 
-    model_config = ConfigDict(extra="ignore", frozen=True, defer_build=True)
-
     of: Of
     url: str
 
-    @field_validator("url")
-    @classmethod
-    def _url(cls, value: str) -> str:
-        source(value, local=True)
-        return value.strip()
 
-
+@dataclass(frozen=True, kw_only=True)
 class Ref(_Manifest):
     """A flow, a flowverse, an env driver or a harness driver that is somewhere else.
 
@@ -746,7 +526,7 @@ class Ref(_Manifest):
       ref: Its `[ref]`.
     """
 
-    type: Literal["ref"]
+    type: ClassVar[Literal["ref"]] = "ref"
     ref: Target
 
     @property
@@ -768,18 +548,264 @@ class Ref(_Manifest):
 #: Everything an `hmz.toml` may say it is.
 type Said = Flow | Flowverse | EnvDriver | HarnessDriver | Ref
 
-#: What an `hmz.toml` of each type is read as.
-_SAID: dict[str, type[Said]] = {
-    "flow": Flow,
-    "flowverse": Flowverse,
-    "env-driver": EnvDriver,
-    "harness-driver": HarnessDriver,
-    "ref": Ref,
-}
 
-#: Held while the shape of one is built, which is as the first of its type is read, most processes
-#: reading one alone: two threads building one, or one that another holds, find it half made.
-_BUILDS = threading.Lock()
+# ------------------------------------------------------------------------ each, checked
+
+
+def _identifier(said: str) -> bool:
+    return said.isidentifier() and not keyword.iskeyword(said)
+
+
+def _pointed(shown: str) -> Callable[[str], str]:
+    """What takes `<module>:<attr>`, each part an identifier, without the blanks around it.
+
+    Args:
+      shown: What it is, as one that is not is told.
+    """
+
+    def check(value: str) -> str:
+        module, colon, attr = value.strip().partition(":")
+        if not colon or not all(_identifier(one) for one in [*module.split("."), attr]):
+            raise ValueError(f"{value!r} is not {shown}")
+        return f"{module}:{attr}"
+
+    return check
+
+
+def _called(shape: re.Pattern[str], what: str) -> Callable[[str], str]:
+    """What takes an id of a shape, which is `what` as one that is not is told."""
+
+    def check(value: str) -> str:
+        if not shape.fullmatch(value):
+            raise ValueError(f"{value!r} is not {what} id: {shape.pattern}")
+        return value
+
+    return check
+
+
+def _distinct(
+    twice: str, check: Callable[[str], None] | None = None
+) -> Callable[[tuple[str, ...]], tuple[str, ...]]:
+    """What takes texts that each pass, none of them there twice, which is told as `twice`."""
+
+    def checks(value: tuple[str, ...]) -> tuple[str, ...]:
+        if check is not None:
+            for one in value:
+                check(one)
+        if len(set(value)) != len(value):
+            raise ValueError(twice)
+        return value
+
+    return checks
+
+
+def _published(value: str) -> str:
+    source(value)
+    return value.strip()
+
+
+def _reached(value: str) -> str:
+    source(value, local=True)
+    return value.strip()
+
+
+def _entry(said: Checked) -> Entry:
+    return Entry(
+        function=said.required(
+            "function", _pointed("<module>:<function>, as loop:ralph is")
+        ),
+        name=said.text("name"),
+        description=said.text("description"),
+    )
+
+
+def _keyed(value: dict[str, Entry]) -> dict[str, Entry]:
+    if not value:
+        raise ValueError("a flow declares at least one entry point, as [entries.main]")
+    for key in value:
+        if not NAME.match(key):
+            raise ValueError(
+                f"{key!r} is not an entry key: [A-Za-z0-9_][A-Za-z0-9_.-]*"
+            )
+    return value
+
+
+def _flow(said: Checked) -> Flow:
+    name, description, url = _located(said)
+    id_ = said.required("id", _called(_ID, "a flow"))
+    before = len(said.wrong)
+    entries = said.tables("entries", _entry, "Entry")
+    if len(said.wrong) == before:
+        entries = said.passes("entries", entries, _keyed)
+    return Flow(name=name, description=description, url=url, id=id_, entries=entries)
+
+
+def _flowverse(said: Checked) -> Flowverse:
+    name, description, url = _located(said)
+    flows = said.required("flows", lambda value: inside(value.strip(), value))
+    return Flowverse(name=name, description=description, url=url, flows=flows)
+
+
+def _located(said: Checked) -> tuple[str, str, str | None]:
+    """The name, the description and the url of something with a name."""
+    return (
+        said.required("name"),
+        said.text("description"),
+        said.maybe("url", _published),
+    )
+
+
+def _requirements(value: tuple[str, ...]) -> tuple[str, ...]:
+    if not value:
+        return value
+    from packaging.requirements import InvalidRequirement, Requirement
+
+    held: list[str] = []
+    for one in value:
+        try:
+            requirement = Requirement(one)
+        except InvalidRequirement as why:
+            said = str(why).replace(one, shown(one))  # Which repeats it.
+            raise ValueError(
+                f"{shown(one)!r} is no PEP 508 requirement: {said}"
+            ) from None
+        if requirement.url:
+            url = urlsplit(requirement.url)
+            if not url.scheme or not url.netloc or url.scheme.endswith("file"):
+                raise ValueError(f"{shown(one)!r} refers to a local dependency")
+        held.append(one.strip())
+    return tuple(held)
+
+
+def _pythons(value: str) -> str:
+    from packaging.specifiers import InvalidSpecifier, SpecifierSet
+
+    try:
+        SpecifierSet(value)
+    except InvalidSpecifier:
+        raise ValueError(
+            f"{value!r} is no PEP 440 version specifier, as >=3.12 is"
+        ) from None
+    return value.strip()
+
+
+def _expression(value: str) -> str:
+    try:
+        re.compile(value)
+    except re.error as why:
+        raise ValueError(f"{value!r} is no regular expression: {why}") from None
+    return value
+
+
+def _env_mixin(one: str) -> None:
+    if not _MIXIN.fullmatch(one):
+        raise ValueError(f"{one!r} is not an env mixin: {_MIXIN.pattern}")
+
+
+def _env_table(said: Checked) -> Driver:
+    return Driver(
+        object=said.required(
+            "object", _pointed("<module>:<object>, as docker_driver:DockerDriver is")
+        ),
+        env_mixins=said.words(
+            "env-mixins",
+            check=_distinct("env-mixins names a mixin twice", _env_mixin),
+        ),
+        pool=said.one_of("pool", POOLS, "none"),
+        here_default=said.flag("here-default", default=False),
+        address=said.maybe("address", _expression),
+    )
+
+
+def _env_driver(said: Checked) -> EnvDriver:
+    name, description, url = _located(said)
+    return EnvDriver(
+        name=name,
+        description=description,
+        url=url,
+        dependencies=said.words("dependencies", check=_requirements),
+        requires_python=said.maybe("requires-python", _pythons),
+        id=said.required("id", _called(_DRIVER, "an env driver")),
+        driver=said.table("driver", _env_table, "Driver"),
+    )
+
+
+def _alias(one: str) -> None:
+    if not _HARNESS.fullmatch(one):
+        raise ValueError(f"{one!r} is not a harness alias: {_HARNESS.pattern}")
+
+
+def _agent_mixin(one: str) -> None:
+    if one not in AGENT_MIXINS:
+        raise ValueError(
+            f"{one!r} is not an agent mixin: one of {', '.join(AGENT_MIXINS)}"
+        )
+
+
+def _harness_table(said: Checked) -> HarnessDriverTable:
+    before = len(said.wrong)
+    environment = said.flag("environment", default=True)
+    table = HarnessDriverTable(
+        object=said.required(
+            "object", _pointed("<module>:<object>, as claude_harness:Claude is")
+        ),
+        aliases=said.words(
+            "aliases", check=_distinct("aliases names one name twice", _alias)
+        ),
+        agent_mixins=said.words(
+            "agent-mixins",
+            check=_distinct("agent-mixins names a mixin twice", _agent_mixin),
+        ),
+        reflective=said.words(
+            "reflective",
+            # One working nowhere has no shell.
+            MODES if environment else ("mcp",),
+            _distinct("reflective names a mode twice"),
+            among=MODES,
+        ),
+        environment=environment,
+        order=said.count("order", ORDERLESS),
+    )
+    if len(said.wrong) == before and not environment and "cli" in table.reflective:
+        said.refuses(
+            "reflective names cli, and a driver with environment = false has no shell"
+        )
+    return table
+
+
+def _harness_driver(said: Checked) -> HarnessDriver:
+    name, description, url = _located(said)
+    one = HarnessDriver(
+        name=name,
+        description=description,
+        url=url,
+        dependencies=said.words("dependencies", check=_requirements),
+        requires_python=said.maybe("requires-python", _pythons),
+        id=said.required("id", _called(_HARNESS, "a harness")),
+        driver=said.table("driver", _harness_table, "HarnessDriverTable"),
+    )
+    if not said.wrong and one.id in one.driver.aliases:
+        said.refuses(f"aliases names {one.id}, which is its id already")
+    return one
+
+
+def _target(said: Checked) -> Target:
+    said.needs("of")
+    return Target(of=said.one_of("of", OF, OF[0]), url=said.required("url", _reached))
+
+
+def _ref(said: Checked) -> Ref:
+    return Ref(ref=said.table("ref", _target, "Target"))
+
+
+#: What an `hmz.toml` of each type is read by.
+_SAID: dict[str, Callable[[Checked], Said]] = {
+    "flow": _flow,
+    "flowverse": _flowverse,
+    "env-driver": _env_driver,
+    "harness-driver": _harness_driver,
+    "ref": _ref,
+}
 
 
 def followed(of: Of, said: Said, where: str) -> Said:
@@ -825,24 +851,18 @@ def loads(text: str) -> Said:
             if kind is not None
             else f"{FILE} says no type; it is one of {', '.join(TYPES)}"
         )
-    shape = _SAID[kind]
-    if not shape.__pydantic_complete__:
-        with _BUILDS:
-            shape.model_rebuild()
-    try:
-        return shape.model_validate(said)
-    except ValidationError as why:
-        raise ManifestError(f"{FILE} ({kind}): {_errors(why)}") from None
-
-
-def _errors(why: ValidationError) -> str:
-    """Pydantic's errors, each where it is and what is wrong, in one line."""
-    said: list[str] = []
-    for one in why.errors(include_url=False):
-        where = ".".join(str(part) for part in one["loc"])
-        message = one["msg"].removeprefix("Value error, ")
-        said.append(f"{where}: {message}" if where else message)
-    return "; ".join(said)
+    if (held := said.get("format")) is not None and not isinstance(held, str):
+        raise ManifestError(
+            f'{FILE} ({kind}): format is the string "{FORMAT}" -- format = "{FORMAT}" -- '
+            f"not {held!r}"
+        )
+    table = Checked(said)
+    table.needs("format")
+    table.one_of("format", (FORMAT,), FORMAT)
+    found = _SAID[kind](table)
+    if table.wrong:
+        raise ManifestError(f"{FILE} ({kind}): {'; '.join(table.wrong)}")
+    return found
 
 
 def read(root: Path) -> Said:

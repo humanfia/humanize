@@ -39,6 +39,7 @@ class Asking:
     Attributes:
       asked: What reached either, as `(do, slot, afar, task or text)`, in the order it did.
       opening: Set to have the `chat.start` or `chat.move` of a slot held until it is set.
+      held: The host that holds the chat asked to start on a slot already, by that slot.
       refused: Why what is asked of a slot is refused, by what is asked and the slot.
       shown: What the transcript was told.
       cards: What was told in cards.
@@ -47,6 +48,7 @@ class Asking:
     def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
         self.asked: list[tuple[str, str, tuple[str, str] | None, str]] = []
         self.opening: dict[str, threading.Event] = {}
+        self.held: dict[str, str] = {}
         self.refused: dict[tuple[str, str], str] = {}
         self.shown: list[str] = []
         self.cards: list[str] = []
@@ -109,7 +111,7 @@ class Asking:
             assert self.opening[slot].wait(PATIENCE)
         if why := self.refused.get((do, slot)):
             raise Refused(why)
-        return {"slot": slot, "chat": f"id of {slot}"}
+        return {"slot": self.held.get(slot, slot), "chat": f"id of {slot}"}
 
     def of(self, name: str) -> Any:
         """One thing the interface holds or does, named rather than reached into."""
@@ -441,3 +443,112 @@ def test_a_chat_whose_host_cannot_be_reached_is_starting_no_more(
     assert asking.of("_starting") is False
     assert asking.shown == ["hmz: no room for a host"]
     assert asking.cards == ["one · no room to start"]
+
+
+@pytest.mark.parametrize("left", [False, True])
+def test_an_epic_set_up_for_another_machine_is_started_there_alone(
+    asking: Asking, monkeypatch: pytest.MonkeyPatch, *, left: bool
+) -> None:
+    reaching, reached = threading.Event(), threading.Event()
+    asked: list[tuple[tuple[str, str] | None, str, str]] = []
+    listening: list[bool] = []
+
+    def reaches(slot: str, afar: tuple[str, str] | None, *_: object) -> Link:
+        def asks(said: dict[str, Any], _: float | None) -> dict[str, Any]:
+            asked.append((afar, slot, str(said["do"])))
+            listening.append(asking.of("_hearing") is not None)
+            return {"ok": True}
+
+        if afar is not None:
+            reaching.set()
+            assert reached.wait(PATIENCE)
+        return Link(asks, lambda: None)
+
+    monkeypatch.setattr(asking.app, "_reaches", reaches)
+    moves, settled = asking.of("_moves"), threading.Event()
+    try:
+        moves("", BOX, {"flow": "ralph", "task": "far"})
+        until(reaching.is_set, "its host to be asked for")
+        if left:
+            # As esc does, which leaves an epic going there.
+            moves("", None)
+    finally:
+        reached.set()
+    until(lambda: bool(asked), "the epic to be asked to start")
+    asking.of("_requests").put(settled.set)
+    until(settled.is_set, "what is asked to have been")
+
+    assert asked == [(BOX, "", "start")]
+    # What it tells as it starts is drawn on no screen that has gone on.
+    assert listening == [not left]
+    assert asking.of("_afar") == (None if left else BOX)
+    # What starts there is not starting here.
+    assert bool(asking.of("_starting")) is not left
+
+
+def test_an_epic_refused_on_a_machine_left_since_is_told_in_a_card(
+    asking: Asking, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reaching, reached = threading.Event(), threading.Event()
+
+    def reaches(_: str, afar: tuple[str, str] | None, *__: object) -> Link:
+        def asks(_: dict[str, Any], __: float | None) -> dict[str, Any]:
+            raise Refused("no such flow")
+
+        if afar is not None:
+            reaching.set()
+            assert reached.wait(PATIENCE)
+        return Link(asks, lambda: None)
+
+    monkeypatch.setattr(asking.app, "_reaches", reaches)
+    try:
+        asking.of("_moves")("", BOX, {"flow": "ralph", "task": "far"})
+        until(reaching.is_set, "its host to be asked for")
+        asking.of("_moves")("", None)
+    finally:
+        reached.set()
+
+    until(lambda: bool(asking.cards), "the refusal")
+    assert asking.cards == ["far · no such flow"]
+    assert asking.shown == []
+
+
+def test_what_waits_for_a_chat_another_host_holds_is_said_there(asking: Asking) -> None:
+    asking.opening["chat:a"] = opened = threading.Event()
+    asking.held["chat:a"] = "chat:h"
+    asking.goes_to("chat:a")
+    asking.carries_on("c1", "one")
+    asking.types("two")
+    asking.waits(("chat.start", "chat:a", "one"))
+    # Left for a flow, it is still said where the chat is, and come back to there.
+    asking.runs_a_flow()
+    opened.set()
+
+    asking.waits(("chat.say", "chat:h", "two"))
+    assert asking.lines("chat:a") == [("chat.start", "one")]
+    assert asking.of("_chat_slot") == "chat:h"
+    assert asking.of("_slot") == ""
+
+
+@pytest.mark.parametrize(
+    "left", [("ai:1", None, {"id": 1}), ("", BOX, None)], ids=["ai-chan", "afar"]
+)
+def test_a_chat_left_for_what_is_no_chat_of_its_own_is_not_on_the_screen_after(
+    asking: Asking, left: tuple[str, tuple[str, str] | None, dict[str, object] | None]
+) -> None:
+    asking.goes_to("chat:a")
+    asking.starts("one")
+    until(lambda: asking.app.chat_followed() == "id of chat:a", "the chat's id")
+    assert asking.app.refused_chat() == "The chat is already open."
+
+    slot, afar, ai = left
+    # There, and back on this directory's own host, as `/clear` and esc go.
+    for there in ((slot, afar, ai), ("", None, None)):
+        asking.goes_to(*there[:2])
+        setattr(asking.app, "_ai", there[2])  # noqa: B010
+        assert asking.app.refused_chat() == ""
+        assert asking.app.chat_followed() == asking.app.showing() == ""
+
+    asking.goes_to("chat:a")
+    assert asking.app.refused_chat() == "The chat is already open."
+    assert asking.app.showing() == "id of chat:a"

@@ -499,7 +499,9 @@ INSTALLING: Final = (
         "not a prerelease, or the version `--version` names: a tag, "
         "or `current` for a flow the flowverse holds. For a flow "
         "already installed this updates it or switches its version. "
-        "Refused while an epic is running.",
+        "Refused while an epic is running. A package may run a command of its "
+        "own as it is installed or updated, with all your rights and outside "
+        "the sandbox. Install only what you trust.",
         args=(
             Arg(
                 ("flow",),

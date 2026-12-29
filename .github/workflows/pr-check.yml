@@ -267,6 +267,7 @@ jobs:
               - '**/pnpm-*.yaml'
               - .github/workflows/docs.yml
               - .github/dependabot.yml
+              - deny.toml
               - .github/workflows/pr-check.yml
               - .github/workflows/full-check.yml
               - .github/workflows/publish.yml
@@ -276,6 +277,7 @@ jobs:
               - .github/scripts/release-publish.sh
               - .github/scripts/release-stamp.py
               - .github/scripts/ci-run-task.sh
+              - .github/scripts/dependencies.sh
               - .github/scripts/for_a_mac.py
               - .github/scripts/full-check-analyze.py
               - .github/scripts/full-check-plan.sh
@@ -469,6 +471,7 @@ jobs:
         if: ${{ matrix.needs_uv }}
         with:
           python-version: "3.13"
+          save-cache: false
 
       - name: uv sync
         if: ${{ matrix.needs_uv && matrix.task != 'static' }}
@@ -498,10 +501,13 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('docs/pnpm-lock.yaml') }}
 
+      # What `main` compiled, and nothing kept: no other pull request could read it, and it would push
+      # out what they all do.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ matrix.needs_rust }}
         with:
           shared-key: ${{ matrix.rust_cache_key }}
+          save-if: false
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: coganchor-built

@@ -99,7 +99,7 @@ fn req_con_001_an_ssh_route_is_read_decoded_and_its_parameters_by_their_keywords
     assert_eq!(run[..2], ["-o", "BatchMode=yes"]);
     let told = [
         "-o",
-        "IdentityFile=~/.ssh/id two",
+        "IdentityFile=\"~/.ssh/id two\"",
         "-o",
         "ProxyJump=gw",
         "-o",
@@ -112,6 +112,68 @@ fn req_con_001_an_ssh_route_is_read_decoded_and_its_parameters_by_their_keywords
         "hmz connector stdio",
     ];
     assert_eq!(run[7..], told);
+}
+
+/// REQ-CON-001: each option means to ssh what the route says, a space in its value or none. What
+/// the connector runs is handed to the real `ssh -G`, which says how it read it and reaches nobody.
+#[test]
+fn req_con_001_ssh_reads_an_option_whose_value_holds_a_space_as_the_route_says_it() {
+    let doubles = Doubles::new();
+    for (param, read) in [
+        ("identity=%2Fa%2Fid%20two", "identityfile /a/id two"),
+        (
+            "option=identityfile%3D%2Fa%2Fid%20two",
+            "identityfile /a/id two",
+        ),
+        (
+            "option=CertificateFile%3D%2Fa%2Fid%20two",
+            "certificatefile /a/id two",
+        ),
+        (
+            "option=IdentityAgent%3D%2Fa%2Fan%20agent",
+            "identityagent /a/an agent",
+        ),
+        (
+            "option=ControlPath%3D%2Fa%2Fa%20socket",
+            "controlpath /a/a socket",
+        ),
+        (
+            "option=RevokedHostKeys%3D%2Fa%2Fno%20more",
+            "revokedhostkeys /a/no more",
+        ),
+        (
+            "option=XAuthLocation%3D%2Fan%20x%2Fxauth",
+            "xauthlocation /an x/xauth",
+        ),
+        ("option=User%3Da%20b", "user a b"),
+        (
+            "option=ProxyCommand%3Dnc%20gw%2022",
+            "proxycommand nc gw 22",
+        ),
+        ("option=SendEnv%3DONE%20TWO", "sendenv TWO"),
+        ("option=SetEnv%3DONE%3D%27a%20b%27", "setenv ONE=a b"),
+        (
+            "option=LocalForward%3D8080%20there%3A80",
+            "localforward 8080 [there]:80",
+        ),
+    ] {
+        assert!(
+            doubles
+                .reaches(&format!("ssh://box?{param}"))
+                .status
+                .success()
+        );
+        let run = doubles.run().unwrap();
+        let dump = Command::new("ssh")
+            .args(["-F", "/dev/null", "-G"])
+            .args(&run)
+            .output()
+            .unwrap();
+        let why = String::from_utf8_lossy(&dump.stderr);
+        assert!(dump.status.success(), "{param}: {why}");
+        let dump = String::from_utf8(dump.stdout).unwrap();
+        assert!(dump.lines().any(|line| line == read), "{param}: {dump}");
+    }
 }
 
 /// REQ-CON-001: the distribution of a `wsl` route and the socket of a `unix` one are decoded.

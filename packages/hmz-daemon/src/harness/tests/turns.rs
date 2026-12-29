@@ -812,7 +812,7 @@ async fn req_hrndrv_019_a_native_line_changes_what_runs() {
     assert_eq!(answer, text("at k"));
     assert_eq!(bench.asked("double", "turn.start")[0]["native"], true);
     assert_eq!(session.runs_at(), ("k".into(), "max".into()));
-    assert_eq!(session.natives().await[0].name, "echo");
+    assert_eq!(session.natives().await.unwrap()[0].name, "echo");
 }
 
 /// openrpc.json, `agent.run`: a turn answers the agent's last message, a schema asked for or not,

@@ -12,7 +12,7 @@ use tokio::sync::{SemaphorePermit, watch};
 use tokio::time::Instant;
 
 use super::files::{self, Files, stamp, written};
-use super::{Drivers, PREPARING, Stamp};
+use super::{Drivers, IDLE, PREPARING, Stamp, calls};
 use crate::plugins::DiscoveredPlugin;
 use crate::seam::Failure;
 use crate::session::lock;
@@ -125,6 +125,15 @@ impl Telling {
         self.of != now || failed
     }
 
+    /// Whether it said what it is as a package that was edited since, which is not looked at again
+    /// at once: a driver may write a file of its own there each time its process ends.
+    fn is_outdated(&self) -> bool {
+        matches!(
+            &*self.said.borrow(),
+            Some(answer) if answer.said.is_ok() && answer.at.elapsed() >= IDLE && !answer.holds()
+        )
+    }
+
     /// Whether it was answered, and by a package that is as it was.
     pub fn is_as_asked(&self) -> bool {
         matches!(&*self.said.borrow(), Some(answer) if answer.holds())
@@ -149,8 +158,9 @@ type Shared = (
 );
 
 impl Drivers {
-    /// What a driver says it is, its `driver.info`, kept until its package changes. None for one
-    /// that is not ready to say in 60 s from when its turn to be loaded came: it is let get ready,
+    /// What a driver says it is, its `driver.info`, kept until its package changes. Where no process
+    /// of it runs, that is so of any of its files: the next process is of what they are then. None for
+    /// one that is not ready to say in 60 s from when its turn to be loaded came: it is let get ready,
     /// and whoever asks meanwhile waits for the same answer.
     pub async fn info(
         &self,
@@ -165,9 +175,13 @@ impl Drivers {
         patience: Duration,
     ) -> Result<Option<Arc<DriverInfo>>, Failure> {
         let now = Stamp::of(&plugin.root);
+        // Once they are closed no other process is started, and what was said is all there is.
+        let runs = self.0.over.is_cancelled() || self.runs(&plugin.root);
         let (mut said, mut begun, _asking) = {
             let mut told = lock(&self.0.told);
-            let kept = told.get(&plugin.root).filter(|one| !one.is_over(now));
+            let kept = told
+                .get(&plugin.root)
+                .filter(|one| !one.is_over(now) && (runs || !one.is_outdated()));
             match kept {
                 Some(kept) => kept.shared(),
                 None => {
@@ -257,13 +271,13 @@ impl Drivers {
         turn: &mut Option<SemaphorePermit<'_>>,
         greeted: &AtomicBool,
     ) -> (Result<DriverInfo, Failure>, bool) {
-        let process = match self.using(plugin).await {
+        let process = match self.using_for(plugin, self.0.known).await {
             Ok(process) => process,
             Err(why) => return (Err(why), true),
         };
         greeted.store(true, Ordering::SeqCst);
-        let nothing = json!({});
-        let asked = self.call(plugin, method::DRIVER_INFO, &nothing, PREPARING);
+        let (id, nothing) = (&plugin.manifest.id, json!({}));
+        let asked = calls(&process, id, method::DRIVER_INFO, &nothing, PREPARING);
         let mut asked = std::pin::pin!(asked);
         let said = match tokio::time::timeout(patience, &mut asked).await {
             Ok(said) => said,

@@ -27,6 +27,14 @@ const LONGEST = 60000
 const BEHIND = 'too far behind; attach again'
 
 /**
+ * What an attach is refused with, 409, where its host closed as it was attached to; how many times
+ * it is asked for then, and the wait between: a host on its way out is gone the next time.
+ */
+const CLOSED = 'this host has closed'
+const ATTACHES = 3
+const AGAIN = 500
+
+/**
  * @typedef {object} DaemonEntry A daemon as the page keeps it.
  * @property {string} name
  * @property {string[]} routes In the order they are tried.
@@ -291,7 +299,8 @@ export class Client {
 
   /**
    * Attaches to an epic (`epic.attach`), telling `told` each
-   * message of it, and attaches again with `since` after each reconnection.
+   * message of it, and attaches again with `since` after each reconnection. Asked again, a few
+   * times, where its host has just closed.
    *
    * @param {object} params Those of `epic.attach`.
    * @param {(message: object) => void} told
@@ -463,7 +472,7 @@ export class Client {
     if (one.kind === 'epic' && one.epoch !== null && one.seq !== null) params = { ...params, since: { epoch: one.epoch, seq: one.seq } }
     if (one.kind === 'notices' && one.last !== null) params = { after: one.last }
     const result = /** @type {{sub: string, last?: number}} */ (
-      await session.peer.call(one.kind === 'epic' ? 'epic.attach' : 'notices.subscribe', params)
+      await (one.kind === 'epic' ? this.#attached(one, session, params) : session.peer.call('notices.subscribe', params))
     )
     if (one.kind === 'notices' && one.last === null) one.last = result.last ?? null
     if (one.kind === 'epic') {
@@ -480,12 +489,28 @@ export class Client {
     for (const params of early) this.#deliver(handlers, one, params)
   }
 
+  /**
+   * Asks for an attach, and again where its host has just closed: that one took nobody on, and the
+   * daemon starts another where one is needed. Not for a subscription closed meanwhile.
+   */
+  async #attached(one, session, params) {
+    const resumed = this.#subs.has(one)
+    for (let tried = 1; ; tried += 1) {
+      try {
+        return await session.peer.call('epic.attach', params)
+      } catch (error) {
+        if (tried === ATTACHES || error.code !== ERRORS.CONFLICT || error.message !== CLOSED) throw error
+        await new Promise((resolve) => setTimeout(resolve, AGAIN))
+        if (resumed && !this.#subs.has(one)) throw error
+      }
+    }
+  }
+
   async #resume(one, session) {
     try {
       await this.#open(one, session)
     } catch (error) {
-      if (error instanceof Dropped) return
-      this.#subs.delete(one)
+      if (error instanceof Dropped || !this.#subs.delete(one)) return
       one.ended?.(error.message)
     }
   }

@@ -200,7 +200,7 @@ class _Chats(_Hosts):
 
     def chat_followed(self) -> str:
         """The chat on the screen, by its id, or "" where the log is not on one."""
-        if self._ai is not None or not self.chatting():
+        if not self._on_chat():
             return ""
         return str(self._chat_id or self._chat_now or "")
 
@@ -418,7 +418,8 @@ class _Chats(_Hosts):
                 "red",
             )
             return
-        mine = self._chat_id
+        # None where it is not on the screen, and is gone back to like any other.
+        mine = self.chat_followed()
 
         def asks(method: str, **said: Any) -> dict[str, Any]:
             return self._chat_asked({"do": method, **said})
@@ -448,9 +449,13 @@ class _Chats(_Hosts):
             ],
         )
         picked = await self.push_screen_wait(sheet)
-        if mine and mine in sheet.gone and mine == self._chat_id:
-            # The chat on the screen was archived or deleted: a new one, as `/clear` starts.
-            self.action_clear()
+        if self._chat_id and self._chat_id in sheet.gone:
+            # This interface's chat was archived or deleted: a new one, as `/clear` starts
+            # where it is the one on the screen.
+            if self._on_chat():
+                self.action_clear()
+            else:
+                self._chat_slot = self._chat_id = ""
         if picked and picked.startswith(_HARNESS):
             harness, _, session = picked.removeprefix(_HARNESS).partition(":")
             # The daemon's own refusal: said by it for one it does not carry on.

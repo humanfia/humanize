@@ -4,6 +4,7 @@
 
 use std::fs::File;
 use std::io::Write;
+use std::num::NonZeroUsize;
 use std::os::fd::{FromRawFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -108,8 +109,22 @@ fn detaches() -> std::io::Result<()> {
     Ok(())
 }
 
-fn runs<T>(does: impl Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
+/// How many threads a runner works on at most, one for each processor up to there. It holds one
+/// host, for the few clients of it, and what blocks has threads of its own: more would only add up,
+/// for a machine has as many runners as hosts are open on it.
+const HOSTING: usize = 4;
+
+/// How many processors this process may use.
+fn processors() -> usize {
+    std::thread::available_parallelism().map_or(1, NonZeroUsize::get)
+}
+
+/// Runs something to its end on so many threads. They are always said: tokio would ask
+/// TOKIO_WORKER_THREADS for them, which is not among what a daemon reads, and panic at what is no
+/// number there.
+fn runs<T>(workers: usize, does: impl Future<Output = anyhow::Result<T>>) -> anyhow::Result<T> {
     let threads = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(workers)
         .enable_all()
         .build()?;
     telemetry::carried(threads, does)
@@ -132,7 +147,7 @@ fn main() -> ExitCode {
                 reach::home_kept();
                 reach::takes_login();
             }
-            runs(server::serves(true, |_| {}))
+            runs(processors(), server::serves(true, |_| {}))
         }
         Commands::Daemon { ready_fd } => {
             telling = Telling::new(ready_fd);
@@ -147,7 +162,7 @@ fn main() -> ExitCode {
             };
             detaches()
                 .map_err(Into::into)
-                .and_then(|()| runs(server::serves(false, listens)))
+                .and_then(|()| runs(processors(), server::serves(false, listens)))
         }
         Commands::Runner {
             workspace,
@@ -158,7 +173,8 @@ fn main() -> ExitCode {
             // SAFETY: as above.
             unsafe { reach::home_kept() };
             let ready = || telling.says("listening");
-            runs(runner::holds(&workspace, &slot, ready)).map(|()| 0)
+            let workers = processors().min(HOSTING);
+            runs(workers, runner::holds(&workspace, &slot, ready)).map(|()| 0)
         }
     };
     let why = match said {

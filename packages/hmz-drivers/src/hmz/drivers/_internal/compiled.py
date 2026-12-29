@@ -46,17 +46,41 @@ _elsewhere: list[str] = []
 _OF_WORKERS = (
     "argparse",
     "asyncio",
+    "decimal",
+    "email",
+    "fractions",
     "gettext",
     "heapq",
     "html",
+    "importlib.abc",
+    "importlib.metadata",
     "importlib.readers",
     "importlib.resources",
     "locale",
+    "numbers",
     "selectors",
     "signal",
     "socket",
     "ssl",
     "subprocess",
+    "sysconfig",
+    "zoneinfo",
+    # What `sysconfig` reads of the Python this is, which it names as this does.
+    (
+        f"_sysconfigdata_{sys.abiflags}_{sys.platform}"
+        f"_{getattr(sys.implementation, '_multiarch', '')}"
+    ),
+)
+
+#: The same of the packages Humanize stands on: pydantic, with what that stands on.
+_OF_WORKERS_INSTALLED = (
+    "annotated_types",
+    "pydantic",
+    "pydantic._internal",
+    "pydantic.plugin",
+    "pydantic_core",
+    "typing_extensions",
+    "typing_inspection",
 )
 
 
@@ -129,19 +153,25 @@ def keeps_workers() -> None:
 
 
 def _of_workers() -> Iterator[ModuleSpec | None]:
-    """Every module of Humanize a worker may import, and of the library what no driver does."""
+    """Every module of Humanize a worker may import, and of the rest what no driver may."""
     import pkgutil
 
     for one in pkgutil.walk_packages(hmz.flows.__path__, "hmz.flows."):
         yield one.module_finder.find_spec(one.name, None)
-    for name in _OF_WORKERS:
-        # Of the library itself: a driver's directory is on the module path by now.
-        above = os.path.join(_library(), *name.split(".")[:-1])  # noqa: PTH118
-        found = PathFinder.find_spec(name, [above])
-        yield found
-        within = None if found is None else found.submodule_search_locations
-        for one in pkgutil.iter_modules(within or (), f"{name}."):
-            yield one.module_finder.find_spec(one.name, None)
+    # Of the installation itself: a driver's directory is on the module path by now.
+    library, packages = [_library()], _packages()
+    for names, places in (
+        (_OF_WORKERS, library),
+        (_OF_WORKERS_INSTALLED, packages),
+    ):
+        for name in names:
+            within = name.split(".")[:-1]
+            above = [os.path.join(one, *within) for one in places]  # noqa: PTH118
+            found = PathFinder.find_spec(name, above)
+            yield found
+            holds = None if found is None else found.submodule_search_locations
+            for one in pkgutil.iter_modules(holds or (), f"{name}."):
+                yield one.module_finder.find_spec(one.name, None)
 
 
 def _above(path: str, those: Iterable[str]) -> int:

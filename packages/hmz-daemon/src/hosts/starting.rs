@@ -176,13 +176,11 @@ pub fn signal(pid: i32, how: i32) {
     }
     // SAFETY: plain system calls on numbers.
     unsafe {
+        // None where it is gone, and 0 where its group is not of this one's PID namespace.
         let group = libc::getpgid(pid);
-        if group < 0 {
-            return;
-        }
         if group == libc::getpgid(0) {
             libc::kill(pid, how);
-        } else {
+        } else if groups::is_one(group) {
             libc::killpg(group, how);
         }
     }

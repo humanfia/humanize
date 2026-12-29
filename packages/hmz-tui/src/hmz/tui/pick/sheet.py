@@ -16,7 +16,6 @@ from weakref import WeakKeyDictionary, WeakSet
 from rich.cells import cell_len
 from rich.markup import escape
 from textual import events, on, work
-from textual.await_complete import AwaitComplete
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.geometry import Offset
@@ -30,6 +29,7 @@ from textual.worker import (
 )
 
 from hmz.tui._internal.words import t
+from hmz.tui.closing import Closes
 from hmz.tui.dropdown import Dropdown, anchor
 from hmz.tui.selecting import Choices
 
@@ -282,7 +282,7 @@ class _Climb(NamedTuple):
 _CLIMBS: WeakKeyDictionary[App[Any], _Climb] = WeakKeyDictionary()
 
 
-class Sheet[T](ModalScreen[T | None]):
+class Sheet[T](ModalScreen[T | None], Closes[T | None]):
     """One question on a screen of its own, drawn as `/settings` is and worked the same way.
 
     What answering it comes to is the sheet's own: a flow is a name, an agent is what it runs
@@ -353,18 +353,9 @@ class Sheet[T](ModalScreen[T | None]):
     _editing = ""
     #: What the sheet held before that row was begun on, which esc puts back.
     _before: object = None
-    #: Whether this sheet has answered already. A key pressed twice before the first press
-    #: has been handled is two answers to one question, and the second of them pops the sheet
-    #: underneath this one -- which is a crash on the first start, where the question about
-    #: reporting is the only thing on the stack.
-    _answered = False
-    #: What it answered with, in a tuple of its own, while something not opened from it is still
-    #: over it: only the screen on top can close, so this one closes once that has gone.
-    _late: tuple[Any] | None = None
-    #: And whether a walk out of a row of this sheet is already open. The same two presses on
-    #: a row that opens something rather than answering are two walks started, one stacked on
-    #: the other -- and the second is answered by somebody who thought they were answering the
-    #: first. See :meth:`opening`.
+    #: Whether a walk out of a row of this sheet is already open. Two presses on a row before the
+    #: first has been handled are two walks started, one stacked on the other -- and the second
+    #: is answered by somebody who thought they were answering the first. See :meth:`opening`.
     _walking = False
 
     #: What the button that answers a form says, for a sheet that is one. The same word on
@@ -1669,41 +1660,18 @@ class Sheet[T](ModalScreen[T | None]):
         """Says the walk is back, so the row is a row to press again."""
         self._walking = False
 
-    def dismiss(self, result: T | None = None) -> AwaitComplete:
-        """Answers the question, and only ever once.
+    def _uncovers(self, over: Sequence[Screen[Any]]) -> bool:
+        """Takes down what was opened from the sheet, from the top, as far as that is on top.
 
-        Two answers to one question is what enter pressed twice before the first press has
-        been handled comes to: the list posts one message per press, both are handled, and
-        the second pops the sheet underneath this one. On the first start, where the question
-        about reporting is the only thing over the interface, that second pop is a crash.
-
-        An answer that was waited for may come with something else over the sheet by then. What
-        was opened from the sheet goes with it, unanswered: it was about what is answered now.
-        Anything else, as a question the interface puts itself, is somebody's to answer first,
-        and the sheet closes after it.
+        It goes with the sheet, unanswered: it was about what is answered now. Anything else, as
+        a question the interface puts itself, is somebody's to answer first.
 
         Args:
-          result: What the sheet is answered with.
+          over: The screens over the sheet, from the lowest.
 
         Returns:
-          The waiting, as Textual's own does -- and a waiting on nothing for a second answer,
-          there being nothing left to pop, and for one that closes later.
+          Whether nothing is over the sheet any longer.
         """
-        if self._answered:
-            return AwaitComplete()
-        self._answered = True
-        self._late = (result,)
-        return self._closes_late()
-
-    def _closes_late(self) -> AwaitComplete:
-        """Closes with what was answered, unless that was done or something is over it still.
-
-        What was opened from it is taken down from the top, as far as there is nothing else.
-        """
-        stack = self._interface().screen_stack
-        if self._late is None or self not in stack:
-            return AwaitComplete()
-        over = stack[stack.index(self) + 1 :]
         mine: list[Screen[Any]] = [self]
         for one in over:
             if any(
@@ -1714,22 +1682,16 @@ class Sheet[T](ModalScreen[T | None]):
                 mine.append(one)
         for one in reversed(over):
             if one not in mine:
-                return AwaitComplete()
+                return False
             if not one.is_mounted:
                 # It cannot go yet: Textual would wait for it, and for no key again.
                 one.call_later(self._tries_to_close)
-                return AwaitComplete()
-            sheet = cast("Sheet[Any]", one) if isinstance(one, Sheet) else None
-            if sheet is not None and sheet._late is not None:  # noqa: SLF001
-                sheet._closes_late()  # noqa: SLF001
+                return False
+            if isinstance(one, Closes) and one.answered:
+                one._closes_late()  # noqa: SLF001
             else:
                 one.dismiss(None)
-        (result,), self._late = self._late, None
-        return super().dismiss(result)
-
-    def _tries_to_close(self) -> None:
-        """Closes late, with nothing for Textual to wait for, which it would in its own way."""
-        self._closes_late()
+        return True
 
     @on(events.Mount)
     def _heeds_put_up(self) -> None:

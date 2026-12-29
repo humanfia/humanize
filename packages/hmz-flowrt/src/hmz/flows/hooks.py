@@ -21,9 +21,10 @@ agent whose role is declared with the mixin for them, and `on_outworlder_run` on
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import StrEnum, auto
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol
+
+from ._internal.kinds import HookKind
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -64,33 +65,6 @@ __all__ = [
     "UserPromptSubmitHookParams",
     "UserPromptSubmitHookResult",
 ]
-
-
-class HookKind(StrEnum):
-    """Every moment a hook can be hung on, across every harness."""
-
-    #: A session is about to take its first turn.
-    SESSION_START = auto()
-    #: A prompt is about to go to the agent.
-    USER_PROMPT_SUBMIT = auto()
-    #: The agent has reached for a tool, which has not run yet.
-    PRE_TOOL_USE = auto()
-    #: The harness is asking whether a tool may run.
-    PERMISSION_REQUEST = auto()
-    #: The agent has stopped to tell its user something.
-    NOTIFICATION = auto()
-    #: A turn is about to end.
-    STOP = auto()
-    #: A session is being closed.
-    SESSION_END = auto()
-    #: The agent has started a subagent of its own.
-    SUBAGENT_START = auto()
-    #: One of those is about to finish.
-    SUBAGENT_STOP = auto()
-    #: The agent has stopped mid-turn to ask its user a question.
-    ASK_USER = auto()
-    #: An outworlder made with `Outworlder.new()` has been asked to take a turn.
-    OUTWORLDER_RUN = auto()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

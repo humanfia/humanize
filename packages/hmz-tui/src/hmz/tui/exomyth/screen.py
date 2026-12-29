@@ -30,6 +30,7 @@ from textual.widgets.option_list import Option
 from hmz.tui import humanfia
 from hmz.tui._internal.model.figures import thousands
 from hmz.tui._internal.words import t
+from hmz.tui.closing import Closes
 from hmz.tui.pick.calls import _READING, LOCAL_DAEMON, _rpc
 from hmz.tui.pick.marks import bad
 from hmz.tui.pick.sheet import Crumbed, Key
@@ -374,7 +375,7 @@ class _Icicle(Widget):
         )
 
 
-class Exomyth(ModalScreen[None]):
+class Exomyth(ModalScreen[None], Closes[None]):
     """One epic, drawn: a timeline of its sessions, a flame of where its time went, its slices.
 
     Opened from the sheet of one epic in `/epics`, and left with esc back to it. The timeline

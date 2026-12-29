@@ -110,7 +110,7 @@ def _hello(params: dict[str, Any]) -> Hello:
     from ._internal.hello import Hello
 
     try:
-        return Hello.model_validate(params)
+        return Hello.read(params)
     except ValueError as why:
         raise Fault(INVALID_PARAMS, "InvalidParams", str(why)) from None
 

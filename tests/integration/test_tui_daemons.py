@@ -938,6 +938,9 @@ async def test_a_secret_is_generated_shown_once_rotated_and_revoked(
         # Generated under a name, and shown once with a way to copy it.
         await pilot.click("#act-add")
         await on(pilot, Naming)
+        await wrapped(
+            pilot, "Whoever holds a secret can do on this machine what you can."
+        )
         await pilot.press(*"laptop", "enter")
         await pilot.click("#act-done")
         await on(pilot, Revealed)

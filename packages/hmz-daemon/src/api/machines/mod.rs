@@ -2,9 +2,11 @@
 //! `runtimes.*` is the same under its earlier name, which has no `auto`.
 
 mod asking;
+mod known;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use hmz_wire::env::{Capability, Check, ConfigSchema, DriverInfo, method};
@@ -13,6 +15,7 @@ use serde_json::{Map, Value, json};
 use sysinfo::{MemoryRefreshKind, RefreshKind, System};
 
 use self::asking::Asking;
+use self::known::Known;
 use super::workspace;
 use super::{Ask, DaemonApp};
 use crate::plugins::finding::project;
@@ -107,7 +110,9 @@ pub async fn drivers(ask: Ask) -> RpcResult {
         .iter()
         .filter(|id| **id != "local" && !found.contains_key(**id));
     let mut said: Vec<Value> = missing.map(|id| unread(id, &why)).collect();
-    said.extend(futures_util::future::join_all(found.into_values().map(described)).await);
+    let known = ask.app.part::<Known>();
+    let all = found.into_values().map(|one| described(&known, one));
+    said.extend(futures_util::future::join_all(all).await);
     said.sort_by(|one, other| one["id"].as_str().cmp(&other["id"].as_str()));
     Ok(json!({ "env_drivers": said }))
 }
@@ -131,19 +136,20 @@ fn unread(id: &str, why: &str) -> Value {
 }
 
 /// One driver: what its `hmz.toml` says, and what it says of its settings, or why it did not.
-async fn described(plugin: DiscoveredPlugin) -> Value {
+async fn described(known: &Known, plugin: DiscoveredPlugin) -> Value {
     let info = async {
         let asking = Asking::start(&plugin).await?;
         asking
             .call::<DriverInfo>(method::DRIVER_INFO, json!({}))
             .await
     };
-    let info = in_time(ANSWERING, info).await;
+    let info = known.info(&plugin, in_time(ANSWERING, info)).await;
     let can = |one: Capability| {
         info.as_ref()
             .is_ok_and(|info| info.capabilities.contains(&one))
     };
-    let schema = |info: &DriverInfo| json!(<ConfigSchema as Clone>::clone(&info.config_schema));
+    let schema =
+        |info: &Arc<DriverInfo>| json!(<ConfigSchema as Clone>::clone(&info.config_schema));
     let said = &plugin.manifest.driver;
     let address = said.get("address").is_some_and(|one| !one.is_null());
     json!({
@@ -166,7 +172,7 @@ async fn driving(app: &DaemonApp, workspace: &Path, driver: &str) -> Result<Aski
     let found = discover_plugins(&app.places, Kind::Env).remove(driver);
     let plugin = found.ok_or_else(|| {
         let none = || format!("there is no env driver {driver}");
-        let sources = || project(&app.places, workspace, Kind::Env, Some(driver));
+        let sources = || project(workspace, Kind::Env, Some(driver));
         let source = || Some(sources().into_iter().next()?.why);
         lacks(Kind::Env, driver)
             .or_else(source)

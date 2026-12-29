@@ -15,6 +15,12 @@ from hmz.cli import main, tree
 
 ANSWER: dict[str, list[Any]] = {"env_drivers": [], "shadowed": [], "skipped": []}
 
+#: What an install says of what a package may do.
+RUNS = (
+    "A package may run a command of its own as it is installed or updated, with all your "
+    "rights and outside the sandbox. Install only what you trust."
+)
+
 
 @pytest.fixture
 def drivers(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
@@ -169,3 +175,15 @@ def test_remove_asks_first(
     assert main(["driver", "env", "rm", "e2b", "-y", "--json"]) == 0
     assert json.loads(capsys.readouterr().out.splitlines()[-1]) == {"said": "x"}
     drivers.remove.assert_called_once_with("e2b", workspace=str(Path.cwd()))
+
+
+def test_the_help_of_install_says_what_a_package_may_run(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """REQ-CLI-001: the help, on standard output, says what installing one gives it."""
+    with pytest.raises(SystemExit) as ended:
+        main(["driver", "env", "install", "--help"])
+    assert ended.value.code == 0
+    said = capsys.readouterr()
+    assert RUNS in " ".join(said.out.split())
+    assert said.err == ""

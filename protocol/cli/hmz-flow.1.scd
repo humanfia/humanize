@@ -63,7 +63,9 @@ any other is sent as written.
 	Install _FLOW_ (*@*_SOURCE_*/*_ID_ or an _ID_ from *official*) at
 	*--version* (defaulting to the newest non-prerelease semver tag or
 	*current*), or uninstall _FLOW_ (confirming unless *-y*). Refused while an
-	epic is running on the controller.
+	epic is running on the controller. A package of format 1 may name a set-up
+	command, which the controller runs as its user, outside any sandbox, as
+	_FLOW_ is installed, updated or switched. Only install trusted code.
 
 *source list*, *source show*, *source add*, *source rm*, *source sync*
 	Manage flow sources: list configured sources, installed flows, updates and

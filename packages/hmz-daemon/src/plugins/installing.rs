@@ -286,13 +286,9 @@ pub fn remove(catalog: &Catalog, kind: Kind, said: &str) -> Result<Option<PathBu
     let found = drivers(places, kind);
     let one = found.find(id);
     match one {
-        None if verse.is_empty()
-            && !project(places, &catalog.workspace, kind, Some(id)).is_empty() =>
-        {
-            Err(format!(
-                "{id} has no installed copy to remove. Project sources stay in place."
-            ))
-        }
+        None if verse.is_empty() && !project(&catalog.workspace, kind, Some(id)).is_empty() => Err(
+            format!("{id} has no installed copy to remove. Project sources stay in place."),
+        ),
         Some(one)
             if verse.is_empty()
                 && one.installed.is_none()

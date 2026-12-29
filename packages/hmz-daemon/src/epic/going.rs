@@ -61,6 +61,14 @@ pub fn going(at: &Path) -> bool {
     liveness(at) != Liveness::Stopped
 }
 
+/// Whether the run of an epic whose end is written since it was last opened goes all the same: its
+/// lock is held. As [`going`] says it of such a one, and without reading its record: with its end
+/// there, no lock that is free, gone, another's or not to be asked says that it goes.
+pub fn still_held(at: &Path) -> bool {
+    let held = lock_of(at).and_then(|lock| locked(lock, libc::LOCK_SH | libc::LOCK_NB));
+    held.is_err_and(|why| why.kind() == ErrorKind::WouldBlock)
+}
+
 fn lock_of(at: &Path) -> io::Result<File> {
     OpenOptions::new()
         .read(true)
@@ -268,4 +276,60 @@ pub fn settles(
         adds(&one.join(HOST_LOG), said.as_bytes());
     }
     failed.map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::super::files::guard;
+    use super::*;
+
+    /// EpicRow.how: whether an epic whose end is written goes is told by its lock alone, just as
+    /// all that is asked of any other tells it.
+    #[test]
+    fn whether_an_ended_epic_goes_is_told_by_its_lock_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let at = root.path();
+        let lock = at.join(HELD);
+        let makes = || File::create(&lock).unwrap();
+        let ends = |held: Option<&File>| {
+            let mut began = json!({"event": "began", "at": "2026-01-01T00:00:00Z", "flow": "f"});
+            if let Some(held) = held {
+                began["held"] = Value::Object(guard(held).unwrap());
+            }
+            let ended = json!({"event": "ended", "at": "2026-01-01T00:00:01Z", "how": "done"});
+            std::fs::write(journal(at), format!("{began}\n{ended}\n")).unwrap();
+        };
+        let goes = |expected: bool, what: &str| {
+            assert_eq!(still_held(at), expected, "{what}");
+            assert_eq!(going(at), expected, "{what}");
+        };
+
+        ends(None);
+        goes(false, "no lock");
+        let own = makes();
+        for held in [None, Some(&own)] {
+            ends(held);
+            goes(false, "a free lock");
+            own.lock().unwrap();
+            goes(true, "a held lock");
+            own.unlock().unwrap();
+            own.lock_shared().unwrap();
+            goes(false, "a lock others only ask of");
+            own.unlock().unwrap();
+        }
+        std::fs::set_permissions(&lock, PermissionsExt::from_mode(0o000)).unwrap();
+        goes(false, "a lock that cannot be opened");
+
+        // The one it began with is kept open, so that no other file is given its number.
+        std::fs::remove_file(&lock).unwrap();
+        let other = makes();
+        goes(false, "another's free lock");
+        other.lock().unwrap();
+        goes(true, "another's held lock");
+        std::fs::remove_file(&lock).unwrap();
+        std::os::unix::fs::symlink(journal(at), &lock).unwrap();
+        goes(false, "a link");
+    }
 }

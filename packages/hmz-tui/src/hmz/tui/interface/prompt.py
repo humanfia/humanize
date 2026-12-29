@@ -1109,8 +1109,7 @@ class _Prompt(_State):
         """Why `/chat` has nothing to do now: the chat is on the screen already."""
         # An Ai-chan conversation is drawn as a chat, but is not this interface's chat.
         # Nor is what is followed on another daemon, chat or not: its own is this machine's.
-        on = self.chatting() and self._ai is None and self._afar is None
-        return t("The chat is already open.") if on else ""
+        return t("The chat is already open.") if self._on_chat() else ""
 
     def refused_prefer(self) -> str:
         """Why `/prefer` cannot run now: anywhere but in a chat, which is what it is about."""

@@ -96,6 +96,66 @@ fn names(said: &Value) -> Vec<&str> {
     runs.map(|one| one["name"].as_str().unwrap()).collect()
 }
 
+/// EpicRow.how: an epic goes for as long as its lock is held, though its end is written already.
+#[test]
+fn an_epic_whose_end_is_written_goes_until_its_lock_is_let_go() {
+    let home = Home::new();
+    let epic = home.epic(ONE);
+    home.epic(TWO);
+    let held = fs::File::create(epic.at.join(".held")).unwrap();
+    held.lock().unwrap();
+    let home = home.started();
+    let mut client = home.client();
+    let mut goes = |how: &str, liveness: &str, counts: Value| {
+        let said = client.does("runs.list", json!({}));
+        assert_eq!(names(&said), [TWO, ONE]);
+        assert_eq!(said["runs"][1]["how"], how, "{said}");
+        assert_eq!(said["counts"], counts);
+        let said = client.does("runs.list", json!({"status": "running"}));
+        assert_eq!(said["total"], u64::from(how == "running"), "{said}");
+        let said = client.does("runs.get", json!({"name": ONE}));
+        assert_eq!(said["how"], how, "{said}");
+        assert_eq!(said["liveness"], liveness, "{said}");
+    };
+
+    // Asked twice, as whoever has the list open does: what was read before says nothing of now.
+    for _ in 0..2 {
+        goes("running", "running", json!({"running": 1, "done": 1}));
+    }
+    held.unlock().unwrap();
+    goes("done", "stopped", json!({"done": 2}));
+    held.lock().unwrap();
+    goes("running", "running", json!({"running": 1, "done": 1}));
+}
+
+/// The record of an epic that ended is read once, however often the epics are listed after.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_record_of_an_epic_that_ended_is_not_read_again() {
+    const LONG: usize = 1 << 20;
+    let home = Home::new();
+    let long = home.epic_of(ONE, json!({"task": "x".repeat(LONG)}));
+    long.holds(".held", "");
+    let home = home.started();
+    let mut client = home.client();
+    let pid = home.daemon.as_ref().unwrap().0.id();
+    // Every byte it was given by a read, off a file or a socket.
+    let read = || -> usize {
+        let said = fs::read_to_string(format!("/proc/{pid}/io")).unwrap();
+        let all = said.lines().find_map(|line| line.strip_prefix("rchar: "));
+        all.unwrap().parse().unwrap()
+    };
+
+    let before = read();
+    let first = client.does("runs.list", json!({}));
+    assert!(read() - before > LONG, "it is read, and that is counted");
+    let before = read();
+    let said = client.does("runs.list", json!({}));
+    let again = read() - before;
+    assert!(again < LONG / 2, "{again} bytes read");
+    assert_eq!(said, first);
+}
+
 /// A record that cannot be read is said to be there, and never read as none.
 #[test]
 fn an_epic_that_cannot_be_read_is_said() {
@@ -896,6 +956,14 @@ fn a_damaged_bundle_writes_nothing() {
             ]),
         ),
         (
+            "more than an epic has",
+            archive(&[
+                Member::File(&says, manifest),
+                Member::File(&journal, record),
+                Member::Says(&link, 17 << 30),
+            ]),
+        ),
+        (
             "a line cut off",
             archive(&[
                 Member::File(&says, manifest),
@@ -920,6 +988,10 @@ fn a_damaged_bundle_writes_nothing() {
     let began = json!({"event": "began", "at": "2026-01-02T00:00:00.000Z", "flow": "inner"});
     // Which record and which field of it, that the refusal says.
     let mut said_of = vec![String::new(); bad.len()];
+    let much = bad
+        .iter()
+        .position(|(what, _)| *what == "more than an epic has");
+    said_of[much.unwrap()] = "it holds more than 16384 MiB unpacked".to_owned();
     for (key, wrong) in [
         ("where", "../../x"),
         // The epic's own directory, and in the place of its record.

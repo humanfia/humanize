@@ -1,5 +1,9 @@
 //! What a run keeps: the state of its calls, picked up by the next; its files; its profile.
 
+use std::io::Write as _;
+use std::os::unix::fs::OpenOptionsExt as _;
+use std::time::{Duration, Instant};
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use proptest::prelude::*;
@@ -39,10 +43,7 @@ async fn an_epic_picked_up_goes_on_from_what_its_calls_kept() {
         // On disk once it is answered.
         let kept = std::fs::read(epics.join("run-1").join(RESUME)).unwrap();
         let kept = Past::read(&kept).unwrap();
-        assert_eq!(
-            kept.call(1).unwrap().state,
-            [("n".to_owned(), "3".to_owned())]
-        );
+        assert_eq!(kept.call(1).unwrap().state(), [("n", "3")]);
         set(&call, "gone", "null").await?;
         wire.call("state.delete", json!({"call": call["call"], "key": "gone"}))
             .await?;
@@ -149,6 +150,92 @@ async fn a_journal_that_is_none_refuses_the_epic_that_picks_it_up() {
         assert!(why.message.contains(says), "{why}");
     }
     assert!(bench.envs.log().is_empty(), "nothing is opened for it");
+}
+
+/// A journal is as long as its flow made it and as slow as the disk it is on: whatever else this
+/// machine is asked goes on while one is read. Here it is a pipe, which nothing is read from until
+/// it is written to, and all there is to go on by is one worker.
+#[test]
+fn a_journal_slow_to_be_read_holds_up_nothing_else() {
+    let mut runtime = tokio::runtime::Builder::new_multi_thread();
+    let runtime = runtime.worker_threads(1).enable_all().build().unwrap();
+    let _within = runtime.enter();
+    let mut bench = Bench::new(json!({"resumable": true}));
+    let was = bench.home.path().join("was");
+    std::fs::create_dir(&was).unwrap();
+    let at = was.join(RESUME);
+    nix::unistd::mkfifo(&at, nix::sys::stat::Mode::S_IRWXU).unwrap();
+    bench.launch.resume = Some(was);
+    let loads = runtime.spawn(async move { bench.loads().await.map(|_| ()) });
+
+    // It opens for writing once somebody reads it, and not before.
+    let mut opens = std::fs::OpenOptions::new();
+    opens.write(true).custom_flags(libc::O_NONBLOCK);
+    let until = Instant::now() + Duration::from_secs(20);
+    let mut pipe = loop {
+        match opens.open(&at) {
+            Ok(pipe) => break pipe,
+            Err(why) => assert!(Instant::now() < until, "nobody reads it: {why}"),
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let (tells, told) = std::sync::mpsc::channel();
+    runtime.spawn(async move { tells.send(()) });
+    let goes_on = told.recv_timeout(Duration::from_secs(20));
+    // Written before anything is asserted: a worker still in the read would never be let go of.
+    pipe.write_all(b"{\"t\":\"journal\",\"v\":1}\n").unwrap();
+    pipe.write_all(b"{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"d\",\"seq\":0}\n")
+        .unwrap();
+    drop(pipe);
+    runtime.block_on(loads).unwrap().unwrap();
+    goes_on.expect("the worker is free while the journal is read");
+}
+
+/// How long this thread has had a processor for, which no other work on this machine adds to.
+fn worked() -> Duration {
+    let mut time = std::mem::MaybeUninit::<libc::timespec>::uninit();
+    // SAFETY: it writes one timespec where it is told to, and is asked whether it did.
+    let time = unsafe {
+        let done = libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, time.as_mut_ptr());
+        assert_eq!(done, 0);
+        time.assume_init()
+    };
+    Duration::new(
+        time.tv_sec.try_into().unwrap(),
+        time.tv_nsec.try_into().unwrap(),
+    )
+}
+
+/// A flow may keep something of each of many items, and let go of each once it is done with.
+#[test]
+fn a_journal_of_many_keys_is_read_in_line_with_its_length() {
+    let journal = |keys: usize| {
+        let mut held = String::from("{\"t\":\"journal\",\"v\":1}\n");
+        held += "{\"t\":\"call\",\"id\":1,\"parent\":0,\"digest\":\"d\",\"seq\":0}\n";
+        for n in 0..keys {
+            held += &format!("{{\"t\":\"set\",\"id\":1,\"key\":\"item-{n}\",\"value\":{n}}}\n");
+        }
+        for n in 0..keys - 1 {
+            held += &format!("{{\"t\":\"del\",\"id\":1,\"key\":\"item-{n}\"}}\n");
+        }
+        held
+    };
+    let (few, many) = (journal(10_000), journal(40_000));
+    let took = |held: &str, last: &str| {
+        let before = worked();
+        let past = Past::read(held.as_bytes()).unwrap();
+        let took = worked() - before;
+        let value = last.trim_start_matches("item-");
+        assert_eq!(past.call(1).unwrap().state(), [(last, value)]);
+        took
+    };
+    let (mut short, mut long) = (Duration::MAX, Duration::MAX);
+    for _ in 0..3 {
+        short = short.min(took(&few, "item-9999"));
+        long = long.min(took(&many, "item-39999"));
+    }
+    // Four times as long: four times the work, where looking through all keys for each is sixteen.
+    assert!(long < short * 8, "{short:?} became {long:?}");
 }
 
 /// A session kept in the state of its call is carried on by the next epic.
@@ -379,7 +466,7 @@ fn what_begins_as_no_journal_is_none() {
 }
 
 /// Every JSON value, the numbers Python alone writes included.
-pub fn jsons() -> impl Strategy<Value = String> {
+fn jsons() -> impl Strategy<Value = String> {
     let leaf = prop_oneof![
         Just("null".to_owned()),
         Just("NaN".to_owned()),
@@ -415,14 +502,23 @@ pub fn jsons() -> impl Strategy<Value = String> {
     })
 }
 
+/// What a flow does to its state: a key set to a value, or deleted where there is none. Some
+/// keys are one of three letters, so that one is often set again, and deleted, and set after that.
+pub fn changes() -> impl Strategy<Value = Vec<(String, Option<String>)>> {
+    let key = prop_oneof![any::<String>(), "[abc]"];
+    let value = proptest::option::weighted(0.7, jsons());
+    proptest::collection::vec((key, value), 1..10)
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(192))]
 
     /// INV-FLOW-007: what was set last is read back as it was written, by the epic that picks
-    /// this one up and by the one after it.
+    /// this one up and by the one after it. A key set again keeps its place, and one deleted and
+    /// set again comes last.
     #[test]
     fn a_value_is_read_back_from_a_journal_as_it_was_set(
-        all in proptest::collection::vec((any::<String>(), jsons()), 1..6),
+        all in changes(),
     ) {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(async {
@@ -434,6 +530,11 @@ proptest! {
             journal.call(1, 0, "d", 0, "local/top:FLOW");
             let mut last: Vec<(String, String)> = Vec::new();
             for (key, value) in &all {
+                let Some(value) = value else {
+                    journal.delete(1, key).unwrap();
+                    last.retain(|held| held.0 != *key);
+                    continue;
+                };
                 journal.set(1, key, value).unwrap();
                 match last.iter_mut().find(|held| held.0 == *key) {
                     Some(held) => held.1.clone_from(value),
@@ -441,10 +542,13 @@ proptest! {
                 }
             }
             journal.close();
+            let last: Vec<_> = last.iter().map(|(key, value)| (&**key, &**value)).collect();
             let past = Past::of(&one).unwrap();
-            assert_eq!(past.call(1).unwrap().state, last);
+            assert_eq!(past.call(1).unwrap().state(), last);
             Journal::open(&next, Some(&past)).unwrap().close();
-            assert_eq!(Past::of(&next).unwrap(), past);
+            let again = Past::of(&next).unwrap();
+            assert_eq!(again.call(1).unwrap().state(), last);
+            assert_eq!(again, past);
         });
     }
 }

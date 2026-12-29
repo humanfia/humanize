@@ -23,6 +23,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Static, TextArea
 
 from hmz.tui._internal.words import t
+from hmz.tui.closing import Closes
 from hmz.tui.pick.accounts import handed_over
 
 from .model import _DOT, LARGE, _encoded, _sized, language_of, unified
@@ -128,7 +129,7 @@ def _too_large(name: str, size: int) -> str:
     return f"{said} {t(_OUTSIDE)}"
 
 
-class Editing(ModalScreen[str | None]):
+class Editing(ModalScreen[str | None], Closes[str | None]):
     """One file of an environment, in a code editor that saves itself a second after an edit."""
 
     DEFAULT_CSS = """

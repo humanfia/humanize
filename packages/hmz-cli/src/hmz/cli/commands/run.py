@@ -92,9 +92,9 @@ def _attaches(call: Call, *, replay: bool = False) -> Attached:
       hmz.sdk.Refused: With code 404 where no host is held there: attaching would start one,
         which only starting an epic is a reason to do.
     """
-    where = workspace(call)
-    call.client.hosts.status(where, call.slot)
-    return call.client.epics.attach(where, slot=call.slot, replay=replay)
+    return call.client.epics.attach(
+        workspace(call), slot=call.slot, replay=replay, start=False
+    )
 
 
 def _live(attached: Attached) -> list[dict[str, Any]]:

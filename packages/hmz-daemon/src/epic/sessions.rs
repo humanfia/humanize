@@ -64,7 +64,7 @@ pub fn where_kept(run: &Path, session: &Kept) -> PathBuf {
 }
 
 /// Whether a file's name is that of the record of a flow an epic called.
-fn is_record(name: &str) -> bool {
+pub fn is_record(name: &str) -> bool {
     name.len() >= "epic..jsonl".len() && name.starts_with("epic.") && name.ends_with(".jsonl")
 }
 

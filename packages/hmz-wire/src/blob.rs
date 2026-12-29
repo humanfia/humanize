@@ -3,10 +3,12 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tokio::sync::Notify;
 
 use crate::fault::{Fault, code};
 use crate::line;
@@ -14,6 +16,10 @@ use crate::shape::{Shape, Stands};
 
 /// The one key of what stands in a blob's place.
 pub const KEY: &str = "$blob";
+
+/// The most blobs one process may have kept at once, as even one of no bytes takes room. A line of
+/// a flow's names some 450 at the very most, and both ends let go of theirs after each call.
+const MOST_HELD: usize = 65_536;
 
 /// How the text of a blob that stands for a value which is no string is written.
 pub type Dumps = fn(&Value) -> String;
@@ -24,18 +30,99 @@ struct Held {
     data: Vec<u8>,
     /// Where each piece written begins and ends, those that touch taken as one.
     pieces: BTreeMap<u64, u64>,
+    /// Whether the bytes are what the hash says, once that was asked of all of them: nothing is
+    /// written over any, so it stays so.
+    sound: Option<bool>,
+    /// Whether this side made it, and the other is to let go of it.
+    own: bool,
 }
 
 impl Held {
     fn is_whole(&self) -> bool {
         self.size == 0 || self.pieces.get(&0) == Some(&self.size)
     }
+
+    /// Refuses one that is not whole, or not what its hash says.
+    fn checked(&mut self, id: &str) -> Result<(), Fault> {
+        if !self.is_whole() {
+            return Err(conflict(format!("Blob {id} is not whole.")));
+        }
+        let (data, sha256) = (&self.data, &self.sha256);
+        if !*self.sound.get_or_insert_with(|| hash(data) == *sha256) {
+            return Err(conflict(format!("Blob {id} is not what its hash says.")));
+        }
+        Ok(())
+    }
+}
+
+/// Every blob kept, and what they come to.
+#[derive(Default)]
+struct Store {
+    held: HashMap<String, Held>,
+    /// The bytes of them all, written yet or not.
+    sum: u64,
+    /// The bytes of those this side made, and the other is to let go of.
+    own: u64,
+}
+
+impl Store {
+    fn one(&mut self, id: &str) -> Result<&mut Held, Fault> {
+        self.held.get_mut(id).ok_or_else(|| missing(id))
+    }
+
+    fn puts(&mut self, one: Held) -> String {
+        let id = hex::encode(rand::random::<[u8; 16]>());
+        self.sum += one.size;
+        if one.own {
+            self.own += one.size;
+        }
+        self.held.insert(id.clone(), one);
+        id
+    }
+
+    /// Refuses one more where there are as many as may be.
+    fn has_place(&self) -> Result<(), Fault> {
+        if self.held.len() < MOST_HELD {
+            return Ok(());
+        }
+        let said = format!("There are {MOST_HELD} blobs already, which is the most kept here.");
+        Err(Fault::of(code::TOO_LARGE, "TooLarge", said))
+    }
+}
+
+/// What the blobs one message names came to so far, and the most they may.
+struct Taken {
+    sum: u64,
+    most: u64,
+}
+
+impl Taken {
+    fn of(most: u64) -> Self {
+        Self { sum: 0, most }
+    }
+
+    /// Counts one more. The first is let by whatever its size, as this side may keep one that is
+    /// larger than all it lets the other make.
+    fn takes(&mut self, size: u64) -> Result<(), Fault> {
+        let sum = self.sum.saturating_add(size);
+        if self.sum > 0 && sum > self.most {
+            let said = format!(
+                "The blobs of one message are more than {} bytes.",
+                self.most
+            );
+            return Err(Fault::of(code::TOO_LARGE, "TooLarge", said));
+        }
+        self.sum = sum;
+        Ok(())
+    }
 }
 
 /// The blobs of one process, whichever side of its conversation made them.
 pub struct Blobs {
-    held: Mutex<HashMap<String, Held>>,
-    /// The most bytes one process may have kept at once.
+    store: Mutex<Store>,
+    /// Told of each piece the other side reads of what this one made, and of all that makes room.
+    read: Notify,
+    /// The most bytes one process may have kept at once, and have one message name.
     most: u64,
 }
 
@@ -69,38 +156,33 @@ fn named(value: &Value) -> Option<&Value> {
 impl Blobs {
     pub fn new(most: u64) -> Self {
         Self {
-            held: Mutex::default(),
+            store: Mutex::default(),
+            read: Notify::new(),
             most,
         }
     }
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<String, Held>> {
-        self.held.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn admit(&self, held: &HashMap<String, Held>, size: u64) -> bool {
-        let sum: u64 = held.values().map(|one| one.size).sum();
-        sum.checked_add(size).is_some_and(|all| all <= self.most)
+    fn lock(&self) -> MutexGuard<'_, Store> {
+        self.store.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// `blob.create`: a new blob of a size and hash, nothing of it written yet.
     pub fn create(&self, size: u64, sha256: &str) -> Result<String, Fault> {
-        let mut held = self.lock();
-        if !self.admit(&held, size) {
+        let mut store = self.lock();
+        let sum = store.sum.checked_add(size);
+        if sum.is_none_or(|sum| sum > self.most) {
             let said = format!("A blob of {size} bytes is more than is kept here.");
             return Err(Fault::of(code::TOO_LARGE, "TooLarge", said));
         }
-        let id = hex::encode(rand::random::<[u8; 16]>());
-        held.insert(
-            id.clone(),
-            Held {
-                size,
-                sha256: sha256.to_owned(),
-                data: Vec::new(),
-                pieces: BTreeMap::new(),
-            },
-        );
-        Ok(id)
+        store.has_place()?;
+        Ok(store.puts(Held {
+            size,
+            sha256: sha256.to_owned(),
+            data: Vec::new(),
+            pieces: BTreeMap::new(),
+            sound: None,
+            own: false,
+        }))
     }
 
     /// `blob.write`: a piece, in any order, over none written before.
@@ -108,8 +190,8 @@ impl Blobs {
         let data = STANDARD
             .decode(data)
             .map_err(|_| Fault::of(code::INVALID_PARAMS, "InvalidParams", "data is no base64."))?;
-        let mut held = self.lock();
-        let one = held.get_mut(id).ok_or_else(|| missing(id))?;
+        let mut store = self.lock();
+        let one = store.one(id)?;
         let end = offset.checked_add(data.len() as u64);
         let Some(end) = end.filter(|end| *end <= one.size) else {
             return Err(conflict(format!("Blob {id} is {} bytes long.", one.size)));
@@ -144,9 +226,12 @@ impl Blobs {
 
     /// `blob.read`: up to `length` bytes from `offset`, in base64.
     pub fn read(&self, id: &str, offset: u64, length: u64) -> Result<String, Fault> {
-        let held = self.lock();
-        let one = held.get(id).ok_or_else(|| missing(id))?;
-        whole(id, one)?;
+        let mut store = self.lock();
+        let one = store.one(id)?;
+        one.checked(id)?;
+        if one.own {
+            self.read.notify_waiters();
+        }
         let from = usize::try_from(offset)
             .unwrap_or(usize::MAX)
             .min(one.data.len());
@@ -158,31 +243,91 @@ impl Blobs {
 
     /// `blob.close`: lets a blob go. One there is none of is let go of already.
     pub fn close(&self, id: &str) {
-        self.lock().remove(id);
+        let mut store = self.lock();
+        let was_full = store.has_place().is_err();
+        if let Some(one) = store.held.remove(id) {
+            store.sum -= one.size;
+            if one.own {
+                store.own -= one.size;
+            }
+            if one.own || was_full {
+                self.read.notify_waiters();
+            }
+        }
+    }
+
+    /// Refuses, as `TooLarge`, while what this side keeps and the other has yet to let go of comes
+    /// to the most that may be kept.
+    ///
+    /// For whoever is about to do what may bring more, before it is done: [`Blobs::keep`] itself
+    /// refuses nothing, since what was done cannot be told of otherwise.
+    pub fn has_room(&self) -> Result<(), Fault> {
+        let store = self.lock();
+        store.has_place()?;
+        if store.own < self.most {
+            return Ok(());
+        }
+        let said = format!(
+            "Blobs of {} bytes wait to be read and closed, and no more are kept meanwhile.",
+            store.own
+        );
+        Err(Fault::of(code::TOO_LARGE, "TooLarge", said))
+    }
+
+    /// As [`Blobs::has_room`], once there is, waited for as long as the other side goes on reading:
+    /// refused where it neither read a piece nor closed a blob for so long.
+    pub async fn room(&self, patience: Duration) -> Result<(), Fault> {
+        loop {
+            let read = self.read.notified();
+            tokio::pin!(read);
+            read.as_mut().enable();
+            if self.has_room().is_ok() {
+                return Ok(());
+            }
+            if tokio::time::timeout(patience, read).await.is_err() {
+                return self.has_room();
+            }
+        }
+    }
+
+    /// Has one of this side's own be no longer counted to what the other has to let go of, as this
+    /// side does that itself.
+    pub fn lends(&self, id: &str) {
+        let mut store = self.lock();
+        let lent = store.held.get_mut(id).filter(|one| one.own).map(|one| {
+            one.own = false;
+            one.size
+        });
+        store.own -= lent.unwrap_or(0);
+        self.read.notify_waiters();
     }
 
     /// Keeps bytes of this side's own, and answers what stands in their place.
     pub fn keep(&self, data: Vec<u8>) -> Value {
-        let id = hex::encode(rand::random::<[u8; 16]>());
         let (size, sha256) = (data.len() as u64, hash(&data));
-        let name = json!({ KEY: {"id": id, "size": size, "sha256": sha256} });
-        let pieces = BTreeMap::from([(0, size)]);
-        let held = Held {
+        let id = self.lock().puts(Held {
             size,
-            sha256,
+            sha256: sha256.clone(),
             data,
-            pieces,
-        };
-        self.lock().insert(id, held);
-        name
+            pieces: BTreeMap::from([(0, size)]),
+            sound: Some(true),
+            own: true,
+        });
+        json!({ KEY: {"id": id, "size": size, "sha256": sha256} })
     }
 
     /// The bytes a blob's name stands for.
     pub fn bytes(&self, name: &Value) -> Result<Vec<u8>, Fault> {
+        self.takes(name, &mut Taken::of(u64::MAX))
+    }
+
+    /// As [`Blobs::bytes`], counted to what its message takes before it is looked at.
+    fn takes(&self, name: &Value, taken: &mut Taken) -> Result<Vec<u8>, Fault> {
         let id = name.get("id").and_then(Value::as_str).unwrap_or("");
-        let held = self.lock();
-        let one = held.get(id).ok_or_else(|| missing(id))?;
-        whole(id, one)?;
+        let mut store = self.lock();
+        let one = store.one(id)?;
+        taken.takes(one.size)?;
+        one.checked(id)?;
         if name.get("sha256").and_then(Value::as_str) != Some(&one.sha256)
             || name.get("size").and_then(Value::as_u64) != Some(one.size)
         {
@@ -194,15 +339,23 @@ impl Blobs {
     /// Puts back every blob within a value of a shape: `params`, a `result` or an `error.data`.
     ///
     /// What a blob holds is not searched for further ones. One where the contract knows of no
-    /// shape is read as the list or object its text is JSON of, or else as text.
+    /// shape is read as the list or object its text is JSON of, or else as text. All of them are
+    /// held to what may be kept, one named twice counted twice: a short message may name a large
+    /// one hundreds of times.
     pub fn restore(&self, value: &mut Value, shape: Shape<'_>) -> Result<(), Fault> {
-        self.restores(value, shape, false)
+        self.restores(value, shape, false, &mut Taken::of(self.most))
     }
 
-    fn restores(&self, value: &mut Value, shape: Shape<'_>, within: bool) -> Result<(), Fault> {
+    fn restores(
+        &self,
+        value: &mut Value,
+        shape: Shape<'_>,
+        within: bool,
+        taken: &mut Taken,
+    ) -> Result<(), Fault> {
         let stands = if within { Stands::Free } else { shape.stands() };
         if let Some(name) = named(value) {
-            let data = self.bytes(name)?;
+            let data = self.takes(name, taken)?;
             let unread = |why: &dyn std::fmt::Display| {
                 Fault::of(
                     code::INVALID_PARAMS,
@@ -230,11 +383,11 @@ impl Blobs {
                 let shape = shape.item();
                 items
                     .iter_mut()
-                    .try_for_each(|item| self.restores(item, shape, within))
+                    .try_for_each(|item| self.restores(item, shape, within, taken))
             }
-            Value::Object(members) => members
-                .iter_mut()
-                .try_for_each(|(key, member)| self.restores(member, shape.member(key), within)),
+            Value::Object(members) => members.iter_mut().try_for_each(|(key, member)| {
+                self.restores(member, shape.member(key), within, taken)
+            }),
             _ => Ok(()),
         }
     }
@@ -275,7 +428,10 @@ impl Blobs {
             // Nobody searches what a blob holds for others.
             let moved = names(at);
             if !moved.is_empty() {
-                if self.restores(at, within, false).is_err() {
+                if self
+                    .restores(at, within, false, &mut Taken::of(u64::MAX))
+                    .is_err()
+                {
                     return made;
                 }
                 made.retain(|id| !moved.contains(id));
@@ -346,16 +502,6 @@ fn missing(id: &str) -> Fault {
         "NotFound",
         format!("There is no blob {id}."),
     )
-}
-
-fn whole(id: &str, one: &Held) -> Result<(), Fault> {
-    if !one.is_whole() {
-        return Err(conflict(format!("Blob {id} is not whole.")));
-    }
-    if hash(&one.data) != one.sha256 {
-        return Err(conflict(format!("Blob {id} is not what its hash says.")));
-    }
-    Ok(())
 }
 
 /// What a name in a blob's place takes up in a line, about: moving less than it gains nothing.

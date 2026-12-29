@@ -240,6 +240,8 @@ pub fn unpacked(bytes: &[u8]) -> Vec<(String, Vec<u8>)> {
 pub enum Member<'a> {
     File(&'a str, &'a [u8]),
     Link(&'a str, &'a str),
+    /// One whose header says it is so long, and which holds nothing.
+    Says(&'a str, u64),
 }
 
 /// A gzipped tar of what is given, each name written as it is.
@@ -250,13 +252,17 @@ pub fn archive(members: &[Member<'_>]) -> Vec<u8> {
         let mut header = tar::Header::new_ustar();
         let (name, bytes) = match one {
             Member::File(name, bytes) => (name, *bytes),
+            Member::Says(name, _) => (name, &b""[..]),
             Member::Link(name, to) => {
                 header.set_entry_type(tar::EntryType::Symlink);
                 header.set_link_name(to).unwrap();
                 (name, &b""[..])
             }
         };
-        header.set_size(bytes.len() as u64);
+        header.set_size(match one {
+            Member::Says(_, size) => *size,
+            _ => bytes.len() as u64,
+        });
         header.set_mode(0o644);
         // Past what the crate would refuse to write: that is what is being tried.
         header.as_old_mut().name[..name.len()].copy_from_slice(name.as_bytes());
