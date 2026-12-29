@@ -956,6 +956,14 @@ fn a_damaged_bundle_writes_nothing() {
             ]),
         ),
         (
+            "more than an epic has",
+            archive(&[
+                Member::File(&says, manifest),
+                Member::File(&journal, record),
+                Member::Says(&link, 17 << 30),
+            ]),
+        ),
+        (
             "a line cut off",
             archive(&[
                 Member::File(&says, manifest),
@@ -980,6 +988,10 @@ fn a_damaged_bundle_writes_nothing() {
     let began = json!({"event": "began", "at": "2026-01-02T00:00:00.000Z", "flow": "inner"});
     // Which record and which field of it, that the refusal says.
     let mut said_of = vec![String::new(); bad.len()];
+    let much = bad
+        .iter()
+        .position(|(what, _)| *what == "more than an epic has");
+    said_of[much.unwrap()] = "it holds more than 16384 MiB unpacked".to_owned();
     for (key, wrong) in [
         ("where", "../../x"),
         // The epic's own directory, and in the place of its record.
