@@ -1,13 +1,15 @@
 //! On Windows, the `hmz` the app runs in WSL: the release's own, put
 //! and kept there by `uv tool` -- WSL's uv, or one the app downloads into it -- just as a
-//! terminal user installs it. Never while an `hmz` of another version holds running epics: an
-//! install takes its files from under them.
+//! terminal user installs it, and the programs of that release, which that `hmz` fetches. Never
+//! while an `hmz` of another version holds running epics: an install takes its files from under
+//! them.
 
 use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use flate2::read::GzDecoder;
 use serde::{Deserialize, Serialize};
@@ -15,7 +17,7 @@ use sha2::{Digest, Sha256};
 
 use crate::child;
 use crate::hmz;
-use crate::pipes::pep440;
+use crate::pipes::{pep440, unpublished};
 use crate::shell_env::{self, Env};
 
 /// The uv the app downloads where WSL has none, for each architecture, and its archive's sha256
@@ -69,6 +71,10 @@ const UV_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// an install compiles what it imports.
 const ASKING: Duration = Duration::from_secs(20);
 
+/// How long `hmz` may take to fetch the programs of its release, some 50 MB: a connection that
+/// stands still must leave the person a way on.
+const FETCHING: Duration = Duration::from_secs(15 * 60);
+
 /// The Pythons hmz runs on: `requires-python` in hmz/pyproject.toml.
 const PYTHON: &str = ">=3.13";
 
@@ -82,9 +88,11 @@ pub enum Step {
     Uv,
     Python,
     Hmz,
+    Programs,
 }
 
-/// An install under way: whether it replaces an `hmz`, its step, and the last line uv said.
+/// An install under way: whether it replaces an `hmz`, its step, and the last line uv, or `hmz`
+/// fetching its programs, said.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Progress {
     pub updating: bool,
@@ -189,7 +197,28 @@ pub fn choose(
     let busy =
         how == How::Usual && updating && installed.as_deref() != Some(pinned.as_str()) && busy(env);
     match plan(installed.as_deref(), &pinned, busy) {
-        Plan::Use => Ok(Chosen::Ready(hmz)),
+        // Its programs may be missing: a fetch of them that failed is tried again by a retry, or
+        // at the next launch, and either finds this `hmz` there.
+        Plan::Use => {
+            let progress = |line: &str| {
+                tell(Progress {
+                    updating: false,
+                    step: Step::Programs,
+                    line: line.to_owned(),
+                })
+            };
+            match programs(&hmz, env, &progress) {
+                Ok(()) => Ok(Chosen::Ready(hmz)),
+                Err(said) => {
+                    log::warn!("the programs of hmz {pinned} are not there: {said}");
+                    Err(Failed {
+                        updating: false,
+                        said,
+                        keep: serves(&hmz, env),
+                    })
+                }
+            }
+        }
         Plan::Defer => {
             let installed = installed.unwrap_or_default();
             log::info!("hmz {installed} holds running epics; hmz {pinned} waits for them");
@@ -204,7 +233,11 @@ pub fn choose(
                     line: line.to_owned(),
                 })
             };
-            match install(&uv, &hmz, env, &pinned, &progress) {
+            let installed = install(&uv, &hmz, env, &pinned, &progress).and_then(|()| {
+                progress(Step::Programs, "");
+                programs(&hmz, env, &|line| progress(Step::Programs, line))
+            });
+            match installed {
                 Ok(()) => Ok(Chosen::Ready(hmz)),
                 Err(said) => {
                     log::warn!("hmz {pinned} was not installed: {said}");
@@ -413,31 +446,13 @@ fn install(
         .stderr(Stdio::piped());
     // Interrupted as the app quits, which uv takes as Ctrl+C: what it installs is put in place
     // whole or not at all.
-    let child = child::spawn(&mut command)
-        .map_err(|why| format!("{} could not be run: {why}", uv.display()))?;
-    let mut kept: Vec<String> = Vec::new();
-    if let Some(stderr) = child.take_stderr() {
-        for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            log::info!("uv: {line}");
-            tell(step(line), line.trim_start_matches("+ "));
-            if kept.len() == KEPT_LINES {
-                kept.remove(0);
-            }
-            kept.push(line.to_owned());
-        }
-    }
-    let status = child.wait();
-    let said = kept.join("\n");
-    match status {
-        Ok(status) if status.success() => {}
-        _ if !said.is_empty() => return Err(said),
-        Ok(status) => return Err(format!("uv exited: {status}")),
-        Err(why) => return Err(format!("uv could not be waited for: {why}")),
-    }
+    ran(&mut command, uv, None, &|line| {
+        tell(step(line), line.trim_start_matches("+ "))
+    })
+    .map_err(|said| match unpublished(pinned, &said) {
+        Some(why) => format!("{why}\n{said}"),
+        None => said,
+    })?;
     match version_of(hmz, env) {
         Some(version) if version == pinned => Ok(()),
         found => Err(format!(
@@ -445,6 +460,79 @@ fn install(
             hmz.display(),
             found.as_deref().unwrap_or("nothing")
         )),
+    }
+}
+
+/// `hmz update --programs`: has an `hmz` fetch the programs its release runs, telling each line
+/// it says. Where they are there it fetches nothing and needs no network. Done here since opening
+/// a route has not the time to.
+fn programs(hmz: &Path, env: &Env, tell: &dyn Fn(&str)) -> Result<(), String> {
+    let mut command = command(hmz, env);
+    command
+        .args(["update", "--programs"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    ran(&mut command, hmz, Some(FETCHING), tell)
+}
+
+/// Runs `command`, which starts `program`, to its end, or stops it at `limit` where one is given,
+/// telling each line it says on its standard error; where it fails, the last [`KEPT_LINES`] of
+/// them are why.
+fn ran(
+    command: &mut Command,
+    program: &Path,
+    limit: Option<Duration>,
+    tell: &dyn Fn(&str),
+) -> Result<(), String> {
+    let program = program.display();
+    let child =
+        child::spawn(command).map_err(|why| format!("{program} could not be run: {why}"))?;
+    let (heard, hear) = mpsc::channel();
+    if let Some(stderr) = child.take_stderr() {
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                if heard.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+    let began = Instant::now();
+    let mut kept: Vec<String> = Vec::new();
+    loop {
+        let heard = match limit {
+            Some(limit) => hear.recv_timeout(limit.saturating_sub(began.elapsed())),
+            None => hear.recv().map_err(Into::into),
+        };
+        let line = match heard {
+            Ok(line) => line,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                child::ended(&child);
+                let limit = limit.unwrap_or_default().as_secs();
+                kept.push(format!("{program} was not done within {limit} seconds."));
+                return Err(kept.join("\n"));
+            }
+        };
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        log::info!("{program}: {line}");
+        tell(line);
+        if kept.len() == KEPT_LINES {
+            kept.remove(0);
+        }
+        kept.push(line.to_owned());
+    }
+    let status = child.wait();
+    let said = kept.join("\n");
+    match status {
+        Ok(status) if status.success() => Ok(()),
+        _ if !said.is_empty() => Err(said),
+        Ok(status) => Err(format!("{program} exited: {status}")),
+        Err(why) => Err(format!("{program} could not be waited for: {why}")),
     }
 }
 

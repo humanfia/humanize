@@ -9,7 +9,8 @@ and what it was told to `ssh.log` beside that home.
 
 The machine has an `hmz` in `~/.local/bin` which is this one, saying whichever version it is
 said to be installed at, or none, and a `uv` whose `tool install` installs the version asked,
-9.9.9 where none is, or fails as it is told to.
+9.9.9 where none is, or fails as it is told to. What that `hmz` is asked with `hmz update` it
+writes down and answers itself, fetching nothing.
 """
 
 from __future__ import annotations
@@ -121,6 +122,11 @@ if [ "$1" = "--version" ]; then echo "hmz $(cat "$HOME/.hmz-version")"; exit 0; 
 if [ -f "$HOME/.hmz-old" ] && [ "$1" = "connector" ]; then
   echo "hmz: error: argument COMMAND: invalid choice: 'connector'" >&2; exit 2
 fi
+if [ "$1" = "update" ]; then
+  echo "$@" >> "$HOME/hmz.log"
+  [ -f "$HOME/.update-fails" ] || {{ echo "Fetching hmz-daemon" >&2; exit 0; }}
+  cat "$HOME/.update-fails" >&2; exit 1
+fi
 # What its interface says on stderr is also kept, a stack dumped on SIGABRT among it.
 if [ "$1" = "web" ]; then exec {python} -X faulthandler -m hmz "$@" 2>>"$HOME/web.err"; fi
 exec {python} -m hmz "$@"
@@ -187,6 +193,10 @@ class Host:
         at = self.home / ".local" / "bin" / "hmz"
         at.write_text(_REFUSING.format(why=why) + at.read_text())
 
+    def cannot_fetch(self, why: str) -> None:
+        """Has its `hmz update --programs` fail saying `why`, fetching nothing."""
+        (self.home / ".update-fails").write_text(why + "\n")
+
     def runs_epics(self) -> None:
         """Has its daemon running, which holds its epics: this process, as one alive."""
         mine = self.tmp / f"hmz-{_UID}"
@@ -196,6 +206,11 @@ class Host:
     def installed(self) -> str:
         """What `uv` was asked to install, one line a time."""
         held = self.home / "uv.log"
+        return held.read_text() if held.exists() else ""
+
+    def updated(self) -> str:
+        """What `hmz update` was asked, one line a time."""
+        held = self.home / "hmz.log"
         return held.read_text() if held.exists() else ""
 
     def pids(self) -> list[int]:

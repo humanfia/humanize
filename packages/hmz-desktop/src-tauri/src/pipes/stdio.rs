@@ -275,8 +275,13 @@ echo "daemon: $daemon"
 /// The uv fetched where the host has none: the one `hmz` itself pins.
 const UV: &str = "0.13.17";
 
-/// What follows the install of a release the app did not pick: one with no `hmz connector
-/// stdio` is removed again, and said to be too old.
+/// What follows every install: the programs that release runs are fetched there, since opening a
+/// route has not the time to. Failing to is no failure of the install: a release older than this
+/// knows no `--programs`, and the first use of the daemon tries again.
+const PROGRAMS: &str = " && { hmz update --programs || :; }";
+
+/// What follows that of a release the app did not pick: one with no `hmz connector stdio` is
+/// removed again, and said to be too old.
 const CHECKED: &str = " && { hmz connector stdio --help >/dev/null 2>&1 || \
     { uv tool uninstall hmz >/dev/null 2>&1; \
     echo 'The latest release of hmz is too old to be reached: it has no daemon command.'; \
@@ -295,7 +300,7 @@ fn installing(version: Option<&str>) -> String {
          then curl -LsSf https://astral.sh/uv/{UV}/install.sh | sh; \
          else wget -qO- https://astral.sh/uv/{UV}/install.sh | sh; fi; \
          command -v uv >/dev/null 2>&1 || exit 1; fi; \
-         uv tool install --force --python '>=3.13' '{hmz}'{checked}"
+         uv tool install --force --python '>=3.13' '{hmz}'{PROGRAMS}{checked}"
     )
 }
 
@@ -485,7 +490,12 @@ fn installed(
     );
     let (ok, lines) = ran(kids, &mut ssh(route, &script), INSTALLING, &late, &tell)?;
     if !ok {
-        return Err(last(&lines, &format!("{hmz} could not be installed.")));
+        let why = last(&lines, &format!("{hmz} could not be installed."));
+        let unpublished = wanted.and_then(|wanted| super::unpublished(wanted, &lines.join(" ")));
+        return Err(match unpublished {
+            Some(wait) => format!("{wait} {why}"),
+            None => why,
+        });
     }
     let (there, _, _) = probed(kids, route, name)?;
     match wanted {

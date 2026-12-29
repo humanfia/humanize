@@ -218,7 +218,7 @@ subprocess:
     - env  # in that carrier: a clean shell, for csh and tcsh
     - getconf  # the probe: a Mac's own temporary directory; in that carrier: the standard search path, for csh and tcsh
     - head  # the probe
-    - hmz  # the probe: which version is there, and whether it has a connector; the install: whether the new one has; in that carrier: `hmz connector stdio`
+    - hmz  # the probe: which version is there, and whether it has a connector; the install: whether the new one has, and `hmz update --programs`; in that carrier: `hmz connector stdio`
     - id  # the probe: who the user is there
     - mktemp  # in that carrier: a private file, for csh and tcsh
     - ps  # the probe: whether the daemon it found still runs

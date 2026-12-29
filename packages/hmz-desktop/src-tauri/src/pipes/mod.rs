@@ -226,6 +226,20 @@ pub fn pep440(semver: &str) -> Option<String> {
     Some(version)
 }
 
+/// What to do about uv finding no hmz of `version`, where that is what it said: the app's update
+/// is out some minutes before the `hmz` of the same release is on PyPI.
+pub fn unpublished(version: &str, said: &str) -> Option<String> {
+    // uv may break its lines anywhere between two words.
+    let said: Vec<&str> = said.split_whitespace().collect();
+    said.join(" ")
+        .contains("there is no version of hmz")
+        .then(|| {
+            format!(
+                "uv finds no hmz {version}, which may not be on PyPI yet. Try again in a few minutes."
+            )
+        })
+}
+
 /// One pipe's carrier, from opening to closing.
 struct Carried {
     pipe: String,
