@@ -8,6 +8,7 @@ so to whoever answers the question.
 from __future__ import annotations
 
 import gzip
+import json
 import os
 import subprocess
 import sys
@@ -52,6 +53,49 @@ if sys.argv[3] == "off":
 urllib.request.urlopen(sys.argv[2]).read()
 child = "import os; print([one for one in os.environ if one.startswith('SUBPROCESS_')])"
 subprocess.run([sys.executable, "-c", child], check=True)
+"""
+
+#: A process that reports one failure, has reporting turned off and then on again, and reports
+#: another.
+_AGAIN = """
+import sys
+import sentry_sdk
+from hmz import telemetry
+telemetry.DSN = sys.argv[1]
+telemetry.answered(enable_sentry=True)
+telemetry.crash(RuntimeError("before it was off"))
+telemetry.answered(enable_sentry=False)
+telemetry.crash(ValueError("while it is off"))
+telemetry.answered(enable_sentry=True)
+telemetry.crash(KeyError("once it is on again"))
+sentry_sdk.flush(10)
+"""
+
+#: A process as `_REPORTS` is, that prints which variables sentry-sdk asked the environment for by
+#: name: while reporting was on, and from when it was turned off.
+_NOTED = """
+import json, os, sys
+import sentry_sdk
+from hmz import telemetry
+asked, get = set(), type(os.environ).__getitem__
+def notes(environ, name):
+    by = sys._getframe(1)
+    while by.f_globals.get("__name__") in ("_collections_abc", "collections.abc"):
+        by = by.f_back
+    if by.f_globals.get("__name__", "").startswith("sentry_sdk"):
+        asked.add(name)
+    return get(environ, name)
+type(os.environ).__getitem__ = notes
+telemetry.DSN = sys.argv[1]
+telemetry.answered(enable_sentry=True)
+telemetry.crash(RuntimeError("while it is on"))
+sentry_sdk.flush(10)
+on = sorted(asked)
+asked.clear()
+telemetry.answered(enable_sentry=False)
+telemetry.crash(RuntimeError("once it is off"))
+sentry_sdk.capture_exception(RuntimeError("caught by the program itself"))
+print(json.dumps([on, sorted(asked)]))
 """
 
 
@@ -106,17 +150,24 @@ def project() -> Iterator[_Listener]:
         server.shutdown()
 
 
-def _reports(project: _Listener, home: Path, said: dict[str, str]) -> None:
-    """Has a process report to `project`, with the variables `said` set in it."""
+def _done(home: Path, said: dict[str, str], program: str, *given: str) -> str:
+    """Runs a Python program with the variables `said` set, and gives back what it prints."""
     done = subprocess.run(
-        [sys.executable, "-c", _REPORTS, f"http://key@{project.at}/1"],
+        [sys.executable, "-c", program, *given],
         env={"PATH": os.environ["PATH"], "HOME": str(home), **said},
+        cwd=home,
         capture_output=True,
         text=True,
         check=False,
         timeout=60,
     )
     assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+def _reports(project: _Listener, home: Path, said: dict[str, str]) -> None:
+    """Has a process report to `project`, with the variables `said` set in it."""
+    _done(home, said, _REPORTS, f"http://key@{project.at}/1")
     assert project.heard, "the report made while reporting was on never went"
     assert len(project.heard) == 1
 
@@ -173,22 +224,39 @@ def test_no_request_and_no_child_is_given_a_trace(
     listener: _Listener, tmp_path: Path, said: dict[str, str], reporting: str
 ) -> None:
     """INV-SDK-001: neither while reporting is on nor once it was turned off."""
-    done = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            _ASKS,
-            f"http://key@{listener.at}/1",
-            f"http://{listener.at}/asked",
-            reporting,
-        ],
-        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path), **said},
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
-    assert done.returncode == 0, done.stderr
+    to, asked = f"http://key@{listener.at}/1", f"http://{listener.at}/asked"
+    given = _done(tmp_path, said, _ASKS, to, asked, reporting)
     assert listener.heard == ["/asked"]
     assert not listener.headers[0] & {"sentry-trace", "baggage", "traceparent"}
-    assert done.stdout.strip() == "[]"
+    assert given.strip() == "[]"
+
+
+def test_nothing_is_asked_of_the_environment_once_reporting_is_off(
+    project: _Listener, tmp_path: Path
+) -> None:
+    """INV-SDK-001: sentry-sdk asks for no variable from when it is turned off."""
+    on, off = json.loads(_done(tmp_path, {}, _NOTED, f"http://key@{project.at}/1"))
+    assert "SENTRY_SPOTLIGHT" in on, "what it asks for is not noted"
+    assert off == []
+
+
+def test_no_git_is_run_by_reporting_or_by_turning_it_off(
+    project: _Listener, tmp_path: Path
+) -> None:
+    """INV-SDK-001: the working directory is the user's, and no release is looked up in it."""
+    ran = tmp_path / "ran"
+    git = tmp_path / "bin" / "git"
+    git.parent.mkdir()
+    git.write_text(f'#!/bin/sh\necho "$@" >> "{ran}"\n', encoding="utf-8")
+    git.chmod(0o755)
+    said = {"PATH": f"{git.parent}{os.pathsep}{os.environ['PATH']}"}
+    _reports(project, tmp_path, said)
+    assert not ran.exists(), ran.read_text(encoding="utf-8")
+
+
+def test_reporting_turned_on_again_reports(project: _Listener, tmp_path: Path) -> None:
+    """INV-SDK-001: what happened while it was off stays unsaid."""
+    _done(tmp_path, {}, _AGAIN, f"http://key@{project.at}/1")
+    first, second = project.bodies
+    assert "before it was off" in first
+    assert "once it is on again" in second

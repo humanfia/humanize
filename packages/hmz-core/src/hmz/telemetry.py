@@ -300,9 +300,9 @@ def stop() -> None:
     with contextlib.suppress(Exception):
         sentry_sdk.get_client().close(timeout=1.0)
     with contextlib.suppress(Exception):
-        # Said again here, since this is an SDK of its own with none of the options above. With no
-        # rate at all it would hand a trace to every request this process makes and every child.
-        sentry_sdk.init(dsn="", spotlight=False, traces_sample_rate=0.0)
+        # None in its place, rather than one with no address: that one goes by the environment
+        # for all it is not told, and asks git in the working directory for a release.
+        sentry_sdk.get_global_scope().set_client(None)
 
 
 def about(name: str, said: Callable[[], object]) -> None:
