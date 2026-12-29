@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use super::archive::peeked;
 use super::manifest::{FILE, Manifest, loads, read};
 use super::source::{archived, name_of};
-use crate::places::Places;
 
 /// An entry found: a directory holding an `hmz.toml`, or an archive of one.
 #[derive(Debug, Clone)]
@@ -36,15 +35,9 @@ impl Skipped {
 /// Searched depth first in the order of names, and no further than an entry. A name starting with
 /// `.` or `_` is passed over, what several links lead to is found once, and a link out of `root` is
 /// followed only to an entry. `allowed` says the types taken, and `refs` those a ref may stand for.
-pub fn scan(
-    places: &Places,
-    root: &Path,
-    allowed: &[&str],
-    refs: &[&str],
-) -> (Vec<Found>, Vec<Skipped>) {
+pub fn scan(root: &Path, allowed: &[&str], refs: &[&str]) -> (Vec<Found>, Vec<Skipped>) {
     let real = root.canonicalize().unwrap_or_default();
     let mut search = Search {
-        places,
         // The directory searched is no entry itself, by a link into it either.
         seen: HashSet::from([real.clone()]),
         root: real,
@@ -58,7 +51,6 @@ pub fn scan(
 }
 
 struct Search<'a> {
-    places: &'a Places,
     root: PathBuf,
     seen: HashSet<PathBuf>,
     found: Vec<Found>,
@@ -87,7 +79,7 @@ impl Search<'_> {
                 }
             } else if child.is_file() && archived(&name_of(&child)) {
                 self.seen.insert(real);
-                match peeked(self.places, &child) {
+                match peeked(&child) {
                     Ok(None) => {}
                     Ok(Some(text)) => self.take(child, loads(&text)),
                     Err(why) => self.skipped.push(Skipped { at: child, why }),
@@ -166,7 +158,6 @@ mod tests {
     #[test]
     fn entries_are_found_all_the_way_down_and_no_further() {
         let held = tempfile::tempdir().unwrap();
-        let places = Places::under(held.path());
         let root = held.path().join("flows");
         for (at, id) in [
             ("a", "a"),
@@ -189,7 +180,7 @@ mod tests {
         fs::create_dir(root.join("bad")).unwrap();
         fs::write(root.join("bad").join(FILE), "type = \"flowverse\"").unwrap();
 
-        let (found, skipped) = scan(&places, &root, &["flow"], &[]);
+        let (found, skipped) = scan(&root, &["flow"], &[]);
         let found: Vec<PathBuf> = found.into_iter().map(|one| one.at).collect();
         assert_eq!(names(&found, &root), ["a", "c/d/e", "linked"]);
         let at: Vec<PathBuf> = skipped.iter().map(|one| one.at.clone()).collect();
@@ -201,14 +192,12 @@ mod tests {
     #[test]
     fn a_type_that_is_not_taken_is_said_with_those_that_are() {
         let held = tempfile::tempdir().unwrap();
-        let places = Places::under(held.path());
         let root = held.path().join("flows");
         flow(&root.join("a"), "a");
         fs::create_dir(root.join("b")).unwrap();
         let text = "format = \"0\"\ntype = \"ref\"\nref = {of = \"env-driver\", url = \"./x\"}";
         fs::write(root.join("b").join(FILE), text).unwrap();
         let (found, skipped) = scan(
-            &places,
             &root,
             &["harness-driver", "flowverse"],
             &["flowverse", "flow"],

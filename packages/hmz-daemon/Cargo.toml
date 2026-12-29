@@ -30,7 +30,7 @@ hmac = "0.13"
 hmz-wire = { path = "../hmz-wire" }
 jiff = "1.1"
 libc = "0.2"
-lzma-rs = "0.3"
+lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
 nix = { version = "0.32", features = ["dir", "fs", "hostname", "ioctl", "net", "process", "signal", "socket", "term", "user"] }
 pep440_rs = "0.7"
 percent-encoding = "2"

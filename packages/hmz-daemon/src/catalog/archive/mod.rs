@@ -40,6 +40,8 @@ impl From<io::Error> for Fault {
         // An error with a number is the system's; any other is of what was read.
         if why.raw_os_error().is_some() {
             Self::Disk(why)
+        } else if why.kind() == io::ErrorKind::OutOfMemory {
+            Self::Unreadable("it takes more memory to read than any package".to_owned())
         } else {
             Self::Unreadable(why.to_string())
         }
@@ -89,11 +91,10 @@ pub fn opened(places: &Places, path: &Path) -> Result<PathBuf, String> {
 
 /// The `hmz.toml` an archive holds, read without unpacking the rest, or None where it has none
 /// that [`opened`] would find.
-pub fn peeked(places: &Places, path: &Path) -> Result<Option<String>, String> {
-    let scratch = places.cache.join("archives");
+pub fn peeked(path: &Path) -> Result<Option<String>, String> {
     let read = match is_zip(path) {
         true => zipped::peeked(path),
-        false => tarred::peeked(path, &scratch),
+        false => tarred::peeked(path),
     };
     let held = read.map_err(|why| told(path, why))?;
     let Some(held) = held else { return Ok(None) };
@@ -126,7 +127,7 @@ fn unpacked(kept: &Path, path: &Path) -> Result<PathBuf, Fault> {
     fs::create_dir(&beside.0)?;
     match is_zip(path) {
         true => zipped::unpacked(path, &beside.0)?,
-        false => tarred::unpacked(path, &beside.0, kept)?,
+        false => tarred::unpacked(path, &beside.0)?,
     }
     match fs::rename(&beside.0, &at) {
         // Another unpacked the same meanwhile, and its copy is as good.
@@ -190,9 +191,13 @@ fn check(members: &[Member]) -> Result<(), Fault> {
         total = total.saturating_add(one.size);
     }
     if total > MOST_BYTES {
-        return refused(format!("holds more than {} MiB unpacked", MOST_BYTES >> 20));
+        return Err(too_much());
     }
     Ok(())
+}
+
+fn too_much() -> Fault {
+    Fault::Refused(format!("holds more than {} MiB unpacked", MOST_BYTES >> 20))
 }
 
 /// A member's name as a path from the archive's root.

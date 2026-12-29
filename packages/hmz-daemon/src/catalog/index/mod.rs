@@ -104,7 +104,7 @@ impl Catalog {
             Err(why) => return broken(why),
         };
         let taken = ["flow", DRIVER];
-        let (found, skipped) = scan(&self.places, &root.join(&said.flows), &taken, &taken);
+        let (found, skipped) = scan(&root.join(&said.flows), &taken, &taken);
         let mut index = Index {
             skipped,
             ..Index::default()
