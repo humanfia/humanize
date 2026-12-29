@@ -740,6 +740,27 @@ fn the_machine_directorys_sockets_are_shut_but_the_turns_own() {
     }
 }
 
+/// The directory of ssh masters that the turn's environment names is shut as this process's own
+/// is, whichever of the variables names it.
+#[test]
+fn the_ssh_masters_a_turns_environment_names_are_shut() {
+    let dir = tempfile::tempdir().unwrap();
+    let top = realpath(dir.path().to_str().unwrap());
+    let named = format!("hmz-ssh-{}", nix::unistd::getuid());
+    let fence = Fence {
+        read: strings(&["/"]),
+        ..Fence::default()
+    };
+    for var in ["XDG_RUNTIME_DIR", "TMPDIR", "TEMP", "TMP"] {
+        let masters = format!("{top}/{var}/{named}");
+        std::fs::create_dir_all(&masters).unwrap();
+        let env = vec![(var.into(), format!("{top}/{var}").into())];
+        let _held = coganchor::fence::seat::hold(Some(env), None);
+        let sockets = Sockets::of(&fence, None).unwrap();
+        assert!(sockets.masters.contains(&masters), "{var}: {sockets:?}");
+    }
+}
+
 /// A turn's own virtual home is the one thing beneath the machine directory a hard link may be
 /// made of, as a CLI makes them in its own home: its fence's grant at `homes/<agent>/<home>` of
 /// a machine directory, or a native turn's at `native/<turn>`, under each spelling, and no other

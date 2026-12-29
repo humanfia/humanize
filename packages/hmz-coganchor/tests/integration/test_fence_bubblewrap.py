@@ -9,6 +9,7 @@ as in a container, holds no capability.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import json
 import os
@@ -22,6 +23,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -29,6 +31,9 @@ from hmz.coganchor import binary
 from hmz.coganchor.fence import NONE, READ, WRITE, Fence
 from hmz.places import data
 from tests.support.doubles_anchor import GATED, LOADER, helper
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
 
 
 def _free() -> int:
@@ -540,6 +545,117 @@ def test_a_write_through_a_link_cannot_move_a_store_aside(
         assert "a link where a fenced program could have made one" in done.stderr
     assert flow.read_text() == "original"
     assert not (parent / "aside").exists()
+
+
+#: Says of each socket named whether a connection to it is taken.
+_DIALS = """
+import socket, sys
+for at in sys.argv[1:]:
+    with socket.socket(socket.AF_UNIX) as one:
+        try:
+            one.connect(at)
+            print("reached")
+        except OSError as why:
+            print(type(why).__name__)
+"""
+
+
+@contextlib.contextmanager
+def _shared_connection() -> Generator[tuple[Path, list[str]]]:
+    """A directory with a live socket where Humanize keeps its ssh connections, and one beside.
+
+    Yields a directory to run in, in which `other/` is the one that holds them, and the line of
+    a program that says whether it reaches each: the socket beside first.
+    """
+    base = os.environ.get("TMPDIR", "/tmp")
+    with (
+        tempfile.TemporaryDirectory(
+            prefix="d", dir=base, ignore_cleanup_errors=True
+        ) as named,
+        socket.socket(socket.AF_UNIX) as beside,
+        socket.socket(socket.AF_UNIX) as shared,
+    ):
+        top = Path(named).resolve()
+        (top / "own").mkdir(mode=0o700)
+        masters = top / "other" / f"hmz-ssh-{os.getuid()}"
+        masters.mkdir(mode=0o700, parents=True)
+        for one, at in ((beside, top / "other/s"), (shared, masters / "s")):
+            one.bind(str(at))
+            one.listen()
+        dialled = [str(top / "other/s"), str(masters / "s")]
+        yield top, [sys.executable, "-I", "-c", _DIALS, *dialled]
+
+
+def test_no_directory_its_environment_names_gives_a_program_a_shared_ssh_connection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Another process of the user's may keep its own by a variable this one passes over."""
+    _fenced_here(net=False)
+    with _shared_connection() as (top, dial):
+        monkeypatch.setenv("TMPDIR", str(top / "own"))
+        monkeypatch.setenv("TMP", str(top / "other"))
+        done = _run_true(Fence(read=("/",)), tmp_path, *dial)
+    assert done.stdout.split() == ["reached", "FileNotFoundError"], done.stderr
+
+
+def test_a_shared_cogs_turn_reaches_no_ssh_connection_its_environment_names() -> None:
+    """One cog runs the turns of processes whose environments are not its own."""
+    _fenced_here(net=False)
+    with contextlib.ExitStack() as ending:
+        top, dial = ending.enter_context(_shared_connection())
+        held = ending.enter_context(
+            subprocess.Popen(
+                [str(binary.here()), "attach", "cog", "--idle", "600"],
+                env={**os.environ, "XDG_RUNTIME_DIR": str(top / "own")},
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                text=True,
+            )
+        )
+
+        def end_cog() -> None:
+            # A shared cog stays for its next turn: this one's record says which it is.
+            with contextlib.suppress(FileNotFoundError, ProcessLookupError):
+                record = json.loads((top / "own/hmz/cog.json").read_text())
+                os.kill(record["pid"], signal.SIGTERM)
+
+        ending.callback(end_cog)
+        ending.callback(held.kill)
+        # One that says nothing is ended, and its silence fails the test.
+        late = threading.Timer(60, held.kill)
+        late.start()
+        ending.callback(late.cancel)
+        assert held.stdin is not None
+        assert held.stdout is not None
+        env = {"PATH": "/usr/bin:/bin", "XDG_RUNTIME_DIR": str(top / "other")}
+        turn = {
+            "turn": "one",
+            "options": {
+                "plain": True,
+                "fence": json.loads(Fence(read=("/",)).dumps()),
+                "sandbox": "bwrap",
+            },
+            "argv": dial,
+            "env": env,
+        }
+        calls = (
+            ("node.hello", {"protocol": "3.0.0"}),
+            ("node.configure", {"role": "cog"}),
+            ("turn.start", turn),
+        )
+        for number, (method, params) in enumerate(calls, 1):
+            call = {"jsonrpc": "2.0", "id": number, "method": method, "params": params}
+            held.stdin.write(json.dumps(call) + "\n")
+        held.stdin.flush()
+        out = b""
+        for line in held.stdout:
+            said = json.loads(line)
+            assert "error" not in said, said
+            if said.get("method") == "turn.output":
+                out += base64.b64decode(said["params"]["data"])
+            elif said.get("method") == "turn.exited":
+                break
+    assert out.split() == [b"reached", b"FileNotFoundError"]
 
 
 def test_a_port_the_program_listens_on_is_reached_past_a_cut_network(
