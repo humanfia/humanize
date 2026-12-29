@@ -175,8 +175,9 @@ its documentation names, and name it on `-e` like any other:
 `-e box=sandbox@small/~/work`. An installed driver takes precedence over a built-in of the
 same id. For a project source, run `hmz driver env install ./.hmz/envdrivers/ID` first.
 Reinstall to pick up changes. `hmz driver env rm ID`
-takes one away. A driver runs code on your machine with your rights: install only one you
-trust. To write one, see [Env drivers](../builder/env-drivers.md).
+takes one away. A driver runs code on your machine with your rights, and may run code as it is
+installed: install only one you trust. To write one, see
+[Env drivers](../builder/env-drivers.md).
 
 `hmz env list` lists the environments of the chat or epic going in the current directory, and the other `hmz env` commands work in one: files, git and a terminal. See [Files, changes and terminal](environment-panels.md#from-the-command-line).
 

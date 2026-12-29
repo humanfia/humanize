@@ -9,6 +9,7 @@ Serve Humanize's Unix-domain-socket JSON-RPC 2.0 control plane (`hmz ctl`) for w
 - `OOS-001`: Binding TCP, HTTP, or WebRTC listeners directly; remote network transport is delegated exclusively to connector units.
 - `OOS-002`: Rendering terminal, web, or desktop user interfaces.
 - `OOS-003`: Serving JSON-RPC methods absent from `protocol/daemon/openrpc.json`.
+- `OOS-004`: Holding a session admitted by a secret to less than the user of the daemon may do, but for what REQ-DAEMON-075 names; a secret gives its holder that user's rights.
 
 ## Requirements
 
@@ -56,7 +57,7 @@ WHERE a write request carries an `idem` key of 1 to 64 characters, the daemon SH
 
 ### Requirement: REQ-DAEMON-004 Ingress identity downgrade enforcement
 
-WHEN a connector connects to `ingress.sock`, the daemon SHALL require a valid identity-downgrade preamble before accepting JSON-RPC frames and restrict the session to the downgraded reach.
+WHEN a connector connects to `ingress.sock`, the daemon SHALL require a valid identity-downgrade preamble before accepting JSON-RPC frames.
 
 #### Scenario: Missing ingress preamble
 - **GIVEN** a client connects directly to `ingress.sock`
@@ -1480,6 +1481,20 @@ WHEN what a driver depends on is to be installed, as the driver is or as it is f
 - **GIVEN** an installed driver with such a dependency
 - **WHEN** a client asks for something that needs the driver
 - **THEN** it is refused where what it depends on is not installed, and works as before where it is
+
+### Requirement: REQ-DAEMON-075 Rights of a session admitted by a secret
+
+WHILE a session is one admitted through `ingress.sock`, the daemon SHALL carry out its calls with the rights of the user it runs as, refusing for that admission alone every method of `secrets.*`, `runners.hello`, a `session.hello` of kind `runner`, and, where the setting `envs.paired_terminals` is not true, `env.term.open` and `env.term.input`.
+
+#### Scenario: Acting as the user
+- **GIVEN** a session admitted by a secret
+- **WHEN** it calls a method that is not one of those
+- **THEN** the daemon answers as it answers a session on `daemon.sock`
+
+#### Scenario: A runner's hello
+- **GIVEN** a session admitted by a secret
+- **WHEN** it calls `runners.hello`
+- **THEN** the daemon answers `403`
 
 ## Invariants
 

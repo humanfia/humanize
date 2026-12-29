@@ -293,7 +293,7 @@ Humanize creates `<mdir>`, and `homes/` and `reported/` in it, with mode `0700`.
 | Path | Holds | Removed |
 | --- | --- | --- |
 | `daemon.sock` | The socket the daemon accepts frontends on. Mode `0600`. | When the daemon closes |
-| `ingress.sock` | The socket the network connector carries each remote client to. The daemon admits a client there only by the TLS of one of its secrets, which it completes itself, and a session there is never trusted. Mode `0600`. | When the daemon closes |
+| `ingress.sock` | The socket the network connector carries each remote client to. The connector completes the TLS of a secret and names that secret; the daemon admits the client only while it holds it, as a session that is never trusted. Mode `0600`. | When the daemon closes |
 | `daemon.json` | `pid`, `started`, `kind` (`daemon`), `protocol`. Mode `0600`. | When the daemon closes |
 | `daemon.lock` | Empty, mode `0600`. The daemon holds a lock on it for its whole life. | Never |
 | `daemon.log` | Standard output and standard error of the daemon, and of a host process that holds no epic. Mode `0600`. Appended, never rotated. | Never |
