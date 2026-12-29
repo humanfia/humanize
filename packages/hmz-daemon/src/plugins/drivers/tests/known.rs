@@ -13,6 +13,8 @@ use crate::trace::drivers::{Drivers as Reads, Logs as _};
 fn python() -> Python {
     Python {
         program: "/nowhere/python".into(),
+        flows: "/nowhere".into(),
+        path: Vec::new(),
         harnessdrivers: "/nowhere".into(),
         envdrivers: "/nowhere".into(),
         version: "3.12.1".into(),

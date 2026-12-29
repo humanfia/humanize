@@ -19,10 +19,11 @@ use super::failing::{answered, failure};
 use super::loading::refused;
 use super::ready::Reloads;
 use super::sessions::{KEPT, MEMORY};
+use super::spare::After;
 use super::starting::labeled;
 use super::steps::Steps;
 use super::tree::Call;
-use super::worker::Worker;
+use super::worker::{Launch as WorkerLaunch, Worker};
 use super::workers::Workers;
 use crate::host::Board;
 use crate::lifecycle::logs;
@@ -384,6 +385,20 @@ impl Flowing {
         }
     }
 
+    /// Has the worker of the next epic be started ahead, where this process may have another: for
+    /// one of the same flow, which is all that is known of it. Where the flow of this one did not
+    /// answer, neither may the next.
+    fn readies_next(&self, again: WorkerLaunch) {
+        let epic = &self.epic;
+        // Put elsewhere than in the workspace, no other is asked there what its flow declares.
+        let is_here = epic.launch.flow_env.is_none();
+        let has_answered = epic.is_called() && !epic.talk().is_lost();
+        if is_here && has_answered && self.workers.starts_after(After::Epics) {
+            let (places, clock) = (&epic.installed.places, epic.parts.clock.clone());
+            self.workers.starts_ahead(again, places, clock);
+        }
+    }
+
     /// Says what the run spent, and what it came to in the light of that.
     fn accounts(&self, ran: Result<Outcome, Failure>) -> Result<Outcome, Failure> {
         let epic = &self.epic;
@@ -540,11 +555,15 @@ impl Running for Flowing {
                     .takes(self.runs(told, (&mut worker, &mut sampler)))
                     .await
             };
+            let again = worker.as_ref().and_then(Worker::again);
             let ran = self.ends(ran, (worker, sampler), &mut steps).await;
             if let Some(ready) = &self.epic.launch.admitted.ready {
                 ready.lets_go();
             }
             self.closes_given().await;
+            if let Some(again) = again {
+                self.readies_next(again);
+            }
             steps.goes_on();
             ran
         })

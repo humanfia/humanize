@@ -16,7 +16,8 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use common::pythons::script;
+use common::flows::{offered, tasked};
+use common::pythons::{python_with, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient, processes};
 
 fn local(env: &IsolatedEnv) -> RpcClient {
@@ -748,6 +749,52 @@ fn req_daemon_027_it_goes_once_the_last_client_left() {
     assert!(left.elapsed() >= Duration::from_secs(2));
     for one in [env.sock(), env.ingress_sock(), env.daemon_json()] {
         assert!(!one.exists(), "{} is left", one.display());
+    }
+}
+
+/// REQ-DAEMON-073 (The last client leaves), REQ-DAEMON-027: a flow worker started ahead keeps no
+/// daemon, which ends it as it goes: whether or not it is up yet.
+#[test]
+fn req_daemon_073_a_worker_started_ahead_keeps_no_daemon() {
+    for goes_on in [true, false] {
+        let env = IsolatedEnv::new();
+        tasked(&env, &json!(null), "return");
+        let at = offered(&env);
+        let manifest = std::fs::read_to_string(at.join("hmz.toml")).unwrap();
+        let own = "[\"python3\", \"flow_worker.py\"]";
+        assert!(manifest.contains(own));
+        let manifest = manifest.replace(own, "[\"hmz-flowrt-worker\"]");
+        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+        let bin = env.tmp.path().join("bin");
+        python_with(&bin, &env.tmp.path().join("site"));
+        let python = bin.join("python3");
+        let daemon = Detached::start(&env, |command| {
+            command.env("HMZ_PYTHON", &python);
+        });
+        let mut client = local(&env);
+        let asked = json!({"workspace": env.workspace, "name": "@local/tasked"});
+        client.does("flows.get", asked.clone());
+        let started = || {
+            let all = std::fs::read_to_string(at.join("workers")).unwrap_or_default();
+            all.lines()
+                .map(|one| one.parse().unwrap())
+                .collect::<Vec<i64>>()
+        };
+        eventually("one is started ahead", 30, || started().len() == 2);
+        if !goes_on {
+            // The one started after this never gets as far as asking for a call.
+            std::fs::write(at.join("hangs"), "").unwrap();
+            client.does("flows.get", asked);
+            eventually("another is started ahead", 30, || started().len() == 3);
+        }
+        let waits = *started().last().unwrap();
+        assert!(runs(waits));
+        let left = Instant::now();
+        drop(client);
+        eventually("it goes", 10, || !runs(daemon.pid));
+        assert!(left.elapsed() >= Duration::from_secs(2));
+        assert!(!runs(waits));
+        assert!(!env.sock().exists() && !env.daemon_json().exists());
     }
 }
 

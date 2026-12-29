@@ -1,7 +1,7 @@
 //! Stand-ins for a Python environment with Humanize in it, and for a daemon installed in one.
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::json;
@@ -46,11 +46,27 @@ pub fn ran(bin: &Path) -> Option<String> {
 }
 
 /// Has the directory of an environment hold an interpreter that says it has both packages, and that
-/// is a worker where it is told to be.
+/// is a worker where it is told to be. Where its packages are nobody finds.
 pub fn python(bin: &Path) {
+    interpreter(bin, "/x", &[]);
+}
+
+/// The same with its packages in a directory, which it says it looks in for them. Answers the
+/// module its workers run.
+pub fn python_with(bin: &Path, site: &Path) -> PathBuf {
+    let flows = site.join("hmz/flows");
+    std::fs::create_dir_all(&flows).unwrap();
+    let module = flows.join("worker.py");
+    std::fs::write(&module, "# The worker.\n").unwrap();
+    interpreter(bin, flows.to_str().unwrap(), &[site]);
+    module
+}
+
+fn interpreter(bin: &Path, flows: &str, path: &[&Path]) {
     let answer = json!({
-        "hmz.flows": "/x", "hmz.drivers": "/x", "hmz.harnessdrivers": "/x", "hmz.envdrivers": "/x",
-        "version": "3.12.0", "implementation": "cpython", "platform": "linux-x86_64",
+        "hmz.flows": flows, "hmz.drivers": "/x", "hmz.harnessdrivers": "/x",
+        "hmz.envdrivers": "/x", "path": path, "version": "3.12.0", "implementation": "cpython",
+        "platform": "linux-x86_64",
     });
     let text = format!(
         "if [ \"$1 $2\" = \"-Pm hmz.flows.worker\" ]; then\n{}\nfi\necho '{answer}'",

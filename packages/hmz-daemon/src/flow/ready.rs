@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use hmz_wire::Fault;
-use hmz_wire::flow::RequestId;
+use hmz_wire::flow::{ErrorKind, RequestId};
 use serde_json::Value;
 use tokio::sync::oneshot;
 
@@ -26,14 +26,26 @@ const QUIET: Duration = Duration::from_millis(200);
 /// What serves a worker: `loading` as it answers what its flow declares, and the epic from then
 /// on.
 pub struct Hands {
-    loading: Arc<dyn Dispatch>,
+    loading: OnceLock<Arc<dyn Dispatch>>,
     epic: OnceLock<Arc<dyn Dispatch>>,
 }
 
 impl Hands {
-    pub fn new(loading: Arc<dyn Dispatch>) -> Arc<Self> {
-        let epic = OnceLock::new();
+    /// Those of a worker nobody has asked anything, which has nothing to ask either.
+    pub fn idle() -> Arc<Self> {
+        let (loading, epic) = (OnceLock::new(), OnceLock::new());
         Arc::new(Self { loading, epic })
+    }
+
+    pub fn new(loading: Arc<dyn Dispatch>) -> Arc<Self> {
+        let hands = Self::idle();
+        hands.loads(loading);
+        hands
+    }
+
+    /// Has it served by what serves one that is asked what a flow declares.
+    pub fn loads(&self, loading: Arc<dyn Dispatch>) {
+        let _ = self.loading.set(loading);
     }
 }
 
@@ -46,7 +58,10 @@ impl Dispatch for Hands {
         params: Value,
         speaker: &Speaker,
     ) -> Result<Value, Fault> {
-        let serves = self.epic.get().unwrap_or(&self.loading);
+        let Some(serves) = self.epic.get().or_else(|| self.loading.get()) else {
+            let why = format!("{method} is served to a worker that was asked something alone.");
+            return Err(ErrorKind::MethodNotFound.fault(why));
+        };
         serves.call(id, method, params, speaker).await
     }
 }
@@ -98,7 +113,7 @@ impl Printed {
         lock(&self.0).takes()
     }
 
-    fn goes_to(&self, told: Prints) {
+    pub(super) fn goes_to(&self, told: Prints) {
         let mut lines = lock(&self.0);
         lines.takes().iter().for_each(|line| told(line));
         lines.told = Some(told);
@@ -229,7 +244,9 @@ impl Kept {
             None => Some(self),
         };
         if let Some(left) = left {
-            left.worker.ends(false).await;
+            // One that has yet to ask for its first call has nothing to end: it only starts.
+            let is_starting = *left.talk.fate().borrow() == Fate::Awaited;
+            left.worker.ends(is_starting).await;
         }
     }
 }

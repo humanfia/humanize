@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use common::flows::{hears, leaves, tasked, waits};
+use common::flows::{hears, leaves, offered, tasked, waits};
 use common::processes::{children, runs};
 use common::pythons::{as_this_one, installed, python, ran, script, works};
 use common::{IsolatedEnv, RpcClient};
@@ -359,9 +359,7 @@ fn req_daemon_014_an_epic_runs_where_its_flow_was_asked() {
     let sub = client.does("epic.attach", json!({"workspace": workspace}))["sub"].clone();
     let mut start = tasked(&env, &sub, "return");
     // One that is remembered is offered by its name.
-    let offered = env.workspace.join(".hmz/flows/tasked");
-    std::fs::create_dir_all(offered.parent().unwrap()).unwrap();
-    std::fs::rename(env.workspace.join("tasked"), &offered).unwrap();
+    let offered = offered(&env);
     start["flow"] = json!("@local/tasked");
     for (remember, loaded) in [(false, 1), (true, 2)] {
         start["remember"] = json!(remember);
@@ -1117,6 +1115,101 @@ fn a_flow_that_stands_as_it_was_is_asked_again() {
         std::fs::write(own.join(name), was).unwrap();
         client.does("flows.check", asked.clone());
     }
+}
+
+/// A flow of the worker Humanize brings, that returns its task.
+const RETURNS: &str = "\
+from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
+
+
+class Agents(AgentCollection):
+    pass
+
+
+class Envs(EnvCollection):
+    pass
+
+
+@flow(agents=Agents, envs=Envs, params=FlowParams)
+async def main(task, *, agents, envs, params, ctx):
+    return task
+";
+
+/// REQ-DAEMON-072: how many interpreters it takes to check a flow and to start it, again and again:
+/// one to say what it is, once in a process, one that waits, and one for each check or start. Those
+/// of the drivers, which last, are not counted.
+#[test]
+fn req_daemon_072_each_check_and_each_start_costs_one_interpreter() {
+    let env = IsolatedEnv::new();
+    let (python, log) = (env.tmp.path().join("python3"), env.tmp.path().join("log"));
+    let own = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
+    let notes = "case \"$1\" in -Pm) what=$2 ;; *) what=asks ;; esac";
+    let text = format!(
+        "{notes}\necho \"$PPID $what\" >> '{}'\nexec '{own}' \"$@\"",
+        log.display()
+    );
+    script(&python, &text);
+    let flow = env.workspace.join("returns");
+    std::fs::create_dir(&flow).unwrap();
+    let manifest = "format = \"0\"\ntype = \"flow\"\nid = \"returns\"\nname = \"returns\"\n\
+                    [entries.main]\nfunction = \"__init__:main\"\n";
+    std::fs::write(flow.join("hmz.toml"), manifest).unwrap();
+    std::fs::write(flow.join("__init__.py"), RETURNS).unwrap();
+    let mut command = env.cmd();
+    command.env("HMZ_PYTHON", &python);
+    let daemon = env.spawns(command);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = json!({"workspace": env.workspace});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+
+    let started = |of_daemon: bool| {
+        let whose = format!("{} ", daemon.0.id());
+        let mut all = lines(&log);
+        all.retain(|one| one.starts_with(&whose) == of_daemon && !one.ends_with(" hmz.drivers"));
+        let mut all: Vec<_> = all
+            .iter()
+            .map(|one| one.split_once(' ').unwrap().1.to_owned())
+            .collect();
+        all.sort_unstable();
+        all
+    };
+    let costs = |of_daemon: bool, count: usize| {
+        let mut expected = vec!["asks"];
+        expected.extend(vec!["hmz.flows.worker"; count + 1]);
+        let until = Instant::now() + Duration::from_secs(60);
+        while started(of_daemon).len() < expected.len() {
+            assert!(Instant::now() < until, "{:?}", started(of_daemon));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // One more would be there soon.
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(started(of_daemon), expected);
+    };
+    for count in 1..=3 {
+        let asked = json!({
+            "workspace": env.workspace, "flow": "./returns", "agents": {},
+            "budget": {"duration": 60},
+        });
+        client.does("flows.check", asked);
+        costs(true, count);
+    }
+    for count in 1..=3 {
+        let start = json!({
+            "sub": sub, "flow": "./returns", "task": "it", "agents": {},
+            "budget": {"duration": 60},
+        });
+        client.does("epic.start", start);
+        let ended = hears(&mut client, "ended");
+        assert_eq!(
+            (&ended["how"], &ended["result"]),
+            (&json!("done"), &json!("it"))
+        );
+        costs(false, count);
+    }
+    // Nor did a start cost the daemon any.
+    costs(true, 3);
+    leaves(&env, &mut client);
 }
 
 /// What a process of a start writes down of itself as it starts: what it is, whose it is, and its

@@ -1,5 +1,5 @@
-//! What a flow declares, and its params as its own model writes them, asked of a worker started
-//! for the question.
+//! What a flow declares, and its params as its own model writes them, asked of a worker that has
+//! that one question alone.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -19,9 +19,11 @@ use super::failing::{answered, failure, fault};
 use super::ready::{Hands, Kept, Printed, Ready};
 use super::resolving::Installed;
 use super::rpc::{read, written};
+use super::spare::After;
 use super::talk::{Dispatch, Speaker, Talk};
-use super::worker::{DRAINING, Worker, unstarted};
+use super::worker::{DRAINING, Prints, Worker, launch, unstarted};
 use super::workers::{Workers, over};
+use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::flow::{Both, Declares, Flows, Found};
@@ -99,10 +101,11 @@ impl Declaring {
         Ok(((spec, params), ready))
     }
 
-    /// Asks questions of a worker started for them in the workspace, one after another until one is
-    /// refused. It is told to stop once it answered, is out of time, is not waited for any more, or
-    /// the workers of this process are over. One that `stays` is answered too where it refused
-    /// nothing, and what it printed by then is there however it answered.
+    /// Asks questions of a worker in the workspace, one after another until one is refused: the one
+    /// that was started ahead for just this, or else one started for them. It is told to stop once
+    /// it answered, is out of time, is not waited for any more, or the workers of this process are
+    /// over. One that `stays` is answered too where it refused nothing, and what it printed by then
+    /// is there however it answered.
     async fn asks(
         &self,
         flow: &Found,
@@ -110,87 +113,74 @@ impl Declaring {
         stays: Option<Arc<Printed>>,
     ) -> Answers {
         let (places, clock) = (self.places.clone(), self.clock.clone());
-        let installed = Installed::new(places, self.flows.clone(), self.workspace.clone());
-        let (flow, workers) = (flow.clone(), self.workers.clone());
+        let installed = Installed::new(places.clone(), self.flows.clone(), self.workspace.clone());
+        let workers = self.workers.clone();
         let (mut tells, told) = oneshot::channel();
-        // Whatever is asked, for a check to find what a start does.
-        let workspace = Some(self.workspace.clone()).filter(|at| at.is_dir());
+        let is_kept = stays.is_some();
+        let asks = Asks {
+            flow: flow.clone(),
+            // Whatever is asked, for a check to find what a start does.
+            workspace: Some(self.workspace.clone()).filter(|at| at.is_dir()),
+            loading: Arc::new(Loading { installed }),
+            printed: stays.unwrap_or_default(),
+            places: places.clone(),
+            clock: clock.clone(),
+            workers: workers.clone(),
+        };
         let asking = async move {
-            let talk = Talk::new();
-            let places = installed.places.clone();
-            let hands = Hands::new(Arc::new(Loading { installed }));
-            let is_kept = stays.is_some();
-            let printed = stays.unwrap_or_default();
-            let prints = printed.clone();
-            let prints = Arc::new(move |line: &str| prints.prints(line));
-            let worker = Worker::here(
-                &flow,
-                workspace.as_deref(),
-                (&places, clock.clone()),
-                (talk.clone(), hands.clone()),
-                prints,
-                &workers,
-            );
-            let worker = match worker.await {
-                Ok(worker) => worker,
-                Err(why) => {
-                    let _ = tells.send(Err(why));
-                    return;
-                }
-            };
-            let answers = async {
-                worker.takes().await?;
-                let mut all = Vec::new();
-                for call in calls {
-                    let method = call.method();
-                    let said = tokio::select! {
-                        said = talk.asks(call) => said.map_err(answered),
-                        () = clock.sleep(ANSWERING) => {
-                            let named = &flow.named;
-                            let why = format!("{named}: it did not answer {method} within 5 min");
-                            Err(unstarted(why))
-                        }
-                    };
-                    let is_refused = said.is_err();
-                    all.push(said);
-                    if is_refused {
-                        break;
+            let mut may_wait = true;
+            let (kept, said) = loop {
+                let (kept, has_waited) = match asks.readies(may_wait).await {
+                    Ok(readied) => readied,
+                    Err(why) => {
+                        let _ = tells.send(Err(why));
+                        return;
                     }
+                };
+                let said = tokio::select! {
+                    said = asks.answers(&kept, &calls) => said,
+                    () = tells.closed() => Err(failure(ErrorKind::Cancelled, "Nobody waits for it.")),
+                    () = workers.over() => Err(over()),
+                };
+                // It may have gone before it was asked anything, which is nothing of the flow's. A
+                // flow that ends its worker as it is loaded does so again.
+                let has_answered = matches!(&said, Ok(all) if all.iter().any(Result::is_ok));
+                if has_waited && !has_answered && kept.talk.is_lost() {
+                    kept.worker.ends(false).await;
+                    // Nobody is told twice what the flow prints.
+                    asks.printed.takes().iter().for_each(logs);
+                    may_wait = false;
+                    continue;
                 }
-                Ok(all)
-            };
-            let said = tokio::select! {
-                said = answers => said,
-                () = tells.closed() => Err(failure(ErrorKind::Cancelled, "Nobody waits for it.")),
-                () = workers.over() => Err(over()),
+                break (kept, said);
             };
             if is_kept {
                 tokio::select! {
-                    _ = worker.catches_up() => {}
+                    _ = kept.worker.catches_up() => {}
                     () = tells.closed() => {}
                     () = workers.over() => {}
                     // One that prints faster than it is read: the rest is told as it comes.
                     () = clock.sleep(DRAINING) => {}
                 }
             }
-            if is_kept
-                && let Ok(all) = &said
-                && all.iter().all(Result::is_ok)
-            {
+            let has_answered = matches!(&said, Ok(all) if all.iter().all(Result::is_ok));
+            if is_kept && has_answered {
                 let (ready, asked) = Ready::new();
                 // Let go of, it ends: nobody may wait for it any more.
                 let _ = tells.send(said.map(|all| (all, Some(ready))));
-                let kept = Kept {
-                    worker,
-                    talk,
-                    hands,
-                    printed,
-                };
                 return kept.stays(asked, workers).await;
             }
             // What its flow started may keep it from going for long.
             let _ = tells.send(said.map(|all| (all, None)));
-            worker.ends(false).await;
+            // Once it is answered, which this takes no time from; and not after a refusal, whose
+            // like may be all that comes of the next.
+            if has_answered
+                && workers.starts_after(After::Questions)
+                && let Some(again) = kept.worker.again()
+            {
+                workers.starts_ahead(again, &places, clock);
+            }
+            kept.worker.ends(false).await;
         };
         tokio::spawn(asking);
         told.await.unwrap_or_else(|_| {
@@ -207,6 +197,81 @@ impl Declaring {
         let method = call.method();
         let said = self.asks(flow, vec![call], None).await?.0.pop();
         reads(method, said.expect("a question is answered or refused")?)
+    }
+}
+
+/// What a worker is asked with.
+struct Asks {
+    flow: Found,
+    workspace: Option<PathBuf>,
+    loading: Arc<dyn Dispatch>,
+    printed: Arc<Printed>,
+    places: Places,
+    clock: Arc<dyn Clock>,
+    workers: Arc<Workers>,
+}
+
+impl Asks {
+    /// The worker to ask, and whether it was started before: only where it `may_have` been.
+    async fn readies(&self, may_have: bool) -> Result<(Kept, bool), Failure> {
+        let held = self.workers.hold()?;
+        let launch = tokio::select! {
+            biased;
+            () = self.workers.over() => return Err(over()),
+            launch = launch(&self.flow, self.workspace.as_deref()) => launch?,
+        };
+        let printed = self.printed.clone();
+        let prints: Prints = Arc::new(move |line| printed.prints(line));
+        if may_have && let Some(mut kept) = self.workers.takes_ahead(&launch).await {
+            kept.worker.counts_as(held);
+            kept.hands.loads(self.loading.clone());
+            kept.printed.goes_to(prints);
+            let printed = self.printed.clone();
+            return Ok((Kept { printed, ..kept }, true));
+        }
+        let (talk, hands) = (Talk::new(), Hands::new(self.loading.clone()));
+        let worker = Worker::starts(
+            (&self.flow.named, &launch),
+            (&self.places, self.clock.clone()),
+            (talk.clone(), hands.clone()),
+            prints,
+            (&self.workers.whose, held),
+        )?;
+        let printed = self.printed.clone();
+        let kept = Kept {
+            worker,
+            talk,
+            hands,
+            printed,
+        };
+        Ok((kept, false))
+    }
+
+    /// What a worker answers, up to the first refusal, or why it takes no call.
+    async fn answers(
+        &self,
+        kept: &Kept,
+        calls: &[WorkerCall],
+    ) -> Result<Vec<Result<Value, Failure>>, Failure> {
+        kept.worker.takes().await?;
+        let mut all = Vec::new();
+        for call in calls {
+            let method = call.method();
+            let said = tokio::select! {
+                said = kept.talk.asks(call.clone()) => said.map_err(answered),
+                () = self.clock.sleep(ANSWERING) => {
+                    let named = &self.flow.named;
+                    let why = format!("{named}: it did not answer {method} within 5 min");
+                    Err(unstarted(why))
+                }
+            };
+            let is_refused = said.is_err();
+            all.push(said);
+            if is_refused {
+                break;
+            }
+        }
+        Ok(all)
     }
 }
 
