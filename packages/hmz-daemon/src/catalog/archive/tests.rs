@@ -448,9 +448,10 @@ fn names_that_come_to_too_much_are_refused() {
     );
     let mut made = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     made.write_all(&first).unwrap();
-    for at in 0..17_000 {
-        made.write_all(&named(&format!("{at}/{}", "a".repeat(4000))))
-            .unwrap();
+    // Each as long as a path here may be, less what its number takes.
+    let long = "a".repeat(libc::PATH_MAX as usize - 10);
+    for at in 0..=(64 << 20) / long.len() {
+        made.write_all(&named(&format!("{at}/{long}"))).unwrap();
     }
     held.refused(
         &held.file("x.tar.gz", &made.finish().unwrap()),
