@@ -119,7 +119,7 @@ def test_the_first_launch_on_windows_installs_the_cli() -> None:
     reel = shots.Reel(f"{_PAGE}-first-launch")
     reel._add(_launch(reel._defs, "starting", None), 1.2)
     for step, line in (
-        ("uv", "Downloading uv 0.12.24"),
+        ("uv", "Downloading uv 0.13.17"),
         ("python", "Downloading cpython-3.13.7-linux-x86_64-gnu"),
         ("hmz", "Resolved 64 packages in 412ms"),
         ("hmz", f"Installed hmz=={_RELEASE}"),
