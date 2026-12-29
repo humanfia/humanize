@@ -360,7 +360,7 @@ async fn req_hrndrv_017_a_regained_conversation_is_open_in_one_session() {
     let session = agent.open(bench.opening()).await.unwrap();
     assert_eq!(bench.turn(&session, "echo a").await, text("a"));
     assert!(bench.turn(&session, "die").await.is_err());
-    assert_eq!(session.natives().await.len(), 1);
+    assert_eq!(session.natives().await.unwrap().len(), 1);
     let forks = Opening {
         fork_of: Some(session.clone()),
         ..bench.opening()

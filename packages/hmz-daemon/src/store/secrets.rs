@@ -1,8 +1,8 @@
 //! `secrets.json`: the named secrets other machines come in under, one to a device.
 //!
-//! What only looks at the file takes nothing from one it cannot read, and nothing from an entry
-//! that is no secret as `secrets.schema.json` has it. What changes it changes one entry of the
-//! file as it is, and refuses a file it cannot read whole.
+//! A file that cannot be read whole admits nobody, and whoever lists or changes it is told so. An
+//! entry that is no secret as `secrets.schema.json` has it admits nobody and is not listed. What
+//! changes the file changes one entry of it as it is.
 
 use std::fmt;
 use std::fs;
@@ -254,12 +254,13 @@ impl Secrets {
     }
 
     /// Every secret by name, when it was made and when it was last used.
-    pub fn listed(&self) -> Value {
-        let held = self.held().unwrap_or_default();
+    pub fn listed(&self) -> Result<Value, RpcError> {
+        let unread = |why| RpcError::internal(format!("The secrets could not be read: {why}"));
+        let held = self.held().map_err(unread)?;
         let mut held = valid(&held);
         held.sort_by_key(|one| one.0);
         let row = |(name, _, entry): &(&str, Secret, &Value)| json!({"name": name, "created": entry["created"], "used": entry["used"]});
-        held.iter().map(row).collect()
+        Ok(held.iter().map(row).collect())
     }
 
     /// The PSK identity of the secret a name is held under, where it admits anybody.
@@ -385,7 +386,7 @@ mod tests {
         let secrets = Secrets::of(root.path().join("secrets.json"));
         secrets.generate("phone").unwrap();
         let identity = secrets.identity("phone").unwrap();
-        let used = || secrets.listed()[0]["used"].clone();
+        let used = || secrets.listed().unwrap()[0]["used"].clone();
         let at = moment("2026-01-02T03:04:05Z").unwrap();
         secrets.used(&identity, at);
         assert_eq!(used(), "2026-01-02T03:04:05Z");

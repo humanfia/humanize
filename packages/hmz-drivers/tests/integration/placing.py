@@ -7,6 +7,8 @@ it depends on there.
 
 from __future__ import annotations
 
+import dataclasses
+import json
 import shutil
 from typing import TYPE_CHECKING
 
@@ -28,7 +30,7 @@ def placed(source: Path) -> Path:
     shutil.copytree(source, at, ignore=shutil.ignore_patterns("__pycache__", RECORD))
     prepared(said)
     record = Installed(id=said.id, url=str(source))
-    (at / RECORD).write_text(record.model_dump_json(), encoding="utf-8")
+    (at / RECORD).write_text(json.dumps(dataclasses.asdict(record)), encoding="utf-8")
     if isinstance(said, HarnessDriver):
         harnessdriving.forget()
     return at

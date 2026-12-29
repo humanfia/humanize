@@ -119,7 +119,7 @@ pub fn drivers(places: &Places, kind: Kind) -> Found {
 
     let mut found = Found::default();
     for (origin, place, verse) in searched {
-        let (entries, skipped) = scan(places, &place, &[kind.as_str()], &[]);
+        let (entries, skipped) = scan(&place, &[kind.as_str()], &[]);
         found.skipped.extend(skipped);
         // Every name taken in this place, and by what. Only one that can be used takes its own.
         let mut taken: Vec<(String, PathBuf)> = Vec::new();
@@ -251,9 +251,9 @@ pub fn check_place(places: &Places, at: &Path) -> Result<(), String> {
 
 /// The drivers in the sources of a workspace, or those of them a name is answered by: each skipped,
 /// with the command that installs it.
-pub fn project(places: &Places, workspace: &Path, kind: Kind, name: Option<&str>) -> Vec<Skipped> {
+pub fn project(workspace: &Path, kind: Kind, name: Option<&str>) -> Vec<Skipped> {
     let place = workspace.join(".hmz").join(kind.dir());
-    let (found, mut skipped) = scan(places, &place, &[kind.as_str()], &[]);
+    let (found, mut skipped) = scan(&place, &[kind.as_str()], &[]);
     if name.is_some() {
         skipped.clear();
     }

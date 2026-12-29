@@ -54,7 +54,10 @@ impl Contract {
                 let params = json!({
                     "type": "object", "additionalProperties": false, "properties": params,
                 });
-                let shapes = json!({"params": params, "result": method["result"]["schema"]});
+                let shapes = json!({
+                    "params": params, "result": method["result"]["schema"],
+                    "sync": method["x-sync"],
+                });
                 methods.insert(name, shapes);
             }
         }
@@ -85,6 +88,11 @@ impl Contract {
 
     pub fn result(&self, method: &str) -> Shape<'_> {
         self.of(&self.0["methods"][method]["result"])
+    }
+
+    /// Whether whoever calls it does nothing else until it is answered, reading blobs included.
+    pub fn is_sync(&self, method: &str) -> bool {
+        self.0["methods"][method]["sync"] == json!(true)
     }
 
     /// `error.data`.
@@ -159,6 +167,35 @@ impl<'a> Shape<'a> {
         } else {
             Stands::Free
         }
+    }
+
+    /// Whether all that may stand here are numbers, truths and fixed words, and objects of such:
+    /// nothing that is ever too long for a line.
+    pub fn is_short(self) -> bool {
+        let is_short = |held: &&Map<String, Value>| {
+            if held.contains_key("const") || held.contains_key("enum") {
+                return true;
+            }
+            let short = |kind: &Value| match kind.as_str() {
+                Some("number" | "integer" | "boolean" | "null") => true,
+                Some("object") => {
+                    let members = held.get("properties").and_then(Value::as_object);
+                    held.get("additionalProperties") == Some(&json!(false))
+                        && members
+                            .into_iter()
+                            .flat_map(Map::values)
+                            .all(|one| self.of.of(one).is_short())
+                }
+                _ => false,
+            };
+            match held.get("type") {
+                Some(Value::Array(some)) => some.iter().all(short),
+                Some(one) => short(one),
+                None => false,
+            }
+        };
+        let branches = self.branches();
+        !branches.is_empty() && branches.iter().all(is_short)
     }
 
     /// The shape of one member of an object here. The members of a `oneOf` that share a name are

@@ -146,14 +146,16 @@ pub fn chatted(at: &Path) -> bool {
 /// did), of a flow, `chat` for a chat, and holding a text in its task, flow or name, in any case.
 /// Each is "" for any.
 pub fn found(had: &Had, went: &str, how: &str, flow: &str, text: &str) -> bool {
-    let wanted = folded(text);
     // A chat is of no flow, and is found as what it is.
     let named = if had.chat { had.kind() } else { &had.flow };
     (how.is_empty() || went == how)
         && (flow.is_empty() || named == flow)
-        && [&had.task, named, &had.name()]
-            .iter()
-            .any(|one| folded(one).contains(&wanted))
+        && (text.is_empty() || {
+            let wanted = folded(text);
+            [&had.task, named, &had.name()]
+                .iter()
+                .any(|one| folded(one).contains(&wanted))
+        })
 }
 
 /// Text with its letters' cases taken out of it as Unicode's full case folding does: through the

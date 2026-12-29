@@ -4,6 +4,7 @@ use serde_json::json;
 
 use super::Ask;
 use crate::rpc::{RpcError, RpcResult};
+use crate::session;
 use crate::store::secrets::Secrets;
 
 methods! {
@@ -22,13 +23,13 @@ async fn kept(
         let why = "Secrets are managed over a trusted route.";
         return Err(RpcError::forbidden(why));
     }
-    let done = tokio::task::spawn_blocking(move || does(&ask, &ask.app.part::<Secrets>()));
+    let done = session::aside(move || does(&ask, &ask.app.part::<Secrets>()));
     done.await
         .unwrap_or_else(|why| Err(RpcError::internal(why.to_string())))
 }
 
 async fn list(ask: Ask) -> RpcResult {
-    kept(ask, |_, secrets| Ok(secrets.listed())).await
+    kept(ask, |_, secrets| secrets.listed()).await
 }
 
 async fn generate(ask: Ask) -> RpcResult {

@@ -150,6 +150,54 @@ def test_a_hello_that_is_refused_may_be_said_again(tmp_path: Path) -> None:
     assert opened["result"] == {"protocol": "1"}
 
 
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"owner": None},
+        {"owner": {"pid": 1}},
+        {"owner": {"pid": True, "started": "2026-01-01T00:00:00Z"}},
+        {"owner": {"pid": "1", "started": "2026-01-01T00:00:00Z"}},
+        {"owner": {"pid": 1, "started": "2026-01-01T00:00:00"}},
+        {"owner": {"pid": 1, "started": "2026-13-01T00:00:00Z"}},
+        {"owner": {"pid": 1, "started": "2026-01-01T00:00:00Z", "run": 1}},
+        {"owner": {"pid": 1, "started": "2026-01-01T00:00:00Z", "more": 1}},
+        {"plugin": {"id": "one", "root": "/", "format": "0"}},
+        {"plugin": {"id": "One", "root": "/", "format": "0", "object": "one:One"}},
+        {"plugin": {"id": "one\n", "root": "/", "format": "0", "object": "one:One"}},
+        {"plugin": {"id": "one", "root": 1, "format": "0", "object": "one:One"}},
+        {"plugin": {"id": "one", "root": "/", "format": "0", "object": 1}},
+        {"plugin": {"id": "one", "root": "/", "format": 0, "object": "one:One"}},
+    ],
+    ids=lambda changed: json.dumps(next(iter(changed.values()))),
+)
+def test_a_hello_the_document_does_not_allow_is_refused(
+    tmp_path: Path, changed: dict[str, Any]
+) -> None:
+    """REQ-HRNDRV-008. A plugin is served where only what is changed of it is wrong."""
+    root = package(tmp_path, "harness-driver")
+    if (plugin := changed.get("plugin")) is not None and plugin["root"] == "/":
+        changed = {"plugin": {**plugin, "root": str(root)}}
+
+    refused, opened = told(
+        ("driver.hello", hello(root, **changed)), ("driver.hello", hello(root))
+    )
+
+    assert refused["error"]["code"] == -32602
+    assert kind(refused) == "InvalidParams"
+    assert opened["result"] == {"protocol": "1"}
+
+
+def test_a_call_of_no_parameters_that_has_some_is_refused(tmp_path: Path) -> None:
+    """REQ-HRNDRV-008."""
+    _, refused = told(
+        ("driver.hello", hello(package(tmp_path, "harness-driver"))),
+        ("driver.info", {"more": 1}),
+    )
+
+    assert kind(refused) == "InvalidParams"
+    assert refused["error"]["message"] == "more: Extra inputs are not permitted"
+
+
 def test_an_end_with_nothing_said_is_no_failure() -> None:
     assert told() == []
 
@@ -164,7 +212,7 @@ def test_a_driver_only_asked_what_it_is_imports_nothing_it_drives_with(
     assert info["profile"]["name"]
     assert "hmz.drivers.harnessdriving.serving" in imported
     heavy = re.compile(
-        r"asyncio|ssl|psutil|http\.client|urllib\.request|tomlkit|multiprocessing"
+        r"pydantic|asyncio|ssl|psutil|http\.client|urllib\.request|tomlkit|multiprocessing"
         r"|hmz\.coganchor\.(anchor|fence|homes|launch|machines|models|prices)"
         r"|hmz\.coganchor\.providers\.store"
         r"|hmz\.coganchor\.agents\.(?!event$)"
@@ -177,15 +225,12 @@ def test_a_driver_only_asked_what_it_is_imports_nothing_it_drives_with(
     assert [one for one in imported if heavy.match(one)] == []
 
 
-def test_a_driver_only_asked_what_it_is_makes_the_shape_of_its_own_manifest_alone() -> (
-    None
-):
-    """Five things have an `hmz.toml`, and reading one tells nothing of the other four."""
+def test_a_manifest_is_read_without_what_checks_the_parameters_of_calls() -> None:
+    """Whoever asks a driver what it is, or lists the drivers there are, reads one."""
     says = (
         "import sys; from pathlib import Path; from hmz.drivers import manifest; "
         "print(manifest.read(Path(sys.argv[1])).id); "
-        "print(*(n for n, one in vars(manifest).items() "
-        "if getattr(one, '__pydantic_complete__', False)))"
+        "print(*(one for one in sys.modules if one.startswith('pydantic')))"
     )
 
     said = subprocess.run(
@@ -195,10 +240,7 @@ def test_a_driver_only_asked_what_it_is_makes_the_shape_of_its_own_manifest_alon
         check=True,
     ).stdout.splitlines()
 
-    assert said[0] == BUILTIN[0].name
-    made = set(said[1].split())
-    assert "HarnessDriver" in made
-    assert not made & {"Flow", "Flowverse", "EnvDriver", "Driver", "Entry", "Ref"}
+    assert said == [BUILTIN[0].name, ""]
 
 
 @pytest.mark.parametrize(

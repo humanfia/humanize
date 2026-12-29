@@ -353,9 +353,29 @@ impl fmt::Display for Endpoint {
     }
 }
 
+/// The options whose value is one path or one name, which may hold a space. Of these ssh reads
+/// one word and refuses a second, so such a value goes in double quotes. No other does: ssh keeps
+/// the quotes of a command (`ProxyCommand`), and reads several words of a list (`SendEnv`,
+/// `LocalForward`, `UserKnownHostsFile`), where single quotes hold one word together. Those of
+/// `reach.ssh`.
+const ONE_WORD: [&str; 12] = [
+    "CertificateFile",
+    "ControlPath",
+    "ForwardAgent",
+    "HostKeyAlias",
+    "IdentityAgent",
+    "IdentityFile",
+    "PKCS11Provider",
+    "RevokedHostKeys",
+    "SecurityKeyProvider",
+    "Tag",
+    "User",
+    "XAuthLocation",
+];
+
 /// What `ssh` is told for a target's options, in the order written: `-F FILE` for `F`, and
-/// `-o KEYWORD=VALUE` for the rest, a value holding whitespace in double quotes. Port of
-/// `reach.ssh.flags`.
+/// `-o KEYWORD=VALUE` for the rest, the value of one of [`ONE_WORD`] in double quotes where it
+/// holds whitespace. Port of `reach.ssh.flags`.
 pub fn ssh_flags(options: &[(String, String)]) -> Vec<String> {
     let mut flags = Vec::new();
     for (key, value) in options {
@@ -363,7 +383,8 @@ pub fn ssh_flags(options: &[(String, String)]) -> Vec<String> {
             flags.push("-F".to_owned());
             flags.push(value.clone());
         } else {
-            let said = if value.chars().any(is_space) {
+            let one_word = ONE_WORD.iter().any(|one| one.eq_ignore_ascii_case(key));
+            let said = if one_word && value.chars().any(is_space) {
                 format!("\"{value}\"")
             } else {
                 value.clone()

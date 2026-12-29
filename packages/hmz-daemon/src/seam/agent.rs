@@ -298,8 +298,8 @@ pub trait AgentSession: Send + Sync {
     /// Where the turn in flight works, or else the next; or None for one that works nowhere.
     fn placement(&self) -> Option<Placement>;
 
-    /// The lines its harness's own prompt takes.
-    async fn natives(&self) -> Vec<NativeCommand>;
+    /// The lines its harness's own prompt takes, or why it cannot say now.
+    async fn natives(&self) -> Result<Vec<NativeCommand>, Failure>;
 
     /// The model and effort it now runs at, which a native command may have changed.
     fn runs_at(&self) -> (String, String);

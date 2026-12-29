@@ -3,6 +3,8 @@
 mod common;
 mod written;
 
+use std::io::ErrorKind;
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -15,6 +17,7 @@ use written::{Home, Written, bundled};
 const ONE: &str = "20260102T000000.000Z-aaaaaa";
 const TWO: &str = "20260103T000000.000Z-bbbbbb";
 const SECRET: &str = "correct horse battery";
+const TOKEN: &str = "wrong-horse-token";
 
 fn git(at: &Path, asked: &[&str]) -> String {
     let said = Command::new("git")
@@ -532,6 +535,81 @@ fn git_is_told_nothing_but_what_reaches_a_repository() {
     assert_eq!(row["foreign"], "");
     let whose = git(&kept, &["log", "-1", "--format=%an %ae %cn %ce", "main"]);
     assert_eq!(whose.trim(), WHOSE.map(given).join(" "));
+}
+
+/// REQ-DAEMON-074 (Plain http): a target named by a URL that nothing protects on the way is said to
+/// have failed, naming its scheme, and no git is started for it; the one beside it is backed up to.
+#[test]
+fn req_daemon_074_a_target_nothing_protects_is_backed_up_to_by_no_git() {
+    let home = Home::new();
+    let kept = repository(&home, "kept.git");
+    let tmp = home.env.tmp.path().canonicalize().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let at = listener.local_addr().unwrap();
+    let refused = [
+        ("http", format!("http://me:{TOKEN}@{at}/x"), "http"),
+        ("capitals", format!("HTTP://{at}/x"), "http"),
+        ("git", format!("git://{at}/x"), "git"),
+        ("ftp", format!("ftp://{at}/x"), "ftp"),
+        (
+            "helper",
+            format!("ext::touch {}/ran", tmp.display()),
+            "ext::",
+        ),
+        ("helped", format!("http::https://{at}/x"), "http::"),
+    ];
+    let mut said = target("own", &kept);
+    for (name, url, _) in &refused {
+        said += &target(name, Path::new(url));
+    }
+    home.settings(&said);
+    let epic = home.epic(ONE);
+    let programs = tmp.join("programs");
+    std::fs::create_dir(&programs).unwrap();
+    let path = std::env::var("PATH").unwrap();
+    let asked = tmp.join("asked");
+    let says = format!(
+        "echo \"$*\" >> '{}'\nPATH='{path}' exec git \"$@\"\n",
+        asked.display()
+    );
+    script(&programs.join("git"), &says);
+    let mut daemon = home.env.cmd();
+    daemon.env("PATH", format!("{}:{path}", programs.display()));
+    // Not even where the user's git may ask by whatever it is told.
+    for (name, value) in [
+        ("GIT_CONFIG_COUNT", "1"),
+        ("GIT_CONFIG_KEY_0", "protocol.allow"),
+        ("GIT_CONFIG_VALUE_0", "always"),
+    ] {
+        daemon.env(name, value);
+    }
+    let _daemon = home.env.spawns(daemon);
+    let mut client = home.client();
+    let to: Vec<_> = refused.iter().map(|(name, ..)| *name).collect();
+    let to = [&["own"], &to[..]].concat();
+    client.does("runs.backup", json!({"name": ONE, "to": to}));
+    let went = backed(&epic, to.len());
+    let of = |name: &str| went.iter().find(|one| one["to"] == name).unwrap();
+    assert_eq!(of("own")["ok"], true, "{went:?}");
+    let asked = std::fs::read_to_string(asked).unwrap();
+    for (name, _, scheme) in &refused {
+        let went = of(name);
+        assert_eq!(went["ok"], false, "{went}");
+        let why = went["error"].as_str().unwrap();
+        assert!(why.contains(&format!(": {scheme} is refused")), "{why}");
+        assert!(!why.contains(TOKEN), "{why}");
+        let is_for = |line: &&str| line.contains(&format!("/backup/{name} "));
+        assert_eq!(asked.lines().find(is_for), None, "{name}");
+        // Nor is it read from.
+        let said = client.call("backups.epics", json!({"target": name}));
+        let why = said["error"]["message"].as_str().unwrap();
+        assert!(why.contains(&format!(": {scheme} is refused")), "{said}");
+    }
+    assert!(asked.contains("/backup/own "), "{asked}");
+    let came = listener.accept().map_err(|why| why.kind());
+    assert_eq!(came.unwrap_err(), ErrorKind::WouldBlock);
+    assert!(!tmp.join("ran").exists());
 }
 
 /// REQ-DAEMON-037: one target that cannot be reached is said so, and the other is backed up to.

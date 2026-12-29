@@ -604,6 +604,7 @@ def test_what_the_daemon_s_check_leaves_out_is_a_check_beside_it() -> None:
     assert run.count("--without=") == 1
     assert '"${ALONE[@]/#/--without=hmz-daemon/}"' in run
     body = run.split("task_daemon_differential() {", 1)[1].split("\n}\n", 1)[0]
+    assert '"$scripts/covered.py"' in body
     assert '"$scripts" --left golden' in body
     assert '"$scripts/chance"' in body
 
@@ -971,6 +972,65 @@ def test_a_machine_keeps_the_store_of_pnpm_where_its_tasks_fill_it() -> None:
         if step.get("uses", "").startswith("actions/setup-node@")
     )
     assert node["with"]["cache"] == "${{ matrix.keeps_pnpm_store && 'pnpm' || '' }}"
+
+
+def test_a_pull_request_reads_the_rust_that_main_compiled_and_keeps_none() -> None:
+    """GitHub drops what was read longest ago once all the caches there are pass 10 GB.
+
+    `target/` is most of a gigabyte. Each pull request that kept its own, which no other can read,
+    pushed out `main`'s, and with it what takes the nightly longest to make again.
+    """
+    kept_on_main = "${{ github.ref == 'refs/heads/main' }}"
+    jobs = {
+        workflow: yaml.safe_load(workflow.read_text())["jobs"]
+        for workflow in (PR_CHECK, FULL_CHECK)
+    }
+
+    def with_of(workflow: Path, job: str, action: str) -> list[dict[str, str]]:
+        return [
+            step.get("with", {})
+            for step in jobs[workflow][job].get("steps", [])
+            if step.get("uses", "").startswith(f"{action}@")
+        ]
+
+    kept: dict[tuple[str, str], object] = {}
+    for workflow, named in jobs.items():
+        for job in named:
+            for one in with_of(workflow, job, "Swatinem/rust-cache"):
+                kept[workflow.name, job] = one.get("save-if")
+            for one in with_of(workflow, job, "astral-sh/setup-uv"):
+                asked = kept_on_main if workflow == FULL_CHECK else False
+                assert one.get("save-cache") == asked, (workflow.name, job)
+    assert kept == {
+        ("pr-check.yml", "debug-bins"): False,
+        ("pr-check.yml", "run"): False,
+        ("pr-check.yml", "run-built"): False,
+        ("full-check.yml", "dispatch"): False,
+        ("full-check.yml", "run"): kept_on_main,
+    }
+
+    # What a check reads is what the machine that runs the same one on `main` kept.
+    plan = next(
+        s for s in jobs[FULL_CHECK]["dispatch"]["steps"] if s.get("id") == "plan"
+    )
+    compiled = {
+        task: runtime["rust_cache_key"]
+        for runtime in yaml.safe_load(plan["env"]["RUNTIMES"])
+        for task in runtime["tasks"]
+    }
+    read = dict(
+        re.findall(
+            r'item\("([^"]+)"; "[^"]+"; \{[^}]*?rust_cache_key: "([^"]+)"',
+            PR_CHECK_PLAN.read_text(),
+        )
+    )
+    assert sorted(read) == [
+        "hmz-coganchor",
+        "hmz-connector",
+        "hmz-daemon",
+        "hmz-daemon/alone",
+    ]
+    assert read == {check: compiled[check] for check in read}
 
 
 def test_the_landlock_kernels_built_are_kept_however_the_run_ends() -> None:

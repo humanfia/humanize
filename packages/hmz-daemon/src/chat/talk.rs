@@ -14,7 +14,7 @@ use tokio_util::sync::CancellationToken;
 use super::keeping::{recorded, unwritten};
 use super::shelf::unreadable;
 use super::turns::Conversation;
-use super::{ASSISTANT, PERMISSION, Place, assigned, migrated, preset, runs};
+use super::{ASSISTANT, PERMISSION, Place, assigned, migrated, preset};
 use crate::api::workspace::resolved;
 use crate::backup::{Backups, Keeping};
 use crate::epic::{Agent, Had, Liveness, historical, liveness, read_chat};
@@ -88,6 +88,15 @@ pub(super) struct State {
     pub moved: Option<Conversation>,
 }
 
+impl State {
+    /// Has the turn of a message be open from now on, for the person to stop, though there is no
+    /// conversation yet to take it in.
+    pub(super) fn begins(&mut self) {
+        (self.between, self.interrupted) = (false, false);
+        self.turning = Some(CancellationToken::new());
+    }
+}
+
 pub struct Chat {
     pub(super) me: Weak<Self>,
     pub(super) places: Places,
@@ -151,7 +160,7 @@ impl Chat {
             held_to: String::new(),
             natives: Vec::new(),
             taken: false,
-            turning: None,
+            turning: (!spec.task.is_empty()).then(CancellationToken::new),
             between: spec.task.is_empty(),
             took: false,
             turns: 0,
@@ -195,6 +204,26 @@ impl Chat {
 
     pub(super) async fn drives(&self, agent: &Agent) -> Result<Arc<dyn AgentDriver>, Failure> {
         self.drives_at(agent, &agent.spec()).await
+    }
+
+    /// Drives the agent the chat was given meanwhile, where no conversation of the one it had is
+    /// open.
+    pub(super) async fn drives_wanted(&self) -> Result<(), Failure> {
+        if !self.lags() {
+            return Ok(());
+        }
+        let wanted = lock(&self.state).agent.clone();
+        let driver = self.drives(&wanted).await?;
+        // The one it had is there until then: this may be given up meanwhile.
+        let had = {
+            let mut state = lock(&self.state);
+            state.runs = wanted;
+            state.driver.replace(driver)
+        };
+        if let Some(had) = had {
+            had.close().await;
+        }
+        Ok(())
     }
 
     async fn drives_at(&self, agent: &Agent, at: &str) -> Result<Arc<dyn AgentDriver>, Failure> {
@@ -271,7 +300,7 @@ impl Chat {
     async fn had(&self, told: &Arc<dyn Told>) -> Result<(), Failure> {
         let mut before = self.carried()?;
         let role = self.spec.role.clone();
-        let mut agent = {
+        let agent = {
             let mut state = lock(&self.state);
             state.told = Some(told.clone());
             if let Some(before) = &before {
@@ -289,8 +318,7 @@ impl Chat {
             let mut state = lock(&self.state);
             state.agent.name = driver.name().to_owned();
             state.driver = Some(driver.clone());
-            agent = state.agent.clone();
-            state.runs = agent.clone();
+            state.runs = state.agent.clone();
         }
         let worked = before
             .as_ref()
@@ -325,7 +353,7 @@ impl Chat {
             if task.is_empty() {
                 return Ok(());
             }
-            lock(&self.state).between = false;
+            lock(&self.state).begins();
         }
         // From here to the answer to it, so that nothing moves the chat as its turn opens.
         let busy = self.busy.lock().await;
@@ -334,14 +362,7 @@ impl Chat {
             self.admits(&permission).await.map_err(refused)?;
             // It may have been written in, or carried on elsewhere, since.
             before = self.carried()?;
-            let wanted = lock(&self.state).agent.clone();
-            if runs(&wanted) != runs(&agent) {
-                driver.close().await;
-                let driver = self.drives(&wanted).await.map_err(refused)?;
-                let mut state = lock(&self.state);
-                state.driver = Some(driver);
-                state.runs = wanted;
-            }
+            self.drives_wanted().await.map_err(refused)?;
         }
         let mut tries = LOOKED_AT;
         let record = loop {

@@ -11,11 +11,13 @@ are stood in for (:class:`Chats`).
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import sqlite3
 import sys
 import threading
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -31,7 +33,7 @@ from hmz.tui.envs.pages import Envs
 from hmz.tui.flows.menu import Flows
 from hmz.tui.interface import chats as interface_chats
 from hmz.tui.monitoring.screen import Monitoring
-from hmz.tui.pick.calls import _rpc
+from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
 from tests.support.doubles_acp import PLAIN, install_plain, plainly
 from tests.support.doubles_tui import (
     CODEX_RUNS,
@@ -205,6 +207,38 @@ async def test_a_chat_slow_to_open_holds_up_neither_another_nor_a_line_said_to_i
     said = [line for one in heard(workspace) for line in one.split("\n\n")]
     assert said == ["quick", "slow", "and then", "more"]
     assert len(chats(workspace)) == 2
+
+
+@pytest.mark.parametrize("back", [False, True], ids=["stayed", "come-back-to"])
+async def test_a_line_typed_as_a_chat_opens_is_on_the_screen_once_it_has_opened(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, *, back: bool
+) -> None:
+    held = Chats().install(monkeypatch)
+    held.starting, held.only = threading.Event(), "slow"
+    own_flow(workspace)
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await set_up_own_flow(pilot)
+        await typed(pilot, "slow")
+        await shows(pilot, "Starting…")
+        if back:
+            await typed(pilot, f"/flow {OWN} do it")
+            await shows(pilot, "Flow done")
+            await typed(pilot, "/chat")
+            await shows(pilot, "Starting…")
+        await typed(pilot, "second")
+        await typed(pilot, "third")
+        await shows(pilot, "Starting…", "❯ second", "❯ third")
+
+        held.starting.set()
+        await until(pilot, lambda: "third" in " ".join(heard(workspace)), "the lines")
+        drawn = await shows(pilot, "third", "✻ Worked for", "◉ Done")
+        assert [drawn.count(f"❯ {one}") for one in ("slow", "second", "third")] == [
+            1,
+            1,
+            1,
+        ]
+        assert drawn.index("❯ slow") < drawn.index("❯ second") < drawn.index("❯ third")
 
 
 @pytest.mark.parametrize("queued", [False, True], ids=["alone", "with-a-line-waiting"])
@@ -415,6 +449,43 @@ async def test_an_env_asked_of_a_chat_that_is_refused_opens_over_nothing_later(
         await pilot.pause(0.5)
         assert not isinstance(app.screen, Envs)
     assert [one["resume"] for one in held.started()] == [None, chat.name, chat.name]
+
+
+@pytest.mark.skipif(
+    sys.platform == "darwin",
+    reason="Ai-chan runs on Linux, under bubblewrap, and not yet on macOS",
+)
+@pytest.mark.parametrize("back", ["/chat", "/resume"])
+async def test_the_chat_had_before_an_ai_chan_conversation_is_come_back_to(
+    workspace: Path, back: str
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await chatting(pilot, "hello")
+        (chat,) = chats(workspace)
+        with looked_at(workspace), Client.local() as hmz:
+            hers = hmz.aichan.create(
+                "hi there", scope="workspace", workspace=str(workspace), nous=RUNS
+            )
+            app.follows_ai(asdict(hers))
+            # Whether or not anything here holds her fence, for her to answer.
+            await shows(pilot, "Ai-chan#1")
+            await typed(pilot, "/clear")
+            await until(pilot, lambda: "Ai-chan#1" not in screen(app), "her to be left")
+            assert "heard hello" not in screen(app)
+
+            await typed(pilot, back)
+            if back == "/resume":
+                await shows(pilot, "Resume chat", "hello")
+                await opens(pilot, chat.name)
+            drawn = await shows(pilot, "❯ hello", "heard hello", "◉ Done")
+        assert "already open" not in drawn
+        assert app.chat_followed() == chat.name
+        await typed(pilot, "more")
+        await shows(pilot, "heard more", "◉ Done")
+        # And there, it is on the screen already.
+        await typed(pilot, "/chat")
+        await shows(pilot, "The chat is already open.")
 
 
 @pytest.mark.usefixtures("folds_fast")
@@ -1000,6 +1071,50 @@ async def test_a_chat_that_folds_as_the_list_is_open_is_drawn_and_carried_on(
     assert heard(workspace) == ["one", "other", "more"]
     first, _ = chats(workspace)
     assert first == chat
+
+
+@pytest.mark.parametrize("queued", [False, True], ids=["after", "queued"])
+async def test_a_chat_another_host_holds_by_now_is_followed_there(
+    workspace: Path,
+    folding: threading.Event,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    queued: bool,
+) -> None:
+    held = Chats().install(monkeypatch)
+    held.starting, held.only = threading.Event(), "again"
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        chat = await picked_as_it_folds(pilot, workspace, folding)
+        await shows(pilot, "Say something to continue")
+        # Taken up from elsewhere meanwhile, as the page does where its permission is set.
+        folding.clear()
+        made = await asyncio.to_thread(
+            _rpc,
+            LOCAL_DAEMON,
+            "chat.start",
+            {"workspace": str(workspace), "resume": chat.name, "task": ""},
+            writes=True,
+        )
+
+        await typed(pilot, "again")
+        if queued:
+            await typed(pilot, "more")
+        held.starting.set()
+        if not queued:
+            await shows(pilot, "❯ again", "heard again", "◉ Done")
+            await typed(pilot, "more")
+
+        # `more` on its own, or put into the turn of `again`.
+        await until(pilot, lambda: "more" in " ".join(heard(workspace)), "the line")
+        drawn = await shows(pilot, "❯ again", "❯ more", "more", "◉ Done")
+        assert "Starting…" not in drawn
+        assert "no chat is going here" not in drawn
+        assert app.chat_followed() == chat.name
+    assert made["slot"] not in [one["slot"] for one in held.started()]
+    said = [line for one in heard(workspace) for line in one.split("\n\n")]
+    assert said == ["one", "other", "again", "more"]
+    assert len(chats(workspace)) == 2
 
 
 async def test_a_line_typed_as_a_chat_that_folded_is_gone_back_to_carries_it_on(

@@ -439,6 +439,83 @@ fn the_names_in_a_bundle_are_no_more_than_an_epic_has() {
     );
 }
 
+/// The header of a member that says how long it is, and holds none of it.
+fn only_says(tar: &mut tar::Builder<Vec<u8>>, name: &str, size: u64) {
+    let mut header = tar::Header::new_gnu();
+    header.set_path(name).unwrap();
+    header.set_size(size);
+    header.set_cksum();
+    tar.append(&header, &b""[..]).unwrap();
+}
+
+/// REQ-DAEMON-036: a bundle holds no more in all than an epic has, whatever it is of, and one
+/// that says it does is refused before any of that is read.
+#[test]
+fn a_bundle_unpacks_to_no_more_than_an_epic_has() {
+    let brings = |sizes: &[u64]| {
+        let here = here();
+        let archive = odd(&here, &json!({}), |tar| {
+            let (last, before) = sizes.split_last().unwrap();
+            for (at, size) in before.iter().enumerate() {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(*size);
+                let long = std::io::Read::take(std::io::repeat(b'a'), *size);
+                tar.append_data(&mut header, format!("1/sessions/a/{at}"), long)
+                    .unwrap();
+            }
+            only_says(tar, "1/sessions/a/x", *last);
+        });
+        refused(&here, &archive)
+    };
+    let much = "it holds more than 16384 MiB unpacked";
+    let why = brings(&[17 << 30]);
+    assert!(why.ends_with(much), "{why}");
+    // Neither alone is too long.
+    let why = brings(&[1, 16 << 30]);
+    assert!(why.ends_with(much), "{why}");
+    // Nor is what they hold, but for what is said of them.
+    let why = brings(&[(16 << 30) - 1024]);
+    assert!(why.ends_with(much), "{why}");
+    // One an epic may have is read, and found to be cut short.
+    let why = brings(&[15 << 30]);
+    assert!(!why.ends_with(much), "{why}");
+}
+
+/// REQ-DAEMON-036: the record of a flow an epic called is held in memory as its own is, and so
+/// is no longer.
+#[test]
+fn no_record_in_a_bundle_is_longer_than_a_run_has() {
+    let here = here();
+    let archive = odd(&here, &json!({}), |tar| {
+        only_says(tar, "1/epic.inner_ab12cd34.jsonl", (512 << 20) + 1);
+    });
+    let why = refused(&here, &archive);
+    let says = "its epic.inner_ab12cd34.jsonl is larger than a run's";
+    assert!(why.ends_with(says), "{why}");
+}
+
+/// REQ-DAEMON-036: an archive is filled up after its last member, as tar does, and no further.
+#[test]
+fn nothing_long_comes_after_a_bundle() {
+    let brings = |after: usize| {
+        let here = here();
+        let archive = odd(&here, &json!({}), |tar| {
+            tar.finish().unwrap();
+            let ends = tar.get_ref().len();
+            tar.get_mut().resize(ends + after, 0);
+        });
+        (here, archive)
+    };
+    let (here, archive) = brings(10 << 10);
+    imported(&here.places, &archive).unwrap();
+    let (here, archive) = brings(8 << 20);
+    let why = refused(&here, &archive);
+    assert!(
+        why.ends_with("it goes on long after its last member"),
+        "{why}"
+    );
+}
+
 /// REQ-DAEMON-037: a repository whose epic holds a link, or artifacts, is read no further.
 #[test]
 fn what_a_repository_holds_is_checked_as_a_bundle_is() {

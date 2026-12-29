@@ -338,7 +338,7 @@ impl Packed {
                 let to = std::fs::read_link(one.path())?;
                 let to = to.to_string_lossy();
                 said("link", to.as_bytes());
-                adds(format!("ln -s {} {at}\n", quoted(&to)));
+                adds(format!("ln -s -- {} {at}\n", quoted(&to)));
             } else if kind.is_file() {
                 let held = std::fs::read(one.path())?;
                 let runs = std::fs::symlink_metadata(one.path())?.permissions().mode() & 0o111 != 0;

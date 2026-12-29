@@ -67,12 +67,15 @@ def test_writes_replaces_what_was_there(tmp_path: Path) -> None:
     assert at.read_text() == "new"
 
 
-def test_a_new_file_gets_what_the_umask_leaves(tmp_path: Path, umask: int) -> None:
+@pytest.mark.usefixtures("umask")
+def test_a_new_file_is_its_users_alone(tmp_path: Path) -> None:
+    """REQ-SDK-009: what is kept is made `0600`, whatever the umask would leave."""
     at = tmp_path / "file"
+    os.umask(0)  # Put back by the fixture.
 
     writes(at, "x")
 
-    assert mode(at) == 0o666 & ~umask
+    assert mode(at) == 0o600
 
 
 def test_a_file_keeps_its_own_mode(tmp_path: Path, umask: int) -> None:
@@ -118,16 +121,15 @@ def test_a_missing_directory_is_an_os_error(tmp_path: Path) -> None:
     assert listed(tmp_path) == []
 
 
-def test_creates_makes_a_file_whole_with_the_mode_given(
-    tmp_path: Path, umask: int
-) -> None:
+@pytest.mark.usefixtures("umask")
+def test_creates_makes_a_file_whole_with_the_mode_given(tmp_path: Path) -> None:
     made, given = tmp_path / "made", tmp_path / "given"
 
     creates(made, [b"one ", b"piece"])
     creates(given, "x", mode=0o640)
 
     assert made.read_bytes() == b"one piece"
-    assert (mode(made), mode(given)) == (0o666 & ~umask, 0o640)
+    assert (mode(made), mode(given)) == (0o600, 0o640)
     assert listed(tmp_path) == ["given", "made"]
 
 

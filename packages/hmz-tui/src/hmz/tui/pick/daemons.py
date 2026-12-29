@@ -556,6 +556,8 @@ class Naming(Form[str]):
             t(
                 "A secret is shown once, to type into the device that reaches this daemon."
             )
+            + "\n"
+            + t("Whoever holds a secret can do on this machine what you can.")
         )
         self._fill()
 

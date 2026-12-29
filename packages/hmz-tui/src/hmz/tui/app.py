@@ -282,7 +282,7 @@ class Humanize(_Flows):
             return (
                 len(self.screen_stack) == 1
                 and not self.chatting()
-                and not self.query_one(Editor).text
+                and not self.query_one(Editor).typed
                 and not self.query_one("#offers", OptionList).has_class("offering")
             )
         # Every other one of ours is either the editor's, which a sheet has taken the focus
@@ -1172,8 +1172,8 @@ class Humanize(_Flows):
             self._on_screen(self._answered_with, asked, answer)
 
     def _has_left(self, asked: Asked) -> bool:
-        """Whether the screen has gone on to another host than that of the chat asked."""
-        return asked.place not in (None, (self._afar, self._slot))
+        """Whether the screen has gone on to another host than the one asked."""
+        return (asked.at or asked.place) not in (None, (self._afar, self._slot))
 
     def _answered_with(self, asked: Asked, answer: dict[str, Any]) -> None:
         """Does what is to be done with an answer, unless it is of a chat the screen left."""

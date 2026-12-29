@@ -396,14 +396,17 @@ fn whole() -> libc::flock {
 }
 
 impl FileLock {
+    /// Takes the lock of a file, or none where another has it. The file is private to this user as
+    /// it is made, and made so where it is there already.
     pub fn try_exclusive(path: &Path) -> Result<Option<Self>> {
         let file = OpenOptions::new()
             .create(true)
             .read(true)
             .write(true)
             .truncate(false)
+            .mode(0o600)
             .open(path)?;
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+        let _ = file.set_permissions(fs::Permissions::from_mode(0o600));
         let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
         if rc == 0 {
             Ok(Some(Self { file }))
@@ -415,25 +418,6 @@ impl FileLock {
                 bail!("flock {}: {err}", path.display());
             }
         }
-    }
-
-    pub fn exclusive(path: &Path) -> Result<Self> {
-        let file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .truncate(false)
-            .open(path)?;
-        let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
-        let rc = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) };
-        if rc != 0 {
-            bail!(
-                "flock {}: {}",
-                path.display(),
-                std::io::Error::last_os_error()
-            );
-        }
-        Ok(Self { file })
     }
 
     /// Has the lock said to be this process's, which [`FileLock::owner`] tells. The `flock` is
@@ -645,6 +629,22 @@ mod tests {
         atomic_write(&file, b"new", 0o600).unwrap();
         assert_eq!(fs::read(&file).unwrap(), b"new");
         assert_eq!(file.metadata().unwrap().mode() & 0o777, 0o600);
+    }
+
+    /// hmz-daemon(1), `daemon.lock`: one at a time holds it. It is private to this user by then,
+    /// whether it is made as it is taken or was there for others to open.
+    #[test]
+    fn a_lock_that_is_held_is_private() {
+        let root = tempfile::tempdir().unwrap();
+        let [new, old] = ["new", "old"].map(|name| root.path().join(name));
+        fs::write(&old, "").unwrap();
+        fs::set_permissions(&old, fs::Permissions::from_mode(0o644)).unwrap();
+        for at in [new, old] {
+            let held = FileLock::try_exclusive(&at).unwrap();
+            assert!(held.is_some());
+            assert_eq!(at.metadata().unwrap().mode() & 0o777, 0o600, "{at:?}");
+            assert!(FileLock::try_exclusive(&at).unwrap().is_none());
+        }
     }
 
     /// openrpc.json, `session.hello`, `daemon`: a daemon goes by the name of a machine directory

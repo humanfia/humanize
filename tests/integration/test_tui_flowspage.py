@@ -29,9 +29,11 @@ from tests.support.doubles_core import declare
 from tests.support.doubles_tui import (
     OWN,
     SIZE,
+    contains_wrapped,
     on,
     onto,
     opened,
+    opens,
     screen,
     shows,
     stand_in,
@@ -47,6 +49,12 @@ pytestmark = [
     pytest.mark.usefixtures("daemon", "folds_fast", "loops"),
     pytest.mark.timeout(180),
 ]
+
+#: What stands wherever a package is installed from.
+_RUNS = (
+    "A package may run a command of its own as it is installed or updated, with all your "
+    "rights and outside the sandbox. Install only what you trust."
+)
 
 #: The flow the flowverse points at: one agent, one turn.
 _FLOW = '''
@@ -242,8 +250,10 @@ async def test_a_flow_is_installed_updated_and_uninstalled_from_the_flows_page(
         await _onto(pilot, app, "theirs")
         await pilot.press("enter")
         await shows(pilot, "solo", "v1.1.0", "I Install")
+        await wrapped(pilot, _RUNS)
         await pilot.press("enter")
         await shows(pilot, "Versions of solo", "A ref to git")
+        await wrapped(pilot, _RUNS)
         await _onto(pilot, app, "v1.0.0")
         await pilot.press("enter")
         await shows(pilot, "@theirs/solo v1.0.0 is installed.")
@@ -251,15 +261,19 @@ async def test_a_flow_is_installed_updated_and_uninstalled_from_the_flows_page(
         # Under Installed it is first, marked as having a newer version, and counted.
         await pilot.press("escape", "escape", "tab")
         await shows(pilot, "▸ INSTALLED", "1 flow has a newer version", "↑ v1.1.0")
+        await wrapped(pilot, _RUNS)
         assert _rows(app)[0] == "@theirs/solo"
 
         # Opened: what it says of itself, and what it declares.
         await _onto(pilot, app, "@theirs/solo")
         await pilot.press("enter")
         await shows(pilot, "One agent, one turn.", "AGENTS", "solo", "U Update")
+        await wrapped(pilot, _RUNS)
 
+        # Updated, there is nothing left here to install, and nothing is said of it.
         await pilot.press("u")
         await shows(pilot, "@theirs/solo v1.1.0 is installed.")
+        assert not contains_wrapped(screen(app), _RUNS)
         assert "newer version" not in screen(app)
 
         # Uninstalling asks first, by name; walking out of the question keeps it.
@@ -282,6 +296,36 @@ async def test_a_flow_is_installed_updated_and_uninstalled_from_the_flows_page(
         await until(pilot, lambda: app.screen is not page, "the page to close")
         await shows(pilot, "@theirs/solo is uninstalled.")
     assert "@theirs/solo" not in [one.called for one in Hmz().flows.verses.installed()]
+
+
+async def test_flow_says_what_a_package_may_run_wherever_it_installs_one(
+    workspace: Path, index: Path
+) -> None:
+    Hmz().flows.verses.add(str(index), "theirs")
+    Hmz().flows.verses.install("@theirs/solo", "v1.0.0")
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        await typed(pilot, "/flow")
+        await on(pilot, Flows)
+        # Where Update stands: the flows installed, one of them behind, and that one's own page.
+        await shows(pilot, "Flows ready to run here", "@theirs/solo")
+        await wrapped(pilot, _RUNS)
+        await opens(pilot, "@theirs/solo")
+        await shows(pilot, "Set up each role")
+        await wrapped(pilot, _RUNS)
+
+        # And where Install stands: the flows of a flowverse, and the versions of one.
+        await pilot.press("escape")
+        await shows(pilot, "Flows ready to run here")
+        await pilot.press("escape")
+        await opens(pilot, "verses")
+        await opens(pilot, "theirs")
+        await shows(pilot, "The flows theirs lists")
+        await wrapped(pilot, _RUNS)
+        await opens(pilot, "solo")
+        await shows(pilot, "Versions of solo")
+        await wrapped(pilot, _RUNS)
 
 
 async def test_nothing_is_installed_from_the_flows_page_while_an_epic_is_going(

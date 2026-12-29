@@ -1,0 +1,60 @@
+# What a crate of Cargo.lock has to be: free of known advisories, of a licence listed here, and from
+# crates.io. `.github/scripts/dependencies.sh` holds the lock to this in CI's `static`.
+
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+unmaintained = "all"
+# Each until what its reason names has happened, and then to be deleted: a line that nothing meets is
+# warned of. An id is ignored in every version of its crate. What a newer version mends is ignored only
+# until Cargo.lock is updated to it, which is a change of its own.
+ignore = [
+  # Of the MQTT client of hmz-connector.
+  { id = "RUSTSEC-2026-0049", reason = "rustls-webpki 0.102 comes with rumqttc 0.25.1, its newest, which names one error type of it (src/tls.rs) and calls nothing; certificates are verified by rustls 0.23 with rustls-webpki 0.103. Goes with rumqttc 0.25" },
+  { id = "RUSTSEC-2026-0098", reason = "as RUSTSEC-2026-0049: rumqttc 0.25.1 calls nothing of rustls-webpki 0.102. Goes with rumqttc 0.25" },
+  { id = "RUSTSEC-2026-0099", reason = "as RUSTSEC-2026-0049: rumqttc 0.25.1 calls nothing of rustls-webpki 0.102. Goes with rumqttc 0.25" },
+  { id = "RUSTSEC-2026-0104", reason = "as RUSTSEC-2026-0049: rumqttc 0.25.1 calls nothing of rustls-webpki 0.102. Goes with rumqttc 0.25" },
+  { id = "RUSTSEC-2026-0382", reason = "as RUSTSEC-2026-0049: rumqttc 0.25.1 calls nothing of rustls-webpki 0.102. Goes with rumqttc 0.25" },
+  { id = "RUSTSEC-2025-0134", reason = "rustls-pemfile is unmaintained, with no known fault; rumqttc 0.25.1 reads PEM with it only for TlsConfiguration::Simple, which hmz-connector does not use. Goes with rumqttc 0.25" },
+
+  # Of the desktop app on Linux, which talks D-Bus to the user's own session.
+  { id = "RUSTSEC-2026-0724", reason = "mended in zbus 5.19.1 of 2026-12-28, too new to take yet: until then a program of the same user can cut the app off from the session bus. Goes with zbus 5.19.1" },
+  { id = "RUSTSEC-2026-0370", reason = "zvariant is unmaintained as it was merged into zbus 6; tauri-plugin-opener and tauri-plugin-single-instance ask for zbus 5. Goes when they take zbus 6" },
+  { id = "RUSTSEC-2026-0371", reason = "zbus_names is unmaintained as it was merged into zbus 6, which Tauri's plugins do not take yet. Goes when they do" },
+  { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is unmaintained as it was merged into zbus 6, which Tauri's plugins do not take yet. Goes when they do" },
+  { crate = "field-offset@0.3.6", reason = "yanked; of the GTK that Tauri draws with on Linux. Goes with field-offset 0.3.8" },
+
+  { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known fault; s3s 0.17, the newest, which coganchor serves S3 with, asks for it in its Cargo.toml and uses nothing of it. Goes when s3s drops it" },
+]
+
+[licenses]
+# Every one of them lets a program under Apache-2.0 hold the crate. MPL-2.0 asks for the source of its
+# own files alone, which crates.io has.
+allow = [
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSL-1.0",
+  "CDLA-Permissive-2.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "MPL-2.0",
+  "Unicode-3.0",
+  "Zlib",
+  "bzip2-1.0.6",
+]
+
+[bans]
+# Some 60 crates are here in two versions or more, most through Tauri: no change here would mend that.
+multiple-versions = "allow"
+wildcards = "deny"
+# The crates of this workspace name each other by path.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

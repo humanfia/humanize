@@ -93,22 +93,13 @@ fn is_readable(at: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Whether settings of the earlier format can be written as `settings.toml` is.
+/// Whether settings of the earlier format can be written as `settings.toml` is, which `hmz migrate`
+/// does. A key said twice is what it says last, as it is there, and a list or a mapping for a key
+/// or a tag of somebody's own is refused.
 fn is_convertible(at: &Path) -> bool {
-    use serde_yaml_ng::Value as Yaml;
-    fn holds(one: &Yaml) -> bool {
-        match one {
-            Yaml::Sequence(all) => all.iter().all(holds),
-            Yaml::Mapping(all) => all.iter().all(|(key, one)| {
-                !matches!(key, Yaml::Sequence(_) | Yaml::Mapping(_)) && holds(one)
-            }),
-            Yaml::Tagged(_) => false,
-            _ => true,
-        }
-    }
     let said = fs::read_to_string(at).ok();
-    let said = said.and_then(|text| serde_yaml_ng::from_str::<Yaml>(&text).ok());
-    said.is_some_and(|one| (one.is_null() || one.is_mapping()) && holds(&one))
+    let said = said.and_then(|text| crate::yaml::read(&text).ok());
+    said.is_some_and(|one: Value| one.is_null() || one.is_object())
 }
 
 fn items(places: &Places, homes: &[PathBuf]) -> Vec<Item> {

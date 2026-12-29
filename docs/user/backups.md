@@ -18,7 +18,7 @@ Targets belong to your home directory, not to a workspace.
 | Field | What it is | Default |
 | --- | --- | --- |
 | Name | Up to 32 letters, digits, `-`, and `_`, starting with a letter or digit. Epics reference targets by name, and the app does not let you change it later. | |
-| Repository | The git URL. | |
+| Repository | The git repository: an `https://`, `ssh://` or `file://` URL, `<user>@<host>:<path>`, or a path on the machine the daemon runs on. A backup to any other URL, such as an `http://` one, fails. | |
 | Branch | The branch epics are committed to. | `main` |
 | When | The automatic backup policies below. If none are ticked, the target backs up only on demand. | none |
 | Default | Send new epics to this target unless you pick others. Chats always go to the default targets. | off |
@@ -150,5 +150,6 @@ Humanize replaces secrets with `[redacted]` before committing, matching the beha
 - A downloaded chat lands in this machine's chat list. Continue it with `/resume` in a chat.
 - Starting an epic with an unknown target name fails immediately before the epic runs.
 - Never name a repository that a sandboxed agent can write as a target, or download from one: pushing to it runs its hooks, and cloning or fetching from it with a git that lacks the fix for CVE-2024-32004 can run commands it names. See [Security](security.md#good-to-know).
+- A backup to an `http://` or `git://` URL, or to one of a git remote helper, fails and says so, because nothing protects it on the way. For a server on your own network that only speaks `http`, name the target by `https` and have your own git lead it there: `git config --global url.http://git.example.lan/.insteadOf https://git.example.lan/`. A server asked over `https` that redirects to `http` is not followed. Files that Git LFS keeps go to the LFS server your repository or your git configuration names.
 - Every git command times out after 120 seconds and never prompts. An error like `Permission denied (publickey)` means git could not authenticate; check that `git ls-remote` succeeds on the URL without prompting.
 - If a backup is still running as an epic is left, `hmz run` waits for it for up to 60 seconds, and the daemon for up to 15. Run `hmz backup run EPIC` to retry an interrupted backup.

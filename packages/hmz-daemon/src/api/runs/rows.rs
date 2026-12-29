@@ -11,7 +11,7 @@ use super::Recorded;
 use crate::aichan::reach::Reach;
 use crate::api::workspace::resolved;
 use crate::api::{Ask, DaemonApp};
-use crate::epic::{Had, Liveness, ending, found, liveness, text};
+use crate::epic::{Had, Liveness, ending, found, liveness, still_held, text};
 use crate::places::Places;
 use crate::store::epics::{RanIn, labelled};
 
@@ -96,7 +96,7 @@ impl<'a> Told<'a> {
 }
 
 /// The epic or chat of every conversation with Ai-chan, kept or forgotten.
-fn hers(places: &Places) -> HashSet<String> {
+pub fn hers(places: &Places) -> HashSet<String> {
     let mut held = HashSet::new();
     for machine in std::fs::read_dir(places.ai_dir())
         .into_iter()
@@ -105,7 +105,7 @@ fn hers(places: &Places) -> HashSet<String> {
     {
         let listed = |name: &str| -> Vec<Value> {
             let said = std::fs::read_to_string(machine.path().join(name)).unwrap_or_default();
-            serde_yaml_ng::from_str(&said).unwrap_or_default()
+            crate::yaml::read(&said).unwrap_or_default()
         };
         let kept = listed("conversations.yaml");
         held.extend(kept.iter().map(|one| text(one.get("record"))));
@@ -145,6 +145,18 @@ pub fn held_by<'a>(
     held
 }
 
+/// Whether an epic goes. One whose end is written is asked of its lock alone, which its
+/// process may hold still: all else its record could say of that is known.
+fn lives(ran: &Had) -> Liveness {
+    if ran.ended.is_empty() {
+        liveness(&ran.at)
+    } else if still_held(&ran.at) {
+        Liveness::Running
+    } else {
+        Liveness::Stopped
+    }
+}
+
 /// What a list of the epics is searched for, "" for anything.
 pub struct Found<'a> {
     pub how: &'a str,
@@ -180,7 +192,7 @@ pub fn listed(
     unreadable.retain(|name| !hers.contains(name));
     let live = every
         .iter()
-        .map(|ran| (ran.at.clone(), liveness(&ran.at)))
+        .map(|ran| (ran.at.clone(), lives(ran)))
         .collect();
     let held = held_by(&every, going.iter().filter(|one| !one.hers()), &live);
     let mut counts: Map<String, Value> = Map::new();

@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use nix::errno::Errno;
 use nix::fcntl::{FcntlArg, OFlag, fcntl};
+use nix::sys::signal::{Signal, killpg};
 use nix::unistd::{self, Pid};
 use tokio::io::unix::AsyncFd;
 use tokio::process::Child;
@@ -331,9 +333,9 @@ async fn attended(
     let was_killed = deadline.is_some();
     if was_killed {
         master.close();
-        // Whoever came to it as it was killed, which none does on Linux. Only now, since what is
-        // still to be read there may keep one from ending.
-        if cfg!(not(target_os = "linux")) && !is_taken(pid) {
+        // Whoever came to it, or went to another group of it, as it was killed. Only now, since
+        // what is still to be read there may keep one from ending.
+        if !is_taken(pid) {
             kills_left(pid).await;
         }
     }
@@ -353,36 +355,61 @@ async fn attended(
     let_go.cancel();
 }
 
-/// Kills every group of the session a program leads or led: its own, and those job control put
-/// each job in.
+/// Kills every group of the session a program leads: its own, and those job control put each job
+/// in. Who goes from one to another meanwhile may be in neither as it is told.
 async fn kills(leader: Pid) {
     let groups = tokio::task::spawn_blocking(move || session(leader)).await;
-    for group in groups.unwrap_or_else(|_| BTreeSet::from([leader])) {
+    let mut groups = groups.unwrap_or_default();
+    groups.insert(leader);
+    for group in groups {
         groups::tells(group.as_raw());
     }
 }
 
-/// The same of a session whose leader has been waited for, until nobody is in it: its number may be
-/// another's from then on.
+/// The same of a session whose leader has been waited for, again until nobody is in it: its number
+/// may be another's from then on.
 async fn kills_left(leader: Pid) {
+    // A group nobody is in any more is one that somebody went on from. Whom this user may not
+    // signal is let be.
+    let is_told = |one| killpg(one, Signal::SIGKILL) != Err(Errno::EPERM);
     let tells = move || {
-        let there = session(leader).into_iter();
-        let told = there.map(|one| groups::tells(one.as_raw()));
+        let told = session(leader).into_iter().map(is_told);
         told.fold(false, |any, one| any | one)
     };
     let kills = move || groups::kills_by(tells, || is_taken(leader));
     let _ = tokio::task::spawn_blocking(kills).await;
 }
 
-/// The process groups of every process in the session a program leads.
+/// The process groups of every process in the session a program leads or led, but for those that
+/// have ended.
 fn session(leader: Pid) -> BTreeSet<Pid> {
-    let mut groups = BTreeSet::from([leader]);
-    for pid in processes() {
-        if unistd::getsid(Some(pid)) == Ok(leader) {
-            groups.extend(unistd::getpgid(Some(pid)));
-        }
-    }
-    groups
+    let mut all = processes();
+    all.retain(|one| unistd::getsid(Some(*one)) == Ok(leader) && !has_ended(*one));
+    let groups = all.into_iter().map(|one| unistd::getpgid(Some(one)));
+    groups.flatten().collect()
+}
+
+/// Whether a process has ended and is not waited for yet, as one may never be whose parent is
+/// gone, where nothing takes that upon itself. One has not whose first thread alone has ended, nor
+/// one that cannot be read.
+#[cfg(target_os = "linux")]
+fn has_ended(pid: Pid) -> bool {
+    let said = std::fs::read(format!("/proc/{pid}/stat")).unwrap_or_default();
+    let said = String::from_utf8_lossy(&said);
+    // After the name, which may hold anything, parentheses too.
+    let Some((_, said)) = said.rsplit_once(") ") else {
+        return false;
+    };
+    let mut said = said.split(' ');
+    let state = said.next();
+    let threads = said.nth(16).and_then(|one| one.parse::<u32>().ok());
+    matches!(state, Some("Z" | "X")) && threads.is_none_or(|one| one < 2)
+}
+
+/// The same: a Mac says of none such what session it is in.
+#[cfg(not(target_os = "linux"))]
+fn has_ended(_pid: Pid) -> bool {
+    false
 }
 
 #[cfg(target_os = "linux")]

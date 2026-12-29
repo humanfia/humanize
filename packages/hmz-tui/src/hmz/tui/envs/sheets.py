@@ -24,6 +24,7 @@ from textual.widgets import Input, Label, OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui._internal.words import t
+from hmz.tui.closing import Closes
 from hmz.tui.pick.form import Form, Question
 from hmz.tui.pick.sheet import Key, Popup, Sheet
 
@@ -550,7 +551,7 @@ class Conflict(Popup):
         ]
 
 
-class Diff(ModalScreen[None]):
+class Diff(ModalScreen[None], Closes[None]):
     """A diff, coloured, to read and leave."""
 
     DEFAULT_CSS = """

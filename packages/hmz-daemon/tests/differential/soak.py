@@ -389,14 +389,28 @@ STEPS: dict[str, Callable[[Side, Session, int], None]] = {
 # -- what is measured
 
 
+#: What is told of a process, by the file of its own that says it and by its name there. RSS counts
+#: a page in full for each process that has it. PSS shares it out among them, so that alone may be
+#: summed over processes that run one program.
+STATUS = {
+    "status": {"VmRSS": "rss_kb", "RssAnon": "anon_kb", "Threads": "threads"},
+    "smaps_rollup": {"Pss": "pss_kb"},
+}
+
+
 def status(pid: int) -> dict[str, int]:
-    said = Path(f"/proc/{pid}/status").read_text()
-    named = {"VmRSS": "rss_kb", "RssAnon": "anon_kb", "Threads": "threads"}
-    return {
-        named[key]: int(value.split()[0])
-        for key, _, value in (line.partition(":") for line in said.splitlines())
-        if key in named
-    }
+    """What a process holds: each is 0 where the system does not say it."""
+    found = {name: 0 for of in STATUS.values() for name in of.values()}
+    for file, names in STATUS.items():
+        try:
+            said = Path(f"/proc/{pid}/{file}").read_text()
+        except OSError:
+            continue
+        for line in said.splitlines():
+            key, _, value = line.partition(":")
+            if key in names:
+                found[names[key]] = int(value.split()[0])
+    return found
 
 
 def plain(text: str) -> str:
@@ -433,20 +447,39 @@ def named(words: list[str]) -> str:
     return plain(" ".join(of[:2]))
 
 
-def processes(on: Side, daemon: int) -> tuple[collections.Counter[str], int]:
-    """Every other process of this home by what it is, and all they hold in memory."""
+def processes(on: Side, daemon: int) -> dict[int, str]:
+    """What every other process of this home is, by its pid."""
     mine = f"XDG_RUNTIME_DIR={on.runtime}".encode()
-    found: collections.Counter[str] = collections.Counter()
-    held = 0
-    for one in Path("/proc").glob("[0-9]*"):
-        with contextlib.suppress(OSError):
-            pid = int(one.name)
-            if pid == daemon or mine not in (one / "environ").read_bytes().split(b"\0"):
-                continue
-            words = (one / "cmdline").read_bytes().decode(errors="replace").split("\0")
-            found[named(words)] += 1
-            held += status(pid).get("rss_kb", 0)
-    return found, held
+    ours = {pid for pid, said in sides.environments() if mine in said}
+    there = {pid: one for pid, one in sides.programs().items() if pid in ours}
+    return {
+        pid: "heir" if inherits(pid, above, there) else named(words)
+        for pid, (above, words) in there.items()
+        # One that has ended and is not reaped yet has no command line.
+        if pid != daemon and words != [""]
+    }
+
+
+def inherits(pid: int, above: int, there: dict[int, tuple[int, list[str]]]) -> bool:
+    """Whether a process is what goes on with the log of a runner once that is gone.
+
+    It is a fork of the runner and so has its command line, but a session of its own.
+    """
+    words = there[pid][1]
+    if words[1:2] != ["runner"] or above not in there or there[above][1] != words:
+        return False
+    with contextlib.suppress(OSError):
+        return os.getsid(pid) == pid
+    return False
+
+
+def by_kind(there: dict[int, str]) -> dict[str, dict[str, int]]:
+    """How many processes there are of each kind, and what those hold together."""
+    kinds: dict[str, collections.Counter[str]] = {}
+    for pid, kind in there.items():
+        of = kinds.setdefault(kind, collections.Counter())
+        of.update({"many": 1, **status(pid)})
+    return {kind: dict(of) for kind, of in sorted(kinds.items())}
 
 
 def lying(at: Path) -> Iterator[tuple[str, bool]]:
@@ -470,12 +503,14 @@ def logs(on: Side) -> list[Path]:
 def measured(on: Side, pid: int, runners: dict[str, int]) -> dict[str, Any]:
     """What the daemon and the runners that stay hold, and what lies about, now."""
     fds = descriptors(pid, on.root)
-    others, held = processes(on, pid)
+    kinds = by_kind(processes(on, pid))
+    others = collections.Counter({kind: of["many"] for kind, of in kinds.items()})
     said: dict[str, Any] = {
         **status(pid),
         "fds": sum(fds.values()),
         "processes": sum(others.values()),
-        "processes_kb": held,
+        "processes_kb": sum(of["rss_kb"] for of in kinds.values()),
+        "processes_pss_kb": sum(of["pss_kb"] for of in kinds.values()),
         "log_bytes": sum(one.stat().st_size for one in logs(on)),
     }
     for name, runner in runners.items():
@@ -493,7 +528,9 @@ def measured(on: Side, pid: int, runners: dict[str, int]) -> dict[str, Any]:
         said[f"{name}_dirs"] = sum(directory for _, directory in there)
         for path, directory in there:
             lies[f"{name}/{plain(path)}{'/' * directory}"] += 1
-    return {"said": said, "of": {"fds": fds, "processes": others, "lies": lies}}
+    pss = {kind: of["pss_kb"] for kind, of in kinds.items()}
+    of = {"fds": fds, "processes": others, "lies": lies}
+    return {"said": said, "of": of, "pss_kb": pss}
 
 
 def staying(client: Session, keeps: dict[str, str]) -> dict[str, int]:
@@ -718,7 +755,8 @@ def soak(on: Side, asked: argparse.Namespace) -> int:
         }
         rows.append(row)
         print("round", json.dumps({
-            "round": n, "at": row["at"], **row["said"], "took": took, "left": left,
+            "round": n, "at": row["at"], **row["said"], "kinds": row["of"]["processes"],
+            "kinds_pss_kb": row["pss_kb"], "took": took, "left": left,
         }), flush=True)  # fmt: skip
         n += 1
     page.close()

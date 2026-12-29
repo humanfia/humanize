@@ -152,7 +152,11 @@ async fn serves(
                     () = closes(&mut from) => return Ok(()),
                 };
                 if let Some(answered) = answered {
-                    to.write_all(&answered).await?;
+                    let written = to.write_all(&answered).await;
+                    if written.is_err() {
+                        talk.unheard(&answered);
+                    }
+                    written?;
                     speaker.written();
                 }
             }

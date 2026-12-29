@@ -19,7 +19,8 @@ use std::time::Duration;
 use hmz_wire::{Call, Peer, PeerConfig, Serve};
 use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, Semaphore};
+use tokio::task::JoinError;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -43,6 +44,35 @@ const TOO_FAR_NOTICES: &str = "too far behind; subscribe again";
 
 /// How long an `idem` may be, in characters.
 const IDEM_MOST: usize = 64;
+
+/// How many threads that may wait for a disk one session's calls hold at once: an eighth of the
+/// 512 there are for the whole daemon, and more than any client of its own has use for.
+const SHARE_MOST: usize = 64;
+
+tokio::task_local! {
+    /// The places among those threads of the session whose call is being carried out.
+    static SHARE: Arc<Semaphore>;
+}
+
+/// Does what may wait for a disk on a thread that may. For a call of a session it first waits for
+/// one of that session's own places: past them a call is slower, and is not refused.
+///
+/// `does` may not wait for what another `aside` of the same session is still to do: with every
+/// place held by one that waits so, none of them would end.
+pub async fn aside<T: Send + 'static>(
+    does: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, JoinError> {
+    let place = match SHARE.try_with(Arc::clone) {
+        Ok(share) => Some(share.acquire_owned().await.expect("never closed")),
+        Err(_) => None,
+    };
+    let held = move || {
+        // Held for as long as the thread is, whether or not the call is still waited for.
+        let _place = place;
+        does()
+    };
+    tokio::task::spawn_blocking(held).await
+}
 
 pub(crate) fn lock<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
     held.lock().unwrap_or_else(PoisonError::into_inner)
@@ -90,6 +120,8 @@ pub struct Session {
     pub runner: OnceLock<Arc<Hosted>>,
     count: AtomicU64,
     lanes: Lanes,
+    /// Its places among the threads that may wait for a disk.
+    share: Arc<Semaphore>,
 }
 
 impl Session {
@@ -289,8 +321,10 @@ impl Session {
         let idem = ask.said("idem").filter(|_| writes).map(ToOwned::to_owned);
         // On a task of its own, so that one that panics is answered as a failure is.
         let method = call.method.clone();
+        let share = self.share.clone();
         let doing = async move {
-            tokio::spawn(does(ask)).await.unwrap_or_else(|why| {
+            let doing = SHARE.scope(share, does(ask));
+            tokio::spawn(doing).await.unwrap_or_else(|why| {
                 logs(format_args!("{method} failed: {why}"));
                 Err(RpcError::internal("the daemon could not carry it out"))
             })
@@ -466,6 +500,7 @@ impl Sessions {
             runner: OnceLock::new(),
             count: AtomicU64::new(0),
             lanes: Lanes::default(),
+            share: Arc::new(Semaphore::new(SHARE_MOST)),
         });
         if !app.sessions.keep(session.clone()) {
             return None;

@@ -33,6 +33,7 @@ from hmz.tui.pick.runs import ran_of
 from hmz.tui.selecting import Transcript
 
 from .prompt import _PREFERS, _SAID, _YOU, _Prompt
+from .requests import Asked
 from .state import _DOT, _HOME, _OUTWORLDER, _escaped, _RunSeen
 
 if TYPE_CHECKING:
@@ -41,6 +42,8 @@ if TYPE_CHECKING:
 
     from hmz.tui._internal.model.epics import Ran
     from hmz.tui._internal.reach.link import Link
+
+    from .requests import Place
 
 __all__ = ["_Hosts"]
 
@@ -118,7 +121,8 @@ class _Hosts(_Prompt):
         self._starting = self._opens_here()
         self._ai, self._ai_new = ai, None
         # Of the workspace of the conversation's host, which for the scope `daemon` is none of
-        # this machine's projects.
+        # this machine's projects. What starts there is asked as it is reached: a move made
+        # meanwhile comes after it, and leaves it going there.
         self._requests.put(lambda: self._reattaches(slot, afar, start, ai, lost))
 
     def _opens_here(self) -> bool:
@@ -132,7 +136,7 @@ class _Hosts(_Prompt):
         start: dict[str, Any] | None,
         ai: dict[str, Any] | None = None,
         lost: Callable[[str], None] | None = None,
-    ) -> None:
+    ) -> Asked | None:
         """Lets go of the host attached to for another, on the thread that asks the runs.
 
         Args:
@@ -141,6 +145,9 @@ class _Hosts(_Prompt):
           start: What to start there once it is reached, or None.
           ai: The Ai-chan conversation whose host it is, or None.
           lost: What to do on the screen where it is not reached, or None to say why.
+
+        Returns:
+          What to ask of it before anything else, which is what to start there, or None.
         """
         was = self._linked
         # Of the workspace of the conversation's host, which for the scope `daemon` is none of
@@ -161,11 +168,12 @@ class _Hosts(_Prompt):
                     self._on_screen(lost, str(why))
             if lost is None:
                 self._on_screen(self.show, f"hmz: {why}", "red")
-            return
+            return None
         (left, off), self._linked_to = self._linked_to, (slot, afar)
         self._linked_ai = ai
-        self._linked = self._hearing = link
+        self._linked = link
         self._me = link.client
+        self._on_screen(self._listens, link, (afar, slot))
         link.heard(self._hears(link))
         if was is not None:
             # Not before a chat asked to start there has: with nobody on it, its host would be
@@ -175,13 +183,34 @@ class _Hosts(_Prompt):
             # Gone while it was being reached, which nothing else is left to let go of.
             link.close()
         elif start is not None:
-            self._on_screen(self._starts_there, start)
+            self._on_screen(self._starts_there, (afar, slot))
+            return Asked(
+                {"do": "start", **start},
+                refused=self._not_started,
+                afar=afar,
+                at=(afar, slot),
+            )
+        return None
 
-    def _starts_there(self, start: dict[str, Any]) -> None:
-        """Starts an epic set up on another daemon, on the host just reached there."""
-        self._starting = True
-        self._asks("start", refused=self._not_started, **start)
-        self._draw()
+    def _listens(self, link: Link, there: Place) -> None:
+        """Hears the host just reached, unless the screen has gone on to another meanwhile.
+
+        Args:
+          link: The link to it.
+          there: The host.
+        """
+        if (self._afar, self._slot) == there:
+            self._hearing = link
+
+    def _starts_there(self, there: Place) -> None:
+        """Says an epic set up on another daemon is starting, where the screen is on it still.
+
+        Args:
+          there: The host just reached there, which is asked to start it whether or not.
+        """
+        if (self._afar, self._slot) == there:
+            self._starting = True
+            self._draw()
 
     def _reaches(
         self, slot: str, afar: tuple[str, str] | None = None, there: str = ""
@@ -224,7 +253,7 @@ class _Hosts(_Prompt):
         self._opened_envs = []
         self._reach.moved()
         self._live = self._starting = self._afk = False
-        self._typed = []
+        self._typed, self._undrawn, self._said_ahead = [], [], []
         self._run = self._seen_last = self._stopping = None
         self._halted, self._forcing, self._answering = set(), set(), set()
         if (sheet := self._asking) is not None:
@@ -318,7 +347,8 @@ class _Hosts(_Prompt):
           said: The line, as the host tells it: `said`, or `answered` to what the chat asked.
 
         Returns:
-          Whether it is, which takes it off the lines waiting to be told.
+          Whether it is, which takes it off the lines waiting to be told. Not one typed before
+          the transcript being read was turned to, which is drawn on it as it is told.
         """
         if not self._typed_here() or self._by(said):
             return False
@@ -340,8 +370,17 @@ class _Hosts(_Prompt):
                 at = 0
             if typed == text or (0 < at <= len(options) and options[at - 1] == text):
                 self._typed.remove(typed)
+                if typed in self._undrawn:
+                    self._undrawn.remove(typed)
+                    return False
                 return True
         return False
+
+    def _types_again(self) -> None:
+        """Puts what was typed before the transcript being read was turned to on it as well."""
+        lines, self._undrawn = self._undrawn, []
+        for text in lines:
+            self._said_by_you(text)
 
     def action_env(self, named: str = "") -> None:
         """Opens the environments of the run in front of us, or one's panels where named.
@@ -677,6 +716,9 @@ class _Hosts(_Prompt):
           message: What was told.
         """
         kind = message.get("type")
+        if kind in ("answered", "said") and self._attached == _HOME and self.chatting():
+            said = str(message.get("text") or "")
+            self._said_ahead.append((said, self._by(message)))
         if kind == "event":
             self._heard(message)
         elif kind == "opened":
@@ -730,6 +772,7 @@ class _Hosts(_Prompt):
             self._slot = str(message.get("slot") or "")
         elif kind == "live":
             self._live = True
+            self._types_again()
         elif kind == "gone":
             self._gone(str(message.get("why") or ""))
         else:
@@ -1017,7 +1060,9 @@ class _Hosts(_Prompt):
         started -- somebody who stepped onto an outworlder in the meantime stays on it -- and
         the task, where there is one, said in it either way: it is what that conversation was
         opened on, and a chat that did not show what it was asked would read as one that
-        lost it.
+        lost it. So is what was said to a chat while it opened, here or elsewhere; but what was
+        typed here and not told of yet only once all that its host held has been, since what
+        that tells of it is drawn where it was said.
 
         Args:
           record: The session, as it opened.
@@ -1026,6 +1071,12 @@ class _Hosts(_Prompt):
             self._said_by_you(self._flow_task, str(record["key"]), self._started_by)
         if self._attached == _HOME:
             self._now_reading(str(record["agent"]))
+            ahead, self._said_ahead = self._said_ahead, []
+            for text, by in ahead:
+                self._said_by_you(text, by=by)
+            self._undrawn = list(self._typed)
+            if self._live:
+                self._types_again()
 
     def _harnessed_at(self, agent: str, where: object) -> None:
         """Says where an agent's harness went, the first time it goes somewhere this run.
@@ -1316,22 +1367,36 @@ class _Hosts(_Prompt):
         """Takes the host a chat was started on and its id, and asks what its harness takes.
 
         However late: it may have been left for a flow since, with `/chat` to come back to it,
-        or for another chat, which this one is not to be taken for.
+        or for another chat, which this one is not to be taken for. Where a host held the chat
+        already, that one is where it goes on: what was said to it here is said there, and the
+        screen goes there with it.
 
         Args:
           answer: What `chat.start` answered: `slot` and `chat`.
           slot: Where it was asked to start.
         """
         self._opening.pop(slot, None)
+        if (held := str(answer.get("slot") or slot)) != slot:
+            self._requests.held((None, slot), held)
         if slot not in (self._slot, self._chat_slot):
             return
         self._chat_id = str(answer.get("chat") or self._chat_id)
         # One that ended before it had an id is none to come back to.
-        self._chat_slot = str(answer.get("slot") or slot) if self._chat_id else ""
+        self._chat_slot = held if self._chat_id else ""
         # Recorded in the chat now, where `chat.set` changes it: not said again on carrying on.
         self._prefer_own = None
-        if slot == self._slot:
+        if slot != self._slot:
+            return
+        if held == slot:
             self._asks_natives()
+            return
+        # With what was typed here, which that host tells of or has told of already, and the
+        # environments asked for of the chat, which it lists.
+        typed = [*([self._mine] if self._mine else []), *self._typed]
+        wanted = self._env_wanted
+        self._moves(held, None)
+        self._typed, self._undrawn = typed, list(typed)
+        self._env_wanted = wanted
 
     def _chat_refused(self, slot: str) -> None:
         """Takes a chat that was refused as none of this interface's, however late.

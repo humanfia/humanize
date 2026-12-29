@@ -23,13 +23,13 @@ use crate::chat::Chat;
 use crate::coganchor::{CogAnchorClient, Kind};
 use crate::envs::Environments;
 use crate::epic::{HOST_LOG, Making};
-use crate::flow::Workers;
+use crate::flow::{After, Workers};
 use crate::harness::{Harnesses, Means};
 use crate::host::Host;
 use crate::hosts::{holding, recorded, whose};
 use crate::lifecycle::{adds, logs, telemetry};
 use crate::places::{Places, atomic_write};
-use crate::plugins::drivers::Drivers;
+use crate::plugins::drivers::{Drivers, IDLE};
 use crate::rpc::PROTOCOL_VERSION;
 use crate::run::epic::Epics;
 use crate::run::parts::{Shelf, epics};
@@ -211,9 +211,20 @@ async fn carries(
     telemetry::start(places);
     // The first epic waits for it, and it is asked but once.
     drop(tokio::task::spawn_blocking(crate::plugins::python));
-    // One process of each driver, whether for a turn or to say what it is, until this one ends.
-    let drivers = Drivers::of(owner, None);
-    let workers = Arc::new(Workers::of(&whose(record)));
+    // One process of each driver, whether for a turn or to say what it is: a session keeps it, and
+    // between two epics it is let go of once nobody has used it for a while. One that said what it
+    // is stays as long, as the first session of the epic it was asked for comes only after.
+    let drivers = Drivers::of(owner, Some(IDLE));
+    // A slot of these has one epic, or none.
+    let has_more = !["exec:", "chat:", "ai:"]
+        .iter()
+        .any(|one| slot.starts_with(one));
+    let after = if has_more {
+        After::Epics
+    } else {
+        After::Nothing
+    };
+    let workers = Arc::new(Workers::of(&whose(record)).ahead_after(after));
     let shelf = Shelf::new(places, drivers.clone(), workers.clone());
     let controller: Arc<dyn Controller> =
         Arc::new(CogAnchorClient::of(places.clone(), Kind::Worker));

@@ -33,6 +33,8 @@ pub enum Moment {
     UnderWay,
     /// It has answered, and what it spent is counted.
     Answered,
+    /// What was spent so far is about to be written down, by the name of that event.
+    Keeping,
     /// The turn is written down as over, and its answer is not on its way to the flow.
     Counted,
     /// The end of the call is written down, and not answered.
@@ -360,8 +362,8 @@ impl AgentSession for Session {
     fn placement(&self) -> Option<Placement> {
         None
     }
-    async fn natives(&self) -> Vec<NativeCommand> {
-        Vec::new()
+    async fn natives(&self) -> Result<Vec<NativeCommand>, Failure> {
+        Ok(Vec::new())
     }
     fn runs_at(&self) -> (String, String) {
         ("model".to_owned(), String::new())
@@ -433,6 +435,7 @@ impl Record for Of {
         self.record.write(event, said)
     }
     fn keep(&self, event: &str, said: Map<String, Value>) -> io::Result<()> {
+        self.steps.does(Moment::Keeping, event);
         self.record.keep(event, said)?;
         let answered = lock(&self.steps.state).answered.take();
         if let Some(prompt) = answered {

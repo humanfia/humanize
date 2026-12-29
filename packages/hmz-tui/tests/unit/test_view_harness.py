@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from textual.app import App, ComposeResult
@@ -9,6 +10,7 @@ from textual.widgets import Input, Static
 
 from hmz.tui import humanfia
 from hmz.tui._internal import words
+from hmz.tui.pick.questions import Installs
 from hmz.tui.selecting import Transcript
 from hmz.tui.shell import Hints
 from hmz.tui.views import harness
@@ -129,6 +131,37 @@ async def test_enter_continues_it_in_a_chat_and_goes_to_that_chat() -> None:
     ]
     assert went == [("c7", "")]
     assert app.answered == ["c7"]
+
+
+async def test_a_session_copied_under_a_question_closes_once_that_is_answered() -> None:
+    copied, went = threading.Event(), list[str]()
+    daemon = Daemon()
+
+    def asks(method: str, **given: Any) -> dict[str, Any]:
+        if method == "chat.harness.adopt":
+            assert copied.wait(20)
+        return daemon(method, **given)
+
+    at = Desk(asks=asks, workspace=HERE, follows=lambda chat, _: went.append(chat))
+    app = _Stands(Session(at, HERE, "codex", "s1"))
+    async with app.run_test(size=(120, 30)) as pilot:
+        await _settled(pilot)
+        page = app.screen
+        await pilot.press("enter")
+        said: list[str | None] = []
+        question = Installs("box")
+        await app.push_screen(question, said.append)
+        copied.set()
+        await _settled(pilot)
+
+        assert went == ["c7"]
+        assert app.screen is question
+        assert not said
+        await pilot.press("escape")
+        await _settled(pilot)
+        assert said == [None]
+        assert page not in app.screen_stack
+        assert app.answered == ["c7"]
 
 
 async def test_a_session_that_cannot_be_continued_says_so_and_enter_does_nothing() -> (

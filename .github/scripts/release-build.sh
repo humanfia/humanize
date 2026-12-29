@@ -13,14 +13,22 @@
 #                                       by sha256, with the Windows update in `latest.json`
 set -euo pipefail
 
-# On Linux Zig too, from PyPI, by which what is built there is for any distribution.
+# On Linux Zig too, from PyPI, by which what is built there is for any distribution. By hash, of the
+# wheels for x86_64 and then aarch64, as PyPI lists them: another version has others.
 toolchain() {
   rustup target add "$TARGET"
   if [[ "$RUNNER_OS" == Linux ]]; then
     sudo apt-get update -qq
     sudo apt-get install -y -qq --no-install-recommends perl make
     uv venv "$RUNNER_TEMP/zig"
-    uv pip install --python "$RUNNER_TEMP/zig" cargo-zigbuild==0.25.1 ziglang==0.15.2
+    uv pip install --python "$RUNNER_TEMP/zig" --only-binary :all: --require-hashes -r - <<'EOF'
+cargo-zigbuild==0.25.1 \
+  --hash=sha256:629980ec64a07528b21e0493efe88780fe7faec40a473e25fcbfcff65261b76d \
+  --hash=sha256:1d6647f41e8557538f15504031eb1029ca61b7e6d892dcadb01bb03a15a3abd2
+ziglang==0.15.2 \
+  --hash=sha256:806316453d1ede7174ed3fefb8e5348154629089c3bb5fe812dfd0e172fac130 \
+  --hash=sha256:edc0aa60ec964a4cf462d40f68d7de242ddf37fd9a80f2afaee6397059463230
+EOF
     echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
   fi
 }

@@ -7,12 +7,13 @@ use std::path::{Path, PathBuf};
 use super::Ask;
 use crate::places::Places;
 use crate::rpc::RpcError;
+use crate::session;
 
 /// Does what waits for the disk, or for a file's lock, beside what else the daemon does.
 pub async fn aside<T: Send + 'static>(
     does: impl FnOnce() -> T + Send + 'static,
 ) -> Result<T, RpcError> {
-    let done = tokio::task::spawn_blocking(does).await;
+    let done = session::aside(does).await;
     done.map_err(|why| RpcError::internal(why.to_string()))
 }
 

@@ -107,7 +107,8 @@ def appended(
 ) -> None:
     """Appends one line to a record, whole, in one write, after a line of its own.
 
-    How every line of a record is written, by the run and by anything beside it.
+    How every line of a record is written, by the run and by anything beside it. The record is
+    there already: one gone meanwhile is not made anew of that one line.
 
     Where the record ends partway through a line -- what a process killed while writing it
     left -- that is cut off where `cut`, which only one that holds the epic alone may do;
@@ -119,9 +120,12 @@ def appended(
       said: What the line says.
       cut: Whether a half-written last line may be cut off.
       synced: Whether the line is to last a crash of the machine before this returns.
+
+    Raises:
+      OSError: If there is no such record, or it cannot be written.
     """
     line = (json.dumps(said) + "\n").encode()
-    held = os.open(at, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o666)
+    held = os.open(at, os.O_RDWR | os.O_APPEND)
     try:
         end = os.lseek(held, 0, os.SEEK_END)
         if end and os.pread(held, 1, end - 1) != b"\n":

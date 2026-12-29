@@ -32,7 +32,7 @@ from .faults import (
     unsupported,
 )
 from .listing import Listing
-from .reading import Nothing, Said, read, unread
+from .reading import Nothing, read, unread
 from .served import Served, Unprepared
 from .waiting import Turnstile, waited
 
@@ -44,6 +44,7 @@ if TYPE_CHECKING:
 
     from . import params
     from .asking import Machines
+    from .reading import Shape
     from .session import Session
     from .turn import Turn
 
@@ -153,7 +154,7 @@ class Harness:
         """What a call that raised this is answered with."""
         return raised(error, self._served.id)
 
-    def _runs[T: Said](
+    def _runs[T: Shape](
         self,
         call: Call,
         shape: type[T],

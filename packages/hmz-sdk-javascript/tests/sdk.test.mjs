@@ -144,3 +144,35 @@ test('Client connects, says session.hello, calls methods, and exposes exports', 
     client.close()
   }
 })
+
+test('Client.attach asks again where its host has just closed, a few times and for no other refusal', async () => {
+  for (const [why, data, refusals, tries] of [
+    ['this host has closed', { lost: true }, 1, 2],
+    ['this host has closed', undefined, 1, 2],
+    ['this host has closed', { lost: true }, Infinity, 3],
+    ['This epic has ended.', undefined, Infinity, 1],
+  ]) {
+    const attaches = []
+    const provider = {
+      opens: () => true,
+      async open() {
+        const [clientPipe, serverPipe] = duplex()
+        new Peer(serverPipe, {
+          call(method, params) {
+            if (method === 'session.hello') return { protocol: PROTOCOL }
+            attaches.push(params)
+            if (attaches.length <= refusals) throw new RpcError(ERRORS.CONFLICT, why, data)
+            return { sub: 's1', client: 'c', workspace: '/w', slot: '' }
+          },
+        })
+        return clientPipe
+      },
+    }
+    const client = connect({ name: 'local', routes: ['unix:'] }, [provider])
+    const attached = client.attach({ workspace: '/w', slot: '' }, () => {})
+    if (refusals === 1) assert.equal((await attached).sub, 's1')
+    else await assert.rejects(attached, { code: ERRORS.CONFLICT, message: why })
+    assert.deepEqual(attaches, Array(tries).fill({ workspace: '/w', slot: '' }))
+    client.close()
+  }
+})

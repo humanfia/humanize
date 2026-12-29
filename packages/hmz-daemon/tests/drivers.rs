@@ -1245,6 +1245,26 @@ fn stops(home: &mut Home) -> Duration {
     since.elapsed()
 }
 
+/// REQ-DAEMON-016 (Listing harness drivers): the process of a driver that was only asked what it is
+/// ends soon after, though the client that asked is still there, and what it said is answered on.
+#[test]
+fn req_daemon_016_a_driver_only_asked_what_it_is_is_soon_let_go() {
+    let home = Home::new();
+    let at = lingers(&home, "harness", &json!({}), "true");
+    let mut client = home.client();
+    let said = client.does("harnessdrivers.list", json!({}));
+    assert_eq!(said["harness_drivers"][0]["loads"], true, "{said}");
+    let until = Instant::now() + Duration::from_secs(20);
+    while !at.join("ended").exists() {
+        assert!(Instant::now() < until, "its process is kept");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(client.does("harnessdrivers.list", json!({})), said);
+    let heard = home.heard();
+    let hellos = heard.iter().filter(|one| *one == "slow driver.hello");
+    assert_eq!(hellos.count(), 1, "{heard:?}");
+}
+
 /// REQ-DAEMON-016: a driver the daemon asked something is waited for as the daemon stops, whether
 /// or not it was answering still.
 #[test]

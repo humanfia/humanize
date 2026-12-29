@@ -1,6 +1,7 @@
 //! The Python interpreter flows and drivers run on (REQ-DAEMON-018).
 
 use std::env;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
@@ -8,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use super::process::{Unstarted, is_none_to_run};
 use crate::session::lock;
 
 /// The variable by which the user names one, alone. Whatever runs under this process has it as the
@@ -18,11 +20,16 @@ pub const NAMED: &str = "HMZ_PYTHON";
 pub const FILLED_IN: &str = "HMZ_PYTHON_FOUND";
 /// How long one is given to say whether it has both packages.
 const ANSWERING: Duration = Duration::from_secs(20);
+/// How long it is kept that none was found. A call asks several times over, and each search may take
+/// [`ANSWERING`] for every interpreter: this is longer than a call takes between two of them, and
+/// short enough for whoever installs the packages into one, which leaves its file as it was.
+const AGAIN: Duration = Duration::from_secs(10);
 
-/// Prints where Humanize's own drivers are, where both packages are installed, and which Python it
-/// is.
+/// Prints where Humanize's own drivers are, where both packages are installed and where packages are
+/// looked for, and which Python it is. Of the last it says all or nothing: those directories of its
+/// own that it would look in were they there are among them, and one that is no text is told nobody.
 const ASKS: &str = r#"
-import importlib.util as u, json, platform, sys
+import importlib.util as u, json, platform, site, sys
 def at(name):
     try:
         one = u.find_spec(name)
@@ -30,6 +37,11 @@ def at(name):
         return None
     return next(iter(one.submodule_search_locations or []), None) if one else None
 said = {one: at(one) for one in ("hmz.flows", "hmz.drivers", "hmz.harnessdrivers", "hmz.envdrivers")}
+try:
+    own = site.getsitepackages() + [site.getusersitepackages()] * bool(site.ENABLE_USER_SITE)
+    said["path"] = [one.encode().decode() for one in sys.path + own]
+except (AttributeError, UnicodeError):
+    pass
 said["version"] = platform.python_version()
 said["implementation"] = sys.implementation.name
 said["platform"] = f"{sys.platform}-{platform.machine()}"
@@ -40,6 +52,10 @@ json.dump(said, sys.stdout)
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Python {
     pub program: PathBuf,
+    /// The directory of the package `hmz.flows`, and those it looks for packages in, whether or not
+    /// they are there: none where it did not say.
+    pub flows: PathBuf,
+    pub path: Vec<PathBuf>,
     /// The directories of the packages `hmz.harnessdrivers` and `hmz.envdrivers`.
     pub harnessdrivers: PathBuf,
     pub envdrivers: PathBuf,
@@ -50,8 +66,33 @@ pub struct Python {
     pub platform: String,
 }
 
-/// The one found, which stays the one for as long as this process runs.
-static FOUND: Mutex<Option<Python>> = Mutex::new(None);
+/// What came of looking for one.
+enum Looked {
+    Not,
+    /// The one found, which stays the one for as long as this process runs.
+    Found(Python),
+    /// Why there is none, for [`AGAIN`] after `at`, when they had all been tried, and only while
+    /// every candidate stands as it did before.
+    None {
+        of: Vec<Candidate>,
+        why: String,
+        at: Instant,
+    },
+}
+
+/// Where one may be, and how what is there stands: the file a link leads to, and the link itself,
+/// which is made anew with a virtual environment where the file stays. None where there is none.
+type Candidate = (PathBuf, [Option<(u64, u64, i64, i64)>; 2]);
+
+fn standing(at: PathBuf) -> Candidate {
+    let stands = [at.metadata(), at.symlink_metadata()].map(|said| {
+        let said = said.ok()?;
+        Some((said.ino(), said.size(), said.ctime(), said.ctime_nsec()))
+    });
+    (at, stands)
+}
+
+static LOOKED: Mutex<Looked> = Mutex::new(Looked::Not);
 
 /// What this process was told by [`FILLED_IN`].
 static TOLD: OnceLock<Option<PathBuf>> = OnceLock::new();
@@ -81,29 +122,52 @@ fn told() -> Option<PathBuf> {
 
 /// The interpreter to run Python on, or why there is none, naming those tried.
 pub fn find() -> Result<Python, String> {
-    // Held while one is looked for: whoever asks meanwhile is answered with it.
-    let mut found = lock(&FOUND);
-    if let Some(found) = &*found {
-        return Ok(found.clone());
+    // Held while one is looked for: whoever asks meanwhile is answered with what comes of it.
+    let mut looked = lock(&LOOKED);
+    if let Looked::Found(python) = &*looked {
+        return Ok(python.clone());
+    }
+    // Before they are asked: one that is changed meanwhile is asked again.
+    let now: Vec<_> = candidates().into_iter().map(standing).collect();
+    if let Looked::None { of, why, at } = &*looked
+        && *of == now
+        && at.elapsed() < AGAIN
+    {
+        return Err(why.clone());
     }
     let mut tried = Vec::new();
-    for program in candidates() {
-        match asked(&program) {
+    let mut passes = false;
+    for (program, _) in &now {
+        match asked(program) {
             Ok(python) => {
-                *found = Some(python.clone());
+                *looked = Looked::Found(python.clone());
                 return Ok(python);
             }
-            Err(why) => tried.push(format!("{} ({why})", program.display())),
+            Err(why) => {
+                passes |= why.passes;
+                tried.push(format!("{} ({})", program.display(), why.why));
+            }
         }
     }
-    Err(if tried.is_empty() {
+    let why = if tried.is_empty() {
         "There is no Python with hmz-flowrt and hmz-drivers: no python3 is beside hmz-daemon, \
          and no hmz is on PATH."
             .to_owned()
     } else {
         let tried = tried.join(", ");
         format!("There is no Python with hmz-flowrt and hmz-drivers; tried {tried}.")
-    })
+    };
+    // One the machine was short of something to start was not asked, and is again.
+    *looked = if passes {
+        Looked::Not
+    } else {
+        Looked::None {
+            of: now,
+            why: why.clone(),
+            at: Instant::now(),
+        }
+    };
+    Err(why)
 }
 
 fn candidates() -> Vec<PathBuf> {
@@ -133,9 +197,9 @@ fn beside(program: &Path) -> Option<PathBuf> {
     python.is_file().then_some(python)
 }
 
-fn asked(program: &Path) -> Result<Python, String> {
+fn asked(program: &Path) -> Result<Python, Unstarted> {
     if !program.is_absolute() {
-        return Err("not an absolute path".to_owned());
+        return Err("not an absolute path".to_owned().into());
     }
     let mut child = Command::new(program)
         .args(["-BPc", ASKS])
@@ -143,13 +207,16 @@ fn asked(program: &Path) -> Result<Python, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|why| why.to_string())?;
+        .map_err(|why| Unstarted {
+            passes: !is_none_to_run(&why),
+            why: why.to_string(),
+        })?;
     let until = Instant::now() + ANSWERING;
     while matches!(child.try_wait(), Ok(None)) {
         if Instant::now() > until {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("it did not answer".to_owned());
+            return Err("it did not answer".to_owned().into());
         }
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -161,11 +228,14 @@ fn asked(program: &Path) -> Result<Python, String> {
         let at = text(name).map(PathBuf::from);
         at.ok_or_else(|| format!("it has no {package}"))
     };
-    at("hmz.flows", "hmz-flowrt")?;
+    let flows = at("hmz.flows", "hmz-flowrt")?;
     at("hmz.drivers", "hmz-drivers")?;
     let which = |name: &str| text(name).ok_or_else(|| format!("it did not say its {name}"));
+    let path = answer["path"].as_array().into_iter().flatten();
     Ok(Python {
         program: program.to_owned(),
+        flows,
+        path: path.filter_map(Value::as_str).map(PathBuf::from).collect(),
         harnessdrivers: at("hmz.harnessdrivers", "hmz-drivers")?,
         envdrivers: at("hmz.envdrivers", "hmz-drivers")?,
         version: which("version")?,

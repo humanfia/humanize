@@ -8,7 +8,8 @@
 mod chatting;
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
+use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
@@ -157,6 +158,57 @@ fn req_daemon_001_a_conversation_is_made_listed_renamed_and_forgotten() {
     }
 }
 
+/// openrpc.json `aichan.forget`, `aichan.rename`: a disk that is slow to forget a conversation, and
+/// another one renamed meanwhile, keep nobody else from being answered.
+#[test]
+fn a_conversation_slowly_forgotten_keeps_nobody_waiting() {
+    let mut home = Home::new();
+    let mut both = [made(&home, json!({})), made(&home, json!({}))];
+    let at = PathBuf::from(&both[0].chat.workspace);
+    // With no host left, nothing but the two calls writes any of them down.
+    for one in &mut both {
+        one.chat.ends();
+        one.chat.client = home.client();
+    }
+    both[1].chat.leaves(&home);
+    home.serves_on_one_thread();
+    let sends = |method: &str, given: Value| {
+        let mut client = home.client();
+        let sent = json!({"jsonrpc": "2.0", "id": 77, "method": method, "params": given});
+        client.send_raw(&sent.to_string());
+        client
+    };
+    // What is read of it is waited for until something is written.
+    let forgotten = at.join("forgotten.yaml");
+    nix::unistd::mkfifo(&forgotten, nix::sys::stat::Mode::S_IRWXU).unwrap();
+    let mut forgets = sends("aichan.forget", json!({"id": both[0].id}));
+    let mut disk = eventually("being forgotten", || {
+        let mut opens = std::fs::OpenOptions::new();
+        let opens = opens.write(true).custom_flags(libc::O_NONBLOCK);
+        // Refused for as long as nobody reads it.
+        opens.open(&forgotten).ok()
+    });
+    let (served, first) = home.is_served();
+    let title = json!({"id": both[1].id, "title": "Another"});
+    // Only one who is answered first can ask for more.
+    let renames = served.then(|| sends("aichan.rename", title));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let (still_served, second) = home.is_served();
+    disk.write_all(b"[]\n").unwrap();
+    drop(disk);
+    first.join().unwrap();
+    second.join().unwrap();
+    assert!(served, "nobody else is served");
+    assert!(still_served, "nobody else is served as another is renamed");
+    assert_eq!(forgets.read_json()["result"], json!({}));
+    assert_eq!(renames.unwrap().read_json()["result"], json!({}));
+    let [left] = &listed(&home)[..] else {
+        panic!("one is left");
+    };
+    assert_eq!(left["title"], json!("Another"));
+    assert!(!at.join(both[0].id.to_string()).exists());
+}
+
 /// openrpc.json `aichan.forget`: a conversation forgotten at a daemon its runner has yet to dial
 /// closes its host all the same, once that does.
 #[test]
@@ -215,6 +267,37 @@ fn req_daemon_001_a_conversation_that_cannot_be_written_down_is_a_failure() {
     let why = "It cannot be forgotten: ";
     assert!(refusal.1.contains(why), "{refusal:?}");
     assert_eq!(std::fs::read(&kept).unwrap(), said);
+}
+
+/// REQ-DAEMON-077: conversations that are there and cannot be read are said to be so, and are
+/// neither listed as none nor taken for gone; where there is no file, there are none.
+#[test]
+fn req_daemon_077_unreadable_conversations_are_said() {
+    let home = Home::new();
+    assert!(listed(&home).is_empty());
+    let one = made(&home, json!({"task": "hello"}));
+    let kept = PathBuf::from(&one.chat.workspace).join("conversations.yaml");
+    let said = std::fs::read(&kept).unwrap();
+    for broken in ["{", "id: 1\n"] {
+        std::fs::write(&kept, broken).unwrap();
+        for (method, params) in [
+            ("aichan.list", json!({})),
+            ("aichan.rename", json!({"id": one.id, "title": "Another"})),
+            ("aichan.forget", json!({"id": one.id})),
+        ] {
+            let (code, why) = refused(&home.client().call(method, params));
+            assert_eq!(code, -32603, "{method}: {why}");
+            assert!(
+                why.contains("conversations.yaml cannot be read"),
+                "{method}: {why}"
+            );
+            assert_eq!(std::fs::read_to_string(&kept).unwrap(), broken, "{method}");
+        }
+    }
+    // Once it can be read again she is there, on the host she had.
+    std::fs::write(&kept, said).unwrap();
+    let held = listed(&home);
+    assert_eq!((held.len(), &held[0]["state"]), (1, &json!("waiting")));
 }
 
 /// REQ-DAEMON-001: nothing but bubblewrap keeps her harness from the daemon's own socket, so a
@@ -901,7 +984,7 @@ fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
     let kept = PathBuf::from(listed(&home)[0]["workspace"].as_str().unwrap());
     let kept = kept.join("conversations.yaml");
     let read = || -> Vec<Value> {
-        serde_yaml_ng::from_str(&std::fs::read_to_string(&kept).unwrap()).unwrap()
+        yaml_serde::from_str(&std::fs::read_to_string(&kept).unwrap()).unwrap()
     };
     let mut older = read();
     for one in &mut older {

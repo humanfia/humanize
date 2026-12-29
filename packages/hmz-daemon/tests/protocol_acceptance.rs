@@ -1,4 +1,4 @@
-//! Black-box acceptance and property-based tests derived strictly from `protocol/daemon/`.
+//! Black-box acceptance tests derived strictly from `protocol/daemon/`.
 
 mod common;
 
@@ -9,9 +9,9 @@ use serde_json::{Value, json};
 use common::flows::{hears, leaves, tasked, waits};
 use common::{IsolatedEnv, RpcClient};
 
-/// REQ-DAEMON-001, REQ-DAEMON-002, REQ-DAEMON-015, INV-DAEMON-001, INV-DAEMON-002:
+/// REQ-DAEMON-001, REQ-DAEMON-002, REQ-DAEMON-015, INV-DAEMON-002:
 /// Standalone CLI (`run`, `--version`, invalid flags), `rpc.discover`, strict dispatch (-32601/-32602),
-/// and schema-conformant `daemon.json`.
+/// and a `daemon.json` as `daemon-record.schema.json` states it.
 #[test]
 fn req_daemon_001_002_015_cli_discover_and_strict_dispatch() {
     let env = IsolatedEnv::new();
@@ -31,9 +31,14 @@ fn req_daemon_001_002_015_cli_discover_and_strict_dispatch() {
     let hello = client.hello();
     assert!(hello.get("result").is_some(), "hello failed: {hello}");
 
-    // daemon.json, there once a call is answered, conforms to daemon-record.schema.json
+    // INV-DAEMON-002: daemon.json, there once a call is answered, is as its schema states
     let rec: Value =
         serde_json::from_str(&std::fs::read_to_string(env.daemon_json()).unwrap()).unwrap();
+    let schema = include_str!("../../../protocol/daemon/schemas/daemon-record.schema.json");
+    let schema: Value = serde_json::from_str(schema).unwrap();
+    if let Err(why) = jsonschema::draft202012::validate(&schema, &rec) {
+        panic!("{rec}: {why}");
+    }
     assert!(rec["pid"].as_i64().unwrap_or(0) > 0);
     assert_eq!(rec["protocol"].as_str(), Some("4.16.0"));
 
@@ -74,19 +79,17 @@ fn req_daemon_001_002_015_cli_discover_and_strict_dispatch() {
 }
 
 /// REQ-DAEMON-003, INV-DAEMON-003:
-/// Idempotent write replay determinism (>= 100 randomized keys) and cross-method 409 conflict.
+/// A write repeated under its key is answered as it was, for a hundred keys one after another, and
+/// a key used for another method is refused with 409.
 #[test]
-fn req_daemon_003_and_inv_daemon_003_idempotency_pbt() {
+fn req_daemon_003_and_inv_daemon_003_a_write_repeated_is_answered_as_it_was() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     assert!(client.hello().get("result").is_some());
 
     for i in 0..100u32 {
-        let key = format!(
-            "idem-pbt-{i:04}-{}",
-            (i.wrapping_mul(2654435761u32).wrapping_add(17)) % 99991
-        );
+        let key = format!("idem-{i:04}");
         let name = format!("dev{i}");
         let r1 = client.call("secrets.generate", json!({ "name": name, "idem": key }));
         assert!(r1.get("result").is_some(), "first generate failed: {r1}");
@@ -100,7 +103,7 @@ fn req_daemon_003_and_inv_daemon_003_idempotency_pbt() {
     // Cross-method reuse -> 409
     let conflict = client.call(
         "secrets.revoke",
-        json!({ "name": "dev0", "idem": "idem-pbt-0000-17" }),
+        json!({ "name": "dev0", "idem": "idem-0000" }),
     );
     assert_eq!(conflict["error"]["code"].as_i64(), Some(409));
 }
@@ -145,7 +148,7 @@ fn find_entry<'a>(arr: &'a Value, driver: &str, name: &str) -> &'a Value {
 }
 
 /// REQ-DAEMON-006, REQ-DAEMON-007, REQ-DAEMON-008, REQ-DAEMON-009, INV-DAEMON-004:
-/// Machines settings storage, opt-in auto default false (100-trial PBT), legacy runtimes migration & alias forwarding.
+/// Machines settings storage, `auto` false where it is left out, legacy runtimes migration & alias forwarding.
 #[test]
 fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
     let env = IsolatedEnv::new();
@@ -167,7 +170,7 @@ fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
     let lab = find_entry(&list["result"]["machines"], "ssh", "lab");
     assert_eq!(lab["auto"].as_bool(), Some(false));
 
-    // REQ-DAEMON-006 & INV-DAEMON-004: 100 randomized machine records omit auto -> always false
+    // REQ-DAEMON-006 & INV-DAEMON-004: each of 100 machines saved without auto is answered with false
     for i in 0..100u32 {
         let mname = format!("box-{i}");
         let res = client.call(
@@ -203,17 +206,14 @@ fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
     assert_eq!(lab_rt["name"].as_str(), Some("lab"));
 }
 
-/// REQ-DAEMON-010, REQ-DAEMON-016, INV-DAEMON-005:
-/// Malformed `flow_env`, the manifests of both formats, and stored `auto` opt-outs.
+/// REQ-DAEMON-010: a malformed `flow_env` is refused with 400.
 #[test]
-fn req_daemon_010_016_flow_env_and_manifests() {
+fn req_daemon_010_a_malformed_flow_env_is_refused() {
     let env = IsolatedEnv::new();
-    env.env_driver("ssh");
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     assert!(client.hello().get("result").is_some());
 
-    // REQ-DAEMON-010: malformed flow_env rejected with 400
     let bad_env = client.call(
         "flows.check",
         json!({
@@ -223,8 +223,17 @@ fn req_daemon_010_016_flow_env_and_manifests() {
         }),
     );
     assert_eq!(bad_env["error"]["code"].as_i64(), Some(400));
+}
 
-    // REQ-DAEMON-016: a driver of either format is installed as its manifest says it is.
+/// REQ-ENVDRV-002: a driver of either format is installed where its manifest names what is to be
+/// run, and refused where it does not.
+#[test]
+fn req_envdrv_002_a_driver_is_installed_by_a_manifest_of_either_format() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    assert!(client.hello().get("result").is_some());
+
     let source = env.tmp.path().join("legacy-drv");
     std::fs::create_dir_all(&source).unwrap();
     let manifest = |format: &str, rest: &str| {
@@ -255,8 +264,17 @@ fn req_daemon_010_016_flow_env_and_manifests() {
         let refused = installs();
         assert_eq!(refused["error"]["code"].as_i64(), Some(400), "{refused}");
     }
+}
 
-    // INV-DAEMON-005 PBT (>= 100 trials): non-opt-in machines never auto-selected
+/// REQ-DAEMON-006: machines saved with `auto` false are listed with it.
+#[test]
+fn req_daemon_006_machines_opted_out_are_listed_so() {
+    let env = IsolatedEnv::new();
+    env.env_driver("ssh");
+    let _daemon = env.spawn_foreground();
+    let mut client = RpcClient::connect(&env.sock());
+    assert!(client.hello().get("result").is_some());
+
     for i in 0..100u32 {
         let mname = format!("prod-{i}");
         let set_res = client.call(

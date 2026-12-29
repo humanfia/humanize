@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import atexit
 import contextlib
+import gc
 import os
 import sys
 import threading
@@ -62,6 +64,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     from ._internal.serving import Worker
 
     del engine
+    # What is imported by now lives as long as this process: no collection need go through it,
+    # the last ones at its end least of all. What a flow makes comes later, and is collected.
+    gc.freeze()
+    # Before the flow has anything of its own run at the end, and so after all of that.
+    atexit.register(_thawed)
     try:
         daemon = Daemon(callback, lambda: _alone(daemon.missed))
     except ValueError as error:
@@ -98,6 +105,24 @@ def _printing() -> io.TextIOWrapper:
     return os.fdopen(
         printing, "w", buffering=1, encoding="utf-8", errors="backslashreplace"
     )
+
+
+def _thawed() -> None:
+    """Has what was frozen collected after all where a flow hung something on a class of it.
+
+    A class goes only when it is collected, and what hangs on it with it: a file left open there
+    would lose its last lines.
+    """
+    made = set(map(id, gc.get_objects()))
+    classes = type.__subclasses__(object)
+    # It grows as it is gone through. Whatever is derived from a class of the flow's is its too.
+    for one in classes:
+        if id(one) in made:
+            continue
+        if not made.isdisjoint(map(id, tuple(vars(one).values()))):
+            gc.unfreeze()
+            return
+        classes += type.__subclasses__(one)
 
 
 def _alone(missed: threading.Event) -> None:

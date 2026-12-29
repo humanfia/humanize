@@ -35,7 +35,7 @@ impl Catalog {
     /// may hold refs to flowverses as well.
     pub fn held(&self, under: &Path, mine: bool) -> Held {
         let refs: &[&str] = if mine { &["flow", "flowverse"] } else { &[] };
-        let (found, skipped) = scan(&self.places, under, &["flow"], refs);
+        let (found, skipped) = scan(under, &["flow"], refs);
         let mut held = Held {
             skipped,
             ..Held::default()

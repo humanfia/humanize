@@ -46,6 +46,15 @@ pub fn tasked(env: &IsolatedEnv, sub: &Value, task: &str) -> Value {
     })
 }
 
+/// Has the flow of [`tasked`] be one of the project's own, which is what is offered by a name:
+/// `@local/tasked`. Answers where it is.
+pub fn offered(env: &IsolatedEnv) -> PathBuf {
+    let at = env.workspace.join(".hmz/flows/tasked");
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::fs::rename(env.workspace.join("tasked"), &at).unwrap();
+    at
+}
+
 /// The next message of a kind that a subscription is told.
 pub fn hears(client: &mut RpcClient, kind: &str) -> Value {
     let until = Instant::now() + Duration::from_secs(30);

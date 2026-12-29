@@ -31,7 +31,8 @@ program is `talker`, or whose package is, where there is one `~/.talker/packaged
 neither `/model` nor `/effort`, and while there is one `~/.talker/unread` it cannot say what
 sessions it had. While there is one `~/.talker/down` every turn fails before its conversation is
 named, and while there is one `~/.talker/deaf` no turn that begins takes a word. While there is one
-`~/.talker/early` it puts no word into a turn, and refuses each with what that file holds.
+`~/.talker/early` it puts no word into a turn, and refuses each with what that file holds. While
+there is one `~/.talker/unsure` it does not say whether it can hold an agent to its permission.
 
 A copy of it under another id keeps its home and what it is told by that id.
 
@@ -226,6 +227,7 @@ def serve(number: object, method: str, params: dict[str, Any]) -> dict[str, Any]
         case "traces.collect":
             return {"sessions": collected(Path(params["home"]), params["sessions"])}
         case "agent.check":
+            waits("unsure")
             counted = {"counting": "exact", "uncounted": "", "prediction": None}
             return {**counted, "unheld": unheld(params)}
         case "session.open":

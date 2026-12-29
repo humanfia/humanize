@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use super::Ask;
 use crate::epic::numbered;
 use crate::rpc::{RpcError, RpcResult};
+use crate::session;
 use crate::store::bundle::plain;
 use crate::store::files::{CHUNK, LARGEST};
 
@@ -19,7 +20,7 @@ methods! {
 pub async fn aside<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, RpcError> + Send + 'static,
 ) -> Result<T, RpcError> {
-    let done = tokio::task::spawn_blocking(work).await;
+    let done = session::aside(work).await;
     // Why a thread panicked may quote what it was working on.
     done.unwrap_or_else(|why| Err(RpcError::internal(plain(&format!("{why}.")))))
 }

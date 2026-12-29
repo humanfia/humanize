@@ -342,7 +342,7 @@ async fn req_daemon_043_a_turn_with_nothing_tried_fails_where_its_conversation_i
         let asked = || ["plain", "other"].map(|id| bench.prompts(id).len());
         let before = asked();
         // Which its owner knows once it can be asked nothing.
-        while !session.natives().await.is_empty() {}
+        while session.natives().await.is_ok() {}
         let failed = bench.turn(&session, "echo b").await.unwrap_err();
         assert_eq!(failed.message, gone(&session));
         let lost = failed.lost.unwrap();

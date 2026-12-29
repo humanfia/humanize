@@ -9,6 +9,7 @@ Serve Humanize's Unix-domain-socket JSON-RPC 2.0 control plane (`hmz ctl`) for w
 - `OOS-001`: Binding TCP, HTTP, or WebRTC listeners directly; remote network transport is delegated exclusively to connector units.
 - `OOS-002`: Rendering terminal, web, or desktop user interfaces.
 - `OOS-003`: Serving JSON-RPC methods absent from `protocol/daemon/openrpc.json`.
+- `OOS-004`: Holding a session admitted by a secret to less than the user of the daemon may do, but for what REQ-DAEMON-075 names; a secret gives its holder that user's rights.
 
 ## Requirements
 
@@ -56,7 +57,7 @@ WHERE a write request carries an `idem` key of 1 to 64 characters, the daemon SH
 
 ### Requirement: REQ-DAEMON-004 Ingress identity downgrade enforcement
 
-WHEN a connector connects to `ingress.sock`, the daemon SHALL require a valid identity-downgrade preamble before accepting JSON-RPC frames and restrict the session to the downgraded reach.
+WHEN a connector connects to `ingress.sock`, the daemon SHALL require a valid identity-downgrade preamble before accepting JSON-RPC frames.
 
 #### Scenario: Missing ingress preamble
 - **GIVEN** a client connects directly to `ingress.sock`
@@ -1480,6 +1481,82 @@ WHEN what a driver depends on is to be installed, as the driver is or as it is f
 - **GIVEN** an installed driver with such a dependency
 - **WHEN** a client asks for something that needs the driver
 - **THEN** it is refused where what it depends on is not installed, and works as before where it is
+
+### Requirement: REQ-DAEMON-072 Flow worker started ahead
+
+WHERE a flow worker of `hmz-flowrt` was started ahead of any call on this machine, the daemon SHALL hand it the calls of one question or of one epic alone, and only where the interpreter, its installed packages, the arguments and the working directory are those it was started with.
+
+#### Scenario: Asking again
+- **GIVEN** a flow whose worker answered `flow.describe`, and a further worker waiting in `worker.take`
+- **WHEN** a client calls `flows.check` for that flow
+- **THEN** that worker loads the flow as its files are now and answers `flow.describe` and `flow.params`
+- **AND** it is ended and answers no other question
+
+#### Scenario: The installation changed
+- **GIVEN** a worker started ahead, and a package installed for its interpreter since
+- **WHEN** a client calls `flows.get`
+- **THEN** that worker is ended with no call handed to it, and another is started and answers
+
+### Requirement: REQ-DAEMON-073 Bounds of a flow worker started ahead
+
+WHILE no call has been handed to a flow worker started ahead, the daemon SHALL keep it for at most 60 seconds, as the only such one of its process, and exit as REQ-DAEMON-027 says though it is there.
+
+#### Scenario: Nobody asks
+- **GIVEN** a worker started ahead
+- **WHEN** 60 seconds pass with no question
+- **THEN** its `worker.take` is answered `stop` true
+
+#### Scenario: The last client leaves
+- **GIVEN** a detached daemon with a worker started ahead and no runner
+- **WHEN** its last session closes and 2 seconds pass
+- **THEN** the daemon ends that worker and exits with status `0`
+
+### Requirement: REQ-DAEMON-074 Backups over protected connections only
+
+IF the `url` of a backup target is of a scheme other than `https`, `ssh` or `file`, THEN the daemon SHALL start no `git` for that target and record its backup as failed, naming the scheme. A `url` written `<user>@<host>:<path>` is of the scheme `ssh`, and a path of the scheme `file`.
+
+#### Scenario: Plain http
+- **GIVEN** a backup target with the url `http://example.com/epics`
+- **WHEN** a client calls `runs.backup`
+- **THEN** the epic's record says that the backup to it failed, naming `http`, and nothing is asked of `example.com`
+
+#### Scenario: A mirror of the user's own
+- **GIVEN** a target `https://example.com/epics`, and a git configuration with `url.http://mirror.example/.insteadOf` set to `https://example.com/`
+- **WHEN** a client calls `runs.backup`
+- **THEN** it is pushed to `mirror.example`
+
+### Requirement: REQ-DAEMON-075 Rights of a session admitted by a secret
+
+WHILE a session is one admitted through `ingress.sock`, the daemon SHALL carry out its calls with the rights of the user it runs as, refusing for that admission alone every method of `secrets.*`, `runners.hello`, a `session.hello` of kind `runner`, and, where the setting `envs.paired_terminals` is not true, `env.term.open` and `env.term.input`.
+
+#### Scenario: Acting as the user
+- **GIVEN** a session admitted by a secret
+- **WHEN** it calls a method that is not one of those
+- **THEN** the daemon answers as it answers a session on `daemon.sock`
+
+#### Scenario: A runner's hello
+- **GIVEN** a session admitted by a secret
+- **WHEN** it calls `runners.hello`
+- **THEN** the daemon answers `403`
+
+### Requirement: REQ-DAEMON-076 Unreadable secrets are said
+
+IF `secrets.json` exists and cannot be read or parsed, THEN the daemon SHALL refuse `secrets.list` with `-32603` and a message that names the file.
+
+#### Scenario: Secrets that are not JSON
+- **GIVEN** a `secrets.json` that is not JSON
+- **WHEN** a client calls `secrets.list`
+- **THEN** it is refused with `-32603`
+- **AND** the file's bytes are unchanged
+
+### Requirement: REQ-DAEMON-077 Unreadable Ai-chan conversations are said
+
+IF the kept Ai-chan conversations exist and cannot be read or parsed, THEN the daemon SHALL refuse `aichan.list`, `aichan.rename` and `aichan.forget` with `-32603` and a message that gives the reason.
+
+#### Scenario: Conversations that cannot be parsed
+- **GIVEN** kept Ai-chan conversations that cannot be parsed
+- **WHEN** a client calls `aichan.list`
+- **THEN** it is refused with `-32603`
 
 ## Invariants
 

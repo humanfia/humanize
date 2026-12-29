@@ -6,11 +6,22 @@ where it allows none are each refused.
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal, Self
+import threading
+from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, Self, cast
 
-from pydantic import AfterValidator, Field, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    model_validator,
+)
 
-from .reading import Nothing, Said, read, unread
+from .reading import Nothing, misread, read, unread
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 __all__ = [
     "Account",
@@ -43,6 +54,54 @@ __all__ = [
 ]
 
 
+#: Held while a shape is built, which is as the first call of its kind is read (:meth:`Said.reads`):
+#: two threads building one, or one that another holds, find it half made.
+_BUILDS = threading.Lock()
+
+
+class Said(BaseModel):
+    """An object of the document's: what it names and nothing else.
+
+    Built the first time it is read, since most processes read none but the first few.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid", strict=True, frozen=True, defer_build=True
+    )
+
+    #: The members that may be left out and may not be null.
+    absent: ClassVar[tuple[str, ...]] = ()
+
+    @model_validator(mode="before")
+    @classmethod
+    def _nulls(cls, said: object) -> object:
+        if isinstance(said, dict):
+            given = cast("dict[str, Any]", said)
+            for name in cls.absent:
+                if name in given and given[name] is None:
+                    raise ValueError(f"{name} is left out rather than null")
+        return cast("object", said)
+
+    @classmethod
+    def reads(cls, params: Mapping[str, Any]) -> Self:
+        """The parameters of a call, as what they are.
+
+        Raises:
+          Fault: InvalidParams, saying what is wrong where, and never what an account holds.
+        """
+        if not cls.__pydantic_complete__:
+            with _BUILDS:
+                cls.model_rebuild()
+        try:
+            return cls.model_validate(params)
+        except ValidationError as why:
+            said = "; ".join(
+                f"{'.'.join(str(part) for part in one['loc']) or 'params'}: {one['msg']}"
+                for one in why.errors(include_url=False, include_input=False)
+            )
+            raise misread(said) from None
+
+
 def _once(said: list[str]) -> list[str]:
     if len(set(said)) != len(said):
         raise ValueError("each is named once")
@@ -66,8 +125,8 @@ class Account(Said):
     cli: str
     name: Word
     way: str = "env"
-    env: dict[str, str] = {}  # noqa: RUF012 -- pydantic copies it
-    args: list[str] = []  # noqa: RUF012 -- pydantic copies it
+    env: dict[str, str] = {}
+    args: list[str] = []
     made: str = ""
     directory: At | None = None
 
@@ -109,7 +168,7 @@ class Anchor(Said):
     workspace: str | None = None
     remote_path: str | None = None
     shadow: At | None = None
-    target_paths: list[str] = []  # noqa: RUF012 -- pydantic copies it
+    target_paths: list[str] = []
 
     @model_validator(mode="after")
     def _one(self) -> Self:
@@ -123,7 +182,7 @@ class Runtime(Said):
 
     kind: Literal["auto", "env"]
     on: Placement | None = None
-    env_vars: dict[str, str | None] = {}  # noqa: RUF012 -- pydantic copies it
+    env_vars: dict[str, str | None] = {}
 
 
 class Placement(Said):
@@ -152,7 +211,7 @@ class Permission(Said):
 
     preset: Literal["read-only", "workspace-write", "danger-full-access"]
     network: bool
-    granular: list[Rule] = []  # noqa: RUF012 -- pydantic copies it
+    granular: list[Rule] = []
 
 
 class Kept(Said):

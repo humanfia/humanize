@@ -12,6 +12,8 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
+from hmz.sdk._internal.reach.link import attaching
+
 from . import Family
 
 if TYPE_CHECKING:
@@ -532,9 +534,12 @@ class Epics(Family):
         since: Mapping[str, Any] | None = None,
         figures: bool | None = None,
         scratch: bool | None = None,
+        start: bool = True,
         wait: float | None = None,
     ) -> Attached:
         """Attaches to a host as one frontend, starting the host where the slot has none.
+
+        Asked again, a few times, where the host has just closed.
 
         Args:
           workspace: The workspace, an absolute path of the daemon's machine.
@@ -544,28 +549,37 @@ class Epics(Family):
           since: `{"epoch": ..., "seq": ...}`, to be told only the records after that one.
           figures: Whether to be told `figures` too: what the epic has done and spent.
           scratch: True to attach in a new folderless workspace, in place of `workspace`.
+          start: False to be refused where the slot has no host, rather than start one.
           wait: How many seconds an answer is waited for.
 
         Returns:
           The frontend: the calls of its subscription, and what the host tells it.
 
         Raises:
-          hmz.sdk.Refused: For a workspace that is no directory, and with code 409 for an
-            exec slot whose epic has ended.
+          hmz.sdk.Refused: For a workspace that is no directory, with code 404 for a slot that
+            has no host where `start` is false, and with code 409 for an
+            exec slot whose epic has ended, or where the host had closed each time.
           RuntimeError: If the client was given a listener of its own.
         """
         # Before the call, so that what the host says while it is answered is kept.
         self._listens()
-        said = self._call(
-            "epic.attach",
-            workspace=workspace,
-            slot=slot,
-            replay=replay,
-            since=None if since is None else dict(since),
-            figures=figures,
-            scratch=scratch,
-            wait=wait,
-        )
+
+        def asks() -> Any:
+            if not start:
+                # Each time: a host that has just closed would be started again.
+                self._call("hosts.status", workspace=workspace, slot=slot, wait=wait)
+            return self._call(
+                "epic.attach",
+                workspace=workspace,
+                slot=slot,
+                replay=replay,
+                since=None if since is None else dict(since),
+                figures=figures,
+                scratch=scratch,
+                wait=wait,
+            )
+
+        said = attaching(asks)
         return Attached(self, said, self._heard("epic.event", str(said["sub"])))
 
     def ended(self) -> bool:

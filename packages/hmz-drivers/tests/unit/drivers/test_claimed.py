@@ -57,10 +57,10 @@ class Owner(Peer):
         super().__init__()
         self.shapes: Any = None
         self.asked: dict[str | int, Asked] = {}
-        plugin = {"id": "scripted", "root": root, "format": "0", "object": "x:y"}
+        plugin = {"id": "scripted", "root": str(root), "format": "0", "object": "x:y"}
         started = {"pid": os.getpid(), "started": "2026-01-01T00:00:00Z"}
         hello = {"protocol": "1", "owner": started, "plugin": plugin}
-        self.harness = Harness(cast("Any", self), Hello.model_validate(hello))
+        self.harness = Harness(cast("Any", self), Hello.read(hello))
 
     def start(self, method: str, **said: Any) -> Asked:
         call = Call(cast("Any", self), method, said, len(self.asked))

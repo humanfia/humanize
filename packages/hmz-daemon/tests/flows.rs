@@ -1448,6 +1448,36 @@ async fn a_flow_kept_as_an_archive_is_opened() {
     assert_eq!(why, "./junk.tar.gz: there is no flow at ./junk.tar.gz");
 }
 
+/// REQ-DAEMON-014: an archive whose headers say more of a file than any file has said of it is told
+/// of where flows are listed, and the others are on offer.
+#[tokio::test]
+async fn an_archive_that_says_too_much_is_skipped() {
+    let served = Served::new();
+    let mine = served.home.data.join("flows");
+    packed(&mine.join("kept.tar.gz"), "boxed");
+    let at = mine.join("long.tar.gz");
+    let into =
+        flate2::write::GzEncoder::new(fs::File::create(&at).unwrap(), flate2::Compression::fast());
+    let mut made = tar::Builder::new(into);
+    let mut head = tar::Header::new_gnu();
+    head.set_size(1);
+    let name = "a/".repeat(1 << 20);
+    made.append_data(&mut head, name, &b"x"[..]).unwrap();
+    made.into_inner().unwrap().finish().unwrap();
+
+    let offered = served.serving.listed(served.whose()).await;
+    let flows = offered["flows"].as_array().unwrap();
+    let kept = flows.iter().any(|one| one["name"] == "@user/boxed");
+    assert!(kept, "{flows:?}");
+    let skipped = offered["skipped"].as_array().unwrap();
+    let told = skipped.iter().find(|one| one["at"] == json!(at));
+    let why = "more is said of a member than of any file";
+    assert!(
+        told.is_some_and(|one| one.to_string().contains(why)),
+        "{skipped:?}"
+    );
+}
+
 /// REQ-DAEMON-014: params are read by the flow's own class, the first one refused said.
 #[tokio::test]
 async fn params_are_read_through_the_flow() {

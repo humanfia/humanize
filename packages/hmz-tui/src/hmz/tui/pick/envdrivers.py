@@ -124,6 +124,12 @@ class Installing(Form[str]):
                 "An env driver is a package Humanize puts environments on "
                 "machines with. Runtimes of it are added on the Runtimes page."
             )
+            + "\n"
+            + t(
+                "A package may run a command of its own as it is installed or updated, "
+                "with all your rights and outside the sandbox. Install only what you "
+                "trust."
+            )
         )
         self._fill()
 

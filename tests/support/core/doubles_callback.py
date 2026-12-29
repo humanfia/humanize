@@ -545,7 +545,7 @@ class Daemon:
         match method:
             case "blob.create" | "blob.write" | "blob.read" | "blob.close":
                 refuses = self.on.get(method)
-                return self._blobs(method, params) if refuses is None else refuses(ask)
+                return self.on_blob(method, params) if refuses is None else refuses(ask)
             case "worker.take":
                 return self._takes(params, one)
             case "worker.done":
@@ -611,7 +611,7 @@ class Daemon:
 
     # ------------------------------------------------------------------------------- blobs
 
-    def _blobs(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
+    def on_blob(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         with self.lock:
             if method == "blob.create":
                 id_ = f"b{next(self._ids)}"

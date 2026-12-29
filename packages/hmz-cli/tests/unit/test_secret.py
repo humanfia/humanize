@@ -142,3 +142,18 @@ def test_no_text_of_its_help_is_longer_than_thirty_words() -> None:
 def test_its_help_is_read_through_hmz_help(capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["help", "secret", "revoke"]) == 0
     assert capsys.readouterr().out.startswith("Usage: hmz secret revoke NAME\n")
+
+
+@pytest.mark.parametrize("makes", ["create", "rotate"])
+def test_the_help_of_what_makes_a_secret_says_what_it_gives(
+    makes: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """REQ-CLI-001: the help, on standard output, says what whoever holds the secret can do."""
+    with pytest.raises(SystemExit) as ended:
+        main(["secret", makes, "--help"])
+    assert ended.value.code == 0
+    said = capsys.readouterr()
+    assert "Whoever holds a secret can do on this machine what you can." in " ".join(
+        said.out.split()
+    )
+    assert said.err == ""

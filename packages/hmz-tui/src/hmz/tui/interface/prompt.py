@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from rich.markup import escape
-from textual import on
+from textual import events, on
 from textual.binding import Binding
 from textual.content import Content
 from textual.message import Message
@@ -39,8 +39,6 @@ from .state import _DOT, _OUTWORLDER, _RULE, _YOURS, _escaped, _State
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from typing import ClassVar
-
-    from textual import events
 
     from hmz.tui._internal.model.btw import FlowSnapshot
     from hmz.tui.app import Humanize
@@ -237,6 +235,57 @@ class Editor(TextArea):
         """Puts the break in, now that what was typed before it is in."""
         self.insert("\n")
 
+    #: What is queued here and not handled yet that changes whether anything is typed, oldest
+    #: first: True for what types, and False for an enter, which leaves the prompt empty.
+    _coming: tuple[bool, ...] = ()
+
+    @staticmethod
+    def _types(message: Message) -> bool | None:
+        """Whether a message types something here, or empties it; None where it does neither."""
+        match message:
+            case events.Key():
+                return True if message.is_printable else None
+            case events.Paste():
+                return True if message.text else None
+            case Editor.Breaks():
+                return True
+            case Editor.Enters():
+                return False
+            case _:
+                return None
+
+    def post_message(self, message: Message) -> bool:
+        """Queues a message, remembering what it will do to what is typed.
+
+        Args:
+          message: The message.
+
+        Returns:
+          Whether it was queued.
+        """
+        queued = super().post_message(message)
+        if queued and (types := self._types(message)) is not None:
+            self._coming += (types,)
+        return queued
+
+    async def _dispatch_message(self, message: Message) -> None:
+        """Handles a message, which is then no longer on its way."""
+        try:
+            await super()._dispatch_message(message)
+        finally:
+            if self._types(message) is not None:
+                self._coming = self._coming[1:]
+
+    @property
+    def typed(self) -> bool:
+        """Whether anything is typed here, the keys not handled yet included.
+
+        What a key pressed now is judged by. The application matches the bindings of a key as
+        it reads it, ahead of the keys of the same read, which are still queued here: `text`
+        alone says that nothing is typed while a whole line is on its way.
+        """
+        return self._coming[-1] if self._coming else bool(self.text)
+
     #: Whether what is in the editor was put there by walking what was typed here before,
     #: rather than typed. Nothing is offered against it while that is so: a line walked to
     #: is a line that already exists, and a list opening over it would take the arrows that
@@ -260,7 +309,7 @@ class Editor(TextArea):
         Returns:
           Whether this editor takes it, which keeps any binding of it from being matched.
         """
-        if key == "space" and not self.text and isinstance(self.screen, Monitoring):
+        if key == "space" and not self.typed and isinstance(self.screen, Monitoring):
             return False
         return super().check_consume_key(key, character)
 
@@ -1019,8 +1068,7 @@ class _Prompt(_State):
         """Why `/chat` has nothing to do now: the chat is on the screen already."""
         # An Ai-chan conversation is drawn as a chat, but is not this interface's chat.
         # Nor is what is followed on another daemon, chat or not: its own is this machine's.
-        on = self.chatting() and self._ai is None and self._afar is None
-        return t("The chat is already open.") if on else ""
+        return t("The chat is already open.") if self._on_chat() else ""
 
     def refused_prefer(self) -> str:
         """Why `/prefer` cannot run now: anywhere but in a chat, which is what it is about."""

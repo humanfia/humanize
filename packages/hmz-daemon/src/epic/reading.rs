@@ -31,7 +31,7 @@ use crate::places::Places;
 use crate::seam::money::Counting;
 use crate::store::settings::{effective_machines, read_settings_json};
 
-pub use super::sessions::{Called, Kept, records, session, sessions, tree, where_kept};
+pub use super::sessions::{Called, Kept, is_record, records, session, sessions, tree, where_kept};
 
 /// The spelling of `envs` and `used` in a record that says it: an `@` is before a runtime alone.
 pub(super) const SPELLING: u64 = 2;

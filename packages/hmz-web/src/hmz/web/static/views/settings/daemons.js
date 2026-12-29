@@ -422,11 +422,12 @@ export function draw(holder) {
         up = now
         const heading = h('h3', {}, t('Secrets'))
         const about = h('p', { class: 'dim', 'data-hmz': 'secrets-about' }, t('A secret is what another machine types to reach Local over TCP or P2P: make one for each.'))
+        const give = h('p', { class: 'note', 'data-hmz': 'secrets-give' }, t('Whoever holds a secret can do on this machine what you can.'))
         if (!now) return fill(node, heading, about, h('p', { class: 'dim', 'data-hmz': 'secrets-none' }, t('Not reached. Connect to it to see its secrets.')))
         // A line is held for them while they are read, so that what is under it moves the least.
         fill(listed, h('p', { class: 'loading', role: 'status' }, t('Reading the secrets…')))
         list()
-        fill(node, heading, about, listed, h('div', { class: 'row' }, part(t('Name'), 'secret-name', naming, false, t('Lowercase letters, digits and -.')), make))
+        fill(node, heading, about, give, listed, h('div', { class: 'row' }, part(t('Name'), 'secret-name', naming, false, t('Lowercase letters, digits and -.')), make))
       },
     }
   }

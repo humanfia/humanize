@@ -274,6 +274,131 @@ async fn a_terminal_is_killed_with_the_jobs_its_shell_left() {
     ends(job).await;
 }
 
+/// Starts jobs deaf to hangups. The first stays in the group it was started in, and each other goes
+/// from there to one of its own and back, as job control moves one once, for as long as there is a
+/// group to go back to. Whoever started them says who they are, and then waits, or ends if it is
+/// told to.
+const MOVES: &str = "
+import os, signal, sys, time
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+first, jobs = os.getpid(), []
+for one in range(5):
+    jobs.append(os.fork())
+    if not jobs[-1]:
+        until = time.monotonic() + 90
+        if not one:
+            time.sleep(90)
+        while time.monotonic() < until:
+            os.setpgid(0, 0)
+            try:
+                os.setpgid(0, first)
+            except OSError:
+                time.sleep(0.01)
+        os._exit(0)
+with open('jobs.new', 'w') as said:
+    print(*jobs, file=said)
+os.rename('jobs.new', 'jobs')
+if sys.argv[1] == 'waits':
+    signal.pause()
+";
+
+/// REQ-DAEMON-033: nor does one that goes to another group as the terminal is killed, whether what
+/// started it is there or has ended.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_is_killed_with_the_jobs_that_change_their_group_meanwhile() {
+    // A Mac takes the terminal from the jobs of a program that ended, which go on.
+    let hows: &[&str] = if cfg!(target_os = "macos") {
+        &["waits"]
+    } else {
+        &["waits", "ends"]
+    };
+    for how in hows {
+        for round in 0..10 {
+            let here = here().await;
+            let argv = ["python3", "-c", MOVES, how].map(str::to_owned).to_vec();
+            let pty = here.env.pty(Some(argv), 80, 24).await.unwrap();
+            let said = soon(async {
+                loop {
+                    if let Ok(said) = fs::read_to_string(here.at("jobs")) {
+                        break said;
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            });
+            let said = said.await;
+            let jobs: Vec<i32> = said
+                .split_whitespace()
+                .map(|one| one.parse().unwrap())
+                .collect();
+            if *how == "ends" {
+                assert_eq!(soon(pty.wait()).await, 0);
+            }
+
+            soon(pty.kill()).await;
+
+            // They were told by then, and a machine with much to do may take a while to end them.
+            let until = Instant::now() + Duration::from_secs(10);
+            while !jobs.iter().all(|one| is_gone(*one)) && Instant::now() < until {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            let left: Vec<_> = jobs.into_iter().filter(|one| !is_gone(*one)).collect();
+            for one in &left {
+                let _ = nix::sys::signal::kill(Pid::from_raw(*one), Signal::SIGKILL);
+            }
+            assert!(left.is_empty(), "{left:?} go on in round {round}: {how}");
+        }
+    }
+}
+
+/// Holds a lock in a group of its own by a second thread, once its first has ended.
+#[cfg(target_os = "linux")]
+const LEAVES: &str = "
+import ctypes, fcntl, os, signal, threading, time
+if os.fork():
+    signal.pause()
+os.setpgid(0, 0)
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+held = open('held', 'w')
+fcntl.flock(held, fcntl.LOCK_EX)
+def holds():
+    while not open('/proc/self/stat').read().rsplit(') ')[1].startswith('Z'):
+        time.sleep(0.01)
+    open('job', 'w').write(f'{os.getpid()}\\n')
+    time.sleep(90)
+threading.Thread(target=holds).start()
+exits = 60 if os.uname().machine == 'x86_64' else 93
+ctypes.CDLL(None).syscall(exits, 0)
+";
+
+/// REQ-DAEMON-033: nor one whose first thread has ended, which Linux says of it as of a process
+/// that has.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_terminal_is_killed_with_a_job_that_goes_on_without_its_first_thread() {
+    use nix::fcntl::{Flock, FlockArg};
+    let here = here().await;
+    let argv = ["python3", "-c", LEAVES].map(str::to_owned).to_vec();
+    let pty = here.env.pty(Some(argv), 80, 24).await.unwrap();
+    let job = here.home.pid("job").await;
+    let is_held = || {
+        let held = fs::File::open(here.at("held")).unwrap();
+        Flock::lock(held, FlockArg::LockExclusiveNonblock).is_err()
+    };
+    assert!(is_held());
+
+    soon(pty.kill()).await;
+
+    let until = Instant::now() + Duration::from_secs(10);
+    while is_held() && Instant::now() < until {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let goes_on = is_held();
+    if goes_on {
+        let _ = nix::sys::signal::kill(Pid::from_raw(job), Signal::SIGKILL);
+    }
+    assert!(!goes_on, "{job} goes on");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_with_nothing_to_run_or_nowhere_to_is_refused() {
     let here = here().await;

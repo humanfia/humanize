@@ -403,7 +403,54 @@ fn req_daemon_033_a_paired_device_opens_no_terminal() {
     );
 }
 
-/// REQ-DAEMON-033: a terminal is all that is kept from a session admitted by a secret: every other
+/// REQ-DAEMON-075: a session admitted by a secret acts as the user of the daemon: it changes what a
+/// session on `daemon.sock` does and is answered the same, but for the few calls kept from it.
+#[test]
+fn req_daemon_075_a_secret_gives_the_users_rights() {
+    let env = IsolatedEnv::new();
+    let _daemon = env.spawn_foreground();
+    let mut local = RpcClient::connect(&env.sock());
+    local.hello();
+    local.does("secrets.generate", json!({"name": "phone"}));
+    let phone = || {
+        let mut paired = RpcClient::connect(&env.ingress_sock());
+        paired.send_raw(r#"{"trusted":false,"device":"phone"}"#);
+        paired
+    };
+    let mut paired = phone();
+    paired.hello();
+    let at = json!({"workspace": env.workspace.to_string_lossy()});
+    for (method, params) in [
+        ("workspaces.add", at.clone()),
+        ("settings.set", json!({"details": true})),
+    ] {
+        let there = paired.does(method, params.clone());
+        assert_eq!(there, local.does(method, params), "{method}");
+    }
+    let kept = local.does("settings.get", json!({}));
+    assert_eq!(kept["details"], true, "what it set is set for the user");
+
+    let no = paired.call("secrets.list", json!({}));
+    assert_eq!(no["error"]["code"], 403, "{no}");
+    let runner = json!({
+        "workspace": at["workspace"], "slot": "", "pid": 1, "started": "x", "protocol": "4.16.0",
+    });
+    let no = paired.call("runners.hello", runner);
+    assert_eq!(no["error"]["code"], 403, "{no}");
+    let sub = paired.does("epic.attach", at.clone())["sub"].clone();
+    let opens = json!({"sub": sub, "env": "1:x", "cols": 80, "rows": 24});
+    let no = paired.call("env.term.open", opens);
+    assert_eq!(no["error"]["code"], 409, "{no}");
+
+    // A hello as a runner is refused it for how it came in, and for nothing else.
+    let hello = json!({"protocol": "4.16.0", "client": {"name": "test", "kind": "runner"}});
+    let no = phone().call("session.hello", hello.clone());
+    assert_eq!(no["error"]["code"], 403, "{no}");
+    RpcClient::connect(&env.sock()).does("session.hello", hello);
+    local.does("hosts.stop", at);
+}
+
+/// REQ-DAEMON-033, REQ-DAEMON-075: a terminal is all that is kept from a session admitted by a secret: every other
 /// `env.*` is answered it as it is the user on this machine.
 #[test]
 fn req_daemon_033_a_paired_device_reaches_all_but_terminals() {

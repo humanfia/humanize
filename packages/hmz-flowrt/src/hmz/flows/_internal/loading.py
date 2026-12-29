@@ -10,7 +10,6 @@ from hmz.flows.errors import FlowNotFound, FlowRefError
 
 from . import link
 from .calling import outside
-from .finding import found
 from .flows import FlowImpl
 from .modules import ENTRY, FlowModule, module_of, placed, within
 from .nodes import current
@@ -271,6 +270,8 @@ class Loaded(Remote):
 
     def _now(self) -> FlowImpl:
         if self._flow is None:
+            from .finding import found
+
             at, entry = found(self._said, self._ref, self._asking)
             self._flow = module_of(at).pick(entry, self._ref)
         return self._flow

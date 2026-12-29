@@ -30,6 +30,7 @@ mod ready;
 mod real;
 mod resume;
 mod roles;
+mod spare;
 mod spending;
 mod spent;
 mod steps;

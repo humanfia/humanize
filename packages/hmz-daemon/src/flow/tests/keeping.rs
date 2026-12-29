@@ -10,7 +10,7 @@ use proptest::prelude::*;
 use serde_json::{Value, json};
 
 use super::bench::{Bench, Said, Wire, agent, env, spec};
-use super::resume::jsons;
+use super::resume::changes;
 use crate::epic::{HEADER, Making, PICKING, events, journal, picks_up, replayable};
 use crate::flow::journal::{Journal, Past, RESUME};
 use crate::flow::scan;
@@ -248,7 +248,7 @@ proptest! {
     /// can be picked up, but for a value nested deeper than a call may keep.
     #[test]
     fn a_journal_is_read_alike_by_all_who_read_it(
-        all in proptest::collection::vec((any::<String>(), jsons()), 1..6),
+        all in changes(),
     ) {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(async {
@@ -256,21 +256,24 @@ proptest! {
             let journal = Journal::open(at.path(), None).unwrap();
             journal.call(1, 0, "d", 0, "local/top:FLOW");
             for (key, value) in &all {
-                journal.set(1, key, value).unwrap();
+                match value {
+                    Some(value) => journal.set(1, key, value).unwrap(),
+                    None => journal.delete(1, key).unwrap(),
+                }
             }
             journal.close();
             let held = std::fs::read(at.path().join(RESUME)).unwrap();
             assert!(held.starts_with(HEADER));
             let past = Past::read(&held).unwrap();
             let read = replayable(&held);
-            let deepest = all.iter().map(|one| scan::depth(&one.1)).max().unwrap();
+            let deepest = all.iter().filter_map(|one| one.1.as_deref());
+            let deepest = deepest.map(scan::depth).max().unwrap_or(0);
             if deepest > crate::epic::DEEPEST {
                 read.unwrap_err();
             } else if deepest < crate::epic::DEEPEST {
                 let read = read.unwrap();
-                let state = read.call(1).unwrap().state.iter();
-                let state: Vec<_> = state.map(|(a, b)| (a.to_owned(), b.to_owned())).collect();
-                assert_eq!(past.call(1).unwrap().state, state);
+                let state: Vec<_> = read.call(1).unwrap().state.iter().collect();
+                assert_eq!(past.call(1).unwrap().state(), state);
             }
         });
     }

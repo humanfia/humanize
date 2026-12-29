@@ -2,7 +2,7 @@
 
 use hmz_wire::blob::Blobs;
 use hmz_wire::fault::code;
-use hmz_wire::flow::{ErrorKind, RequestId};
+use hmz_wire::flow::{ErrorKind, RequestId, method};
 use hmz_wire::shape::Contract;
 use hmz_wire::{Fault, line};
 use serde::Serialize;
@@ -40,16 +40,22 @@ pub fn refusal(id: &Value, why: &Fault) -> Vec<u8> {
 pub fn answer(
     blobs: &Blobs,
     id: &RequestId,
-    method: &str,
+    asked: &str,
     answered: Result<Value, Fault>,
 ) -> (Vec<u8>, Vec<String>) {
     let id = json!(id);
     let mut made = Vec::new();
     let room = (line::longest::FLOW - AROUND).saturating_sub(line::size(&id));
     let answered = answered.and_then(|mut result| {
-        made = blobs.fit(&mut result, Contract::flow().result(method), room, dumps);
+        // Calls handed out fit as they are, and name their own blobs: moved into another, those
+        // would be looked for by nobody.
+        if asked != method::WORKER_TAKE {
+            made = blobs.fit(&mut result, Contract::flow().result(asked), room, dumps);
+        }
         if line::size(&result) > room {
-            let why = format!("What {method} answers is too long for a line.");
+            // Nobody hears of these, and so nobody would close them.
+            made.drain(..).for_each(|id| blobs.close(&id));
+            let why = format!("What {asked} answers is too long for a line.");
             return Err(ErrorKind::TooLarge.fault(why));
         }
         Ok(result)

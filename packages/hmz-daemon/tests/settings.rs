@@ -1138,8 +1138,7 @@ fn a_change_waiting_for_the_settings_keeps_nobody_waiting() {
     let hand = "[workspaces.\"/gone\"]\nflow = \"x\"\n";
     std::fs::write(env.settings_toml(), hand).unwrap();
     let mut command = env.cmd();
-    // As on a machine with one processor.
-    command.env("TOKIO_WORKER_THREADS", "1");
+    common::processes::on_one_processor(&mut command);
     let _daemon = env.spawns(command);
     let mut client = RpcClient::connect(&env.sock());
     client.hello();

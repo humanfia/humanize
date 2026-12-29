@@ -34,12 +34,21 @@ impl Chat {
     /// Opens another conversation in place of one that is lost, and says whether the person
     /// stopped the turn that found it so, which is still open for that until this is over.
     pub(super) async fn renews(&self) -> (Renewed, bool) {
+        self.unless_stopped(self.goes_anew()).await
+    }
+
+    /// Opens a conversation for the turn that is open, which the person may stop meanwhile: what
+    /// that came to, None where it was given up, and whether they did.
+    pub(super) async fn unless_stopped<T>(
+        &self,
+        opens: impl Future<Output = T>,
+    ) -> (Option<T>, bool) {
         let turning = lock(&self.state).turning.clone();
-        let stops = turning.clone().unwrap_or_default();
+        let stops = turning.unwrap_or_default();
         let opened = tokio::select! {
             biased;
             () = stops.cancelled() => None,
-            opened = self.goes_anew() => Some(opened),
+            opened = opens => Some(opened),
         };
         let mut state = lock(&self.state);
         state.turning = None;

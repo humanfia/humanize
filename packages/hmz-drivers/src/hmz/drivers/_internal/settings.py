@@ -325,7 +325,7 @@ def changes(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
         change(held)
         held = _tomlable(held)
         _onto(kept, held)
-        atomic.writes(at, tomlkit.dumps(kept), mode=None if at.exists() else 0o600)
+        atomic.writes(at, tomlkit.dumps(kept))
     for one in fixed:
         _log.info("%s in %s", one, at)
     return held

@@ -21,7 +21,7 @@ every matched item 1-to-1, each a check of the name below:
 
 | Task | Runs | Selected when the change touched |
 | --- | --- | --- |
-| `static` | every pre-commit hook, the specs of `protocol/` through their validators, and the wheel and sdist of every PyPI package but `hmz-daemon` checked with `twine` | always |
+| `static` | every pre-commit hook, the specs of `protocol/` through their validators, the wheel and sdist of every PyPI package but `hmz-daemon` checked with `twine`, and [what the locks name](#dependencies) | always |
 | `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/` or `packages/hmz/pyproject.toml` |
 | `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui` | each pure/lightweight Python package's unit (and package-integration, for `hmz-cli`) tests | that package or what its tests import |
 | `hmz-web` | `hmz-web` Python unit tests, browser ES module tests (`node --test`), and vendored bundle verification (`pnpm build`) | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, or `protocol/daemon/openrpc.json` |
@@ -62,6 +62,35 @@ every filter against test imports). A change to `.github/scripts/ci-run-task.sh`
 touching 3,000+ files runs all PR checks. Every other file of `.github/scripts` is named in the filter
 of what it runs or of its tests, which the same test holds. `dispatch` fails if any suite lacks a filter or any
 filter lacks a suite.
+
+## Dependencies
+
+`static` runs `.github/scripts/dependencies.sh` in both workflows, which reads the locks, builds nothing,
+and holds them to `deny.toml` with [cargo-deny](https://embarkstudios.github.io/cargo-deny/):
+
+| What it looks at | On a pull request | Every night, on `release/*` and before a release |
+| --- | --- | --- |
+| the licence of each crate of `Cargo.lock`, that each is from crates.io, and that no version is `*` | fails | fails |
+| advisories on the crates, unmaintained ones among them, and versions that were yanked | warns | fails |
+| advisories on the packages of `uv.lock`, by `uv audit` | warns | fails |
+
+An advisory is published when it is, and is no fault of a pull request that was open that day: `main` turns
+red the night after, and a release waits. Then, by a pull request on `main`:
+
+- take a version without it: `cargo update -p <crate>`, or `uv lock --upgrade-package <package>`;
+- or, where there is none yet, or it does not reach this code, or the update has to wait, add a line to
+  `ignore` in `deny.toml`, with its id, a reason that somebody else can check, and what the line goes with.
+  For a Python package, that is `ignore` of `[tool.uv.audit]` in `pyproject.toml`, with the reason in a
+  comment.
+
+A line of `deny.toml` that nothing meets any more is warned of: delete it. The pnpm locks are left to
+Dependabot, whose alerts cover them.
+
+What a release is built with is held by hash as well: `release-build.sh toolchain` takes Zig and
+`cargo-zigbuild` from PyPI by `sha256`, so raise a version there together with its hashes, from
+`https://pypi.org/pypi/<name>/<version>/json`. The image of the container of `e2e/machines` is
+pulled by the digest in `tests/e2e/machines/Dockerfile`, which Dependabot raises. A swarm asks the registry
+for the tag itself, so its task may be of a newer one.
 
 ## `full-check.yml` (`dispatch` → `run` → `analyze`)
 
@@ -157,10 +186,15 @@ built from, and a run that hits a cache writes nothing:
 | the npm package pyright fetches | `uv.lock` |
 | the npm packages that validate `protocol/` | their versions, in `env` (`REDOCLY`, `ASYNCAPI`) |
 | the debug `coganchor`, `hmz-connector` and `hmz-daemon` the Linux integration tests run | the system, the workspace's Cargo files and the crates' sources; `debug-bins` (in `full-check.yml`, `dispatch`) warms them once on miss before matrix jobs restore them |
-| Rust's `target/` (`rust-cache`) | the workspace's lockfile and the toolchain |
+| Rust's `target/` (`rust-cache`) | the machine of `full-check.yml` that compiled it (`rust_cache_key`), the workspace's lockfile and the toolchain |
 | all 5 Landlock kernels | the kernel versions, `ci/kernel.config` and `ci/landlock-kernel-matrix.sh`; and, of a run that ended before all were built, how many there are: the next goes on from those |
 | pnpm's store | the `pnpm-lock.yaml` of `docs/`, `packages/hmz-desktop/` and `packages/hmz-web/` together; in `docs.yml`, that of `docs/` alone |
 | the docs' Chromium (`docs` task) | `docs/pnpm-lock.yaml` |
+
+All of them have 10 GB together, and past that GitHub drops what was read longest ago. Rust's `target/`
+is up to a gigabyte for each machine and uv's a quarter of one, so only runs on `main` write those: a
+pull request's check, or a run on another branch, reads what the machine that runs the same tasks
+compiled there, and compiles the workspace's own crates and what its lockfile changed.
 
 ## Following a failure
 
@@ -169,7 +203,7 @@ built from, and a run that hits a cache writes nothing:
   `uv run pytest packages/<pkg>/tests/integration`, or `uv run pytest tests/integration/test_<topic>_*.py`,
   or reproduce the exact CI command with `.github/scripts/ci-run-task.sh run <task>`.
 - `static` prints the diff each hook wants: run `uv run pre-commit run --all-files`, commit
-  what it changed, and push.
+  what it changed, and push. For the dependencies run `.github/scripts/dependencies.sh`.
 - `hmz-daemon`, `hmz-daemon/alone` and `hmz-daemon/differential` run between them what
   `cargo test -p hmz-wire -p hmz-daemon` runs. The first goes through `.github/scripts/side_by_side.py`:
   most of its test executables wait for processes, so several run at once, and each is printed whole
@@ -178,7 +212,9 @@ built from, and a run that hits a cache writes nothing:
   named in the last lines. Run one alone with `cargo test -p hmz-daemon --test <target>`. The second
   runs those named in `ALONE` of `ci-run-task.sh` one after another, once its lint is done: name a
   target there that holds a clock or a load to a bound, or that takes much longer than any other. The
-  third prints `DIFFERS` before each record that is not met; go through one alone with
+  third says first what of `protocol/daemon` no record holds (`covered.py` there: record a case of it,
+  or say in its `NEVER` why none can be had), and prints `DIFFERS` before each record that is not
+  met; go through one alone with
   `python3 packages/hmz-daemon/tests/differential --left golden <case>`. A process that a test
   leaves running fails any of them.
 - `gh pr checks --watch` follows a PR run, and `gh run view --log-failed` prints what failed. In

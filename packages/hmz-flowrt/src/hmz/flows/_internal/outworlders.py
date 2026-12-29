@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
 
 from hmz.flows.agents import HarnessKind, Permission
 from hmz.flows.errors import CapabilityNotGranted, SessionError, UnsupportedOperation
-from hmz.flows.hooks import OutworlderRunHookParams
 
 from . import link
 from .actors import checked_effort
@@ -25,7 +24,7 @@ if TYPE_CHECKING:
     import pydantic
 
     from hmz.flows.agents import Budget
-    from hmz.flows.hooks import OutworlderRunHookResult
+    from hmz.flows.hooks import OutworlderRunHookParams, OutworlderRunHookResult
 
     from .nodes import Call
     from .reflective import ReflectiveTool
@@ -304,6 +303,8 @@ class OutworlderView:
         hook = made.hook
         if hook is None:
             return away_answer(model)
+        from hmz.flows.hooks import OutworlderRunHookParams
+
         node = self._asking()
         owner = made.node or node
         assert session.conversation is not None  # noqa: S101 -- so by construction
@@ -334,6 +335,11 @@ class OutworlderView:
                 f"{self._role}: only an outworlder made with Outworlder.new() is "
                 "answered by a hook"
             )
+        if fn is not None:
+            # As for a hook of an agent.
+            from hmz.flows.hooks import OutworlderRunHookParams
+
+            del OutworlderRunHookParams
         if made.node is None:
             made.node = self.node or CALLING.get()
         made.hook = fn

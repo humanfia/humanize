@@ -43,7 +43,7 @@ Grammar rules:
 | `jump=<host>` | `ProxyJump` |
 | `option=<Keyword>=<value>` | Any keyword of `ssh_config`, as in `option=ServerAliveInterval=30` |
 
-Join parameters with `&`. They apply in the order given. If a host matches a `Host` entry in your SSH configuration, `ssh` resolves it on each connection. `ssh` always runs in batch mode: it never prompts for a password or accepts an unknown host key.
+Join parameters with `&`. They apply in the order given. In an option that takes several words, such as `UserKnownHostsFile`, a word that holds a space goes in single quotes. If a host matches a `Host` entry in your SSH configuration, `ssh` resolves it on each connection. `ssh` always runs in batch mode: it never prompts for a password or accepts an unknown host key.
 
 SSH and WSL start `hmz connector stdio` with the destination's login environment and `~/.local/bin` first on its `PATH`. Sh-family shells run a non-interactive login command. Csh and tcsh read their rc file and `.login` with `prompt` set, including for coganchor's native target PATH probe. A csh or tcsh profile can leave system utilities off `PATH` because the connector uses the destination's standard search path for its own setup. The connector sends login profile output to standard error. The client skips any SSH banner before the stdio sync line.
 
@@ -118,6 +118,7 @@ An untrusted session proves it holds one of the daemon's named secrets. Make the
 | Managed over | A trusted session only. Elsewhere: `Secrets are managed over a trusted route.` |
 | Unknown name | `There is no secret <name>.` |
 | Bad name | `<name> is not a secret name.` |
+| Unreadable `secrets.json` | No session is admitted, nothing is changed, and `hmz secret` fails and names the file |
 
 ### TLS with a secret
 
@@ -132,7 +133,7 @@ An untrusted session proves it holds one of the daemon's named secrets. Make the
 | Time | 30 seconds from the daemon taking the connection to a complete handshake, or it is closed |
 | At once | At most 64 handshakes; a connection beyond them is closed |
 
-A daemon that holds no matching secret refuses the handshake, and the client says `<name> did not accept this secret.` A session over a secret runs as the device named after that secret, and may do everything a session over a trusted carrier may, except manage secrets.
+A daemon that holds no matching secret refuses the handshake, and the client says `<name> did not accept this secret.` A session over a secret runs as the device named after that secret, and may do everything a session over a trusted carrier may, except manage secrets, and open or type into a terminal while `envs.paired_terminals` is not `true`.
 
 ## Lines
 

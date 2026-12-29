@@ -50,6 +50,84 @@ def test_attaching_opens_a_subscription_and_says_where_it_is(client: mock.Mock) 
     assert attached.events.sub == "s1"
 
 
+@pytest.mark.parametrize("data", [{"lost": True}, None])
+def test_attaching_as_a_host_closes_asks_again(
+    client: mock.Mock, monkeypatch: pytest.MonkeyPatch, data: dict[str, Any] | None
+) -> None:
+    """openrpc.json, `info.description`: refused with `lost` or without, nobody was taken on."""
+    monkeypatch.setattr("time.sleep", mock.Mock())
+    closed = Refused("this host has closed", code=409, data=data)
+    client.call.side_effect = [closed, _ATTACHED]
+
+    attached = Epics(client).attach("/w", slot="", replay=False)
+
+    assert attached.sub == "s1"
+    first, again = client.call.call_args_list
+    assert first == again
+    assert first.args == (
+        "epic.attach",
+        {"workspace": "/w", "slot": "", "replay": False},
+    )
+
+
+def test_a_host_that_closes_is_not_started_again_unless_asked_to_be(
+    client: mock.Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """openrpc.json, `hosts.status`: where no host is held, it is refused 404."""
+    monkeypatch.setattr("time.sleep", mock.Mock())
+    client.call.side_effect = [
+        {},
+        Refused("this host has closed", code=409, data={"lost": True}),
+        Refused("no runs are held in /w", code=404),
+    ]
+
+    with pytest.raises(Refused, match="no runs are held in /w"):
+        Epics(client).attach("/w", slot="", start=False)
+
+    assert [one.args for one in client.call.call_args_list] == [
+        ("hosts.status", {"workspace": "/w", "slot": ""}),
+        ("epic.attach", {"workspace": "/w", "slot": ""}),
+        ("hosts.status", {"workspace": "/w", "slot": ""}),
+    ]
+
+
+def test_attaching_where_hosts_go_on_closing_is_refused_after_a_few_tries(
+    client: mock.Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slept = mock.Mock()
+    monkeypatch.setattr("time.sleep", slept)
+    client.call.side_effect = Refused(
+        "this host has closed", code=409, data={"lost": True}
+    )
+
+    with pytest.raises(Refused, match=r"^this host has closed$") as refused:
+        Epics(client).attach("/w")
+
+    assert (refused.value.code, refused.value.data) == (409, {"lost": True})
+    assert client.call.call_count == 3
+    assert slept.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "why",
+    [
+        Refused("This epic has ended.", code=409),
+        Refused("this host has closed", code=503),
+        TimeoutError("no answer"),
+    ],
+)
+def test_an_attach_refused_for_anything_else_is_not_asked_again(
+    client: mock.Mock, why: Exception
+) -> None:
+    client.call.side_effect = why
+
+    with pytest.raises(type(why)) as refused:
+        Epics(client).attach("/w")
+
+    assert refused.value is why
+    client.call.assert_called_once()
+
+
 def test_each_call_is_asked_of_the_subscription(client: mock.Mock) -> None:
     attached = _attached(client)
 

@@ -83,6 +83,7 @@ filesystem:
     - "{settings:releases}"  # the same, for the news of releases
     - "{role:skill}/**"  # by git: a repository on this machine a role names a skill of, cloned
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # held, never read, while settings.toml is written
+    - "{settings:backup}/**"  # by git: a backup target that is a repository on this machine
   write:
     - "{route:tmpdir}/hmz-login.*"
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
@@ -102,6 +103,7 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/files/hmz.*/*  # a file carried over a session: an archive bundled, a trace gathered, the bytes a client writes
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache, and the builds of sdists it makes there
     - ${XDG_DATA_HOME}/uv/python/**  # by `uv`: a Python it downloads for a remote flow worker, there
+    - "{settings:backup}/**"  # by git: a backup target that is a repository on this machine
   create:
     - "{route:tmpdir}/hmz-login.*"
     - ${XDG_CONFIG_HOME}/hmz/**
@@ -119,6 +121,7 @@ filesystem:
     - "{env:path:ancestor}/"  # each directory missing above it, made by mkdir -p
     - "{env:path:parent}/.*.hmz-tmp"  # the temporary beside it
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
+    - "{settings:backup}/**"  # by git: a backup target that is a repository on this machine
   delete:
     - "{route:tmpdir}/hmz-login.*"
     - "{env:path:parent}/.*.hmz-tmp"  # that temporary, where it could not be renamed over the file
@@ -136,6 +139,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
     - "{workspace}/**"  # through a local env
+    - "{settings:backup}/**"  # by git: a backup target that is a repository on this machine
   tmpdir: true
 
 network:
@@ -180,7 +184,7 @@ network:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/ai-*.sock
     - unix://${XDG_RUNTIME_DIR}/hmz/ingress.sock  # local 0600 socket for untrusted connectors (`connector-tcp`, `connector-p2p`) after connector-side TLS-PSK termination and downgrade preamble (asyncapi.yaml `ingress`)
-    - unix://${XDG_RUNTIME_DIR}/hmz/flow-*.sock  # 0600: the callback socket of a flow worker on this machine, a runner's for an epic or this process's to ask what a flow declares
+    - unix://${XDG_RUNTIME_DIR}/hmz/flow-*.sock  # 0600: the callback socket of a flow worker on this machine, a runner's for an epic or this process's to ask what a flow declares, or of one started ahead
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock  # the same four, where the machine directory is there
     - unix://${TMPDIR}/hmz-{uid}/ai-*.sock
     - unix://${TMPDIR}/hmz-{uid}/ingress.sock
@@ -296,7 +300,7 @@ subprocess:
     - rm  # unlink that file on its destination; by a script: its temporary files, a temporary clone no longer wanted, and what a person removes in its panels
     - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination; by a script, _NPROCESSORS_ONLN: how many processors another machine has, where it has no nproc
     - hmz-daemon  # itself: the detached daemon, and each `runner`, in a session of its own
-    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, of a format 0 flow, for an epic or to ask what it declares; and `-Pc` or `-BPc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
+    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; `-Pm hmz.flows.worker`, for an epic, to ask what a flow declares, or ahead of either (REQ-DAEMON-072); and `-Pc` or `-BPc`, asking which release is installed now, and the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
     - "{plugin:exec}"  # the [exec].command of a format 1 env driver, harness driver or flow
     - "{plugin:setup}"  # the [exec].setup of a format 1 package, as it is installed, in the copy that is installed
     - "{env:argv}"  # in a `local` env: what a flow or a person runs there

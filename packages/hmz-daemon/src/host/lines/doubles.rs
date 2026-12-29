@@ -249,8 +249,8 @@ impl AgentSession for Seated {
         let moved = lock(&self.moved).clone();
         Some(moved.unwrap_or_else(|| placed("/work")))
     }
-    async fn natives(&self) -> Vec<NativeCommand> {
-        Vec::new()
+    async fn natives(&self) -> Result<Vec<NativeCommand>, Failure> {
+        Ok(Vec::new())
     }
     fn runs_at(&self) -> (String, String) {
         ("model".into(), "high".into())

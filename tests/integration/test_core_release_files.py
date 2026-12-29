@@ -169,6 +169,56 @@ def test_what_is_built_on_a_mac_runs_from_the_oldest_macos_there_is_a_wheel_for(
     )
 
 
+@pytest.mark.skipif(
+    sys.platform != "linux", reason="the script is of the programs for Linux"
+)
+def test_what_builds_a_linux_program_is_installed_by_hash(tmp_path: Path) -> None:
+    """A version alone is whatever PyPI says it is on the day of the release."""
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for tool, does in (
+        ("rustup", ":"),
+        ("sudo", ":"),
+        (
+            "uv",
+            'if [ "$1" = pip ]; then echo "$@" >"$SAID/told"; cat >"$SAID/given"; fi',
+        ),
+    ):
+        (tools / tool).write_text(f"#!/bin/sh\n{does}\n")
+        (tools / tool).chmod(0o755)
+
+    subprocess.run(
+        [SCRIPTS / "release-build.sh", "toolchain"],
+        env={
+            **os.environ,
+            "PATH": f"{tools}:{os.environ['PATH']}",
+            "SAID": str(tmp_path),
+            "TARGET": "x86_64-unknown-linux-musl",
+            "RUNNER_OS": "Linux",
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_PATH": str(tmp_path / "path"),
+        },
+        stdin=subprocess.DEVNULL,
+        check=True,
+        timeout=30,
+    )
+
+    told = (tmp_path / "told").read_text().split()
+    # Nothing by name on the command line, where no hash can be.
+    assert not [one for one in told if "==" in one]
+    assert "--require-hashes" in told
+    assert told[told.index("--only-binary") + 1] == ":all:"
+    assert told[told.index("-r") + 1] == "-"
+    given = (tmp_path / "given").read_text().replace("\\\n", " ").splitlines()
+    wanted = [one.split() for one in given if one.strip()]
+    assert {one[0].split("==")[0] for one in wanted} == {"cargo-zigbuild", "ziglang"}
+    for name, *hashes in wanted:
+        assert re.fullmatch(r"[\w-]+==[\d.]+", name)
+        assert hashes
+        for one in hashes:
+            assert re.fullmatch(r"--hash=sha256:[0-9a-f]{64}", one), name
+
+
 @pytest.mark.parametrize(
     ("job", "program"),
     [

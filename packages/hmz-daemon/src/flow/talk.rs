@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use hmz_wire::blob::Blobs;
+use hmz_wire::blob::{Blobs, names};
 use hmz_wire::flow::{
     ErrorKind, HandedOut, LONGEST_WAIT, PROTOCOL, RequestId, RpcCancelParams, WAIT, WorkerCall,
     WorkerDoneParams, WorkerTakeParams, method,
@@ -20,11 +20,12 @@ use tokio_util::sync::CancellationToken;
 use super::failing::fault;
 use super::rpc::{AROUND, Request, answer, dumps, read, refusal};
 pub use super::speaker::Speaker;
-use super::speaker::Unread;
+use super::speaker::{READING, Unread};
 use crate::seam::Failure;
 use crate::session::lock;
 
-/// The most bytes of blobs kept for one worker at once.
+/// The most bytes of blobs one worker may have kept at once, and the most of the answers to it that
+/// it has yet to read and close before it is refused what may bring more.
 const KEPT: u64 = 1 << 30;
 /// How many calls given up before they were read here are remembered, the newest: a call that was
 /// answered already may be among them, and never comes.
@@ -128,8 +129,13 @@ impl Drop for GivesUp<'_> {
 
 impl Talk {
     pub fn new() -> Arc<Self> {
+        Self::keeping(KEPT)
+    }
+
+    /// One that keeps so many bytes of blobs at most.
+    pub(super) fn keeping(most: u64) -> Arc<Self> {
         Arc::new(Self {
-            blobs: Blobs::new(KEPT),
+            blobs: Blobs::new(most),
             state: Mutex::default(),
             unread: Arc::default(),
             woken: Notify::new(),
@@ -230,8 +236,9 @@ impl Talk {
         };
         let room = line::longest::FLOW - 2 * AROUND;
         let shape = Contract::flow().params(method);
-        self.blobs.fit(&mut said["params"], shape, room, dumps);
+        let made = self.blobs.fit(&mut said["params"], shape, room, dumps);
         if line::size(&said["params"]) > room {
+            made.iter().for_each(|one| self.blobs.close(one));
             let why = unsaid(&format!("What {method} says is too long for a line."));
             self.answers(id.as_deref(), Err(why));
             return;
@@ -276,8 +283,13 @@ impl Talk {
             .iter()
             .position(|one| one.0.as_deref() == Some(id));
         if let Some(at) = queued {
-            state.queue.remove(at);
+            let given_up = state.queue.remove(at);
             state.asked.remove(id);
+            drop(state);
+            // The worker never hears of its blobs, and so would not close them.
+            for blob in given_up.iter().flat_map(|one| names(&one.1["params"])) {
+                self.blobs.close(&blob);
+            }
             return;
         }
         if let Some(asked) = state.asked.get_mut(id) {
@@ -357,6 +369,12 @@ impl Talk {
         Some(line)
     }
 
+    /// Lets go of the blobs an answer names that could not be written: nobody else would.
+    pub fn unheard(&self, line: &[u8]) {
+        let said = serde_json::from_slice(line).unwrap_or(Value::Null);
+        names(&said).iter().for_each(|id| self.blobs.close(id));
+    }
+
     /// A connection closed: the worker is gone where it is the one it takes its calls over, for
     /// how its process ended where it did.
     pub async fn hung_up(&self, speaker: &Speaker) {
@@ -393,19 +411,30 @@ impl Talk {
         (speaker, dispatch): (&Speaker, &dyn Dispatch),
     ) -> Result<Value, Fault> {
         match method {
-            method::WORKER_TAKE => return self.takes(read(params)?, speaker).await,
+            method::WORKER_TAKE => return self.takes(id, read(params)?, speaker).await,
             method::WORKER_DONE => return self.done(params),
             method::BLOB_CREATE | method::BLOB_WRITE | method::BLOB_READ | method::BLOB_CLOSE => {
                 return self.of_blobs(method, params);
             }
             _ => {}
         }
-        self.blobs
-            .restore(&mut params, Contract::flow().params(method))?;
+        let flow = Contract::flow();
+        // Before anything is done: refused after, what it brought would be lost. What gives back or
+        // only counts is never refused, nor what the worker reads nothing during: that names
+        // things, and holds nothing of theirs.
+        if !flow.result(method).is_short() && !flow.is_sync(method) {
+            self.blobs.room(READING).await?;
+        }
+        self.blobs.restore(&mut params, flow.params(method))?;
         dispatch.call(id, method, params, speaker).await
     }
 
-    async fn takes(&self, said: WorkerTakeParams, speaker: &Speaker) -> Result<Value, Fault> {
+    async fn takes(
+        &self,
+        id: &RequestId,
+        said: WorkerTakeParams,
+        speaker: &Speaker,
+    ) -> Result<Value, Fault> {
         if *self.fate.borrow() == Fate::Awaited && said.protocol != PROTOCOL {
             let why = format!(
                 "The worker speaks protocol {}, and this hmz speaks {PROTOCOL}.",
@@ -432,12 +461,15 @@ impl Talk {
             }
             first
         });
+        let around = json!({"calls": [], "stop": false});
+        let around = AROUND + line::size(&json!(id)) + line::size(&around);
+        let room = line::longest::FLOW.saturating_sub(around);
         let until = tokio::time::Instant::now() + Duration::from_secs(wait);
         loop {
             let woken = self.woken.notified();
             tokio::pin!(woken);
             woken.as_mut().enable();
-            if let Some(said) = self.hands_out() {
+            if let Some(said) = self.hands_out(room)? {
                 return Ok(said);
             }
             tokio::select! {
@@ -449,13 +481,18 @@ impl Talk {
         }
     }
 
-    /// What there is to answer a `worker.take` with now: as many calls as a line carries.
-    fn hands_out(&self) -> Option<Value> {
+    /// What there is to answer a `worker.take` with now: as many calls as there is room for, as
+    /// one taken out of the queue is never handed out again. Refused where there is none for the
+    /// first, which any `worker.take` has whose own id is not long.
+    fn hands_out(&self, mut room: usize) -> Result<Option<Value>, Fault> {
         let mut state = lock(&self.state);
-        let mut room = line::longest::FLOW - AROUND;
         let mut calls = Vec::new();
         while let Some((_, next)) = state.queue.front() {
             let size = line::size(next) + 1;
+            if size > room && calls.is_empty() {
+                let why = "The next call does not fit a line beside an id as long as this one.";
+                return Err(ErrorKind::TooLarge.fault(why));
+            }
             if size > room {
                 break;
             }
@@ -463,14 +500,14 @@ impl Talk {
             calls.extend(state.queue.pop_front().map(|one| one.1));
         }
         if !calls.is_empty() {
-            return Some(json!({"calls": calls, "stop": false}));
+            return Ok(Some(json!({"calls": calls, "stop": false})));
         }
         if state.stopping && state.asked.is_empty() {
             drop(state);
             self.fate.send_replace(Fate::Stopped);
-            return Some(json!({"calls": [], "stop": true}));
+            return Ok(Some(json!({"calls": [], "stop": true})));
         }
-        None
+        Ok(None)
     }
 
     fn done(&self, mut params: Value) -> Result<Value, Fault> {

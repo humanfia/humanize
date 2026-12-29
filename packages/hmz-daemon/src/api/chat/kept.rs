@@ -4,10 +4,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
+use tokio::sync::OwnedMutexGuard;
 
 use super::super::files::aside;
-use super::super::{Ask, DaemonApp, backups, workspace};
-use super::hosted;
+use super::super::{Ask, DaemonApp, Part, backups, workspace};
+use super::{Carrying, hosted};
 use crate::accounts::Accounts;
 use crate::aichan::reach::Held as Reaching;
 use crate::chat::rows::{TITLE, cut, detail, row};
@@ -85,22 +86,53 @@ async fn named(ask: &Ask) -> Result<(Arc<Had>, Stands), RpcError> {
     Ok((ask.app.part::<Shelf>().named(name)?, stands))
 }
 
-/// Writes a line of what a chat is set to, and answers its row read afresh.
-fn sets(ask: &Ask, story: &Had, stands: &Stands, said: Option<(&str, Value)>) -> RpcResult {
-    if let Some((key, value)) = said {
-        let mut line = Map::new();
-        line.insert(key.to_owned(), value);
-        note(&story.at, "set", line).map_err(|why| {
-            let why = format!(
-                "The record of chat {} cannot be written: {}.",
-                story.name(),
-                strerror(&why)
-            );
-            RpcError::new(503, why)
-        })?;
+/// The chats being set to something or deleted, each by one caller at a time: each finds what the
+/// one before it left, and none writes a record that is being removed. Apart from [`Carrying`],
+/// which is held for as long as a chat takes to be carried on.
+struct Setting(Carrying);
+
+impl Part for Setting {
+    fn new(app: &DaemonApp) -> Self {
+        Self(Carrying::new(app))
     }
-    let again = ask.app.part::<Shelf>().named(&story.name())?;
-    Ok(stands.row(&ask.app, &again))
+}
+
+/// Waits for the calls of [`Setting`] ahead of this one, unless it is given up meanwhile.
+async fn alone(ask: &Ask) -> Result<OwnedMutexGuard<()>, RpcError> {
+    let setting = ask.app.part::<Setting>();
+    tokio::select! {
+        biased;
+        alone = setting.0.alone(ask.text("chat")) => Ok(alone),
+        () = ask.cancelled.cancelled() => Err(RpcError::cancelled()),
+    }
+}
+
+/// Writes a line of what a chat is set to, and answers its row read afresh.
+///
+/// Whoever else writes the record is waited for, which may take long.
+async fn sets(
+    ask: Ask,
+    story: Arc<Had>,
+    stands: Stands,
+    said: Option<(&'static str, Value)>,
+) -> RpcResult {
+    aside(move || {
+        if let Some((key, value)) = said {
+            let mut line = Map::new();
+            line.insert(key.to_owned(), value);
+            note(&story.at, "set", line).map_err(|why| {
+                let why = format!(
+                    "The record of chat {} cannot be written: {}.",
+                    story.name(),
+                    strerror(&why)
+                );
+                RpcError::new(503, why)
+            })?;
+        }
+        let again = ask.app.part::<Shelf>().named(&story.name())?;
+        Ok(stands.row(&ask.app, &again))
+    })
+    .await
 }
 
 pub async fn list(ask: Ask) -> RpcResult {
@@ -148,13 +180,14 @@ pub async fn get(ask: Ask) -> RpcResult {
 }
 
 pub async fn rename(ask: Ask) -> RpcResult {
+    let _alone = alone(&ask).await?;
     let (story, stands) = named(&ask).await?;
     let title = ask.text("title").split_whitespace().collect::<Vec<_>>();
     let title = cut(&title.join(" "), TITLE);
     if title.is_empty() {
         return Err(RpcError::bad_request("A chat's title says something."));
     }
-    sets(&ask, &story, &stands, Some(("title", json!(title))))
+    sets(ask, story, stands, Some(("title", json!(title)))).await
 }
 
 pub async fn archive(ask: Ask) -> RpcResult {
@@ -166,9 +199,10 @@ pub async fn unarchive(ask: Ask) -> RpcResult {
 }
 
 async fn archives(ask: Ask, archived: bool) -> RpcResult {
+    let _alone = alone(&ask).await?;
     let (story, stands) = named(&ask).await?;
     let said = (story.archived != archived).then_some(("archived", json!(archived)));
-    sets(&ask, &story, &stands, said)
+    sets(ask, story, stands, said).await
 }
 
 /// Writes a chat no host holds as carried on by another agent; one a host holds was given it by
@@ -177,7 +211,7 @@ pub async fn agent(ask: Ask) -> RpcResult {
     let (story, stands) = named(&ask).await?;
     let name = story.name();
     if stands.of(&story).is_some() {
-        return sets(&ask, &story, &stands, None);
+        return sets(ask, story, stands, None).await;
     }
     // Not under a process that is no host, which reads its record as it opened it.
     if going(&story.at) {
@@ -190,7 +224,7 @@ pub async fn agent(ask: Ask) -> RpcResult {
     };
     let wanted = carried_as(&ask.app.places, now, ask.text("agent"))?;
     if wanted.spec() == now.spec() {
-        return sets(&ask, &story, &stands, None);
+        return sets(ask, story, stands, None).await;
     }
     let accounts = ask.app.part::<Accounts>();
     if let Some(harness) = accounts.known().named(&now.backend) {
@@ -200,7 +234,7 @@ pub async fn agent(ask: Ask) -> RpcResult {
         }
     }
     let said = json!([wanted.to_json()]);
-    sets(&ask, &story, &stands, Some(("agents", said)))
+    sets(ask, story, stands, Some(("agents", said))).await
 }
 
 pub async fn fork(ask: Ask) -> RpcResult {
@@ -231,18 +265,22 @@ pub async fn backup(ask: Ask) -> RpcResult {
 }
 
 pub async fn delete(ask: Ask) -> RpcResult {
+    let _alone = alone(&ask).await?;
     let (story, stands) = named(&ask).await?;
     let name = story.name();
     if stands.of(&story).is_some() || going(&story.at) {
         let why = format!("Chat {name} has a turn open; delete it once it is done.");
         return Err(RpcError::conflict(why));
     }
-    // A worktree it worked in is never removed.
-    std::fs::remove_dir_all(&story.at).map_err(|why| {
-        let why = strerror(&why);
-        RpcError::new(503, format!("Chat {name} cannot be deleted: {why}."))
-    })?;
-    let of = workspace::resolved(story.workspace.as_ref());
-    ask.app.hosts.sweeps(&of);
-    Ok(json!({}))
+    aside(move || {
+        // A worktree it worked in is never removed.
+        std::fs::remove_dir_all(&story.at).map_err(|why| {
+            let why = strerror(&why);
+            RpcError::new(503, format!("Chat {name} cannot be deleted: {why}."))
+        })?;
+        let of = workspace::resolved(story.workspace.as_ref());
+        ask.app.hosts.sweeps(&of);
+        Ok(json!({}))
+    })
+    .await
 }
