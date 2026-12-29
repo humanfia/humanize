@@ -43,6 +43,7 @@ SPELLINGS = [
     "ssh://box?User=a%20b",
     "ssh://box?User=a+b",
     "ssh://box?ProxyCommand=ssh%20-W%20%25h:%25p%20jump",
+    "ssh://box?IdentityFile=/a/id%20two&certificatefile=/a/id%20two&SendEnv=A%20B",
     "ssh://box?Opt=caf%C3%A9",
     "ssh://box?Opt=%C3",
     "ssh://box?Opt=x%zz",

@@ -46,6 +46,27 @@ _REUSE = ("-o", "ControlMaster=auto", "-o", "ControlPersist=120")
 #: and then renames it from.
 _CONTROL = 40 + 9 + 17
 
+#: The options whose value is one path or one name, which may hold a space. Of these ssh reads
+#: one word and refuses a second, so such a value goes in double quotes. No other does: ssh
+#: keeps the quotes of a command (`ProxyCommand`), and reads several words of a list (`SendEnv`,
+#: `LocalForward`, `UserKnownHostsFile`), where single quotes hold one word together.
+_ONE_WORD = frozenset(
+    (
+        "certificatefile",
+        "controlpath",
+        "forwardagent",
+        "hostkeyalias",
+        "identityagent",
+        "identityfile",
+        "pkcs11provider",
+        "revokedhostkeys",
+        "securitykeyprovider",
+        "tag",
+        "user",
+        "xauthlocation",
+    )
+)
+
 
 def flags(options: Sequence[tuple[str, str]]) -> tuple[str, ...]:
     """What `ssh` is told for a host's options, in the order they were written.
@@ -54,16 +75,17 @@ def flags(options: Sequence[tuple[str, str]]) -> tuple[str, ...]:
       options: `(KEYWORD, VALUE)` pairs, as a target or a route holds them.
 
     Returns:
-      `-F FILE` for the config file, and `-o KEYWORD=VALUE` for each of the rest -- the value
-      in double quotes where it has a space in it, which ssh would otherwise read as two.
+      `-F FILE` for the config file, and `-o KEYWORD=VALUE` for each of the rest -- one path
+      or name in double quotes where it has a space in it, which ssh would otherwise read as
+      two words, and any other value as it is written.
     """
     said: list[str] = []
     for key, value in options:
         if key == "F":
             said += ["-F", value]
         else:
-            quoted = f'"{value}"' if any(one.isspace() for one in value) else value
-            said += ["-o", f"{key}={quoted}"]
+            split = key.lower() in _ONE_WORD and any(one.isspace() for one in value)
+            said += ["-o", f'{key}="{value}"' if split else f"{key}={value}"]
     return tuple(said)
 
 

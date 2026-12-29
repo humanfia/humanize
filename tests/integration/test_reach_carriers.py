@@ -10,10 +10,12 @@ import contextlib
 import errno
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
 import time
+from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -230,6 +232,39 @@ def test_ssh_preserves_arguments_read_by_the_account_shell(
         said = road.run(["/bin/sh", "-c", r'printf "%s\0" "$@"', "sh", *words])
         assert said.returncode == 0, said.stderr
         assert said.stdout == b"".join(os.fsencode(word) + b"\0" for word in words)
+
+
+@pytest.mark.parametrize("package", ["cli", "coganchor", "sdk", "tui", "web"])
+@pytest.mark.parametrize(
+    ("key", "value", "read"),
+    [
+        ("IdentityFile", "/a/id two", "identityfile /a/id two"),
+        ("identityfile", "/a/id two", "identityfile /a/id two"),
+        ("CertificateFile", "/a/id two", "certificatefile /a/id two"),
+        ("IdentityAgent", "/a/an agent", "identityagent /a/an agent"),
+        ("ControlPath", "/a/a socket", "controlpath /a/a socket"),
+        ("RevokedHostKeys", "/a/no more", "revokedhostkeys /a/no more"),
+        ("XAuthLocation", "/an x/xauth", "xauthlocation /an x/xauth"),
+        ("User", "a b", "user a b"),
+        ("ProxyCommand", "nc gw 22", "proxycommand nc gw 22"),
+        ("SendEnv", "ONE TWO", "sendenv TWO"),
+        ("SetEnv", "ONE='a b' TWO=c", "setenv ONE=a b"),
+        ("LocalForward", "8080 there:80", "localforward 8080 [there]:80"),
+    ],
+)
+def test_ssh_reads_an_option_whose_value_holds_a_space_as_it_was_written(
+    package: str, key: str, value: str, read: str
+) -> None:
+    """The real `ssh -G` says how it read what it is told, and reaches nobody."""
+    ssh = import_module(f"hmz.{package}._internal.reach.ssh")
+    dump = subprocess.run(
+        ["ssh", "-F", "/dev/null", "-G", *ssh.flags(((key, value),)), "box"],
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert dump.returncode == 0, dump.stderr
+    assert read in dump.stdout.splitlines()
 
 
 def test_tcp_is_listened_on_and_dialed_untrusted() -> None:

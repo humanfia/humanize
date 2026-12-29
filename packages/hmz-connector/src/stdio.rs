@@ -30,6 +30,24 @@ use crate::settings;
 const BANNER: &[u8] = b"{\"hmz\":\"stdio/1\"}\n";
 const MAX_SECRET_LINE: usize = 4096;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(30);
+/// The ssh options whose value is one path or one name, which may hold a space. Of these ssh reads
+/// one word and refuses a second, so such a value goes in double quotes. No other does: ssh keeps
+/// the quotes of a command (`ProxyCommand`), and reads several words of a list (`SendEnv`,
+/// `LocalForward`, `UserKnownHostsFile`), where single quotes hold one word together.
+const ONE_WORD: [&str; 12] = [
+    "CertificateFile",
+    "ControlPath",
+    "ForwardAgent",
+    "HostKeyAlias",
+    "IdentityAgent",
+    "IdentityFile",
+    "PKCS11Provider",
+    "RevokedHostKeys",
+    "SecurityKeyProvider",
+    "Tag",
+    "User",
+    "XAuthLocation",
+];
 /// How long a session may take to end, from when its client was seen to leave until the other side
 /// has heard of it. A client kills a connector it told to end after five seconds.
 const LEAVING: Duration = Duration::from_secs(4);
@@ -471,7 +489,7 @@ async fn run_inner(
                 "-T",
             ]);
             for (k, v) in options {
-                cmd.args(["-o", &format!("{k}={v}")]);
+                cmd.args(["-o", &ssh_option(&k, &v)]);
             }
             if let Some(p) = port {
                 cmd.args(["-p", &p.to_string()]);
@@ -488,6 +506,16 @@ async fn run_inner(
             cmd.args(["--", "hmz", "connector", "stdio"]);
             run_child_proxy(cmd).await
         }
+    }
+}
+
+/// `KEYWORD=VALUE` as ssh reads it back: a route's value holds no double quote.
+fn ssh_option(keyword: &str, value: &str) -> String {
+    let one_word = ONE_WORD.iter().any(|one| one.eq_ignore_ascii_case(keyword));
+    if one_word && value.contains(char::is_whitespace) {
+        format!("{keyword}=\"{value}\"")
+    } else {
+        format!("{keyword}={value}")
     }
 }
 

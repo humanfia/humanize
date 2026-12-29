@@ -514,7 +514,50 @@
    "-o",
    "ControlPath=none",
    "-o",
-   "ProxyCommand=\"ssh -W %h:%p jump\"",
+   "ProxyCommand=ssh -W %h:%p jump",
+   "-T",
+   "-o",
+   "BatchMode=no",
+   "-o",
+   "ServerAliveInterval=30",
+   "box",
+   "exec prog 'a b' 'it'\"'\"'s'"
+  ]
+ },
+ {
+  "said": "ssh://box?IdentityFile=/a/id%20two&certificatefile=/a/id%20two&SendEnv=A%20B",
+  "describe": "ssh://box?IdentityFile=/a/id%20two&certificatefile=/a/id%20two&SendEnv=A%20B",
+  "scheme": "ssh",
+  "host": "box",
+  "port": 0,
+  "path": "",
+  "options": [
+   [
+    "IdentityFile",
+    "/a/id two"
+   ],
+   [
+    "certificatefile",
+    "/a/id two"
+   ],
+   [
+    "SendEnv",
+    "A B"
+   ]
+  ],
+  "cache": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz",
+  "mirrors": "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors",
+  "owned": false,
+  "line": [
+   "ssh",
+   "-o",
+   "ControlPath=none",
+   "-o",
+   "IdentityFile=\"/a/id two\"",
+   "-o",
+   "certificatefile=\"/a/id two\"",
+   "-o",
+   "SendEnv=A B",
    "-T",
    "-o",
    "BatchMode=no",

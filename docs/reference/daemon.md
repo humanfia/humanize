@@ -43,7 +43,7 @@ Grammar rules:
 | `jump=<host>` | `ProxyJump` |
 | `option=<Keyword>=<value>` | Any keyword of `ssh_config`, as in `option=ServerAliveInterval=30` |
 
-Join parameters with `&`. They apply in the order given. If a host matches a `Host` entry in your SSH configuration, `ssh` resolves it on each connection. `ssh` always runs in batch mode: it never prompts for a password or accepts an unknown host key.
+Join parameters with `&`. They apply in the order given. In an option that takes several words, such as `UserKnownHostsFile`, a word that holds a space goes in single quotes. If a host matches a `Host` entry in your SSH configuration, `ssh` resolves it on each connection. `ssh` always runs in batch mode: it never prompts for a password or accepts an unknown host key.
 
 SSH and WSL start `hmz connector stdio` with the destination's login environment and `~/.local/bin` first on its `PATH`. Sh-family shells run a non-interactive login command. Csh and tcsh read their rc file and `.login` with `prompt` set, including for coganchor's native target PATH probe. A csh or tcsh profile can leave system utilities off `PATH` because the connector uses the destination's standard search path for its own setup. The connector sends login profile output to standard error. The client skips any SSH banner before the stdio sync line.
 
