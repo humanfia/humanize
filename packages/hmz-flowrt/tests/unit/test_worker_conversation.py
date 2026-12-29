@@ -696,7 +696,7 @@ except asyncio.CancelledError:
         if not crossed:
             crossed.append(ask.method)
             assert ask.cancelled.wait(30)
-        return daemon._blobs(ask.method, ask.params)  # noqa: SLF001 -- as it does itself
+        return daemon.on_blob(ask.method, ask.params)
 
     with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
         daemon.on["env.exec"] = lambda _: {
