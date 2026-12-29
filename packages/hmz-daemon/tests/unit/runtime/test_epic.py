@@ -252,6 +252,32 @@ def test_a_run_picked_up_goes_on_from_a_copy_of_the_journal_and_what_its_line_sp
     ]
 
 
+def test_the_records_and_the_journal_of_an_epic_are_its_users_alone(
+    workspace: Path,
+) -> None:
+    """They hold what the run was asked and did, whatever the umask leaves of a new file."""
+    was = os.umask(0)
+    try:
+        first = _ran(workspace)
+        second = _picks_up(workspace, first)
+        with Epic("outer", "t", workspace) as outer:
+            outer.called("inner", "do a part").ended()
+        with Epic("", "hi", workspace, kind="chat", agents=[ASSISTANT]) as chat:
+            _conversed(chat)
+        forked = epic.forked(chat.path)
+        adopted = epic.adopted(workspace, ASSISTANT, "s2", {})
+    finally:
+        os.umask(was)
+
+    made = [first.journal, first.resume, second.journal, second.resume]
+    made += [*outer.path.glob("*.jsonl"), chat.journal]
+    made += [forked / CHATTED, adopted / CHATTED]
+    assert len(made) == 9
+    assert {one: one.stat().st_mode & 0o7777 for one in made} == dict.fromkeys(
+        made, 0o600
+    )
+
+
 def test_a_line_says_its_spend_is_counted_under_the_rule_only_where_every_epic_did(
     workspace: Path,
 ) -> None:

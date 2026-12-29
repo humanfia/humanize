@@ -7,7 +7,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # uv, which brings the Python the tests run under.
-COPY --from=ghcr.io/astral-sh/uv:0.12 /uv /uvx /usr/local/bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /uvx /usr/local/bin/
 ENV UV_PYTHON=3.13 \
     UV_LINK_MODE=copy \
     UV_PROJECT_ENVIRONMENT=/venv \
