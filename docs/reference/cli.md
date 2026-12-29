@@ -64,7 +64,7 @@ python -m hmz ...
 
 `hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell; see [hmz help](#hmz-help). No option has an environment-variable equivalent; the setting [`releases`](settings.md) changes where `hmz update` looks.
 
-`tui`, `run`, `web`, `connector stdio`, `serve` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. `migrate`, `update`, `help`, `ctl status` and `ctl stop` do not, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--target <name>` for another machine's daemon.
+`tui`, `run`, `web`, `connector stdio`, `serve`, `update` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. The first of them on a machine fetches `hmz-daemon` before that, as [`hmz update --programs`](#hmz-update) does, and ends as where the daemon cannot be reached if it cannot be fetched. `migrate`, `help`, `ctl status` and `ctl stop` do not start one, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--target <name>` for another machine's daemon.
 
 When the terminal interface closes, it waits up to 15 seconds for queued backups.
 
@@ -76,7 +76,7 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | `1` | Execution failed: the daemon refused, or is incompatible with `tui`, `run` or `web`, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, a socket could not be listened on, the daemon `serve` started ended by itself, a connector of `serve` could not be run, or `ctl stop` found no daemon running. |
 | `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. |
 | `3` | `tui`, `run`, `web` or a [declared command](#declared-commands) could not reach the daemon, or got no answer in time, `ctl status` found none running, `ctl status` or `ctl stop` got no answer, or `ctl stop` saw it still running after 5 seconds. |
-| `4` | A part of Humanize the command needs is not installed: `hmz-daemon`, `hmz-connector`, or the extra of `tui` or `web`. |
+| `4` | A part of Humanize the command needs is not there: `hmz-daemon` for `ctl`, `serve` or `service install`, `hmz-connector`, or the extra of `tui` or `web`. |
 | `126` | `coganchor internal fence` could not put the fence up. |
 | `127` | A turn under `--native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
 | `129` | `run` or `chat` ended on SIGHUP. |
@@ -271,12 +271,12 @@ hmz ctl runners [--running] [--target NAME] [--json]
 
 | Subcommand | What it does |
 | --- | --- |
-| `run` | Runs `hmz-daemon` in the foreground until SIGINT or SIGTERM. SIGHUP is ignored, so closing the terminal does not stop it. Exits 1 if a daemon already runs. |
+| `run` | Runs `hmz-daemon` in the foreground until SIGINT or SIGTERM, fetching it first where it is not there. SIGHUP is ignored, so closing the terminal does not stop it. Exits 1 if a daemon already runs. |
 | `status` | Prints `running (pid <pid>) at <socket>`, then the daemon's version, its other socket and how many hosts it has, and exits 0. Prints `not running (<socket>)` and exits 3 where none runs, and exits 3 with a line on stderr where one is there and does not answer. |
 | `stop` | Asks the daemon to stop. The hosts it started go on, and the next daemon takes them over. Exits 1 where none runs, and 3 where it still runs after 5 seconds. |
 | `runners` | Lists the daemon's hosts, or with `--running` those running an epic. `-t`, `--target` asks the daemon kept under `NAME`. |
 
-Each needs the `hmz-daemon` program, which the `hmz-daemon` package carries, and exits 4 where it is not installed. See [The daemon](../user/daemon.md).
+Each needs the `hmz-daemon` of the same release as `hmz`, which `run` alone [fetches](#hmz-update), and exits 4 where there is none. See [The daemon](../user/daemon.md).
 
 ## hmz serve
 
@@ -286,7 +286,7 @@ Run the daemon and the network connectors in the foreground, until SIGINT or SIG
 hmz serve [--listen SPEC]...
 ```
 
-Starts the daemon where none runs, or once the one that does ends, and one connector for each listener of the setting [`listen`](settings.md) and each `--listen`. As a listener opens, prints `hmz serve: listening on <route>`. SIGHUP is ignored. A connector that ends by itself is started again after 1 second, and after twice as long each time it does so again, up to 60 seconds. If the daemon it started ends, or a connector cannot be run, such as one downloaded for another platform, `hmz serve` stops the rest and exits 1.
+Starts the daemon where none runs, or once the one that does ends, [fetching](#hmz-update) `hmz-daemon` first where it is not there, and one connector for each listener of the setting [`listen`](settings.md) and each `--listen`. As a listener opens, prints `hmz serve: listening on <route>`. SIGHUP is ignored. A connector that ends by itself is started again after 1 second, and after twice as long each time it does so again, up to 60 seconds. If the daemon it started ends, or a connector cannot be run, such as one downloaded for another platform, `hmz serve` stops the rest and exits 1. It exits 4 where `hmz-daemon` is not there and cannot be fetched.
 
 | Listener spec | Meaning |
 | --- | --- |
@@ -307,7 +307,7 @@ hmz service status [--json]
 
 | Subcommand | What it does |
 | --- | --- |
-| `install` | Installs and starts the service, or on Linux restarts one that runs as an earlier unit had it. Prints `hmz service: installed <path>`. Exits 4 without writing anything where `hmz-daemon` is not found from the environment `hmz` runs in, and 1 on any other system or where no executable `hmz` is found for the service to run. |
+| `install` | Installs and starts the service, or on Linux restarts one that runs as an earlier unit had it. Prints `hmz service: installed <path>`. [Fetches](#hmz-update) `hmz-daemon` first where it is not there, and exits 4 without installing anything where it cannot. Exits 1 on any other system or where no executable `hmz` is found for the service to run. |
 | `uninstall` | Stops and removes the service at the manager's current path. Prints `hmz service: uninstalled <path>`. Exits 1 if none is installed there. An earlier systemd unit at a different path stays available for cleanup through `hmz migrate`. |
 | `status` | Prints whether the service is installed, active and enabled, its process ID where it runs, and its file. Exits 1 where the service manager does not say. |
 
@@ -351,12 +351,19 @@ Update this installation to the newest PyPI release using its original installer
 
 ```text
 hmz update [--json]
+hmz update --programs [--json]
 ```
+
+After an update, and where `hmz` already is the newest release, it also fetches the programs of the installed release where they are not there: `hmz-daemon`, and the builds of `coganchor` it uses. They come from that release on GitHub, are checked against the SHA-256 that `hmz` was released with, and are put in `~/.local/share/hmz/programs/<version>/` (under `$XDG_DATA_HOME` where it is set). Those of every other release but the one fetched last before are removed then. An archive of the release that you unpack there yourself is used as it is.
+
+`--programs` does that alone: it updates nothing and asks no daemon.
 
 | Result | Output | Exit |
 | --- | --- | --- |
 | Already current | `hmz <version> is the newest release` | `0` |
 | Updated | `Updated hmz to <new>` | `0` |
+| `--programs`, with the programs there or fetched | `The programs of hmz <version> are in <folder>` | `0` |
+| The programs could not be fetched, or there are none for this machine or for a source checkout | A line starting `hmz update: ` on stderr, which names the archive and the folder to unpack it into. | `1` |
 | Run from source, installed from a URL, installer missing or failed, files missing afterwards | A line starting `hmz update: ` on stderr. | `1` |
 | Daemon not reached | A line starting `hmz update: ` on stderr. | `3` |
 
@@ -368,6 +375,14 @@ With `--json`, an update and an install already current are each one object:
 | `current` | string | The release installed now: `previous` where nothing changed. |
 | `updated` | boolean | Whether a newer release was installed. |
 | `installer` | string | What installs `hmz` here: `uv tool`, `pipx`, `pip` or `uv pip`. |
+
+and `--programs --json` is this one:
+
+| `--json` field | Type | What it holds |
+| --- | --- | --- |
+| `version` | string | The release the programs are of, as its tag says it: `0.6.0-beta.1`. |
+| `path` | string | The folder they are in. |
+| `fetched` | boolean | Whether they were fetched now, rather than there already. |
 
 The newest release is the one this machine's daemon has learned, which it starts where none runs: the daemon asks PyPI, or the URL or file the setting [`releases`](settings.md) names, at most once a day, and before it answers where it never learned one. If that setting is `false` or empty, the daemon knows of no newer release and the command changes nothing.
 

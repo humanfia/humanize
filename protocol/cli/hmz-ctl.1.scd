@@ -23,9 +23,9 @@ standalone network connectors, and _MDIR_/ai-\*.sock for Ai-chan) and opens zero
 public network listeners. To expose the control plane over TCP or P2P, run
 *hmz serve* or standalone connectors via *hmz connector*.
 
-*hmz ctl* is provided by the *hmz-daemon* package. Where *hmz-daemon* is not
-installed, *hmz ctl* writes an actionable install hint to standard error and
-exits 4.
+*hmz ctl* runs the *hmz-daemon* of its own release, which *run* fetches where it
+is not there (see *hmz-update*(1)). Where there is none, *hmz ctl* writes an
+actionable install hint to standard error and exits 4.
 
 *run*
 	Runs the Unix-only control plane in the foreground until *SIGINT* or
@@ -78,7 +78,7 @@ exits 4.
 	not a directory of this user's that nobody else can write.
 
 *4*
-	The *hmz-daemon* package is not installed.
+	There is no *hmz-daemon* of this release, and it could not be fetched.
 
 *130*
 	Interrupted.

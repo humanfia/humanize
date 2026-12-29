@@ -99,6 +99,10 @@ class _World:
         self.after = "0.3.0"
         self.mends = ""
         self.exits = 0
+        #: Why the release that is installed could not fetch its programs, and each time it was
+        #: asked to, with what it was told.
+        self.unfetched = ""
+        self.fetched: list[list[str]] = []
         self.daemon: dict[str, Any] = {}
         self.listening = True
         self.newer: str | OSError = "0.3.0"
@@ -140,6 +144,9 @@ class _World:
         raise PackageNotFoundError(name)
 
     def _run(self, line: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
+        if line[1] == "-Pc" and "programs" in line[2]:
+            self.fetched.append(line[3:])
+            return subprocess.CompletedProcess(line, 0, self.unfetched, "")
         if line[0] == sys.executable and line[1] == "-Pc":
             return subprocess.CompletedProcess(
                 line, 0, f"{self.after}\n{self.mends}", ""
@@ -344,6 +351,35 @@ def test_an_install_with_files_lost_is_said_with_what_mends_it(
     said = capsys.readouterr()
     assert "Updated" not in said.out
     assert f"put them back with: {world.mends}" in said.err
+
+
+@pytest.mark.parametrize("given", [[], ["-q"], ["--json"]])
+def test_the_release_installed_fetches_its_programs(
+    given: list[str], world: _World, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """hmz-update(1): after an update, those of the installed release are fetched."""
+    (tmp_path / "uv-receipt.toml").touch()
+    assert main(["update", *given]) == 0
+    assert world.fetched == [["quiet"] if given else []]
+    capsys.readouterr()
+    world.unfetched = "no such archive\n"
+    assert main(["update", *given]) == 1
+    said = capsys.readouterr()
+    told = "hmz is at 0.3.0 now, but no such archive"
+    if "--json" in given:
+        assert json.loads(said.out) == {"error": {"code": 0, "message": told}}
+    else:
+        assert said.err == f"hmz update: {told}\n"
+
+
+@pytest.mark.parametrize("fault", ["exits", "after", "mends"])
+def test_an_update_that_did_not_complete_fetches_nothing(
+    fault: str, world: _World, tmp_path: Path
+) -> None:
+    (tmp_path / "uv-receipt.toml").touch()
+    setattr(world, fault, 2 if fault == "exits" else "0.2.0")
+    assert main(["update"]) == 1
+    assert world.fetched == []
 
 
 def test_the_daemon_running_the_old_release_is_said(

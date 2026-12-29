@@ -24,8 +24,8 @@ hmz-service - install, uninstall, or inspect the OS login service
 	usable). Writes *hmz service: installed* _PATH_ to standard output (or a
 	JSON object under *--json*). Refused on unsupported operating systems, when
 	a location cannot be represented in the service definition, when no
-	executable *hmz* is found, or when the service manager fails. Exits 4 if
-	*hmz-daemon* is not installed in the invoking environment.
+	executable *hmz* is found, or when the service manager fails. Fetches the
+	*hmz-daemon* of its release where it is not there, and exits 4 if it cannot.
 
 *uninstall*
 	Stops, disables and removes the login service and writes
@@ -64,7 +64,8 @@ hmz-service - install, uninstall, or inspect the OS login service
 	Usage error.
 
 *4*
-	*install*: *hmz-daemon* is not installed.
+	*install*: There is no *hmz-daemon* of this release, and it could not be
+	fetched.
 
 *130*
 	Interrupted.

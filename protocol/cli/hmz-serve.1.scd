@@ -72,7 +72,8 @@ empty and relative *PATH* entries and preserving explicit XDG storage variables
 	Usage error.
 
 *4*
-	Required controller or connector package is not installed.
+	There is no *hmz-daemon* of this release and it could not be fetched, or a
+	required connector is not installed.
 
 *130*
 	Interrupted.

@@ -80,11 +80,14 @@ def _list(argv: list[str]) -> int:
     return DONE
 
 
-def _unstarted() -> str | None:
+def _unstarted(*, quiet: bool) -> str | None:
     """Has this machine's controller run, started where none is; why it does not, or None."""
     from hmz.cli._internal.reach import local
 
+    from . import programs
+
     try:
+        programs.brings(quiet=quiet)
         local.start()
     except OSError as why:
         # One of an older Humanize is there, and what it answers is between it and the client.
@@ -143,13 +146,18 @@ def connector(argv: list[str]) -> int:
     if binary is None:
         return missing_connector(f"connector {kind}", as_json="--json" in rest)
 
+    quiet = any(one in rest for one in ("-q", "--quiet"))
     rest = _passed_on(rest)
     env = dict(os.environ)
     if not env.get("HMZ_PYTHON"):
         env["HMZ_PYTHON_FOUND"] = sys.executable
     argv_exec = [str(binary), kind, *rest]
     try:
-        if kind == "stdio" and rest in _HERE and (why := _unstarted()) is not None:
+        if (
+            kind == "stdio"
+            and rest in _HERE
+            and (why := _unstarted(quiet=quiet)) is not None
+        ):
             print(f"hmz: the daemon cannot be reached: {why}", file=sys.stderr)
             return REFUSED
         if os.name == "posix":

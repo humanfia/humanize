@@ -176,6 +176,7 @@ def test_doctor_json_reports_checks(capsys: pytest.CaptureFixture[str]) -> None:
         "storage",
         "settings",
         "sockets",
+        "daemon",
         "coganchor",
         "service",
         "controller",

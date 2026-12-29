@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from typing import cast
 
 from hmz.cli._internal.reach import connector as connector_bin
-from hmz.cli._internal.reach import daemon as daemon_bin
 
+from . import programs
 from .connector import missing_connector
 from .ctl import missing_daemon
 from .parsing import Parser
@@ -270,7 +270,10 @@ def serve(argv: list[str]) -> int:
         print(f"hmz serve: {why}", file=sys.stderr)
         return REFUSED
     if watched is None:
-        daemon_path = daemon_bin.found()
+        try:
+            daemon_path = programs.daemon(quiet=args.quiet)
+        except programs.Unfetched as why:
+            return missing_daemon("serve", why=why)
         if daemon_path is None:
             return missing_daemon("serve")
         children.append(_Child(name="ctl", argv=[str(daemon_path), "run"]))
@@ -284,11 +287,14 @@ def serve(argv: list[str]) -> int:
             children.append(_Child(name=f"connector-{kind}", argv=cmd))
 
     looks, refused = 0.0, False
-    stopping = False
+    stopping = fetching = False
 
     def _stop(_signum: int, _frame: object) -> None:
         nonlocal stopping
         stopping = True
+        if fetching:
+            # Which nothing else would cut short, for as long as it takes.
+            raise KeyboardInterrupt
 
     old_int = signal.getsignal(signal.SIGINT)
     old_term = signal.getsignal(signal.SIGTERM)
@@ -319,7 +325,13 @@ def serve(argv: list[str]) -> int:
                         file=sys.stderr,
                     )
                 watched = None
-                daemon_path = daemon_bin.found()
+                fetching = True
+                try:
+                    daemon_path = programs.daemon(quiet=args.quiet)
+                except programs.Unfetched as why:
+                    return missing_daemon("serve", why=why)
+                finally:
+                    fetching = False
                 if daemon_path is None:
                     return missing_daemon("serve")
                 # Not at once: its record goes before its hold on this machine does.

@@ -417,8 +417,21 @@ class Call:
           OSError: If it cannot be reached.
         """
         if self._client is None:
-            self._client = reach(self.target)
+            self._client = self.reaches(self.target)
         return self._client
+
+    def reaches(self, daemon: str) -> Client:
+        """As :func:`reach` does, the program of this machine's daemon fetched where it is wanted.
+
+        Raises:
+          OSError: If it cannot be reached.
+          hmz.sdk.Refused: If nothing is kept under that name.
+        """
+        if daemon in ("", "local"):
+            from . import programs
+
+            programs.brings(quiet=self.quiet or self.json)
+        return reach(daemon)
 
     def answers(self, document: Mapping[str, Any], lines: Iterable[str] = ()) -> None:
         """Says what the command found: the document under `--json`, the lines without.

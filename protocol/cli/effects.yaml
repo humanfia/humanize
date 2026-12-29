@@ -35,7 +35,7 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone
     - ${TMPDIR}/hmz-ssh-{uid}/  # the same
     - /tmp/hmz-ssh-{uid}/  # the same
-    - "{tls:ca}"  # by sentry-sdk, for a report
+    - "{tls:ca}"  # by sentry-sdk, for a report; and to fetch the programs of its release
     - ${CLIENT_CERT_FILE}  # the same
     - ${CLIENT_KEY_FILE}
     - "{home:earlier}/"  # `hmz migrate`, and the check for it as hmz starts: what an earlier home holds
@@ -96,6 +96,7 @@ filesystem:
     - "${HOME}/Library/Application Support/.hmz-migrate-*{,/**}"  # `hmz migrate`, on macOS: the same, of the desktop app's data
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `hmz migrate`, where there is none: the earlier settings, converted
     - "${XDG_DATA_HOME}{,/hmz}/"  # `hmz migrate`; and parent directories
+    - "${XDG_DATA_HOME}/hmz/programs/**"  # the programs of its own release, first beside where they are put
     - "${XDG_DATA_HOME}/hmz/{ai,flows,flowverses,identity,providers}{,/**}"  # `hmz migrate`, each where there is none: the earlier one
     - "${XDG_DATA_HOME}/hmz/{chats,epics}{,/**}"  # `hmz migrate`: each earlier chat and run that is not there
     - "${XDG_STATE_HOME}/hmz/{history.jsonl,litellm,web-port}{,/**}"  # `hmz migrate`, each where there is none: the earlier one
@@ -114,6 +115,7 @@ filesystem:
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `hmz service uninstall`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # where writing it fails
+    - "${XDG_DATA_HOME}/hmz/programs/**"  # those of earlier releases, and what a fetch that did not end well left
     - ${XDG_STATE_HOME}/hmz/.migration.json.*.new  # `hmz migrate`, and the check for it as hmz starts: where writing it fails, or a killed one left it
     - "${XDG_CONFIG_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`: once what is in it is in place, or could not be
     - "${XDG_DATA_HOME}/hmz/.hmz-migrate-*{,/**}"  # `hmz migrate`: the same
@@ -137,7 +139,8 @@ network:
     - tcp://{route:host}:{route:port}  # TLS 1.3, the target's secret as external PSK
     - ssh://{route:host}:*  # an ssh route; probe; bootstrap
     - https://astral.sh:443/uv/0.13.17/install.sh  # fetched by the ssh host when bootstrapping hmz
-    - "https://{proxy:url}"  # by sentry-sdk, for a report
+    - https://github.com:443/humanfia/humanize/releases/download/*  # the programs of its own release, and where GitHub redirects them; also fetched by the ssh host when bootstrapping hmz
+    - "https://{proxy:url}"  # by sentry-sdk, for a report; and to fetch the programs of its release
     - "http://{proxy:url}"
   listen: []
 
@@ -164,12 +167,12 @@ env:
     - TERM_PROGRAM
     - LC_TERMINAL
     # dynamic env var pattern: {arg:var} # the variable `--env NAME[=VAR]` of `hmz account add` and `correct` names
-    - HTTP_PROXY  # by Python's urllib, for sentry-sdk: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
+    - HTTP_PROXY  # by Python's urllib, for sentry-sdk and to fetch the programs of its release: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
     - HTTPS_PROXY
     - ALL_PROXY
     - NO_PROXY
     - REQUEST_METHOD
-    - SSL_CERT_FILE  # by sentry-sdk
+    - SSL_CERT_FILE  # by sentry-sdk, and to fetch the programs of its release
     - REQUESTS_CA_BUNDLE  # the same, where SSL_CERT_FILE is not set
     - CLIENT_CERT_FILE  # by sentry-sdk: a certificate of its own to show, and the key of it
     - CLIENT_KEY_FILE
