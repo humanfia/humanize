@@ -567,3 +567,34 @@ def test_an_endpoint_that_is_not_http_asks_the_cli(
     monkeypatch.setenv("GROK_XAI_API_BASE_URL", "file:///etc")
     assert [one.name for one in models.ask("grok")] == ["grok-shipped"]
     assert endpoint.sent == []
+
+
+@pytest.mark.parametrize(
+    ("host", "here"),
+    [
+        ("localhost", True),
+        ("LocalHost", True),
+        ("localhost.", True),
+        ("api.localhost", True),
+        ("127.0.0.1", True),
+        ("127.8.8.8", True),
+        ("127.1", True),
+        ("2130706433", True),
+        ("::1", True),
+        ("::ffff:127.0.0.1", True),
+        ("0.0.0.0", True),  # noqa: S104 -- no address is bound
+        ("::", True),
+        ("", False),
+        ("notlocalhost", False),
+        ("localhost.example", False),
+        ("127.0.0.1.example", False),
+        ("gw.example", False),
+        ("10.0.0.1", False),
+        ("::ffff:10.0.0.1", False),
+        ("münchen.example", False),
+    ],
+)
+def test_a_host_of_this_machine_is_known_however_it_is_spelled(
+    host: str, here: bool
+) -> None:
+    assert models.on_this_machine(host) is here

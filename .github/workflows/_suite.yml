@@ -171,6 +171,7 @@ jobs:
               - Cargo.lock
               - protocol/coganchor/openrpc.json
               - tests/support/doubles_anchor.py
+              - tests/support/loopback.py
             pkg-hmz-connector-p2p:
               - *shared
               - packages/hmz-core/src/hmz/{reach,rpc,trust}/**
@@ -203,6 +204,7 @@ jobs:
               - tests/support/litellm_calls.py
               - tests/support/doubles_agents.py
               - tests/support/doubles_anchor.py
+              - tests/support/loopback.py
             integration-agents:
               - *shared
               - *kernel
