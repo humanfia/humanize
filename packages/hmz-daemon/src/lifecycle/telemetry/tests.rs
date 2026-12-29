@@ -140,7 +140,7 @@ RuntimeError: "#;
     // The one thing said of the run, and nothing for what had nothing to say.
     assert_eq!(report.len(), 5);
     assert_eq!(report[3]["filename"], "flow.yaml");
-    let about: Value = serde_yaml_ng::from_str(report[4].as_str().unwrap()).unwrap();
+    let about: Value = crate::yaml::read(report[4].as_str().unwrap()).unwrap();
     let cut = format!("{}…", "x".repeat(500));
     let plain = json!({"flow": "ralph", "at": "~/work", "keys": ["…", 3], "~": [cut]});
     assert_eq!(about, plain);

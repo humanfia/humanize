@@ -106,7 +106,7 @@ fn offered(
     running: &BTreeSet<String>,
     mut hers: HashSet<String>,
 ) -> Value {
-    hers.extend(of_hers(places));
+    hers.extend(super::runs::hers(places));
     let mut had = ran(&places.epics_dir(), JOURNAL, &hers);
     had.extend(ran(&places.chats_dir(), CHATTED, &hers));
     had.sort_by(|one, other| other.began.cmp(&one.began));
@@ -140,26 +140,6 @@ fn offered(
     };
     let all: Vec<Value> = order.into_iter().map(entry).collect();
     json!({ "here": here, "workspaces": all })
-}
-
-/// The epics of Ai-chan's conversations, kept or forgotten: no workspace's.
-fn of_hers(places: &Places) -> Vec<String> {
-    let machines = std::fs::read_dir(places.ai_dir())
-        .into_iter()
-        .flatten()
-        .flatten();
-    let mut said = Vec::new();
-    for machine in machines {
-        let read = |name: &str| -> Vec<Value> {
-            let text = std::fs::read_to_string(machine.path().join(name)).unwrap_or_default();
-            serde_yaml_ng::from_str(&text).unwrap_or_default()
-        };
-        let kept = read("conversations.yaml").into_iter();
-        let kept = kept.map(|one| one["record"].clone());
-        let all = kept.chain(read("forgotten.yaml"));
-        said.extend(all.filter_map(|one| one.as_str().map(ToOwned::to_owned)));
-    }
-    said
 }
 
 /// Every epic or chat a directory keeps, the last named first, but for Ai-chan's. One that

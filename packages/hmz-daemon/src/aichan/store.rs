@@ -101,7 +101,7 @@ impl Conversations {
             Err(why) if why.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             said => said.with_context(cannot)?,
         };
-        let said: Option<Vec<Value>> = serde_yaml_ng::from_str(&said).with_context(cannot)?;
+        let said: Option<Vec<Value>> = crate::yaml::read(&said).with_context(cannot)?;
         Ok(said.unwrap_or_default())
     }
 
@@ -296,7 +296,7 @@ mod tests {
         #[test]
         fn whatever_is_said_is_read_back(said in proptest::collection::vec("(?s).*", 0..4)) {
             let held: Vec<Value> = said.iter().map(|one| json!({"title": one, "id": 7})).collect();
-            let read: Vec<Value> = serde_yaml_ng::from_str(&yaml(&held)).unwrap();
+            let read: Vec<Value> = crate::yaml::read(&yaml(&held)).unwrap();
             proptest::prop_assert_eq!(read, held);
         }
     }

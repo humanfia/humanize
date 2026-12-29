@@ -19,6 +19,7 @@ use crate::store::artifacts::{catalog, media_type, verified};
 use crate::store::bundle::{self, Laying};
 use crate::store::epics::{Kind, Runs, spending, unreadable};
 
+pub(super) use rows::hers;
 use rows::{Found, listed, running};
 
 methods! {

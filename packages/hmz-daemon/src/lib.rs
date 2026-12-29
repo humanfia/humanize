@@ -40,3 +40,4 @@ pub mod trace;
 pub mod users;
 mod walking;
 pub mod watch;
+mod yaml;
