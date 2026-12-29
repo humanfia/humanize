@@ -21,6 +21,7 @@ from hmz.cli._internal.reach import connector as connector_bin
 from hmz.cli._internal.reach import daemon as daemon_bin
 from hmz.sdk._internal import where
 from hmz.sdk._internal.reach import local
+from tests.support import daemons
 from tests.support.doubles_core import AGENT, install
 from tests.support.doubles_daemon import Heard, hosting, until
 
@@ -44,7 +45,7 @@ def _shell(at: Path, profile: str = "") -> str:
 
 
 class Installed(NamedTuple):
-    """Humanize as it is installed: a Python, and `hmz-daemon` beside it, apart from any other."""
+    """Humanize as it is installed: a Python, and the programs of its version apart from it."""
 
     python: Path
     project: Path
@@ -75,7 +76,9 @@ def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Insta
     python.symlink_to(sys.executable)
     built = daemon_bin.found()
     assert built is not None
-    shutil.copy2(built, python.with_name("hmz-daemon"))
+    program = daemons.program(os.environ["XDG_DATA_HOME"])
+    program.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(built, program)
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, sys.path))}
     one = Installed(python, project, env, [])
     with hosting():

@@ -990,15 +990,22 @@ def test_serve_opens_a_listener_named_twice_once(
     ]
 
 
+def _program(home: Any) -> Any:
+    """Where the home whose clients are a checkout's has their `hmz-daemon`: a directory made."""
+    at = home / ".local" / "share" / "hmz" / "programs" / "0.0.0" / "hmz-daemon"
+    at.parent.mkdir(parents=True)
+    return at
+
+
 @pytest.mark.parametrize("named", ["", "/opt/python3"])
-def test_the_daemon_installed_with_hmz_runs_drivers_on_the_python_hmz_runs_on(
+def test_the_daemon_hmz_starts_runs_drivers_on_the_python_hmz_runs_on(
     tmp_path: Any, named: str
 ) -> None:
-    """REQ-CLI-011: `pip install --user` leaves no `python3` beside `hmz-daemon`."""
+    """REQ-CLI-011: there is no `python3` beside `hmz-daemon` in its programs directory."""
     python = tmp_path / "bin" / "python3"
     python.parent.mkdir()
     python.symlink_to(sys.executable)
-    daemon = python.with_name("hmz-daemon")
+    daemon = _program(tmp_path)
     daemon.write_text('#!/bin/sh\nprintf %s "$HMZ_PYTHON|$HMZ_PYTHON_FOUND"\n')
     daemon.chmod(0o755)
     ran = subprocess.run(
@@ -1027,7 +1034,7 @@ def test_a_command_tells_nothing_else_it_starts_of_its_python(tmp_path: Any) -> 
     python = tmp_path / "bin" / "python3"
     python.parent.mkdir()
     python.symlink_to(sys.executable)
-    daemon = python.with_name("hmz-daemon")
+    daemon = _program(tmp_path)
     daemon.write_text("#!/bin/sh\n")
     daemon.chmod(0o755)
     says = (

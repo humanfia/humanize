@@ -25,6 +25,7 @@ import pytest
 from playwright.sync_api import expect
 
 from tests.e2e.web.doubles_browser import ENGINES, Wire, go, opened, settled, stop
+from tests.support import daemons
 from tests.support.doubles_core import AGENT, install, started
 from tests.support.doubles_web import Browser, served
 
@@ -1014,6 +1015,7 @@ def test_a_harness_session_is_offered_a_chat_only_where_its_harness_carries_one_
     stub.write_text("#!/bin/sh\n")
     stub.chmod(0o755)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    daemons.begins(tmp_path / "share")
     store = tmp_path / "share" / "opencode" / "opencode.db"
     store.parent.mkdir(parents=True)
     with sqlite3.connect(store) as rows:

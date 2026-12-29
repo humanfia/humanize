@@ -162,7 +162,10 @@ fn req_daemon_003_an_install_cut_off_is_asked_for_again() {
         "jsonrpc": "2.0", "id": 99, "method": "envdrivers.install", "params": asked,
     });
     cut.send_raw(&call.to_string());
-    until("it was never set up", || ran.exists());
+    // Once it has counted itself: the file is there before, and one ended by then would leave the
+    // next to take itself for the first.
+    let counted = || std::fs::read_to_string(&ran).is_ok_and(|said| said == "1\n");
+    until("it was never set up", counted);
     cut.reader
         .get_ref()
         .shutdown(std::net::Shutdown::Both)
