@@ -1242,14 +1242,24 @@ def pinned(url: str, rev: str | None, *, theirs: bool = False) -> Path:
 
 
 def _remote_sha(url: str, rev: str | None, theirs: str) -> str | None:
-    """The commit a ref stands at in a remote repository, or None where it names none."""
+    """The commit a ref stands at in a remote repository, or None where it names none.
+
+    A branch before a tag of the same name, as `git clone --branch` takes them.
+    """
+    rev = rev or "HEAD"
     try:
-        said = _asked("ls-remote", url, rev or "HEAD", theirs=theirs)
+        # Every ref whose last parts are these is answered, not only the one of this name; and an
+        # annotated tag is an object of its own, whose commit is answered as `<tag>^{}`.
+        said = _asked("ls-remote", url, rev, f"{rev}^{{}}", theirs=theirs)
     except OSError as error:
         raise FlowNotFound(f"{url} could not be reached: {error}") from error
-    lines = [line.split() for line in said.splitlines() if line.strip()]
-    peeled = [one[0] for one in lines if len(one) == 2 and one[1].endswith("^{}")]  # noqa: PLR2004
-    return peeled[0] if peeled else lines[0][0] if lines else None
+    lines = (line.partition("\t") for line in said.splitlines())
+    at = {name: sha for sha, _, name in lines}
+    for under in ("", "refs/heads/", "refs/tags/", "refs/"):
+        found = at.get(f"{under}{rev}^{{}}") or at.get(f"{under}{rev}")
+        if found:
+            return found
+    return None
 
 
 def _git(*said: str, theirs: str = "") -> None:
