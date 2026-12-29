@@ -33,6 +33,18 @@ impl Machine {
         Machine { _dir: dir, runtime }
     }
 
+    /// One whose `XDG_RUNTIME_DIR` is a link.
+    fn linked() -> Machine {
+        let dir = tempfile::tempdir().unwrap();
+        let root = std::fs::canonicalize(dir.path()).unwrap();
+        std::fs::create_dir(root.join("run")).unwrap();
+        std::os::unix::fs::symlink("run", root.join("linked")).unwrap();
+        Machine {
+            _dir: dir,
+            runtime: root.join("linked"),
+        }
+    }
+
     /// One whose cog's socket has a path longer than a Unix socket address holds.
     fn deep() -> Machine {
         let dir = tempfile::tempdir().unwrap();
@@ -411,7 +423,13 @@ fn a_fenced_turn_reaches_its_callbacks_and_cannot_open_the_cogs_socket_path() {
         eprintln!("skipped: sandbox-exec cannot run here");
         return;
     }
-    let machine = Machine::new();
+    for machine in [Machine::new(), Machine::linked()] {
+        fenced_turn_reaches_its_callbacks(&machine);
+    }
+}
+
+/// The body of the test above, where the machine directory is `machine`'s.
+fn fenced_turn_reaches_its_callbacks(machine: &Machine) {
     let mut a = machine.attach();
     // The machine directory carved out of what the turn reads, as Ai-chan's fence carves it.
     let hmz = machine.socket().parent().unwrap().to_owned();

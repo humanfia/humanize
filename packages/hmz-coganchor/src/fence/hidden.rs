@@ -17,8 +17,7 @@ use super::policy::{last_os_error, unescaped};
 use super::seat::Seat;
 
 /// The machine directories to hide from the program of `seat`, where it is a flow's worker: the
-/// one its socket is in beside those the stores' protection names, which passes over a runtime
-/// directory that is a link.
+/// one its socket is in, whatever the environment names, beside those the stores' protection names.
 pub fn machines(seat: &Seat) -> Vec<PathBuf> {
     if !seat.worker {
         return Vec::new();

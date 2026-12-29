@@ -84,7 +84,7 @@ Bubblewrap pins writable directories above a mask so the program cannot rename o
 
 Humanize refuses every fence while one of its stores is named with `..`, as in `XDG_CONFIG_HOME=~/l/../cfg`: a link before the `..` would lead the store elsewhere than its name says. Name such a directory without `..`.
 
-The fence covers the active machine directory and other existing directories owned by your user at login and temporary locations. It skips links and directories belonging to others.
+The fence covers the active machine directory and other existing directories owned by your user at login and temporary locations. It skips a machine directory that is itself a link, which Humanize never uses, and directories belonging to others. Where `XDG_RUNTIME_DIR` is a link to a directory you own, the fence covers the machine directory where that leads, and holds the link as it holds any on the way to a store.
 
 If a fallback machine directory is missing when a turn starts, the fence does not protect it during that turn. A later `hmz` may use it if it was created during the turn. On each machine where Humanize or its anchor runs, use the same `XDG_RUNTIME_DIR` for every invocation. Set it to the absolute path of an existing private directory you own.
 
