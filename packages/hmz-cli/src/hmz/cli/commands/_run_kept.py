@@ -325,7 +325,7 @@ _WHOLE: Final = {
     ),
 }
 
-#: The commands of `hmz epic` on the epics the daemon keeps, as `hmz epic` lists them after its
+#: The commands of `hmz run` on the epics the daemon keeps, as `hmz run` lists them after its
 #: own: each names an epic as `list` writes it, and none reaches a host.
 KEPT: Final = (
     Command(
@@ -893,5 +893,5 @@ KEPT: Final = (
     ),
 )
 
-#: Under `hmz epic` (`hmz.cli.commands.epic`), and so none at the top.
+#: Under `hmz run` (`hmz.cli.commands.run`), and so none at the top.
 COMMANDS: tuple[Command, ...] = ()

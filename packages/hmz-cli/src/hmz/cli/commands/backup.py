@@ -167,7 +167,7 @@ COMMANDS = (
                 "targets, and waits to say how each went. Interrupting this command does not "
                 "stop the upload.",
                 args=(
-                    Arg(("epic",), "the epic's name, as `hmz epic list` prints it"),
+                    Arg(("epic",), "the epic's name, as `hmz run list` prints it"),
                     Arg(
                         ("--to",),
                         "a backup target to upload to, as `hmz backup list` prints it; when not "

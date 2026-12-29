@@ -21,7 +21,7 @@ A route names one carrier to one daemon. Clients keep an ordered list of routes 
 | --- | --- | --- |
 | `unix:` | yes | The socket of this machine's daemon. Starts the daemon if none runs. |
 | `unix:<path>` | yes | The Unix socket at an absolute path. Starts nothing. |
-| `ssh://[<user>@]<host>[:<port>][?<params>]` | yes | Standard input and output of `hmz daemon connect --stdio`, run on the host through `ssh`. |
+| `ssh://[<user>@]<host>[:<port>][?<params>]` | yes | Standard input and output of `hmz connector stdio`, run on the host through `ssh`. |
 | `wsl[:<distro>]` | yes | The same command run in a WSL distribution through `wsl.exe`. Uses the default distribution when `<distro>` is omitted. |
 | `tcp://<host>:<port>` | no | A TCP connection. |
 | `p2p` | no | A WebRTC data channel labelled `hmz`, found through public signalling media. Requires the `p2p` extra of hmz. |
@@ -45,7 +45,7 @@ Grammar rules:
 
 Join parameters with `&`. They apply in the order given. If a host matches a `Host` entry in your SSH configuration, `ssh` resolves it on each connection. `ssh` always runs in batch mode: it never prompts for a password or accepts an unknown host key.
 
-SSH and WSL start `hmz daemon connect --stdio` with the destination's login environment and `~/.local/bin` first on its `PATH`. Sh-family shells run a non-interactive login command. Csh and tcsh read their rc file and `.login` with `prompt` set, including for coganchor's native target PATH probe. A csh or tcsh profile can leave system utilities off `PATH` because the connector uses the destination's standard search path for its own setup. The connector sends login profile output to standard error. The client skips any SSH banner before the stdio sync line.
+SSH and WSL start `hmz connector stdio` with the destination's login environment and `~/.local/bin` first on its `PATH`. Sh-family shells run a non-interactive login command. Csh and tcsh read their rc file and `.login` with `prompt` set, including for coganchor's native target PATH probe. A csh or tcsh profile can leave system utilities off `PATH` because the connector uses the destination's standard search path for its own setup. The connector sends login profile output to standard error. The client skips any SSH banner before the stdio sync line.
 
 ```text
 unix:
@@ -64,7 +64,7 @@ A `p2p` route needs no address. Both ends derive a room from the secret, a new o
 | Client | Routes it opens |
 | --- | --- |
 | `hmz` in a terminal, the SDK | Every kind. `wsl` only on Windows. |
-| Humanize Desktop | `unix:` (not on Windows), `wsl` (Windows only), `ssh`, `tcp` and `p2p`. For `tcp` and `p2p` the app runs `hmz daemon connect --stdio --route <route>` and hands it the secret. |
+| Humanize Desktop | `unix:` (not on Windows), `wsl` (Windows only), `ssh`, `tcp` and `p2p`. For `tcp` and `p2p` the app runs `hmz connector stdio --route <route>` and hands it the secret. |
 | A browser page, through `hmz web` | This machine's daemon, and every kind except `unix:` |
 
 ### Opening and reconnecting
@@ -75,11 +75,11 @@ A `p2p` route needs no address. Both ends derive a room from the secret, a new o
 | Delay before starting the next route when racing several | 250 milliseconds after the previous route, or immediately if all earlier routes fail |
 | Winning route | The first whose session answers `session.hello`. All others close. |
 | Reconnect backoff for a lost session | 1 second, doubling up to 60 seconds |
-| First line of `hmz daemon connect --stdio` | `{"hmz":"stdio/1"}`. Up to 65 536 bytes before it are discarded. |
+| First line of `hmz connector stdio` | `{"hmz":"stdio/1"}`. Up to 65 536 bytes before it are discarded. |
 
 ## Listeners
 
-The daemon itself listens only on its local sockets. `hmz daemon serve`, which the installed service runs, starts the network connector beside it: a child process that listens on the addresses configured in the `listen` key of [settings.toml](settings.md) and passed to repeatable `hmz daemon serve --listen SPEC` flags, and carries each client to the daemon. A daemon started on demand, by any other command, runs no connector and listens on no network. Every listener is untrusted.
+The daemon itself listens only on its local sockets. `hmz serve`, which the installed service runs, starts a connector beside it for each listener: a child process that listens on an address and carries each client to the daemon. The listeners are those of the `listen` key of [settings.toml](settings.md) and of the repeatable `hmz serve --listen SPEC`. A daemon started on demand, by any other command, runs no connector and listens on no network. Every listener is untrusted.
 
 | Spec | Listens |
 | --- | --- |
@@ -90,12 +90,14 @@ The daemon itself listens only on its local sockets. `hmz daemon serve`, which t
 listen = ["tcp://0.0.0.0:41817", "p2p"]
 ```
 
-- Any other spec is refused by `--listen`: `<spec> is not a listener.` In the `listen` setting it is skipped and said on the standard error of `hmz daemon serve`.
-- A listener opens only while the daemon has at least one secret. Until then, `hmz daemon serve` says why on its standard error.
-- Listeners in the `listen` setting open and close live as the setting changes.
-- If a listener fails to open, the connector says so on the standard error of `hmz daemon serve` and retries after 1 second, doubling up to 60 seconds.
-- As each listener opens, `hmz daemon serve` writes `hmz daemon: listening on <route>` to its standard output.
-- A daemon started by `hmz daemon serve` never exits when idle. If its network connector ends by itself, `hmz daemon serve` stops the daemon and exits 1.
+- Any other spec is refused by `--listen`: `<spec> is not a listener.` In the `listen` setting it is skipped.
+- A `tcp` listener needs the `tcp` extra of hmz, and a `p2p` one the `p2p` extra. Without it, `hmz serve --listen` exits 4, and a listener of the `listen` setting is skipped and said on standard error.
+- A listener opens once the daemon has at least one secret, and closes when it has none. Until then, its connector says why on standard error.
+- `hmz serve` reads the `listen` setting as it starts.
+- If a listener fails to open, its connector says so on standard error and retries after 1 second, doubling up to 60 seconds.
+- As each listener opens, `hmz serve` writes `hmz serve: listening on <route>` to its standard output.
+- A daemon started by `hmz serve` never exits when idle.
+- A daemon or a connector that `hmz serve` started and that ends by itself is started again after 1 second, doubling up to 60 seconds.
 
 ## Named secrets
 

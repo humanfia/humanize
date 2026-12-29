@@ -1,4 +1,4 @@
-"""`hmz nous`: every nous a daemon knows, scanned, written, renamed and cleared."""
+"""`hmz agent`: every nous a daemon knows, scanned, written, renamed and cleared."""
 
 from __future__ import annotations
 

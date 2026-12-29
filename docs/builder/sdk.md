@@ -104,7 +104,8 @@ Register callbacks before calling `start()`. Humanize invokes them from another 
 | `backup`, `profile_flow`, `profile_environment` | Start options. |
 | `names` | Agent name for each agent role. |
 | `agents` | Open sessions, oldest first. |
-| `epic` | Epic directory, once created. |
+| `attempt` | What this start is called, known before anything is sent. |
+| `epic` | The epic's name, once it has one. |
 | `running` | Whether the epic is between `start()` and completion. |
 | `result`, `raised` | Return value or exception, once ended. |
 | `unreadable()` | Budget limits that nothing in this epic can enforce, in words. |
@@ -209,7 +210,7 @@ print([one.name for one in hmz.nous.all()])
 | --- | --- |
 | `hmz.flows` | List available flows (`all`), read one's summary (`about`), inspect its roles and params (`declared`), check resumption support (`resumes`), copy it into the project (`fork`), and list the flow calls active in the daemon (`running`). |
 | `hmz.verses` | Manage flowverses (`all`, `nearest`, `find`, `add`, `fetch`, `remove`, `index`, `holds`, `edited`, `plain`, `whence`) and installed flows (`install`, `uninstall`, `installed`, `updates`). |
-| `hmz.accounts` | List accounts (`all`, `find`), inspect sign-in methods and requirements (`ways`, `way`, `wants`, `asks`), create, sign in or update accounts (`make`, `sign_in`, `correct`, `remove`), copy to compatible coding agents (`serves`, `copies`), parse `NAME=VALUE` lines (`env`), and read or refresh models (`models`, `asked`, `stale`, `ask`). The daemon holds every account; you get the names of an account's variables, never their values. |
+| `hmz.accounts` | List accounts (`all`, `find`), inspect sign-in methods and requirements (`ways`, `way`, `asks`), create, sign in or update accounts (`make`, `sign_in`, `correct`, `remove`), copy to compatible coding agents (`serves`, `copies`), parse `NAME=VALUE` lines (`env`), and read or refresh models (`models`, `asked`, `stale`, `ask`). The daemon holds every account; you get the names of an account's variables, never their values. |
 | `hmz.nous` | Read nous definitions (`all`, `rule`, `reads`, `entry`, `spec`), write them (`write`, `put`, `retrying`, `then`, `renamed`, `clear`), validate without writing (`check`, `checked`, `graph`, `shown`), and list wait policies, balance strategies, and fault classes (`default`, `policies`, `named`, `strategies`, `faults`). Every read and write goes through this machine's daemon. |
 | `hmz.runtimes` | List runtimes and the drivers they may be of (`kinds`, `drivers`, `all`, `find`), create or update them (`new`, `add`, `write`, `remove`), list what a driver finds on the daemon's machine (`discover`), and have the daemon test them (`check`). |
 | `hmz.settings` | Read and write workspace and machine settings through the daemon (`get`, `set`, `forget`). `hmz.workspace` holds the project directory. |

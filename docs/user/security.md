@@ -108,7 +108,7 @@ Open **Settings**, then **General**, and set **Error reports** to **On** or **Of
 
 ### In the terminal
 
-`hmz` prompts you once on first start. To change your choice later, type `/settings general`, switch **Error reports**, and save when you leave. Select **What is sent** to view both lists.
+`hmz tui` prompts you once on first start. To change your choice later, type `/settings general`, switch **Error reports**, and save when you leave. Select **What is sent** to view both lists.
 
 ![The General settings page in the terminal, with What is sent opened and both lists shown below](/shots/user-security-terminal.svg)
 

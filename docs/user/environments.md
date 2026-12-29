@@ -91,7 +91,7 @@ Each row displays the role's requirements, such as CPUs, memory, GPUs, or a cont
 
 ## In the terminal
 
-In `hmz`, chats run in the directory where you launched `hmz`. Type `/env` to list the environments for the current chat or epic, with derived environments nested under their parent.
+In `hmz tui`, chats run in the directory where you launched it. Type `/env` to list the environments for the current chat or epic, with derived environments nested under their parent.
 
 ![The terminal interface after /env: the Environments list with one environment, workspace, on the local machine](/shots/user-environments-terminal.svg)
 

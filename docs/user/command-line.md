@@ -126,28 +126,26 @@ A redirected stderr is plain. Set `FORCE_COLOR=1` for CI logs that render colour
 
 ## Start an epic and come back to it
 
-`hmz run` stays until its epic ends. `hmz epic start` starts the same epic in the daemon and returns at once, so a script can start it, do something else, and steer it later:
+`hmz run` stays until its epic ends. `hmz run start` starts the same epic in the daemon and returns at once, so a script can start it, do something else, and steer it later:
 
 ```bash
-hmz epic start goal 'fix the failing test' -a worker=claude/claude-haiku-4-5:low -p budget.cost=2
-hmz epic status          # running, stopping or idle, and the questions waiting
-hmz epic attach          # follow it; ctrl+c leaves it running
-hmz epic say 'use the staging database'
-hmz epic stop
+hmz run start goal 'fix the failing test' -a worker=claude/claude-haiku-4-5:low -p budget.cost=2
+hmz run status          # running, stopping or idle, and the questions waiting
+hmz run attach          # follow it; ctrl+c leaves it running
+hmz run say 'use the staging database'
+hmz run stop
 ```
 
-Roles, params and the budget are written as for `hmz run`. Unlike `hmz run`, roles are not away: a question waits until you answer it with `hmz epic answer`, in the app or in the terminal. Pass `--away` to have nobody asked, and `--follow` to stay until the epic ends.
+Roles, params and the budget are written as for `hmz run`. Unlike `hmz run`, roles are not away: a question waits until you answer it with `hmz run answer`, in the app or in the terminal. Pass `--away` to have nobody asked, and `--follow` to stay until the epic ends.
 
-Each command reaches the epic of the current directory. Pass `-w DIR` for another workspace and `--slot SLOT` for an epic that is not on the workspace's own host, such as one started by `hmz run` or with `--slot exec:`. `hmz host list` prints every workspace and slot, and `hmz host stop` closes one.
+Each command reaches the epic of the current directory. Pass `-w DIR` for another workspace and `--slot SLOT` for an epic that is not on the workspace's own host, such as one started by `hmz run` or with `--slot exec:`. `hmz ctl runners` prints every workspace and slot, and `hmz run quit` closes one.
 
 | To | Run |
 | --- | --- |
-| Save the page a flow drew for a waiting question | `hmz epic face q3 > face.html` |
-| Start a workspace's host without starting an epic | `hmz host open` |
-| Let go every app, terminal and command following a host, leaving its epic running | `hmz host detach` |
-| Close the host from one of its own frontends | `hmz epic quit` |
+| Save the page a flow drew for a waiting question | `hmz run face q3 > face.html` |
+| Close the host, stopping what it runs | `hmz run quit` |
 
-Every `hmz epic` and `hmz host` command takes `--json` and documents itself under `--help`. See [`hmz epic`](../reference/cli.md#hmz-run).
+Every command under `hmz run` takes `--json` and documents itself under `--help`. See [`hmz run`](../reference/cli.md#hmz-run).
 
 ## Stop a run with a signal
 
@@ -169,13 +167,13 @@ Signals already ignored at startup stay ignored, such as SIGHUP under `nohup`. I
 | 0 | The flow returned, or its budget ran out. | The command finished. |
 | 1 | The flow failed, or the daemon was unreachable. | The turn failed, the daemon refused the request, or a delete was not confirmed. |
 | 2 | The command was refused before starting. | The command line could not be read. |
-| 3 | | The daemon was unreachable. |
+| 3 | | The daemon was unreachable. `hmz tui`, `hmz web`, `hmz connector stdio` and `hmz skill` exit 1 instead. |
 | 4 | | A required plugin extra is not installed (e.g. `hmz[tui]`, `hmz[web]`, `hmz[stdio]`, `hmz[tcp]`, `hmz[p2p]`). |
 | 128 + N | Signal N stopped it. | Signal N ended it. |
 
 Exhausting the budget is a normal exit. `hmz run` prints `hmz run: stopped -- <reason>` to stderr and exits 0.
 
-Pass `-t` / `--target` to any command to target a remote daemon instead of this machine's local controller.
+Pass `-t` / `--target` to a command to target a remote daemon instead of this machine's local controller. `hmz run -f` takes none: start an epic elsewhere with `hmz run start FLOW TASK -t NAME`, and add `--follow` to stay with it.
 
 ## Let an agent use the command line
 

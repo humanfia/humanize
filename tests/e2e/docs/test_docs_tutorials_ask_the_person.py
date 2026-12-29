@@ -2,8 +2,8 @@
 
 The flow is the page's own, `sign_off`, written into the project word for word as the page
 has it: an agent does the task, and the person is shown what changed and asked to sign it
-off. It is answered in the app and in the terminal, given a face, run under test with a
-scripted person, and run from a command line where nobody is there. Run it by naming it:
+off. It is answered in the app and in the terminal, given a face, tested with stand-ins for
+its roles, and run from a command line where nobody is there. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_tutorials_ask_the_person.py`.
 """
 
@@ -18,7 +18,7 @@ from hmz.tui.flows.menu import Flows
 from hmz.tui.pick.flowsetup import Configures
 from hmz.tui.pick.form import Confirms
 from tests.e2e.docs import shots
-from tests.e2e.docs.conftest import AGENT, MODEL, flow_files
+from tests.e2e.docs.conftest import AGENT, MODEL, finds_flows, flow_files
 from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import on, onto, shows
 
@@ -78,8 +78,15 @@ async def sign_off(
     task: str, *, agents: Agents, envs: Envs, params: FlowParams, ctx: FlowContext
 ) -> str:
     """An agent does the task, and you approve what it did."""
-    coder, reviewer = agents["coder"], agents["reviewer"]
-    workspace = envs["workspace"]
+    return await signed_off(
+        task, agents["coder"], agents["reviewer"], envs["workspace"]
+    )
+
+
+async def signed_off(
+    task: str, coder: Agent, reviewer: Outworlder, workspace: Workspace
+) -> str:
+    """Has the agent work until you approve what it did."""
     working = await coder.spawn()
     asking = await reviewer.spawn()
     said = await coder.run(task, session=working)
@@ -138,29 +145,62 @@ _FACE = """<!doctype html>
 </script>
 """
 
-#: Step 5 of the page: the test, with a scripted person.
-_TEST = """import asyncio
+#: Step 5 of the page: the test, with stand-ins for the agent, the person and the project.
+_TEST = '''import asyncio
 
-from hmz.sdk import fakes
+from sign_off import Review, signed_off
+
+
+class Coder:
+    """Stands in for the agent, and keeps every prompt."""
+
+    def __init__(self) -> None:
+        self.prompts: list[str] = []
+
+    async def spawn(self) -> object:
+        return object()
+
+    async def run(self, prompt: str, *, session: object) -> str:
+        self.prompts.append(prompt)
+        return "done"
+
+
+class You:
+    """Stands in for you, and gives the next answer to each question."""
+
+    away = False
+
+    def __init__(self, *answers: Review) -> None:
+        self.answers = list(answers)
+        self.asked: list[str] = []
+
+    async def spawn(self, face: object = None) -> object:
+        return object()
+
+    async def run(self, prompt: str, **_: object) -> Review:
+        self.asked.append(prompt)
+        return self.answers.pop(0)
+
+
+class Workspace:
+    """Stands in for the project: every command prints nothing."""
+
+    async def exec(self, argv: list[str]) -> tuple[int, str, str]:
+        return 0, "", ""
 
 
 def test_changes_then_approve() -> None:
-    you = fakes.FakeOutworlder(
-        reply=[
-            {"verdict": "request changes", "notes": "add a test"},
-            {"verdict": "approve"},
-        ]
+    you = You(
+        Review(verdict="request changes", notes="add a test"), Review(verdict="approve")
     )
-    coder = fakes.FakeAgentDriver(reply=["done", "added a test"])
-    result = asyncio.run(
-        fakes.run_fake(
-            "@local/sign_off", "add a discount code", agents={"coder": coder}, outworlder=you
-        )
-    )
+    coder = Coder()
+
+    result = asyncio.run(signed_off("add a discount code", coder, you, Workspace()))
+
     assert result == "approved"
     assert you.asked == ["Sign off this change?", "Sign off this change?"]
     assert coder.prompts == ["add a discount code", "add a test"]
-"""
+'''
 
 _CHECKOUT = '''"""Paying for a cart."""
 
@@ -362,8 +402,9 @@ async def test_the_question_is_answered_in_the_terminal(world: World) -> None:
         reel.save()
 
 
-def test_the_flow_is_tested_with_a_scripted_person(world: World) -> None:
+def test_the_flow_is_tested_with_a_stand_in_for_the_person(world: World) -> None:
     _own(world, _faced(_FLOW), face=True)
+    finds_flows(world)
     (world.workspace / "tests" / "test_sign_off.py").write_text(_TEST)
     shots.cli(["pytest", "-q", "tests/test_sign_off.py"], f"{_PAGE}-test", columns=72)
 

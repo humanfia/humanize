@@ -1,4 +1,4 @@
-"""`hmz settings`: what a daemon keeps of its machine's settings, and of a workspace's."""
+"""`hmz config`: what a daemon keeps of its machine's settings, and of a workspace's."""
 
 from __future__ import annotations
 

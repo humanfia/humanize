@@ -322,7 +322,7 @@ def test_forgetting_says_whether_there_was_anything(
 
 @pytest.fixture
 def daemons(monkeypatch: pytest.MonkeyPatch) -> dict[str, mock.Mock]:
-    """A client for each of three daemons, by the name `--daemon` gives it."""
+    """A client for each of three daemons, by the name `--target` gives it."""
     clients: dict[str, mock.Mock] = {}
     for name in ("local", "lab", "gpu"):
         client = mock.Mock()

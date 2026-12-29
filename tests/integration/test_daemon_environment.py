@@ -1,6 +1,6 @@
 """The environment a daemon and its hosts run in, and what `epic.start` checks before a host.
 
-`hmz daemon serve` is run for real in a session of its own, so with no terminal, as a service
+`hmz ctl run` is run for real in a session of its own, so with no terminal, as a service
 manager runs it. A flow in a host it started writes down the environment it was given by a
 stand-in login shell or a real bash or tcsh account.
 """

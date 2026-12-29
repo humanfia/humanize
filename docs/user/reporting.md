@@ -44,7 +44,7 @@ Open **Settings**, then **General** under **Daemon**. Set **Error reports** to *
 
 ### In the terminal
 
-`hmz` prompts you the first time you open it. Press <kbd>enter</kbd> to answer **Yes**, or press <kbd>→</kbd> then <kbd>enter</kbd> to answer **No**. Press <kbd>esc</kbd> to skip; `hmz` will ask again next time.
+`hmz tui` prompts you the first time you open it. Press <kbd>enter</kbd> to answer **Yes**, or press <kbd>→</kbd> then <kbd>enter</kbd> to answer **No**. Press <kbd>esc</kbd> to skip; `hmz` will ask again next time.
 
 ![The question hmz asks at first start: Send error reports to Humanize?, with what is sent and never sent, and Yes and No](/shots/user-reporting-question.svg)
 
@@ -87,7 +87,7 @@ Error reports never include your run. To have someone inspect a failure, check [
    ![hmz --version prints the version](/shots/user-reporting-version.svg)
 
 2. The steps you took, whether a command or actions in the app or `hmz`. The form also asks for your operating system, the coding agents involved, and the flow.
-3. The run. Open the ended epic, open the menu beside its title and choose **Export**, or type `/epics` in `hmz`, open the epic, and choose `Export`. This creates a `.hmzepic` file containing the task, records, and session logs, with credentials replaced by `[redacted]`. See [Export and import a run](export.md).
+3. The run. Open the ended epic, open the menu beside its title and choose **Export**, or type `/epics` in `hmz tui`, open the epic, and choose `Export`. This creates a `.hmzepic` file containing the task, records, and session logs, with credentials replaced by `[redacted]`. See [Export and import a run](export.md).
 
    ![The menu of a finished epic, with the pointer on Export](/shots/user-reporting-export.svg)
 

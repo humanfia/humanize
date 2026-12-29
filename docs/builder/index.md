@@ -50,7 +50,7 @@ Write flows in Python with this guide. Humanize is the infrastructure a flow run
 
 ## Ship it
 
-- [Test a flow](testing.md): test a flow against scripted fake agents and assert on what it did.
+- [Test a flow](testing.md): test what a flow decides without an agent, then run the whole of it under a tight budget.
 - [Publish and version a flow](publishing.md): add a manifest, cut releases, and list the flow in a flowverse.
 - [The Python SDK](sdk.md): start and track runs from your own Python code.
 

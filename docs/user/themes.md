@@ -115,7 +115,7 @@ Set `TEXTUAL_THEME=terminal` to use your terminal's background and 16-colour pal
 Set `TEXTUAL_THEME` at launch to use any other theme:
 
 ```sh
-TEXTUAL_THEME=gruvbox hmz
+TEXTUAL_THEME=gruvbox hmz tui
 ```
 
 ![The same screen started with TEXTUAL_THEME=gruvbox](/shots/user-themes-terminal-theme.svg)
@@ -125,7 +125,7 @@ Valid theme names are `humanfia-dark`, `humanfia-light`, each preset's two sides
 Set `NO_COLOR` to use the terminal's own colours:
 
 ```sh
-NO_COLOR=1 hmz
+NO_COLOR=1 hmz tui
 ```
 
 The CLI is in English only.

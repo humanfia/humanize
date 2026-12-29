@@ -288,4 +288,3 @@ Call `allocations(endpoint="local")` to list running Humanize Docker containers 
 - A `LocalEnv` role always uses the local workspace; passing a remote environment to a callee's `LocalEnv` role raises `CapabilityMissing`.
 - A `litellm` agent ignores the default environment, and raises `UnsupportedOperation` for an environment given to its turn.
 - Running an agent's CLI on a different machine from its workspace raises `UnsupportedOperation` if [project settings](../user/sandbox.md#project-settings-on-a-different-machine) such as Claude Code's hooks or `env` would act on the CLI's machine.
-- In tests, `run_fake` provides a large enough fake machine for any omitted role. Pass `FakeEnvDriver(gpu_count=0)` to trigger `ResourceUnmet`. See [Test a flow](testing.md).

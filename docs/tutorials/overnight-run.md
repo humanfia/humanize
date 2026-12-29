@@ -19,11 +19,11 @@ These steps use the terminal and point out the matching controls in the app.
 
 ## 1. Set a time and cost budget
 
-Open `hmz` in your project:
+Open `hmz tui` in your project:
 
 ```sh
 cd ~/shop
-hmz
+hmz tui
 ```
 
 1. Type `/flow stateful_ralph` and press <kbd>enter</kbd>.
@@ -87,11 +87,11 @@ Keep `Done`, `Failed`, and `Stopped` checked and **System** on, as they are by d
 
 ## 6. Reattach to the epic
 
-Run `hmz` in the same directory:
+Run `hmz tui` in the same directory:
 
 ```sh
 cd ~/shop
-hmz
+hmz tui
 ```
 
 `hmz` reattaches and loads the transcript from the start. If the epic is still running, you watch it live. Here, the budget ended it overnight:
@@ -114,7 +114,7 @@ If the chain has spent $20.92, that leaves $9.08. This command sets only a cost 
 
 ## 8. Read what it did
 
-Open `hmz` again and type `/epics` and press <kbd>enter</kbd>. You see both epics, newest first, with their spend, duration, and status.
+Open `hmz tui` again and type `/epics` and press <kbd>enter</kbd>. You see both epics, newest first, with their spend, duration, and status.
 
 ![The list of epics: the resumed one and the one the budget stopped](/shots/tutorials-overnight-run-epics.svg)
 

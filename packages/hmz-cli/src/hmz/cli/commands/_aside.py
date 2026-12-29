@@ -1,4 +1,4 @@
-"""`hmz aside`: side questions asked of a session of an epic or a chat, and what they opened."""
+"""`hmz chat aside`: side questions asked of a session of an epic or a chat."""
 
 from __future__ import annotations
 

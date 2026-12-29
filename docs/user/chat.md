@@ -77,7 +77,7 @@ Select any earlier chat in the sidebar and send a message to continue it. A chat
 
 ## In the terminal
 
-Run `hmz` in a folder to start a new chat with the folder's last agent, or with the first installed harness if the folder remembers none. Type a line and press <kbd>enter</kbd>.
+Run `hmz tui` in a folder to start a new chat with the folder's last agent, or with the first installed harness if the folder remembers none. Type a line and press <kbd>enter</kbd>.
 
 ![The terminal interface: a message is typed after the prompt, the agent works, and its answer appears](/shots/user-chat-terminal.svg)
 
@@ -96,7 +96,7 @@ Press <kbd>ctrl+n</kbd> for the New chat page. It has the same chips as the app,
 
 To change one, press <kbd>tab</kbd> or <kbd>shift+tab</kbd> to reach it, press <kbd>enter</kbd>, and pick from the list. **Environment** offers **This computer**, **New worktree** in a git repository, and your saved runtimes. Below the message, the page lists the chats of this folder that wait for your answer, then its harness sessions. Press <kbd>enter</kbd> on one to open it.
 
-A chat started in another folder runs there. The terminal keeps showing its own folder and prints where the chat was started. Run `hmz` in that folder to read it.
+A chat started in another folder runs there. The terminal keeps showing its own folder and prints where the chat was started. Run `hmz tui` in that folder to read it.
 
 ### Change a chat while it runs
 

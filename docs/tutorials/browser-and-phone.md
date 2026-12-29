@@ -11,7 +11,7 @@ Serve the Humanize page from your computer, open it in a browser and on your pho
 
 ## What you need
 
-- A computer with `hmz` installed and one coding agent signed in. See [Install and update](../user/install.md) and [Finish your first task in the terminal](first-task-terminal.md).
+- A computer with `hmz` and its browser page installed (`'hmz[web]'`), and one coding agent signed in. See [Install and update](../user/install.md) and [Finish your first task in the terminal](first-task-terminal.md).
 - A project directory. This page uses `~/shop`.
 - A phone and a private network to reach your computer. This page uses Tailscale on both.
 - For step 6 only: a second machine with `hmz` installed, called `devbox`.
@@ -91,7 +91,7 @@ Connect your page to a daemon on a second machine, `devbox`.
 
 ### On devbox
 
-Add a TCP listener to `~/.config/hmz/settings.toml` on `devbox`:
+Install `hmz` with its TCP listener (`'hmz[tcp]'`) on `devbox`, and add a listener to `~/.config/hmz/settings.toml` there:
 
 ```toml
 listen = ["tcp://0.0.0.0:41817"]
@@ -100,10 +100,10 @@ listen = ["tcp://0.0.0.0:41817"]
 Keep the daemon serving its listeners: install it as a service, which starts it now and every time you log in:
 
 ```sh
-hmz daemon install
+hmz service install
 ```
 
-Or run `hmz daemon serve` in a terminal you leave open, and go on in another. A daemon that another command starts on demand opens no listener.
+Or run `hmz serve` in a terminal you leave open, and go on in another. A daemon that another command starts on demand opens no listener.
 
 Make a secret for the computer that runs `hmz web`, named for it:
 
@@ -127,7 +127,7 @@ To switch machines, open the sidebar and tap the daemon bar at the bottom. Tap *
 
 ![The daemon bar's menu switches the page from Local to devbox](/shots/tutorials-browser-and-phone-switch.svg)
 
-The computer running `hmz web` connects to `devbox`, not your phone, so `devbox` must be reachable from that computer on port 41817. Each browser stores its own list of daemons. If no port on `devbox` is reachable, add `p2p` to its `listen` list and choose **P2P** instead of **TCP**: it needs only the secret.
+The computer running `hmz web` connects to `devbox`, not your phone, so `devbox` must be reachable from that computer on port 41817. Each browser stores its own list of daemons. If no port on `devbox` is reachable, connect over P2P instead. Both computers need the `p2p` extra: install `'hmz[tcp,p2p]'` on `devbox`, and `'hmz[web,p2p]'` on the computer that runs `hmz web`, then start `hmz web` again. On `devbox`, add `p2p` to the `listen` list and restart `hmz serve`, or run `hmz service uninstall` and `hmz service install`. Then choose **P2P** instead of **TCP** in the form: it needs only the secret.
 
 ## What you did
 

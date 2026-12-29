@@ -20,7 +20,7 @@
     <text x="596" y="206" text-anchor="middle" font-size="12" fill="#435058">each holds its own</text>
 
     <path d="M224 76H454" stroke="#0b7080" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
-    <text x="340" y="64" text-anchor="middle" font-size="12" fill="#435058" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hmz daemon connect --stdio</text>
+    <text x="340" y="64" text-anchor="middle" font-size="12" fill="#435058" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hmz connector stdio</text>
 
     <path d="M224 188H454" stroke="#0b7080" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
     <text x="340" y="176" text-anchor="middle" font-size="12" fill="#435058">ssh, tcp, ws, relay, EasyTier</text>

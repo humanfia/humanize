@@ -211,12 +211,12 @@ An epic belongs to the daemon, not your script. If the script exits while the ep
 - Added a project flow and ran it with `Hmz().run(...)`.
 - Followed sessions and events with `opened` and `watch`.
 - Answered the flow's question in code with `outworlder=`.
-- Read the result, usage, and epic directory from the `Run`.
+- Read the result, usage, and epic name from the `Run`.
 - Stopped a slow run with `stop()`.
 
 ## Next
 
 - [The Python SDK](../builder/sdk.md): everything else `Hmz` and `Run` can do.
 - [The person as an agent](../builder/outworlder.md): how a flow asks questions and handles away status.
-- [Test a flow](../builder/testing.md): run a flow with scripted agents and zero tokens.
+- [Test a flow](../builder/testing.md): test what a flow decides with zero tokens, and the whole of it under a tight budget.
 - [Run a flow every night in CI](nightly-in-ci.md): run the same job with `hmz run`.

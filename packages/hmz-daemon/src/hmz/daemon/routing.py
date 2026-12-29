@@ -99,7 +99,7 @@ class Router:
       listening: Its socket, bound and listening.
       ingress: Its ingress socket, bound and listening, or None for a daemon a connector never
         reaches.
-      kept: Whether it goes on `SIGINT` or `SIGTERM` alone, as `hmz daemon serve` started it.
+      kept: Whether it goes on `SIGINT` or `SIGTERM` alone, as `hmz serve` started it.
     """
 
     def __init__(

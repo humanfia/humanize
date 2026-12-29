@@ -13,8 +13,8 @@ Set run-related variables in the daemon's environment. Flows and agents run insi
 
 | Process | Environment it has |
 | --- | --- |
-| `hmz`, `hmz run`, `hmz chat`, `hmz web` | The shell you ran it from. |
-| The daemon | The environment of the first `hmz` that started it. With no terminal, `hmz daemon serve` reads your login shell's environment, keeping the caller's `HUMANIZE_HOME` and XDG home and runtime directories, including unset variables. The installed service records those locations at installation. |
+| `hmz tui`, `hmz run`, `hmz chat`, `hmz web` | The shell you ran it from. |
+| The daemon | The environment of the `hmz` command that started it. With no terminal, `hmz serve` and `hmz ctl run` read your login shell's environment, keeping the caller's `HUMANIZE_HOME` and XDG home and runtime directories, including unset variables. The installed service records those locations at installation. |
 | A run and its harnesses | The daemon's, with the changes listed under [Set by Humanize](#set-by-humanize). |
 | Humanize Desktop | Your login shell's (`$SHELL -ilc`), not the one the app was opened with. |
 | A harness on another machine | That machine's, with yours laid over it. See [What crosses to another machine](#what-crosses-to-another-machine). |

@@ -322,7 +322,7 @@ class Hosted:
         from hmz.rpc import Code, RpcError
         from hmz.trust.machine import host
 
-        stop = ["hmz", "host", "stop", "-w", self.workspace]
+        stop = ["hmz", "run", "quit", "-w", self.workspace]
         if self.slot:
             stop.extend(("--slot", self.slot))
         raise RpcError(

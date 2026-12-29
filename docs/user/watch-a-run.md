@@ -95,7 +95,7 @@ See [Ask a side question](side-questions.md) for **Side questions**, [Talk to a 
 
 ## In the terminal
 
-Start the flow in `hmz`. Watch it in the log (one agent's transcript) or the monitor (the whole run).
+Start the flow in `hmz tui`. Watch it in the log (one agent's transcript) or the monitor (the whole run).
 
 ### Read the log
 

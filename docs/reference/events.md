@@ -9,7 +9,7 @@ Read a run in four places: the `hmz run --json` stream while an epic runs, the m
 
 ## The event stream
 
-`hmz run --json` writes NDJSON to standard output, flushing one JSON object per event as it happens. See [The command line](../user/command-line.md) for usage and [CLI](cli.md) for flags.
+`hmz run --json` writes NDJSON to standard output, flushing one JSON object per event as it happens. See [The command line](../user/command-line.md) for usage and [CLI](cli.md#hmz-run-flow) for flags.
 
 ![The kind, agent and first words of each event of one run, printed by jq](/shots/reference-events-kinds.svg)
 
@@ -60,7 +60,7 @@ The keys of `spent` are `input`, `output`, `cache_read`, `cache_write` and `reas
 
 ## Messages of an attached epic
 
-An interface attached to an epic's host is told these messages. `hmz epic attach --json`, `hmz epic claim --json` and `hmz epic start --follow --json` print them one a line: see the [CLI reference](cli.md#hmz-run). Every message is a JSON object with a `type` key. Readers must ignore unknown types and keys.
+An interface attached to an epic's host is told these messages. `hmz run attach --json`, `hmz run claim --json` and `hmz run start --follow --json` print them one a line: see the [CLI reference](cli.md#hmz-run). Every message is a JSON object with a `type` key. Readers must ignore unknown types and keys.
 
 ### Order
 

@@ -67,7 +67,7 @@ Other ways to install or run it:
 | --- | --- |
 | `pipx install hmz` | Installs `hmz` in an isolated environment, like `uv tool`. |
 | `pip install hmz` | Installs into the active Python environment. |
-| `uvx --python '>=3.13' hmz` | Runs `hmz` without installing it. |
+| `uvx --python '>=3.13' hmz run --help` | Runs a command of `hmz` without installing it. With an extra: `uvx --python '>=3.13' --from 'hmz[tui]' hmz tui`. |
 
 With `pipx` or `pip`, use Python 3.13 or newer; on an older Python they install the newest release that Python supports.
 
@@ -127,7 +127,7 @@ The terminal interface and the web page sidebar both notify you when a newer `hm
 
 ## Shell completion
 
-`hmz` ships no completion script for bash, zsh, or fish. Completion works inside a chat input box: see [Commands, skills and files in a chat](chat-input.md).
+`hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell: see [Complete commands with Tab](command-line.md#complete-commands-with-tab). In a chat, the input box completes commands, skills and files of its own: see [Commands, skills and files in a chat](chat-input.md).
 
 ## Uninstall
 

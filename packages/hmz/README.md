@@ -43,10 +43,9 @@ The default `hmz` install includes the local Unix-socket daemon (`hmz-daemon`), 
 and the command line (`hmz-cli`). Install optional extras for interfaces, remote connectors, or
 Python-packaged agent backends:
 
-- Interfaces and SDK: `[tui]` for the terminal interface, `[web]` for the browser page server,
-  `[sdk]` for the thin Python RPC SDK (`hmz-sdk`).
-- Remote connectors: `[connector-tcp]` for TLS 1.3 PSK over TCP, `[connector-p2p]` for WebRTC
-  P2P with TLS 1.3 PSK.
+- Interfaces: `[tui]` for the terminal interface, `[web]` for the browser page server.
+- Remote connectors: `[stdio]` for Humanize Desktop and SSH or WSL routes, `[tcp]` for TLS 1.3
+  PSK over TCP, `[p2p]` for WebRTC P2P with TLS 1.3 PSK.
 - Agent backends: `[dsh]` for DeepSeek Harness, `[kimi]` for Kimi Code, `[litellm]` for litellm.
 - `[all]` for every extra above.
 
@@ -92,10 +91,10 @@ hmz serve
 hmz service install
 ```
 
-Target a remote daemon from any command with `-t` / `--target`:
+Target a remote daemon with `-t` / `--target`:
 
 ```sh
-hmz -t box chat list
+hmz chat list -t box
 ```
 
 Or say one thing to an agent from your shell:

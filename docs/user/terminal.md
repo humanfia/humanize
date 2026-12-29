@@ -5,7 +5,7 @@ description: "Find your way around `hmz`, the full-screen terminal interface: it
 
 # The terminal interface
 
-Run `hmz` in a project folder to open the terminal interface. It opens on a new chat with the folder's last agent. You do everything from one prompt: type a line to talk, or type a `/` command to open a menu.
+Run `hmz tui` in a project folder to open the terminal interface, which [installing `hmz[tui]`](install.md#install-the-cli) installs. It opens on a new chat with the folder's last agent. You do everything from one prompt: type a line to talk, or type a `/` command to open a menu.
 
 ![The terminal interface as it opens: the banner, an agent line above the prompt, and the status line with its key hints](/shots/user-terminal-home.svg)
 
@@ -144,7 +144,7 @@ Drag across the transcript to copy from press to release. Double-click to copy a
 By default, the interface uses the web page's colours: dark, or light where your terminal reports a white background in `COLORFGBG`. Set `TEXTUAL_THEME` to use another theme instead:
 
 ```sh
-TEXTUAL_THEME=nord hmz
+TEXTUAL_THEME=nord hmz tui
 ```
 
 `TEXTUAL_THEME=terminal` uses your terminal's own 16 colours and background. Unknown theme names are ignored. Set `NO_COLOR=1` for the terminal's own colours too. See [Themes and language](themes.md).

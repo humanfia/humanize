@@ -26,7 +26,7 @@ path, trace = epics.traced(epic)
 timeline = epics.timeline(epic)
 ```
 
-`epics.all()` lists the names of the epics in the current workspace, oldest first. `traced` has the daemon write a new trace file and returns its path and document. No `hmz` CLI command gathers a trace.
+`epics.all()` lists the names of the epics in the current workspace, oldest first. `traced` has the daemon write a new trace file and returns its path and document. `hmz run trace` prints the same actions as text; no `hmz` command writes the file.
 
 See the [SDK reference](sdk.md) for signatures.
 
@@ -103,27 +103,22 @@ Every value is a string.
 
 | Key | Present | Value |
 | --- | --- | --- |
-| `workspace` | A workspace was given | Its path |
 | `selected` | Sessions were named | The ids, or `<n> sessions` for more than four |
 | `agents`, `backends` | The trace is not empty | The names, sorted and joined with `, ` |
 | `sessions`, `slices`, `tracks` | The trace is not empty | Counts |
 | `start`, `end` | The trace is not empty | First and last moment, ISO 8601, UTC |
 | `programs` | The trace has an environment profile | Count of programs |
 
-### Select sessions
+### Arguments of `traced`
 
-`traced` holds exactly the sessions the epic recorded, wherever they were logged. It takes `output`, `start` and `end` as `trace` does; with no `output` it writes into the epic's `traces/`. Use `trace` to select sessions manually.
+`traced` holds the sessions the epic recorded, wherever they were logged, and the epic's profiles.
 
-| Argument of `trace` | Rule |
+| Argument | Rule |
 | --- | --- |
-| `sessions` | `None` is every session of the workspace. A list of ids, or one comma-separated string, keeps those. An empty list is no session. An id matches a session whose key, id or short id starts with it. A kept session brings its sub-agents. |
-| `agents` | Names for sessions, as a mapping of name to ids. |
+| `output` | The file to write. With none, the daemon writes into the epic's `traces/`. |
 | `start`, `end` | A time in any wording, such as `3 days ago`. Everything outside the window is dropped. |
-| `profile`, `flow_profile` | Paths of an epic's `profile.jsonl` and `flow-profile.jsonl`. |
-| `output` | A file to write. Nothing is written without it. |
-| `kept` | Directories where Humanize kept sessions, read beside each harness's home. The default is the `sessions/` of every epic, or of the workspace's epics where `Hmz` was given a workspace. |
 
-`trace` raises `ValueError` with `cannot parse time: <text>` for an invalid `start` or `end`, and `session id cannot be empty` for an empty ID. Missing or unreadable logs are skipped without failing the trace.
+`traced` raises `Refused` (400) with `Cannot parse time: <text>.` for an invalid `start` or `end`. Missing or unreadable logs are skipped without failing the trace.
 
 ## Exomyth timeline {#timeline}
 

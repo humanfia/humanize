@@ -9,8 +9,8 @@ secret on an untrusted one, then the messages -- is `hmz.trust`'s and `hmz.rpc`'
 carrier is `hmz.p2p`'s.
 
 :func:`race` tries the routes of one daemon in turn and keeps the first to get through a
-handshake; :class:`Backoff` spaces the tries of one lost. :func:`splice` is `hmz daemon
-connect --stdio`, its standard streams joined to the daemon's carrier once it has written
+handshake; :class:`Backoff` spaces the tries of one lost. :func:`splice` is `hmz
+connector stdio`, its standard streams joined to the daemon's carrier once it has written
 :data:`SYNC`, which an `ssh` or `wsl` carrier begins after.
 
 Above the carriers, and not imported with them: the daemons a frontend may switch between

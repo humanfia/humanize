@@ -86,7 +86,7 @@ function = "__init__:tested"
 
 ## The default environment
 
-A turn works in the default environment. At the top of an epic, the default is the epic's workspace: the directory the epic was started in, or a new folderless one with `hmz epic start --scratch`.
+A turn works in the default environment. At the top of an epic, the default is the epic's workspace: the directory the epic was started in, or a new folderless one with `hmz run start --scratch`.
 
 Use any environment handed to the flow as a context manager to make it the default until the block ends. `with` returns the environment:
 
@@ -211,7 +211,7 @@ While the epic runs, open the **Epic** panel and click **Open its 3 environments
 
 ### In the terminal
 
-In `hmz`, run `/flow @local/tested`. The configuration sheet shows one row per agent role and per `Env` role; open **reports** to set its location.
+In `hmz tui`, run `/flow @local/tested`. The configuration sheet shows one row per agent role and per `Env` role; open **reports** to set its location.
 
 ![The terminal's sheet for the tested flow: a coder row with its agent, and a reports row marked environment and not set](/shots/builder-environments-terminal.svg)
 
@@ -241,7 +241,7 @@ The flow runs the tests in the workspace and writes the output to `reports`:
 
 ### From Python
 
-Pass the same role strings to `Hmz().run(...)`: `envs={"reports": "local/~/reports"}`. See [The Python SDK](sdk.md). In tests, pass a `FakeEnvDriver` per role to `run_fake` in `envs=`, and the one for a `LocalEnv` role as `local=`. See [Test a flow](testing.md).
+Pass the same role strings to `Hmz().run(...)`: `envs={"reports": "local/~/reports"}`. See [The Python SDK](sdk.md). To test what a flow does with an environment, put it in a function of its own, and call it with a small stand-in. See [Test a flow](testing.md).
 
 ## Pre-run checks
 

@@ -11,7 +11,7 @@ An epic records one full run of a flow. In this tutorial you open a finished epi
 
 ## What you need
 
-- Humanize Desktop, or the browser page from `hmz web`.
+- Humanize Desktop, or the browser page from `hmz web` (installed by `'hmz[web]'`).
 - One finished epic. If you have none, complete [Finish your first task in Humanize Desktop](first-task-desktop.md) first.
 - An empty private git repository that your local `git` can push to, for the last two steps.
 
@@ -108,15 +108,15 @@ Open your existing epic, open the **⋯** menu beside its title and choose **Upl
 List the contents of the backup repository in a terminal:
 
 ```sh
-hmz backup list --target epics
+hmz backup list --from epics
 ```
 
-![Terminal: hmz backup list --target epics prints one line for the epic with its key of machine, workdir and name, its ending, flow and task](/shots/tutorials-read-back-a-run-backup-list.svg)
+![Terminal: hmz backup list --from epics prints one line for the epic with its key of machine, workdir and name, its ending, flow and task](/shots/tutorials-read-back-a-run-backup-list.svg)
 
 On another machine configured with the same target, open **Settings**, **Backup**, **Download**, and pick the epic. Or run:
 
 ```sh
-hmz backup pull <epic> --target epics
+hmz backup pull <epic> --from epics
 ```
 
 ## What you did

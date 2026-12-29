@@ -114,7 +114,7 @@ On the command line, `hmz run --resume` prints `hmz run: error: <flow> does not 
 
 `/resume` checks only the newest epic of a resumable flow. If that epic cannot be resumed, it tells you why and does not fall back to an older epic. Use `/epics` to pick an older one. Outside a chat, `/resume` is hidden from the `/` menu when there is nothing to resume in the current directory.
 
-`Resume epic` refuses to run an epic from another directory, saying `this epic ran in the folder <dir>; resume it from hmz there`. Open `hmz` in that directory first.
+`Resume epic` refuses to run an epic from another directory, saying `this epic ran in the folder <dir>; resume it from hmz there`. Open `hmz tui` in that directory first.
 
 An [imported](export.md) epic resumes only if its folder exists on this machine at the same path and, for a git repository, contains the recorded commit. Otherwise, its page shows `Imported · not resumable here: <why>`.
 

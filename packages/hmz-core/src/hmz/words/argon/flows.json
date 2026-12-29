@@ -31,9 +31,9 @@
    "text": "list flows, show what one declares, check and set up an epic, and install flows"
   },
   {
-   "wants": "paragraph for `hmz flow`: A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, copy a flow into a workspace to change it, and install and remove flows out of the flowverses `hmz flowverse` lists. Flows cannot be installed or removed while an epic is running. Keep the backticks.",
+   "wants": "paragraph for `hmz flow`: A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, copy a flow into a workspace to change it, and install and remove flows out of the flowverses `hmz flow source` lists. Flows cannot be installed or removed while an epic is running. Keep the backticks.",
    "where": "paragraph of --help, 3 sentences at most; may exceed 30 words",
-   "text": "A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, copy a flow into a workspace to change it, and install and remove flows out of the flowverses `hmz flowverse` lists. Flows cannot be installed or removed while an epic is running."
+   "text": "A flow is what an epic runs. These commands list the flows on offer in a workspace, show what one declares, list the harnesses that can fill its roles, check an epic before it starts, save a workspace's set-up of a flow, copy a flow into a workspace to change it, and install and remove flows out of the flowverses `hmz flow source` lists. Flows cannot be installed or removed while an epic is running."
   },
   {
    "wants": "summary of `hmz flow list`: list the flows on offer in a workspace",

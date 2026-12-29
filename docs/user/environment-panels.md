@@ -114,7 +114,7 @@ The **Terminal** panel opens login shells in the environment's folder on its hos
 
 ## In the terminal
 
-In `hmz`, run `/env` to list the environments for the current chat or epic. Press <kbd>enter</kbd> to open one, or <kbd>/</kbd> to filter the list. Run `/env coder` to open the `coder` role's environment directly.
+In `hmz tui`, run `/env` to list the environments for the current chat or epic. Press <kbd>enter</kbd> to open one, or <kbd>/</kbd> to filter the list. Run `/env coder` to open the `coder` role's environment directly.
 
 After you pick an earlier chat with `/resume`, `/env` works before you send a message: it brings the chat back up with nothing said, then opens the environments list, or the role you named. If no epic or chat environment is open, `/env` is refused with `no environment is open here`.
 

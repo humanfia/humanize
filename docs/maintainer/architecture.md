@@ -218,8 +218,7 @@ table together.
 Naming a layer covers every module inside it, and a module's layer is the longest one it is
 under. `atomic`, `places`, `settings`, `telemetry`, `where`, `memory`, `page` and `model`, the modules at the top of
 `hmz/src/hmz/`, are under every layer: any layer may import them, and they import nothing of Humanize's but one
-another, as their rows say. Nothing imports `hmz` itself, which hands `places` through for
-flows, as `hmz.data()` and the rest. A type or a pure
+another, as their rows say. `hmz` itself is a namespace with nothing of its own to import. A type or a pure
 function two layers would each name goes in `model` rather than in the higher of them, and so
 does an object that holds only what it is told; anything that keeps state of its own or reaches a
 file beyond its own stays in its layer. The test also holds that:
@@ -238,14 +237,12 @@ file beyond its own stays in its layer. The test also holds that:
   harness they ask that seam; nothing in them names a harness of Humanize's own.
   `harnessdrivers` hands the interface to a driver's author with the engine, and nothing below
   it names `harnessdrivers` but its `profile`.
-- **Importing `hmz.flows` loads nothing else of Humanize** but `places`, which `hmz` hands
-  through, and `model`, whose budget, errors, kinds and reflective tools the flow API hands a
-  flow as its own.
+- **Importing `hmz.flows` loads nothing else of Humanize** but `model`, whose
+  budget, errors, kinds and reflective tools the flow API hands a flow as its own.
 - **A layer's front door loads no other layer** but `atomic`, `places`, `settings`, `telemetry`, `where`, `memory`, `page` and `model`, and reading an `hmz run` line loads neither
   the interface, nor the daemon, nor the migration of earlier storage.
 - **Every top-level package is in the table**, and every layer ships in one distribution; under
-  no layer are `hmz` itself, which imports `places` alone, and `hmz/__main__.py`, which imports
-  the command line alone.
+  no layer is `hmz/__main__.py`, which imports the command line alone.
 - **Every layer keeps to the split**: what its row names, and its own subtree, ships in its own
   distribution or in `core`. An import by name counts where it leaves its own distribution:
   `import_module` or `__import__` of a name the module writes out, as a string, a name whose every
