@@ -292,7 +292,7 @@ litellm
   OPENAI_API_KEY OPENROUTER_API_KEY VERTEXAI_LOCATION VERTEXAI_PROJECT XAI_API_KEY
 ```
 
-`litellm` is a model called from Humanize's own process, not a CLI.
+`litellm` is a model called from Humanize's own process, not a CLI: nothing is stripped, and the account's key, address and other answers are passed with each call instead.
 
 ## Set by Humanize
 

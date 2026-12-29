@@ -20,9 +20,11 @@ trace read it.
 
 The account is whatever litellm is handed: under an account of Humanize's, its key, its
 gateway or its cloud, passed on the call rather than through the environment -- a turn is a
-call in this process, and this process's environment is everybody's. With no account, litellm
-reads the variables it always reads, which is the machine's own account for every vendor it
-speaks.
+call in this process, and this process's environment is everybody's. The address goes with it,
+so that no variable leads an account's key anywhere but to its own provider. With no account,
+litellm reads the variables it always reads, which is the machine's own account for every
+vendor it speaks. A variable is one somebody exported: litellm is kept from the `.env` it
+would load by itself.
 
 In a chat every line is said as text, with no catalog of native input: there is no harness to
 read a `/`, `!` or `@`, only a model, and a line is what the model is sent.
@@ -100,6 +102,9 @@ class _LiteLLM(Protocol):
     def completion(self, **kwargs: object) -> Iterable[object]: ...
 
     def supports_response_schema(self, model: str) -> bool: ...
+
+    @property
+    def model_cost(self) -> Mapping[str, object]: ...
 
 
 class _Dotenv(Protocol):
@@ -211,7 +216,7 @@ class LiteLLMSession(SessionBase):
                 # A parameter one provider takes and another refuses -- a reasoning effort
                 # sent to a model with none -- is left off rather than failing the turn.
                 "drop_params": True,
-                **self._credentials(),
+                **self._credentials(module, model),
             }
             if effort := self.effort:
                 call["reasoning_effort"] = effort
@@ -466,22 +471,32 @@ class LiteLLMSession(SessionBase):
         """The litellm model string this turn is sent to, as :func:`litellm_params.spelled` says."""
         return litellm_params.spelled(self._agent.config.model, self._agent.provider)
 
-    def _credentials(self) -> dict[str, str]:
+    def _credentials(self, module: _LiteLLM, model: str) -> dict[str, str]:
         """What the account this turn runs under is, as litellm's own parameters.
 
         Passed on the call rather than set in the environment, which is this process's and
         every other turn's. Nothing at all with no account, for litellm to read the variables
         of this machine's own as it always does.
 
+        Args:
+          module: litellm, whose catalogue says which models have locations of their own.
+          model: The model the turn is sent to.
+
         Raises:
-          Failed: For an account made some way this backend does not offer.
+          Failed: For an account made some way this backend does not offer, or one that lacks
+            an answer its way asks for.
         """
         provider = self._agent.provider
+        if provider is None:
+            return {}
+        known = _mapping(module.model_cost.get(model))
+        served = [str(one) for one in _listed(known.get("supported_regions"))]
         try:
-            return litellm_params.credentials(provider)
+            return litellm_params.credentials(provider, model, served)
         except ValueError as why:
-            named = provider.name if provider is not None else ""
-            raise Failed(1, ["litellm", named], output="", stderr=str(why)) from why
+            raise Failed(
+                1, ["litellm", provider.name], output="", stderr=str(why)
+            ) from why
 
     def _file(self, session_id: str) -> Path:
         """Where one conversation of this agent is kept."""

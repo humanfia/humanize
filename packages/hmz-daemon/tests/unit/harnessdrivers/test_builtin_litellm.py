@@ -54,6 +54,7 @@ class _LiteLLM(types.ModuleType):
         self.answers: list[list[Any]] = []
         self.raising: Exception | None = None
         self.schemas = True
+        self.model_cost: dict[str, object] = {}
 
     def completion(self, **kwargs: Any) -> Iterator[Any]:
         # The messages as they were sent, not the list the turn goes on adding to.
