@@ -16,7 +16,7 @@ names or that of this repository's `.venv`. A case is a function of `cases/`, gi
 :class:`sides.Side`. Everything it asks, everything it is told and every file left under the
 config and data directories is compared, once ids, times and paths are replaced by which one they
 are; nothing is left out. What is meant to differ is named by the case, with why, and with what
-is said there instead.
+is said there instead; so is what is meant to be told in another order.
 
 A case that needs what this machine has not is said to be skipped, and is not recorded there. One
 that is recorded nowhere says why.
@@ -36,7 +36,7 @@ import platform
 import sys
 import traceback
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -44,6 +44,9 @@ import cases
 import macos
 from settling import are_shared, settled, today
 from sides import HAS_PYTHON, SIDES, UMASK, Elsewhere, Side
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 GOLDEN = Path(__file__).with_name("golden")
 #: How often a case is run at most, for its runs to draw names of their own on one day.
@@ -104,6 +107,35 @@ def differences(
     return [] if left == right and type(left) is type(right) else [(at, left, right)]
 
 
+def reordered(
+    case: cases.Case, left: Any, right: Any, place: Callable[[str], str]
+) -> list[tuple[str, str, str]]:
+    """Puts each two records that are meant to be in the other order on the right in the left's.
+
+    Gives where the first of each two is, and the declaration it meets with why. A record is
+    numbered by its place, which it leaves its number at.
+    """
+    found = []
+    for sub, (one, other) in enumerate(zip(left["told"], right["told"], strict=False)):
+        mine, theirs = one["records"], other["records"]
+        for n in range(min(len(mine), len(theirs)) - 1):
+            at = f"/told/{sub}/records/{n}"
+            if (meant := case.reordered(place(at))) is None:
+                continue
+            first, then = theirs[n : n + 2]
+            swapped = [_numbered(then, first), _numbered(first, then)]
+            were = [_numbered(mine[n], first), _numbered(mine[n + 1], then)]
+            if swapped == were and swapped != [first, then]:
+                theirs[n : n + 2] = swapped
+                found.append((at, *meant))
+    return found
+
+
+def _numbered(one: dict[str, Any], other: dict[str, Any]) -> dict[str, Any]:
+    """A record with the number of another."""
+    return one | ({"seq": other["seq"]} if "seq" in other else {})
+
+
 def shown(value: object) -> list[str]:
     if isinstance(value, str) and "\n" in value:
         return value.splitlines()
@@ -122,6 +154,9 @@ def run(case: cases.Case, left: str, right: str) -> tuple[str, str]:
     is_macs = macos.HERE and left == "golden"
     place = macos.places(case.name, golden(case)) if is_macs else str
     differs, said, met = "same", [], set()
+    for at, pattern, why in reordered(case, one, other, place):
+        met.add(pattern)
+        said.append(f"  {at}: meant to be told after the next: {why}")
     for at, mine, theirs in differences(one, other):
         meant = case.meant(place(at), mine, theirs)
         if meant is None and is_macs:
@@ -137,7 +172,9 @@ def run(case: cases.Case, left: str, right: str) -> tuple[str, str]:
         )
         said += [f"  {at}", *(f"    {line}" for line in lines)]
     # What is declared of Rust and not so is a declaration that would hide the next one there.
-    declared = [*case.differs] if right == "rust" and left != "rust" else []
+    declared = []
+    if right == "rust" and left != "rust":
+        declared = [*case.differs, *(pattern for pattern, _ in case.reorders)]
     if is_macs:
         declared += macos.declared(case.name)
     for pattern in declared:

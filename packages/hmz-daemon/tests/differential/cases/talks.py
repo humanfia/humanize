@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import itertools
 from typing import TYPE_CHECKING, Any
 
 from . import case
@@ -180,29 +179,21 @@ def asked_and_answered(on: Side) -> None:
     rests(other, theirs)
 
 
-def taken_first(on: Side) -> None:
-    """Puts a line a turn began with before that it began, as Python tells the two.
-
-    Rust says a line once an agent has it, and so after: a turn may be cut off before.
-    """
-    # What stands is told between the two.
-    records = [one for one in on.kept if "seq" in one.get("told", {})]
-    records.sort(key=lambda one: one["session"])
-    for first, then in itertools.pairwise(records):
-        one, two = first["told"], then["told"]
-        if (
-            first["sub"] == then["sub"]
-            and first["session"] == then["session"]
-            and one["type"] == "event"
-            and one["kind"] == "begins"
-            and two["type"] == "said"
-            and one["text"].endswith(f"\n\n{two['text']}")
-        ):
-            one["seq"], two["seq"] = two["seq"], one["seq"]
-            first["told"], then["told"] = two, one
+#: What becomes of a line is recorded once, and nothing says how that stands to the turn's own.
+SAID_LATER = (
+    "REQ-DAEMON-030 states no order of the two: Python says a line as a turn takes it, and Rust "
+    "once an agent has it, for a turn may be cut off before"
+)
 
 
-@case(drives=True)
+@case(
+    drives=True,
+    reorders=(
+        ("/told/0/records/25", SAID_LATER),
+        # The same, told over to the one that attached for the figures.
+        ("/told/0/records/47", SAID_LATER),
+    ),
+)
 def lines(on: Side) -> None:
     client, sub = began(on, "works")
     opened, _ = holds(client, opens, works)
@@ -249,7 +240,6 @@ def lines(on: Side) -> None:
     figured.until(all_told)
     rests(client, sub)
     client.call("epic.say", sub=sub, text="after it")
-    taken_first(on)
 
 
 @case(drives=True)
