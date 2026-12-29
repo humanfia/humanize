@@ -2,25 +2,43 @@
 
 INV-SDK-001: `observability.endpoints` of `protocol/sdk/effects.yaml` and of
 `protocol/tui/effects.yaml` name that project alone, and `docs/user/reporting.md` says so to
-whoever answers the question.
+whoever answers the question, and what a report holds. The two manifests name as well each
+variable that reporting reads, and none that it sets on a child.
 """
 
 from __future__ import annotations
 
+import gzip
+import json
 import os
 import subprocess
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
+import yaml
 
 from tests.support.loopback import Bound
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
+
+PROTOCOL = Path(__file__).resolve().parents[2] / "protocol"
+
+#: Each copy of the module that reports, with the unit whose manifest it is held to.
+COPIES = {
+    "hmz.sdk._internal.telemetry": "sdk",
+    "hmz.tui._internal.telemetry": "tui",
+}
+
+#: What a program of the user's own, traced by a Sentry of its own, has in its environment.
+_THEIRS = {
+    "SENTRY_TRACE": "0123456789abcdef0123456789abcdef-0123456789abcdef-1",
+    "SENTRY_BAGGAGE": "sentry-trace_id=0123456789abcdef0123456789abcdef,sentry-environment=theirs",
+}
 
 #: A process that reports one failure while reporting is on, and meets another once it is off.
 #: The project it reports to is one of the test's own, so that nothing leaves this machine.
@@ -41,12 +59,44 @@ except RuntimeError as why:
 sentry_sdk.flush(10)
 """
 
+#: A process that asks an address for something and starts a child, with reporting on (`on`) or
+#: turned off again (`off`), and prints what of a trace the child is given.
+_ASKS = """
+import importlib, subprocess, sys, urllib.request
+telemetry = importlib.import_module(sys.argv[1])
+telemetry.DSN = sys.argv[2]
+telemetry.answered(enable_sentry=True)
+if sys.argv[4] == "off":
+    telemetry.answered(enable_sentry=False)
+urllib.request.urlopen(sys.argv[3]).read()
+child = "import os; print([one for one in os.environ if one.startswith('SUBPROCESS_')])"
+subprocess.run([sys.executable, "-c", child], check=True)
+"""
+
+#: What notes each variable that sentry-sdk asks the environment for by its name, ahead of a
+#: process that prints them as it ends.
+_NOTED = """
+import atexit, json, os, sys
+asked, get = set(), type(os.environ).__getitem__
+def notes(environ, name):
+    by = sys._getframe(1)
+    while by.f_globals.get("__name__") in ("_collections_abc", "collections.abc"):
+        by = by.f_back
+    if by.f_globals.get("__name__", "").startswith("sentry_sdk"):
+        asked.add(name)
+    return get(environ, name)
+type(os.environ).__getitem__ = notes
+atexit.register(lambda: print(json.dumps(sorted(asked))))
+"""
+
 
 class _Listener(Bound):
-    """A server on this machine that notes the path of each request it is sent."""
+    """A server on this machine that notes each request: its path, headers and body."""
 
     def __init__(self) -> None:
         self.heard: list[str] = []
+        self.headers: list[set[str]] = []
+        self.bodies: list[str] = []
         super().__init__(("127.0.0.1", 0), _Notes)
 
     @property
@@ -55,9 +105,17 @@ class _Listener(Bound):
 
 
 class _Notes(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.do_POST()
+
     def do_POST(self) -> None:
-        self.rfile.read(int(self.headers.get("content-length") or 0))
-        cast("_Listener", self.server).heard.append(self.path)
+        body = self.rfile.read(int(self.headers.get("content-length") or 0))
+        if self.headers.get("content-encoding") == "gzip":
+            body = gzip.decompress(body)
+        listener = cast("_Listener", self.server)
+        listener.heard.append(self.path)
+        listener.headers.append({name.lower() for name in self.headers})
+        listener.bodies.append(body.decode())
         self.send_response(200)
         self.send_header("content-length", "2")
         self.end_headers()
@@ -83,26 +141,74 @@ def project() -> Iterator[_Listener]:
         server.shutdown()
 
 
-@pytest.mark.parametrize(
-    "module", ["hmz.sdk._internal.telemetry", "hmz.tui._internal.telemetry"]
-)
-def test_a_report_goes_nowhere_a_variable_names(
-    module: str, listener: _Listener, project: _Listener, tmp_path: Path
-) -> None:
-    """INV-SDK-001: with `SENTRY_SPOTLIGHT` set, on and then off."""
+def _done(home: Path, said: dict[str, str], program: str, *given: str) -> str:
+    """Runs a Python program with the variables `said` set, and gives back what it prints."""
     done = subprocess.run(
-        [sys.executable, "-c", _REPORTS, module, f"http://key@{project.at}/1"],
-        env={
-            "PATH": os.environ["PATH"],
-            "HOME": str(tmp_path),
-            "SENTRY_SPOTLIGHT": f"http://{listener.at}/stream",
-        },
+        [sys.executable, "-c", program, *given],
+        env={"PATH": os.environ["PATH"], "HOME": str(home), **said},
+        cwd=home,
         capture_output=True,
         text=True,
         check=False,
         timeout=60,
     )
     assert done.returncode == 0, done.stderr
+    return done.stdout
+
+
+@pytest.mark.parametrize("module", COPIES)
+def test_a_report_goes_nowhere_a_variable_names(
+    module: str, listener: _Listener, project: _Listener, tmp_path: Path
+) -> None:
+    """INV-SDK-001: with `SENTRY_SPOTLIGHT` and `SENTRY_DSN` set, on and then off."""
+    said = {
+        "SENTRY_SPOTLIGHT": f"http://{listener.at}/stream",
+        "SENTRY_DSN": f"http://key@{listener.at}/2",
+    }
+    _done(tmp_path, said, _REPORTS, module, f"http://key@{project.at}/1")
     assert project.heard, "the report made while reporting was on never went"
     assert len(project.heard) == 1
     assert listener.heard == []
+
+
+@pytest.mark.parametrize("module", COPIES)
+def test_a_report_carries_no_trace_and_no_release_of_another_program(
+    module: str, project: _Listener, tmp_path: Path
+) -> None:
+    """INV-SDK-001: what somebody set for a program of their own is no part of a report."""
+    said = {**_THEIRS, "SENTRY_RELEASE": "theirs"}
+    _done(tmp_path, said, _REPORTS, module, f"http://key@{project.at}/1")
+    (sent,) = project.bodies
+    assert "while it is on" in sent
+    assert "0123456789abcdef" not in sent
+    assert "theirs" not in sent
+
+
+@pytest.mark.parametrize("module", COPIES)
+@pytest.mark.parametrize("reporting", ["on", "off"])
+@pytest.mark.parametrize("said", [{}, _THEIRS], ids=["none", "theirs"])
+def test_no_request_and_no_child_is_given_a_trace(
+    module: str,
+    listener: _Listener,
+    tmp_path: Path,
+    said: dict[str, str],
+    reporting: str,
+) -> None:
+    """INV-SDK-001: neither while reporting is on nor once it was turned off."""
+    to, asked = f"http://key@{listener.at}/1", f"http://{listener.at}/asked"
+    given = _done(tmp_path, said, _ASKS, module, to, asked, reporting)
+    assert listener.heard == ["/asked"]
+    traced = listener.headers[0] & {"sentry-trace", "baggage", "traceparent"}
+    assert (traced, given.strip()) == (set(), "[]")
+
+
+@pytest.mark.parametrize(("module", "unit"), COPIES.items())
+def test_every_variable_reporting_asks_for_is_declared(
+    module: str, unit: str, project: _Listener, tmp_path: Path
+) -> None:
+    """INV-SDK-001: by sentry-sdk, on and then off, in a directory of no repository."""
+    said = _done(tmp_path, {}, _NOTED + _REPORTS, module, f"http://key@{project.at}/1")
+    asked = set(json.loads(said))
+    declared = yaml.safe_load((PROTOCOL / unit / "effects.yaml").read_text())
+    assert "SENTRY_SPOTLIGHT" in asked, "what it asks for is not noted"
+    assert asked <= set(declared["env"]["read"])
