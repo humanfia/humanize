@@ -281,6 +281,7 @@ jobs:
               - protocol/harnessdriver/**
               - tests/integration/stubtest_allowlist_*.txt
               - packages/hmz-coganchor/src/**
+              - packages/hmz-desktop/scripts/build-dmg.py
               - packages/hmz-desktop/src-tauri/src/**
               - tools/cli_reference.py
               # test_core_protocol_versions.py holds every copy of a protocol's version to what
@@ -1065,13 +1066,15 @@ jobs:
           named=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' ../../target/debug/bundle/macos/*.app/Contents/Info.plist)
           test "$named" = Humanize || { echo "::error::The menu bar names the app $named, not Humanize."; exit 1; }
           dmg_out="$RUNNER_TEMP/Humanize Desktop.dmg"
-          uv run --no-project scripts/build-dmg.py \
+          uv run --locked scripts/build-dmg.py \
             --app "../../target/debug/bundle/macos/Humanize Desktop.app" --output "$dmg_out"
           trap 'hdiutil detach "$RUNNER_TEMP/dmg" -force >/dev/null 2>&1 || true' EXIT
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" "$dmg_out"
           test -f "$RUNNER_TEMP/dmg/.DS_Store" || { echo "::error::The disk image was not laid out."; exit 1; }
           test -f "$RUNNER_TEMP/dmg/.background.tiff" || { echo "::error::The disk image has no background."; exit 1; }
           test -d "$RUNNER_TEMP/dmg/Humanize Desktop.app" || { echo "::error::The disk image is missing the app."; exit 1; }
+          # dmgbuild goes on where `ditto` has left something of the app out.
+          codesign --verify --deep --strict "$RUNNER_TEMP/dmg/Humanize Desktop.app" || { echo "::error::The app on the disk image is not the one that was signed."; exit 1; }
           test -L "$RUNNER_TEMP/dmg/Applications" || { echo "::error::The disk image is missing the Applications symlink."; exit 1; }
           hdiutil detach "$RUNNER_TEMP/dmg"
 
