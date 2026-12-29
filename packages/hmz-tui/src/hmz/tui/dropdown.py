@@ -24,6 +24,8 @@ from textual.screen import ModalScreen
 from textual.widgets import OptionList
 from textual.widgets.option_list import Option
 
+from hmz.tui.closing import Closes
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -86,7 +88,7 @@ def anchor(listing: OptionList) -> Offset:
     return Offset(region.x, region.y + line - round(listing.scroll_offset.y))
 
 
-class Dropdown(ModalScreen[str | None]):
+class Dropdown(ModalScreen[str | None], Closes[str | None]):
     """Every value one row can take, dropped under it, the one in force ticked.
 
     Answered with the value picked, or None for none: esc, and a click off the list.

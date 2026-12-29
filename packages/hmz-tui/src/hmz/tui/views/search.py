@@ -22,12 +22,12 @@ from textual import on, work
 from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.content import Content
-from textual.screen import Screen
 from textual.widgets import Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
 from hmz.tui._internal.words import t
+from hmz.tui.closing import Closes
 from hmz.tui.shell import Hints, View
 
 from . import _rows
@@ -152,7 +152,7 @@ _KEYS: Final = (
 )
 
 
-class Search(Screen[None]):
+class Search(Closes[None]):
     """The field, the tabs and filters under it, what was found, and the keys."""
 
     DEFAULT_CSS = """
@@ -425,7 +425,7 @@ class Search(Screen[None]):
 
     def action_close(self) -> None:
         """Closes Search: one step back, to what was under it."""
-        self._host.pop_screen()
+        self.dismiss()
 
     def action_move(self, by: int) -> None:
         """Moves along what was found, round the ends."""
@@ -507,7 +507,7 @@ class Search(Screen[None]):
         if at is None or not 0 <= at < len(self._shown):
             return
         app, row = self._host, self._shown[at]
-        app.pop_screen()
+        self.dismiss()
         app.run_worker(_goes(app, row, self._asks))
 
 

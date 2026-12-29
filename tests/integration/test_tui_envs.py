@@ -16,7 +16,10 @@ from hmz.tui._internal.reach.link import Link
 from hmz.tui.envs.editor import Editing
 from hmz.tui.envs.pages import Changes, Envs, Files
 from hmz.tui.envs.sheets import Conflict
+from hmz.tui.pick.questions import Installs
+from hmz.tui.views.newchat import NewChat
 from tests.support.doubles_tui import (
+    PATIENCE,
     SIZE,
     nothing_installed,
     on,
@@ -123,12 +126,18 @@ class Host:
         }
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self._lock = threading.Lock()
+        #: What a write waits for before it is answered, which is there unless a test says not.
+        self.writes = threading.Event()
+        self.writes.set()
 
     def asks(self, said: dict[str, Any], seconds: float | None) -> dict[str, Any]:
         del seconds
         do = str(said.pop("do", ""))
         with self._lock:
             self.calls.append((do, dict(said)))
+        if do == "env.write":
+            assert self.writes.wait(PATIENCE)
+        with self._lock:
             try:
                 return {"ok": True, **self._answers(do, said)}
             except LookupError as why:
@@ -307,6 +316,38 @@ async def test_a_file_changed_on_disk_asks_and_keeping_mine_writes_over_it(
             "mine written over theirs",
         )
         assert host.called("env.write")[-1]["if_match"] is None
+
+
+@pytest.mark.parametrize("over", [NewChat, Installs])
+async def test_an_editor_closed_as_another_page_comes_up_leaves_that_page(
+    host: Host, over: type[NewChat | Installs]
+) -> None:
+    """A write answers late, and what was put up meanwhile is about something else."""
+    app = Humanize(link=_linked(host))
+    async with app.run_test(size=SIZE) as pilot:
+        await _files(pilot)
+        await opens(pilot, "README.md")
+        editing = await _editing(pilot, "hello\n")
+        host.writes.clear()
+        await pilot.press("X", "escape")
+        await until(pilot, lambda: bool(host.called("env.write")), "the write")
+        said: list[str | None] = []
+        if over is NewChat:
+            await pilot.press("ctrl+n")
+        else:
+            await app.push_screen(Installs("box"), said.append)
+        page = await on(pilot, over)
+
+        host.writes.set()
+        await until(pilot, lambda: editing.state == "Saved", "it to say it saved")
+        await pilot.pause()
+
+        assert app.screen is page
+        assert not said
+        await pilot.press("escape")
+        await on(pilot, Files)
+        assert editing not in app.screen_stack
+        assert host.files[f"{WORKDIR}/README.md"] == b"Xhello\n"
 
 
 async def test_a_binary_file_is_not_opened_in_the_editor(host: Host) -> None:

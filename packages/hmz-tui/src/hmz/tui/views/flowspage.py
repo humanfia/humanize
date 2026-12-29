@@ -25,12 +25,12 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from rich.markup import escape
 from textual import on, work
 from textual.binding import Binding
-from textual.screen import Screen
 from textual.widgets import OptionList, Static
 from textual.widgets.option_list import Option
 
 from hmz.tui import humanfia
 from hmz.tui._internal.words import t
+from hmz.tui.closing import Closes
 from hmz.tui.flows import menu, questions, shelf, wording
 from hmz.tui.pick.calls import LOCAL_DAEMON
 from hmz.tui.pick.flowsetup import declaration, declared_of, forget_declared, why_not
@@ -131,7 +131,7 @@ def _fetched(one: Flowverse) -> str:
     return ""
 
 
-class FlowsPage(Screen[None]):
+class FlowsPage(Closes[None]):
     """The Flows page: Installed and Flowverses, and what is done to a flow from each."""
 
     DEFAULT_CSS = """

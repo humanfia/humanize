@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from textual.app import App, ComposeResult
@@ -13,11 +13,15 @@ from textual.widgets import Input, OptionList, Static
 from hmz.tui import humanfia
 from hmz.tui._internal import words
 from hmz.tui.dropdown import Dropdown
+from hmz.tui.pick.questions import Installs
 from hmz.tui.shell import Hints
 from hmz.tui.views import chips, newchat
 from hmz.tui.views.chips import Desk, Start
 from hmz.tui.views.harness import Session
 from hmz.tui.views.newchat import Chip, NewChat
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 HERE = "/w/project"
 
@@ -101,6 +105,10 @@ async def _settled(pilot: Any) -> None:
 
 def _chip(app: App[Any], name: str) -> str:
     return str(app.screen.query_one(f"#{name}", Chip).render())
+
+
+def _said(app: App[Any], of: str) -> str:
+    return str(app.screen.query_one(of, Static).render())
 
 
 async def _picks(pilot: Any, value: str | None, *, more: bool = False) -> list[str]:
@@ -524,6 +532,57 @@ async def test_a_harness_session_picked_is_read_on_its_own_page() -> None:
     assert daemon.calls("chat.harness.get") == [
         {"workspace": HERE, "harness": "codex", "session": "s1", "trace": True}
     ]
+
+
+async def test_a_session_continued_under_a_question_closes_the_page_after_it() -> None:
+    copied, went = threading.Event(), list[str]()
+    daemon = Daemon(
+        **{
+            "chat.harness.list": {
+                "sessions": [{"id": "s1", "harness": "codex", "title": "old work"}]
+            },
+            "chat.harness.get": {
+                "id": "s1",
+                "harness": "codex",
+                "continuable": True,
+                "trace": [],
+            },
+            "chat.harness.adopt": {"chat": "c7"},
+        }
+    )
+
+    def asks(method: str, **given: Any) -> dict[str, Any]:
+        if method == "chat.harness.adopt":
+            assert copied.wait(20)
+        return daemon(method, **given)
+
+    async def until(ready: Callable[[], bool]) -> None:
+        for _ in range(500):
+            if ready():
+                break
+            await pilot.pause(0.01)
+        assert ready(), app.screen_stack
+
+    at = Desk(asks=asks, workspace=HERE, follows=lambda chat, _: went.append(chat))
+    app = _Stands(at)
+    async with app.run_test(size=(140, 40)) as pilot:
+        await _settled(pilot)
+        await pilot.press("tab", "enter")
+        await until(lambda: isinstance(app.screen, Session))
+        await until(lambda: "Continue in chat" in _said(app, "#note"))
+        await pilot.press("enter")
+        said: list[str | None] = []
+        question = Installs("box")
+        await app.push_screen(question, said.append)
+        copied.set()
+        await until(lambda: went == ["c7"])
+        await pilot.pause()
+
+        assert app.screen is question
+        assert not said
+        await pilot.press("escape")
+        await until(lambda: len(app.screen_stack) == 1)
+        assert said == [None]
 
 
 async def test_sessions_listed_before_their_harness_is_named_are_drawn_again_in_place(

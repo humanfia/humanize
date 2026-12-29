@@ -25,7 +25,6 @@ from rich.console import Group
 from rich.markup import escape
 from rich.panel import Panel
 from rich.text import Text
-from textual.app import App
 from textual.filter import NoColor
 from textual.theme import Theme
 
@@ -34,6 +33,7 @@ from hmz.tui._internal.model.agents import Runs, read_back
 from hmz.tui._internal.model.figures import short
 from hmz.tui._internal.model.notices import preferences
 from hmz.tui._internal.words import speak, t
+from hmz.tui.closing import Stage
 from hmz.tui.envs.reach import Reach
 from hmz.tui.followed import Followed
 from hmz.tui.history import History
@@ -377,7 +377,7 @@ class _Kept:
     packed: bool = False
 
 
-class _State(App[None]):
+class _State(Stage[None]):
     """What the interface holds, and the transcripts it keeps."""
 
     #: Two counts `__init__` starts at nought and the layers above add to, declared here so that

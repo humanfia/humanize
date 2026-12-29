@@ -17,11 +17,11 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 from rich.markup import escape
 from textual import work
 from textual.binding import Binding
-from textual.screen import Screen
 from textual.widgets import Static
 
 from hmz.tui import humanfia
 from hmz.tui._internal.words import t
+from hmz.tui.closing import Closes
 from hmz.tui.selecting import Transcript
 from hmz.tui.shell import Hints, View
 
@@ -43,7 +43,7 @@ _YOURS = "❯"
 _aimed: tuple[str, str, str] | None = None
 
 
-class Session(Screen[str | None]):
+class Session(Closes[str | None]):
     """One harness session: what was said in it, and `Continue in chat`.
 
     Answered with the chat it was continued in, by its id, or None where it was only read.
