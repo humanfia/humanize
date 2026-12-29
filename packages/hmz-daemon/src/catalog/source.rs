@@ -319,7 +319,8 @@ pub fn name_of(at: &Path) -> String {
         .into_owned()
 }
 
-/// Refuses a repository of skills that is named by any scheme but those a flow may be fetched by.
+/// Refuses a repository of skills, or one to back up to, that is named by any scheme but those a flow
+/// may be fetched by.
 /// `<user>@<host>:<path>` is of ssh, and a path is one of this machine.
 pub fn protects_skills(url: &str) -> Result<(), String> {
     let is_named = |one: char| one.is_ascii_alphanumeric() || "+-.".contains(one);

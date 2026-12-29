@@ -83,6 +83,7 @@ filesystem:
     - "{settings:releases}"  # the same, for the news of releases
     - "{role:skill}/**"  # by git: a repository on this machine a role names a skill of, cloned
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # held, never read, while settings.toml is written
+    - "{settings:backup}/**"  # by git: a backup target that is a repository on this machine
   write:
     - "{route:tmpdir}/hmz-login.*"
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
@@ -102,6 +103,7 @@ filesystem:
     - ${XDG_CACHE_HOME}/hmz/files/hmz.*/*  # a file carried over a session: an archive bundled, a trace gathered, the bytes a client writes
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache, and the builds of sdists it makes there
     - ${XDG_DATA_HOME}/uv/python/**  # by `uv`: a Python it downloads for a remote flow worker, there
+    - "{settings:backup}/**"  # by git: a backup target that is a repository on this machine
   create:
     - "{route:tmpdir}/hmz-login.*"
     - ${XDG_CONFIG_HOME}/hmz/**
@@ -119,6 +121,7 @@ filesystem:
     - "{env:path:ancestor}/"  # each directory missing above it, made by mkdir -p
     - "{env:path:parent}/.*.hmz-tmp"  # the temporary beside it
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
+    - "{settings:backup}/**"  # by git: a backup target that is a repository on this machine
   delete:
     - "{route:tmpdir}/hmz-login.*"
     - "{env:path:parent}/.*.hmz-tmp"  # that temporary, where it could not be renamed over the file
@@ -136,6 +139,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
     - "{workspace}/**"  # through a local env
+    - "{settings:backup}/**"  # by git: a backup target that is a repository on this machine
   tmpdir: true
 
 network:

@@ -343,8 +343,9 @@ fn is_mirrored(said: &str, words: &[&OsStr]) -> bool {
 
 /// What a git is told where its user's own configuration has it ask by another scheme than [`ROADS`],
 /// by what that has `set` of those it may. It may by one of [`BARE`], unless it is never to, at the
-/// address it starts from alone, and not at one a server names.
-fn mirrored(set: &str) -> Vec<String> {
+/// address it starts from alone, and not at one a server names. The git of a backup is told the same
+/// where it asks over https.
+pub fn mirrored(set: &str) -> Vec<String> {
     let is_never = |key: &str| {
         let mut all = set.lines().filter_map(|line| line.split_once(' '));
         let last = all.rfind(|(one, _)| *one == key);

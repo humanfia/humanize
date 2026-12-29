@@ -2,10 +2,13 @@
 //! configuration has git ask, and where a server would have it ask.
 
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 
-use super::{Home, Host, NOWHERE, VERSE, commits, driver, flow, git, put, refers, script, sends};
+use super::{
+    Home, Host, NOWHERE, VERSE, commits, driver, flow, git, put, refers, script, sends, written,
+};
 
 /// A git that asks whoever it can, and takes whatever a server would have it fetch besides.
 const LAX: &str = "[protocol]\n\tallow = always\n[protocol \"http\"]\n\tallow = always\n\
@@ -511,6 +514,89 @@ fn req_daemon_059_nothing_is_fetched_over_http_by_a_redirect() {
         };
         let sent_on: Vec<_> = all.iter().filter(is_sent_on).collect();
         assert!(sent_on.is_empty(), "{what}: {sent_on:?}");
+    }
+}
+
+/// REQ-DAEMON-059: nor is a backup fetched or pushed over http that a server asked over https sends git
+/// on to, whatever the user's git allows; while a target is backed up to over https, and, by
+/// REQ-DAEMON-074 (A mirror of the user's own), over http where the user's own git leads there.
+#[test]
+fn req_daemon_059_no_backup_goes_over_http_by_a_redirect() {
+    const EPIC: &str = "20260102T000000.000Z-aaaaaa";
+    let variables = [
+        ("GIT_CONFIG_COUNT", "1"),
+        ("GIT_CONFIG_KEY_0", "protocol.http.allow"),
+        ("GIT_CONFIG_VALUE_0", "always"),
+    ];
+    let variables = variables.map(|(name, value)| (name.to_owned(), value.to_owned()));
+    for (settings, led) in [
+        ("", "sent on"),
+        (LAX, "sent on"),
+        ("", "sent on by git's helper"),
+        ("", "sent on as it pushes"),
+        (LAX, "sent on as it pushes"),
+        ("", "over https"),
+        ("", "to a mirror"),
+        (LAX, "to a mirror"),
+    ] {
+        let of_epics = written::Home::new();
+        let epic = of_epics.epic(EPIC);
+        let mut home = Home {
+            env: of_epics.env,
+            given: Default::default(),
+        };
+        let kept = home.at("srv/me/kept");
+        std::fs::create_dir_all(&kept).unwrap();
+        git(&kept, &["init", "--quiet", "--bare"]);
+        git(&kept, &["config", "http.receivepack", "true"]);
+        let host = Host::of(&home);
+        let secure = host.at.replace("//", "//token:token@");
+        let sent = match led {
+            "sent on" => sends(&format!("{secure}/moved"), "example.com"),
+            "sent on by git's helper" => sends(&format!("https::{secure}/moved"), "example.com"),
+            // What it holds is fetched on this machine.
+            "sent on as it pushes" => {
+                let there = sends(&home.at("srv").display().to_string(), "example.com");
+                let pushes = sends(&format!("{secure}/moved"), "example.com");
+                there + &pushes.replace("insteadOf", "pushInsteadOf")
+            }
+            "over https" => sends(&secure, "example.com"),
+            _ => sends(&host.plain, "example.com"),
+        };
+        configures(&home, &format!("{settings}{sent}"));
+        home.given = [host.trusted()].into();
+        if !settings.is_empty() {
+            home.given.extend(variables.clone());
+        }
+        let target = "[[backup.targets]]\nname = \"own\"\nurl = \"https://example.com/me/kept\"\n";
+        put(&home.env.settings_toml(), target);
+        let (_daemon, mut client) = home.starts();
+        client.does("runs.backup", json!({ "name": EPIC, "to": ["own"] }));
+        let until = Instant::now() + Duration::from_secs(60);
+        let went = loop {
+            let mut went = epic.record();
+            went.retain(|one| one["event"] == "backed");
+            if let Some(went) = went.pop() {
+                break went;
+            }
+            assert!(Instant::now() < until, "{led}: nothing is backed up");
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let (_, asked) = host.hears();
+        let what = format!("{led} {settings:?}: {went} {asked:?}");
+        let is_sent_on = led.starts_with("sent on");
+        assert_eq!(went["ok"], !is_sent_on, "{what}");
+        let by = if led == "to a mirror" {
+            "http "
+        } else {
+            "https "
+        };
+        assert!(!asked.is_empty(), "{what}");
+        assert!(asked.iter().all(|one| one.starts_with(by)), "{what}");
+        if is_sent_on {
+            let why = went["error"].as_str().unwrap();
+            assert!(why.contains("Protocol \"http\""), "{what}");
+        }
     }
 }
 

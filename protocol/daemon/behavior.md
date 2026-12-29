@@ -1482,6 +1482,20 @@ WHEN what a driver depends on is to be installed, as the driver is or as it is f
 - **WHEN** a client asks for something that needs the driver
 - **THEN** it is refused where what it depends on is not installed, and works as before where it is
 
+### Requirement: REQ-DAEMON-074 Backups over protected connections only
+
+IF the `url` of a backup target is of a scheme other than `https`, `ssh` or `file`, THEN the daemon SHALL start no `git` for that target and record its backup as failed, naming the scheme. A `url` written `<user>@<host>:<path>` is of the scheme `ssh`, and a path of the scheme `file`.
+
+#### Scenario: Plain http
+- **GIVEN** a backup target with the url `http://example.com/epics`
+- **WHEN** a client calls `runs.backup`
+- **THEN** the epic's record says that the backup to it failed, naming `http`, and nothing is asked of `example.com`
+
+#### Scenario: A mirror of the user's own
+- **GIVEN** a target `https://example.com/epics`, and a git configuration with `url.http://mirror.example/.insteadOf` set to `https://example.com/`
+- **WHEN** a client calls `runs.backup`
+- **THEN** it is pushed to `mirror.example`
+
 ### Requirement: REQ-DAEMON-075 Rights of a session admitted by a secret
 
 WHILE a session is one admitted through `ingress.sock`, the daemon SHALL carry out its calls with the rights of the user it runs as, refusing for that admission alone every method of `secrets.*`, `runners.hello`, a `session.hello` of kind `runner`, and, where the setting `envs.paired_terminals` is not true, `env.term.open` and `env.term.input`.

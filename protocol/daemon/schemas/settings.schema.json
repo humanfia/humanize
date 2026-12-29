@@ -790,7 +790,7 @@
           "$ref": "#/$defs/targetName"
         },
         "url": {
-          "description": "A URL git pushes to with this machine's own credentials.",
+          "description": "A URL git pushes to with this machine's own credentials: of the scheme https, ssh or file, `<user>@<host>:<path>`, or a path.",
           "type": "string",
           "pattern": "\\S"
         },

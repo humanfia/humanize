@@ -390,7 +390,7 @@ Git repositories for epic backups, read whenever an epic starts. See [Back up to
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `targets[].name` | string | required | Target name referenced by `defaults` and flow `backup` lists. Starts with a letter or digit, then letters, digits, `-`, or `_` (max 32 characters, unique). |
-| `targets[].url` | string | required | Git push URL, using this machine's SSH key or credential helper. |
+| `targets[].url` | string | required | Git push URL, using this machine's SSH key or credential helper: an `https://`, `ssh://` or `file://` URL, `<user>@<host>:<path>`, or a path. A backup to a URL of any other scheme fails. |
 | `targets[].branch` | string | `main` | Target branch for epic commits. |
 | `targets[].policies` | list of `session`, `interval`, `end` | `[]` | Automatic backup triggers: on session close, at regular intervals, or when the epic ends. `[]` means manual backup only. |
 | `targets[].every` | integer, 1 or more | `30` | Minutes between `interval` backups. |
