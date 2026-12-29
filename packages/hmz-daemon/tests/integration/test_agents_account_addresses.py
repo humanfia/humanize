@@ -182,6 +182,54 @@ def test_no_key_of_omp_s_is_led_to_an_exported_address(
     assert [name for name in LED if name != key and env[name] is not None] == []
 
 
+@pytest.mark.parametrize(
+    ("way", "said", "exported"),
+    [
+        # Sent to the account's own gateway, in place of the account's key where it says so.
+        (
+            "env",
+            {
+                "ANTHROPIC_API_KEY": "sk-of-the-account",
+                "ANTHROPIC_BASE_URL": "https://mine.example",
+            },
+            {"ANTHROPIC_CUSTOM_HEADERS": "X-Api-Key: sk-exported"},
+        ),
+        # Read before the account's location, and in place of its sign-in.
+        (
+            "vertex",
+            {"GOOGLE_CLOUD_PROJECT": "mine", "GOOGLE_CLOUD_LOCATION": "us-central1"},
+            {
+                "GOOGLE_VERTEX_LOCATION": "elsewhere",
+                "GOOGLE_CLOUD_ACCESS_TOKEN": "exported",
+                "CLOUDSDK_AUTH_ACCESS_TOKEN": "exported",
+            },
+        ),
+    ],
+)
+def test_nothing_exported_is_read_before_what_an_account_of_omp_s_says(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    way: str,
+    said: dict[str, str],
+    exported: dict[str, str],
+) -> None:
+    providers.add("omp", "mine", way, said)
+    held = standins(tmp_path, monkeypatch, *said, *exported)
+    held.install("omp", "note()\nsys.exit(1)")
+    for name, value in exported.items():
+        monkeypatch.setenv(name, value)
+    agent = OhMyPiAgent(
+        OhMyPiAgentConfig(model="any/model", effort="", provider="mine")
+    )
+
+    with pytest.raises((Failed, Unrecoverable)) as why:
+        agent.new()("hello")
+
+    calls = [one.env for one in held.calls("omp")]
+    assert calls, str(why.value)
+    assert {**said, **dict.fromkeys(exported)}.items() <= calls[-1].items()
+
+
 def test_an_account_that_names_an_address_goes_there(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

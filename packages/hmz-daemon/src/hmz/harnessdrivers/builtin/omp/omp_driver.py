@@ -104,8 +104,10 @@ PROFILE = Profile(
     # variable omp reads a key or a cloud's account out of is hushed for the second, so
     # that a key left in a shell is not the account a turn quietly runs as -- these are
     # the ones its provider table and `--help` name -- and every address it would send one of
-    # those keys to instead of the vendor. `OPENAI_BASE_URL` is none of them: it reads that
-    # one only for a model with no address of its own, and each of its models has one.
+    # those keys to instead of the vendor, with the location read before a Google account's
+    # own and the headers sent to an Anthropic gateway in place of the key. `OPENAI_BASE_URL`
+    # is none of them: it reads that one only for a model with no address of its own, and
+    # each of its models has one.
     ambient=(
         "ABLITERATION_API_KEY",
         "AIAND_API_KEY",
@@ -116,6 +118,7 @@ PROFILE = Profile(
         "ALIBABA_TOKEN_PLAN_API_KEY",
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_CUSTOM_HEADERS",
         "ANTHROPIC_FOUNDRY_API_KEY",
         "ANTHROPIC_OAUTH_TOKEN",
         "AWS_ACCESS_KEY_ID",
@@ -136,6 +139,7 @@ PROFILE = Profile(
         "CLAUDE_CODE_USE_FOUNDRY",
         "CLINE_API_KEY",
         "CLOUDFLARE_AI_GATEWAY_API_KEY",
+        "CLOUDSDK_AUTH_ACCESS_TOKEN",
         "COMMAND_CODE_API_KEY",
         "COPILOT_GITHUB_TOKEN",
         "COREWEAVE_API_KEY",
@@ -153,9 +157,11 @@ PROFILE = Profile(
         "GITLAB_TOKEN",
         "GMI_API_KEY",
         "GOOGLE_APPLICATION_CREDENTIALS",
+        "GOOGLE_CLOUD_ACCESS_TOKEN",
         "GOOGLE_CLOUD_API_KEY",
         "GOOGLE_CLOUD_LOCATION",
         "GOOGLE_CLOUD_PROJECT",
+        "GOOGLE_VERTEX_LOCATION",
         "GROQ_API_KEY",
         "HF_TOKEN",
         "HUGGINGFACE_HUB_TOKEN",
