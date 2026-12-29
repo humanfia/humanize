@@ -482,7 +482,7 @@ impl AnchorOps {
                 .walk(&path.1, Last::Landing)
                 .map_err(|e| failed(&e))?;
             let landing = Landing::at(landing);
-            let (temp, file) = landing.spare(0o666).map_err(|e| failed(&e))?;
+            let (temp, file) = landing.spare(mode).map_err(|e| failed(&e))?;
             pending.insert(
                 path.clone(),
                 Pending {

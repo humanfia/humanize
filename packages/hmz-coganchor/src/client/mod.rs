@@ -978,8 +978,7 @@ fn landed(at: &std::path::Path, data: &[u8], said: &Meta) -> Result<(), RemoteEr
     std::fs::create_dir_all(at.parent().unwrap_or(std::path::Path::new("/"))).map_err(failed)?;
     let landing = Landing::in_place(at).map_err(failed)?;
     let mode = (said.get("mode").and_then(Value::as_u64)).map(|mode| mode as u32);
-    // Nobody else's to open before it has the mode of what it is.
-    let (temp, mut file) = landing.spare(if mode.is_some() { 0o600 } else { 0o666 })?;
+    let (temp, mut file) = landing.spare(mode)?;
     if let Err(error) = file.write_all(data) {
         landing.discard(&temp);
         return Err(failed(error));
