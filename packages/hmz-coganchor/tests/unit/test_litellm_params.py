@@ -158,6 +158,27 @@ def test_a_model_of_vertex_is_called_where_its_location_is_served(
 
 
 @pytest.mark.parametrize(
+    ("model", "said"),
+    [
+        ("xai/grok-4.3", {"api_base": "v1/{}/endpoints/openapi"}),
+        ("openai/meta/llama-x", {"api_base": "v1/{}/endpoints/openapi"}),
+        ("openai/123", {"api_base": "v1beta1/{}/endpoints/123"}),
+        ("123", {}),
+    ],
+)
+def test_a_model_of_the_model_garden_is_called_at_its_endpoint(
+    model: str, said: dict[str, str]
+) -> None:
+    sent = _sent("vertex", model, VERTEXAI_PROJECT="p", VERTEXAI_LOCATION="us-east5")
+
+    at = "https://us-east5-aiplatform.googleapis.com/"
+    assert {name: sent[name] for name in sent if name == "api_base"} == {
+        name: at + path.format("projects/p/locations/us-east5")
+        for name, path in said.items()
+    }
+
+
+@pytest.mark.parametrize(
     ("way", "variable"),
     [(way.name, one.env) for way in LITELLM_WAYS for one in way.asks if not one.fixed],
 )

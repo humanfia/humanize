@@ -200,6 +200,7 @@ jobs:
               - tests/support/standing.py
               - tests/support/coganchor/**
               - tests/support/daemon/**
+              - tests/support/litellm_calls.py
               - tests/support/doubles_agents.py
               - tests/support/doubles_anchor.py
             integration-agents:

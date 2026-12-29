@@ -6,6 +6,8 @@ host is answered by the test, so that none leaves this machine and each is known
 
 from __future__ import annotations
 
+import sys
+import types
 from typing import TYPE_CHECKING, cast
 
 import litellm
@@ -72,6 +74,10 @@ def abroad(monkeypatch: pytest.MonkeyPatch) -> list[httpx.Request]:
         del self
         return KEY, "mine"
 
+    # Google's own library, which is the user's to install, and which litellm only looks for.
+    vertexai = types.ModuleType("vertexai")
+    vars(vertexai)["preview"] = None
+    monkeypatch.setitem(sys.modules, "vertexai", vertexai)
     # Google's own sign-in, which is wherever gcloud keeps it.
     monkeypatch.setattr(
         "litellm.llms.vertex_ai.vertex_llm_base.VertexBase._ensure_access_token", signed
@@ -178,6 +184,31 @@ WAYS = [
             "/endpoints/openapi/chat/completions"
         ),
     ),
+    # Of the Model Garden: by a publisher, and deployed by somebody under an id.
+    (
+        "vertex",
+        "xai/grok-4.3",
+        (
+            "europe-west4-aiplatform.googleapis.com/v1/projects/mine/locations/europe-west4"
+            "/endpoints/openapi/chat/completions"
+        ),
+    ),
+    (
+        "vertex",
+        "openai/meta/llama-x",
+        (
+            "europe-west4-aiplatform.googleapis.com/v1/projects/mine/locations/europe-west4"
+            "/endpoints/openapi/chat/completions"
+        ),
+    ),
+    (
+        "vertex",
+        "openai/1234567890",
+        (
+            "europe-west4-aiplatform.googleapis.com/v1beta1/projects/mine/locations/europe-west4"
+            "/endpoints/1234567890/chat/completions"
+        ),
+    ),
 ]
 
 
@@ -224,7 +255,13 @@ def test_the_address_is_the_one_litellm_goes_to_where_nothing_names_another(
     for named in ("api_base", "aws_bedrock_runtime_endpoint"):
         call.pop(named, None)
 
-    with pytest.raises(litellm.exceptions.AuthenticationError):
+    # A refusal of the Model Garden is raised as an error of the server.
+    with pytest.raises(
+        (
+            litellm.exceptions.AuthenticationError,
+            litellm.exceptions.InternalServerError,
+        )
+    ):
         list(
             cast(
                 "Iterator[object]",

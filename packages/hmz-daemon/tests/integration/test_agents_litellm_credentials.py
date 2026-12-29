@@ -145,6 +145,7 @@ HEADERS = ("authorization", "api-key", "x-api-key", "x-goog-api-key")
         ("openai-gateway", "o3-pro"),
         ("anthropic-gateway", "stand-in"),
         ("azure", "gpt-4o"),
+        ("azure", "o3-mini"),
         ("azure", "o3-pro"),
         ("azure", "responses/gpt-5"),
         ("anthropic-key", "claude-sonnet-4-5"),
@@ -192,7 +193,7 @@ AZURE = "https://mine.openai.azure.com"
         ("openai-gateway", "stand-in", {}),
         *(
             ("azure", model, {"AZURE_API_BASE": base, "AZURE_API_VERSION": version})
-            for model in ("gpt-4o", "gpt-5", "o3-pro")
+            for model in ("gpt-4o", "gpt-5", "o3-mini", "o_series/mine", "o3-pro")
             for version in ("2024-10-21", "v1", "preview")
             for base in (
                 AZURE,

@@ -86,7 +86,13 @@ def _started(
     [
         ("omp", "xai/grok-4", "xai-key", "XAI_API_KEY", "XAI_BASE_URL"),
         ("omp", "azure/gpt-5", "env", "AZURE_OPENAI_API_KEY", "AZURE_OPENAI_BASE_URL"),
-        ("omp", "azure/gpt-5", "env", "AZURE_OPENAI_API_KEY", "AZURE_OPENAI_RESOURCE_NAME"),
+        (
+            "omp",
+            "azure/gpt-5",
+            "env",
+            "AZURE_OPENAI_API_KEY",
+            "AZURE_OPENAI_RESOURCE_NAME",
+        ),
         ("omp", "moonshot/kimi-k2.5", "env", "MOONSHOT_API_KEY", "MOONSHOT_BASE_URL"),
         ("omp", "sakana/fugu", "env", "SAKANA_API_KEY", "SAKANA_BASE_URL"),
         ("omp", "sakana/fugu", "env", "FUGU_API_KEY", "FUGU_BASE_URL"),

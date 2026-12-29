@@ -695,11 +695,13 @@ def _alone(model: str, said: Mapping[str, str]) -> dict[str, object]:
     where = {"base_url": base}
     if prefix == "azure":
         # As litellm makes its own of an address, which may name the deployment already, or be
-        # Cloudflare's, where the deployment comes last.
-        dated = importlib.import_module("litellm").AZURE_DEFAULT_API_VERSION
+        # Cloudflare's, where the deployment comes last but for a model of the o-series.
+        module = importlib.import_module("litellm")
+        dated = module.AZURE_DEFAULT_API_VERSION
+        series = module.AzureOpenAIO1Config().is_o_series_model(model=served)
         version, by = said.get("api_version") or dated, "azure_endpoint"
         kind = "AzureOpenAI"
-        if "gateway.ai.cloudflare.com" in base:
+        if "gateway.ai.cloudflare.com" in base and not series:
             base, by = f"{base.removesuffix('/')}/{served}", "base_url"
         elif version in _UNDATED:
             base, by, kind = f"{base}/openai/v1/", "base_url", "OpenAI"
