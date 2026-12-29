@@ -629,13 +629,13 @@ fn owned(found: &fs::Metadata) -> bool {
     found.is_dir() && found.uid() == nix::unistd::getuid().as_raw()
 }
 
-/// Every directory this user's shared ssh connections may keep their masters in, whatever
-/// the environment of the process that runs ssh -- `hmz-ssh-<uid>` in `XDG_RUNTIME_DIR` (this
-/// process's), in the temporary directory and in `/tmp`, where [`reuse_flags`] puts it when
-/// neither leaves room -- that is this user's ([`owned`]), made mode 0700 where it is missing:
-/// what a fence keeps its program from, whatever its mode has become since. Any other holds no
-/// master of this user's, whoever made it -- maybe a link into the very directory the fence
-/// grants -- and is left alone.
+/// Every directory Humanize run as this process is may keep its shared ssh connections' masters
+/// in -- `hmz-ssh-<uid>` in `XDG_RUNTIME_DIR`, in the temporary directory and in `/tmp`, where
+/// [`reuse_flags`] puts it when neither leaves room -- that is this user's ([`owned`]), made mode
+/// 0700 where it is missing: what a fence keeps its program from, whatever its mode has become
+/// since. Any other holds no master of this user's, whoever made it -- maybe a link into the very
+/// directory the fence grants -- and is left alone. Not where the user's own ssh configuration or
+/// a target's options have ssh keep a socket (`ControlPath`): those are not Humanize's.
 pub fn masters() -> Vec<PathBuf> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
     masters_in(
@@ -659,6 +659,14 @@ fn masters_in(under: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
         }
     }
     found
+}
+
+/// Whether the directory `under` holds one of [`masters`] already, though none is made there: that
+/// one.
+pub(crate) fn master_there(under: &Path) -> Option<PathBuf> {
+    let one = under.join(controls_named());
+    let there = fs::symlink_metadata(&one).is_ok_and(|held| owned(&held));
+    (one.is_absolute() && there).then_some(one)
 }
 
 /// The name of this user's ssh control directory, wherever it is: `hmz-ssh-<uid>`.
@@ -757,10 +765,10 @@ pub fn temporary() -> PathBuf {
 
 /// The machine directory, without creating it when drawing a fence.
 pub(crate) fn machine_path() -> PathBuf {
-    let uid = nix::unistd::getuid().as_raw();
-    match running(uid) {
+    let user = nix::unistd::getuid().as_raw();
+    match running() {
         Some(run) => run.join("hmz"),
-        None => temporary().join(format!("hmz-{uid}")),
+        None => temporary().join(format!("hmz-{user}")),
     }
 }
 
@@ -874,11 +882,18 @@ pub fn machine() -> io::Result<PathBuf> {
     Ok(mine)
 }
 
-/// `XDG_RUNTIME_DIR`, where it names an absolute directory of this user's.
-fn running(uid: u32) -> Option<PathBuf> {
-    let said = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
+/// `XDG_RUNTIME_DIR`, where it names one ([`runtime`]).
+fn running() -> Option<PathBuf> {
+    runtime(std::env::var_os("XDG_RUNTIME_DIR")?.into())
+}
+
+/// `said`, as an `XDG_RUNTIME_DIR` says it, where it names a runtime directory: an absolute
+/// directory of this user's, any link followed. The fences put up here go by this too, which
+/// keep out the machine directory in it.
+pub(crate) fn runtime(said: PathBuf) -> Option<PathBuf> {
     let found = fs::metadata(&said).ok()?;
-    (said.is_absolute() && found.is_dir() && found.uid() == uid).then_some(said)
+    let ours = found.is_dir() && found.uid() == nix::unistd::getuid().as_raw();
+    (said.is_absolute() && ours).then_some(said)
 }
 
 /// `shlex.quote` on bytes: the word itself where it is only `[A-Za-z0-9_@%+=:,./-]`, `''` for

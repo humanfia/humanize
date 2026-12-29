@@ -298,8 +298,9 @@ fn as_text(path: &Path) -> io::Result<&str> {
         .ok_or_else(|| io::Error::other("a private path is not UTF-8"))
 }
 
-/// Skip links, foreign directories and non-directories without resolving
-/// them. Only the active location needs a mount point when still absent.
+/// Whether a machine directory is at `path`: links, foreign directories and
+/// non-directories are none, and are skipped without resolving them. Only the
+/// active location needs a mount point when still absent.
 fn machine_root(path: &Path, active: bool) -> bool {
     match path.symlink_metadata() {
         Ok(m) => m.is_dir() && m.uid() == nix::unistd::getuid().as_raw(),
@@ -309,7 +310,8 @@ fn machine_root(path: &Path, active: bool) -> bool {
 
 /// The cog, this turn and a simultaneous login or cron job can each
 /// have a different runtime directory: of a process whose environment `var` reads, beside
-/// this process's own.
+/// this process's own. One that is a link is where it leads ([`road::runtime`]), as it is to
+/// whoever makes the machine directory in it.
 pub(crate) fn machines_in(var: impl Fn(&str) -> Option<OsString>) -> BTreeSet<PathBuf> {
     let uid = nix::unistd::getuid().as_raw();
     let mut found = BTreeSet::new();
@@ -317,17 +319,16 @@ pub(crate) fn machines_in(var: impl Fn(&str) -> Option<OsString>) -> BTreeSet<Pa
     for base in [var("XDG_RUNTIME_DIR"), std::env::var_os("XDG_RUNTIME_DIR")]
         .into_iter()
         .flatten()
-        .map(PathBuf::from)
+        .filter_map(|said| road::runtime(said.into()))
     {
-        if base.is_absolute() && machine_root(&base, false) {
-            let path = base.join("hmz");
-            if machine_root(&path, true) {
-                found.insert(path);
-            }
+        let path = base.join("hmz");
+        if machine_root(&path, true) {
+            found.insert(path);
         }
     }
-    let standard = PathBuf::from(format!("/run/user/{uid}"));
-    if machine_root(&standard, false) && machine_root(&standard.join("hmz"), false) {
+    if let Some(standard) = road::runtime(format!("/run/user/{uid}").into())
+        && machine_root(&standard.join("hmz"), false)
+    {
         found.insert(standard.join("hmz"));
     }
     let temps = road::temporary_candidates(&var)
@@ -336,6 +337,25 @@ pub(crate) fn machines_in(var: impl Fn(&str) -> Option<OsString>) -> BTreeSet<Pa
         let path = base.join(format!("hmz-{uid}"));
         if base.is_absolute() && machine_root(&path, path == current) {
             found.insert(path);
+        }
+    }
+    found
+}
+
+/// [`road::masters`], and each that is there wherever [`machines_in`] looks: another process of the
+/// user's keeps its own by an environment of its own.
+pub(crate) fn masters_in(var: impl Fn(&str) -> Option<OsString>) -> Vec<PathBuf> {
+    let own = |name: &str| std::env::var_os(name);
+    let uid = nix::unistd::getuid().as_raw();
+    let runtimes = [var("XDG_RUNTIME_DIR"), own("XDG_RUNTIME_DIR")];
+    let under = (runtimes.into_iter().flatten())
+        .chain([format!("/run/user/{uid}").into()])
+        .chain(road::temporary_candidates(&var))
+        .chain(road::temporary_candidates(own));
+    let mut found = road::masters();
+    for one in under.filter_map(|under| road::master_there(Path::new(&under))) {
+        if !found.contains(&one) {
+            found.push(one);
         }
     }
     found
@@ -1145,6 +1165,41 @@ mod tests {
         )
     }
 
+    /// The ssh masters' directory of every place an environment names is found where it is there,
+    /// and is looked for alone: none is made, and one that is a link is no master's.
+    #[test]
+    fn the_ssh_masters_an_environment_names_are_found_where_they_are() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let named = format!("hmz-ssh-{}", nix::unistd::getuid());
+        for dir in ["run", "tmp"] {
+            fs::create_dir_all(root.join(dir).join(&named)).unwrap();
+        }
+        for dir in ["empty", "linked"] {
+            fs::create_dir(root.join(dir)).unwrap();
+        }
+        std::os::unix::fs::symlink(root.join("tmp"), root.join("linked").join(&named)).unwrap();
+        let found = |temp: &str| {
+            masters_in(|name| match name {
+                "XDG_RUNTIME_DIR" => Some(root.join("run").into()),
+                "TMPDIR" => Some(root.join("tmp").into()),
+                "TEMP" => Some(root.join(temp).into()),
+                _ => None,
+            })
+        };
+        for passed in ["empty", "linked"] {
+            let found = found(passed);
+            for dir in ["run", "tmp"] {
+                assert!(found.contains(&root.join(dir).join(&named)), "{found:?}");
+            }
+            assert!(
+                !found.contains(&root.join(passed).join(&named)),
+                "{found:?}"
+            );
+        }
+        assert!(!root.join("empty").join(&named).exists());
+    }
+
     /// A crash store this user may search is out of every fence's reach, whatever its rules
     /// say: carved out of a grant above it, and a grant at it or inside it dropped, in a fence
     /// that reads everything and in one that reads only a path inside it. One this user cannot
@@ -1569,6 +1624,72 @@ mod tests {
         let held = fence.protected(Backend::Landlock).unwrap();
         assert!(held.allows(&home.to_string_lossy(), false));
         assert!(!held.deny.contains(&other.to_string_lossy().into_owned()));
+    }
+
+    /// The machine directory in a runtime directory that is named by a link is private by that
+    /// name and where it leads, there already or yet to be made, whatever holds the fence.
+    /// Seatbelt holds the link at its name; bubblewrap, which cannot, refuses a fence whose program
+    /// could replace it.
+    #[test]
+    fn a_machine_directory_is_private_where_a_link_names_the_runtime_directory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = fs::canonicalize(tmp.path()).unwrap();
+        let path = |name: &str| root.join(name).to_string_lossy().into_owned();
+        fs::create_dir(root.join("home")).unwrap();
+        for one in ["run", "new"] {
+            fs::create_dir(root.join(one)).unwrap();
+            std::os::unix::fs::symlink(one, root.join(format!("to-{one}"))).unwrap();
+        }
+        fs::create_dir(root.join("run/hmz")).unwrap();
+        let fence = Fence {
+            read: vec!["/".into()],
+            ..Fence::default()
+        };
+        for backend in [Backend::Landlock, Backend::Seatbelt, Backend::Bwrap] {
+            for run in ["run", "new"] {
+                let _held = seat::hold(
+                    Some(vec![
+                        ("HOME".into(), path("home").into()),
+                        ("TMPDIR".into(), path("home").into()),
+                        ("XDG_RUNTIME_DIR".into(), path(&format!("to-{run}")).into()),
+                    ]),
+                    None,
+                );
+                let held = fence.protected(backend).unwrap();
+                for name in [format!("{run}/hmz"), format!("to-{run}/hmz")] {
+                    let kept = path(&format!("{name}/homes/one"));
+                    assert!(!held.allows(&kept, false), "{backend:?}: {name}");
+                }
+                assert!(held.allows(&path(&format!("{run}/beside")), false));
+                if cfg!(target_os = "linux") && backend == Backend::Bwrap {
+                    let put_up = |name: &str| {
+                        let writes = Fence {
+                            write: vec![path(name)],
+                            ..fence.clone()
+                        };
+                        (writes.protected(backend))
+                            .and_then(|one| super::super::bubblewrap::carves(&one))
+                    };
+                    put_up(run).unwrap();
+                    let why = put_up("").unwrap_err().to_string();
+                    assert!(why.contains(&format!("to-{run}: ")), "{why}");
+                }
+                if backend == Backend::Seatbelt {
+                    let (_, params) = super::super::seatbelt::rules(
+                        &held.read,
+                        &held.write,
+                        &held.keep,
+                        &held.deny,
+                        None,
+                    );
+                    let link = path(&format!("to-{run}"));
+                    assert!(
+                        (params.iter()).any(|(name, at)| name.starts_with('A') && *at == link),
+                        "{params:?}"
+                    );
+                }
+            }
+        }
     }
 
     /// The cog keeps clear of a store, a directory on the way to one and what is in a store's
