@@ -26,13 +26,13 @@ import sys
 import tempfile
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.cli._internal import where
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from pathlib import Path
 
     from hmz.cli._internal.reach.link import Link
 
@@ -533,8 +533,8 @@ def _spawns(said: Sequence[str], seconds: float) -> None:
     `hmz-daemon` in a session of its own, which is what keeps a hangup from reaching it, with
     nothing to read and the daemon's log to write to. It says down a pipe that it is listening,
     or why it could not be, and this waits for that. It runs in this process's environment: the
-    daemon's first client's. One installed with this client is told to run flows and drivers on
-    the Python this is, which are installed here too: there need be none beside it.
+    daemon's first client's. There is no Python beside it, so it is told of the one this runs on,
+    where that one has the flows and drivers it is to run.
 
     Args:
       said: What it is, as `hmz-daemon` reads it before `--ready-fd` and the descriptor it says
@@ -550,13 +550,8 @@ def _spawns(said: Sequence[str], seconds: float) -> None:
     # The daemon's directory is in the temporary directory, which the process started has to
     # find where this one did.
     env = {**os.environ, "TMPDIR": tempfile.gettempdir()}
-    # A program that has Python inside it says itself here, and runs nothing for the daemon.
-    if (
-        Path(sys.executable or "").name.lower().startswith("python")
-        and not env.get("HMZ_PYTHON")
-        and binary == daemon_bin.installed()
-    ):
-        env["HMZ_PYTHON_FOUND"] = sys.executable
+    if not env.get("HMZ_PYTHON") and (python := daemon_bin.python()) is not None:
+        env["HMZ_PYTHON_FOUND"] = python
     reading, telling = os.pipe()
     try:
         # Before the process: one buffered here and not yet flushed would be written after

@@ -24,6 +24,7 @@ filesystem:
     - ${XDG_STATE_HOME}/hmz/web-port
     - ${XDG_DATA_HOME}/hmz/flowverses/**
     - ${XDG_DATA_HOME}/hmz/flows/**
+    - ${XDG_DATA_HOME}/hmz/programs/*/hmz-daemon
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ${XDG_RUNTIME_DIR}/hmz/prices.json
     - ${TMPDIR}/hmz-{uid}/daemon.json
@@ -149,7 +150,7 @@ env:
     - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
   write:
     - TMPDIR  # on the daemon it starts
-    - HMZ_PYTHON_FOUND  # on the daemon it starts, where that daemon is installed beside this Python and `HMZ_PYTHON` is not set
+    - HMZ_PYTHON_FOUND  # where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
     - UV_NO_MODIFY_PATH  # on the install of hmz on an ssh host
     - PATH  # on an ssh host, for its probe and an install there: ~/.local/bin and ~/.cargo/bin first
 

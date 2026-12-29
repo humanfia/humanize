@@ -37,15 +37,15 @@ IF the specified daemon target cannot be reached or started, THEN the TUI SHALL 
 
 ### Requirement: REQ-TUI-003 Python of a daemon it starts
 
-WHEN the TUI starts this machine's daemon, installed with the Python that the TUI runs on, and `HMZ_PYTHON` is not set, the TUI SHALL start it with `HMZ_PYTHON_FOUND` naming that Python, and with `HMZ_PYTHON` left unset.
+WHEN the TUI starts this machine's daemon, the Python that the TUI runs on has the packages `hmz-flowrt` and `hmz-drivers`, and `HMZ_PYTHON` is not set, the TUI SHALL start it with `HMZ_PYTHON_FOUND` naming that Python, and with `HMZ_PYTHON` left unset.
 
 #### Scenario: Installed for one user
-- **GIVEN** `hmz-daemon` and the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
+- **GIVEN** the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
 - **WHEN** `hmz tui` is started
 - **THEN** a flow of format 0 can be run through that daemon
 
 #### Scenario: Named by nobody
-- **GIVEN** `hmz-daemon` installed with the Python that the TUI runs on, `HMZ_PYTHON` not set, and no daemon running
+- **GIVEN** those packages installed with the Python that the TUI runs on, `HMZ_PYTHON` not set, and no daemon running
 - **WHEN** `hmz tui` is started
 - **THEN** that daemon has `HMZ_PYTHON_FOUND` naming that Python, and no `HMZ_PYTHON`
 
@@ -76,6 +76,20 @@ WHEN it writes `settings.toml`, the TUI SHALL hold an exclusive lock on `.settin
 - **GIVEN** no `settings.toml` and no `.settings.toml.lock`
 - **WHEN** the user keeps a daemon in the settings of the interface
 - **THEN** `settings.toml` and an empty `.settings.toml.lock` are there, each of mode 0600, and nothing else is left beside them
+
+### Requirement: REQ-TUI-006 The daemon it starts
+
+WHEN the TUI starts this machine's daemon, the TUI SHALL start the first `hmz-daemon` of its own version there is of: the one in `${XDG_DATA_HOME}/hmz/programs/<version>/`, the one its checkout built, and the one on `PATH`.
+
+#### Scenario: One of another version on PATH
+- **GIVEN** an `hmz-daemon` of another version on `PATH` and one of the TUI's version in its programs directory
+- **WHEN** the TUI starts the daemon
+- **THEN** the one in the programs directory runs
+
+#### Scenario: None but one of another version
+- **GIVEN** only an `hmz-daemon` of another version on `PATH`
+- **WHEN** the TUI starts the daemon
+- **THEN** that one is not started
 
 ## Invariants
 

@@ -20,6 +20,7 @@ filesystem:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock
     - ${XDG_DATA_HOME}/hmz/providers/**
+    - ${XDG_DATA_HOME}/hmz/programs/*/hmz-daemon
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ${TMPDIR}/hmz-{uid}/daemon.json
     - ${HOME}/.ssh/config  # and the files it includes
@@ -111,7 +112,7 @@ env:
     - SENTRY_SPOTLIGHT  # looked at and not gone by: a report goes to one address alone
   write:
     - TMPDIR  # on the daemon it starts
-    - HMZ_PYTHON_FOUND  # on the daemon it starts, where that daemon is installed beside this Python and `HMZ_PYTHON` is not set
+    - HMZ_PYTHON_FOUND  # where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
     - UV_NO_MODIFY_PATH  # on the replacement of an hmz of another version on an ssh host
     - PATH  # on an ssh host, for its probe and a replacement there: ~/.local/bin and ~/.cargo/bin first
 
