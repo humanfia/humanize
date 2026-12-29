@@ -163,6 +163,28 @@ def test_a_serve_starts_a_daemon_once_the_one_that_ran_before_it_ends(
     assert until(lambda: not where.alive(theirs))
 
 
+def test_a_serve_goes_on_while_the_machine_directory_cannot_be_used(
+    serves: _Serves,
+) -> None:
+    serving = serves()
+    daemon = _daemon()
+    machine = where.at()
+
+    # As it is refused where somebody else could write to it.
+    machine.chmod(0o777)
+    os.kill(daemon, signal.SIGKILL)
+    time.sleep(2.0)
+    machine.chmod(0o700)
+    assert serving.poll() is None
+    assert _daemon(but=daemon)
+
+    # One that finds it so as it starts is refused, and says why.
+    serving.terminate()
+    assert serving.wait(30) == 0
+    machine.chmod(0o777)
+    assert serves().wait(30) == 1
+
+
 def _connector(serving: subprocess.Popen[bytes]) -> int:
     """The pid of the connector `serving` runs."""
     listed = subprocess.run(

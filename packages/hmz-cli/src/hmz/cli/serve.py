@@ -79,11 +79,10 @@ def _configured_listeners() -> list[str]:
 def _controller_running() -> bool:
     from hmz import where
 
-    at = where.at()
-    info = where.held(at)
-    if info.get("pid") is None:
-        return False
     try:
+        at = where.at()
+        if where.held(at).get("pid") is None:
+            return False
         where.connects(at, 1.0).close()
     except OSError:
         return False
@@ -179,6 +178,7 @@ def serve(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     args = parser.parse_args(argv)
 
+    from hmz import where
     from hmz.reach import routes
 
     explicit_specs: list[str] = []
@@ -217,6 +217,12 @@ def serve(argv: list[str]) -> int:
                 f"(install with: uv tool install 'hmz[{extra}]')",
                 file=sys.stderr,
             )
+
+    try:
+        where.at()
+    except OSError as why:
+        print(f"hmz serve: {why}", file=sys.stderr)
+        return REFUSED
 
     children = [
         _Child(name="ctl", argv=_tied([sys.executable, "-m", "hmz", "ctl", "run"]))
