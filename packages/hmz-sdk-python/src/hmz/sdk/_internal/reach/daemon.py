@@ -1,12 +1,15 @@
 """Where `hmz-daemon` is: the program that is this machine's daemon.
 
-The package `hmz-daemon` installs it with the other programs of the environment it is in, which
-is where its `python3` is and need not be on `PATH`: `uv tool install hmz` puts `hmz` alone
-there. The first there is, of:
+A client starts one of its own version alone, as another may speak another protocol. The first
+there is, of:
 
-1. the one installed with this client;
-2. the one on `PATH`;
-3. the one this checkout built, in its Cargo `target/`.
+1. the one in the programs directory of this version, `hmz/programs/<version>/` in the user's
+   data directory, where an archive of the release is unpacked;
+2. the one this checkout built, in its Cargo `target/`;
+3. the first on `PATH` that says it is of this version.
+
+What lies beside this Python is none of these: releases up to 0.5 had pip put one there, which
+stays as Humanize is upgraded.
 """
 
 from __future__ import annotations
@@ -14,55 +17,90 @@ from __future__ import annotations
 import importlib.metadata
 import importlib.util
 import os
-import shlex
+import platform
+import re
 import shutil
+import subprocess
 import sys
-import sysconfig
 from pathlib import Path
 
-__all__ = ["BINARY", "found", "here", "hint", "installed"]
+# Each client's own, which every copy of this names alike.
+from .. import places  # noqa: TID252
+
+__all__ = ["BINARY", "found", "here", "hint", "programs", "python", "version"]
 
 #: The program's name.
 BINARY = "hmz-daemon"
 
-#: The version a checkout's packages say.
+#: The version a checkout's packages say, and the program built there.
 _UNRELEASED = "0.0.0"
+
+#: Where the archives of a release are.
+_RELEASES = "https://github.com/humanfia/humanize/releases/download"
+
+#: The spellings `platform.machine()` gives for the two architectures there are builds for.
+_MACHINES = {
+    "x86_64": "x86_64",
+    "amd64": "x86_64",
+    "aarch64": "aarch64",
+    "arm64": "aarch64",
+}
+
+#: What a Python has to have for the daemon to run flows and drivers on it: the packages
+#: `hmz-flowrt` and `hmz-drivers`.
+_RUNS = ("hmz.flows", "hmz.drivers")
+
+#: How long, in seconds, one on `PATH` is given to say its version, which it does at once.
+_PATIENCE = 5.0
+
+
+def version() -> str:
+    """The version this client is of, as its release's tag has it: `0.6.0-beta.1`."""
+    try:
+        said = importlib.metadata.version(f"hmz-{__name__.split('.')[1]}")
+    except importlib.metadata.PackageNotFoundError:
+        return _UNRELEASED
+    # Python's own way of writing a beta, `0.6.0b1`, is the one place the two differ.
+    return re.sub(r"b(\d+)$", r"-beta.\1", said)
+
+
+def programs() -> Path:
+    """Where the programs of this version are kept, whether or not they are there."""
+    return places.data() / "programs" / version()
 
 
 def hint() -> str:
-    """What puts one where this client looks: its own release, into the environment it runs in."""
-    try:
-        version = importlib.metadata.version(f"hmz-{__name__.split('.')[1]}")
-    except importlib.metadata.PackageNotFoundError:
-        version = _UNRELEASED
-    if version == _UNRELEASED:
+    """What puts one where this client looks: the release's, or this checkout's own."""
+    ours = version()
+    if ours == _UNRELEASED:
         return f"build it in the checkout: cargo build --locked -p {BINARY}"
-    # The program can be gone and its package still be there, which only a reinstall mends.
-    python = shlex.quote(sys.executable or "python3")
-    installs = (
-        f"{python} -m pip install --force-reinstall"
-        if importlib.util.find_spec("pip") is not None
-        else f"uv pip install --python {python} --reinstall"
+    system, machine = platform.system(), platform.machine()
+    built = _MACHINES.get(machine.lower())
+    if system not in ("Linux", "Darwin") or built is None:
+        this = " ".join(filter(None, (system, machine))) or "unknown"
+        return (
+            f"no release has it for this machine ({this}), only for Linux and macOS on "
+            "x86_64 and arm64"
+        )
+    archive = f"{BINARY}-{ours}-{system.lower()}-{built}.tar.gz"
+    return (
+        f"get it with: hmz update --programs, or unpack {_RELEASES}/v{ours}/{archive} "
+        f"in {programs()}"
     )
-    # The drivers too: they need the daemon, not it them, and it runs no flow without.
-    return f"install it with: {installs} {BINARY}=={version} hmz-drivers=={version}"
 
 
-def installed() -> Path | None:
-    """The one installed in the environment this interpreter runs, or for this user alone."""
-    places = [sysconfig.get_path("scripts")]
-    if (
-        sys.prefix == sys.base_prefix
-    ):  # No virtual environment: what is this user's is seen.
-        user = sysconfig.get_preferred_scheme("user")
-        places.append(sysconfig.get_path("scripts", user))
-    if sys.executable:
-        places.insert(0, str(Path(sys.executable).parent))
-    for place in places:
-        path = Path(place) / BINARY
-        if path.is_file() and os.access(path, os.X_OK):
-            return path
-    return None
+def python() -> str | None:
+    """The Python this runs on, where the daemon can run flows and drivers on it.
+
+    Returns:
+      The interpreter, or None where it is a program that has Python inside it, which runs
+      nothing for the daemon, or where it has not got both of them.
+    """
+    if not Path(sys.executable or "").name.lower().startswith("python"):
+        return None
+    if any(importlib.util.find_spec(one) is None for one in _RUNS):
+        return None
+    return sys.executable
 
 
 def _target() -> Path | None:
@@ -73,16 +111,39 @@ def _target() -> Path | None:
     return None
 
 
+def _says(program: str, ours: str) -> bool:
+    """Whether a program says that it is the `hmz-daemon` of this version."""
+    try:
+        ran = subprocess.run(
+            [program, "--version"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=_PATIENCE,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    # And after these the protocol it speaks.
+    said = ran.stdout.decode(errors="replace").split()[:2]
+    return ran.returncode == 0 and said == [BINARY, ours]
+
+
 def found() -> Path | None:
-    """The `hmz-daemon` this machine runs, or None where there is none."""
-    if (path := installed()) is not None:
-        return path
-    if (on_path := shutil.which(BINARY)) is not None:
-        return Path(on_path)
-    if (target := _target()) is not None:
+    """The `hmz-daemon` this machine runs, or None where there is none of this version."""
+    ours = version()
+    if (path := shutil.which(programs() / BINARY)) is not None:
+        return Path(path)
+    # A released client in an environment within a checkout is of no version built there.
+    if ours == _UNRELEASED and (target := _target()) is not None:
         for profile in ("release", "debug"):
             if (path := target / profile / BINARY).is_file():
                 return path
+    # Each on it: the first may be one that pip left in the environment in use.
+    for directory in dict.fromkeys(os.get_exec_path()):
+        on_path = shutil.which(BINARY, path=directory)
+        if on_path is not None and _says(on_path, ours):
+            return Path(on_path)
     return None
 
 

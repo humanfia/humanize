@@ -34,6 +34,7 @@ from hmz.tui.flows.menu import Flows
 from hmz.tui.interface import chats as interface_chats
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
+from tests.support import daemons
 from tests.support.doubles_acp import PLAIN, install_plain, plainly
 from tests.support.doubles_tui import (
     CODEX_RUNS,
@@ -864,6 +865,7 @@ def _opencode_session(
     stub.write_text("#!/bin/sh\n")
     stub.chmod(0o755)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "share"))
+    daemons.begins(tmp_path / "share")
     store = tmp_path / "share" / "opencode" / "opencode.db"
     store.parent.mkdir(parents=True)
     with sqlite3.connect(store) as held:

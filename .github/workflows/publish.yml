@@ -666,3 +666,56 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: .github/scripts/release-publish.sh release
+
+  # The JavaScript SDK on npm, once the release is public: nothing waits for it, and what fails here
+  # leaves the release as it is. npm trusts this file by its name and the `npm` environment, as PyPI
+  # does with `pypi`: no token is stored. Published only where the repository variable `NPM_PUBLISH`
+  # is `true`, once a maintainer has set npm up for it (docs/maintainer/releasing.md#npm).
+  npm:
+    name: publish to npm
+    needs: [plan, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: npm
+    permissions:
+      contents: read
+      id-token: write # traded with npm for an upload token, and what the provenance is signed by
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/scripts
+            packages/hmz-sdk-javascript
+          persist-credentials: false
+
+      - name: Not set up
+        if: vars.NPM_PUBLISH != 'true'
+        run: >-
+          echo "::warning::The variable NPM_PUBLISH is not true: @humanfia/hmz-sdk, the JavaScript SDK,
+          was not published to npm. docs/maintainer/releasing.md#npm says how to set it up."
+
+      # One version, with the npm it comes with (11.21.3; trusted publishing needs 11.5.1): a rerun
+      # packs again, and has to come to the very file an earlier attempt published.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: vars.NPM_PUBLISH == 'true'
+        with:
+          node-version: 24.24.0
+          # Nothing restored from a cache another run wrote goes into what is published.
+          package-manager-cache: false
+
+      - name: Pack
+        if: vars.NPM_PUBLISH == 'true'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: .github/scripts/release-npm.sh pack
+
+      # A version npm holds already passes only as this very file. A pre-release goes under the tag
+      # `beta`, and a stable version under `latest`, where npm has no newer one.
+      - name: Publish
+        if: vars.NPM_PUBLISH == 'true'
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          # npm adds it by itself, and says nothing where it cannot: this way it fails.
+          NPM_CONFIG_PROVENANCE: "true"
+        run: .github/scripts/release-npm.sh publish

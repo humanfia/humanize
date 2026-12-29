@@ -2,6 +2,23 @@
   "name": "@humanfia/hmz-sdk",
   "version": "0.0.0",
   "description": "JavaScript / TypeScript JSON-RPC 2.0 and transport client for Humanize daemons",
+  "keywords": [
+    "humanize",
+    "agents",
+    "json-rpc",
+    "websocket",
+    "tauri"
+  ],
+  "homepage": "https://humanfia.ai/humanize/",
+  "bugs": {
+    "url": "https://github.com/humanfia/humanize/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/humanfia/humanize.git",
+    "directory": "packages/hmz-sdk-javascript"
+  },
+  "license": "Apache-2.0",
   "type": "module",
   "main": "./src/index.js",
   "types": "./index.d.ts",
@@ -15,8 +32,13 @@
     "src/",
     "index.d.ts"
   ],
+  "engines": {
+    "node": ">=20.3.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "test": "node --test 'tests/*.test.mjs'"
-  },
-  "license": "Apache-2.0"
+  }
 }

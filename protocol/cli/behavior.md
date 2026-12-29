@@ -144,15 +144,15 @@ WHEN `hmz run` is invoked with `-e ROLE=SPEC` targeting a flow's `LocalEnv` role
 
 ### Requirement: REQ-CLI-011 Python of a daemon it starts
 
-WHEN a command starts this machine's daemon, installed with the Python that the command runs on, and `HMZ_PYTHON` is not set, the CLI SHALL start it with `HMZ_PYTHON_FOUND` naming that Python, and with `HMZ_PYTHON` left unset.
+WHEN a command starts this machine's daemon, the Python that the command runs on has the packages `hmz-flowrt` and `hmz-drivers`, and `HMZ_PYTHON` is not set, the CLI SHALL start it with `HMZ_PYTHON_FOUND` naming that Python, and with `HMZ_PYTHON` left unset.
 
 #### Scenario: Installed for one user
-- **GIVEN** `hmz-daemon` and the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
+- **GIVEN** the packages of Humanize installed by `pip install --user`, `HMZ_PYTHON` not set, and no daemon running
 - **WHEN** `hmz run` is given a flow of format 0
 - **THEN** the flow runs
 
 #### Scenario: Named by nobody
-- **GIVEN** `hmz-daemon` installed with the Python that the command runs on, `HMZ_PYTHON` not set, and no daemon running
+- **GIVEN** those packages installed with the Python that the command runs on, `HMZ_PYTHON` not set, and no daemon running
 - **WHEN** a command starts the daemon
 - **THEN** that daemon has `HMZ_PYTHON_FOUND` naming that Python, and no `HMZ_PYTHON`
 
@@ -221,6 +221,20 @@ WHEN it writes `settings.toml`, the CLI SHALL hold an exclusive lock on `.settin
 - **GIVEN** no `settings.toml` and no `.settings.toml.lock`
 - **WHEN** the user runs `hmz remote add box ssh://box`
 - **THEN** `settings.toml` and an empty `.settings.toml.lock` are there, each of mode 0600, and nothing else is left beside them
+
+### Requirement: REQ-CLI-016 The daemon it starts
+
+WHEN a command starts this machine's daemon, the CLI SHALL start the first `hmz-daemon` of its own version there is of: the one in `${XDG_DATA_HOME}/hmz/programs/<version>/`, the one its checkout built, and the one on `PATH`.
+
+#### Scenario: One of another version on PATH
+- **GIVEN** an `hmz-daemon` of another version on `PATH` and one of the command's version in its programs directory
+- **WHEN** a command starts the daemon
+- **THEN** the one in the programs directory runs
+
+#### Scenario: None but one of another version
+- **GIVEN** only an `hmz-daemon` of another version on `PATH`
+- **WHEN** a command starts the daemon
+- **THEN** that one is not started
 
 ### Requirement: REQ-CLI-017 Programs of its release
 

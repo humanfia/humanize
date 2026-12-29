@@ -1,9 +1,9 @@
 """Which daemon the black-box tests run, and the parts of the Rust one they still wait for.
 
-`hmz`, the page's server and the SDK each find `hmz-daemon` by themselves: installed beside them,
-on `PATH`, else in this checkout's `target/`. A run of the suite is over the Rust one there: the
-package `hmz-daemon` a checkout installs holds no program. `--daemon=python` puts first on `PATH`
-a program of the same name that starts the Python daemon of `target/oracle`, which says what the
+`hmz`, the page's server and the SDK each find `hmz-daemon` by themselves: in the programs
+directory of the home a test has, in this checkout's `target/`, else on `PATH`. A run of the suite
+is over the Rust one in `target/`: no home has another. `--daemon=python` puts in each home a
+program of the same name that starts the Python daemon of `target/oracle`, which says what the
 Rust one is to do.
 
 `due.tsv` beside this names each test the Rust daemon does not pass yet and the part it waits
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import contextlib
 import os
-import shutil
 import signal
 import subprocess
 import sys
@@ -31,8 +30,8 @@ if TYPE_CHECKING:
 RUST = "rust"
 PYTHON = "python"
 
-#: Where the program `--daemon=python` runs is, by the name the clients look for.
-_PYTHON_AT = Path(__file__).parent / "daemon" / PYTHON
+#: The program `--daemon=python` runs, by the name the clients look for.
+_PYTHON_AT = Path(__file__).parent / "daemon" / PYTHON / "hmz-daemon"
 _ORACLE = Path(__file__).parents[2] / "target" / "oracle" / ".venv" / "bin" / "python3"
 
 #: The tests the Rust daemon does not pass yet: a node id, a tab, and what it waits for.
@@ -60,31 +59,45 @@ def chosen() -> str:
 
 
 def path(*directories: Path | str) -> str:
-    """A `PATH` of these directories, on which the daemon of this run is the one found.
+    """A `PATH` of these directories, on which the daemon of this run finds its Python.
 
-    A test that names a whole `PATH` makes it with this: one without it finds the Rust daemon
-    whatever the suite was told. That one is told the interpreter flows and drivers run on by
-    the `hmz` on `PATH` (REQ-DAEMON-018), which is last here: this environment's.
+    A test that names a whole `PATH` makes it with this. The Rust daemon is told the
+    interpreter flows and drivers run on by the `hmz` on `PATH` (REQ-DAEMON-018), which is last
+    here: this environment's.
     """
-    named = os.pathsep.join(map(str, directories))
-    if _chosen == PYTHON:
-        return f"{_PYTHON_AT}{os.pathsep}{named}"
+    named = list(map(str, directories))
     environment = str(Path(sys.executable).parent)
-    if environment not in map(str, directories):
-        named = f"{named}{os.pathsep}{environment}"
-    if shutil.which("hmz-daemon", path=named) and (built := _built()):
-        # One installed on this machine is some release's, and not what is under test.
-        return f"{built}{os.pathsep}{named}"
-    return named
+    if _chosen == RUST and environment not in named:
+        named.append(environment)
+    return os.pathsep.join(named)
 
 
-def _built() -> Path | None:
-    """Where this checkout's Rust daemon is built, looked for as its clients do."""
-    for profile in ("release", "debug"):
-        at = Path(__file__).parents[2] / "target" / profile
-        if (at / "hmz-daemon").is_file():
-            return at
-    return None
+def program(data: Path | str) -> Path:
+    """Where a home has the `hmz-daemon` that every client there starts, before any other.
+
+    Args:
+      data: What its `XDG_DATA_HOME` names.
+
+    Returns:
+      The path, whether or not there is one.
+    """
+    # The version a checkout's packages say.
+    return Path(data) / "hmz" / "programs" / "0.0.0" / "hmz-daemon"
+
+
+def begins(data: Path | str) -> None:
+    """Has the clients of a home start the daemon of this run.
+
+    A test that makes a home does this, as every one of `tests.support.homes` is: one without
+    it finds the Rust daemon whatever the suite was told.
+
+    Args:
+      data: What its `XDG_DATA_HOME` names.
+    """
+    at = program(data)
+    if _chosen == PYTHON and not at.exists():
+        at.parent.mkdir(parents=True, exist_ok=True)
+        at.symlink_to(_PYTHON_AT)
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -242,7 +255,7 @@ def _daemons_end_with_their_test(
     if _chosen == PYTHON and any(name.startswith("hmz-daemon") for _, name in left):
         pytest.fail(
             "this test started the Rust daemon, not the Python one the run is over: make "
-            "its PATH with tests.support.daemons.path",
+            "its home with tests.support.daemons.begins",
             pytrace=False,
         )
 

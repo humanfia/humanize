@@ -275,6 +275,7 @@ jobs:
               - .github/scripts/pr-check-plan.sh
               - .github/scripts/release-build.sh
               - .github/scripts/release-line.sh
+              - .github/scripts/release-npm.sh
               - .github/scripts/release-publish.sh
               - .github/scripts/release-stamp.py
               - .github/scripts/ci-run-task.sh
