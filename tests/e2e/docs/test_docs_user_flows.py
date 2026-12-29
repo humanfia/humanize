@@ -277,7 +277,7 @@ async def test_flows_are_installed_in_the_terminal(
     world: World, tmp_path: Path
 ) -> None:
     official(world, tmp_path, installed=("goal",))
-    async with world.tui(size=(100, 28)) as (app, pilot):
+    async with world.tui(size=(100, 31)) as (app, pilot):
         await shows(pilot, MODEL)
         await _settled(pilot)
         reel = shots.Reel(f"{_PAGE}-terminal")
