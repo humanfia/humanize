@@ -81,7 +81,7 @@ Hosts, and their runs, go on when the service restarts or you uninstall it, and 
 
 **On Linux, your last logout ends the service, its hosts and their runs**, unless your account lingers: systemd then ends everything it runs for you. On a machine that is to keep them while nobody is logged in, run `loginctl enable-linger`.
 
-**If 0.5.0-beta.1 or earlier installed your Linux service, install it again** with `hmz service install`, without uninstalling it first. Until you do, stopping or restarting it stops its hosts. The daemon that runs goes on, and moves to the new release once you restart the service.
+**If 0.5.0-beta.1 or earlier installed your Linux service, install it again** with `hmz service install`, without uninstalling it first. Until you do, stopping or restarting it stops its hosts. The daemon that runs goes on, and moves to the new release once you restart the service. From a 0.4 release, follow [the steps for it](#update-while-a-daemon-is-running) instead.
 
 ```sh
 hmz service uninstall
@@ -156,7 +156,7 @@ If the new `hmz` reaches a 0.4.0 daemon, the daemon refuses the newer protocol (
 hmz: the runs on this machine are held by an older Humanize (pid <pid>); stop it with that version
 ```
 
-**For a Linux login service that 0.4.0 installed, wait for runs to finish first.** On the daemon's machine, install the login service again as above if you use one, and otherwise stop the 0.4.0 daemon with `kill <pid>`. If you ran it in a terminal yourself, start it again with `hmz serve`. An on-demand daemon starts again with the next command that needs one.
+**If the login service runs the 0.4.0 daemon, wait for runs to finish**, then run `hmz service uninstall` and `hmz service install` on the daemon's machine. Otherwise stop the daemon there with `kill <pid>`. If you ran it in a terminal yourself, start it again with `hmz serve`. An on-demand daemon starts again with the next command that needs one.
 
 The new daemon picks up any hosts still running from the earlier release. You can attach to their epics and chats. Further chat turns and side questions about sessions they hold still run on the earlier release. Even when an older host is idle, the new daemon won't start another epic or chat on it. It also refuses side questions that need a new agent on that host.
 
