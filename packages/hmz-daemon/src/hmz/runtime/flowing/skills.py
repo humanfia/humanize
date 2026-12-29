@@ -35,6 +35,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from hmz.coganchor.agents.skills import CARD, SKILLS, Loaded
+from hmz.model.verses import plain
 from hmz.places import machine
 
 if TYPE_CHECKING:
@@ -267,9 +268,9 @@ def cached(url: str) -> Path:
     name = said.name.removesuffix(".git") or "skills"
     whose = said.parent.name
     # Kept to what a directory name may be, since a URL holds whatever somebody put in it.
-    plain = [one for one in (_safe(whose), _safe(name)) if one]
+    shown = [one for one in (_safe(whose), _safe(name)) if one]
     digest = hashlib.sha256(url.strip().encode("utf-8")).hexdigest()[:12]
-    return under() / "-".join([*plain, digest])
+    return under() / "-".join([*shown, digest])
 
 
 def _safe(said: str) -> str:
@@ -279,6 +280,8 @@ def _safe(said: str) -> str:
 
 def fetched(url: str) -> Path:
     """Clones a repository of skills, or brings the clone of it up to date.
+
+    It is named by whoever wrote the flow, not by the user, which is what git is told.
 
     Args:
       url: Where it is, as git takes it.
@@ -295,12 +298,18 @@ def fetched(url: str) -> Path:
     at = cached(url)
     if (at / ".git").exists():
         try:
-            refresh(at)
-        except OSError:
+            refresh(at, theirs=url)
+        except OSError as why:
             # Fetched before and unreachable now: a network that is down is not a reason to
             # refuse to run a flow whose skills are already on this machine. A fetch another
             # run is doing at the same moment fails the same way, on git's own lock, and this
-            # is the same answer to it: what is here already is what this run works by.
+            # is the same answer to it: what is here already is what this run works by. Said,
+            # as one that is refused for want of a sign-in stays as it is until there is one.
+            log.warning(
+                "%s could not be fetched again, so its skills are those fetched before: %s",
+                plain(url),
+                why,
+            )
             return at
         return at
     at.parent.mkdir(parents=True, exist_ok=True)
@@ -316,5 +325,5 @@ def fetched(url: str) -> Path:
     # and is not: a sweep before the clone is a sweep of whatever another agent has finished
     # writing into that directory in the meantime, and the run reading skills out of it finds
     # them going as it reads.
-    clone(url, at)
+    clone(url, at, theirs=True)
     return at

@@ -1780,7 +1780,7 @@ class Run:
             tuple[FlowImpl, str], asyncio.Future[dict[str, tuple[Skill, ...]]]
         ] = {}
         self.holding: set[Call] = set()
-        self.fetched: dict[tuple[str, str | None], asyncio.Future[Path]] = {}
+        self.fetched: dict[tuple[str, str | None, bool], asyncio.Future[Path]] = {}
         self.reapers: set[asyncio.Future[None]] = set()
         self.dropped: list[Opened] = []
         self.due = False
