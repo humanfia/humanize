@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 from hmz.cli._internal.reach import daemon as daemon_bin
 from hmz.sdk import Refused
 
+from . import programs
 from .parsing import Parser
 from .tree import DONE, MISSING, REFUSED, UNREACHED, UNREAD, table
 
@@ -29,9 +30,17 @@ _PATIENCE = 10.0
 _ENDED = 503
 
 
-def missing_daemon(command: str, *, as_json: bool = False) -> int:
-    """Reports that `hmz-daemon` is not installed and returns exit code 4."""
-    msg = f"hmz-daemon is not installed; {daemon_bin.hint()}"
+def missing_daemon(
+    command: str, *, as_json: bool = False, why: programs.Unfetched | None = None
+) -> int:
+    """Reports that there is no `hmz-daemon` and returns exit code 4.
+
+    Args:
+      command: The command that needs it, as the words after `hmz`.
+      as_json: Whether a program reads the report.
+      why: Why it could not be fetched, where that was tried.
+    """
+    msg = str(why) if why else f"hmz-daemon is not installed; {daemon_bin.hint()}"
     if as_json:
         print(
             json.dumps(
@@ -64,9 +73,12 @@ def _run(argv: list[str]) -> int:
     parser.add_argument("--no-color", action="store_true", help="disable colour output")
     parser.add_argument("-q", "--quiet", action="store_true", help="quiet output")
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
-    parser.parse_args(argv)
+    args = parser.parse_args(argv)
 
-    binary = daemon_bin.found()
+    try:
+        binary = programs.daemon(quiet=args.quiet)
+    except programs.Unfetched as why:
+        return missing_daemon("ctl run", why=why)
     if binary is None:
         return missing_daemon("ctl run")
     argv_exec = [str(binary), "run"]

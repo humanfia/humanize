@@ -8,6 +8,8 @@ hmz-update - update hmz to its newest release
 
 *hmz update* [*--json*] [*--no-color*] [*-q* | *-v*]
 
+*hmz update* *--programs* [*--json*] [*--no-color*] [*-q* | *-v*]
+
 # DESCRIPTION
 
 *hmz update* asks this machine's controller (starting it where none runs) for
@@ -24,6 +26,11 @@ changes nothing. It refuses where *hmz* runs from a source checkout, was
 installed from a URL or local directory, or was installed by *uv* or *pipx* not
 found on *PATH*.
 
+After an update, and where *hmz* already is the newest release, it fetches the
+programs of the installed release (*hmz-daemon* and the *coganchor* builds it
+uses) from that release on GitHub where they are not there, checked against the
+SHA-256 that *hmz* was released with.
+
 It stops, restarts and signals no *hmz* process and starts no controller other
 than the local one it queries. A running controller, running connectors, and
 running epics or chats keep their release until restarted.
@@ -32,6 +39,11 @@ Under *--json*, it writes one JSON object with *previous*, *current*,
 *updated* (boolean), and *installer*.
 
 # OPTIONS
+
+*--programs*
+	Fetch the programs of the installed release where they are not there, and
+	update nothing. Asks no controller. Under *--json*, writes one JSON object
+	with *version*, *path* and *fetched* (boolean). Refused in a source checkout.
 
 *--json*
 	Write the update result as one JSON document.
@@ -53,7 +65,8 @@ Under *--json*, it writes one JSON object with *previous*, *current*,
 
 *1*
 	No installer can update *hmz*, or the installer failed or left another
-	version.
+	version, or the programs of the release could not be fetched or are not built
+	for this machine.
 
 *2*
 	Usage error.
@@ -76,6 +89,10 @@ Under *--json*, it writes one JSON object with *previous*, *current*,
 
 _MDIR_/daemon.sock
 	The socket of this machine's controller.
+
+_DATA_/programs/_VERSION_/
+	The programs of a release. An archive of the release unpacked here is used as
+	it is.
 
 # EXAMPLES
 

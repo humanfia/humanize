@@ -204,6 +204,27 @@ def _check_sockets() -> Check:
     return Check("sockets", "warn", f"no sockets found in {at}", f"looked for {socket}")
 
 
+def _check_daemon() -> Check:
+    """Whether there is an `hmz-daemon` to start; one not fetched yet is fetched as it is needed."""
+    from hmz.cli._internal.reach import daemon as daemon_bin
+
+    from . import programs
+
+    if (binary := daemon_bin.found()) is not None:
+        return Check("daemon", "ok", f"hmz-daemon found at {binary}")
+    if (of := programs.release()) is None:
+        return Check(
+            "daemon", "warn", "no hmz-daemon is built here", hint=daemon_bin.hint()
+        )
+    return Check(
+        "daemon",
+        "warn",
+        f"the hmz-daemon of {of.version} is not here yet",
+        f"looked for in {daemon_bin.programs()}",
+        "the first command that needs it fetches it, as `hmz update --programs` does",
+    )
+
+
 def _check_coganchor() -> Check:
     from hmz.cli._internal.reach import coganchor
 
@@ -281,6 +302,15 @@ _ASKED: dict[str, Callable[[Client], Check]] = {
 }
 
 
+def _is_unfetched() -> bool:
+    """Whether this is a release whose `hmz-daemon` nothing has needed yet: no fault of it."""
+    from hmz.cli._internal.reach import daemon as daemon_bin
+
+    from . import programs
+
+    return programs.release() is not None and daemon_bin.found() is None
+
+
 def _check_controller(target: str) -> list[Check]:
     """Reaches the local or named controller, and asks it what it has.
 
@@ -290,9 +320,9 @@ def _check_controller(target: str) -> list[Check]:
     from hmz.sdk import Refused
     from hmz.sdk.client import Client
 
-    def unasked(why: str) -> list[Check]:
+    def unasked(why: str, status: str = "fail") -> list[Check]:
         return [
-            Check("controller", "fail", why),
+            Check("controller", status, why),
             *(Check(name, "warn", "the controller was not reached") for name in _ASKED),
         ]
 
@@ -304,6 +334,10 @@ def _check_controller(target: str) -> list[Check]:
         )
     except LookupError:
         return unasked(f"unknown target {target}")
+    except FileNotFoundError as why:
+        if target == "local" and _is_unfetched():
+            return unasked("not running, and its hmz-daemon is not here yet", "warn")
+        return unasked(f"unreachable ({target}): {why}")
     except OSError as why:
         return unasked(f"unreachable ({target}): {why}")
     reachable = f"reachable ({target})"
@@ -370,6 +404,7 @@ def doctor(argv: list[str]) -> int:
         _check_storage,
         _check_settings,
         _check_sockets,
+        _check_daemon,
         _check_coganchor,
     ]
     if target == "local":

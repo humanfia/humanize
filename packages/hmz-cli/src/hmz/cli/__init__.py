@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, MutableMapping, Sequence
 
     from hmz.sdk import Run
+    from hmz.sdk.lines import Line
 
     from .output import Out
 
@@ -117,6 +118,25 @@ def _run(argv: list[str]) -> int:
         raise SystemExit(128 + signal.SIGINT) from None
 
 
+def _read(reads: Callable[[], Line], *, quiet: bool) -> Line:
+    """The line, read, with a program of this machine's daemon there for the run.
+
+    Not fetched before it is read, as other commands have it: a line that is refused for what
+    it says, and one that asks for help, need no daemon, and only reading them tells.
+    """
+    from . import programs
+
+    try:
+        line = reads()
+    except FileNotFoundError:
+        # It names what only a daemon reads, and there was none to start.
+        if not programs.brings(quiet=quiet):
+            raise
+        return reads()
+    programs.brings(quiet=quiet)
+    return line
+
+
 def _runs(argv: list[str]) -> int:
     """What :func:`_run` does, before an interrupt anywhere in it is made an exit status.
 
@@ -140,16 +160,17 @@ def _runs(argv: list[str]) -> int:
     # If it has been answered yes, and never otherwise: a run with nobody at a terminal is a
     # run with nobody to ask, and silence is not an answer.
     hmz.reports()
+    end = argv.index("--") if "--" in argv else len(argv)
+    quiet = "--json" in argv[:end]
     with _before():
         if plainly(argv):
             from hmz.sdk.lines import read
 
             # The SDK's line has no such option: how a line is written is this command's.
-            end = argv.index("--") if "--" in argv else len(argv)
             argv = [one for one in argv[:end] if one != "--no-color"] + argv[end:]
-            line = read(argv, None, colour=False)
+            line = _read(lambda: read(argv, None, colour=False), quiet=quiet)
         else:
-            line = hmz.read(argv)
+            line = _read(lambda: hmz.read(argv), quiet=quiet)
     # Only now that the line is known to name a flow: `--help` has already exited inside the
     # reading above, and a line that runs nothing must not pay for a validation library to
     # learn the name of what a run that spent its budget raises.
@@ -617,6 +638,7 @@ def opens(
     target: str = "",
     workspace: str | None = None,
     no_color: bool = False,
+    quiet: bool = False,
 ) -> int:
     """Opens the terminal interface as a frontend of one workspace's runs.
 
@@ -627,6 +649,7 @@ def opens(
         typed in.
       no_color: Whether the line said `--no-color`, which the interface alone is told: in the
         environment, the daemon started here and all it starts would inherit it.
+      quiet: Whether nothing is said while the daemon's program is fetched.
 
     Returns:
       What `hmz tui` exits with.
@@ -635,6 +658,7 @@ def opens(
     from hmz.cli._internal.reach.daemons import LOCAL
     from hmz.cli._internal.reach.link import remote
 
+    from . import programs
     from .output import Out
     from .tree import REFUSED, UNREACHED, whole
 
@@ -646,6 +670,12 @@ def opens(
             print(f"hmz tui: {why}", file=sys.stderr)
             return REFUSED
     held = "the runs held here" if afar is None else target
+    if afar is None:
+        try:
+            programs.brings(quiet=quiet)
+        except programs.Unfetched as why:
+            print(f"hmz tui: the controller cannot be reached: {why}", file=sys.stderr)
+            return UNREACHED
     try:
         with Out() as out:
             out.spins(lambda: f"connecting to {held}")

@@ -176,6 +176,7 @@ def test_doctor_json_reports_checks(capsys: pytest.CaptureFixture[str]) -> None:
         "storage",
         "settings",
         "sockets",
+        "daemon",
         "coganchor",
         "service",
         "controller",
@@ -1027,6 +1028,48 @@ def test_the_daemon_hmz_starts_runs_drivers_on_the_python_hmz_runs_on(
         check=True,
     )
     assert ran.stdout == (f"{named}|" if named else f"|{python}")
+
+
+@pytest.mark.parametrize("without", ["", "hmz-flowrt", "hmz-drivers"])
+def test_the_daemon_serve_starts_is_told_of_a_python_that_runs_drivers(
+    tmp_path: Any, without: str
+) -> None:
+    """REQ-CLI-011. The connector is told of it all the same: this Python has the `hmz` it runs."""
+    python = tmp_path / "bin" / "python3"
+    python.parent.mkdir()
+    python.symlink_to(sys.executable)
+    connector = tmp_path / "hmz-connector"
+    for program in (_program(tmp_path), connector):
+        said = tmp_path / f"{program.name}.told"
+        program.write_text(
+            f'#!/bin/sh\nprintf %s "$HMZ_PYTHON|$HMZ_PYTHON_FOUND" > "{said}"\n'
+        )
+        program.chmod(0o755)
+    line = (
+        "import sys; from pathlib import Path; from hmz.cli import main, serve; "
+        "serve._GRACE = 0.5; "
+        f"serve.connector_bin.found = lambda: Path({str(connector)!r}); sys.exit(main())"
+    )
+    paths = [one for one in sys.path if not without or without not in Path(one).parts]
+    (tmp_path / "run").mkdir(mode=0o700)
+    ran = subprocess.run(
+        [python, "-c", line, "serve", "--listen", "p2p"],
+        env={
+            "HOME": str(tmp_path),
+            "PATH": "/usr/bin:/bin",
+            "PYTHONPATH": os.pathsep.join(paths),
+            "TMPDIR": str(tmp_path / "run"),
+            "XDG_RUNTIME_DIR": str(tmp_path / "run"),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert "ctl exited with 0" in ran.stderr
+    told = "" if without else str(python)
+    assert (tmp_path / "hmz-daemon.told").read_text() == f"|{told}"
+    assert (tmp_path / "hmz-connector.told").read_text() == f"|{python}"
 
 
 def test_a_command_tells_nothing_else_it_starts_of_its_python(tmp_path: Any) -> None:

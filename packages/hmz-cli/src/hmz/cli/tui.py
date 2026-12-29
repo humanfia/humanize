@@ -87,6 +87,7 @@ def tui(argv: list[str]) -> int:
                 target=given.target,
                 workspace=given.workspace,
                 no_color=given.no_color,
+                quiet=given.quiet,
             )
         if hasattr(mod, "main"):
             result = mod.main()

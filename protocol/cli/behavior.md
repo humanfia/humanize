@@ -236,6 +236,46 @@ WHEN a command starts this machine's daemon, the CLI SHALL start the first `hmz-
 - **WHEN** a command starts the daemon
 - **THEN** that one is not started
 
+### Requirement: REQ-CLI-017 Programs of its release
+
+WHEN a released `hmz` is to start this machine's daemon, install the login service or update, and finds no `hmz-daemon` of its version, the CLI SHALL fetch the archive for this machine from that version's GitHub release into `${XDG_DATA_HOME}/hmz/programs/<version>/`.
+
+#### Scenario: Nothing there yet
+- **GIVEN** a released `hmz` and no programs
+- **WHEN** `hmz update --programs` is executed
+- **THEN** `hmz-daemon` and four builds of `coganchor` are in that directory
+- **AND** the command exits with status `0`
+
+#### Scenario: There already
+- **GIVEN** the programs are there
+- **WHEN** it is executed again
+- **THEN** nothing is fetched
+- **AND** the command exits with status `0`
+
+#### Scenario: A checkout
+- **GIVEN** `hmz` run from a checkout
+- **WHEN** a command needs the daemon
+- **THEN** nothing is fetched
+
+### Requirement: REQ-CLI-018 An archive that is not the release's
+
+IF the SHA-256 of a fetched archive is not the one the installed `hmz-cli` states for it, THEN the CLI SHALL unpack nothing of it, leave the programs directory as it was, and exit with a non-zero status.
+
+#### Scenario: One byte changed
+- **GIVEN** an archive with one byte changed
+- **WHEN** `hmz update --programs` fetches it
+- **THEN** no directory of that version exists
+- **AND** the command exits with status `1`
+
+### Requirement: REQ-CLI-019 Programs of earlier releases
+
+WHEN the CLI has fetched the programs of a release, the CLI SHALL remove those of every other release but the one fetched last before it.
+
+#### Scenario: The third release
+- **GIVEN** the programs of releases A and B, fetched in that order
+- **WHEN** those of C are fetched
+- **THEN** those of B and C are there and those of A are not
+
 ## Invariants
 
 ### Invariant: INV-CLI-001 Stdout data purity

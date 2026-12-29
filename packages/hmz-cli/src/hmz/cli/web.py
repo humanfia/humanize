@@ -176,7 +176,7 @@ def web(argv: list[str]) -> int:
       Zero once it has been stopped; one on a refusal or a runtime error; three where this
       machine's controller is not reached; four if `hmz-web` is not installed.
     """
-    from . import enters
+    from . import enters, programs
     from .parsing import Parser
     from .tree import REFUSED, UNREACHED, missing_plugin
 
@@ -288,6 +288,12 @@ def web(argv: list[str]) -> int:
     if line.workspace is not None and (why := enters(line.workspace)) is not None:
         print(f"hmz web: {why}", file=sys.stderr)
         return REFUSED
+
+    try:
+        programs.brings(quiet=line.quiet)
+    except programs.Unfetched as why:
+        print(f"hmz web: the controller cannot be reached: {why}", file=sys.stderr)
+        return UNREACHED
 
     import webbrowser
 

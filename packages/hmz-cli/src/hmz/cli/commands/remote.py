@@ -173,10 +173,8 @@ def _shown(value: str | bool | list[str]) -> str:  # noqa: FBT001 -- a member of
 def _show(call: Call) -> None:
     said: dict[str, Any] = _kept(call.name) | {"state": None, "version": None}
     if call.connect:
-        from hmz.cli.tree import reach
-
         # Reached as `-t`/`--target` reaches it: a target that cannot be is this command's failure.
-        with reach(call.name) as client:
+        with call.reaches(call.name) as client:
             said["state"], said["version"] = "up", client.version
     call.answers(
         said,
@@ -189,11 +187,9 @@ def _show(call: Call) -> None:
 def _ping(call: Call) -> None:
     import time
 
-    from hmz.cli.tree import reach
-
     _kept(call.name)
     started = time.monotonic()
-    with reach(call.name) as client:
+    with call.reaches(call.name) as client:
         ver = client.version
     latency_ms = round((time.monotonic() - started) * 1000, 1)
     call.answers(

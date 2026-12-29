@@ -4,7 +4,9 @@ Moved by whatever installed it, rather than by a copy of what that tool does: `u
 upgrade` for a uv tool, `pipx upgrade` for a pipx one -- each keeping the extras it was
 installed with -- and pip, or uv's pip, for an environment somebody made, asked for the
 extras whose packages are there. An install from a checkout or a URL is that source's to
-move, and is said to be. What is running keeps running the release it started under: the
+move, and is said to be. The programs of a release are in no package: they are fetched beside it
+(:mod:`hmz.cli.programs`), by the release installed and not by the one it takes the place of.
+What is running keeps running the release it started under: the
 daemon holding this machine's epics included, which is said where there is one.
 """
 
@@ -36,7 +38,8 @@ def update(argv: list[str]) -> int:
       argv: What followed the command name.
 
     Returns:
-      Zero once it is the newest release; three if unreachable; one on failure.
+      Zero once it is the newest release, and its programs are there; three if unreachable; one
+      on failure.
     """
     import json
 
@@ -49,6 +52,12 @@ def update(argv: list[str]) -> int:
         description="Update hmz to its newest release, preserving installed extras.",
     )
     parser.add_argument(
+        "--programs",
+        action="store_true",
+        help="fetch the programs of the installed release where they are not there, "
+        "and update nothing",
+    )
+    parser.add_argument(
         "--json", action="store_true", help="print JSON instead of text"
     )
     parser.add_argument(
@@ -59,6 +68,11 @@ def update(argv: list[str]) -> int:
     args = parser.parse_args(argv)
 
     from packaging.version import Version
+
+    from . import programs
+    from ._internal.reach import daemon as daemon_bin
+
+    quiet = args.quiet or args.json
 
     def _tells(previous: str, current: str, installer: str) -> None:
         """Writes what `--json` is told, whether or not there was anything to update."""
@@ -86,20 +100,40 @@ def update(argv: list[str]) -> int:
             print(f"hmz update: {message}", file=sys.stderr)
         return status
 
+    if args.programs:
+        try:
+            fetched = programs.fetches(quiet=quiet)
+        except programs.Unfetched as why:
+            return _fail(0, str(why))
+        of = programs.release()
+        assert of is not None  # noqa: S101 -- or nothing could be fetched
+        at = daemon_bin.programs()
+        if args.json:
+            said = {"version": of.version, "path": str(at), "fetched": fetched}
+            print(json.dumps(said, ensure_ascii=False))
+        else:
+            print(f"The programs of hmz {of.version} are in {at}")
+        return DONE
+
     chosen = _how()
     if isinstance(chosen, str):
         return _fail(0, chosen)
     installer, how = chosen
     # Installed, as `_how` found: its metadata says which release this is.
     running = _running()
-    if args.json or args.quiet:
-        newest = _newest()
+    try:
+        programs.brings(quiet=quiet)
+    except programs.Unfetched as why:
+        newest = why
     else:
-        from .output import Out
-
-        with Out() as out:
-            out.spins(lambda: "asking the controller for the newest release")
+        if quiet:
             newest = _newest()
+        else:
+            from .output import Out
+
+            with Out() as out:
+                out.spins(lambda: "asking the controller for the newest release")
+                newest = _newest()
     if isinstance(newest, OSError):
         return _fail(
             503,
@@ -107,6 +141,12 @@ def update(argv: list[str]) -> int:
             status=UNREACHED,
         )
     if not newest or Version(newest) <= Version(running):
+        try:
+            # An hmz of no release has none, and is told so only where it is asked for them.
+            if programs.release() is not None:
+                programs.fetches(quiet=quiet)
+        except programs.Unfetched as why:
+            return _fail(0, f"hmz {running} is the newest release, but {why}")
         if args.json:
             _tells(running, running, installer)
         else:
@@ -133,6 +173,8 @@ def update(argv: list[str]) -> int:
             0,
             f"{how[0]} left files of hmz {newest} missing; put them back with: {mends}",
         )
+    if why := _fetches(quiet=quiet):
+        return _fail(0, f"hmz is at {newest} now, but {why}")
     if args.json:
         _tells(running, newest, installer)
     else:
@@ -320,3 +362,31 @@ def _installed() -> tuple[str, str]:
     )
     now, _, mends = said.stdout.partition("\n")
     return now.strip(), mends.strip()
+
+
+#: Asked of the release that was just installed, whose programs its own `programs.json` names.
+#: How far it is goes to standard error, and why it failed to standard output.
+_FETCHES = """
+import sys
+from hmz.cli import programs
+try:
+    if programs.release() is not None:
+        programs.fetches(quiet="quiet" in sys.argv)
+except programs.Unfetched as why:
+    print(why)
+except KeyboardInterrupt:
+    sys.exit(130)
+"""
+
+
+def _fetches(*, quiet: bool) -> str:
+    """Has a fresh interpreter fetch the programs of the release that is installed now.
+
+    Returns:
+      Why they are not there, or "" where they are.
+    """
+    line = [sys.executable, "-Pc", _FETCHES, *(["quiet"] if quiet else [])]
+    said = subprocess.run(line, stdout=subprocess.PIPE, text=True, check=False)
+    if said.returncode:
+        return f"its programs could not be fetched: {sys.executable} exited {said.returncode}"
+    return said.stdout.strip()

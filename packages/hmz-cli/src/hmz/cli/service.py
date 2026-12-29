@@ -13,8 +13,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from hmz.cli._internal.reach import daemon as daemon_bin
-
+from . import programs
 from .ctl import missing_daemon
 from .parsing import Parser
 from .tree import DONE, REFUSED
@@ -420,7 +419,11 @@ def service(argv: list[str]) -> int:
 
     args = parser.parse_args(argv)
     if args.doing == "install":
-        if daemon_bin.found() is None:
+        try:
+            there = programs.daemon(quiet=args.quiet or args.json)
+        except programs.Unfetched as why:
+            return missing_daemon("service install", as_json=args.json, why=why)
+        if there is None:
             return missing_daemon("service install", as_json=args.json)
         return _manage(install=True, as_json=args.json)
     if args.doing == "uninstall":

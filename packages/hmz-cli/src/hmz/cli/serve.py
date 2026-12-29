@@ -15,6 +15,7 @@ from typing import cast
 from hmz.cli._internal.reach import connector as connector_bin
 from hmz.cli._internal.reach import daemon as daemon_bin
 
+from . import programs
 from .connector import missing_connector
 from .ctl import missing_daemon
 from .parsing import Parser
@@ -270,7 +271,10 @@ def serve(argv: list[str]) -> int:
         print(f"hmz serve: {why}", file=sys.stderr)
         return REFUSED
     if watched is None:
-        daemon_path = daemon_bin.found()
+        try:
+            daemon_path = programs.daemon(quiet=args.quiet)
+        except programs.Unfetched as why:
+            return missing_daemon("serve", why=why)
         if daemon_path is None:
             return missing_daemon("serve")
         children.append(_Child(name="ctl", argv=[str(daemon_path), "run"]))
@@ -284,11 +288,14 @@ def serve(argv: list[str]) -> int:
             children.append(_Child(name=f"connector-{kind}", argv=cmd))
 
     looks, refused = 0.0, False
-    stopping = False
+    stopping = fetching = False
 
     def _stop(_signum: int, _frame: object) -> None:
         nonlocal stopping
         stopping = True
+        if fetching:
+            # Which nothing else would cut short, for as long as it takes.
+            raise KeyboardInterrupt
 
     old_int = signal.getsignal(signal.SIGINT)
     old_term = signal.getsignal(signal.SIGTERM)
@@ -299,9 +306,13 @@ def serve(argv: list[str]) -> int:
         # Ignored rather than handled, so that the connectors started here ignore it too.
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
 
-    child_env = dict(os.environ)
-    if not child_env.get("HMZ_PYTHON"):
-        child_env["HMZ_PYTHON_FOUND"] = sys.executable
+    # A connector starts a daemon by the `hmz` this Python has. The daemon runs flows and drivers
+    # on the one it is told of, which this is only where it has them.
+    connector_env, daemon_env = dict(os.environ), dict(os.environ)
+    if not os.environ.get("HMZ_PYTHON"):
+        connector_env["HMZ_PYTHON_FOUND"] = sys.executable
+        if (python := daemon_bin.python()) is not None:
+            daemon_env["HMZ_PYTHON_FOUND"] = python
 
     try:
         while not stopping:
@@ -319,7 +330,13 @@ def serve(argv: list[str]) -> int:
                         file=sys.stderr,
                     )
                 watched = None
-                daemon_path = daemon_bin.found()
+                fetching = True
+                try:
+                    daemon_path = programs.daemon(quiet=args.quiet)
+                except programs.Unfetched as why:
+                    return missing_daemon("serve", why=why)
+                finally:
+                    fetching = False
                 if daemon_path is None:
                     return missing_daemon("serve")
                 # Not at once: its record goes before its hold on this machine does.
@@ -343,9 +360,11 @@ def serve(argv: list[str]) -> int:
                         try:
                             is_connector = child.name.startswith("connector-")
                             if not is_connector:
-                                child.proc = subprocess.Popen(child.argv, env=child_env)
+                                child.proc = subprocess.Popen(
+                                    child.argv, env=daemon_env
+                                )
                             else:
-                                child.proc = _connects(child.argv, child_env)
+                                child.proc = _connects(child.argv, connector_env)
                                 threading.Thread(
                                     target=_forward_announced,
                                     args=(child.proc,),
