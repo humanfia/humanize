@@ -441,3 +441,71 @@ def test_a_chat_whose_host_cannot_be_reached_is_starting_no_more(
     assert asking.of("_starting") is False
     assert asking.shown == ["hmz: no room for a host"]
     assert asking.cards == ["one · no room to start"]
+
+
+@pytest.mark.parametrize("left", [False, True])
+def test_an_epic_set_up_for_another_machine_is_started_there_alone(
+    asking: Asking, monkeypatch: pytest.MonkeyPatch, *, left: bool
+) -> None:
+    reaching, reached = threading.Event(), threading.Event()
+    asked: list[tuple[tuple[str, str] | None, str, str]] = []
+    listening: list[bool] = []
+
+    def reaches(slot: str, afar: tuple[str, str] | None, *_: object) -> Link:
+        def asks(said: dict[str, Any], _: float | None) -> dict[str, Any]:
+            asked.append((afar, slot, str(said["do"])))
+            listening.append(asking.of("_hearing") is not None)
+            return {"ok": True}
+
+        if afar is not None:
+            reaching.set()
+            assert reached.wait(PATIENCE)
+        return Link(asks, lambda: None)
+
+    monkeypatch.setattr(asking.app, "_reaches", reaches)
+    moves, settled = asking.of("_moves"), threading.Event()
+    try:
+        moves("", BOX, {"flow": "ralph", "task": "far"})
+        until(reaching.is_set, "its host to be asked for")
+        if left:
+            # As esc does, which leaves an epic going there.
+            moves("", None)
+    finally:
+        reached.set()
+    until(lambda: bool(asked), "the epic to be asked to start")
+    asking.of("_requests").put(settled.set)
+    until(settled.is_set, "what is asked to have been")
+
+    assert asked == [(BOX, "", "start")]
+    # What it tells as it starts is drawn on no screen that has gone on.
+    assert listening == [not left]
+    assert asking.of("_afar") == (None if left else BOX)
+    # What starts there is not starting here.
+    assert bool(asking.of("_starting")) is not left
+
+
+def test_an_epic_refused_on_a_machine_left_since_is_told_in_a_card(
+    asking: Asking, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reaching, reached = threading.Event(), threading.Event()
+
+    def reaches(_: str, afar: tuple[str, str] | None, *__: object) -> Link:
+        def asks(_: dict[str, Any], __: float | None) -> dict[str, Any]:
+            raise Refused("no such flow")
+
+        if afar is not None:
+            reaching.set()
+            assert reached.wait(PATIENCE)
+        return Link(asks, lambda: None)
+
+    monkeypatch.setattr(asking.app, "_reaches", reaches)
+    try:
+        asking.of("_moves")("", BOX, {"flow": "ralph", "task": "far"})
+        until(reaching.is_set, "its host to be asked for")
+        asking.of("_moves")("", None)
+    finally:
+        reached.set()
+
+    until(lambda: bool(asking.cards), "the refusal")
+    assert asking.cards == ["far · no such flow"]
+    assert asking.shown == []

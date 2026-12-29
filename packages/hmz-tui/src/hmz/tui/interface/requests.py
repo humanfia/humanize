@@ -34,6 +34,8 @@ class Asked(NamedTuple):
       failed: What to do with the refusal itself, or None.
       afar: The daemon of another machine and its workspace whose chat is asked, or None.
       late: Whether `then` and `refused` are for a screen that has gone on to another host too.
+      at: Where what is asked of no chat was asked from, or None where that is no matter: its
+        refusal is told a screen that has gone on from there as that of a chat is.
     """
 
     request: dict[str, Any]
@@ -43,6 +45,7 @@ class Asked(NamedTuple):
     failed: Callable[[Exception], object] | None = None
     afar: tuple[str, str] | None = None
     late: bool = False
+    at: Place | None = None
 
     @property
     def do(self) -> str:
@@ -72,7 +75,10 @@ class Requests:
         ] = {}
 
     def put(self, asked: Asked | Callable[[], object] | None) -> None:
-        """Puts in a request, something to be done in its turn, or None for no more."""
+        """Puts in a request, something to be done in its turn, or None for no more.
+
+        A request that what is done answers is asked there and then, before any other.
+        """
         self._waiting.put(asked)
 
     def began(self, place: Place) -> None:
@@ -90,7 +96,8 @@ class Requests:
             if isinstance(asked, Asked):
                 self._takes(asked, does)
             elif callable(asked):
-                asked()
+                if isinstance(then := asked(), Asked):
+                    self._takes(then, does)
             elif (by := self._opening.get(asked)) and by[0].do == "chat.start":
                 # Where it is moved it began long ago, and is told nothing until it has moved.
                 self._opened(asked, by[0], does)

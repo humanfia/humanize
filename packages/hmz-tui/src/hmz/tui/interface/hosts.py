@@ -33,6 +33,7 @@ from hmz.tui.pick.runs import ran_of
 from hmz.tui.selecting import Transcript
 
 from .prompt import _PREFERS, _SAID, _YOU, _Prompt
+from .requests import Asked
 from .state import _DOT, _HOME, _OUTWORLDER, _escaped, _RunSeen
 
 if TYPE_CHECKING:
@@ -41,6 +42,8 @@ if TYPE_CHECKING:
 
     from hmz.tui._internal.model.epics import Ran
     from hmz.tui._internal.reach.link import Link
+
+    from .requests import Place
 
 __all__ = ["_Hosts"]
 
@@ -118,7 +121,8 @@ class _Hosts(_Prompt):
         self._starting = self._opens_here()
         self._ai, self._ai_new = ai, None
         # Of the workspace of the conversation's host, which for the scope `daemon` is none of
-        # this machine's projects.
+        # this machine's projects. What starts there is asked as it is reached: a move made
+        # meanwhile comes after it, and leaves it going there.
         self._requests.put(lambda: self._reattaches(slot, afar, start, ai, lost))
 
     def _opens_here(self) -> bool:
@@ -132,7 +136,7 @@ class _Hosts(_Prompt):
         start: dict[str, Any] | None,
         ai: dict[str, Any] | None = None,
         lost: Callable[[str], None] | None = None,
-    ) -> None:
+    ) -> Asked | None:
         """Lets go of the host attached to for another, on the thread that asks the runs.
 
         Args:
@@ -141,6 +145,9 @@ class _Hosts(_Prompt):
           start: What to start there once it is reached, or None.
           ai: The Ai-chan conversation whose host it is, or None.
           lost: What to do on the screen where it is not reached, or None to say why.
+
+        Returns:
+          What to ask of it before anything else, which is what to start there, or None.
         """
         was = self._linked
         # Of the workspace of the conversation's host, which for the scope `daemon` is none of
@@ -161,11 +168,12 @@ class _Hosts(_Prompt):
                     self._on_screen(lost, str(why))
             if lost is None:
                 self._on_screen(self.show, f"hmz: {why}", "red")
-            return
+            return None
         (left, off), self._linked_to = self._linked_to, (slot, afar)
         self._linked_ai = ai
-        self._linked = self._hearing = link
+        self._linked = link
         self._me = link.client
+        self._on_screen(self._listens, link, (afar, slot))
         link.heard(self._hears(link))
         if was is not None:
             # Not before a chat asked to start there has: with nobody on it, its host would be
@@ -175,13 +183,34 @@ class _Hosts(_Prompt):
             # Gone while it was being reached, which nothing else is left to let go of.
             link.close()
         elif start is not None:
-            self._on_screen(self._starts_there, start)
+            self._on_screen(self._starts_there, (afar, slot))
+            return Asked(
+                {"do": "start", **start},
+                refused=self._not_started,
+                afar=afar,
+                at=(afar, slot),
+            )
+        return None
 
-    def _starts_there(self, start: dict[str, Any]) -> None:
-        """Starts an epic set up on another daemon, on the host just reached there."""
-        self._starting = True
-        self._asks("start", refused=self._not_started, **start)
-        self._draw()
+    def _listens(self, link: Link, there: Place) -> None:
+        """Hears the host just reached, unless the screen has gone on to another meanwhile.
+
+        Args:
+          link: The link to it.
+          there: The host.
+        """
+        if (self._afar, self._slot) == there:
+            self._hearing = link
+
+    def _starts_there(self, there: Place) -> None:
+        """Says an epic set up on another daemon is starting, where the screen is on it still.
+
+        Args:
+          there: The host just reached there, which is asked to start it whether or not.
+        """
+        if (self._afar, self._slot) == there:
+            self._starting = True
+            self._draw()
 
     def _reaches(
         self, slot: str, afar: tuple[str, str] | None = None, there: str = ""
