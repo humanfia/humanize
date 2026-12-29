@@ -44,7 +44,12 @@ PROGRAMS = {
         "envdriver",
         "harnessdriver",
     ),
-    ROOT / "packages" / "hmz-coganchor" / "src" / "hmz": ("coganchor", "daemon"),
+    # What the litellm driver sends an account as is of this package.
+    ROOT / "packages" / "hmz-coganchor" / "src" / "hmz": (
+        "coganchor",
+        "daemon",
+        "harnessdriver",
+    ),
     ROOT / "packages" / "hmz-connector-stdio" / "src" / "hmz": ("connector-stdio",),
     ROOT / "packages" / "hmz-connector-tcp" / "src" / "hmz": ("connector-tcp",),
     ROOT / "packages" / "hmz-connector-p2p" / "src" / "hmz": ("connector-p2p",),
@@ -116,6 +121,24 @@ NOT_CONNECTED = {
     # A link to the docs shown to the user or copied with diagnostics, which hmz never fetches.
     "humanfia.ai": "the documentation link shown to the user in daemon failure diagnostics",
 }
+
+
+#: The hosts an item of a manifest lists by what they are rather than by name: the providers a
+#: litellm account may be of, each connected to only for a turn under an account of it.
+LISTED_AS: dict[str, str] = dict.fromkeys(
+    (
+        "aiplatform.googleapis.com",
+        "api.anthropic.com",
+        "api.deepseek.com",
+        "api.groq.com",
+        "api.mistral.ai",
+        "api.openai.com",
+        "api.x.ai",
+        "generativelanguage.googleapis.com",
+        "openrouter.ai",
+    ),
+    "https://{account:provider}:443",
+)
 
 
 def _manifest(unit: str) -> dict[str, Any]:
@@ -239,7 +262,9 @@ def test_every_host_the_code_connects_to_is_listed() -> None:
             found.lower().rstrip(".")
             for found in HOST.findall(path.read_text(errors="replace"))
         }
-        if host not in NOT_CONNECTED and host not in listed[_program(path)]
+        if host not in NOT_CONNECTED
+        and host not in listed[_program(path)]
+        and str(LISTED_AS.get(host, host)) not in listed[_program(path)]
     }
 
     assert not missing, (
@@ -250,3 +275,16 @@ def test_every_host_the_code_connects_to_is_listed() -> None:
 @pytest.mark.parametrize("host", sorted(NOT_CONNECTED))
 def test_a_host_not_connected_to_is_still_spelled(host: str) -> None:
     assert host in _hosts(), f"{host} is spelled nowhere: drop it from NOT_CONNECTED"
+
+
+def test_every_host_listed_by_what_it_is_is_one_the_code_spells() -> None:
+    spelled = {
+        found.lower().rstrip(".")
+        for path in _sources()
+        if _program(path) in CONNECTING
+        for found in HOST.findall(path.read_text(errors="replace"))
+    }
+
+    unspelled = sorted(set(LISTED_AS) - spelled)
+
+    assert not unspelled, f"no program spells {unspelled}: drop them from LISTED_AS"
