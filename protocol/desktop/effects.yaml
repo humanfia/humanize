@@ -54,9 +54,9 @@ network:
   outbound:
     - https://api.github.com:443/repos/humanfia/humanize/releases?per_page=30
     - https://github.com:443/humanfia/humanize/releases/download/*  # latest.json and the update it names, and where GitHub redirects them
-    - https://github.com:443/astral-sh/uv/releases/download/0.12.24/uv-{arch}-unknown-linux-gnu.tar.gz
+    - https://github.com:443/astral-sh/uv/releases/download/0.13.17/uv-{arch}-unknown-linux-gnu.tar.gz
     - ssh://{route:host}:*  # through `ssh`
-    - https://astral.sh:443/uv/0.12.24/install.sh  # fetched by the ssh host, installing hmz there
+    - https://astral.sh:443/uv/0.13.17/install.sh  # fetched by the ssh host, installing hmz there
   listen:
     - unix:///tmp/ai_humanfia_hmz_si.sock  # macOS: a second copy hands over to the first
 

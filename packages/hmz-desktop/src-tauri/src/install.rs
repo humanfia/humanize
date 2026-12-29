@@ -20,16 +20,16 @@ use crate::shell_env::{self, Env};
 
 /// The uv the app downloads where WSL has none, for each architecture, and its archive's sha256
 /// as astral-sh/uv published it.
-const UV: &str = "0.12.24";
+const UV: &str = "0.13.17";
 const UV_TARGET: &str = "unknown-linux-gnu";
 const UV_SHA256: [(&str, &str); 2] = [
     (
         "aarch64",
-        "5231be65f496304623895dacdbf1de8504fec90303684bdf05805aa34414dd21",
+        "2eefc2d3869caf3d37b709ac7c06b5edf41fedae286a0c0d98f62ee20f8980b4",
     ),
     (
         "x86_64",
-        "b4dfaef47d491a7296981f8374a4595f55dbf84e8937c8ecd2983574d8bb3da6",
+        "aed32e5d7f83da8d91dc5cd266791282eb2c4d0393ae825d26786d1cf72ac55c",
     ),
 ];
 

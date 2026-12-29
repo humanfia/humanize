@@ -79,7 +79,7 @@ network:
     - https://o4511914126344192.ingest.us.sentry.io:443
     - tcp://{route:host}:{route:port}  # TLS 1.3, the target's secret as external PSK
     - ssh://{route:host}:*  # an ssh route; probe; bootstrap
-    - https://astral.sh:443/uv/0.12.24/install.sh  # fetched by the ssh host when bootstrapping hmz
+    - https://astral.sh:443/uv/0.13.17/install.sh  # fetched by the ssh host when bootstrapping hmz
     - stun://stun.l.google.com:19302
     - stun://stun1.l.google.com:19302
     - stun://stun.cloudflare.com:3478
