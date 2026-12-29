@@ -166,7 +166,7 @@ def _alone(at: Path, *, makes: bool) -> Generator[bool]:
 
     Args:
       at: The file.
-      makes: Whether to make it where it is not there, empty.
+      makes: Whether to make it where it is not there, empty and its user's alone.
 
     Yields:
       Whether the service was written there before.
@@ -181,11 +181,11 @@ def _alone(at: Path, *, makes: bool) -> Generator[bool]:
         # To write, though a removal does not: over NFS nobody else is given the lock.
         try:
             held = os.open(
-                at, os.O_RDWR | (os.O_CREAT | os.O_EXCL if makes else 0), 0o666
+                at, os.O_RDWR | (os.O_CREAT | os.O_EXCL if makes else 0), 0o600
             )
             made = makes
         except FileExistsError:
-            held = os.open(at, os.O_RDWR | os.O_CREAT, 0o666)
+            held = os.open(at, os.O_RDWR | os.O_CREAT, 0o600)
         except PermissionError:
             if makes:
                 raise
