@@ -188,9 +188,10 @@ test('the graph of an epic going leaves the agent pressed on', async () => {
   drawn.draw(going(2), '', 'e1')
   drawn.draw(going(3), '', 'e1')
   assert.ok(agent() === was)
+  assert.match(agent().textContent, /1 tokens/)
   release()
-  await until(() => agent() !== was)
-  assert.match(agent().textContent, /3 tokens/)
+  await until(() => /3 tokens/.test(agent().textContent))
+  assert.ok(agent() === was)
 })
 
 test('the changes of an environment, and its snapshots, leave the row pressed on', async () => {

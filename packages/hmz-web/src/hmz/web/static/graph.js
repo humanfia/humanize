@@ -69,8 +69,9 @@ export function fit(view, stage, frames, corner) {
  * @returns {{node: HTMLElement, draw: (model: object, focus: string, epic: string) => void}}
  */
 export function graph({ open }) {
+  const grid = h('div', { class: 'canvas-grid', 'aria-hidden': 'true' })
   const stage = h('div', { class: 'stage' })
-  const canvas = h('div', { class: 'canvas', 'data-hmz': 'graph', role: 'group', 'aria-label': t('The agents of the epic and who handed to whom') }, stage)
+  const canvas = h('div', { class: 'canvas', 'data-hmz': 'graph', role: 'group', 'aria-label': t('The agents of the epic and who handed to whom') }, grid, stage)
   const zoomed = h('span', { class: 'zoom-said', 'aria-live': 'polite' }, '100%')
   const zoom = h(
     'div',
@@ -96,15 +97,46 @@ export function graph({ open }) {
   let framed = { width: 0, height: 0 }
   let shape = ''
   let fitted = false
-  let placing = []
-  let nows = []
+  const nodes = new Map()
+  const capsuleMeta = new WeakMap()
+  let boxes
+  let links
+  let previousFocus
+  let lastScale = 0
+  let pending = 0
+
+  // Format a capsule's tooltip lazily on hover instead of formatting hundreds of dates during initial render.
+  stage.addEventListener('pointerover', (event) => {
+    const el = event.target?.closest?.('.capsule')
+    if (!el) return
+    const meta = capsuleMeta.get(el)
+    if (!meta || meta.titled) return
+    const long = Math.max(0, (meta.end ?? meta.to) - meta.start)
+    const said = t('{session}, turn {turn}', { session: meta.key, turn: meta.index + 1 })
+    el.title = t('{what}: {when}, {long}', { what: said, when: when(meta.start), long: meta.end === null ? t('still going') : lasting(long) })
+    meta.titled = meta.end !== null
+  })
+
+  function schedule() {
+    if (!pending) pending = requestAnimationFrame(() => {
+      pending = 0
+      show()
+    })
+  }
 
   function show() {
-    stage.style.transform = `translate(${x}px, ${y}px) scale(${at})`
-    canvas.style.setProperty('--grid-at', `${x}px ${y}px`)
-    canvas.style.setProperty('--grid-big', `${120 * at}px`)
-    canvas.style.setProperty('--grid-small', `${24 * at}px`)
-    zoomed.textContent = `${Math.round(at * 100)}%`
+    stage.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${at})`
+    const big = 120 * at
+    if (lastScale !== at) {
+      lastScale = at
+      grid.style.setProperty('--grid-big', `${big}px`)
+      grid.style.setProperty('--grid-small', `${24 * at}px`)
+      const label = `${Math.round(at * 100)}%`
+      if (zoomed.textContent !== label) zoomed.textContent = label
+    }
+    const ox = ((x % big) + big) % big - big
+    const oy = ((y % big) + big) % big - big
+    grid.style.transform = `translate3d(${ox}px, ${oy}px, 0)`
   }
 
   /** Zooms to a scale about a point of the canvas, which stays where it is: its middle unless said. */
@@ -114,7 +146,7 @@ export function graph({ open }) {
     y = about.y - ((about.y - y) * next) / at
     at = next
     moved = true
-    show()
+    schedule()
   }
 
   /** The graph as it opens: fitted to the view, in its middle. */
@@ -153,7 +185,7 @@ export function graph({ open }) {
       x -= event.deltaX * step
       y -= event.deltaY * step
       moved = true
-      show()
+      schedule()
     },
     { passive: false },
   )
@@ -189,7 +221,7 @@ export function graph({ open }) {
     x = dragged.was.x + dx
     y = dragged.was.y + dy
     moved = true
-    show()
+    schedule()
   })
   const drop = (event) => {
     if (!dragged || event.pointerId !== dragged.id) return
@@ -213,17 +245,46 @@ export function graph({ open }) {
   canvas.addEventListener('pointerup', drop)
   canvas.addEventListener('pointercancel', drop)
 
-  /** Lays every lane's turns out again between the run's first moment and its last. */
-  function place(from, to) {
+  // A turn's label changes only when it starts or ends. The live clock moves
+  // the capsules without reformatting their dates or replacing the links.
+  function place(lane, session, from, to) {
     const span = Math.max(1, to - from)
-    const pct = (moment) => `${Math.min(100, Math.max(0, ((moment - from) / span) * 100))}%`
-    for (const { capsule, turn, said } of placing) {
-      const long = Math.max(0, (turn.end ?? to) - turn.start)
-      capsule.style.left = pct(turn.start)
-      capsule.style.width = `max(3px, ${(long / span) * 100}%)`
-      capsule.title = t('{what}: {when}, {long}', { what: said, when: when(turn.start), long: turn.end === null ? t('still going') : lasting(long) })
-    }
-    for (const now of nows) now.style.left = pct(to)
+    const { track, capsules } = lane
+    while (capsules.length > session.turns.length) capsules.pop().el.remove()
+    session.turns.forEach(({ start, end }, index) => {
+      if (!capsules[index]) {
+        const el = h('span', { class: 'capsule' })
+        track.insertBefore(el, lane.now)
+        capsules.push({ el })
+      }
+      const turn = capsules[index]
+      const long = Math.max(0, (end ?? to) - start)
+      if (turn.start !== start || turn.end !== end) {
+        turn.el.classList.toggle('open', end === null)
+        capsuleMeta.set(turn.el, { key: session.key, index, start, end, to, titled: false })
+        turn.start = start
+        turn.end = end
+      } else if (lane.from === from && lane.to === to) return
+      else if (end === null) {
+        const meta = capsuleMeta.get(turn.el)
+        if (meta) {
+          meta.to = to
+          meta.titled = false
+        }
+      }
+      const left = `${Math.min(100, Math.max(0, ((start - from) / span) * 100)).toFixed(2)}%`
+      const width = `max(3px, ${((long / span) * 100).toFixed(2)}%)`
+      if (turn.left !== left) {
+        turn.el.style.left = left
+        turn.left = left
+      }
+      if (turn.width !== width) {
+        turn.el.style.width = width
+        turn.width = width
+      }
+    })
+    lane.from = from
+    lane.to = to
   }
 
   const across = () => abreast({ width: canvas.clientWidth, height: canvas.clientHeight })
@@ -244,23 +305,81 @@ export function graph({ open }) {
     if (draws) draw(...last)
   })
 
+  function shapeOf(model, epic) {
+    let out = `${epic}\0${model.live ? 1 : 0}`
+    for (const f of model.frames) {
+      out += `\x01${f.flow}:${f.names.join(',')}`
+    }
+    for (const a of model.agents) {
+      out += `\x02${a.name}\0${a.role}\0${a.spec}\0${a.said}\0${a.person ? 1 : 0}\0${a.color}`
+      for (const s of a.sessions) out += `\x03${s.key}\0${s.about}`
+    }
+    return out
+  }
+
   function draw(model, focus, epic) {
     last = [model, focus, epic]
     // An agent or a session pressed on stands until its click.
     if (pressed()) return void (owed = true)
-    // Drawn again only where what it is made of changed; the clocks on it move on their own.
-    const made = JSON.stringify([model.frames, model.agents.map(({ name, role, working, status, spec, said, sessions, turns, tokens, under }) => [name, role, working, status, spec, said, turns, tokens, under, sessions.map((one) => [one.key, one.about, one.working, one.unread, one.turns.length, one.turns.map((turn) => turn.end === null)])]), model.handovers, model.latest, model.live, focus])
-    if (made !== shape) {
+    // Only a change in the layout or the destinations of links needs a new stage.
+    const made = shapeOf(model, epic)
+    const changed = made !== shape
+    if (changed) {
       shape = made
-      build(model, focus, epic)
+      build(model, epic)
     }
-    place(model.from, model.to)
+    for (const agent of model.agents) {
+      nodes.get(agent.name)?.(agent, agent.name === focus, model.from, model.to)
+    }
+    const latestFrom = model.latest?.[0] || ''
+    const latestTo = model.latest?.[1] || ''
+    const seenEdges = new Set()
+    for (const one of model.handovers) {
+      const key = `${one.from}\n${one.to}`
+      seenEdges.add(key)
+      const isLatest = latestFrom === one.from && latestTo === one.to
+      let entry = links.items.get(key)
+      if (!entry) {
+        entry = edge(boxes[one.from], boxes[one.to], one, isLatest)
+        if (!entry) continue
+        links.svg.append(entry.el)
+        links.items.set(key, entry)
+      } else {
+        if (entry.latest !== isLatest) {
+          entry.latest = isLatest
+          entry.el.classList.toggle('latest', isLatest)
+          entry.path.setAttribute('marker-end', `url(#${isLatest ? 'arrow-latest' : 'arrow'})`)
+        }
+        if (entry.count !== one.count) {
+          entry.count = one.count
+          const said = `×${one.count}`
+          const wide = 14 + said.length * 7
+          entry.title.textContent = t('{from} handed to {to} {n} times', { from: one.from, to: one.to, n: one.count })
+          entry.text.textContent = said
+          entry.rect.setAttribute('x', String(entry.mid.x - wide / 2))
+          entry.rect.setAttribute('width', String(wide))
+        }
+      }
+    }
+    for (const [key, entry] of links.items) {
+      if (seenEdges.has(key)) continue
+      entry.el.remove()
+      links.items.delete(key)
+    }
+    if (focus && boxes[focus] && (changed || focus !== previousFocus)) {
+      const box = boxes[focus]
+      x = canvas.clientWidth / 2 - (box.x + box.w / 2) * at
+      y = canvas.clientHeight / 2 - (box.y + box.h / 2) * at
+      moved = true
+      show()
+    }
+    previousFocus = focus
   }
 
-  function build(model, focus, epic) {
+  function build(model, epic) {
     const byName = Object.fromEntries(model.agents.map((one) => [one.name, one]))
     laidAcross = across()
-    const boxes = {}
+    boxes = Object.create(null)
     const frames = []
     let y = 0
     let widest = 0
@@ -305,20 +424,19 @@ export function graph({ open }) {
       frame.y += room
     }
 
-    placing = []
-    nows = []
+    nodes.clear()
     const edges = svg(
       'svg',
       { class: 'edges', width: size.width, height: size.height, viewBox: `0 0 ${size.width} ${size.height}`, 'aria-hidden': 'true' },
       svg('defs', {}, arrow('arrow', 'edge-head'), arrow('arrow-latest', 'edge-head latest')),
-      model.handovers.map((one) => edge(boxes[one.from], boxes[one.to], one, model.latest)),
     )
+    links = { svg: edges, items: new Map() }
     stage.replaceChildren(
       ...frames.map((frame, index) =>
         h('div', { class: ['frame', index === 0 && 'root'], style: { left: `${frame.x}px`, top: `${frame.y}px`, width: `${frame.w}px`, height: `${frame.h}px` } }, h('span', { class: 'frame-label', title: frame.flow }, index === 0 ? t('flow') : t('called'), h('b', {}, flowName(frame.flow)))),
       ),
       edges,
-      ...model.agents.filter((one) => boxes[one.name]).map((one) => agentNode(one, boxes[one.name], focus === one.name, epic, model.live)),
+      ...model.agents.filter((one) => boxes[one.name]).map((one) => agentNode(one, boxes[one.name], epic, model.live)),
     )
     stage.style.width = `${size.width}px`
     stage.style.height = `${size.height}px`
@@ -326,16 +444,14 @@ export function graph({ open }) {
       fitted = true
       recenter()
     } else show()
-    if (focus && boxes[focus]) {
-      const box = boxes[focus]
-      x = canvas.clientWidth / 2 - (box.x + box.w / 2) * at
-      y = canvas.clientHeight / 2 - (box.y + box.h / 2) * at
-      moved = true
-      show()
-    }
   }
 
-  function agentNode(agent, box, focused, epic, going) {
+  function agentNode(agent, box, epic, going) {
+    let focused = false
+    const lanes = []
+    const dot = h('span', { class: 'dot live', 'aria-hidden': 'true', hidden: !agent.working })
+    const stateText = document.createTextNode('')
+    const state = h('span', { class: 'node-state' }, dot, stateText)
     const base = hash(`/epics/${encodeURIComponent(epic)}`)
     // The role an agent fills is said after its name, beside what it runs as; a person's is its name.
     const about = [agent.role !== agent.name && agent.role, agent.said].filter(Boolean).join(' · ')
@@ -344,31 +460,24 @@ export function graph({ open }) {
       { class: 'node-head', type: 'button', 'aria-pressed': String(focused) },
       h('span', { class: 'node-name' }, h('i', { class: 'swatch', 'aria-hidden': 'true' }), agent.name, agent.person ? h('span', { class: 'node-tag' }, t('person')) : null),
       h('span', { class: 'node-spec', 'data-tip': agent.spec || null }, about || '—'),
-      h('span', { class: 'node-state' }, agent.working ? h('span', { class: 'dot live', 'aria-hidden': 'true' }) : null, [agent.status, agent.tokens ? t('{count} tokens', { count: agent.tokens }) : ''].filter(Boolean).join(' · ')),
+      state,
     )
     head.addEventListener('click', () => open(agent.name))
     const sessions = agent.sessions.map((one) => {
       const track = h('span', { class: 'track', 'aria-hidden': 'true' })
-      one.turns.forEach((turn, index) => {
-        const capsule = h('span', { class: ['capsule', turn.end === null && 'open'] })
-        placing.push({ capsule, turn, said: t('{session}, turn {turn}', { session: one.key, turn: index + 1 }) })
-        track.append(capsule)
-      })
-      if (going) {
-        const now = h('span', { class: 'now' })
-        nows.push(now)
-        track.append(now)
-      }
-      return menuOn(h(
-        'a',
-        { class: ['node-session', one.working && 'working'], href: `${base}/sessions/${encodeURIComponent(one.key)}`, title: [one.key, one.about, t('{n} turns', { n: one.turns.length })].filter(Boolean).join(' · '), 'data-hmz': 'graph-session' },
-        h('span', { class: 'session-key mono' }, one.working ? '●' : '○', ' ', one.key.split('/').pop(), one.unread ? h('i', { class: 'unread', title: t('Unread') }) : null),
-        track,
-        h('span', { class: 'sr-only' }, one.working ? t('{session}: {count} turns, working', { session: one.key, count: one.turns.length }) : t('{session}: {count} turns', { session: one.key, count: one.turns.length })),
-      ), () => [
+      const now = going ? h('span', { class: 'now', style: { left: '100%' } }) : null
+      if (now) track.append(now)
+      const keyText = document.createTextNode('')
+      const unreadDot = h('i', { class: 'unread', title: t('Unread'), hidden: true })
+      const key = h('span', { class: 'session-key mono' }, keyText, unreadDot)
+      const labelText = document.createTextNode('')
+      const label = h('span', { class: 'sr-only' }, labelText)
+      const link = h('a', { class: 'node-session', href: `${base}/sessions/${encodeURIComponent(one.key)}`, 'data-hmz': 'graph-session' }, key, track, label)
+      lanes.push({ track, now, keyText, unreadDot, labelText, link, capsules: [] })
+      return menuOn(link, () => [
         { head: one.key },
-        { label: t('Open'), glyph: 'open', href: `${base}/sessions/${encodeURIComponent(one.key)}` },
-        { label: t('Copy link'), glyph: 'link', act: () => copy(`${location.origin}/${base}/sessions/${encodeURIComponent(one.key)}`, t('Link copied')) },
+        { label: t('Open'), glyph: 'open', href: link.getAttribute('href') },
+        { label: t('Copy link'), glyph: 'link', act: () => copy(link.href, t('Link copied')) },
       ])
     })
     const made = h(
@@ -387,6 +496,45 @@ export function graph({ open }) {
         sessions,
       ),
     )
+    let lastState
+    let lastWorking = Boolean(agent.working)
+    let lastUnread = agent.sessions.some((one) => one.unread)
+    nodes.set(agent.name, (next, selected, from, to) => {
+      if (focused !== selected) {
+        focused = selected
+        made.classList.toggle('focused', selected)
+        head.setAttribute('aria-pressed', String(selected))
+      }
+      const nextWorking = Boolean(next.working)
+      if (lastWorking !== nextWorking) {
+        lastWorking = nextWorking
+        made.classList.toggle('working', nextWorking)
+        dot.hidden = !nextWorking
+      }
+      const nextUnread = next.sessions.some((one) => one.unread)
+      if (lastUnread !== nextUnread) {
+        lastUnread = nextUnread
+        made.classList.toggle('has-unread', nextUnread)
+      }
+      const text = [next.status, next.tokens ? t('{count} tokens', { count: next.tokens }) : ''].filter(Boolean).join(' · ')
+      if (lastState !== text) {
+        stateText.nodeValue = text
+        lastState = text
+      }
+      next.sessions.forEach((one, i) => {
+        const lane = lanes[i]
+        const count = one.turns.length
+        if (lane.count !== count || lane.working !== one.working || lane.unread !== one.unread || lane.about !== one.about) {
+          lane.link.classList.toggle('working', one.working)
+          lane.link.setAttribute('title', [one.key, one.about, t('{n} turns', { n: count })].filter(Boolean).join(' · '))
+          lane.keyText.nodeValue = `${one.working ? '●' : '○'} ${one.key.split('/').pop()}`
+          lane.unreadDot.hidden = !one.unread
+          lane.labelText.nodeValue = one.working ? t('{session}: {count} turns, working', { session: one.key, count }) : t('{session}: {count} turns', { session: one.key, count })
+          Object.assign(lane, { count, working: one.working, unread: one.unread, about: one.about })
+        }
+        place(lane, one, from, to)
+      })
+    })
     return menuOn(made, () => [
       { head: [agent.name, about].filter(Boolean).join(' · ') },
       agent.person ? null : { label: focused ? t('Shown') : t('Pick out'), glyph: 'agent', act: () => open(agent.name), disabled: focused },
@@ -413,7 +561,7 @@ function arrow(id, kind) {
  * One handover, bowed to one side so its way back is bowed to the other, from the edge of one
  * node to the edge of the next, with how many times it happened at its middle.
  */
-function edge(from, to, one, latest) {
+function edge(from, to, one, last) {
   if (!from || !to) return null
   const a = { x: from.x + from.w / 2, y: from.y + from.h / 2 }
   const b = { x: to.x + to.w / 2, y: to.y + to.h / 2 }
@@ -425,17 +573,14 @@ function edge(from, to, one, latest) {
   const start = rim(from, a, control, 6)
   const end = rim(to, b, control, 10)
   const mid = { x: 0.25 * start.x + 0.5 * control.x + 0.25 * end.x, y: 0.25 * start.y + 0.5 * control.y + 0.25 * end.y }
-  const last = Boolean(latest && latest[0] === one.from && latest[1] === one.to)
   const said = `×${one.count}`
   const wide = 14 + said.length * 7
-  return svg(
-    'g',
-    { class: ['edge', last && 'latest'].filter(Boolean).join(' ') },
-    svg('title', {}, t('{from} handed to {to} {n} times', { from: one.from, to: one.to, n: one.count })),
-    svg('path', { d: `M${start.x} ${start.y} Q${control.x} ${control.y} ${end.x} ${end.y}`, 'marker-end': `url(#${last ? 'arrow-latest' : 'arrow'})` }),
-    svg('rect', { x: mid.x - wide / 2, y: mid.y - 10, width: wide, height: 20 }),
-    svg('text', { x: mid.x, y: mid.y + 4, 'text-anchor': 'middle' }, said),
-  )
+  const title = svg('title', {}, t('{from} handed to {to} {n} times', { from: one.from, to: one.to, n: one.count }))
+  const path = svg('path', { d: `M${start.x} ${start.y} Q${control.x} ${control.y} ${end.x} ${end.y}`, 'marker-end': `url(#${last ? 'arrow-latest' : 'arrow'})` })
+  const rect = svg('rect', { x: mid.x - wide / 2, y: mid.y - 10, width: wide, height: 20 })
+  const text = svg('text', { x: mid.x, y: mid.y + 4, 'text-anchor': 'middle' }, said)
+  const el = svg('g', { class: ['edge', last && 'latest'].filter(Boolean).join(' ') }, title, path, rect, text)
+  return { el, title, path, rect, text, mid, count: one.count, latest: last }
 }
 
 /** Where a line from a node's middle towards a point leaves the node, and a little beyond. */
