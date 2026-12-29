@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import enum
-from typing import Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import pytest
 from pydantic import BaseModel, Field
 from rich.console import Console
+from textual import events
 from textual.app import App
 from textual.widgets import Label
 
 from hmz.tui import asking
+
+if TYPE_CHECKING:
+    from textual.pilot import Pilot
 
 
 class Colour(enum.Enum):
@@ -446,3 +450,87 @@ def test_a_required_field_that_may_be_null_is_answered_blank() -> None:
     }
 
     assert asking.valued(asking.fields(schema), {"why": ""}) == ({"why": None}, {})
+
+
+class _Written(BaseModel):
+    """Two rows that are written, one under the other."""
+
+    notes: str
+    more: str
+
+
+def _written() -> _Host:
+    return _Host(_question() | {"schema": _Written.model_json_schema()})
+
+
+def _posted(host: _Host, *arrived: str | events.Paste) -> None:
+    """Has keys arrive in one read of the terminal, none handled before the last is in."""
+    for one in arrived:
+        host.post_message(
+            one
+            if isinstance(one, events.Paste)
+            else events.Key(one, one if len(one) == 1 else None)
+        )
+
+
+async def _settles(pilot: Pilot[None]) -> None:
+    for _ in range(4):
+        await pilot.pause()
+
+
+def _says(host: _Host) -> dict[str, str]:
+    """What the rows written so far say."""
+    typed, _ = cast("tuple[dict[str, str], bool]", host.sheet.draft())
+    return {row: said for row, said in typed.items() if said}
+
+
+@pytest.mark.parametrize(
+    ("arrived", "said", "under"),
+    [
+        (("a", "b", "down"), {"notes": "ab"}, "more"),
+        (("a", "b", "enter", "c"), {"notes": "ab", "more": "c"}, "more"),
+        (("a", "b", "down", "c", "up"), {"notes": "ab", "more": "c"}, "notes"),
+        ((events.Paste("ab"), "down"), {"notes": "ab"}, "more"),
+        (("a", "enter", "up", "b", "enter"), {"notes": "ab"}, "more"),
+    ],
+    ids=["arrow", "enter", "there-and-back", "paste", "again"],
+)
+async def test_a_key_that_comes_with_letters_waits_until_they_are_written(
+    arrived: tuple[str | events.Paste, ...], said: dict[str, str], under: str
+) -> None:
+    host = _written()
+    async with host.run_test() as pilot:
+        await pilot.pause()
+        _posted(host, *arrived)
+        await _settles(pilot)
+
+        assert host.sheet.under() == under
+        assert _says(host) == said
+
+
+async def test_esc_that_comes_with_letters_puts_the_row_back_and_leaves_the_form_up() -> (
+    None
+):
+    host = _written()
+    async with host.run_test() as pilot:
+        await pilot.pause()
+        _posted(host, "a", "b", "escape")
+        await _settles(pilot)
+
+        assert host.screen is host.sheet
+        _posted(host, "c", "down")
+        await _settles(pilot)
+        assert _says(host) == {"notes": "c"}
+
+
+async def test_an_arrow_across_that_comes_with_letters_leaves_the_row_being_written() -> (
+    None
+):
+    host = _written()
+    async with host.run_test() as pilot:
+        await pilot.pause()
+        _posted(host, "a", "left", "right", "b", "down")
+        await _settles(pilot)
+
+        assert host.screen is host.sheet
+        assert _says(host) == {"notes": "ab"}

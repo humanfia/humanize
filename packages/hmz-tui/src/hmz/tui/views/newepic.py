@@ -1061,6 +1061,9 @@ class NewEpic(Form[None]):
             problems,
         )
 
+    def _action_done(self) -> None:
+        self._turn("done")
+
     def action_done(self) -> None:
         """Starts the epic, or says what is still to be answered and goes to it."""
         if self._sending:

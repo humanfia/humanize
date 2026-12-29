@@ -39,6 +39,7 @@ from textual.widgets import OptionList
 
 if TYPE_CHECKING:
     from textual.geometry import Region
+    from textual.message import Message
     from textual.widget import Widget
 
 #: How many clicks in a row take the word under them, and how many take the whole line. What a
@@ -435,6 +436,24 @@ class Choices(OptionList):
         """
         self._counted()
         return selection.extract("\n".join(self._text)), "\n"
+
+    def post_message(self, message: Message) -> bool:
+        """Queues a message, telling the sheet of a key, which goes to it by way of this list.
+
+        Args:
+          message: The message.
+
+        Returns:
+          Whether it was queued.
+        """
+        queued = super().post_message(message)
+        if (
+            queued
+            and isinstance(message, (events.Key, events.Paste))
+            and callable(comes := getattr(self.screen, "comes", None))
+        ):
+            comes(message)
+        return queued
 
     def action_select(self) -> None:
         """Picks the row under the cursor, unless the sheet takes enter as something else.

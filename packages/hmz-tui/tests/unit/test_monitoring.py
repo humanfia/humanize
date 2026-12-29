@@ -719,3 +719,20 @@ async def test_the_keys_that_come_with_what_was_typed_before_them_are_the_prompt
         # And the monitor's again, over a prompt with nothing typed at it.
         await pilot.press("right")
         assert app.read == [None]
+
+
+async def test_a_line_of_the_board_is_kept_with_the_letters_its_enter_came_with() -> (
+    None
+):
+    app = App[None]()
+    said: list[tuple[str, str] | None] = []
+    async with app.run_test() as pilot:
+        app.push_screen(
+            Entry("", "", BoardSeen([], lambda key, value: None)),
+            said.append,
+        )
+        await pilot.pause()
+
+        await _at_once(pilot, "a", "b", "enter", "c", "enter")
+
+    assert said == [("ab", "c")]

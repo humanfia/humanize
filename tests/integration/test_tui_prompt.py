@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 import pytest
+from textual import events
+from textual.widgets import OptionList
 
 from hmz.tui import Humanize
 from hmz.tui._internal.places import state
 from hmz.tui._internal.reach import link
+from hmz.tui.interface.prompt import Editor
 from tests.support.doubles_tui import (
     RUNS,
     SIZE,
@@ -25,6 +29,8 @@ from tests.support.doubles_tui import (
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from textual.pilot import Pilot
 
 #: Every epic here is held by a daemon of the test's own.
 pytestmark = pytest.mark.usefixtures("daemon")
@@ -211,3 +217,59 @@ async def test_a_newer_release_is_said_as_it_opens(
     monkeypatch.setattr(link, "dialed", behind)
     async with Humanize().run_test(size=SIZE) as pilot:
         await shows(pilot, "hmz 99.0.0 is out; run `hmz update` to update.")
+
+
+async def at_once(pilot: Pilot[None], line: str, *keys: str) -> None:
+    """Has a line, and the keys after it, arrive in one read of the terminal."""
+    for one in line:
+        pilot.app.post_message(events.Key("space" if one == " " else one, one))
+    for key in keys:
+        pilot.app.post_message(events.Key(key, key if len(key) == 1 else None))
+    for _ in range(4):
+        await pilot.pause()
+
+
+async def test_a_key_that_comes_with_letters_is_of_what_they_are_offered(
+    workspace: Path,
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        editor = app.query_one(Editor)
+        offers = app.query_one("#offers", OptionList)
+
+        # Taken, and what is typed after it goes after it.
+        await at_once(pilot, "/flo", "tab", "x")
+        assert editor.text == "/flow x"
+        await pilot.press("ctrl+c")
+
+        # Walked, rather than what was typed here before.
+        await at_once(pilot, "/", "down")
+        assert editor.text == "/"
+        assert offers.highlighted == 1
+        await pilot.press("ctrl+c")
+
+        # Put away, and not brought back by the line they were of.
+        await at_once(pilot, "/flo", "escape")
+        assert editor.text == "/flo"
+        assert not offers.has_class("offering")
+        await pilot.press("ctrl+c")
+
+        # And with nothing offered, tab types nothing and leaves the keys at the prompt.
+        await at_once(pilot, "hello", "tab", "x")
+        assert editor.text == "hellox"
+        assert editor.has_focus
+
+
+async def test_tab_that_comes_with_letters_offered_nothing_reads_the_view_before(
+    workspace: Path,
+) -> None:
+    app = Humanize()
+    stepped: list[int] = []
+    async with app.run_test(size=SIZE) as pilot:
+        await opened(pilot)
+        with mock.patch.object(app, "_attach_by", stepped.append):
+            await at_once(pilot, "hello", "tab")
+            assert stepped == [-1]
+            await pilot.press("tab")
+            assert stepped == [-1, -1]

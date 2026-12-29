@@ -286,6 +286,21 @@ class Editor(TextArea):
         """
         return self._coming[-1] if self._coming else bool(self.text)
 
+    #: What was typed and where the cursor stood when the offers were last worked out.
+    offered_at: tuple[str, tuple[int, int]] = ("", (0, 0))
+
+    @property
+    def behind(self) -> bool:
+        """Whether the offers above are of an earlier line than what is typed, or on its way.
+
+        They are worked out by the application, from a message this sends it once the text
+        has changed: a key that arrived with the letters is matched before that.
+        """
+        return bool(self._coming) or self.offered_at != (
+            self.text,
+            self.cursor_location,
+        )
+
     #: Whether what is in the editor was put there by walking what was typed here before,
     #: rather than typed. Nothing is offered against it while that is so: a line walked to
     #: is a line that already exists, and a list opening over it would take the arrows that
@@ -325,9 +340,19 @@ class Editor(TextArea):
         its arrows back. With nothing offered they walk what was typed here before, and only
         from the ends of what is being typed now -- up off the first line, down off the last
         -- so that a prompt of several lines is still moved around in. Tab reaches here only
-        while there are offers to take: with none it is the interface's, which attaches to
-        the next conversation with it.
+        while there are offers to take, or may be: with none it is the interface's, which
+        attaches to the next conversation with it.
         """
+        if event.key in ("tab", "up", "down", "escape") and self.offered_at != (
+            self.text,
+            self.cursor_location,
+        ):
+            # Pressed in the same read as what was typed before it, which is in by now, and
+            # the message that has the offers worked out from it still on its way.
+            cast(
+                "Humanize",
+                self.app,  # pyright: ignore[reportUnknownMemberType]
+            ).offers_anew(self)
         if event.key not in ("up", "down"):
             self.walking = False
         listing = self.screen.query_one("#offers", OptionList)
@@ -338,6 +363,10 @@ class Editor(TextArea):
                 "Humanize",
                 self.app,  # pyright: ignore[reportUnknownMemberType]
             )
+            if event.key == "tab" and showing.steps_back():
+                event.prevent_default()
+                event.stop()
+                return
             # Out of btw mode, which is the one thing esc means while it is on; else back
             # from an epic followed on another daemon, to its list.
             if event.key == "escape" and (
@@ -442,11 +471,22 @@ class _Prompt(_State):
         Args:
           event: What changed, which says which prompt it was.
         """
-        if isinstance(editor := event.text_area, Editor):
-            editor.dismissed = (
-                False  # typed at since, so what esc put away is asked again
-            )
-            self._offers_on(editor)
+        # Once for one line: a key that came with it may have had them worked out already,
+        # and have walked them or put them away since.
+        if isinstance(editor := event.text_area, Editor) and editor.offered_at != (
+            editor.text,
+            editor.cursor_location,
+        ):
+            self.offers_anew(editor)
+
+    def offers_anew(self, editor: Editor) -> None:
+        """Offers what a prompt's line could be finished with, now that it is another line.
+
+        Args:
+          editor: The prompt.
+        """
+        editor.dismissed = False  # typed at since, so what esc put away is asked again
+        self._offers_on(editor)
 
     def _offers_on(self, editor: Editor, *, keeping: bool = False) -> None:
         """Works out what one prompt's line could be finished with, and lists it above it.
@@ -463,6 +503,7 @@ class _Prompt(_State):
             else None
         )
         typed = editor.text
+        editor.offered_at = (typed, editor.cursor_location)
         # At the end of what is being typed, and being typed rather than walked to.
         at_end = editor.cursor_location == editor.document.end and not editor.walking
         # And nothing against a `$` while an agent is waiting on an answer: the next line

@@ -20,6 +20,7 @@ from textual.await_complete import AwaitComplete
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.geometry import Offset
+from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, Label, OptionList, Static
 from textual.widgets.option_list import Option
@@ -308,6 +309,7 @@ class Sheet[T](ModalScreen[T | None]):
     # The arrows, enter and esc priority, so that they are taken in the order they were pressed:
     # a key the list under the cursor took for itself would be handled after one the sheet
     # took, and enter then an arrow pressed quickly would step on before the row was begun on.
+    # Behind the letters typed before them, though, which come by way of the list: `_turn`.
     BINDINGS: ClassVar = [
         Binding("escape", "back", "back", show=False, priority=True),
         Binding("up", "walk(-1)", "up", show=False, priority=True),
@@ -430,6 +432,96 @@ class Sheet[T](ModalScreen[T | None]):
         if action in ("walk", "enter"):
             return bool(self.query("#choices"))
         return True
+
+    # -- Taking turns --------------------------------------------------------------------------
+
+    class Turn(Message):
+        """A key that does something here, on the way the letters typed before it are on."""
+
+        def __init__(self, action: str, *given: object) -> None:
+            """Initializes the message.
+
+            Args:
+              action: What the key does, as its binding names it.
+              given: What it does it with.
+            """
+            super().__init__()
+            self.action = action
+            self.given = given
+
+    #: What was typed and has not come to this sheet yet, and the keys waiting behind it.
+    _coming: tuple[Message, ...] = ()
+
+    def comes(self, message: Message) -> None:
+        """Notes a message on its way here, where it is one a key after it waits behind.
+
+        Args:
+          message: The message.
+        """
+        if isinstance(message, (events.Key, events.Paste, Sheet.Turn)) and not any(
+            one is message for one in self._coming
+        ):
+            self._coming += (message,)
+
+    def post_message(self, message: Message) -> bool:
+        """Queues a message, noting a key that comes straight here, no list having the keys.
+
+        Args:
+          message: The message.
+
+        Returns:
+          Whether it was queued.
+        """
+        queued = super().post_message(message)
+        if queued:
+            self.comes(message)
+        return queued
+
+    async def _dispatch_message(self, message: Message) -> None:
+        """Handles a message, which is then no longer on its way."""
+        try:
+            await super()._dispatch_message(message)
+        finally:
+            self._coming = tuple(one for one in self._coming if one is not message)
+
+    def _turn(self, action: str, *given: object) -> None:
+        """Does what a key does, once every letter typed before it is in.
+
+        The keys here are matched as the interface reads them, ahead of the letters of the
+        same read of the terminal, which come by way of the list: done at once, an arrow
+        would walk off a row before it was written, and enter keep it without its letters.
+
+        Args:
+          action: What the key does, as its binding names it.
+          given: What it does it with.
+        """
+        if self._coming:
+            turn = self.Turn(action, *given)
+            self.comes(turn)
+            (self.focused or self).post_message(turn)
+        else:
+            getattr(self, f"action_{action}")(*given)
+
+    @on(Turn)
+    def _takes_turn(self, event: Turn) -> None:
+        """Does what a key that waited does, where it still does anything."""
+        event.stop()
+        if self.check_action(event.action, event.given):
+            getattr(self, f"action_{event.action}")(*event.given)
+
+    # Textual runs these before the `action_` of the same name, and for a key alone: what is
+    # called here by name is done where it is called.
+    def _action_back(self) -> None:
+        self._turn("back")
+
+    def _action_walk(self, by: int) -> None:
+        self._turn("walk", by)
+
+    def _action_enter(self) -> None:
+        self._turn("enter")
+
+    def _action_across(self, by: int) -> None:
+        self._turn("across", by)
 
     # -- Walking -------------------------------------------------------------------------------
 
