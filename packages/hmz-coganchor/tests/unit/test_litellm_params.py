@@ -159,6 +159,25 @@ def test_a_model_of_vertex_is_called_where_its_location_is_served(
 
 
 @pytest.mark.parametrize(
+    ("model", "path"),
+    [
+        ("xai/grok-4.3", "/v1/{}/endpoints/openapi"),
+        ("openai/meta/llama-x", "/v1/{}/endpoints/openapi"),
+        ("openai/123", "/v1beta1/{}/endpoints/123"),
+        # A tuned Gemini, and no model of the Model Garden: litellm completes the address.
+        ("123", ""),
+    ],
+)
+def test_a_model_of_the_model_garden_is_called_at_its_endpoint(
+    model: str, path: str
+) -> None:
+    sent = _sent("vertex", model, VERTEXAI_PROJECT="p", VERTEXAI_LOCATION="us-east5")
+
+    at = "https://us-east5-aiplatform.googleapis.com"
+    assert sent["api_base"] == at + path.format("projects/p/locations/us-east5")
+
+
+@pytest.mark.parametrize(
     ("way", "variable"),
     [(way.name, one.env) for way in LITELLM_WAYS for one in way.asks if not one.fixed],
 )

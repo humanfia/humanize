@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 from urllib.parse import parse_qs
 
+import litellm
 import pytest
 
 from hmz.coganchor.agents import Failed
@@ -570,6 +571,7 @@ HEADERS = ("authorization", "api-key", "x-api-key", "x-goog-api-key")
         ("openai-gateway", "o3-pro"),
         ("anthropic-gateway", "stand-in"),
         ("azure", "gpt-4o"),
+        ("azure", "o3-mini"),
         ("azure", "o3-pro"),
         ("azure", "responses/gpt-5"),
         ("anthropic-key", "claude-sonnet-4-5"),
@@ -609,6 +611,8 @@ def test_an_account_s_key_is_sent_alone(
 
 
 AZURE = "https://mine.openai.azure.com"
+#: What litellm calls on Azure as it does any endpoint of OpenAI's API.
+NOT_OPENAI = ("mistral-large-latest", "codestral-latest", "command-a-03-2025")
 
 
 @pytest.mark.parametrize(
@@ -618,7 +622,10 @@ AZURE = "https://mine.openai.azure.com"
         ("openai-gateway", "stand-in", {}),
         *(
             ("azure", model, {"AZURE_API_BASE": base, "AZURE_API_VERSION": version})
-            for model in ("gpt-4o", "gpt-5", "o3-pro")
+            for model in (
+                *("gpt-4o", "gpt-5", "o3-mini", "o_series/mine", "o3-pro"),
+                *NOT_OPENAI,
+            )
             for version in ("2024-10-21", "v1", "preview")
             for base in (
                 AZURE,
@@ -638,18 +645,26 @@ def test_a_key_sent_alone_is_sent_where_and_as_litellm_sends_it(
 ) -> None:
     """REQ-HRNDRV-043: nothing but the variables is left out."""
     _takes(agent(monkeypatch, way, model, **env))
-    ours = [(str(one.url), one.content, one.headers.get("api-key")) for one in sent]
+    ours = _keyed(sent)
     sent.clear()
 
     def nothing(*_: object) -> dict[str, object]:
         return {}
 
     monkeypatch.setattr(litellm_agent, "_alone", nothing)
+    # litellm keeps the client it was handed, and would send this turn by it too.
+    litellm.in_memory_llm_clients_cache.flush_cache()
     _takes(agent(monkeypatch, way, model, **env))
 
     assert ours
-    assert ours == [
-        (str(one.url), one.content, one.headers.get("api-key")) for one in sent
+    assert ours == _keyed(sent)
+
+
+def _keyed(sent: list[httpx.Request]) -> list[tuple[object, ...]]:
+    """Where each request went, what it said, and the key in whichever header it was."""
+    return [
+        (str(one.url), one.content, *map(one.headers.get, ("api-key", "authorization")))
+        for one in sent
     ]
 
 

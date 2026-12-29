@@ -363,6 +363,10 @@ litellm
 
 Unset the variable, or use no account to run as it says.
 
+Nor does an exported address lead such a turn: `AWS_BEDROCK_RUNTIME_ENDPOINT` and `VERTEXAI_API_BASE` apply to a turn without an account alone, as an account made by the methods `bedrock` and `vertex` has no field for an address.
+
+A `litellm` turn calls an endpoint on this machine, such as `http://127.0.0.1:8000/v1`, directly, past the proxy `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` names. While one of them names a SOCKS proxy, LiteLLM itself does not load unless the `socksio` package is installed.
+
 ## Set by Humanize
 
 Humanize sets these variables for the programs it starts. A token, a mirror directory and the tools a flow gives `pi` never travel in a variable: a token goes on a pipe or in a file only you can read, a mirror directory and the tools on the program's command line.
