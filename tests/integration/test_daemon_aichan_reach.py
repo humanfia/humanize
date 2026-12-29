@@ -9,17 +9,21 @@ and is refused 403, in its order, and answered lists cut to the scope.
 from __future__ import annotations
 
 import re
+import shutil
 import socket
 import threading
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 import pytest
 
 from hmz import where
 from hmz.daemon import reach
 from hmz.model.verses import OFFICIAL
-from hmz.places import data
+from hmz.places import data, machine_path
 from hmz.reach import local
+from hmz.reach.unix import LINK
 from hmz.rpc import PROTOCOL, Peer, RpcError
 from hmz.rpc.pipe import SocketPipe
 from hmz.runtime.epic import Epic, every, read
@@ -29,7 +33,6 @@ from tests.support.doubles_daemon import WAITS, hosting, until, written
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 pytestmark = [
     pytest.mark.timeout(120),
@@ -120,6 +123,22 @@ def _workspaces(peer: Peer) -> dict[str, int]:
     """How many epics each workspace listed has, by its path."""
     listed = peer.call("workspaces.list", {}, timeout=30)["workspaces"]
     return {one["path"]: one["epics"] for one in listed}
+
+
+def test_a_scoped_link_goes_and_makes_no_directory_where_the_daemons_is_gone() -> None:
+    links = reach.Links(mock.Mock(), mock.Mock())
+    said = {"slot": "ai:1", "workspace": "/w", "scope": "daemon", "preset": "read-only"}
+    links.kept.made(said)
+    for gone in (False, True):
+        link = Path(links.before("/w", "ai:1")[LINK])
+        assert link.is_socket()
+        if gone:
+            shutil.rmtree(link.parent)
+
+        links.went("ai:1")
+
+        assert not link.exists()
+        assert machine_path().exists() is not gone
 
 
 @pytest.mark.usefixtures("daemon")

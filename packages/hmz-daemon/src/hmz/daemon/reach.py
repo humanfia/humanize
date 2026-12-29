@@ -571,7 +571,7 @@ class Links:
         self._admit = admit
         self._dropped = dropped
         self._lock = threading.Lock()
-        self._open: dict[str, tuple[socket.socket, int]] = {}
+        self._open: dict[str, tuple[socket.socket, Path, int]] = {}
         self.kept = Conversations()
         #: The task each new conversation is made with, by slot, until its host takes it:
         #: what a conversation is told first is not kept beside it.
@@ -609,7 +609,7 @@ class Links:
                     listening.close()
                     raise
                 listening.settimeout(_TICK)
-                self._open[slot] = (listening, reach.id)
+                self._open[slot] = (listening, path, reach.id)
                 threading.Thread(
                     target=self._takes,
                     args=(listening, reach),
@@ -761,10 +761,10 @@ class Links:
             held = self._open.pop(slot, None)
         if held is None:
             return
-        listening, ident = held
+        listening, path, ident = held
         with contextlib.suppress(OSError):
             listening.close()
-        self.path(slot).unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
         self._dropped(ident)
 
     def close(self) -> None:
