@@ -14,6 +14,7 @@ import base64
 import binascii
 import contextlib
 import json
+import logging
 import os
 from typing import TYPE_CHECKING, Any, cast
 
@@ -25,6 +26,8 @@ if TYPE_CHECKING:
     from hmz.p2p.media.board import Seed
 
 __all__ = ["TRACKERS", "WebTorrent"]
+
+log = logging.getLogger(__name__)
 
 #: The public WebTorrent trackers.
 TRACKERS: tuple[str, ...] = (
@@ -39,6 +42,9 @@ _OFFERS = 5
 
 #: How long a tracker may take to accept a connection before an ask gives up on it.
 _CONNECTING = 10.0
+
+#: The least time between two announces, however soon a tracker asks for the next.
+_SOONEST = 10.0
 
 
 def _text(raw: bytes) -> str:
@@ -93,7 +99,9 @@ class WebTorrent:
     ) -> None:
         """Stays in a room's swarm on every tracker, answering each offer, until cancelled."""
         del seed  # a swarm is named by the room alone
-        await asyncio.gather(*(self._serve(url, room, answer) for url in self.trackers))
+        async with asyncio.TaskGroup() as tasks:
+            for url in self.trackers:
+                tasks.create_task(self._serve(url, room, answer))
 
     async def ask(
         self,
@@ -132,13 +140,21 @@ class WebTorrent:
         self, url: str, room: bytes, answer: Callable[[bytes], Awaitable[bytes | None]]
     ) -> None:
         from websockets.asyncio.client import connect
-        from websockets.exceptions import ConnectionClosed
+        from websockets.client import backoff
 
         peer = os.urandom(20)
-        # Reached again, backing off, whenever the tracker drops the connection.
-        async for socket in connect(url, open_timeout=_CONNECTING):
-            with contextlib.suppress(ConnectionClosed, ValueError):
-                await self._serving(socket, room, peer, answer)
+        delays = backoff()
+        # Not `async for socket in connect(...)`: that ends at a refusal such as a 403, never
+        # pauses after a connection that was made, and stays with wherever it was redirected.
+        while True:
+            try:
+                async with connect(url, open_timeout=_CONNECTING) as socket:
+                    delays = backoff()
+                    await self._serving(socket, room, peer, answer)
+            except Exception as error:  # noqa: BLE001
+                # Quoted, since a tracker writes the reason it closes with.
+                log.info("webtorrent: %s failed: %r", url, str(error) or "timed out")
+            await asyncio.sleep(next(delays))
 
     async def _serving(
         self,
@@ -178,12 +194,16 @@ class WebTorrent:
         keeping = asyncio.ensure_future(announcing())
         try:
             async for text in socket:
-                message = _object(json.loads(text))
+                try:
+                    message = _object(json.loads(text))
+                except (ValueError, RecursionError):  # not JSON, or nested too deep
+                    continue
                 if (
                     isinstance(seconds := message.get("interval"), int | float)
                     and seconds > 0
                 ):
-                    interval = float(seconds)
+                    with contextlib.suppress(OverflowError):  # more than a float holds
+                        interval = max(float(seconds), _SOONEST)
                 offer = _blob(message.get("offer"))
                 to = message.get("peer_id")
                 offer_id = message.get("offer_id")

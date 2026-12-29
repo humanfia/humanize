@@ -46,6 +46,7 @@ class _Broker:
 
     def __init__(self, down: set[str]) -> None:
         self.down = down
+        self.broken: set[str] = set()
         self.clients: list[_Client] = []
         self.published: list[tuple[str, str]] = []
 
@@ -72,6 +73,8 @@ class _Client:
         self.host = host
 
     def loop_start(self) -> None:
+        if self.host in self.broker.broken:
+            raise RuntimeError("no thread for it")
         if self.host in self.broker.down:
             self.on_connect_fail(self, None)
             return
@@ -164,12 +167,23 @@ async def test_mqtt_names_every_broker_that_failed(broker: _Broker) -> None:
     assert "two: unreachable" in str(caught.value)
 
 
+async def test_mqtt_leaves_no_broker_served_once_serving_ends(broker: _Broker) -> None:
+    broker.broken.add("two")
+    with pytest.raises(ExceptionGroup):
+        await Mqtt([("one", 1), ("two", 2)]).serve(_ROOM, _reverse, _seed)
+    assert broker.clients == []
+
+
 class _Tracker:
     """A WebTorrent tracker: swarms by info hash, relaying offers and answers."""
 
     def __init__(self) -> None:
         self.swarms: dict[str, dict[str, _Socket]] = {}
         self.down: set[str] = set()
+        #: How many connections are being served.
+        self.live = 0
+        #: What the tracker says to an announce, as it goes over the wire.
+        self.says = json.dumps({"action": "announce", "interval": 120})
 
     def handle(self, socket: _Socket, message: dict[str, Any]) -> None:
         swarm = self.swarms.setdefault(message["info_hash"], {})
@@ -193,7 +207,7 @@ class _Tracker:
                         )
                     )
                     assert peer
-        socket.inbox.put_nowait(json.dumps({"action": "announce", "interval": 120}))
+        socket.inbox.put_nowait(self.says)
 
 
 class _Socket:
@@ -220,7 +234,7 @@ class _Socket:
 
 
 class _Connect:
-    """websockets' connect: awaited for one connection, iterated for one per reconnection."""
+    """websockets' connect: awaited for one connection, or entered for as long as it is held."""
 
     def __init__(self, tracker: _Tracker, url: str) -> None:
         self.tracker = tracker
@@ -235,9 +249,13 @@ class _Connect:
         yield from asyncio.sleep(0).__await__()
         return self._open()
 
-    async def __aiter__(self) -> AsyncIterator[_Socket]:
-        yield self._open()
-        await asyncio.Event().wait()
+    async def __aenter__(self) -> _Socket:
+        socket = self._open()
+        self.tracker.live += 1
+        return socket
+
+    async def __aexit__(self, *_: object) -> None:
+        self.tracker.live -= 1
 
 
 @pytest.fixture
@@ -266,3 +284,51 @@ async def test_webtorrent_names_every_tracker_that_failed(tracker: _Tracker) -> 
         await WebTorrent(["wss://one", "wss://two"]).ask(_ROOM, b"offer", _seed, _any)
     assert "wss://one: refused" in str(caught.value)
     assert "wss://two: refused" in str(caught.value)
+
+
+async def test_webtorrent_leaves_every_tracker_once_serving_ends(
+    tracker: _Tracker,
+) -> None:
+    tracker.down.add("wss://two")
+    async for serving in _served(WebTorrent(["wss://one", "wss://two", "wss://three"])):
+        assert not serving.done()
+        assert tracker.live == 2
+    assert tracker.live == 0
+
+
+@pytest.mark.parametrize(
+    "said",
+    ['{"interval": 1' + "0" * 400 + "}", "[" * 200_000, "not JSON"],
+    ids=["an interval no clock holds", "nested without end", "not JSON"],
+)
+async def test_webtorrent_serves_on_whatever_a_tracker_says(
+    tracker: _Tracker, said: str
+) -> None:
+    tracker.says = said
+    async for serving in _served(WebTorrent(["wss://one", "wss://two"])):
+        assert not serving.done()
+        assert tracker.live == 2
+
+
+@pytest.mark.parametrize(("named", "waited"), [(0.001, 10.0), (30, 30.0)])
+async def test_webtorrent_announces_no_sooner_than_every_ten_seconds(
+    tracker: _Tracker, monkeypatch: pytest.MonkeyPatch, named: float, waited: float
+) -> None:
+    tracker.says = json.dumps({"action": "announce", "interval": named})
+    sleep = asyncio.sleep
+    waits: list[float] = []
+
+    async def quick(delay: float) -> None:
+        waits.append(delay)
+        await sleep(0.001)
+
+    monkeypatch.setattr(asyncio, "sleep", quick)
+    serving = asyncio.ensure_future(
+        WebTorrent(["wss://one"]).serve(_ROOM, _reverse, _seed)
+    )
+    await sleep(0.1)
+    serving.cancel()
+    await asyncio.gather(serving, return_exceptions=True)
+    assert len(waits) > 2
+    # The first wait may be over before the tracker has named an interval.
+    assert set(waits[1:]) == {waited}
