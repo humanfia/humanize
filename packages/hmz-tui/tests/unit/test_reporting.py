@@ -20,6 +20,7 @@ class Sentry:
     def __init__(self) -> None:
         self.inits: list[dict[str, Any]] = []
         self.closed = 0
+        self.clients: list[object] = []
         self.crashes: list[BaseException] = []
         self.refuses = False
 
@@ -31,6 +32,12 @@ class Sentry:
     def get_client(self) -> Sentry:
         return self
 
+    def get_global_scope(self) -> Sentry:
+        return self
+
+    def set_client(self, client: object) -> None:
+        self.clients.append(client)
+
     def close(self, timeout: float = 0.0) -> None:
         self.closed += 1
 
@@ -41,7 +48,7 @@ class Sentry:
 @pytest.fixture
 def sent(monkeypatch: pytest.MonkeyPatch) -> Iterator[Sentry]:
     fake = Sentry()
-    for name in ("init", "get_client", "capture_exception"):
+    for name in ("init", "get_client", "get_global_scope", "capture_exception"):
         monkeypatch.setattr(sentry_sdk, name, getattr(fake, name))
     telemetry.stop()
     telemetry.again()
@@ -93,7 +100,8 @@ def test_answering_no_stops_what_was_reporting(sent: Sentry) -> None:
     telemetry.answered(enable_sentry=False)
 
     assert sent.closed == 1
-    assert sent.inits[-1] == {"dsn": "", "spotlight": False}
+    assert len(sent.inits) == 1
+    assert sent.clients == [None]
     telemetry.crash(RuntimeError("after"))
     assert [str(why) for why in sent.crashes] == ["before"]
 
@@ -110,7 +118,8 @@ def test_an_answer_kept_elsewhere_is_taken_as_given_and_written_nowhere(
 
     telemetry.answered(enable_sentry=None)
     assert telemetry.enabled() is None
-    assert sent.inits[-1] == {"dsn": "", "spotlight": False}
+    assert len(sent.inits) == 1
+    assert sent.clients == [None]
     assert telemetry.start() is False
     assert at.read_text(encoding="utf-8") == "enable_sentry = false\n"
 

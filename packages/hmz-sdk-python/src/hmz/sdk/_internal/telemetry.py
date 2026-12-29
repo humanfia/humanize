@@ -298,8 +298,9 @@ def stop() -> None:
     with contextlib.suppress(Exception):
         sentry_sdk.get_client().close(timeout=1.0)
     with contextlib.suppress(Exception):
-        # Spotlight said off here too: this is an SDK of its own, with none of the options above.
-        sentry_sdk.init(dsn="", spotlight=False)
+        # None in its place, rather than one with no address: that one goes by the environment
+        # for all it is not told, and hands a trace to every request made and every child.
+        sentry_sdk.get_global_scope().set_client(None)
 
 
 def about(name: str, said: Callable[[], object]) -> None:
@@ -502,6 +503,9 @@ def _before_send(event: Any, hint: Any) -> Any:
     # whole of it goes rather than the parts of it anybody has thought of.
     for gone in ("server_name", "user", "request", "modules", "extra"):
         event.pop(gone, None)
+    # Nothing here is traced. What the SDK attaches is a number of its own, or the trace and the
+    # baggage that `SENTRY_TRACE` and `SENTRY_BAGGAGE` hold for a program of theirs.
+    event.get("contexts", {}).pop("trace", None)
     for one in event.get("exception", {}).get("values", []):
         for frame in one.get("stacktrace", {}).get("frames", []):
             frame.pop("vars", None)
