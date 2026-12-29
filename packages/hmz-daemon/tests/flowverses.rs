@@ -749,6 +749,125 @@ fn req_daemon_045_a_newer_version_is_told_of_as_the_daemon_starts() {
     assert_eq!(updates(&home), newer);
 }
 
+/// REQ-DAEMON-042, REQ-DAEMON-045: a flowverse stays at the branch or the tag it was added at, each
+/// time it is fetched: at the branch, where its repository has both of that name.
+#[test]
+fn req_daemon_045_a_flowverse_is_fetched_again_at_the_ref_it_was_added_at() {
+    let mut home = Home::new();
+    let repository = home.at("repository");
+    put(&repository.join("hmz.toml"), VERSE);
+    commit(&repository);
+    // A commit no other is at, which holds a flow of one more name.
+    let writes = |id: &str, names: &[&str]| {
+        git(&repository, &["checkout", "--quiet", "--detach"]);
+        flow(&repository.join(id), id);
+        commit(&repository);
+        for name in names {
+            git(&repository, &["update-ref", name, "HEAD"]);
+        }
+        git(&repository, &["checkout", "--quiet", "main"]);
+    };
+    let all = [("both", "both"), ("tagged", "tags/one"), ("tag", "one")];
+    writes("tag", &["refs/tags/both", "refs/tags/one"]);
+    writes("branch", &["refs/heads/both", "refs/heads/tags/one"]);
+    let url = format!("git+file://{}", repository.display());
+    let mut client = home.client();
+    let stand = |client: &mut RpcClient, is: &str| {
+        let at = all.map(|(name, _)| lists(client, name));
+        assert_eq!(at, [[is], [is], ["tag"]]);
+    };
+    for (name, of) in all {
+        let given = json!({ "url": format!("{url}@{of}"), "name": name });
+        client.does("flowverses.add", given);
+    }
+    stand(&mut client, "branch");
+    for (name, _) in all {
+        client.does("flowverses.fetch", json!({ "name": name }));
+    }
+    stand(&mut client, "branch");
+
+    writes("newer", &["refs/heads/both", "refs/heads/tags/one"]);
+    drop(client);
+    home.starts_again();
+    // They are fetched by name, one after another.
+    for name in ["both", "tagged"] {
+        until("a branch was not taken on", || {
+            lists(&mut home.client(), name) != ["branch"]
+        });
+    }
+    stand(&mut home.client(), "newer");
+
+    // What there is by then is what counts.
+    git(&repository, &["update-ref", "-d", "refs/heads/both"]);
+    let mut client = home.client();
+    client.does("flowverses.fetch", json!({ "name": "both" }));
+    assert_eq!(lists(&mut client, "both"), ["tag"]);
+    git(&repository, &["update-ref", "-d", "refs/tags/both"]);
+    let gone = client.call("flowverses.fetch", json!({ "name": "both" }));
+    refused(
+        &gone,
+        400,
+        "@both could not be fetched: there is no such ref",
+    );
+    assert_eq!(lists(&mut client, "both"), ["tag"]);
+}
+
+/// REQ-DAEMON-045: a flowverse whose branch is gone stays as it was fetched, whatever else git would
+/// fetch by that name: the default branch of a remote that its repository keeps, or what follows a
+/// `+`, which git takes for a word of its own.
+#[test]
+fn req_daemon_045_a_flowverse_whose_ref_is_gone_is_not_taken_to_another() {
+    let home = Home::new();
+    let repository = home.at("repository");
+    put(&repository.join("hmz.toml"), VERSE);
+    flow(&repository.join("other"), "other");
+    commit(&repository);
+    git(
+        &repository,
+        &["update-ref", "refs/remotes/origin/HEAD", "HEAD"],
+    );
+    git(&repository, &["checkout", "--quiet", "--detach"]);
+    git(&repository, &["rm", "--quiet", "-r", "other"]);
+    flow(&repository.join("asked"), "asked");
+    commit(&repository);
+    let all = [("remote", "origin"), ("forced", "+main")];
+    let mut client = home.client();
+    for (name, of) in all {
+        let branch = format!("refs/heads/{of}");
+        git(&repository, &["update-ref", &branch, "HEAD"]);
+        let url = format!("git+file://{}@{of}", repository.display());
+        client.does("flowverses.add", json!({ "url": url, "name": name }));
+        client.does("flowverses.fetch", json!({ "name": name }));
+        assert_eq!(lists(&mut client, name), ["asked"], "{of}");
+        git(&repository, &["update-ref", "-d", &branch]);
+        let gone = client.call("flowverses.fetch", json!({ "name": name }));
+        let why = format!("@{of} could not be fetched: there is no such ref");
+        refused(&gone, 400, &why);
+        assert_eq!(lists(&mut client, name), ["asked"], "{of}");
+    }
+}
+
+/// REQ-DAEMON-042: a ref to a flow whose repository has no ref of the name it says is refused, and
+/// no commit is written down for it.
+#[test]
+fn req_daemon_042_a_flow_at_a_ref_there_is_not_is_refused() {
+    let home = Home::new();
+    let repository = home.at("repository");
+    flow(&repository.join("x"), "x");
+    commit(&repository);
+    let verse = home.at("theirs");
+    put(&verse.join("hmz.toml"), VERSE);
+    let url = format!("git+file://{}@origin/main#x", repository.display());
+    refers(&verse.join("x"), "flow", &url);
+    let mut client = home.client();
+    client.does("flowverses.add", json!({ "url": verse }));
+    let said = client.call("flowverses.install", json!({ "flow": "@theirs/x" }));
+    let why = "@origin/main could not be fetched: there is no such ref";
+    refused(&said, 400, why);
+    let kept = home.env.data.join("hmz/flowverses/theirs");
+    assert!(!kept.join("installed/x").exists() && !kept.join("tags.json").exists());
+}
+
 /// REQ-DAEMON-045 (No network, A flowverse somebody edited): calls are answered while flowverses
 /// are fetched, with what was fetched last; and one somebody wrote into is left as it is.
 #[test]

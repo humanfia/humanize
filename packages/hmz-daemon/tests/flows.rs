@@ -2816,6 +2816,99 @@ async fn a_rev_is_named_whole() {
     assert_eq!(changed(), before);
 }
 
+/// A repository on the branch `trunk`, and what makes a ref of it at a commit no other is at.
+fn referred(at: &Path) -> impl Fn(&str) -> String {
+    flow(at, "far", &[("main", "")]);
+    git(at, &["init", "-q", "-b", "trunk"]);
+    git(at, &["add", "."]);
+    git(at, &["commit", "-qm", "first"]);
+    move |name| {
+        git(at, &["checkout", "-q", "--detach", "trunk"]);
+        git(at, &["commit", "-q", "--allow-empty", "-m", name]);
+        let made = fs::read_to_string(at.join(".git/HEAD")).unwrap();
+        let made = made.trim().to_owned();
+        git(at, &["update-ref", name, &made]);
+        git(at, &["checkout", "-q", "trunk"]);
+        made
+    }
+}
+
+/// REQ-DAEMON-014: a rev is a branch of the repository's before a tag, and a tag before any other
+/// ref of that name; what a repository that is a clone keeps of its remote comes last. A commit may
+/// be written short, unless a branch has that name.
+#[tokio::test]
+async fn a_rev_is_a_branch_before_any_other_ref() {
+    let served = Served::new();
+    let repository = served.home.env.tmp.path().join("repository");
+    let refers = referred(&repository);
+    let mut meant = Vec::new();
+    for (rev, all) in [
+        ("both", &["refs/heads/both", "refs/tags/both"][..]),
+        ("tags/x", &["refs/heads/tags/x", "refs/tags/x"]),
+        ("stash", &["refs/heads/stash", "refs/stash"]),
+        ("tags/y", &["refs/tags/y"]),
+        ("refs/tags/x", &["refs/tags/x"]),
+        ("notes/z", &["refs/notes/z", "refs/remotes/notes/z"]),
+        ("origin/main", &["refs/remotes/origin/main"]),
+        ("up/main", &["refs/tags/up/main", "refs/remotes/up/main"]),
+    ] {
+        let made: Vec<String> = all.iter().map(|name| refers(name)).collect();
+        // A clone has what the branches and the tags lead to, and nothing else.
+        let kept = format!("kept-{}", meant.len());
+        git(&repository, &["branch", &kept, &made[0]]);
+        meant.push((rev.to_owned(), made[0].clone()));
+    }
+    // One that `origin/main` is in a clone of it.
+    let main = refers("refs/heads/main");
+    meant.push((main[..12].to_owned(), main.clone()));
+    let short = meant[0].1[..12].to_owned();
+    meant.push((short.clone(), refers(&format!("refs/heads/{short}"))));
+
+    let url = format!("git+file://{}", repository.display());
+    for (rev, commit) in meant {
+        let found = served.finds(&format!("{url}@{rev}"), None).await.unwrap();
+        assert!(found.at.ends_with(&commit), "{rev}: {:?}", found.at);
+    }
+}
+
+/// REQ-DAEMON-014: a rev that is no ref or commit of the repository is none, whatever a clone of it
+/// would make of the name, and nothing is cloned to find out.
+#[tokio::test]
+async fn a_rev_the_repository_has_not_is_refused() {
+    let served = Served::new();
+    let repository = served.home.env.tmp.path().join("repository");
+    let refers = referred(&repository);
+    let main = refers("refs/heads/main");
+    git(&repository, &["tag", "v1", "trunk"]);
+    git(&repository, &["tag", "-a", "-m", "x", "v2", "trunk"]);
+    let described = format!("v1-1-g{}", &main[..12]);
+    let url = format!("git+file://{}", repository.display());
+    let shown = format!("file://{}", repository.display());
+    for rev in [
+        "origin/main",
+        "origin",
+        "remotes/origin/main",
+        "refs/remotes/origin/main",
+        "trunk~0",
+        "v1^0",
+        "v2^{}",
+        "refs/tags/v2^{}",
+        "@",
+        &described,
+    ] {
+        let found = served.finds(&format!("{url}@{rev}"), None).await;
+        let why = format!("{shown}@{rev} could not be fetched: there is no such ref");
+        assert_eq!(
+            found.map(|found| found.at),
+            Err(("FlowNotFound".to_owned(), why))
+        );
+    }
+    let pinned = served.home.env.runtime().join("hmz/pinned");
+    let kept = walkdir::WalkDir::new(pinned).into_iter().flatten();
+    let kept: Vec<_> = kept.filter(|one| one.file_name() == ".git").collect();
+    assert!(kept.is_empty(), "{kept:?}");
+}
+
 /// REQ-DAEMON-014: what is in the way of a checkout is neither run nor removed, and the clone made
 /// for it is gone.
 #[tokio::test]

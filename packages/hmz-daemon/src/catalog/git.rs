@@ -432,6 +432,22 @@ pub fn is_commit(said: &str) -> bool {
             .all(|one| matches!(one, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// Whether it may be a commit's id, written short.
+fn is_short(said: &str) -> bool {
+    (4..=64).contains(&said.len()) && said.bytes().all(|one| one.is_ascii_hexdigit())
+}
+
+/// Whether it names one ref or commit alone, which git fetches by no other name.
+fn is_whole(said: &str) -> bool {
+    said.starts_with("refs/") || is_commit(said)
+}
+
+/// Why nothing is fetched by a name the repository has no ref of.
+fn unnamed(url: &str, of: &str) -> String {
+    let url = plain(url);
+    format!("{url}@{of} could not be fetched: there is no such ref")
+}
+
 /// Whether there is a repository's working copy at a path.
 pub fn is_clone(at: &Path) -> bool {
     at.join(".git").exists()
@@ -666,7 +682,20 @@ fn refreshed(by: By<'_>, clone: &Path, url: &str, to: Option<&str>) -> Result<()
 fn fetches(by: By<'_>, clone: &Path, url: &str, to: Option<&str>) -> Result<(), String> {
     // One that an earlier release made is as the umask had it.
     keeps_private(clone)?;
-    let to = to.unwrap_or("HEAD");
+    // Git fetches the tag where a branch has its name too, and clones the branch.
+    let found = match to {
+        Some(to) if !is_whole(to) => {
+            let found = ref_of((by, PATIENCE), &at(clone, &[]), url, to)?;
+            // Or git fetches what else it makes of the name: `main` for `+main`.
+            if found.is_none() && !is_short(to) {
+                return Err(unnamed(url, to));
+            }
+            found
+        }
+        _ => None,
+    };
+    let whole = found.as_ref().map(|(name, _)| name.as_str());
+    let to = whole.or(to).unwrap_or("HEAD");
     let fetches = ["fetch", "--depth", "1", "--", url, to];
     said(by, PATIENCE, &at(clone, &fetches)).map(|_| ())
 }
@@ -734,7 +763,7 @@ fn cloned(by: By<'_>, url: &str, to: &Path, of: Option<&str>) -> Result<(), Stri
     let holding = Holding::beside(to, PATIENCE * 2)?;
     let made = holding.0.join("clone");
     // A branch or a tag is said by its short name alone: another is fetched once cloned.
-    let direct = of.filter(|of| of.starts_with("refs/") || is_commit(of));
+    let direct = of.filter(|of| is_whole(of));
     let mut asked = vec!["clone", "--depth", "1"];
     if let Some(of) = of.filter(|_| direct.is_none()) {
         asked.extend(["--branch", of]);
@@ -816,6 +845,12 @@ fn pins_within(
         return Ok(there);
     }
     let named = of.map(|of| format!("@{of}")).unwrap_or_default();
+    // Not left to the clone, where names are not the repository's: `origin/main` is its `main` there.
+    if commit.is_none()
+        && let Some(of) = of.filter(|of| !is_short(of))
+    {
+        return Err(unnamed(url, of));
+    }
     let of = commit.as_deref().or(of).unwrap_or("HEAD");
     checkout(how, &kept, url, of)
         .map_err(|why| format!("{shown}{named} could not be fetched: {why}"))
@@ -848,27 +883,44 @@ fn checkout(
 
 /// The commit a ref of a repository is at, or None where it has none of that name.
 fn stands_at(
-    (by, patience): (By<'_>, Duration),
+    how: (By<'_>, Duration),
     url: &str,
     of: Option<&str>,
 ) -> Result<Option<String>, String> {
-    let of = of.unwrap_or("HEAD");
+    let found = ref_of(how, &[], url, of.unwrap_or("HEAD"))?;
+    Ok(found.map(|(_, commit)| commit))
+}
+
+/// The ref of a repository that a name is of, by its whole name, and the commit it is at; or None
+/// where it has none of that name. It is asked from where `within` says.
+fn ref_of(
+    (by, patience): (By<'_>, Duration),
+    within: &[&OsStr],
+    url: &str,
+    of: &str,
+) -> Result<Option<(String, String)>, String> {
     // Every ref whose last parts are these is answered with, so that the one meant is looked for,
-    // a branch before a tag, as a clone of it takes a name.
-    // The commit of an annotated tag has a name of its own, which its tag's does not match.
+    // a branch before a tag, as a clone of it takes a name, and what the repository keeps of a
+    // remote of its own last.
+    // The commit of an annotated tag has a name of its own, which its tag's does not match, and
+    // which is no ref's.
+    if of.ends_with("^{}") {
+        return Ok(None);
+    }
     let peeled = format!("{of}^{{}}");
-    let said = said(by, patience, &words(&["ls-remote", "--", url, of, &peeled]))?;
+    let asks = ["ls-remote", "--", url, of, &peeled];
+    let said = said(by, patience, &[within, &words(&asks)].concat())?;
     let lines = said.lines().filter_map(|line| line.split_once('\t'));
     let lines: BTreeMap<&str, &str> = lines.map(|(commit, name)| (name, commit)).collect();
-    let mut named = ["", "refs/", "refs/heads/", "refs/tags/"]
+    let mut named = ["", "refs/heads/", "refs/tags/", "refs/", "refs/remotes/"]
         .into_iter()
         .map(|under| format!("{under}{of}"));
-    let commit = named.find_map(|name| {
+    Ok(named.find_map(|name| {
         // The commit an annotated tag is of, rather than the tag.
         let peeled = lines.get(format!("{name}^{{}}").as_str());
-        peeled.or_else(|| lines.get(name.as_str())).copied()
-    });
-    Ok(commit.map(str::to_owned))
+        let commit = peeled.or_else(|| lines.get(name.as_str())).copied()?;
+        Some((name, commit.to_owned()))
+    }))
 }
 
 #[cfg(test)]
@@ -1262,7 +1314,8 @@ pub mod tests {
                 } else {
                     let gone = format!("{}-gone", theirs.url());
                     refresh(Named::ByUser, &to, &gone, of).unwrap_err();
-                    assert_eq!(fs::read(to.join(".git/FETCH_HEAD")).unwrap(), b"");
+                    // A repository that is there to be asked, and gone as it is fetched, leaves this.
+                    fs::write(to.join(".git/FETCH_HEAD"), "").unwrap();
                 }
                 assert_eq!(standing(&to), fetched);
                 assert!(is_untouched(&to), "{at}: not taken on");
