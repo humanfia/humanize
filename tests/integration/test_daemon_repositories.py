@@ -1059,12 +1059,13 @@ def test_what_signs_a_dependency_that_is_refused_is_not_shown(
     assert "ter2" not in why
 
 
+@pytest.mark.parametrize("at", ["", "@main"])
 def test_req_daemon_070_a_flowverse_at_a_url_a_project_names_gets_no_token(
-    home: Home,
+    home: Home, at: str
 ) -> None:
     verse = _verse(home.other.root / "flows")
     committed(verse)
-    url = "git+https://elsewhere.example/flows"
+    url = f"git+https://elsewhere.example/flows{at}"
     _ref(home.project / ".hmz" / "flows" / "theirs", "flowverse", url)
     home.answers_all()
 

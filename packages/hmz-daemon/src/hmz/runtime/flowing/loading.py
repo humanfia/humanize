@@ -50,6 +50,7 @@ import subprocess
 import sys
 import threading
 import uuid
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, cast
@@ -68,7 +69,7 @@ from .engine import FlowImpl, current
 from .finding import ENTRY, placed
 from .manifest import FILE, NAME, Flow, ManifestError, archived, opened, read
 from .signing import failed, told
-from .verses import pathed
+from .verses import pathed, ref_of
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
@@ -1256,25 +1257,12 @@ def pinned(url: str, rev: str | None, *, theirs: bool = False) -> Path:
 
 
 def _remote_sha(url: str, rev: str | None, theirs: str) -> str | None:
-    """The commit a ref stands at in a remote repository, or None where it names none.
-
-    A branch before a tag of the same name, as `git clone --branch` takes them, and what the
-    repository keeps of a remote of its own last.
-    """
-    rev = rev or "HEAD"
+    """The commit a ref stands at in a remote repository, or None where it names none."""
     try:
-        # Every ref whose last parts are these is answered, not only the one of this name; and an
-        # annotated tag is an object of its own, whose commit is answered as `<tag>^{}`.
-        said = _asked("ls-remote", url, rev, f"{rev}^{{}}", theirs=theirs)
+        found = ref_of(partial(_asked, theirs=theirs), url, rev or "HEAD")
     except OSError as error:
         raise FlowNotFound(f"{url} could not be reached: {error}") from error
-    lines = (line.partition("\t") for line in said.split("\n"))
-    at = {name: sha for sha, _, name in lines}
-    for under in ("", "refs/heads/", "refs/tags/", "refs/", "refs/remotes/"):
-        found = at.get(f"{under}{rev}^{{}}") or at.get(f"{under}{rev}")
-        if found:
-            return found
-    return None
+    return found[1] if found else None
 
 
 def _git(*said: str, theirs: str = "") -> None:

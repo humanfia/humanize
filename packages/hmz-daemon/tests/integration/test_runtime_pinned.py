@@ -1,4 +1,6 @@
-"""Which commit of a repository a rev names, as `pinned` checks it out, with a real git.
+"""Which commit of a repository a rev names, with a real git.
+
+As `pinned` checks it out, and as a flowverse added at it is fetched.
 
 Each repository is one on this disk, reached by a `file://` URL as any remote is.
 """
@@ -44,6 +46,13 @@ class Repository:
         """Makes one more commit, whose message tells it from one made in the same second."""
         self.git("commit", "-q", "--allow-empty", "--no-gpg-sign", "-m", message)
         return self.git("rev-parse", "HEAD")
+
+    def is_a_flowverse(self) -> None:
+        """Has every ref made from here on hold what a flowverse is known by."""
+        said = 'format = "0"\ntype = "flowverse"\nname = "Theirs"\nflows = "."\n'
+        (self._at / "hmz.toml").write_text(said)
+        self.git("add", "hmz.toml")
+        self.first = self._commits("flowverse")
 
     def refers(self, name: str) -> str:
         """Makes a ref by its full name, at a commit no other ref is at."""
@@ -215,12 +224,15 @@ def test_a_branch_or_a_tag_is_taken_before_what_is_kept_of_a_remote(
         "@",
         ":/first",
         "v1-0-g{commit}",
+        "v2^{{}}",
+        "refs/tags/v2^{{}}",
     ],
 )
 def test_what_only_a_clone_would_make_something_of_is_none(
     repository: Repository, rev: str
 ) -> None:
     commit = repository.refers("refs/heads/main")
+    repository.tags("v2")
     with pytest.raises(FlowNotFound, match="there is no such ref"):
         pinned(repository.url, rev.format(commit=commit[:12]))
 
@@ -246,3 +258,66 @@ def test_a_tag_is_listed_whole_whatever_git_lets_it_hold(
         ("v1.0.0\u2028x", parted),
         ("\ufffd", packed),
     ]
+
+
+@pytest.fixture
+def flowverse(repository: Repository) -> Repository:
+    repository.is_a_flowverse()
+    return repository
+
+
+def fetched(name: str) -> str:
+    """The commit a flowverse is at once it is fetched again."""
+    return verses.standing(verses.fetch(name).at)
+
+
+def test_a_flowverse_is_fetched_again_at_the_branch_it_was_added_at(
+    flowverse: Repository,
+) -> None:
+    for name in ("both", "tags/x"):
+        flowverse.refers(f"refs/tags/{name.removeprefix('tags/')}")
+        branch = flowverse.refers(f"refs/heads/{name}")
+        verse = name.replace("/", "-")
+        added = verses.add(f"git+{flowverse.url}@{name}", verse)
+        assert verses.standing(added.at) == branch
+        assert fetched(verse) == branch
+        assert fetched(verse) == flowverse.refers(f"refs/heads/{name}")
+
+
+@pytest.mark.parametrize("annotated", [True, False])
+def test_a_flowverse_is_fetched_again_at_the_tag_it_was_added_at(
+    flowverse: Repository, *, annotated: bool
+) -> None:
+    tag = flowverse.tags("v1") if annotated else flowverse.refers("refs/tags/v1")
+    for verse, ref in (("short", "v1"), ("whole", "refs/tags/v1"), ("commit", tag)):
+        added = verses.add(f"git+{flowverse.url}@{ref}", verse)
+        assert verses.standing(added.at) == tag
+        assert fetched(verse) == tag
+
+
+def test_a_flowverse_follows_the_default_branch_where_none_is_named(
+    flowverse: Repository,
+) -> None:
+    flowverse.refers("refs/heads/feature/HEAD")
+    verses.add(f"git+{flowverse.url}", "theirs")
+    flowverse.is_a_flowverse()
+    assert fetched("theirs") == flowverse.first
+
+
+@pytest.mark.parametrize("ref", ["origin", "+main", "gone", "cafe"])
+def test_a_flowverse_whose_branch_is_gone_stays_as_it_was_fetched(
+    flowverse: Repository, ref: str
+) -> None:
+    flowverse.refers("refs/heads/main")
+    # Which git makes of the name of a remote that a repository keeps.
+    for remote in ("origin", "cafe"):
+        flowverse.refers(f"refs/remotes/{remote}/HEAD")
+    branch = flowverse.refers(f"refs/heads/{ref}")
+    added = verses.add(f"git+{flowverse.url}@{ref}", "theirs")
+    assert fetched("theirs") == branch
+    flowverse.git("update-ref", "-d", f"refs/heads/{ref}")
+
+    with pytest.raises(OSError, match="could not be fetched: there is no such ref"):
+        verses.fetch("theirs")
+
+    assert verses.standing(added.at) == branch
