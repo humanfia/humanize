@@ -107,6 +107,9 @@ _SCHEMES = frozenset({"https", "http", "ssh", "file", "git"})
 #: A commit, written out in full.
 _SHA = re.compile(r"[0-9a-f]{40}\Z")
 
+#: What git takes for a commit's id written short: four digits and up, in either case.
+_SHORT = re.compile(r"[0-9a-fA-F]{4,64}\Z")
+
 #: The `@` that ends a repository's path and starts its rev: one that does not start a part.
 _AT = re.compile(r"(?<!/)@")
 
@@ -1211,6 +1214,12 @@ def pinned(url: str, rev: str | None, *, theirs: bool = False) -> Path:
         lock = _FETCHING.setdefault(str(kept), threading.Lock())
     with lock:
         sha = rev if rev is not None and _SHA.match(rev) else _remote_sha(url, rev, by)
+        if sha is None and not _SHORT.match(rev or ""):
+            # Not left to the clone, where names are not the repository's: `origin/main` is its
+            # `main` there.
+            raise FlowNotFound(
+                f"{plain(url)}@{rev or 'HEAD'} could not be fetched: there is no such ref"
+            )
         if sha is not None and (kept / sha / ".git").exists():
             return kept / sha
         kept.mkdir(parents=True, exist_ok=True)
@@ -1247,14 +1256,25 @@ def pinned(url: str, rev: str | None, *, theirs: bool = False) -> Path:
 
 
 def _remote_sha(url: str, rev: str | None, theirs: str) -> str | None:
-    """The commit a ref stands at in a remote repository, or None where it names none."""
+    """The commit a ref stands at in a remote repository, or None where it names none.
+
+    A branch before a tag of the same name, as `git clone --branch` takes them, and what the
+    repository keeps of a remote of its own last.
+    """
+    rev = rev or "HEAD"
     try:
-        said = _asked("ls-remote", url, rev or "HEAD", theirs=theirs)
+        # Every ref whose last parts are these is answered, not only the one of this name; and an
+        # annotated tag is an object of its own, whose commit is answered as `<tag>^{}`.
+        said = _asked("ls-remote", url, rev, f"{rev}^{{}}", theirs=theirs)
     except OSError as error:
         raise FlowNotFound(f"{url} could not be reached: {error}") from error
-    lines = [line.split() for line in said.splitlines() if line.strip()]
-    peeled = [one[0] for one in lines if len(one) == 2 and one[1].endswith("^{}")]  # noqa: PLR2004
-    return peeled[0] if peeled else lines[0][0] if lines else None
+    lines = (line.partition("\t") for line in said.split("\n"))
+    at = {name: sha for sha, _, name in lines}
+    for under in ("", "refs/heads/", "refs/tags/", "refs/", "refs/remotes/"):
+        found = at.get(f"{under}{rev}^{{}}") or at.get(f"{under}{rev}")
+        if found:
+            return found
+    return None
 
 
 def _git(*said: str, theirs: str = "") -> None:
@@ -1280,6 +1300,9 @@ def _asked(*said: str, theirs: str = "") -> str:
             env=around,
             capture_output=True,
             text=True,
+            # A repository may name a ref in bytes that are no text.
+            encoding="utf-8",
+            errors="replace",
             check=False,
             timeout=_PATIENCE,
         )
@@ -1289,7 +1312,8 @@ def _asked(*said: str, theirs: str = "") -> str:
         raise OSError(f"git {said[0]} took longer than {_PATIENCE:.0f}s") from slow
     if done.returncode != 0:
         raise failed(done.stderr.strip() or f"git {said[0]} failed", theirs)
-    return done.stdout.strip()
+    # Only the line's end: a ref's name may end in what Python takes for space.
+    return done.stdout.strip("\n")
 
 
 def modules() -> Iterator[FlowModule]:
