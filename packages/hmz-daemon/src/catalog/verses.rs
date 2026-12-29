@@ -464,7 +464,7 @@ pub fn away(place: &Path) -> Result<(), String> {
 fn refers(by: &Path, url: &str) -> Result<(), String> {
     let holding = Holding::beside(by, STALE)?;
     let made = holding.0.join("ref");
-    let url = toml_edit::Value::from(url);
+    let url = toml::Value::from(url);
     let text =
         format!("format = \"0\"\ntype = \"ref\"\n\n[ref]\nof = \"flowverse\"\nurl = {url}\n");
     let file = made.join(FILE);

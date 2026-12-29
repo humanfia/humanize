@@ -901,7 +901,7 @@ fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
     let kept = PathBuf::from(listed(&home)[0]["workspace"].as_str().unwrap());
     let kept = kept.join("conversations.yaml");
     let read = || -> Vec<Value> {
-        serde_yaml_ng::from_str(&std::fs::read_to_string(&kept).unwrap()).unwrap()
+        yaml_serde::from_str(&std::fs::read_to_string(&kept).unwrap()).unwrap()
     };
     let mut older = read();
     for one in &mut older {

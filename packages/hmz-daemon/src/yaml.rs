@@ -1,5 +1,8 @@
 //! YAML, which this daemon and those before it keep some files in: the one place that names the
 //! crate that reads and writes it.
+//!
+//! `serde-saphyr` holds no unsafe code, and yet is not that crate: it reads a title kept bare as
+//! `1e999` as `.inf`, whatever its options are.
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -7,12 +10,12 @@ use serde_json::Value;
 /// What one document says. A key said twice is what it says last, and a tag of somebody's own is
 /// refused, as is more than one document.
 pub fn read<T: DeserializeOwned>(text: &str) -> anyhow::Result<T> {
-    Ok(serde_yaml_ng::from_str(text)?)
+    Ok(yaml_serde::from_str(text)?)
 }
 
 /// A value as a document of its own.
 pub fn written(value: &Value) -> anyhow::Result<String> {
-    Ok(serde_yaml_ng::to_string(value)?)
+    Ok(yaml_serde::to_string(value)?)
 }
 
 #[cfg(test)]
