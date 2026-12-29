@@ -246,7 +246,9 @@ async fn hand_on(
 
 /// Sends the session what the anchor notifies of a flow, as `exec.output`/`exec.exited` or
 /// `tunnel.data` under `sub`; a node that ends first ends the flow. A session closes over too much
-/// that waits for it: a command that writes faster than its session reads is held meanwhile.
+/// that waits for it: a command that writes faster than its session reads is held meanwhile, and
+/// until all that had come of it by then has been sent on, which is as much as a distant anchor
+/// says before it hears of the hold.
 async fn deliver(
     session: Arc<Session>,
     node: Arc<Node>,
@@ -254,6 +256,7 @@ async fn deliver(
     (mut heard, orders): (super::link::Heard, mpsc::UnboundedSender<Order>),
     sub: String,
 ) {
+    let mut held = false;
     while let Some((method, params)) = heard.recv().await {
         let mut said = match params {
             Value::Object(said) => said,
@@ -269,10 +272,18 @@ async fn deliver(
                 if last {
                     break;
                 }
-                if method == "exec.output" && session.is_behind() {
-                    let _ = orders.send(Order::Behind(true));
-                    session.catches_up().await;
-                    let _ = orders.send(Order::Behind(false));
+                if method == "exec.output" && (held || session.is_behind()) {
+                    if !held {
+                        held = true;
+                        let _ = orders.send(Order::Behind(true));
+                    }
+                    if session.is_behind() || heard.is_empty() {
+                        session.catches_up().await;
+                    }
+                    if heard.is_empty() {
+                        held = false;
+                        let _ = orders.send(Order::Behind(false));
+                    }
                 }
             }
             "exec.exited" => {
