@@ -25,6 +25,7 @@ use crate::anchor::{ExportTable, Outbox, Sink, sessions, tunnel};
 use crate::beneath::Last;
 use crate::node::control::{Context, Notify, Ops, Refusal, refuse};
 use crate::node::edges::{BoxFuture, Scopes, is_edge_name};
+use crate::node::queue::Queue;
 use crate::proto::{Frame, Kind, Op, ProtocolError, RemoteError, Stream};
 
 /// The most bytes one `fs.read` or `fs.write` carries.
@@ -126,6 +127,7 @@ impl Drop for Exchange {
 /// Where a command's or tunnel's frames go: notifications on the control channel.
 struct Notified {
     notify: Notify,
+    queue: Arc<Queue>,
     name: String,
     exec: bool,
     over: Arc<dyn Fn() + Send + Sync>,
@@ -133,6 +135,9 @@ struct Notified {
 
 impl Outbox for Notified {
     fn send(&self, frame: Frame) -> Result<(), ProtocolError> {
+        if frame.kind == Kind::Chunk {
+            self.queue.room();
+        }
         match (frame.kind, self.exec) {
             (Kind::Chunk, true) => (self.notify)(
                 "exec.output",
@@ -306,6 +311,7 @@ impl AnchorOps {
         scope: String,
         params: &Map<String, Value>,
         notify: Notify,
+        queue: Arc<Queue>,
         exports: Arc<ExportTable>,
     ) -> Answer {
         let name = self.next("exec");
@@ -314,6 +320,7 @@ impl AnchorOps {
         let forgotten = name.clone();
         let outbox = Arc::new(Notified {
             notify,
+            queue,
             name: name.clone(),
             exec: true,
             over: Arc::new(move || {
@@ -334,6 +341,7 @@ impl AnchorOps {
         scope: String,
         params: &Map<String, Value>,
         notify: Notify,
+        queue: Arc<Queue>,
     ) -> Answer {
         let name = self.next("tunnel");
         let id = self.ids.fetch_add(1, Ordering::Relaxed);
@@ -341,6 +349,7 @@ impl AnchorOps {
         let forgotten = name.clone();
         let outbox = Arc::new(Notified {
             notify,
+            queue,
             name: name.clone(),
             exec: false,
             over: Arc::new(move || {
@@ -630,8 +639,9 @@ impl Ops for Arc<AnchorOps> {
                 .scopes
                 .get(&scope)
                 .ok_or_else(|| refuse(404, format!("There is no scope {scope}.")))?;
+            let queue = context.queue;
             let answer = if method == "tunnel.open" {
-                ops.tunnel(scope.clone(), &params, notify).await
+                ops.tunnel(scope.clone(), &params, notify, queue).await
             } else {
                 let exports = exports.ok_or_else(|| {
                     failed(&RemoteError::new(
@@ -643,7 +653,7 @@ impl Ops for Arc<AnchorOps> {
                 let work = move || match method.as_str() {
                     "fs.read" => read(&params, &exports),
                     "fs.write" => working.write(&named, &params, &exports),
-                    "exec.start" => working.exec(named, &params, notify, exports),
+                    "exec.start" => working.exec(named, &params, notify, queue, exports),
                     _ => match op_of(&method) {
                         Some(op) => fsops::run(op, &params, &exports)
                             .map(Value::Object)

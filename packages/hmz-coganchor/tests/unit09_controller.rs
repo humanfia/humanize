@@ -512,6 +512,36 @@ fn an_anchor_carries_files_and_commands() {
     assert_eq!(ended["error"]["code"], 404);
 }
 
+/// `exec.output`: a client that is slow to read is not one that does not: what a command writes
+/// meanwhile waits in the command, and none of it is lost, nor the session closed over it.
+#[test]
+fn a_command_that_writes_faster_than_its_client_reads_waits() {
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let work = std::fs::canonicalize(dir.path()).unwrap().join("ws");
+    std::fs::create_dir(&work).unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let opened = client.ok(
+        "anchors.open",
+        json!({"target": "local", "exports": [{"virtual": "/w", "real": work}]}),
+    );
+    // More than may wait for a client, once it is written as the lines of a session.
+    let much = 64 << 20;
+    let writes = format!("head -c {much} /dev/zero; touch done");
+    let ran = client.ok(
+        "exec.start",
+        json!({"anchor": opened["anchor"], "argv": ["/bin/sh", "-c", writes], "cwd": "/w",
+               "env": {"PATH": "/usr/bin:/bin"}, "tty": false}),
+    );
+    std::thread::sleep(Duration::from_secs(5));
+    assert!(!work.join("done").exists(), "all of it was taken");
+    let (output, exited) = client.until("exec.exited", &ran["sub"]);
+    assert_eq!(exited["exit_code"], 0);
+    let wrote: usize = output.iter().map(|one| unb64(&one["data"]).len()).sum();
+    assert_eq!(wrote, much);
+}
+
 /// A cog's turn: the cog and an anchor started, the edge between them up, the program run.
 fn cog_turn(native: bool) {
     let dir = short();
