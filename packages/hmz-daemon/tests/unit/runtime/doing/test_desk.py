@@ -9,8 +9,10 @@ import json
 import posixpath
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -23,7 +25,7 @@ from hmz.flows import (
     TemporaryClonedDirEnvMixin,
 )
 from hmz.runtime import Host
-from hmz.runtime.doing import desk, gitdesk
+from hmz.runtime.doing import desk, gitdesk, rewinding
 from tests.support.daemon.doubles_hosting import (
     PATIENCE,
     Agent,
@@ -70,6 +72,15 @@ def _answers(
         return code, out, err
 
     return answers
+
+
+@dataclass(frozen=True)
+class Placement:
+    driver: str = "local"
+    provider: str = ""
+    workdir: PurePosixPath = field(default_factory=lambda: PurePosixPath("/work"))
+    machine: Any = None
+    env: str = "repo"
 
 
 @dataclass(frozen=True)
@@ -145,6 +156,9 @@ class Plain:
         self.ran: list[list[str]] = []
         self.answers = answers or _answers("/bin/zsh")
 
+    def placement(self) -> Placement:
+        return Placement(self.driver, self.provider, self.workdir)
+
     def at(self, path: str) -> str:
         return posixpath.normpath(posixpath.join(str(self.workdir), path))
 
@@ -187,6 +201,10 @@ class Box(Plain):
         self.started: list[list[str] | None] = []
         self.refs = ["refs/hmz/snapshots/a"]
         self.rewound: list[str] = []
+        #: Said as a rewind begins, and what it then waits for before it is done.
+        self.rewinding = threading.Event()
+        self.goes_on = threading.Event()
+        self.goes_on.set()
 
     def _kind(self, at: str) -> str | None:
         if at in self.files:
@@ -245,6 +263,8 @@ class Box(Plain):
         return list(self.refs)
 
     async def rewind(self, ref: str) -> None:
+        self.rewinding.set()
+        assert await asyncio.to_thread(self.goes_on.wait, PATIENCE)
         self.rewound.append(ref)
 
 
@@ -1174,13 +1194,30 @@ def test_an_env_without_git_is_refused_it(
         }
 
 
-@dataclass(frozen=True)
-class Placement:
-    driver: str = "local"
-    provider: str = ""
-    workdir: PurePosixPath = field(default_factory=lambda: PurePosixPath("/work"))
-    machine: None = None
-    env: str = "repo"
+def _works(
+    run: FakeRun, where: Placement | None = None, role: str = "builder"
+) -> tuple[Agent, Session]:
+    """A session of a run placed somewhere, which has taken no turn yet."""
+    agent, session = Agent(), Session()
+    agent.sessions.append(session)
+    run.agents.append(agent)
+    assert run.opener is not None
+    run.opener(role, agent, session, where or Placement())
+    return agent, session
+
+
+def _says(run: FakeRun, working: tuple[Agent, Session], kind: str) -> None:
+    assert run.listener is not None
+    run.listener(*working, Event(kind))
+
+
+def _rewinds(told: Told, **said: Any) -> str:
+    """Why the run's root was not rewound, or "" where it was."""
+    answer = told.asks("env.git.rewind", ref="refs/hmz/snapshots/a", **said)
+    return "" if answer["ok"] else str(answer["why"])
+
+
+STOP_IT = "builder is working here; stop it first"
 
 
 def test_a_rewind_waits_for_whoever_is_working_here(
@@ -1188,20 +1225,207 @@ def test_a_rewind_waits_for_whoever_is_working_here(
 ) -> None:
     alice, run = _going(host)
     assert _ok(alice.asks("env.git.snapshots", env=ROOT))["snapshots"] == box.refs
-    agent, session = Agent(), Session()
-    agent.sessions.append(session)
-    run.agents.append(agent)
-    assert run.opener is not None
-    run.opener("builder", agent, session, Placement())
-    assert run.listener is not None
-    run.listener(agent, session, Event("begins"))
+    builder = _works(run)
+    _says(run, builder, "begins")
 
-    assert alice.asks("env.git.rewind", env=ROOT, ref="refs/hmz/snapshots/a") == {
-        "ok": False,
-        "why": "builder is working here; stop it first",
-    }
+    assert _rewinds(alice, env=ROOT) == STOP_IT
 
-    run.listener(agent, session, Event("ends"))
-    _ok(alice.asks("env.git.rewind", env=ROOT, ref="refs/hmz/snapshots/a"))
+    _says(run, builder, "ends")
+    assert _rewinds(alice, env=ROOT) == ""
     assert box.rewound == ["refs/hmz/snapshots/a"]
     alice.told("env_used", what="rewound")
+
+
+@pytest.mark.parametrize("ending", ["stop", "force"])
+def test_a_rewind_is_refused_under_a_turn_of_a_run_that_was_stopped(
+    ending: str, host: tuple[Host, Workspace], holding: Holding, box: Box
+) -> None:
+    alice, run = _going(host)
+    run.lingers = True
+    builder = _works(run)
+    _says(run, builder, "begins")
+    _ok(alice.asks(ending))
+    host[1].next_run = FakeRun(envs=holding)
+    alice, _ = _going(host, "bob")
+
+    assert _rewinds(alice, env="2:local@/work") == STOP_IT
+
+    _says(run, builder, "ends")
+    assert _rewinds(alice, env="2:local@/work") == ""
+    assert len(box.rewound) == 1
+
+
+def test_a_rewind_is_refused_where_a_session_works_since_it_moved(
+    host: tuple[Host, Workspace], box: Box
+) -> None:
+    alice, run = _going(host)
+    agent, session = _works(run, Placement(workdir=PurePosixPath("/elsewhere")))
+    # Moved between turns: a conversation of its own there, said as it opens.
+    moved = Session()
+    agent.sessions.append(moved)
+    assert run.opener is not None
+    run.opener("builder", agent, moved, Placement())
+    _says(run, (agent, moved), "begins")
+    assert _rewinds(alice, env=ROOT) == STOP_IT
+
+    _says(run, (agent, moved), "ends")
+    box.answers = _answers("0\n")
+    _says(run, (agent, session), "begins")
+    assert _rewinds(alice, env=ROOT) == ""
+
+
+@pytest.mark.parametrize(
+    ("answered", "why"),
+    [
+        ((0, "1\n", ""), STOP_IT),
+        ((0, "0\n", ""), ""),
+        (
+            (3, "", "fatal: no git"),
+            (
+                "whether builder is working here cannot be told, so nothing is rewound: "
+                "fatal: no git"
+            ),
+        ),
+        (
+            (0, "", ""),
+            "whether builder is working here cannot be told, so nothing is rewound: ",
+        ),
+    ],
+)
+def test_the_machine_says_whether_another_directory_is_in_what_is_put_back(
+    answered: tuple[int, str, str], why: str, host: tuple[Host, Workspace], box: Box
+) -> None:
+    alice, run = _going(host)
+    _says(
+        run, _works(run, Placement(workdir=PurePosixPath("/work/packages"))), "begins"
+    )
+    code, out, err = answered
+    box.answers = _answers(out, code, err)
+
+    assert _rewinds(alice, env=ROOT) == why
+    assert box.ran[-1][-1] == "/work/packages"
+    assert bool(box.rewound) is (why == "")
+
+
+def test_a_turn_on_another_machine_is_in_nobodys_way(
+    host: tuple[Host, Workspace], box: Box
+) -> None:
+    alice, run = _going(host)
+    anchored = SimpleNamespace(anchor=SimpleNamespace(target="ssh:far"))
+    _says(run, _works(run, Placement("ssh", "far", machine=anchored)), "begins")
+
+    assert _rewinds(alice, env=ROOT) == ""
+    assert box.ran == []
+
+
+def test_a_rewind_is_refused_under_what_the_daemon_says_another_host_has_open(
+    host: tuple[Host, Workspace], box: Box
+) -> None:
+    alice, _ = _going(host)
+
+    working = [{"role": "builder", "workdir": "/work"}]
+    assert _rewinds(alice, env=ROOT, working=working) == STOP_IT
+    assert box.rewound == []
+
+
+def test_a_turn_begins_once_the_rewind_going_on_is_over(
+    host: tuple[Host, Workspace], box: Box
+) -> None:
+    alice, run = _going(host)
+    builder = _works(run)
+    box.goes_on.clear()
+    with ThreadPoolExecutor(2) as threads:
+        rewinding = threads.submit(_rewinds, alice, env=ROOT)
+        assert box.rewinding.wait(PATIENCE)
+        beginning = threads.submit(_says, run, builder, "begins")
+        # Nothing but the turn waits: the host answers meanwhile.
+        assert _ok(alice.asks("status"))["state"] == "running"
+        time.sleep(0.2)
+        assert not beginning.done()
+        box.goes_on.set()
+        assert rewinding.result(PATIENCE) == ""
+        beginning.result(PATIENCE)
+    alice.told("event", kind="begins")
+    assert _rewinds(alice, env=ROOT) == STOP_IT
+
+
+@pytest.mark.parametrize("ends", ["stopped", "cut_off"])
+def test_a_turn_ended_as_it_waits_for_a_rewind_waits_no_longer(
+    ends: str, host: tuple[Host, Workspace]
+) -> None:
+    made, _ = host
+    _, run = _going(host)
+    agent, session = builder = _works(run)
+    made.hold("h1", None)
+    with ThreadPoolExecutor(1) as threads:
+        beginning = threads.submit(_says, run, builder, "begins")
+        time.sleep(0.2)
+        assert not beginning.done()
+        setattr(agent if ends == "stopped" else session, ends, True)
+        beginning.result(PATIENCE)
+    # No agent is given it, so nothing is in the way of another rewind.
+    assert made.hold("h2", None) == []
+
+
+def test_turns_wait_while_another_host_rewinds_on_their_machine(
+    host: tuple[Host, Workspace], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made, _ = host
+    _, run = _going(host)
+    builder = _works(run)
+    here = rewinding.Machine("local", "", "")
+    assert made.hold("h1", here) == []
+    assert made.hold("h2", None) == []
+    # Of another machine, which holds nothing here.
+    made.hold("h3", rewinding.Machine("ssh", "far", "ssh:far"))
+    with ThreadPoolExecutor(1) as threads:
+        beginning = threads.submit(_says, run, builder, "begins")
+        made.unhold("h1")
+        time.sleep(0.2)
+        assert not beginning.done()
+        made.unhold("h2")
+        beginning.result(PATIENCE)
+    assert made.hold("h4", here) == [rewinding.Working("builder", "/work")]
+    made.unhold("h4")
+    _says(run, builder, "ends")
+
+    # One nobody lets go of is waited for no longer than that.
+    monkeypatch.setattr(rewinding, "LONGEST", 0.1)
+    made.hold("h5", here)
+    _says(run, builder, "begins")
+
+
+def test_the_machine_of_an_environment_is_said_to_the_daemon(
+    host: tuple[Host, Workspace],
+) -> None:
+    _going(host)
+
+    assert host[0].env_on(ROOT) == {
+        "ok": True,
+        "on": {"driver": "local", "provider": "", "target": ""},
+    }
+    assert host[0].env_on("9:x") == {
+        "ok": False,
+        "why": "There is no environment 9:x.",
+    }
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "same"),
+    [
+        # On this machine, however each is reached.
+        (("local", "", ""), ("toy", "here", ""), True),
+        (("ssh", "far", "ssh:far"), ("ssh", "far", "ssh:far"), True),
+        (("docker", "img", "docker:a"), ("docker", "img", "docker:b"), False),
+        # One not up yet may turn out to be the other.
+        (("docker", "img", "docker:a"), ("docker", "img", ""), True),
+        (("ssh", "far", "ssh:far"), ("local", "", ""), False),
+    ],
+)
+def test_two_machines_may_be_one(
+    one: tuple[str, str, str], other: tuple[str, str, str], same: bool
+) -> None:
+    a, b = rewinding.Machine(*one), rewinding.Machine(*other)
+    assert a.may_be(b) is b.may_be(a) is same
+    assert a.may_be(None)
+    assert rewinding.Machine.heard(a.said()) == a

@@ -38,6 +38,8 @@ class Session:
     given: threading.Event = field(default_factory=threading.Event)
     #: What a word put to it waits for before it is through, where something is.
     lands: threading.Event | None = None
+    #: Whether the turn it is taking was cut off.
+    cut_off: bool = False
 
     def interject(self, text: str) -> None:
         self.said.append(text)
@@ -69,6 +71,8 @@ class Agent:
     prices: object = None
     #: Whether every token it spends is reported at the model that served it.
     attributes: bool = True
+    #: Whether it was told to take no further turn.
+    stopped: bool = False
 
     def kept(self) -> Path | None:
         return None

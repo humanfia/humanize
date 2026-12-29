@@ -48,12 +48,14 @@ from hmz.flows import (
     ShellEnvMixin,
     TemporaryClonedDirEnvMixin,
 )
+from hmz.runtime.doing import rewinding
 
 from . import gitdesk
 from .envs import GREPS
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Coroutine, Sequence
+    from contextlib import AbstractContextManager
     from pathlib import PurePosixPath
 
 __all__ = [
@@ -112,6 +114,12 @@ _BEHIND = CREDIT
 
 #: How long one operation on a driver may take before it is given up on, in seconds.
 _PATIENCE = 120.0
+
+#: How long, in seconds, a machine is given to say who works in what a rewind puts back.
+_WITHIN_PATIENCE = 30.0
+
+#: How long, in seconds, a rewind given up on is given to be killed, before any turn may begin.
+_KILLING = 10.0
 
 #: How much of the files read is kept, by bytes, for reading the same one again in chunks.
 _CACHED = 128 << 20
@@ -444,15 +452,18 @@ class Desk:
         *,
         post: Callable[[str, dict[str, Any]], object],
         record: Callable[[dict[str, Any]], None],
-        guard: Callable[[int, Any], str | None],
+        guard: Callable[
+            [rewinding.Machine], AbstractContextManager[Sequence[rewinding.Working]]
+        ],
     ) -> None:
         """A desk listing nothing yet.
 
         Args:
           post: Says a message to one frontend, by its client id: what a terminal printed.
           record: Writes a record into the run's history, for every frontend.
-          guard: The role of a session with a turn open in an environment -- by its run and
-            driver -- or None for none; a rewind is refused while there is one.
+          guard: Has every turn of this host about to begin on a machine wait while it is
+            entered, and answers those open there already: what a rewind is done under, and
+            refused where one is in what it puts back.
         """
         self._post = post
         self._record = record
@@ -1362,17 +1373,74 @@ class Desk:
         ref = said.get("ref")
         if not isinstance(ref, str) or not ref:
             raise Refused("what to rewind to is said")
-        working = self._guard(env.run, env.driver)
-        if working is not None:
-            raise Refused(f"{working} is working here; stop it first")
-        try:
-            self._on(env, driver.rewind(ref))
-        except Refused:
-            raise
-        except Exception as why:  # noqa: BLE001 -- an unknown ref, said as git said it
-            raise Refused(str(why) or type(why).__name__) from None
+        # Those of the other hosts, as the daemon says them beside it.
+        elsewhere = [rewinding.Working.heard(one) for one in said.get("working") or ()]
+        with self._guard(rewinding.Machine.of(driver.placement())) as working:
+            role = self._worked_by(env, [*working, *elsewhere])
+            if role is not None:
+                raise Refused(f"{role} is working here; stop it first")
+            ended = threading.Event()
+
+            async def puts_back() -> None:
+                try:
+                    await driver.rewind(ref)
+                finally:
+                    ended.set()
+
+            try:
+                self._on(env, puts_back())
+            except Refused:
+                # Given up on: no turn begins while git still writes.
+                if not env.loop.is_closed():
+                    ended.wait(_KILLING)
+                raise
+            except Exception as why:  # noqa: BLE001 -- an unknown ref, said as git said it
+                raise Refused(str(why) or type(why).__name__) from None
         self._used(env, by, "rewound")
         return {}
+
+    def machine(self, env: object) -> rewinding.Machine:
+        """The machine an environment is on, for the other hosts to be asked who works there.
+
+        Raises:
+          Refused: Where there is no such environment, or it has closed.
+        """
+        return rewinding.Machine.of(self._env({"env": env}).driver.placement())
+
+    def _worked_by(self, env: _Env, working: Sequence[rewinding.Working]) -> str | None:
+        """The role of a session at work in what rewinding an environment puts back, if any.
+
+        Raises:
+          Refused: Where the machine cannot say whether one is.
+        """
+        own = str(env.driver.placement().workdir)
+        for one in working:
+            if one.workdir == own:
+                return one.role
+        if not working:
+            return None
+        argv = ["/bin/sh", "-c", rewinding.WITHIN, "humanize"]
+        argv.extend(one.workdir for one in working)
+        try:
+            ran = self._on(
+                env,
+                env.driver.exec(argv, timeout=_WITHIN_PATIENCE),
+                _WITHIN_PATIENCE + 5,
+            )
+        except Refused:
+            raise
+        except Exception as why:  # noqa: BLE001 -- not known, so nothing is overwritten
+            ran = (1, "", str(why) or type(why).__name__)
+        code, out, err = int(ran[0]), str(ran[1]).split(), str(ran[2]).strip()
+        if code or len(out) != len(working):
+            raise Refused(
+                f"whether {working[0].role} is working here cannot be told, so nothing is "
+                f"rewound: {err}"
+            )
+        return next(
+            (one.role for one, here in zip(working, out, strict=True) if here != "0"),
+            None,
+        )
 
 
 # ---------------------------------------------------------------------------- helpers

@@ -18,6 +18,7 @@ import shlex
 import sys
 import threading
 import time
+from collections import deque
 from concurrent.futures import Future
 from typing import TYPE_CHECKING, Any
 
@@ -45,6 +46,9 @@ _ENDING = 60.0
 
 #: How long a host is given to say how it stands before it is answered for.
 _ANSWERING = 5.0
+
+#: How long a runner that is running but not linked is let be before it is looked for again.
+_LOOKING = 0.05
 
 #: How long a host that went may still be backing its epics up before its slot is free again.
 _BACKING = 15.0
@@ -387,6 +391,68 @@ class Hosted:
         answer: Any = self._call("env", {"said": said})
         return answer if isinstance(answer, dict) else {"ok": False, "why": "no answer"}  # pyright: ignore[reportUnknownVariableType]
 
+    def env_on(self, env: str) -> dict[str, Any] | None:
+        """The machine an environment there is on, or None where its runner cannot say.
+
+        Raises:
+          RpcError: 409, where there is no such environment, or the host could not be asked.
+        """
+        from hmz.rpc import Closed, Code, RpcError
+
+        if self.peer is None:
+            raise RpcError(Code.CONFLICT, CLOSED)
+        try:
+            said: dict[str, Any] = self.peer.call("env_on", {"env": env})
+        except RpcError:
+            # Of an earlier release, which knows no such call: it may be any machine.
+            return None
+        except Closed:
+            raise RpcError(Code.CONFLICT, CLOSED) from None
+        if not said.get("ok"):
+            raise RpcError(Code.CONFLICT, str(said.get("why") or "refused"))
+        return said["on"]
+
+    def holds(self, said: dict[str, Any], seconds: float) -> list[dict[str, Any]]:
+        """Has its turns wait for a rewind, and answers the ones open on that machine.
+
+        Args:
+          said: What names the rewind, `hold`, and the machine, `on`, or None for any.
+          seconds: How long it is given to answer.
+
+        Raises:
+          RpcError: 409 where it does not say, or its runner, of an earlier release, runs
+            something: it may have one open there.
+          Closed: Where its link has closed: it has gone, or dials again.
+        """
+        from hmz.rpc import Closed, Code, RpcError
+
+        if self.peer is None:
+            raise Closed(CLOSED)
+        try:
+            return self.peer.call("hold", said, timeout=max(seconds, 0.0))["working"]
+        except TimeoutError:
+            raise _unknown(self.workspace, self.said.get("pid")) from None
+        except RpcError:
+            status = self.status()
+        if "state" not in status:
+            raise _unknown(self.workspace, self.said.get("pid"))
+        if status["state"] == "idle" or status.get("turn") == "done":
+            return []
+        raise RpcError(
+            Code.CONFLICT,
+            f"The host of {self.workspace} (pid {self.said.get('pid')}) runs an earlier "
+            "release of hmz, which cannot tell whether a turn of its is open here; rewind "
+            "once what it runs has ended.",
+        )
+
+    def tells(self, method: str, said: dict[str, Any]) -> None:
+        """Tells it something it does not answer, where its link is open still."""
+        from hmz.rpc import Closed
+
+        if self.peer is not None:
+            with contextlib.suppress(Closed):
+                self.peer.notify(method, said)
+
     def detach(self, client: str) -> None:
         """Lets one frontend go, without waiting on the host."""
         threading.Thread(
@@ -491,6 +557,17 @@ def _signals(pid: int, how: int) -> None:
             os.killpg(group, how)
 
 
+def _unknown(workspace: object, pid: object) -> Exception:
+    """Why nothing is rewound while a host cannot be asked what it has open."""
+    from hmz.rpc import Code, RpcError
+
+    return RpcError(
+        Code.CONFLICT,
+        f"The host of {workspace} (pid {pid}) does not answer, so whether a turn of its is "
+        "open here is not known, and nothing is rewound.",
+    )
+
+
 def _why(message: str) -> str:
     """A host's failure as it is refused: its own words, without what the link adds."""
     return message.removeprefix("Something went wrong here: ")
@@ -535,6 +612,15 @@ class Hosts:
         self._waiting: dict[Path, Future[Hosted]] = {}
         #: The records of the runners left running that have not dialled this daemon yet.
         self._expected: set[Path] = set()
+        #: Every host whose link is open, by its runner's record, whether held yet or not.
+        self._linked: dict[Path, Hosted] = {}
+        #: The records of the runners that said they went, which run nothing more however long
+        #: they take to end.
+        self._ending: set[Path] = set()
+        #: Every rewind going, by what names it, as each host is told of it.
+        self._rewinds: dict[str, dict[str, Any]] = {}
+        #: The last ones over, for a host that dials again and may not have been told so.
+        self._over: deque[dict[str, Any]] = deque(maxlen=16)
         #: Whether the daemon is letting go of every host, as it goes.
         self._releasing = False
         #: Every start reserved here, by workspace and what it is called: the subscription its
@@ -612,6 +698,86 @@ class Hosts:
         finally:
             with self._lock:
                 self._attempts.pop(key, None)
+
+    @contextlib.contextmanager
+    def rewinding(self, by: Hosted, env: str) -> Generator[list[dict[str, Any]]]:
+        """Holds the turns of every other host while one rewinds an environment of its own.
+
+        The one that rewinds sees to its own turns. A host that says nothing in time, a runner
+        still running that has not dialled among them, counts as one with a turn open there.
+
+        Args:
+          by: The host that is to rewind.
+          env: The environment, by its id there.
+
+        Yields:
+          The sessions the other hosts have at work on that machine, each its role and where.
+
+        Raises:
+          RpcError: 409 where one cannot say what it has open, or the one that rewinds could
+            not tell whether what they have open is there.
+        """
+        import secrets
+
+        from hmz.rpc import Code, RpcError
+
+        hold = secrets.token_hex(8)
+        said: dict[str, Any] = {"hold": hold, "on": by.env_on(env)}
+        with self._lock:
+            self._rewinds[hold] = said
+        try:
+            working = self._working(by, said)
+            if working and said["on"] is None:
+                raise RpcError(
+                    Code.CONFLICT,
+                    f"The host (pid {by.said.get('pid')}) runs an earlier release of hmz, "
+                    f"which cannot tell whether {working[0]['role']} of another host is "
+                    "working here; rewind once that turn has ended.",
+                )
+            yield working
+        finally:
+            with self._lock:
+                del self._rewinds[hold]
+                over = {"hold": hold}
+                self._over.append(over)
+                told = list(self._linked.values())
+            for one in told:
+                one.tells("unhold", over)
+
+    def _working(self, by: Hosted, said: dict[str, Any]) -> list[dict[str, Any]]:
+        """What every host but one has open, those that dial again meanwhile among them.
+
+        Raises:
+          RpcError: 409 where one does not say in time.
+        """
+        from hmz.rpc import Closed
+
+        until = time.monotonic() + _ANSWERING
+        working: list[dict[str, Any]] = []
+        heard = {by.record}
+        while True:
+            with self._lock:
+                linked = [it for it in self._linked.items() if it[0] not in heard]
+            for record, one in linked:
+                with contextlib.suppress(Closed):
+                    working.extend(one.holds(said, until - time.monotonic()))
+                    heard.add(record)
+            with self._lock:
+                heard |= self._ending
+            silent = next(
+                (
+                    one
+                    for one in sorted(where.hosts(where.at()).glob("*.json"))
+                    if one not in heard and where.running(one)
+                ),
+                None,
+            )
+            if silent is None:
+                return working
+            if time.monotonic() > until:
+                record = where.recorded(silent)
+                raise _unknown(record.get("workspace", "?"), record.get("pid", "?"))
+            time.sleep(_LOOKING)
 
     def attempted(self, workspace: str, attempt: str) -> bool:
         """Whether a start of that name is reserved here: until asked, or its frontend gone."""
@@ -817,6 +983,13 @@ class Hosts:
                     f"The runner of {workspace} {slot} is held here already.",
                 )
             self._expected.discard(hosted.record)
+            self._linked[hosted.record] = hosted
+            self._ending.discard(hosted.record)
+            for one in self._over:
+                hosted.tells("unhold", one)
+            for one in self._rewinds.values():
+                # Before anybody can ask it to start anything.
+                hosted.tells("hold", one)
             if taken is not None:
                 taken(hosted)
             waiting = self._waiting.pop(hosted.record, None)
@@ -883,6 +1056,11 @@ class Hosts:
             if hosted.let_go:
                 return
             hosted.let_go = True
+            if hosted.record is not None:
+                if self._linked.get(hosted.record) is hosted:
+                    del self._linked[hosted.record]
+                if hosted.last is not None:
+                    self._ending.add(hosted.record)
             mine = self._held.get(key) is hosted
             if mine:
                 del self._held[key]
@@ -939,6 +1117,8 @@ class Hosts:
             if time.monotonic() > until or (again is not None and again is not hosted):
                 return
             time.sleep(0.2)
+        with self._lock:
+            self._ending.discard(record)
         _ends([record])
 
     def release_all(self) -> None:
