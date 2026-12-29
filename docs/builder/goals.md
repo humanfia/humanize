@@ -143,7 +143,7 @@ See [Hooks](hooks.md) for stop hooks.
 Humanize checks the roles before anything starts, so the refusal of a harness without goals costs nothing to test. To test the goal itself, run the flow under a tight budget. However long the agent works, it is one session.
 
 ```python
-# tests/test_aim.py
+# .hmz/tests/test_aim.py
 import pytest
 
 from hmz.sdk import Hmz, Refused
@@ -172,7 +172,7 @@ def test_the_goal_is_one_run() -> None:
     assert opened == ["worker"]
 ```
 
-The second test starts a real agent. See [Test a flow](testing.md).
+The second test starts a real agent. Keep them under `.hmz/tests/` and run them by their path, so that an agent running the project's tests does not start the flow again. See [Test a flow](testing.md#run-the-flow).
 
 ## Good to know
 

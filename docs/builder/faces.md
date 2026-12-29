@@ -223,7 +223,7 @@ Programmatic callers answer the schema directly without running the face.
 Run the flow with an outworlder driver of your own in the person's place: it answers each question, and keeps the hash of the face it was asked in.
 
 ```python
-# tests/test_gate.py
+# .hmz/tests/test_gate.py
 from hmz.flows import Face
 from hmz.sdk import Ask, Hmz
 
@@ -255,12 +255,14 @@ def test_asked_in_the_face_and_sent_back_once() -> None:
     )
 
     assert run.run() == "approved"
-    face = Face.file("../.hmz/flows/gate/review.html")
+    face = Face.file("../flows/gate/review.html")
     assert [ask.face for ask in you.asks] == [face.hash, face.hash]
     assert you.asks[0].context[0]["kind"] == "diff"
 ```
 
-This starts a real agent. It tests the flow and not the page: open the face in the app to try its buttons. See [Test a flow](testing.md).
+This starts a real agent. It tests the flow and not the page: open the face in the app to try its buttons.
+
+Keep it under `.hmz/tests/` and run it by its path, so that an agent running the project's tests does not start the flow again. See [Test a flow](testing.md#run-the-flow).
 
 ## Good to know
 

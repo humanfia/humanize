@@ -238,7 +238,7 @@ On a machine with [strict cost caps](../user/budgets.md#strict), a finite `cost`
 Run the flow under a budget it is sure to spend. `run.run()` raises the exception of the limit that ended the epic.
 
 ```python
-# tests/test_capped.py
+# .hmz/tests/test_capped.py
 import pytest
 
 from hmz.flows import DurationExceeded
@@ -266,7 +266,7 @@ def test_a_spent_epic_budget_ends_the_flow() -> None:
         run.run()
 ```
 
-The first test takes no turn. The second starts a real agent, and cuts it off after a second. See [Test a flow](testing.md).
+The first test takes no turn. The second starts a real agent, and cuts it off after a second. Keep them under `.hmz/tests/` and run them by their path, so that an agent running the project's tests does not start the flow again. See [Test a flow](testing.md#run-the-flow).
 
 ## Good to know
 

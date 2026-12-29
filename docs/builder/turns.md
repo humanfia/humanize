@@ -317,10 +317,10 @@ Cancel the task awaiting `run` to interrupt the agent and raise `asyncio.Cancell
 
 ## Test a session
 
-Run the flow under a tight budget, and count the sessions that opened and what they were told. See [Test a flow](testing.md).
+Run the flow under a tight budget, and count the sessions that opened and what they were told.
 
 ```python
-# tests/test_finish.py
+# .hmz/tests/test_finish.py
 from hmz.sdk import Hmz
 
 
@@ -339,6 +339,8 @@ def test_both_turns_go_to_one_session() -> None:
 ```
 
 This starts a real agent. To test what a flow says in each turn without one, put its turns in a function that takes the agent, and call it with a stand-in that keeps the prompts.
+
+Keep it under `.hmz/tests/` and run it by its path, so that an agent running the project's tests does not start the flow again. See [Test a flow](testing.md#run-the-flow).
 
 ## Good to know
 

@@ -159,7 +159,7 @@ with tree:
 Run the flow under a tight budget, and count the sessions that opened: the reading, and one for each way.
 
 ```python
-# tests/test_two_ways.py
+# .hmz/tests/test_two_ways.py
 from hmz.sdk import Hmz
 
 
@@ -177,7 +177,9 @@ def test_both_ways_are_forks_of_one_reading() -> None:
     assert opened == ["coder"] * 3
 ```
 
-This starts a real agent. To test what a flow does where `fork` is refused, put that part in a function of its own, and call it with a stand-in whose turn raises `UnsupportedOperation`. See [Test a flow](testing.md).
+This starts a real agent. To test what a flow does where `fork` is refused, put that part in a function of its own, and call it with a stand-in whose turn raises `UnsupportedOperation`.
+
+Keep it under `.hmz/tests/` and run it by its path, so that an agent running the project's tests does not start the flow again. See [Test a flow](testing.md#run-the-flow).
 
 ## Good to know
 
