@@ -17,6 +17,7 @@ import json
 import sqlite3
 import sys
 import threading
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -448,6 +449,43 @@ async def test_an_env_asked_of_a_chat_that_is_refused_opens_over_nothing_later(
         await pilot.pause(0.5)
         assert not isinstance(app.screen, Envs)
     assert [one["resume"] for one in held.started()] == [None, chat.name, chat.name]
+
+
+@pytest.mark.skipif(
+    sys.platform == "darwin",
+    reason="Ai-chan runs on Linux, under bubblewrap, and not yet on macOS",
+)
+@pytest.mark.parametrize("back", ["/chat", "/resume"])
+async def test_the_chat_had_before_an_ai_chan_conversation_is_come_back_to(
+    workspace: Path, back: str
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await chatting(pilot, "hello")
+        (chat,) = chats(workspace)
+        with looked_at(workspace), Client.local() as hmz:
+            hers = hmz.aichan.create(
+                "hi there", scope="workspace", workspace=str(workspace), nous=RUNS
+            )
+            app.follows_ai(asdict(hers))
+            # Whether or not anything here holds her fence, for her to answer.
+            await shows(pilot, "Ai-chan#1")
+            await typed(pilot, "/clear")
+            await until(pilot, lambda: "Ai-chan#1" not in screen(app), "her to be left")
+            assert "heard hello" not in screen(app)
+
+            await typed(pilot, back)
+            if back == "/resume":
+                await shows(pilot, "Resume chat", "hello")
+                await opens(pilot, chat.name)
+            drawn = await shows(pilot, "❯ hello", "heard hello", "◉ Done")
+        assert "already open" not in drawn
+        assert app.chat_followed() == chat.name
+        await typed(pilot, "more")
+        await shows(pilot, "heard more", "◉ Done")
+        # And there, it is on the screen already.
+        await typed(pilot, "/chat")
+        await shows(pilot, "The chat is already open.")
 
 
 @pytest.mark.usefixtures("folds_fast")

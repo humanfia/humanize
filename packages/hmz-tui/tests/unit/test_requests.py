@@ -528,3 +528,27 @@ def test_what_waits_for_a_chat_another_host_holds_is_said_there(asking: Asking) 
     assert asking.lines("chat:a") == [("chat.start", "one")]
     assert asking.of("_chat_slot") == "chat:h"
     assert asking.of("_slot") == ""
+
+
+@pytest.mark.parametrize(
+    "left", [("ai:1", None, {"id": 1}), ("", BOX, None)], ids=["ai-chan", "afar"]
+)
+def test_a_chat_left_for_what_is_no_chat_of_its_own_is_not_on_the_screen_after(
+    asking: Asking, left: tuple[str, tuple[str, str] | None, dict[str, object] | None]
+) -> None:
+    asking.goes_to("chat:a")
+    asking.starts("one")
+    until(lambda: asking.app.chat_followed() == "id of chat:a", "the chat's id")
+    assert asking.app.refused_chat() == "The chat is already open."
+
+    slot, afar, ai = left
+    # There, and back on this directory's own host, as `/clear` and esc go.
+    for there in ((slot, afar, ai), ("", None, None)):
+        asking.goes_to(*there[:2])
+        setattr(asking.app, "_ai", there[2])  # noqa: B010
+        assert asking.app.refused_chat() == ""
+        assert asking.app.chat_followed() == asking.app.showing() == ""
+
+    asking.goes_to("chat:a")
+    assert asking.app.refused_chat() == "The chat is already open."
+    assert asking.app.showing() == "id of chat:a"
