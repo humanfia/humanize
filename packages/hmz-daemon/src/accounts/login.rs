@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::profile::{ENV, asks};
 use super::store::{Saved, Store, Variables, filled};
-use crate::plugins::python;
+use crate::plugins::{python, waited};
 
 /// What a way still has to be told.
 pub fn missing(way: &Way, given: &Variables) -> Vec<String> {
@@ -96,7 +96,7 @@ pub fn signing(
             "cog": null, "argv": argv, "cred": {"map": map, "keep": []}, "fence": null,
             "callbacks": null, "machine": store.places().machine,
         });
-        let python = python()?.program.to_string_lossy().into_owned();
+        let python = waited(python)?.program.to_string_lossy().into_owned();
         let held = dumps(&held, Style::DEFAULT);
         let runs = ["-Pm", "hmz.coganchor.launch"].map(str::to_owned);
         [vec![python], runs.into(), vec![held]].concat()
