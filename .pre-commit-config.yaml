@@ -32,6 +32,13 @@ repos:
         files: ^((packages/[^/]+/)?pyproject\.toml|uv\.lock)$
         pass_filenames: false
 
+      - id: build-dmg-lock-check
+        name: uv lock --check --script build-dmg.py
+        entry: uv lock --check --script packages/hmz-desktop/scripts/build-dmg.py
+        language: system
+        files: ^packages/hmz-desktop/scripts/build-dmg\.py(\.lock)?$
+        pass_filenames: false
+
       - id: package-readme-license
         name: sync packages/hmz/README.md and LICENSE
         entry: sh -c 'cp README.md packages/hmz/README.md && cp LICENSE packages/hmz/LICENSE'
