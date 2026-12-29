@@ -282,7 +282,7 @@ class Humanize(_Flows):
             return (
                 len(self.screen_stack) == 1
                 and not self.chatting()
-                and not self.query_one(Editor).text
+                and not self.query_one(Editor).typed
                 and not self.query_one("#offers", OptionList).has_class("offering")
             )
         # Every other one of ours is either the editor's, which a sheet has taken the focus

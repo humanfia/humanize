@@ -6,12 +6,15 @@ import re
 from typing import TYPE_CHECKING
 
 import pytest
+from textual import events
 from textual.app import App
 
 from hmz.tui import Humanize
 from hmz.tui._internal.model.watching import Figures
+from hmz.tui.interface.prompt import Editor
 from hmz.tui.monitoring.screen import Monitoring
 from hmz.tui.monitoring.sheets import Details, Halts
+from tests.support.doubles_daemon import WAITS, written
 from tests.support.doubles_tui import (
     OWN,
     RUNS,
@@ -31,6 +34,7 @@ from tests.support.doubles_tui import (
     typed,
     until,
 )
+from tests.support.kept import Settings
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -186,6 +190,66 @@ async def test_btw_over_the_monitor_is_refused_and_opens_nothing(
 
         await shows(pilot, "`/btw` is only available on an agent's", "`/ai` asks")
     assert _asides(workspace) == []
+
+
+async def waiting(pilot: Pilot[None], workspace: Path) -> None:
+    """Runs a flow that asks nothing of any agent, which leaves the monitor to be opened."""
+    written(workspace, "waits", WAITS)
+    flow = str(workspace / "waits")
+    Settings(workspace).remember(flow, {}, budget={"cost": 1.0})
+    await opened(pilot)
+    await typed(pilot, f"/flow {flow} forever")
+    app = pilot.app
+    await until(pilot, lambda: bool(app.check_action("monitor", ())), "the flow")
+
+
+async def at_once(pilot: Pilot[None], line: str, *keys: str) -> None:
+    """Has a line, and the keys after it, arrive in one read of the terminal.
+
+    Unlike `pilot.press`, which waits for each key to be handled before it presses the next.
+    """
+    for one in line:
+        pilot.app.post_message(events.Key("space" if one == " " else one, one))
+    for key in keys:
+        pilot.app.post_message(events.Key(key, None))
+    await pilot.pause()
+
+
+async def test_a_line_typed_at_once_over_the_monitor_is_sent_whole(
+    workspace: Path,
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await waiting(pilot, workspace)
+        await pilot.press("left")
+        await on(pilot, Monitoring)
+        editor = app.screen.query_one(Editor)
+        await until(pilot, lambda: editor.has_focus, "the prompt to have the keys")
+
+        await at_once(pilot, "/btw what is it doing")
+        await until(pilot, lambda: editor.text.endswith("doing"), "the line")
+        assert editor.text == "/btw what is it doing"
+        await pilot.press("ctrl+c")
+
+        await at_once(pilot, "/btw what is it doing", "enter")
+        await shows(pilot, "`/btw` is only available on an agent's", "`/ai` asks")
+        assert editor.text == ""
+
+
+async def test_left_at_once_after_letters_moves_along_the_line(
+    workspace: Path,
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await waiting(pilot, workspace)
+        editor = app.screen.query_one(Editor)
+
+        await at_once(pilot, "ab", "left")
+        await until(pilot, lambda: editor.text == "ab", "the letters")
+        await pilot.pause()
+
+        assert not isinstance(app.screen, Monitoring)
+        assert editor.cursor_location == (0, 1)
 
 
 def _asides(workspace: Path) -> list[list[str]]:
