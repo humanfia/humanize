@@ -166,11 +166,11 @@ The app reads no `HUMANIZE_HMZ`: name the `hmz` to run in `config.json` instead 
 
 ## Building from source
 
-The app is a Tauri 2 project in `desktop/`, built with pnpm. Run these in that directory:
+The app is a Tauri 2 project in `packages/hmz-desktop/`, built with pnpm. Run these in that directory:
 
 | Command | Does |
 | --- | --- |
-| `pnpm dev` | Runs the app on the page in `web/static` |
+| `pnpm dev` | Runs the app on the page in `packages/hmz-web-ui/static/` |
 | `pnpm build` | Builds the app and its disk image on macOS, the installer on Windows |
 | `pnpm dmg-background` | Draws the disk image's backgrounds again. macOS only |
 | `pnpm nsis-images` | Draws the Windows installer's pictures again |
