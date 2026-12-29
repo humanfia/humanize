@@ -47,6 +47,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ClassVar, Protocol, cast
+from urllib.parse import urlsplit
 
 from hmz.harnessdrivers.engine import (
     IN_SHAPE,
@@ -701,7 +702,7 @@ def _alone(model: str, said: Mapping[str, str]) -> dict[str, object]:
         series = module.AzureOpenAIO1Config().is_o_series_model(model=served)
         version, by = said.get("api_version") or dated, "azure_endpoint"
         kind = "AzureOpenAI"
-        if "gateway.ai.cloudflare.com" in base and not series:
+        if urlsplit(base).hostname == "gateway.ai.cloudflare.com" and not series:
             base, by = f"{base.removesuffix('/')}/{served}", "base_url"
         elif version in _UNDATED:
             base, by, kind = f"{base}/openai/v1/", "base_url", "OpenAI"
