@@ -441,6 +441,12 @@ fn is_whole(said: &str) -> bool {
     said.starts_with("refs/") || is_commit(said)
 }
 
+/// Why nothing is fetched by a name the repository has no ref of.
+fn unnamed(url: &str, of: &str) -> String {
+    let url = plain(url);
+    format!("{url}@{of} could not be fetched: there is no such ref")
+}
+
 /// Whether there is a repository's working copy at a path.
 pub fn is_clone(at: &Path) -> bool {
     at.join(".git").exists()
@@ -677,7 +683,14 @@ fn fetches(by: By<'_>, clone: &Path, url: &str, to: Option<&str>) -> Result<(), 
     keeps_private(clone)?;
     // Git fetches the tag where a branch has its name too, and clones the branch.
     let found = match to {
-        Some(to) if !is_whole(to) => ref_of((by, PATIENCE), &at(clone, &[]), url, to)?,
+        Some(to) if !is_whole(to) => {
+            let found = ref_of((by, PATIENCE), &at(clone, &[]), url, to)?;
+            // Or git fetches what else it makes of the name: `main` for `+main`.
+            if found.is_none() && !is_short(to) {
+                return Err(unnamed(url, to));
+            }
+            found
+        }
         _ => None,
     };
     let whole = found.as_ref().map(|(name, _)| name.as_str());
@@ -832,10 +845,10 @@ fn pins_within(
     }
     let named = of.map(|of| format!("@{of}")).unwrap_or_default();
     // Not left to the clone, where names are not the repository's: `origin/main` is its `main` there.
-    if commit.is_none() && of.is_some_and(|of| !is_short(of)) {
-        return Err(format!(
-            "{shown}{named} could not be fetched: there is no such ref"
-        ));
+    if commit.is_none()
+        && let Some(of) = of.filter(|of| !is_short(of))
+    {
+        return Err(unnamed(url, of));
     }
     let of = commit.as_deref().or(of).unwrap_or("HEAD");
     checkout(how, &kept, url, of)
@@ -888,7 +901,11 @@ fn ref_of(
     // Every ref whose last parts are these is answered with, so that the one meant is looked for,
     // a branch before a tag, as a clone of it takes a name, and what the repository keeps of a
     // remote of its own last.
-    // The commit of an annotated tag has a name of its own, which its tag's does not match.
+    // The commit of an annotated tag has a name of its own, which its tag's does not match, and
+    // which is no ref's.
+    if of.ends_with("^{}") {
+        return Ok(None);
+    }
     let peeled = format!("{of}^{{}}");
     let asks = ["ls-remote", "--", url, of, &peeled];
     let said = said(by, patience, &[within, &words(&asks)].concat())?;

@@ -804,8 +804,47 @@ fn req_daemon_045_a_flowverse_is_fetched_again_at_the_ref_it_was_added_at() {
     assert_eq!(lists(&mut client, "both"), ["tag"]);
     git(&repository, &["update-ref", "-d", "refs/tags/both"]);
     let gone = client.call("flowverses.fetch", json!({ "name": "both" }));
-    refused(&gone, 400, "couldn't find remote ref both");
+    refused(
+        &gone,
+        400,
+        "@both could not be fetched: there is no such ref",
+    );
     assert_eq!(lists(&mut client, "both"), ["tag"]);
+}
+
+/// REQ-DAEMON-045: a flowverse whose branch is gone stays as it was fetched, whatever else git would
+/// fetch by that name: the default branch of a remote that its repository keeps, or what follows a
+/// `+`, which git takes for a word of its own.
+#[test]
+fn req_daemon_045_a_flowverse_whose_ref_is_gone_is_not_taken_to_another() {
+    let home = Home::new();
+    let repository = home.at("repository");
+    put(&repository.join("hmz.toml"), VERSE);
+    flow(&repository.join("other"), "other");
+    commit(&repository);
+    git(
+        &repository,
+        &["update-ref", "refs/remotes/origin/HEAD", "HEAD"],
+    );
+    git(&repository, &["checkout", "--quiet", "--detach"]);
+    git(&repository, &["rm", "--quiet", "-r", "other"]);
+    flow(&repository.join("asked"), "asked");
+    commit(&repository);
+    let all = [("remote", "origin"), ("forced", "+main")];
+    let mut client = home.client();
+    for (name, of) in all {
+        let branch = format!("refs/heads/{of}");
+        git(&repository, &["update-ref", &branch, "HEAD"]);
+        let url = format!("git+file://{}@{of}", repository.display());
+        client.does("flowverses.add", json!({ "url": url, "name": name }));
+        client.does("flowverses.fetch", json!({ "name": name }));
+        assert_eq!(lists(&mut client, name), ["asked"], "{of}");
+        git(&repository, &["update-ref", "-d", &branch]);
+        let gone = client.call("flowverses.fetch", json!({ "name": name }));
+        let why = format!("@{of} could not be fetched: there is no such ref");
+        refused(&gone, 400, &why);
+        assert_eq!(lists(&mut client, name), ["asked"], "{of}");
+    }
 }
 
 /// REQ-DAEMON-042: a ref to a flow whose repository has no ref of the name it says is refused, and

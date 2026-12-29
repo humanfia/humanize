@@ -2880,6 +2880,7 @@ async fn a_rev_the_repository_has_not_is_refused() {
     let refers = referred(&repository);
     let main = refers("refs/heads/main");
     git(&repository, &["tag", "v1", "trunk"]);
+    git(&repository, &["tag", "-a", "-m", "x", "v2", "trunk"]);
     let described = format!("v1-1-g{}", &main[..12]);
     let url = format!("git+file://{}", repository.display());
     let shown = format!("file://{}", repository.display());
@@ -2890,6 +2891,8 @@ async fn a_rev_the_repository_has_not_is_refused() {
         "refs/remotes/origin/main",
         "trunk~0",
         "v1^0",
+        "v2^{}",
+        "refs/tags/v2^{}",
         "@",
         &described,
     ] {
