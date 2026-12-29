@@ -300,8 +300,9 @@ def stop() -> None:
     with contextlib.suppress(Exception):
         sentry_sdk.get_client().close(timeout=1.0)
     with contextlib.suppress(Exception):
-        # Spotlight said off here too: this is an SDK of its own, with none of the options above.
-        sentry_sdk.init(dsn="", spotlight=False)
+        # Said again here, since this is an SDK of its own with none of the options above. With no
+        # rate at all it would hand a trace to every request this process makes and every child.
+        sentry_sdk.init(dsn="", spotlight=False, traces_sample_rate=0.0)
 
 
 def about(name: str, said: Callable[[], object]) -> None:

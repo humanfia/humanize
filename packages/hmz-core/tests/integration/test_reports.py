@@ -40,12 +40,27 @@ except RuntimeError as why:
 sentry_sdk.flush(10)
 """
 
+#: A process that asks an address for something and starts a child, with reporting on (`on`) or
+#: turned off again (`off`), and prints what of a trace the child is given.
+_ASKS = """
+import subprocess, sys, urllib.request
+from hmz import telemetry
+telemetry.DSN = sys.argv[1]
+telemetry.answered(enable_sentry=True)
+if sys.argv[3] == "off":
+    telemetry.answered(enable_sentry=False)
+urllib.request.urlopen(sys.argv[2]).read()
+child = "import os; print([one for one in os.environ if one.startswith('SUBPROCESS_')])"
+subprocess.run([sys.executable, "-c", child], check=True)
+"""
+
 
 class _Listener(ThreadingHTTPServer):
-    """A server on this machine that notes the path and the body of each request it is sent."""
+    """A server on this machine that notes each request: its path, headers and body."""
 
     def __init__(self) -> None:
         self.heard: list[str] = []
+        self.headers: list[set[str]] = []
         self.bodies: list[str] = []
         super().__init__(("127.0.0.1", 0), _Notes)
 
@@ -55,12 +70,16 @@ class _Listener(ThreadingHTTPServer):
 
 
 class _Notes(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.do_POST()
+
     def do_POST(self) -> None:
         body = self.rfile.read(int(self.headers.get("content-length") or 0))
         if self.headers.get("content-encoding") == "gzip":
             body = gzip.decompress(body)
         listener = cast("_Listener", self.server)
         listener.heard.append(self.path)
+        listener.headers.append({name.lower() for name in self.headers})
         listener.bodies.append(body.decode())
         self.send_response(200)
         self.send_header("content-length", "2")
@@ -136,3 +155,40 @@ def test_a_report_carries_nothing_a_variable_of_another_program_says(
     assert "while it is on" in sent
     assert "their-" not in sent
     assert trace not in sent
+
+
+@pytest.mark.parametrize("reporting", ["on", "off"])
+@pytest.mark.parametrize(
+    "said",
+    [
+        {},
+        {
+            "SENTRY_TRACE": "0123456789abcdef0123456789abcdef-0123456789abcdef-1",
+            "SENTRY_BAGGAGE": "sentry-environment=their-baggage",
+        },
+    ],
+    ids=["none", "theirs"],
+)
+def test_no_request_and_no_child_is_given_a_trace(
+    listener: _Listener, tmp_path: Path, said: dict[str, str], reporting: str
+) -> None:
+    """INV-SDK-001: neither while reporting is on nor once it was turned off."""
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            _ASKS,
+            f"http://key@{listener.at}/1",
+            f"http://{listener.at}/asked",
+            reporting,
+        ],
+        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path), **said},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    assert listener.heard == ["/asked"]
+    assert not listener.headers[0] & {"sentry-trace", "baggage", "traceparent"}
+    assert done.stdout.strip() == "[]"
