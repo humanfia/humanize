@@ -7,6 +7,7 @@ test needs Docker, and what a container runs is run on this machine.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -17,6 +18,8 @@ from typing import Any, cast
 
 import pytest
 import yaml
+
+from hmz.envdrivers.builtin.docker.docker_driver import IMAGE
 
 ROOT = Path(__file__).resolve().parents[2]
 CI = ROOT / "packages/hmz-coganchor/ci"
@@ -290,6 +293,41 @@ def test_a_machine_whose_tests_would_be_skipped_is_refused(
         (tmp_path / name).rename(beside / name)
 
 
+def test_the_image_of_the_end_to_end_tests_is_pulled_by_digest(
+    tmp_path: Path,
+) -> None:
+    """And given the name that the tests know it by: a tag is whatever its registry says today."""
+    workspace = tmp_path / "workspace"
+    shutil.copytree(ROOT / ".github", workspace / ".github")
+    at = "tests/e2e/machines"
+    shutil.copytree(ROOT / at, workspace / at)
+    _programs(
+        workspace / "target/debug",
+        **{"coganchor": ":", "hmz-connector": ":", "hmz-daemon": ":"},
+    )
+    docker = 'echo "$@" >>"$SAID"; if [ "$1" = info ]; then echo active; fi'
+    beside = _programs(tmp_path / "bin", docker=docker, uv=":")
+
+    subprocess.run(
+        ["bash", str(RUN_TASK), "run", "e2e/machines"],
+        cwd=workspace,
+        env={
+            **os.environ,
+            "PATH": f"{beside}:{os.environ['PATH']}",
+            "SAID": str(tmp_path / "docker"),
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_ACTIONS": "true",
+        },
+        check=True,
+        timeout=60,
+    )
+
+    told = [one.split() for one in (tmp_path / "docker").read_text().splitlines()]
+    (pulled,) = (one[-1] for one in told if one[0] == "pull")
+    assert re.fullmatch(rf"{re.escape(IMAGE)}@sha256:[0-9a-f]{{64}}", pulled)
+    assert [one[1:] for one in told if one[0] == "tag"] == [[pulled, IMAGE]]
+
+
 def test_what_an_image_is_made_from_is_kept_fresh() -> None:
     """By Dependabot, which looks nowhere that it is not told of."""
     listed = subprocess.run(
@@ -305,8 +343,9 @@ def test_what_an_image_is_made_from_is_kept_fresh() -> None:
         yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())["updates"],
     )
     looked_at = {
-        update["directory"]
+        directory
         for update in updates
         if update["package-ecosystem"] == "docker"
+        for directory in update.get("directories") or [update["directory"]]
     }
     assert {f"/{Path(one).parent.as_posix()}" for one in listed} == looked_at

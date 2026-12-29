@@ -97,6 +97,9 @@ task_static() {
   grep -qx "hmz/harnessdrivers/builtin/claude/hmz.toml" < <(unzip -Z1 "$_STATIC_DIST_DIR"/hmz_drivers-*.whl)
 
   uvx twine@7.0.0 check --strict "$_STATIC_DIST_DIR"/*
+
+  # Last: an advisory may fail this for nights, and is to hide nothing of what is above.
+  .github/scripts/dependencies.sh
 }
 
 task_docs() {
@@ -449,8 +452,14 @@ task_e2e_machines() {
   whole tests/e2e/machines tests/e2e/test_env_drivers.py --timeout-method=thread
 }
 
+# The image is pulled as its Dockerfile has it, by digest, which Dependabot raises there, and goes by
+# its tag alone from then on: that is what a driver told of no image asks for. A swarm asks the registry
+# what that tag is all the same, so once it has moved on, the swarm's task is of the newer image.
 machines_at_hand() {
-  docker pull -q python:3.12-slim
+  local image
+  image="$(sed -n 's/^FROM //p' tests/e2e/machines/Dockerfile)"
+  docker pull -q "$image"
+  docker tag "$image" "${image%@*}"
   docker info --format '{{.Swarm.LocalNodeState}}' | grep -qx active \
     || docker swarm init --advertise-addr 127.0.0.1 >/dev/null
 }

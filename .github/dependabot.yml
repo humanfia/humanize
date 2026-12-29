@@ -33,10 +33,13 @@ updates:
       prefix: chore
       include: scope
 
-  # The Ubuntu that coganchor's tests run on: what it holds of the same release. Another release is
-  # taken when CI's runners take it, which its Dockerfile says as it is built.
+  # The Ubuntu that coganchor's tests run on, and the Python image that the machines of the end-to-end
+  # tests are of: what each holds of the same release. Another Ubuntu is taken when CI's runners take
+  # it, which its Dockerfile says as it is built, and another Python when the drivers' `IMAGE` is.
   - package-ecosystem: docker
-    directory: /packages/hmz-coganchor/ci
+    directories:
+      - /packages/hmz-coganchor/ci
+      - /tests/e2e/machines
     labels: []
     schedule:
       interval: monthly
@@ -44,6 +47,8 @@ updates:
       default-days: 7
     ignore:
       - dependency-name: ubuntu
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: python
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
     commit-message:
       prefix: ci
