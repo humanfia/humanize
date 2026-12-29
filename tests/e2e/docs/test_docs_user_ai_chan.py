@@ -22,6 +22,8 @@ from tests.e2e.web.doubles_browser import go
 from tests.support.doubles_tui import on, onto, shows, typed, until
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from playwright.sync_api import Locator, Page
 
     from tests.e2e.docs.conftest import World
@@ -70,15 +72,19 @@ def _looks(epic: str) -> list[dict[str, Any]]:
 
 
 @pytest.fixture(autouse=True)
-def _linked(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Her hosts, which are threads of the scene's own daemon, told a scoped link is theirs.
+def _scripted_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give the screenshot double no real tools or daemon link.
 
-    A host of its own is told its link in its environment as it starts. The stand-in calls
-    none of her tools, so the link is named and never opened.
+    The production role requires Linux and bubblewrap. On the Mac capturing the
+    page, only the scripted transcript supplies the tool calls shown in it.
     """
-    from hmz import where
+    from hmz.runtime.chatting import Role
+    from hmz.runtime.doing import aichan
 
-    monkeypatch.setenv("HUMANIZE_AICHAN_LINK", str(where.at() / "ai-0000.sock"))
+    def role(reach: aichan.Reach, scratch: Path) -> Role:
+        return Role(scratch, aichan.permission(reach), aichan.briefing(reach))
+
+    monkeypatch.setattr(aichan, "role", role)
 
 
 def _conversation(world: World, task: str, *more: str, scope: str = "workspace") -> int:
@@ -214,7 +220,12 @@ def test_her_conversations_are_listed_and_a_row_has_a_menu(world: World) -> None
         drawer = _drawer(page)
         rows = drawer.locator("[data-hmz=aichan-conversation]")
         expect(rows).to_have_count(3)
-        reel = shots.Reel("user-ai-chan-list", clip=drawer, pad=96)
+        # The reel keeps the first frame's crop. Let the drawer finish sliding open.
+        drawer.evaluate(
+            "el => Promise.allSettled(el.getAnimations()"
+            ".filter(it => it.transitionProperty === 'width').map(it => it.finished))"
+        )
+        reel = shots.Reel("user-ai-chan-list", clip=drawer, pad=0)
         row = rows.filter(has_text=_TODAY)
         reel.web(page, hold=1.6, pointer=row, click=True, caption="right-click a row")
         row.click(button="right")

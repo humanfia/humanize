@@ -102,19 +102,21 @@ The transcript ends with `its budget's cost is spent`. The status line still sho
 
 ## 7. Resume the run
 
-Type `/resume` and press <kbd>enter</kbd>.
+The cost limit covers the whole chain of resumed epics. Once the chain has spent $20, `/resume` cannot continue with the same limit. Exit the terminal interface and raise the total to $30 from the same directory:
 
-![A new epic picks the task up, with the spend counted from zero](/shots/tutorials-overnight-run-resumed.svg)
+```sh
+hmz run -f stateful_ralph -a agent=claude/claude-haiku-4-5 -p budget.cost=30 --resume "Add a discount code to checkout"
+```
 
-`/resume` starts a new epic from the saved state of the newest epic in this directory. It keeps the flow, agent, task, and budget, and resets the budget spend to zero. The agent continues its previous conversation. Use `/resume` to continue after a reboot as well. If nothing can be resumed, `/resume` tells you why.
+![The command resumes the latest stateful_ralph epic with a higher cost limit](/shots/tutorials-overnight-run-resumed.svg)
 
-Type `/stop` to end this second epic. In the app, click **Resume** on the ended epic. The **Resume epic** form opens with the task, agent, and budget filled in. Press <kbd>enter</kbd> to start it.
+If the chain has spent $20.92, that leaves $9.08. This command sets only a cost limit. To keep a time limit too, also pass `-p budget.duration=8h`. See [Resume an epic](../user/resuming.md) for what carries over.
 
 ## 8. Read what it did
 
-Type `/epics` and press <kbd>enter</kbd>. You see both epics, newest first, with their spend, duration, and status.
+Open `hmz` again and type `/epics` and press <kbd>enter</kbd>. You see both epics, newest first, with their spend, duration, and status.
 
-![The list of epics: the resumed one and the one the budget stopped, both resumable](/shots/tutorials-overnight-run-epics.svg)
+![The list of epics: the resumed one and the one the budget stopped](/shots/tutorials-overnight-run-epics.svg)
 
 Press <kbd>enter</kbd> on an epic, select `Graph`, and press <kbd>enter</kbd> to read its sessions. In the app, the side panel shows `Spent`, `Output tokens`, `Took`, and `Sessions` under **Figures**, and the budget under **Setup**.
 
