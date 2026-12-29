@@ -5,9 +5,13 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::plugins;
-
 const NAME: &str = "coganchor";
+
+/// What gives this machine one: this release's among its programs, or a checkout's own.
+const GIVES: &str = match env!("CARGO_PKG_VERSION").as_bytes() {
+    b"0.0.0" => "build it in the checkout: cargo build --locked -p coganchor",
+    _ => "run `hmz update --programs`",
+};
 
 /// The directory a build for this machine is in, under a `bin/`: `linux-x86_64`, say.
 pub fn platform() -> String {
@@ -19,22 +23,22 @@ pub fn platform() -> String {
 }
 
 /// The program to run: the one the setting `coganchor` names, or else the first there is beside
-/// this program, in the `bin/` beside it, in the Python package, and on `PATH`.
-///
-/// Asking the Python package may take as long as starting an interpreter.
+/// this program, in the `bin/` beside it, and on `PATH`. A release has its programs in one
+/// directory, this one and a `bin/` of every build; a checkout has both flat in its `target/`.
 pub fn find(settings: &Value) -> Result<PathBuf, String> {
     let home = crate::places::home();
-    let own = env::current_exe().ok();
-    let nearest = named(settings, home.as_deref()).or_else(|| beside(own.as_deref()?.parent()?));
-    let found = nearest.or_else(packaged).or_else(|| {
+    // Where it was started by a link to it, macOS says the link. One replaced since is at no path.
+    let own = env::current_exe().map(|one| one.canonicalize().unwrap_or(one));
+    let nearest = named(settings, home.as_deref()).or_else(|| beside(own.ok()?.parent()?));
+    let found = nearest.or_else(|| {
         let path = env::var_os("PATH")?;
         let mut all = env::split_paths(&path).filter(|one| one.is_absolute());
         all.find_map(|one| file(one.join(NAME)))
     });
     found.ok_or_else(|| {
         format!(
-            "no coganchor is built for this machine ({}); build packages/hmz-coganchor or name \
-             one in the setting coganchor",
+            "no coganchor is built for this machine ({}); {GIVES}, or name one in the setting \
+             coganchor",
             platform()
         )
     })
@@ -57,17 +61,7 @@ fn named(settings: &Value, home: Option<&Path>) -> Option<PathBuf> {
 }
 
 fn beside(own: &Path) -> Option<PathBuf> {
-    file(own.join(NAME)).or_else(|| shelved(&own.join("bin")))
-}
-
-fn shelved(bin: &Path) -> Option<PathBuf> {
-    file(bin.join(platform()).join(NAME))
-}
-
-/// The build the Python package carries.
-fn packaged() -> Option<PathBuf> {
-    let python = plugins::python().ok()?;
-    shelved(&python.harnessdrivers.parent()?.join(NAME).join("bin"))
+    file(own.join(NAME)).or_else(|| file(own.join("bin").join(platform()).join(NAME)))
 }
 
 #[cfg(test)]

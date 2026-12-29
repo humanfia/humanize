@@ -2,12 +2,14 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use common::flows::{hears, leaves, tasked, waits};
-use common::pythons::script;
+use common::pythons::{installed, script, started_as};
 use common::{IsolatedEnv, RpcClient};
+use hmz_daemon::coganchor::program::platform;
 use serde_json::{Value, json};
 
 fn client(env: &IsolatedEnv) -> RpcClient {
@@ -373,4 +375,64 @@ fn paths_list_reaches_another_machine_through_the_controller() {
     assert_eq!(refused["error"]["code"], 404, "{refused}");
     let why = refused["error"]["message"].as_str().unwrap();
     assert!(why.contains("no way out"), "{why}");
+}
+
+/// A daemon installed in a directory, asked for a machine that is not this one: what it says of the
+/// `coganchor` that is to reach it, which says no more here than which one it is.
+fn reached_with(env: &IsolatedEnv, daemon: Command) -> String {
+    ssh(env);
+    let settings = "[machines.ssh.box]\nsandbox = { target = \"ssh://box\" }\n";
+    std::fs::write(env.settings_toml(), settings).unwrap();
+    let _daemon = env.spawns(daemon);
+    let asked = json!({ "at": "/", "env": "ssh@box" });
+    let refused = client(env).call("paths.list", asked);
+    assert_eq!(refused["error"]["code"], 404, "{refused}");
+    refused["error"]["message"].as_str().unwrap().to_owned()
+}
+
+/// Puts a `coganchor` that says which one it is where a `bin/` holds this machine's.
+fn shelves(bin: &Path, which: &str) {
+    let program = bin.join(platform()).join("coganchor");
+    script(&program, &format!("echo 'coganchor: {which}' >&2"));
+}
+
+/// effects.yaml, `bin/*/coganchor`: the programs of a release are one directory, which a daemon
+/// started through a symbolic link, to it or to that directory, finds them in all the same.
+#[test]
+fn a_daemon_runs_the_coganchor_beside_it_wherever_a_link_to_it_is() {
+    for started in ["kept/hmz-daemon", "programs/hmz-daemon", "hmz-daemon"] {
+        let env = IsolatedEnv::new();
+        let at = |name: &str| env.tmp.path().join(name);
+        shelves(&at("kept/bin"), "of its release");
+        let daemon = installed(&at("kept"), &env.cmd());
+        symlink(at("kept"), at("programs")).unwrap();
+        symlink(at("kept/hmz-daemon"), at("hmz-daemon")).unwrap();
+        let why = reached_with(&env, started_as(&at(started), &daemon));
+        assert!(why.contains("of its release"), "{started}: {why}");
+    }
+}
+
+/// effects.yaml: no build is read from where a Python keeps its packages, which may be of another
+/// release. Where there is none, it is said what gives one.
+#[test]
+fn a_daemon_runs_no_coganchor_of_a_python_package() {
+    let env = IsolatedEnv::new();
+    let package = env.tmp.path().join("site/hmz");
+    shelves(&package.join("coganchor/bin"), "of the package");
+    let answer = json!({
+        "hmz.flows": "/x", "hmz.drivers": "/x", "hmz.envdrivers": "/x",
+        "hmz.harnessdrivers": package.join("harnessdrivers"), "path": [],
+        "version": "3.13.0", "implementation": "cpython", "platform": "linux-x86_64",
+    });
+    let python = env.tmp.path().join("python3");
+    script(&python, &format!("echo '{answer}'"));
+    let mut daemon = installed(&env.tmp.path().join("alone"), &env.cmd());
+    daemon.env("HMZ_PYTHON", &python);
+    let why = reached_with(&env, daemon);
+    assert!(
+        why.contains("no coganchor is built for this machine"),
+        "{why}"
+    );
+    assert!(why.contains("cargo build --locked -p coganchor"), "{why}");
+    assert!(why.contains("the setting coganchor"), "{why}");
 }

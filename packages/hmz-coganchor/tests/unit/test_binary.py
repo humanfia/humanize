@@ -3,13 +3,52 @@
 from __future__ import annotations
 
 import hashlib
+import importlib.metadata
 import platform
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from hmz.coganchor import binary
+from hmz.coganchor._internal.places import data
+from hmz.coganchor.fence import needs
 from tests.support.homes import setting
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+
+@pytest.fixture
+def installed(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], None]]:
+    """Has `hmz-coganchor` be installed at a version, as its package says it."""
+
+    def at(version: str) -> None:
+        said = {"hmz-coganchor": version}
+        monkeypatch.setattr(importlib.metadata, "version", said.__getitem__)
+        binary.release.cache_clear()
+
+    yield at
+    binary.release.cache_clear()
+
+
+@pytest.fixture
+def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A checkout that has built nothing and has the module in it, on Linux on x86-64."""
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
+    root = tmp_path / "checkout"
+    module = root / "packages/hmz-coganchor/src/hmz/coganchor/binary.py"
+    monkeypatch.setattr(binary, "__file__", str(module))
+    # The suite has it name a stand-in.
+    setting(binary.VARIABLE, value="")
+    return root
+
+
+def _puts(path: Path) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+    return path
 
 
 @pytest.mark.parametrize(
@@ -99,52 +138,127 @@ def built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return program
 
 
-def test_without_the_variable_a_checkouts_own_build_is_found(
-    built: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("version", "release"),
+    [
+        ("0.6.0", "0.6.0"),
+        ("0.6.12", "0.6.12"),
+        ("0.6.0b1", "0.6.0-beta.1"),
+        ("1.10.0b12", "1.10.0-beta.12"),
+        ("0.0.0", "0.0.0"),
+    ],
+)
+def test_a_release_has_its_builds_among_the_programs_of_its_version(
+    checkout: Path, installed: Callable[[str], None], version: str, release: str
 ) -> None:
-    setting(binary.VARIABLE, value="")
-    target = Path(binary.__file__).resolve().parents[5] / "target"
-    builds = (target / "release/coganchor", target / "debug/coganchor")
+    """effects.yaml of envdriver and harnessdriver: `hmz/programs/*/bin/*/coganchor`."""
+    installed(version)
+    _puts(data() / "programs/0.5.9/bin/linux-x86_64/coganchor")
+    assert binary.found() is None
+    assert binary.shelf() == data() / "programs" / release / "bin"
 
-    assert binary.found() == next((one for one in builds if one.is_file()), None)
-    assert binary.found() != built
+    here = _puts(binary.shelf() / "linux-x86_64/coganchor")
+    other = _puts(binary.shelf() / "darwin-aarch64/coganchor")
+    assert binary.found() == binary.here() == here
+    assert binary.shipped("Linux", "amd64") == here
+    assert binary.shipped("Darwin", "arm64") == other
+    assert binary.shipped("Darwin", "x86_64") is None
+    assert binary.shipped("Linux", "riscv64") is None
+
+
+@pytest.mark.parametrize("said", [None, "", "data/of/no/root"])
+def test_the_programs_are_at_home_where_no_whole_path_says_otherwise(
+    checkout: Path,
+    installed: Callable[[str], None],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    said: str | None,
+) -> None:
+    installed("0.6.0")
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    if said is None:
+        monkeypatch.delenv("XDG_DATA_HOME")
+    else:
+        monkeypatch.setenv("XDG_DATA_HOME", said)
+    assert binary.found() is None
+    at = tmp_path / "home/.local/share/hmz/programs/0.6.0/bin/linux-x86_64/coganchor"
+    assert _puts(at) == binary.found()
+
+
+def test_the_setting_comes_before_a_release_and_that_before_the_checkout(
+    checkout: Path, installed: Callable[[str], None], tmp_path: Path
+) -> None:
+    installed("0.6.0")
+    debug = _puts(checkout / "target/debug/coganchor")
+    assert binary.found() == debug
+    release = _puts(checkout / "target/release/coganchor")
+    assert binary.found() == binary.shipped("Linux", "x86_64") == release
+    kept = _puts(binary.shelf() / "linux-x86_64/coganchor")
+    assert binary.found() == kept
+    mine = _puts(tmp_path / "mine")
+    setting(binary.VARIABLE, value=str(mine))
+    assert binary.found() == mine
+    # What is copied to another machine is the release's, whatever is named to run here.
+    assert binary.shipped("Linux", "x86_64") == kept
+
+
+def test_a_build_beside_the_module_is_none(
+    checkout: Path, installed: Callable[[str], None]
+) -> None:
+    """The wheel carries none: one there is what an earlier release left."""
+    installed("0.6.0")
+    _puts(Path(binary.__file__).parent / "bin/linux-x86_64/coganchor")
+    assert binary.found() is None
+    assert binary.shipped("Linux", "x86_64") is None
+
+
+def test_programs_nobody_may_look_at_are_none(
+    checkout: Path, installed: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Python 3.13's `Path` raises there, where later ones say that nothing is."""
+
+    def refuses(at: Path) -> bool:
+        if at.is_relative_to(checkout):
+            return False
+        raise PermissionError(13, "Permission denied", str(at))
+
+    installed("0.6.0")
+    monkeypatch.setattr(Path, "is_file", refuses)
+    assert binary.found() is None
+    assert binary.shipped("Darwin", "arm64") is None
 
 
 def test_here_is_the_build(built: Path) -> None:
     assert binary.here() == built
-    assert binary.shelf().name == "bin"
 
 
-def test_here_without_a_build_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(binary, "found", lambda: None)
-    with pytest.raises(FileNotFoundError, match="no coganchor is built"):
+@pytest.mark.parametrize(
+    ("version", "gives"),
+    [
+        ("0.6.0b1", "run `hmz update --programs`"),
+        ("0.0.0", "cargo build --locked -p coganchor"),
+    ],
+)
+def test_where_there_is_no_build_what_gives_one_is_said(
+    checkout: Path, installed: Callable[[str], None], version: str, gives: str
+) -> None:
+    installed(version)
+    with pytest.raises(FileNotFoundError, match="no coganchor is built") as why:
         binary.here()
+    for told in (str(why.value), needs(net=False)):
+        assert gives in told
+        assert "the setting coganchor" in told
 
 
-def test_a_machine_is_shipped_the_build_the_install_carries_for_it(
-    built: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+def test_where_the_release_has_none_the_checkouts_is_shipped(
+    checkout: Path, built: Path
 ) -> None:
-    other = tmp_path / "linux-aarch64"
-
-    def packaged(system: str, machine: str) -> Path | None:
-        return other if binary.named(system, machine) else None
-
-    monkeypatch.setattr(binary, "packaged", packaged)
-    # Whatever the variable names to run here.
-    assert binary.shipped("Linux", "amd64") == other
-    assert binary.shipped("Linux", "arm64") == other
-    assert binary.shipped("Linux", "riscv64") is None
-
-
-def test_where_the_install_carries_none_a_machine_like_this_one_is_shipped_this_ones(
-    built: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def packaged(system: str, machine: str) -> Path | None:
-        del system, machine
-        return None
-
-    monkeypatch.setattr(binary, "packaged", packaged)
+    """This machine's own to one like it, and one built for it to any other."""
     assert binary.shipped("Linux", "amd64") == built
+    assert binary.shipped("Linux", "arm64") is None
+    triple = "aarch64-unknown-linux-musl"
+    cross = _puts(checkout / "target" / triple / "release/coganchor")
+    assert binary.shipped("Linux", "arm64") == cross
 
 
 def test_a_build_is_named_by_the_start_of_its_sha256(built: Path) -> None:

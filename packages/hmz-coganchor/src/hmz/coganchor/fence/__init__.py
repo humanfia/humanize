@@ -1412,10 +1412,7 @@ def needs(*, net: bool, sandbox: str = "") -> str:
     from hmz.coganchor import binary
 
     if binary.found() is None:
-        return (
-            "a coganchor built for this machine: build coganchor/, or name a "
-            f"build in the setting {binary.VARIABLE}"
-        )
+        return f"a coganchor built for this machine: {binary.hint()}"
     if sys.platform == "darwin":
         return "Seatbelt, which a process already inside a sandbox cannot apply"
     asked = sandbox or chosen()
@@ -1477,7 +1474,9 @@ def _asked(
     from hmz.coganchor import binary, controller
 
     if binary.found() is None:
-        raise FileNotFoundError(errno.ENOENT, "no coganchor is built for this machine")
+        raise FileNotFoundError(
+            errno.ENOENT, f"no coganchor is built for this machine; {binary.hint()}"
+        )
     if policy is not None:
         # Every store of this caller's, judged by `coganchor` where the policy's links lead:
         # a grant through a link reaches a store that its name does not.

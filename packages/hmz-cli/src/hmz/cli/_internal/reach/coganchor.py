@@ -4,7 +4,8 @@ Said here again rather than asked of that package, which no command imports: onl
 never run. In order:
 
 1. The ``coganchor`` setting in ``settings.toml``, when it names an existing file.
-2. The build the `hmz-coganchor` wheel carries for this machine, under ``bin/<os>-<arch>/``.
+2. The build this release has for this machine, ``bin/<os>-<arch>/coganchor`` among its
+   programs: ``programs/<version>/`` in the data directory.
 3. This checkout's Cargo ``target/{release,debug}/coganchor`` when running from source.
 
 One on ``PATH`` is none of these. The daemon alone looks there, after these and after what is
@@ -13,16 +14,20 @@ beside its own program: it reaches other machines with it, and no fence of this 
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import platform
 import shutil
 from pathlib import Path
 
-__all__ = ["found", "of_the_daemon"]
+from hmz.cli._internal.reach import daemon
+
+__all__ = ["found", "gives", "of_the_daemon"]
 
 #: The setting naming a built `coganchor`, and the program's own name.
 _NAME = "coganchor"
+
+#: The version a checkout's packages say.
+_UNRELEASED = "0.0.0"
 
 #: The spellings `platform.machine()` gives for the two architectures there are builds for.
 _MACHINES = {
@@ -42,7 +47,7 @@ def found() -> Path | None:
         # Not `Path.is_file`, which raises on Python 3.13 where nobody may look.
         if os.path.isfile(path):  # noqa: PTH113
             return path
-    if (path := _packaged()) is not None:
+    if (path := _kept()) is not None:
         return path
     if (target := _target()) is not None:
         for profile in ("release", "debug"):
@@ -57,18 +62,21 @@ def of_the_daemon() -> Path | None:
     return Path(on_path) if on_path is not None else None
 
 
-def _packaged() -> Path | None:
-    """The build the wheel carries for this machine, if it is installed and carries one."""
+def gives() -> str:
+    """What puts one where :func:`found` looks, as a command to run."""
+    if daemon.version() == _UNRELEASED:
+        return f"build it in the checkout: cargo build --locked -p {_NAME}"
+    return "run `hmz update --programs`"
+
+
+def _kept() -> Path | None:
+    """The build this release has for this machine, if its programs are here."""
     system = platform.system().lower()
     machine = _MACHINES.get(platform.machine().lower())
     if system not in ("linux", "darwin") or machine is None:
         return None
-    wheel = importlib.util.find_spec("hmz.coganchor")
-    for held in (wheel and wheel.submodule_search_locations) or ():
-        path = Path(held) / "bin" / f"{system}-{machine}" / _NAME
-        if path.is_file():
-            return path
-    return None
+    path = daemon.programs() / "bin" / f"{system}-{machine}" / _NAME
+    return path if os.path.isfile(path) else None  # noqa: PTH113 -- as in `found`
 
 
 def _target() -> Path | None:
