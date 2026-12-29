@@ -8,21 +8,38 @@ added is one released, and the step that checks the files is run on files made u
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tarfile
 import tomllib
+import zipfile
+from functools import cache
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 import yaml
 
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+
 ROOT = Path(__file__).resolve().parents[2]
 
 SCRIPTS = ROOT / ".github/scripts"
+
+#: Found before a test's own `PATH` is set, which has none of what the suite is run with.
+JQ = shutil.which("jq")
+
+#: The steps that read or write what `hmz-cli` states of the programs.
+stating = pytest.mark.skipif(
+    sys.platform != "linux" or JQ is None,
+    reason="the steps run on Linux, with GNU's tools and jq",
+)
 
 _PROJECTS = [
     tomllib.loads(one.read_text())["project"]
@@ -45,23 +62,14 @@ VERSION, PEP440 = "1.2.0-beta.3", "1.2.0b3"
 
 UNIX = ("linux-x86_64", "linux-aarch64", "darwin-x86_64", "darwin-aarch64")
 
-#: What `packages/hmz-daemon/scripts/daemon_wheel.py` names the wheels of the programs the `daemon`
-#: job builds.
-DAEMONS = {
-    f"hmz_daemon-{PEP440}-py3-none-{platform}.whl"
-    for platform in (
-        "manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_1_x86_64",
-        "manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64",
-        "macosx_11_0_x86_64",
-        "macosx_11_0_arm64",
-    )
-}
-
-DISTRIBUTIONS = DAEMONS | {
+DISTRIBUTIONS = {
     f"{package.replace('-', '_')}-{PEP440}{suffix}"
-    for package in PACKAGES - {"hmz-daemon"}
+    for package in PACKAGES
     for suffix in ("-py3-none-any.whl", ".tar.gz")
 }
+
+#: The archives of `hmz-daemon` in a release, by the platform each is for.
+ARCHIVES = {platform: f"hmz-daemon-{VERSION}-{platform}.tar.gz" for platform in UNIX}
 
 ASSETS = {
     f"humanize-{VERSION}-macos-universal.dmg",
@@ -74,6 +82,7 @@ ASSETS = {
 }
 
 
+@cache
 def _jobs() -> dict[str, Any]:
     workflow = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())
     return cast("dict[str, Any]", workflow["jobs"])
@@ -106,11 +115,24 @@ def _named(script: str) -> set[str]:
     return set(named.split())
 
 
+#: The jobs that upload to PyPI, in their order: what `hmz` depends on, and `hmz`.
+UPLOADING = ("publish", "publish-hmz")
+
+
 def _uploads() -> list[dict[str, str]]:
     """The uploads to PyPI, in their order."""
-    return cast(
-        "list[dict[str, str]]", _jobs()["publish"]["strategy"]["matrix"]["include"]
-    )
+    return [
+        cast("dict[str, str]", upload)
+        for job in UPLOADING
+        for upload in _jobs()[job]["strategy"]["matrix"]["include"]
+    ]
+
+
+def _needs(job: str) -> set[str]:
+    """Every job that has ended well before this one starts."""
+    said = _jobs()[job].get("needs", [])
+    direct = {said} if isinstance(said, str) else set(cast("list[str]", said))
+    return direct.union(*(_needs(one) for one in direct))
 
 
 def test_every_package_is_uploaded_once_and_after_what_it_depends_on() -> None:
@@ -128,11 +150,50 @@ def test_every_package_is_uploaded_once_and_after_what_it_depends_on() -> None:
     assert _uploads()[-1]["packages"] == "hmz"
 
 
+def test_hmz_is_uploaded_once_the_release_it_fetches_from_is_published() -> None:
+    """An `hmz` installed before that would ask for files nobody can fetch yet."""
+    assert [one["packages"] for one in _uploads()].index("hmz") == len(_uploads()) - 1
+    (last,) = _jobs()["publish-hmz"]["strategy"]["matrix"]["include"]
+    assert last["packages"] == "hmz"
+    assert "release" in _needs("publish-hmz")
+    assert "publish" in _needs("release")
+    # And nothing is uploaded anywhere before every file of the release is there.
+    for job in (*UPLOADING, "release"):
+        assert "assemble" in _needs(job)
+
+
+def test_hmz_is_uploaded_with_the_checks_of_every_other_package() -> None:
+    first, last = (_jobs()[job] for job in UPLOADING)
+    assert first["steps"] == last["steps"]
+    for kept in ("environment", "permissions", "runs-on"):
+        assert first[kept] == last[kept]
+    # What PyPI's trusted publisher names.
+    assert first["environment"]["name"] == "pypi"
+
+
+def test_no_program_in_rust_is_a_package_of_python() -> None:
+    """A release has each program on GitHub, and PyPI has none of them."""
+    crates = {
+        tomllib.loads(one.read_text())["package"]["name"]
+        for one in (ROOT / "packages").glob("*/Cargo.toml")
+    }
+    assert {"coganchor", "hmz-connector", "hmz-daemon"} <= crates
+    assert not crates & PACKAGES
+    needed = [
+        line
+        for project in _PROJECTS
+        for extra in (
+            project.get("dependencies", []),
+            *project.get("optional-dependencies", {}).values(),
+        )
+        for line in extra
+    ]
+    assert not {re.split(r"[^\w-]", one)[0] for one in needed} & crates
+
+
 def test_every_package_is_built_and_pinned_to_the_release() -> None:
     script = _whole(_runs("build", "Build the wheels and the sdists"))
-    # The daemon's wheels are of programs already built, and no sdist could hold one.
-    assert _named(script) == PACKAGES - {"hmz-daemon"}
-    assert "packages/hmz-daemon/scripts/daemon_wheel.py" in script
+    assert _named(script) == PACKAGES
     assert ".github/scripts/release-stamp.py" in script
     stamp = (SCRIPTS / "release-stamp.py").read_text()
     (first_party,) = re.findall(r"first_party = \{([^}]*)\}", stamp)
@@ -245,6 +306,8 @@ def test_a_linux_program_is_checked_before_it_is_kept(
         made.mkdir(parents=True)
     for told in (manifest, Path("Cargo.lock")):
         (tmp_path / told).write_text((ROOT / told).read_text())
+    if program == "hmz-daemon":
+        _coganchors(tmp_path)
     (scripts / "release-build.sh").symlink_to(SCRIPTS / "release-build.sh")
     for tool, does in (
         (
@@ -287,11 +350,47 @@ echo it > "target/$TARGET/release/{program}\"""",
         assert f'name = "{program}"\nversion = "{VERSION}"\n' in told.read_text()
     held = {one.relative_to(kept).as_posix() for one in kept.rglob("*.*")}
     held |= {one.relative_to(kept).as_posix() for one in kept.rglob("coganchor/*/*")}
+    tarball = f"{job}-dist/{program}-{VERSION}-linux-x86_64.tar.gz"
     if program == "coganchor":
         assert held == ({"coganchor/linux-x86_64/coganchor"} if passes else set())
     else:
-        tarball = f"{job}-dist/{program}-{VERSION}-linux-x86_64.tar.gz"
         assert held == ({tarball} if passes else set())
+    if program == "hmz-daemon" and passes:
+        with tarfile.open(kept / tarball) as read:
+            packed = {
+                one.name: (one.mode, cast("io.BytesIO", read.extractfile(one)).read())
+                for one in read
+            }
+        # Nothing else: a `coganchor` beside `hmz-daemon` would be taken for this machine's,
+        # and leave it none to put on a machine of another platform.
+        assert packed == {
+            "hmz-daemon": (0o755, b"it\n"),
+            **{
+                f"bin/{platform}/coganchor": (0o755, platform.encode())
+                for platform in UNIX
+            },
+        }
+
+
+def _coganchors(at: Path, platforms: Iterable[str] = UNIX) -> None:
+    """The builds of `coganchor` as the `daemon` job downloads them, which keeps no mode."""
+    for platform in platforms:
+        built = at / "coganchors" / platform / "coganchor"
+        built.parent.mkdir(parents=True)
+        built.write_text(platform)
+        built.chmod(0o644)
+
+
+def test_the_daemon_is_packed_with_what_the_coganchor_job_built() -> None:
+    assert "coganchor" in _needs("daemon")
+    (download,) = (
+        one["with"]
+        for one in _jobs()["daemon"]["steps"]
+        if "download-artifact" in one.get("uses", "")
+    )
+    assert download["pattern"] == "coganchor-*"
+    assert download["merge-multiple"] is True
+    assert download["path"] == "coganchors/"
 
 
 #: What `nm` says of a program's allocator: musl's own, the one Zig puts in its place from 0.16
@@ -364,19 +463,219 @@ def test_the_programs_attested_are_the_ones_the_guide_says() -> None:
     assert set(re.findall(r"`([\w-]+)`", said)) == attested
 
 
+def _states(archives: Mapping[str, bytes], version: str = VERSION) -> str:
+    """What `programs.json` is to say of these archives of `hmz-daemon`, by platform."""
+    return json.dumps(
+        {
+            "version": version,
+            "sha256": {
+                platform: hashlib.sha256(held).hexdigest()
+                for platform, held in archives.items()
+            },
+        }
+    )
+
+
+#: Where `hmz-cli` says which programs are its release's, in its wheel.
+PROGRAMS = "hmz/cli/programs.json"
+
+
+class _Directory(tarfile.TarInfo):
+    """A directory as uv writes one, whose name ends in no `/`, and which `tar -t` lists so."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(name)
+        self.type, self.mode = tarfile.DIRTYPE, 0o755
+
+    def get_info(self) -> Mapping[str, str | int | bytes | Mapping[str, str]]:
+        return {**super().get_info(), "name": self.name}
+
+
+def _distributions(
+    at: Path, names: Iterable[str], held: Mapping[str, Mapping[str, str]]
+) -> None:
+    """Writes these wheels and sdists, each with a module, and with what is `held` by its name."""
+    at.mkdir()
+    for name in names:
+        files = {"hmz/a_module.py": "", **held.get(name, {})}
+        if name.endswith(".whl"):
+            with zipfile.ZipFile(at / name, "w") as wheel:
+                for path, text in files.items():
+                    wheel.writestr(path, text)
+            continue
+        with tarfile.open(at / name, "w:gz") as sdist:
+            sdist.addfile(
+                _Directory(f"{name.removesuffix('.tar.gz')}/src/hmz/coganchor")
+            )
+            for path, text in files.items():
+                member = tarfile.TarInfo(f"{name.removesuffix('.tar.gz')}/src/{path}")
+                member.size = len(text.encode())
+                sdist.addfile(member, io.BytesIO(text.encode()))
+
+
+CLI = f"hmz_cli-{PEP440}-py3-none-any.whl"
+
+#: What stands for each archive of `hmz-daemon` in these tests.
+PACKED = {platform: name.encode() for platform, name in ARCHIVES.items()}
+
+
+def _with_jq(first: str = "") -> str:
+    """The `PATH` of a step that runs `jq`, with `first` before all else on it."""
+    assert JQ is not None
+    return f"{first}:{os.environ['PATH']}:{Path(JQ).parent}".removeprefix(":")
+
+
+@stating
+class TestThePrograms:
+    """`hmz-cli` states the programs of its release, and no package carries one."""
+
+    def _run(self, at: Path, step: str) -> subprocess.CompletedProcess[str]:
+        if not (at / "daemons").exists():
+            (at / "daemons").mkdir()
+            for platform, name in ARCHIVES.items():
+                (at / "daemons" / name).write_bytes(PACKED[platform])
+        return subprocess.run(
+            ["bash", "-e", "-c", _runs("build", step)],
+            cwd=at,
+            env={
+                **os.environ,
+                "PATH": _with_jq(str(at / "bin")),
+                "VERSION": VERSION,
+                "PEP440": PEP440,
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+
+    def _builds(self, at: Path) -> subprocess.CompletedProcess[str]:
+        """The step that builds, with a `uv` that writes down what `hmz-cli` states as it does."""
+        (at / ".github").symlink_to(ROOT / ".github")
+        for one in (ROOT / "packages").glob("*/pyproject.toml"):
+            package = at / one.parent.relative_to(ROOT)
+            package.mkdir(parents=True)
+            (package / one.name).write_text(one.read_text())
+        (at / "packages/hmz-cli/src/hmz/cli").mkdir(parents=True)
+        (at / "bin").mkdir()
+        (at / "bin/uv").write_text(
+            '#!/bin/sh\ncat "packages/hmz-cli/src/$STATED" >>"built-$3" || exit 1\n'
+            'echo "$@" >>built\n'.replace("$STATED", PROGRAMS)
+        )
+        (at / "bin/uv").chmod(0o755)
+        return self._run(at, "Build the wheels and the sdists")
+
+    def test_hmz_cli_is_built_with_the_sha256_of_each_archive(
+        self, tmp_path: Path
+    ) -> None:
+        done = self._builds(tmp_path)
+        assert done.returncode == 0, done.stdout + done.stderr
+        stated = json.loads((tmp_path / "built-hmz-cli").read_text())
+        assert stated == json.loads(_states(PACKED))
+        built = {
+            line.split()[2] for line in (tmp_path / "built").read_text().splitlines()
+        }
+        assert built == PACKAGES
+
+    @pytest.mark.parametrize("missing", UNIX)
+    def test_nothing_is_built_without_an_archive_of_every_platform(
+        self, tmp_path: Path, missing: str
+    ) -> None:
+        (tmp_path / "daemons").mkdir()
+        for platform, name in ARCHIVES.items():
+            if platform != missing:
+                (tmp_path / "daemons" / name).write_bytes(PACKED[platform])
+        assert self._builds(tmp_path).returncode != 0
+        assert not (tmp_path / "built").exists()
+
+    def test_a_checkout_states_no_programs_and_git_keeps_none(self) -> None:
+        stated = f"packages/hmz-cli/src/{PROGRAMS}"
+        assert not (ROOT / stated).exists()
+        ignored = subprocess.run(
+            ["git", "check-ignore", "-q", "--no-index", stated],
+            cwd=ROOT,
+            timeout=30,
+            check=False,
+        )
+        assert ignored.returncode == 0
+
+    def _looks(
+        self, at: Path, held: Mapping[str, Mapping[str, str]]
+    ) -> subprocess.CompletedProcess[str]:
+        (at / ".github").symlink_to(ROOT / ".github")
+        _distributions(at / "dist", DISTRIBUTIONS, held)
+        return self._run(
+            at, "The programs are stated by hmz-cli, and are in no package"
+        )
+
+    def test_the_wheel_of_hmz_cli_alone_states_them(self, tmp_path: Path) -> None:
+        sdist = f"hmz_cli-{PEP440}.tar.gz"
+        states = {PROGRAMS: _states(PACKED)}
+        done = self._looks(tmp_path, {CLI: states, sdist: states})
+        assert done.returncode == 0, done.stdout + done.stderr
+
+    @pytest.mark.parametrize(
+        "held",
+        [
+            {},
+            {CLI: {PROGRAMS: _states({**PACKED, "linux-x86_64": b"another"})}},
+            {CLI: {PROGRAMS: _states(PACKED, version=PEP440)}},
+            {
+                CLI: {PROGRAMS: _states(PACKED)},
+                f"hmz_sdk-{PEP440}-py3-none-any.whl": {PROGRAMS: _states(PACKED)},
+            },
+            *(
+                {CLI: {PROGRAMS: _states(PACKED)}, package: {program: "a program"}}
+                for package in (
+                    f"hmz_coganchor-{PEP440}-py3-none-any.whl",
+                    f"hmz_coganchor-{PEP440}.tar.gz",
+                )
+                for program in (
+                    "hmz/coganchor/bin/linux-x86_64/coganchor",
+                    "hmz/hmz-daemon",
+                )
+            ),
+        ],
+        ids=[
+            "not stated",
+            "of another archive",
+            "of another version",
+            "stated twice",
+            "coganchor in a wheel",
+            "hmz-daemon in a wheel",
+            "coganchor in an sdist",
+            "hmz-daemon in an sdist",
+        ],
+    )
+    def test_anything_else_is_refused(
+        self, tmp_path: Path, held: dict[str, dict[str, str]]
+    ) -> None:
+        done = self._looks(tmp_path, held)
+        assert done.returncode == 1
+        assert "::error::" in done.stdout
+
+
 def _checked(
-    tmp_path: Path, dist: set[str], assets: set[str]
+    tmp_path: Path, dist: set[str], assets: set[str], changed: str = ""
 ) -> subprocess.CompletedProcess[str]:
-    """The step that checks a release's files, run where these are the ones built."""
-    for kind, names in (("dist", dist), ("release", assets)):
-        (tmp_path / kind).mkdir()
-        for name in names:
-            (tmp_path / kind / name).write_text(name)
+    """The step that checks a release's files, run where these are the ones built.
+
+    `changed` is an archive that is another than the one `hmz-cli` states.
+    """
+    _distributions(tmp_path / "dist", dist, {CLI: {PROGRAMS: _states(PACKED)}})
+    (tmp_path / "release").mkdir()
+    for name in assets:
+        (tmp_path / "release" / name).write_text(name + "!" * (name == changed))
     (tmp_path / ".github").symlink_to(ROOT / ".github")
     return subprocess.run(
         ["bash", "-e", "-c", _runs("assemble", "The release's files")],
         cwd=tmp_path,
-        env={**os.environ, "VERSION": VERSION, "PEP440": PEP440},
+        env={
+            **os.environ,
+            "PATH": _with_jq(),
+            "VERSION": VERSION,
+            "PEP440": PEP440,
+        },
         capture_output=True,
         text=True,
         timeout=30,
@@ -384,35 +683,49 @@ def _checked(
     )
 
 
-@pytest.mark.skipif(
-    sys.platform != "linux", reason="the step runs on Linux, with GNU's tools"
-)
+@stating
 class TestTheFilesOfARelease:
     def test_all_of_them_pass_and_are_listed_by_what_they_hold(
         self, tmp_path: Path
     ) -> None:
         checked = _checked(tmp_path, DISTRIBUTIONS, ASSETS)
         assert checked.returncode == 0, checked.stdout + checked.stderr
-        listed = (tmp_path / "dist.sha256").read_text().splitlines()
-        assert {line.split("  ")[1] for line in listed} == DISTRIBUTIONS
+        for listed, names in (("dist", DISTRIBUTIONS), ("release", ASSETS)):
+            lines = (tmp_path / f"{listed}.sha256").read_text().splitlines()
+            assert {line.split("  ")[1] for line in lines} == names
 
-    @pytest.mark.parametrize("missing", sorted(DAEMONS))
-    def test_a_release_without_a_daemon_for_a_platform_is_refused(
+    @pytest.mark.parametrize("missing", sorted(DISTRIBUTIONS))
+    def test_a_release_without_a_distribution_is_refused(
         self, tmp_path: Path, missing: str
     ) -> None:
         checked = _checked(tmp_path, DISTRIBUTIONS - {missing}, ASSETS)
         assert checked.returncode == 1
         assert "::error::The Python distributions are not exactly" in checked.stdout
 
-    def test_a_daemon_with_no_program_in_it_is_refused(self, tmp_path: Path) -> None:
-        empty = f"hmz_daemon-{PEP440}-py3-none-any.whl"
-        assert _checked(tmp_path, DISTRIBUTIONS | {empty}, ASSETS).returncode == 1
+    def test_a_wheel_of_the_daemon_is_refused(self, tmp_path: Path) -> None:
+        wheel = f"hmz_daemon-{PEP440}-py3-none-any.whl"
+        assert _checked(tmp_path, DISTRIBUTIONS | {wheel}, ASSETS).returncode == 1
 
-    def test_a_release_without_a_program_s_tarball_is_refused(
-        self, tmp_path: Path
+    @pytest.mark.parametrize("missing", sorted(ASSETS))
+    def test_a_release_without_one_of_its_files_is_refused(
+        self, tmp_path: Path, missing: str
     ) -> None:
-        missing = f"hmz-daemon-{VERSION}-linux-aarch64.tar.gz"
-        assert _checked(tmp_path, DISTRIBUTIONS, ASSETS - {missing}).returncode == 1
+        checked = _checked(tmp_path, DISTRIBUTIONS, ASSETS - {missing})
+        assert checked.returncode == 1
+        assert "::error::The apps are not exactly" in checked.stdout
+
+    def test_a_coganchor_of_its_own_is_refused(self, tmp_path: Path) -> None:
+        """Each is in the archive of `hmz-daemon`, for every platform."""
+        extra = f"coganchor-{VERSION}-linux-x86_64.tar.gz"
+        assert _checked(tmp_path, DISTRIBUTIONS, ASSETS | {extra}).returncode == 1
+
+    @pytest.mark.parametrize("platform", UNIX)
+    def test_an_archive_hmz_would_refuse_is_in_no_release(
+        self, tmp_path: Path, platform: str
+    ) -> None:
+        checked = _checked(tmp_path, DISTRIBUTIONS, ASSETS, changed=ARCHIVES[platform])
+        assert checked.returncode == 1
+        assert "::error::hmz-cli does not state" in checked.stdout
 
 
 @pytest.mark.skipif(

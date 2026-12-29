@@ -1,0 +1,214 @@
+"""Humanize as a release installs it: `hmz` from its wheels, and its programs from their archive.
+
+No wheel carries a program. `hmz-daemon` is in the archive of a GitHub release, with the
+`coganchor` of every platform under its `bin/`, and the archive is unpacked into the directory
+the programs of that version are in, `${XDG_DATA_HOME}/hmz/programs/<version>/`. The archive here
+is the one `.github/scripts/release-build.sh` packs, of this checkout's own builds.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import platform
+import shutil
+import site
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, NamedTuple
+
+import pytest
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+#: Found before a test's own `PATH` is set, which has none of what the suite is run with.
+UV = shutil.which("uv")
+pytestmark = pytest.mark.skipif(
+    UV is None, reason="uv, which builds wheels, is not on PATH"
+)
+
+ROOT = Path(__file__).resolve().parents[2]
+BUILT = ROOT / "target/debug"
+
+#: The version a checkout's packages and programs say.
+VERSION = "0.0.0"
+
+PLATFORMS = ("linux-x86_64", "linux-aarch64", "darwin-x86_64", "darwin-aarch64")
+HERE = (
+    f"{platform.system().lower()}-"
+    f"{ {'arm64': 'aarch64', 'amd64': 'x86_64'}.get(platform.machine(), platform.machine()) }"
+)
+
+
+def _built(name: str) -> Path:
+    """A program this checkout has built, or a skip; CI builds them, so there it is a fault."""
+    path = BUILT / name
+    if not path.is_file():
+        assert os.environ.get("GITHUB_ACTIONS") != "true", f"{path} is not built"
+        pytest.skip(f"{path} is not built")
+    return path
+
+
+@pytest.fixture(scope="module")
+def archive(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The archive of `hmz-daemon` for this machine, as the release packs what is built."""
+    at = tmp_path_factory.mktemp("packed")
+    daemon, coganchor = _built("hmz-daemon"), _built("coganchor")
+    for one in (Path("Cargo.lock"), Path("packages/hmz-daemon/Cargo.toml")):
+        (at / one).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(ROOT / one, at / one)
+    for one in PLATFORMS:
+        build = at / "coganchors" / one / "coganchor"
+        build.parent.mkdir(parents=True)
+        if one == HERE:
+            build.symlink_to(coganchor)
+        else:
+            build.write_text(f"the coganchor of {one}\n")
+    # A `cargo` that has built it already.
+    cargo = at / "tools/cargo"
+    cargo.parent.mkdir()
+    cargo.write_text(
+        "#!/bin/sh\n"
+        'mkdir -p "target/$TARGET/release"\n'
+        f"cp '{daemon}' \"target/$TARGET/release/hmz-daemon\"\n"
+    )
+    cargo.chmod(0o755)
+    subprocess.run(
+        [str(ROOT / ".github/scripts/release-build.sh"), "program", "hmz-daemon"],
+        cwd=at,
+        env={
+            **os.environ,
+            "PATH": f"{cargo.parent}:{os.environ['PATH']}",
+            # Not Linux's, which holds the program to what only a release's build is.
+            "RUNNER_OS": "macOS",
+            "RUNNER_TEMP": str(at / "temp"),
+            "VERSION": VERSION,
+            "TARGET": "here",
+            "PLATFORM": HERE,
+        },
+        check=True,
+        capture_output=True,
+        timeout=120,
+    )
+    # A debug build is hundreds of megabytes, and is in the archive now.
+    shutil.rmtree(at / "target")
+    return at / f"temp/daemon-dist/hmz-daemon-{VERSION}-{HERE}.tar.gz"
+
+
+@pytest.fixture(scope="module")
+def environment(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """An environment `hmz` is installed in from its wheels, offline."""
+    at = tmp_path_factory.mktemp("installed")
+    dist = at / "dist"
+
+    def runs(*argv: str) -> None:
+        assert UV is not None
+        subprocess.run([UV, *argv], check=True, capture_output=True, timeout=300)
+
+    runs(
+        *("build", "--all-packages", "--wheel", "--no-sources"),
+        *("--out-dir", str(dist), str(ROOT)),
+    )
+    env = at / "env"
+    runs("venv", "--python", sys.executable, str(env))
+    runs(
+        *("pip", "install", "--python", str(env), "--no-index"),
+        *("--find-links", str(dist), "--no-deps"),
+        *("hmz", "hmz-cli", "hmz-sdk", "hmz-drivers", "hmz-flowrt", "hmz-coganchor"),
+    )
+    # What they need of others is this interpreter's: only Humanize's own is under test.
+    (packages,) = env.glob("lib/python*/site-packages")
+    theirs = "\n".join(site.getsitepackages())
+    (packages / "theirs.pth").write_text(f"{theirs}\n")
+    return env
+
+
+class Installed(NamedTuple):
+    """`hmz` in an environment of its own, and where the programs of its version are."""
+
+    env: Path
+    programs: Path
+
+    def ran(self, *argv: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(self.env / "bin/hmz"), *argv],
+            # As a login shell of a uv tool has it: nothing of the environment on `PATH`.
+            env={**os.environ, "PATH": "/usr/bin:/bin"},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+
+    def status(self) -> dict[str, Any]:
+        return json.loads(self.ran("ctl", "status", "--json").stdout)
+
+
+@pytest.fixture
+def installed(environment: Path, archive: Path) -> Iterator[Installed]:
+    """Both, the archive unpacked as `tar -xzf` does; its daemon is stopped after the test."""
+    programs = Path(os.environ["XDG_DATA_HOME"], "hmz/programs", VERSION)
+    programs.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["tar", "-xzf", str(archive), "-C", str(programs)], check=True, timeout=60
+    )
+    there = Installed(environment, programs)
+    try:
+        yield there
+    finally:
+        there.ran("ctl", "stop")
+
+
+def test_the_archive_holds_the_daemon_and_every_coganchor(archive: Path) -> None:
+    with tarfile.open(archive) as read:
+        held = {one.name: one.mode for one in read}
+    assert held == dict.fromkeys(
+        ("hmz-daemon", *(f"bin/{one}/coganchor" for one in PLATFORMS)), 0o755
+    )
+
+
+def test_the_wheels_bring_no_program(environment: Path) -> None:
+    programs = {"hmz-daemon", "hmz-connector", "coganchor"}
+    found = [
+        one for one in environment.rglob("*") if one.name in programs and one.is_file()
+    ]
+    assert found == []
+    # Where it was, `hmz ctl` was a command of `hmz-daemon`'s; now it is one of `hmz` itself.
+    asked = subprocess.run(
+        [str(environment / "bin/hmz"), "ctl", "--help"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert (asked.returncode, asked.stderr) == (0, "")
+    assert "hmz ctl" in asked.stdout
+
+
+def test_hmz_starts_the_daemon_of_the_archive_unpacked(installed: Installed) -> None:
+    # REQ-CLI-016, REQ-DAEMON-015, REQ-DAEMON-018
+    held = json.loads(installed.ran("version", "--json").stdout)["packages"]
+    assert {"hmz-drivers", "hmz-flowrt", "hmz-coganchor"} <= set(held)
+    assert "hmz-daemon" not in held
+    assert not installed.status()["running"]
+
+    # A client that needs the daemon starts it, detached.
+    doctor = json.loads(installed.ran("doctor", "--json").stdout)
+    (controller,) = (one for one in doctor["checks"] if one["name"] == "controller")
+    assert controller["status"] == "ok", controller
+    status = installed.status()
+    assert status["running"]
+    if sys.platform == "linux":
+        running = Path(f"/proc/{status['pid']}/exe").resolve()
+        assert running == (installed.programs / "hmz-daemon").resolve()
+
+    assert installed.ran("ctl", "stop").returncode == 0
+    until = time.monotonic() + 10
+    while installed.status()["running"] and time.monotonic() < until:
+        time.sleep(0.05)
+    assert installed.ran("ctl", "status").returncode == 3

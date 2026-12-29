@@ -26,7 +26,7 @@ changed:
 | `packages/hmz-web/vendor/` or `packages/hmz-web/package.json` | in `packages/hmz-web/`: `pnpm install && pnpm build`, and commit what it wrote to `packages/hmz-web/src/hmz/web/static/vendor/` |
 | `docs/` | in it: `pnpm check:pictures && pnpm check:words && pnpm build && pnpm check:anchors && pnpm check:phone` |
 | `Cargo.lock`, `uv.lock`, `build-dmg.py.lock` or `deny.toml` | `.github/scripts/dependencies.sh`, which fetches [cargo-deny](ci.md#dependencies) on Linux and wants it installed elsewhere |
-| packaging or `README.md` | `uv build --package <name> --no-sources` for the package, then `uvx twine check --strict dist/*`; for `hmz-daemon`, [its wheel](releasing.md#hmz-daemon-s-wheels) |
+| packaging or `README.md` | `uv build --package <name> --no-sources` for the package, then `uvx twine check --strict dist/*`; for `hmz-daemon`, [its archive](releasing.md#programs) |
 | a path an end-to-end test covers | that one file, such as `uv run pytest tests/e2e/test_flows_ralph.py` |
 
 `cargo test` reaches no Humanize that runs on your machine: the tests of each crate start what they

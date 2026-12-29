@@ -23,7 +23,7 @@
 # say, ends it.
 set -euo pipefail
 
-packages=(hmz hmz-flowrt hmz-coganchor hmz-drivers hmz-daemon hmz-cli hmz-tui hmz-sdk hmz-web)
+packages=(hmz hmz-flowrt hmz-coganchor hmz-drivers hmz-cli hmz-tui hmz-sdk hmz-web)
 
 conventional='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\(([^()]+)\))?(!)?: (.+)$'
 

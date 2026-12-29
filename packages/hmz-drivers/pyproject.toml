@@ -10,11 +10,11 @@ requires-python = ">=3.13"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
-    # 0.5.0-beta.1 had the drivers in `hmz-daemon`. pip upgrades what is depended on first, so
-    # the old one is gone, its files with it, before these are put in the same places.
-    "hmz-daemon",
     "hmz-flowrt",
     "hmz-coganchor",
+    # Not for a driver: `hmz-daemon`, which is no package of Python, reads the times a person
+    # gives with it, on the Python that has the drivers.
+    "dateparser>=1.4.3",
     "json5>=0.12",
     "packaging>=26.2",
     "psutil>=7.2.2",

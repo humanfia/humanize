@@ -12,7 +12,6 @@ members = [
     "hmz",
     "hmz-cli",
     "hmz-coganchor",
-    "hmz-daemon",
     "hmz-drivers",
     "hmz-flowrt",
     "hmz-sdk",
@@ -889,7 +888,6 @@ source = { editable = "packages/hmz" }
 dependencies = [
     { name = "hmz-cli" },
     { name = "hmz-coganchor" },
-    { name = "hmz-daemon" },
     { name = "hmz-drivers" },
 ]
 
@@ -920,7 +918,6 @@ requires-dist = [
     { name = "hmz", extras = ["tui", "web", "dsh", "kimi", "litellm"], marker = "extra == 'all'", editable = "packages/hmz" },
     { name = "hmz-cli", editable = "packages/hmz-cli" },
     { name = "hmz-coganchor", editable = "packages/hmz-coganchor" },
-    { name = "hmz-daemon", editable = "packages/hmz-daemon" },
     { name = "hmz-drivers", editable = "packages/hmz-drivers" },
     { name = "hmz-drivers", extras = ["dsh"], marker = "extra == 'dsh'", editable = "packages/hmz-drivers" },
     { name = "hmz-drivers", extras = ["kimi"], marker = "extra == 'kimi'", editable = "packages/hmz-drivers" },
@@ -989,44 +986,12 @@ requires-dist = [
 ]
 
 [[package]]
-name = "hmz-daemon"
-version = "0.0.0"
-source = { editable = "packages/hmz-daemon" }
-dependencies = [
-    { name = "dateparser" },
-    { name = "hmz-coganchor" },
-    { name = "hmz-flowrt" },
-]
-
-[package.optional-dependencies]
-dsh = [
-    { name = "hmz-drivers", extra = ["dsh"] },
-]
-kimi = [
-    { name = "hmz-drivers", extra = ["kimi"] },
-]
-litellm = [
-    { name = "hmz-drivers", extra = ["litellm"] },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "dateparser", specifier = ">=1.4.3" },
-    { name = "hmz-coganchor", editable = "packages/hmz-coganchor" },
-    { name = "hmz-drivers", extras = ["dsh"], marker = "extra == 'dsh'", editable = "packages/hmz-drivers" },
-    { name = "hmz-drivers", extras = ["kimi"], marker = "extra == 'kimi'", editable = "packages/hmz-drivers" },
-    { name = "hmz-drivers", extras = ["litellm"], marker = "extra == 'litellm'", editable = "packages/hmz-drivers" },
-    { name = "hmz-flowrt", editable = "packages/hmz-flowrt" },
-]
-provides-extras = ["dsh", "kimi", "litellm"]
-
-[[package]]
 name = "hmz-drivers"
 version = "0.0.0"
 source = { editable = "packages/hmz-drivers" }
 dependencies = [
+    { name = "dateparser" },
     { name = "hmz-coganchor" },
-    { name = "hmz-daemon" },
     { name = "hmz-flowrt" },
     { name = "json5" },
     { name = "packaging" },
@@ -1054,9 +1019,9 @@ litellm = [
 [package.metadata]
 requires-dist = [
     { name = "boto3", marker = "extra == 'litellm'", specifier = ">=1.43.1,<2" },
+    { name = "dateparser", specifier = ">=1.4.3" },
     { name = "deepseek-harness-sdk", marker = "extra == 'dsh'", specifier = ">=0.2.3a3,<0.2.4" },
     { name = "hmz-coganchor", editable = "packages/hmz-coganchor" },
-    { name = "hmz-daemon", editable = "packages/hmz-daemon" },
     { name = "hmz-flowrt", editable = "packages/hmz-flowrt" },
     { name = "json5", specifier = ">=0.12" },
     { name = "litellm", marker = "extra == 'litellm'", specifier = ">=1.105" },
