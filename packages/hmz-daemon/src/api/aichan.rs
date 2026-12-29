@@ -233,7 +233,9 @@ async fn rename(ask: Ask) -> RpcResult {
     }
     let mut said = Entry::new();
     said.insert("title".into(), json!(title));
-    let changed = aichan::kept(&ask.app).changed(store::text(&one, "slot"), said);
+    let kept = aichan::kept(&ask.app);
+    // It waits for whatever else is written of any conversation, one being forgotten among them.
+    let changed = workspace::aside(move || kept.changed(store::text(&one, "slot"), said)).await?;
     changed.map_err(|why| RpcError::internal(format!("It cannot be renamed: {why:#}.")))?;
     Ok(json!({}))
 }
@@ -256,7 +258,10 @@ async fn forget(ask: Ask) -> RpcResult {
     if host.as_ref().is_some_and(|one| !ask.app.hosts.closes(one)) {
         return Err(unforgotten("the daemon is going".to_owned()));
     }
-    let forgot = aichan::kept(&ask.app).forgot(store::text(&one, "slot"), &record);
+    let (kept, slot) = (aichan::kept(&ask.app), store::text(&one, "slot").to_owned());
+    // With the directory it worked in, which may hold much.
+    let forgot = workspace::aside(move || kept.forgot(&slot, &record)).await;
+    let forgot = forgot.and_then(|done| done.map_err(|why| unforgotten(format!("{why:#}"))));
     match (forgot, host) {
         (Ok(()), Some(host)) => host.stop(),
         // Its runner may have dialled since it was looked for, and been taken up for what was
@@ -270,7 +275,7 @@ async fn forget(ask: Ask) -> RpcResult {
             if let Some(host) = host {
                 host.stays();
             }
-            return Err(unforgotten(format!("{why:#}")));
+            return Err(why);
         }
     }
     Ok(json!({}))

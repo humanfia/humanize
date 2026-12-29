@@ -11,6 +11,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use chatting::{Chat, Home, eventually, refused};
+use common::RpcClient;
 use common::partial::Partial;
 use common::processes::is_there;
 
@@ -826,6 +827,90 @@ fn req_daemon_001_chats_are_listed_renamed_and_archived() {
             assert_eq!(refused(&said), none, "{method}");
         }
     }
+}
+
+/// Sends a call whose answer is read later.
+fn sends(client: &mut RpcClient, method: &str, params: Value) {
+    let sent = json!({"jsonrpc": "2.0", "id": 77, "method": method, "params": params});
+    client.send_raw(&sent.to_string());
+}
+
+/// openrpc.json `chat.archive`, `chat.unarchive`, `chat.delete`: what is asked of a chat while an
+/// earlier call still waits to write its record is done after it, and is not lost.
+#[test]
+fn what_is_asked_of_a_chat_is_done_in_the_order_asked() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let record = home.record(&chat);
+    let (mut one, mut two) = (home.client(), home.client());
+    let mut both = |first: (&str, Value), then: &str| {
+        let held = std::fs::File::open(record.join("chat.jsonl")).unwrap();
+        held.lock().unwrap();
+        sends(&mut one, first.0, first.1);
+        home.awaits_a_lock();
+        sends(&mut two, then, json!({ "chat": chat }));
+        // Long enough for it to be done ahead, were it not to wait.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        held.unlock().unwrap();
+        [one.read_json(), two.read_json()]
+    };
+    let [archived, unarchived] = both(("chat.archive", json!({ "chat": chat })), "chat.unarchive");
+    assert_eq!(archived["result"]["archived"], json!(true), "{archived}");
+    assert_eq!(unarchived["result"]["archived"], json!(false));
+    assert_eq!(home.get(&chat)["archived"], json!(false));
+
+    let title = json!({"chat": chat, "title": "Another"});
+    let [renamed, deleted] = both(("chat.rename", title), "chat.delete");
+    assert_eq!(renamed["result"]["title"], json!("Another"), "{renamed}");
+    assert_eq!(deleted["result"], json!({}), "{deleted}");
+    assert!(!record.exists());
+}
+
+/// REQ-DAEMON-022: a chat asked to be deleted while an earlier call waits to write its record is
+/// left as it is, where that is given up meanwhile.
+#[test]
+fn req_daemon_022_a_chat_whose_deletion_is_given_up_is_kept() {
+    let home = Home::new();
+    let chat = home.had(&["echo one"]);
+    let record = home.record(&chat);
+    let (mut one, mut two) = (home.client(), home.client());
+    let held = std::fs::File::open(record.join("chat.jsonl")).unwrap();
+    held.lock().unwrap();
+    sends(&mut one, "chat.archive", json!({ "chat": chat }));
+    home.awaits_a_lock();
+    sends(&mut two, "chat.delete", json!({ "chat": chat }));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let gives_up = json!({"jsonrpc": "2.0", "method": "session.cancel", "params": {"id": 77}});
+    two.send_raw(&gives_up.to_string());
+    assert_eq!(refused(&two.read_json()).0, -32800);
+    held.unlock().unwrap();
+    assert_eq!(one.read_json()["result"]["archived"], json!(true));
+    assert!(record.exists());
+}
+
+/// openrpc.json `chat.rename`: whoever else writes a chat's record is waited for, which one that has
+/// stopped does for long, and nobody else waits with it.
+#[test]
+fn a_chat_whose_record_another_holds_keeps_nobody_waiting() {
+    let mut home = Home::new();
+    let chat = home.had(&["echo one"]);
+    home.serves_on_one_thread();
+    let written = home.written(&chat).len();
+    let mut client = home.client();
+    let at = home.record(&chat).join("chat.jsonl");
+    let held = std::fs::File::open(at).unwrap();
+    held.lock().unwrap();
+    let given = json!({"chat": chat, "title": "Another"});
+    sends(&mut client, "chat.rename", given);
+    home.awaits_a_lock();
+    let (served, other) = home.is_served();
+    let waited = home.written(&chat).len() == written;
+    held.unlock().unwrap();
+    other.join().unwrap();
+    assert!(served, "nobody else is served");
+    assert!(waited, "it did not wait");
+    assert_eq!(client.read_json()["result"]["title"], json!("Another"));
+    assert_eq!(home.get(&chat)["title"], json!("Another"));
 }
 
 /// REQ-DAEMON-037: a chat with no target to be backed up to is refused, and never said queued.
