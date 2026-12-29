@@ -622,17 +622,21 @@ fn req_coganchor_011_a_worker_connects_to_its_own_socket_alone() {
     is_kept_apart(&mut Node::new(), &[]);
 }
 
-// REQ-COGANCHOR-011, as above, where the node's runtime directory is named by a link.
+// REQ-COGANCHOR-011, as above, where the node's runtime directory is named by a link: one in a
+// directory that no fence writes, as bubblewrap cannot keep a worker from replacing another.
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "needs a user namespace in which a mount is allowed"]
 fn req_coganchor_011_a_worker_finds_no_socket_where_the_runtime_directory_is_a_link() {
     is_lent_a_namespace();
     let (dir, root) = Node::places();
-    std::os::unix::fs::symlink(root.join("run"), root.join("linked")).unwrap();
-    let places = [root.join("linked/hmz")];
+    let beside = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let linked = beside.path().join("linked");
+    std::os::unix::fs::symlink(root.join("run"), &linked).unwrap();
+    let places = [linked.join("hmz")];
     let line = Command::new(env!("CARGO_BIN_EXE_coganchor"));
-    is_kept_apart(&mut Node::of(dir, root, line, "linked"), &places);
+    let mut node = Node::of(dir, root, line, linked.to_str().unwrap());
+    is_kept_apart(&mut node, &places);
 }
 
 // REQ-COGANCHOR-011, as above, where the machine directory is found at other places too: itself
