@@ -338,7 +338,8 @@ impl Chat {
             .as_ref()
             .map_or_else(Default::default, |one| self.last(one));
         // The turn of the first message is open already: stopped by now, no agent is given it, and
-        // the next that is said begins the conversation, with the agent the chat has by then.
+        // the next that is said begins the conversation, with the agent the chat has by then. That one
+        // is no longer the first, whose failure is the chat's.
         let mut again = false;
         let opened = loop {
             let permission = lock(&self.state).permission.clone();
@@ -349,12 +350,16 @@ impl Chat {
                 self.carries_on(kept.clone(), why.clone(), &permission)
                     .await
             };
-            let opened = match self.unless_stopped(opens).await {
+            let (opened, says) = match self.unless_stopped(opens).await {
+                (Some(Err(why)), false) if again => {
+                    (None, format!("That turn could not be taken: {why}"))
+                }
                 (Some(opened), false) => break opened?,
                 // It may have been stopped just as it was open.
-                (opened, _) => opened.and_then(Result::ok),
+                (opened, _) => (opened.and_then(Result::ok), STOPPED.to_owned()),
             };
-            message = holding.next(STOPPED).await;
+            again = true;
+            message = holding.next(&says).await;
             if message.is_empty() {
                 return Ok(());
             }
@@ -363,7 +368,6 @@ impl Chat {
                 break opened;
             }
             state.begins();
-            again = true;
         };
         let Conversation {
             mut session,
@@ -371,8 +375,8 @@ impl Chat {
             carries: mut carrying,
         } = opened;
         self.titles(&record, &message);
-        // Whether the first turn of a chat that is new is yet to be taken.
-        let mut opening = before.is_none();
+        // Whether the first turn of a chat that is new is yet to be taken: one that was stopped was.
+        let mut opening = before.is_none() && !again;
         // The `!` commands run since the last turn, carried into the next.
         let mut ran = Vec::<String>::new();
         let mut briefed = role.is_none() || carrying;

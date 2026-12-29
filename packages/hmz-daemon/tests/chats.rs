@@ -255,6 +255,37 @@ fn req_daemon_032_a_chat_is_stopped_before_its_first_turn() {
     assert_eq!(chat.answered("recall"), "echo three");
 }
 
+/// openrpc.json, `chat.stop`, `chat.say`: a chat stopped before its first turn has begun, whose next
+/// is a turn that fails or a conversation that cannot be opened: that is said, as of any other turn
+/// but the first, and the chat takes the next line.
+#[test]
+fn req_daemon_032_a_chat_stopped_before_its_first_turn_outlives_one_that_fails() {
+    for shuts in [false, true] {
+        let home = Home::new();
+        let slow = home.told("slow");
+        let mut chat = Chat::start(&home, "echo one");
+        eventually("being opened", || {
+            (counted(&home, "session.open") == 1).then_some(())
+        });
+        assert_eq!(stopped_early(&mut chat), "That turn was stopped.");
+        let shut = shuts.then(|| home.told("shut"));
+        std::fs::remove_file(slow).unwrap();
+        let (line, why) = if shuts {
+            ("echo two", "It is shut.")
+        } else {
+            ("fail HarnessUnrecoverable Not now.", "Not now.")
+        };
+        let said = chat.answered(line);
+        assert!(said.contains(why), "{said}");
+        if let Some(shut) = shut {
+            std::fs::remove_file(shut).unwrap();
+        }
+        assert_eq!(chat.answered("echo three"), "three");
+        chat.ends();
+        home.stands(&chat.chat, "resting");
+    }
+}
+
 /// openrpc.json, `chat.stop`: so is the turn that carries a chat on, said as it is carried on or to
 /// one that stood by, and what was said in it before is not lost.
 #[test]
