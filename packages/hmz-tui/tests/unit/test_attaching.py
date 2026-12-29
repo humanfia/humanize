@@ -9,8 +9,10 @@ from unittest import mock
 import pytest
 
 from hmz.tui._internal.model import Refused
+from hmz.tui._internal.rpc import RpcError
 from hmz.tui.app import Humanize
 from hmz.tui.interface import hosts
+from hmz.tui.views import newepic
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -76,3 +78,46 @@ def test_a_host_of_another_machine_refused_for_good_says_why(
         _reaches(monkeypatch, daemon)
 
     assert len(daemon.attaches) == tries
+
+
+def _starts(monkeypatch: pytest.MonkeyPatch, *refuses: Exception) -> list[str]:
+    """Has this machine's daemon refuse `epic.attach` as told first, and says what is asked."""
+    monkeypatch.setattr("time.sleep", mock.Mock())
+    monkeypatch.setattr("hmz.tui._internal.reach.local.start", mock.Mock())
+    asked: list[str] = []
+    left = list(refuses)
+
+    def call(method: str, _params: dict[str, Any], **_: Any) -> dict[str, Any]:
+        asked.append(method)
+        if method == "epic.attach" and left:
+            raise left.pop(0)
+        return {"sub": "s1", "workspace": "/w"} if method == "epic.attach" else {}
+
+    dialed = mock.Mock(return_value=(mock.Mock(call=call), {}))
+    monkeypatch.setattr("hmz.tui._internal.reach.link.dialed", dialed)
+    return asked
+
+
+@pytest.mark.parametrize("data", [{"lost": True}, None])
+def test_an_epic_of_another_folder_starts_though_its_host_was_closing(
+    monkeypatch: pytest.MonkeyPatch, data: dict[str, Any] | None
+) -> None:
+    """openrpc.json, `info.description`: a host that had closed took nobody on."""
+    asked = _starts(monkeypatch, RpcError(409, "this host has closed", data))
+
+    assert newepic._started_there("/w", {"flow": "goal"}) == "/w"  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    assert asked == ["epic.attach", "epic.attach", "epic.start"]
+
+
+@pytest.mark.parametrize(
+    ("message", "tries"),
+    [("this host has closed", 3), ("There is no such workspace.", 1)],
+)
+def test_an_epic_of_another_folder_refused_for_good_says_why(
+    monkeypatch: pytest.MonkeyPatch, message: str, tries: int
+) -> None:
+    asked = _starts(monkeypatch, *[RpcError(409, message)] * 9)
+
+    with pytest.raises(OSError, match=f"^{message}$"):
+        newepic._started_there("/w", {"flow": "goal"})  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    assert asked == ["epic.attach"] * tries

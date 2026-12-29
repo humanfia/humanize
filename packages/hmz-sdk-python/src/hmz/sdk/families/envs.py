@@ -33,6 +33,8 @@ import threading
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol, Self
 
+from hmz.sdk._internal.reach.link import attaching
+
 from . import Family
 
 if TYPE_CHECKING:
@@ -1249,11 +1251,18 @@ class Envs(Family):
         """
         if chat is not None:
             workspace, slot = self.host(chat)
-        elif not start:
-            self._call("hosts.status", workspace=workspace, slot=slot)
+
+        def asks() -> Any:
+            if chat is None and not start:
+                # Each time: a host that has just closed would be started again.
+                self._call("hosts.status", workspace=workspace, slot=slot)
+            return self._call(
+                "epic.attach", workspace=workspace, slot=slot, replay=False
+            )
+
         # Before the call: a host speaks as soon as it is attached to.
         self._listens()
-        said = self._call("epic.attach", workspace=workspace, slot=slot, replay=False)
+        said = attaching(asks)
         host = Attached(self._call, said, self._heard("epic.event", str(said["sub"])))
         if not host.live(wait):
             gone = host.gone

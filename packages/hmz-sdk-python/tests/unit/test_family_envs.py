@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 import threading
-from typing import Any
+from typing import Any, cast
 from unittest import mock
 
 import pytest
@@ -66,6 +66,8 @@ class Daemon:
         self.answers: dict[str, Any] = {}
         self.envs = [ENV, FORK, SHUT] if envs is None else envs
         self.keys: list[str | None] = []
+        #: What each `epic.attach` is refused with, before one is answered.
+        self.refuses: list[Refused] = []
         #: The subscription attached last: each has a name no other of the session has.
         self.sub = "s0"
 
@@ -80,16 +82,18 @@ class Daemon:
         self.asked.append((method, params))
         self.keys.append(idem)
         if method == "epic.attach":
+            if self.refuses:
+                raise self.refuses.pop(0)
             self.sub = f"s{int(self.sub[1:]) + 1}"
             self.says({"type": "welcome"})
             self.says({"type": "envs", "envs": self.envs})
             self.says({"type": "live", "seq": 0})
             return {"sub": self.sub, "client": "c1", "workspace": "/w", "slot": ""}
-        answer = self.answers.get(method, {})
+        answer: Any = self.answers.get(method, {})
+        if isinstance(answer, list):
+            answer = cast("list[Any]", answer).pop(0)
         if isinstance(answer, Exception):
             raise answer
-        if isinstance(answer, list):
-            return answer.pop(0)  # pyright: ignore[reportUnknownVariableType]
         return answer
 
     def says(self, message: dict[str, Any], sub: str | None = None) -> None:
@@ -226,6 +230,49 @@ def test_a_host_that_is_not_held_is_not_started_unless_asked_to_be(
 
     daemon.attached(start=True).close()
     assert daemon.of("epic.attach") == [{"workspace": "/w", "replay": False}]
+
+
+def test_a_host_that_closes_as_it_is_attached_to_is_asked_for_again(
+    daemon: Daemon, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """openrpc.json, `info.description`: a host that had closed took nobody on."""
+    monkeypatch.setattr("time.sleep", mock.Mock())
+    closed = Refused("this host has closed", code=409, data={"lost": True})
+
+    daemon.refuses = [closed]
+    daemon.attached(start=True).close()
+    assert [method for method, _ in daemon.asked] == [
+        "epic.attach",
+        "epic.attach",
+        "epic.detach",
+    ]
+
+    # One that is not to be started is looked for again, and not started in its place.
+    daemon.asked.clear()
+    daemon.refuses = [closed]
+    daemon.answers["hosts.status"] = [{}, Refused("no runs are held in /w", code=404)]
+    with pytest.raises(Refused, match="no runs are held in /w"):
+        daemon.attached()
+    assert [method for method, _ in daemon.asked] == [
+        "hosts.status",
+        "epic.attach",
+        "hosts.status",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("message", "tries"),
+    [("this host has closed", 3), ("This epic has ended.", 1)],
+)
+def test_a_host_that_refuses_for_good_says_why(
+    daemon: Daemon, monkeypatch: pytest.MonkeyPatch, message: str, tries: int
+) -> None:
+    monkeypatch.setattr("time.sleep", mock.Mock())
+    daemon.refuses = [Refused(message, code=409)] * 9
+
+    with pytest.raises(Refused, match=f"^{message}$"):
+        daemon.attached(start=True)
+    assert len(daemon.of("epic.attach")) == tries
 
 
 def test_a_chat_names_the_host_it_is_going_on(daemon: Daemon) -> None:
