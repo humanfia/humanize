@@ -46,6 +46,18 @@ enum Order {
     Behind(bool),
 }
 
+const HOLD: &str = "exec.hold";
+
+impl Order {
+    /// Whether it says that a command is to wait, or no longer.
+    fn holds(&self) -> bool {
+        match self {
+            Order::Said(method, _) => method == HOLD,
+            Order::Behind(_) => true,
+        }
+    }
+}
+
 /// The parameters each `fs.*` call takes beside `anchor`.
 fn fs_params(op: &str) -> Option<&'static [&'static str]> {
     Some(match op {
@@ -208,16 +220,25 @@ pub fn control(session: &Session, p: &Params) -> Result<Value, Fault> {
 }
 
 /// Hands on what a flow is sent, one call after another, until the flow is forgotten. A command
-/// is held while its session says so, and while that is behind.
+/// is held while its session says so, and while that is behind. That may change again and again
+/// before a distant anchor has answered: of the changes waiting one behind another only the last
+/// is said, so that nothing else the command is sent waits behind them all.
 async fn hand_on(
     node: Arc<Node>,
     mut queued: mpsc::UnboundedReceiver<Order>,
     kind: String,
     remote: String,
 ) {
-    const HOLD: &str = "exec.hold";
     let (mut held, mut behind) = (false, false);
-    while let Some(order) = queued.recv().await {
+    let mut next = None;
+    loop {
+        let order = match next.take() {
+            Some(order) => order,
+            None => match queued.recv().await {
+                Some(order) => order,
+                None => return,
+            },
+        };
         let (method, mut params) = match order {
             Order::Said(method, params) => {
                 if method == HOLD {
@@ -231,6 +252,10 @@ async fn hand_on(
             }
         };
         if method == HOLD {
+            next = queued.try_recv().ok();
+            if next.as_ref().is_some_and(Order::holds) {
+                continue;
+            }
             params.insert("held".into(), Value::from(held || behind));
         }
         params.insert(kind.clone(), Value::from(remote.clone()));
