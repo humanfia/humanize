@@ -5,7 +5,7 @@ description: Run flows from a Python program, follow and stop their epics, answe
 
 # The Python SDK
 
-Use `hmz.sdk` to run flows, follow and stop epics, answer questions, and read back records from a Python program. It is included in the `hmz` package and requires Python 3.13 or newer. For a step-by-step script, see [Drive Humanize from Python](../tutorials/drive-from-python.md).
+Use `hmz.sdk` to run flows, follow and stop epics, answer questions, and read back records from a Python program. It is included in the `hmz` package and requires Python 3.13 or newer. The SDK starts the daemon but does not fetch it: run [`hmz update --programs`](../user/install.md#programs) after you install or update `hmz`. For a step-by-step script, see [Drive Humanize from Python](../tutorials/drive-from-python.md).
 
 Your program starts and follows the epic. The machine's daemon holds it.
 

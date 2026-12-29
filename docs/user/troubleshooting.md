@@ -75,6 +75,9 @@ To switch accounts or models automatically on failure, set up a fallback: see [N
 | `hmz is not installed on this machine.` under Local, on macOS | The app installs no `hmz` on macOS, and your login shell found none. | Install the CLI, then quit the app and open it again. |
 | `WSL missing` in the launch window, on Windows | There is no WSL, or no Linux distribution in it. | Run `wsl --install` in PowerShell, then click **Retry**. |
 | `Install failed` or `Update failed` | Installing `hmz` in WSL failed. The window shows what the installer said. | Check the connection and click **Retry**. Where **Continue** is offered, it uses the `hmz` already installed. |
+| A command, or a Python program, says that there is no `hmz-daemon`, or that it could not be fetched | The [daemon's programs](install.md#programs) are not on this machine. `hmz` fetches them from GitHub; the Python SDK does not. | Run `hmz update --programs`. Where the machine cannot reach GitHub, [bring them from another](install.md#offline). |
+| `hmz` says that no daemon is built for this machine | There are programs for Linux on x86-64 and ARM64, and for macOS on Apple silicon and Intel. | Run Humanize on one of those. |
+| `hmz-daemon 0.5.… requires hmz-coganchor==0.5.…` from `pip` | The package `hmz-daemon` of 0.5 is left from before an upgrade. Nothing uses it. | Remove it as [Install and update](install.md#from-the-command-line) says. |
 | `Update waiting` | Epics are running in an older `hmz` that this app cannot open. | Wait for them to end, or click **Update now**, which may stop them. |
 
 ![The launch window on Windows saying WSL missing, then Install failed with what the installer said, then Update waiting](/shots/user-troubleshooting-startup.svg)

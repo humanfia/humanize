@@ -44,6 +44,7 @@ humanize.exe run.hmzepic                                                    # Wi
 | What | Version | When | Where it goes |
 | --- | --- | --- | --- |
 | `hmz` | The app's version (app `0.5.0-rc.1` installs hmz `0.5.0rc1`) | Windows only, at launch, when WSL has no `hmz` or one of another version | WSL, as a uv tool |
+| [The daemon's programs](../user/install.md#programs) | That of the `hmz` installed | Windows only, after installing `hmz` | `~/.local/share/hmz/programs/<version>/` in WSL |
 | `uv` | `0.13.17` | Windows only, when WSL has no `uv` on `PATH`, in `~/.local/bin` or in `~/.cargo/bin` | `~/.local/bin/uv` in WSL |
 | The app's own update | Newer than the running version | 5 seconds after launch, then every 6 hours | Replaces the app |
 
@@ -53,9 +54,11 @@ On Windows, the app runs this command in the WSL home directory to install `hmz`
 uv tool install --force --python '>=3.13' --refresh-package hmz hmz[<extras>]==<version>
 ```
 
+Then it runs `hmz update --programs`. If either fails, the launch screen shows why and offers **Retry**.
+
 The app checks each `uv` download against a pinned SHA-256 hash. It accepts an app update only if signed with the updater's key, and offers pre-releases only to pre-release builds. It never replaces `hmz` in WSL while the WSL daemon is running, unless you choose **Update now** on the launch screen.
 
-Over an ssh route, the app also installs its own version of `hmz` on the host. See [Connect to other machines](../user/daemons.md).
+Over an ssh route, the app also installs its own version of `hmz` on the host, and runs `hmz update --programs` there. If only that fails, `hmz` fetches the programs when it first needs them. See [Connect to other machines](../user/daemons.md).
 
 ## Files the app keeps
 

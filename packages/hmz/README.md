@@ -47,10 +47,15 @@ CLI you are signed in to, such as Claude Code or Codex.
 uv tool install --python '>=3.13' hmz
 ```
 
-The default `hmz` install includes the command line, the Python SDK, the daemon and `coganchor`,
-which runs the agents. The last two are ready-made programs for Linux on x86-64 and ARM64, and
-for macOS 11 or later. Install optional extras for interfaces or Python-packaged agent
-backends:
+The first command that needs the daemon fetches it, `hmz-daemon`, with `coganchor`, which runs
+the agents: about 49 MB, from the GitHub release of the same version. They are ready-made
+programs for Linux on x86-64 and ARM64, and for macOS 11 or later on Apple silicon and Intel.
+`hmz update --programs` fetches them ahead of time, and
+[the daemon's programs](https://humanfia.ai/humanize/user/install#programs) says how to put them
+on a machine that cannot reach GitHub.
+
+The default `hmz` install includes the command line and the Python SDK. Install optional extras
+for interfaces or Python-packaged agent backends:
 
 - Interfaces: `[tui]` for the terminal interface, `[web]` for the browser page server.
 - Agent backends: `[dsh]` for DeepSeek Harness, `[kimi]` for Kimi Code, `[litellm]` for litellm.
@@ -61,7 +66,8 @@ uv tool install --python '>=3.13' 'hmz[tui,web]'
 uv tool install --python '>=3.13' 'hmz[all]'
 ```
 
-`hmz update` moves it to the newest release, keeping the extras it was installed with.
+`hmz update` moves it to the newest release, with that release's programs, keeping the extras it
+was installed with.
 Running a plugin command whose extra is not installed exits with status `4` and prints the
 install hint.
 
