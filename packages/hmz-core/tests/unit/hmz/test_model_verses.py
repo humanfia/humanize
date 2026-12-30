@@ -13,6 +13,7 @@ from hmz.model.verses import (
     USER,
     called,
     git_parts,
+    parted,
     pathed,
     placed,
     plain,
@@ -122,6 +123,8 @@ def test_split_refuses_what_is_no_name(name: str) -> None:
             "'https://***@h/r'\nand 'https://***@h/r'",
         ),
         ("no 'https://h'\na@h/r", "no 'https://h'\na@h/r"),
+        ("https://h:x,ssh://o/r@v1", "https://h:x,ssh://o/r@v1"),
+        ("https://x:t//o:/k@h/r", "https://***@h/r"),
     ],
 )
 def test_plain_takes_what_was_signed_into_a_url_out(url: str, expected: str) -> None:
@@ -241,6 +244,21 @@ def test_what_git_said_is_shown_without_what_signs_in(
     url: str, said: str, shown: str
 ) -> None:
     assert signed_out(said, url) == shown
+
+
+@pytest.mark.parametrize(
+    ("said", "parts"),
+    [
+        ("https://u:t#k@h/r#x#y", ("https://u:t#k@h/r", "#", "x#y")),
+        ("https://h/r#x@y", ("https://h/r", "#", "x@y")),
+        ("https://h/r#ssh://u:t#k@h/r", ("https://h/r", "#", "ssh://u:t#k@h/r")),
+        ("https://h/r", ("https://h/r", "", "")),
+    ],
+)
+def test_a_url_is_parted_after_what_signs_it_in(
+    said: str, parts: tuple[str, str, str]
+) -> None:
+    assert parted(said) == parts
 
 
 def test_what_signs_in_is_not_shown_of_a_name_that_is_a_url() -> None:

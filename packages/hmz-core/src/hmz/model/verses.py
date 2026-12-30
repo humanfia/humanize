@@ -92,9 +92,10 @@ _GIT = frozenset({"https", "http", "ssh", "git", "file"})
 _AT = re.compile(r"(?<!/)@")
 
 #: What signs a URL in, with its `@`: up to the last one before the path, as a password may hold
-#: one; or, where what follows the `:` is no port, a password with a `/` nobody escaped.
+#: one; or, where what follows the `:` is no port, a password with a `/` nobody escaped, before
+#: another URL begins.
 _SIGNED = re.compile(
-    r"(?<=//)(?:[^/\n]+|[^/\s@:\[\]]*:(?!\d*(?:[/?#\s'\"]|$))[^\s'\"]*)@"
+    r"(?<=//)(?:[^/\n]+|[^/\s@:\[\]]*:(?!\d*(?:[/?#\s'\"]|$))(?:(?!://)[^\s'\"])*)@"
 )
 
 #: What is shaped as `<user>:<password>@`, and stands where a word starts.
@@ -353,7 +354,9 @@ def plain(url: str) -> str:
 def parted(said: str) -> tuple[str, str, str]:
     """A URL parted at its first `#` that is not of what signs it in, as `str.partition` does."""
     found = _SIGNED.search(said)
-    signed = said[: found.end()] if found else ""
+    # One further on signs another URL in, that what is after the `#` may hold.
+    is_first = found is not None and found.start() == said.find("//") + 2
+    signed = said[: found.end()] if found and is_first else ""
     url, mark, after = said[len(signed) :].partition("#")
     return signed + url, mark, after
 
