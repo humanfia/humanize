@@ -670,8 +670,9 @@ def test_a_daemon_connected_to_and_asked_for_at_once_is_reached_once(
     Daemons().write("box", {"routes": ["unix:/run/box.sock"]})
     remotes = Remotes(version="1.2.3")
     try:
-        remotes.connect("box")
-        remotes.connect("box")
+        # Being reached from the first, whatever has been done of it.
+        assert remotes.connect("box")["state"] == "connecting"
+        assert remotes.connect("box")["state"] == "connecting"
         reaching.set()
         remotes.client("box")
         # Longer than its session is looked at for whether to be reached again.

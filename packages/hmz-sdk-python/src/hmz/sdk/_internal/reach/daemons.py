@@ -1145,6 +1145,7 @@ class _Remote:
                 # What it is about to be reached as: asked for again before its thread has
                 # read that, it has not moved.
                 self.entry = said
+                self._says(CONNECTING)
                 self._thread = threading.Thread(
                     target=self._keeps, daemon=True, name=f"hmz-remote-{self.name}"
                 )
