@@ -751,6 +751,44 @@ fn req_coganchor_027_what_is_newer_stays() {
     assert_eq!(fs::read_to_string(&theirs).unwrap(), "c\n");
 }
 
+/// REQ-COGANCHOR-027: what a merger put below an `own` with `back`, nobody made or changed, and
+/// the user's file that a link of its name leads to is not the merger's to write.
+#[test]
+fn req_coganchor_027_what_a_merger_wrote_goes_nowhere() {
+    let machine = Machine::new();
+    machine.has("rules/hmz.rules", "mine\n");
+    aged(&machine.cli().join("rules/hmz.rules"), 100);
+    let said = homed(
+        &machine,
+        "cat \"$CLI/rules/hmz.rules\"; echo n > \"$CLI/rules/new\"",
+        json!({"own": [["rules", "back"]], "merges": [["hmz.harnessdrivers.builtin.codex.agent:_ruled", "[\"a\"]"]]}),
+        json!({}),
+    );
+    assert!(said.text().starts_with("prefix_rule"), "{said:?}");
+    let user = tree(&machine.cli());
+    assert_eq!(user[Path::new("rules/hmz.rules")], "mine\n");
+    assert_eq!(user[Path::new("rules/new")], "n\n");
+}
+
+/// REQ-COGANCHOR-026: what `kept` names is the user's where `keeps` says, to copy too.
+#[test]
+fn req_coganchor_026_a_copy_is_of_what_is_kept_elsewhere() {
+    let machine = Machine::new();
+    machine.has("state_1.db", "of the home\n");
+    let keeps = machine.root.join("keeps");
+    fs::create_dir(&keeps).unwrap();
+    fs::write(keeps.join("state_1.db"), "kept\n").unwrap();
+    let said = homed(
+        &machine,
+        "cat \"$CLI/state_1.db\"; echo x > \"$CLI/state_1.db\"",
+        json!({"keeps": keeps, "kept": ["state_*.db"], "copies": ["state_1.db"]}),
+        json!({}),
+    );
+    assert_eq!(said.text(), "kept\n", "{said:?}");
+    let kept = fs::read_to_string(keeps.join("state_1.db")).unwrap();
+    assert_eq!(kept, "kept\n");
+}
+
 /// REQ-COGANCHOR-025, REQ-COGANCHOR-026, REQ-COGANCHOR-027: whatever the user has and whatever
 /// is made the home's own or copied, a program that changes everything it can reach through no
 /// link changes nothing of the user's but below an `own` with `back`.
@@ -1096,4 +1134,99 @@ fn req_coganchor_034_a_home_that_could_not_be_built_is_still_there_to_close() {
     assert_eq!(said.text(), "mine.md\n", "{said:?}");
     client.ok("homes.close", json!({"home": handle}));
     nothing_left(&machine);
+}
+
+/// REQ-COGANCHOR-034, REQ-COGANCHOR-027: whatever modes a program leaves its home with, it goes
+/// back and goes.
+#[test]
+fn req_coganchor_034_a_home_shut_by_its_program_is_closed() {
+    let machine = Machine::new();
+    machine.has("s/one", "a\n");
+    let mut client = machine.client();
+    for mode in ["0", "755"] {
+        let (handle, at) = opened(&mut client);
+        let keys = json!({"at": at, "own": [["s", "back"]]});
+        let script = format!(
+            "cd \"$CLI\"; echo {mode} > s/new; mkdir -p shut/in; echo x > shut/in/f; \
+             chmod 500 shut/in; chmod 0 shut; chmod {mode} ."
+        );
+        let said = client.ran(&machine, &script, json!({"home": home(keys.clone())}));
+        assert_eq!(said.code(), 0, "{said:?}");
+        if mode == "755" {
+            let said = client.ran(&machine, "cat \"$CLI/s/new\"", json!({"home": home(keys)}));
+            assert_eq!(said.text(), "755\n", "{said:?}");
+        }
+        client.ok("homes.close", json!({"home": handle}));
+        assert!(!at.exists());
+        let back = fs::read_to_string(machine.cli().join("s/new")).unwrap();
+        assert_eq!(back, format!("{mode}\n"));
+    }
+    nothing_left(&machine);
+}
+
+/// REQ-COGANCHOR-034: a home that could not be removed is the client's still, to close again.
+#[test]
+fn req_coganchor_034_a_home_that_does_not_go_can_be_closed_again() {
+    let machine = Machine::new();
+    machine.has("s/one", "a\n");
+    let mut client = machine.client();
+    let (handle, at) = opened(&mut client);
+    let keys = json!({"at": at, "own": [["s", "back"]]});
+    let script = "echo n > \"$CLI/s/new\"";
+    client.ran(&machine, script, json!({"home": home(keys)}));
+    let mode = |mode| fs::Permissions::from_mode(mode);
+    let outer = at.parent().unwrap();
+    fs::set_permissions(outer, mode(0o500)).unwrap();
+    let refused = client.refused("homes.close", json!({"home": handle}));
+    assert_ne!(refused.0, 404, "{refused:?}");
+    assert!(at.exists());
+    let back = fs::read_to_string(machine.cli().join("s/new")).unwrap();
+    assert_eq!(back, "n\n");
+    fs::set_permissions(outer, mode(0o700)).unwrap();
+    client.ok("homes.close", json!({"home": handle}));
+    assert!(!at.exists());
+    nothing_left(&machine);
+}
+
+/// REQ-COGANCHOR-027, REQ-COGANCHOR-034: a database that goes back out of an `own` names what
+/// went back with it where the user has it.
+#[test]
+fn req_coganchor_027_a_database_that_goes_back_names_the_users_files() {
+    let machine = Machine::new();
+    machine.has("s/old", "a\n");
+    let mut client = machine.client();
+    let (handle, at) = opened(&mut client);
+    let made = machine.root.join("made.db");
+    let rows = |at: &Path| -> Vec<String> {
+        let database = rusqlite::Connection::open(at).unwrap();
+        let mut all = database
+            .prepare("select path from t order by path")
+            .unwrap();
+        let all = all.query_map([], |row| row.get(0)).unwrap();
+        all.map(Result::unwrap).collect()
+    };
+    let database = rusqlite::Connection::open(&made).unwrap();
+    database.execute("create table t (path text)", []).unwrap();
+    for name in ["s/new", "s/old", "s/none"] {
+        let path = at.join(name).display().to_string();
+        database
+            .execute("insert into t values (?)", [path])
+            .unwrap();
+    }
+    drop(database);
+    let keys = json!({
+        "at": at, "own": [["s", "back"]], "records": [["s/*.db", "t", "path"]],
+    });
+    let script = format!(
+        "echo n > \"$CLI/s/new\"; cp '{}' \"$CLI/s/of.db\"",
+        made.display()
+    );
+    let said = client.ran(&machine, &script, json!({"home": home(keys)}));
+    assert_eq!(said.code(), 0, "{said:?}");
+    client.ok("homes.close", json!({"home": handle}));
+    let is = |at: &Path, name: &str| at.join(name).display().to_string();
+    let cli = machine.cli();
+    let mut wanted = vec![is(&cli, "s/new"), is(&cli, "s/old"), is(&at, "s/none")];
+    wanted.sort();
+    assert_eq!(rows(&cli.join("s/of.db")), wanted);
 }

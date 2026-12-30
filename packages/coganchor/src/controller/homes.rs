@@ -98,7 +98,18 @@ pub async fn close(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         homes.remove(&home).ok_or_else(missing)?
     };
     // Carried out to its end, whatever becomes of the call.
-    let ending = tokio::spawn(async move { kept.end().await });
+    let session = Arc::clone(session);
+    let ending = tokio::spawn(async move {
+        let ended = kept.end().await;
+        if ended.is_err() {
+            // Still the caller's, to be closed again.
+            locked(&session.homes).insert(home, kept);
+            if session.is_closed() {
+                close_all(&session);
+            }
+        }
+        ended
+    });
     ending.await.map_err(Fault::internal)??;
     Ok(Value::Object(Map::new()))
 }
@@ -118,26 +129,35 @@ pub fn close_all(session: &Session) {
             let _ = kept.turn.subscribe().wait_for(Option::is_none).await;
             if let Err(fault) = kept.end().await {
                 tracing::warn!("cannot close {}: {}", kept.at.display(), fault.message);
+                // The cog may still write it back; once nothing holds it, it is swept away.
+                if let Some(homing) = locked(&kept.homing).take() {
+                    homing.left();
+                }
             }
         });
     }
 }
 
 impl Kept {
-    /// Has the home written back and taken away, and then the directory it was in.
+    /// Has the home written back and taken away, and then the directory it was in, which stays
+    /// where that fails.
     async fn end(&self) -> Result<(), Fault> {
-        let had = locked(&self.had).take();
-        let closed = match had {
-            None => Ok(()),
-            Some(Had { cog, .. }) => self.closed_by(&cog).await,
-        };
+        let cog = locked(&self.had).as_ref().map(|had| had.cog.again());
+        if let Some(cog) = cog {
+            self.closed_by(&cog).await?;
+        }
         let homing = locked(&self.homing).take();
         blocking(move || {
             drop(homing);
             Ok(())
         })
-        .await?;
-        closed
+        .await
+    }
+
+    /// Whether nothing is where the home was.
+    fn is_gone(&self) -> bool {
+        let there = self.at.symlink_metadata();
+        there.is_err_and(|why| why.kind() == std::io::ErrorKind::NotFound)
     }
 
     /// Has the cog take the home away: one whose channel has ended does that by itself.
@@ -146,6 +166,7 @@ impl Kept {
             let at = crate::proto::json::from_os(self.at.as_os_str());
             match cog.call("home.close", json!({"at": at})).await {
                 Ok(_) => return Ok(()),
+                Err(_) if self.is_gone() => return Ok(()),
                 Err(fault) if !cog.node().is_ended() => {
                     return Err(Fault::internal(fault.message));
                 }
@@ -153,7 +174,7 @@ impl Kept {
             }
         }
         let gone = async {
-            while self.at.symlink_metadata().is_ok() {
+            while !self.is_gone() {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         };

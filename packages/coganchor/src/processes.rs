@@ -270,7 +270,8 @@ fn read(entry: &[u8]) -> Option<Process> {
 fn table() -> Vec<Process> {
     let all = asked(&mut [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ALL]);
     let all = all.unwrap_or_default();
-    all.chunks_exact(kinfo::SIZE).filter_map(read).collect()
+    let (entries, _) = all.as_chunks::<{ kinfo::SIZE }>();
+    entries.iter().filter_map(|entry| read(entry)).collect()
 }
 
 /// The process `pid`, where there is one.

@@ -426,13 +426,15 @@ impl FlowOps {
             }
             let _ = tells.send(backend);
 
-            let over = watch::channel(false).0;
+            // How long what else holds its output open is read, once it is over.
+            let over = watch::channel(None).0;
             let ends = async {
                 let status = tokio::select! {
                     status = child.wait() => Some(status),
                     () = ending.given_up.notified() => None,
                 };
-                over.send_replace(true);
+                // Given up, it was waited for long enough.
+                over.send_replace(Some(status.as_ref().map_or(Duration::ZERO, |_| LINGERING)));
                 status
             };
             let says = |stream: u8, data: &[u8]| {
@@ -457,7 +459,9 @@ impl FlowOps {
                 entry.revoke();
                 // What does not go may hold a directory for as long as it is there.
                 let taken = tokio::spawn(taken_away(entry.dir, entry.scratch));
-                let _ = tokio::time::timeout(TAKING_AWAY, taken).await;
+                if status.is_some() {
+                    let _ = tokio::time::timeout(TAKING_AWAY, taken).await;
+                }
             }
 
             let mut exited = json!({"flow": flow_id});
@@ -625,7 +629,7 @@ async fn killed(tree: Tree) -> crate::processes::Killed {
 /// open still.
 async fn pumped(
     from: Option<impl AsyncRead + std::os::fd::AsRawFd + Unpin>,
-    mut over: watch::Receiver<bool>,
+    mut over: watch::Receiver<Option<Duration>>,
     says: impl Fn(&[u8]),
 ) {
     let Some(mut from) = from else { return };
@@ -633,7 +637,7 @@ async fn pumped(
     loop {
         let read = tokio::select! {
             read = from.read(&mut data) => read,
-            _ = over.wait_for(|over| *over) => break,
+            _ = over.wait_for(Option::is_some) => break,
         };
         match read {
             Ok(read) if read > 0 => says(&data[..read]),
@@ -646,7 +650,8 @@ async fn pumped(
         owed = 0;
     }
     let mut owed = usize::try_from(owed).unwrap_or(0);
-    let until = tokio::time::Instant::now() + LINGERING;
+    let lingering = over.borrow().unwrap_or_default();
+    let until = tokio::time::Instant::now() + lingering;
     loop {
         // What is owed is there, and waited for by nobody.
         let read = if owed > 0 {

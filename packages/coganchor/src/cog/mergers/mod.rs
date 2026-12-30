@@ -88,10 +88,6 @@ impl May<'_> {
         (self.readable)(&at.to_string_lossy())
     }
 
-    pub(crate) fn writes(&self, at: &Path) -> bool {
-        (self.writable)(&at.to_string_lossy())
-    }
-
     /// The file at `at`: not there where the agent may not read what it is.
     pub(crate) fn read(&self, at: &Path) -> io::Result<Vec<u8>> {
         if self.reads(at) {
@@ -101,10 +97,10 @@ impl May<'_> {
         }
     }
 
-    /// Writes the file at `at`: in place of a link to what the agent may not write.
+    /// Writes the file at `at`: in place of a link, which leads to the user's own.
     pub(crate) fn write(&self, at: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
         let link = std::fs::symlink_metadata(at).is_ok_and(|one| one.is_symlink());
-        if link && !self.writes(at) {
+        if link {
             std::fs::remove_file(at)?;
         }
         std::fs::write(at, bytes)

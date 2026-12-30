@@ -493,6 +493,25 @@ pub(crate) fn empty(dir: &OwnedFd) -> io::Result<()> {
     Ok(())
 }
 
+/// Gives this user every right on each directory beneath the one open at `dir`, through no link:
+/// what is no longer to be used by whoever took them away can then be removed.
+pub(crate) fn opened_up(dir: &OwnedFd) {
+    let Ok(names) = entries(dir) else { return };
+    for name in names.flatten() {
+        let seen = fstatat(dir, name.as_os_str(), AtFlags::AT_SYMLINK_NOFOLLOW).map(Stat);
+        let Some(seen) = seen.ok().filter(Stat::is_dir) else {
+            continue;
+        };
+        if seen.mode() & 0o700 != 0o700 {
+            let how = nix::sys::stat::FchmodatFlags::NoFollowSymlink;
+            let _ = nix::sys::stat::fchmodat(dir, name.as_os_str(), Mode::S_IRWXU, how);
+        }
+        if let Ok(inner) = openat(dir, name.as_os_str(), passing(), Mode::empty()) {
+            opened_up(&inner);
+        }
+    }
+}
+
 /// The names in the directory open at `dir`, but `.` and `..`.
 pub(crate) fn entries(dir: &OwnedFd) -> io::Result<Stream> {
     let flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_CLOEXEC;

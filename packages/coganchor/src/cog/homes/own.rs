@@ -5,7 +5,7 @@
 //! A path here is one in the home, relative to it, its names as the wire spells them
 //! ([`from_os`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::fd::{AsFd as _, OwnedFd};
@@ -213,6 +213,15 @@ pub(super) struct Owned {
     dirs: BTreeSet<String>,
     /// What `copies` brought.
     brought: Vec<String>,
+    /// The files beneath those that go back, as they were once the home was built.
+    was: BTreeMap<String, As>,
+}
+
+/// What tells whether a file was changed: which it is, when it was written, and its size.
+type As = (u64, i64, i64);
+
+fn said(seen: &Stat) -> As {
+    (seen.ino(), seen.mtime_ns(), seen.size())
 }
 
 /// A home as what it has of its own is laid out in it.
@@ -229,11 +238,13 @@ impl Virtual {
     /// Where the user has `at`: their home, or where conversations are kept instead.
     pub(super) fn theirs(&self, real: &Path, at: &str) -> PathBuf {
         let first = at.split('/').next().unwrap_or_default();
-        let root = if !self.keeps.is_empty() && self.made.iter().any(|name| name == first) {
-            paths::pure(&self.keeps)
-        } else {
-            real.to_path_buf()
-        };
+        let kept = || self.kept.iter().any(|one| paths::fnmatch(first, one));
+        let root =
+            if !self.keeps.is_empty() && (self.made.iter().any(|name| name == first) || kept()) {
+                paths::pure(&self.keeps)
+            } else {
+                real.to_path_buf()
+            };
         root.join(to_os(at))
     }
 }
@@ -549,9 +560,9 @@ impl Laying<'_> {
         Ok(())
     }
 
-    /// Writes each file made or changed beneath a path of `own` with `back` to where the user
-    /// has it: but what `files` gave or `copies` brought.
-    pub(super) fn write_back(&self, dir: &Path, owned: &Owned) {
+    /// Calls `each` with each file beneath a path of `own` with `back`, by the directory it is in,
+    /// its name and its path: but what `files` gave or `copies` brought.
+    fn returning(&self, owned: &Owned, each: &mut dyn FnMut(&OwnedFd, &OsStr, &str)) {
         if !self.spec.own.iter().any(|(_, back)| back == "back") {
             return;
         }
@@ -567,16 +578,78 @@ impl Laying<'_> {
         };
         walked(self.home.fd(), "", &skips, &mut |held, name, at| {
             let at = &at[1..];
-            if !self.spec.goes_back(parted(at).0) {
-                return;
-            }
-            let whence = self.spec.theirs(self.real, at);
-            let path = dir.join(to_os(at));
-            if let Err(why) = self.options.back(held, name, &path, whence, true) {
-                tracing::warn!("could not write {} back: {why}", path.display());
+            if self.spec.goes_back(parted(at).0) {
+                each(held, name, at);
             }
         });
     }
+
+    /// The home is built: what is in it now, nobody has made or changed.
+    pub(super) fn built(&self, owned: &mut Owned) {
+        let mut was = BTreeMap::new();
+        self.returning(owned, &mut |held, name, at| {
+            if let Ok(Some(now)) = seen(held, name) {
+                was.insert(at.to_owned(), said(&now));
+            }
+        });
+        owned.was = was;
+    }
+
+    /// Writes each file made or changed beneath a path of `own` with `back` to where the user
+    /// has it. Those of a database at one of `databases` are left for
+    /// [`Laying::write_back_databases`]: the databases that this is so of are returned.
+    pub(super) fn write_back(
+        &self,
+        dir: &Path,
+        owned: &Owned,
+        databases: &BTreeSet<String>,
+    ) -> BTreeSet<String> {
+        let mut left = BTreeSet::new();
+        self.returning(owned, &mut |held, name, at| {
+            let now = seen(held, name).ok().flatten();
+            if now.is_some_and(|now| owned.was.get(at) == Some(&said(&now))) {
+                return;
+            }
+            match databases.iter().find(|one| of_database(at, one)) {
+                Some(database) => {
+                    left.insert(database.clone());
+                }
+                None => self.returned(dir, held, name, at),
+            }
+        });
+        left
+    }
+
+    /// [`Laying::write_back`], of the databases `databases`, whatever changed them.
+    pub(super) fn write_back_databases(
+        &self,
+        dir: &Path,
+        owned: &Owned,
+        databases: &BTreeSet<String>,
+    ) {
+        if databases.is_empty() {
+            return;
+        }
+        self.returning(owned, &mut |held, name, at| {
+            if databases.iter().any(|one| of_database(at, one)) {
+                self.returned(dir, held, name, at);
+            }
+        });
+    }
+
+    fn returned(&self, dir: &Path, held: &OwnedFd, name: &OsStr, at: &str) {
+        let whence = self.spec.theirs(self.real, at);
+        let path = dir.join(to_os(at));
+        if let Err(why) = self.options.back(held, name, &path, whence, true) {
+            tracing::warn!("could not write {} back: {why}", path.display());
+        }
+    }
+}
+
+/// Whether the file at `at` is the database at `database`, or one SQLite keeps beside it.
+fn of_database(at: &str, database: &str) -> bool {
+    at.strip_prefix(database)
+        .is_some_and(|rest| matches!(rest, "" | "-wal" | "-shm" | "-journal"))
 }
 
 #[cfg(test)]

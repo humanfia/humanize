@@ -1086,16 +1086,23 @@ struct Said {
     queue: Arc<Queue>,
 }
 
-/// Waits until there is something to read on `from`, or it has ended, without reading it.
-fn readable(from: &File) {
+/// Waits until there is something to read on `from`, or it has ended, without reading it: no
+/// longer than `long` milliseconds, or for as long as it takes with -1. Says whether there is.
+fn readable(from: &File, long: libc::c_int) -> bool {
     let mut waited = libc::pollfd {
         fd: from.as_raw_fd(),
         events: libc::POLLIN,
         revents: 0,
     };
-    // SAFETY: one pollfd, of a descriptor `from` holds open. Where it cannot be waited for, or
-    // is interrupted, the read after this waits.
-    unsafe { libc::poll(&raw mut waited, 1, -1) };
+    loop {
+        // SAFETY: one pollfd, of a descriptor `from` holds open.
+        match unsafe { libc::poll(&raw mut waited, 1, long) } {
+            0 => return false,
+            -1 if nix::errno::Errno::last() == nix::errno::Errno::EINTR => {}
+            // Where it cannot be waited for, the read after this waits, or fails.
+            _ => return true,
+        }
+    }
 }
 
 /// Reads one of the program's streams to its end, a `turn.output` per piece while the turn's
@@ -1106,13 +1113,17 @@ fn pump(said: Said, stream: u8, from: OwnedFd) {
         let mut buffer = vec![0u8; CHUNK];
         let mut over = false;
         loop {
-            readable(&from);
+            readable(&from, -1);
             said.started.released();
             // No faster than the channel carries it, but for the little that is left as it ends.
             said.queue
                 .room_unless(|| said.output.ending.load(Ordering::SeqCst));
             let state = (!over).then(|| said.output.flowing());
             over = over || state.as_ref().is_some_and(|state| state.is_over());
+            // Another reader of a terminal, or of a pipe of the program's, may have had it.
+            if state.is_some() && !readable(&from, 0) {
+                continue;
+            }
             // A terminal whose last writer is gone reads as an error on Linux: its end.
             match from.read(&mut buffer) {
                 Err(why) if why.kind() == std::io::ErrorKind::Interrupted => {}

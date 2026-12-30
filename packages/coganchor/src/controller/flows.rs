@@ -16,7 +16,7 @@ use crate::transport::Target;
 
 /// How long the node is given to say that a flow it stops is over: longer than it waits itself
 /// for the processes it killed, and so short that the call is answered within 6 seconds.
-const STOPPING: Duration = Duration::from_millis(5700);
+const STOPPING: Duration = Duration::from_millis(5900);
 
 /// A running flow worker owned by a controller session.
 pub struct RunningFlow {

@@ -49,6 +49,7 @@ const NOT_ICE: &str = "the first line of standard input is not {\"ice_servers\":
 /// Runs `coganchor controller`.
 pub fn main(args: ControllerArgs) -> i32 {
     crate::log::init(args.log_level.as_deref(), "info");
+    detach::of_no_turn();
     let idle = match Duration::try_from_secs_f64(args.idle) {
         Ok(idle) if !idle.is_zero() => idle,
         _ => {

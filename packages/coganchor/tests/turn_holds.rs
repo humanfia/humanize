@@ -50,7 +50,9 @@ fn outputs(heard: &[Value], sub: &Value) -> usize {
 fn req_coganchor_017_a_held_turn_says_nothing() {
     let machine = Machine::new();
     let mut client = machine.client();
-    let turn = client.turn(&machine, "while :; do echo y; done", json!({}));
+    // Again and again, but no faster than an unoptimized build tells it.
+    let script = format!("while :; do {} sleep .001; done", "echo y; ".repeat(8));
+    let turn = client.turn(&machine, &script, json!({}));
     client.wrote(&turn["sub"], "y\n");
     let hold = |held: bool| json!({"turn": turn["turn"], "held": held});
     for _ in 0..20 {
@@ -269,6 +271,36 @@ fn req_coganchor_035_an_orphan_is_told_by_its_callback() {
     client.ended(&turn["sub"]);
     assert!(waits(Duration::from_secs(5), || !runs(pid)));
     assert!(runs(pid_in(&theirs)));
+}
+
+/// REQ-COGANCHOR-035: what a turn's program starts that serves every program of the user is no
+/// process of the turn.
+#[test]
+fn req_coganchor_035_a_shared_controller_is_no_turns() {
+    let machine = Machine::new();
+    let mut client = machine.client();
+    let handle = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    let at = machine.root.join("other");
+    let script = format!(
+        "[ -n \"$HMZ_CALLBACK\" ] || echo none; mkdir -m 700 '{at}'; \
+         '{program}' controller --idle 5 --socket '{at}/c.sock' --record '{at}/c.json' \
+         </dev/null; echo up; read x",
+        at = at.display(),
+        program = env!("CARGO_BIN_EXE_coganchor"),
+    );
+    let turn = client.turn(&machine, &script, json!({"callbacks": handle}));
+    client.wrote(&turn["sub"], "up");
+    let record: Value = serde_json::from_slice(&std::fs::read(at.join("c.json")).unwrap()).unwrap();
+    let pid = i32::try_from(record["pid"].as_i64().unwrap()).unwrap();
+    client.ok(
+        "turns.signal",
+        json!({"turn": turn["turn"], "sig": 9, "tree": true}),
+    );
+    let said = client.ended(&turn["sub"]);
+    assert_eq!(said.text(), format!("listening {pid}\nup\n"));
+    assert!(runs(pid));
+    // It ends by itself, for nobody uses it.
+    assert!(waits(Duration::from_secs(20), || !runs(pid)));
 }
 
 // ---------------------------------------------------------------------------

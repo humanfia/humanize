@@ -164,8 +164,15 @@ impl Lodgings {
             let homing = super::homing()?;
             (realpath(&mkdtemp(Some(&homing.dir))?), Some(homing), None)
         } else {
-            let at = place(Path::new(&spec.at))?;
+            let at = PathBuf::from(&spec.at);
             let mut all = locked(&self.0);
+            // What is there once a program had it is as that left it. Where a turn runs, its
+            // home may be being built, and the count tells.
+            let built =
+                |one: &Arc<Lodging>| Arc::strong_count(one) > 1 || locked(&one.home).is_some();
+            if !all.get(&at).is_some_and(built) {
+                place(&at)?;
+            }
             let shared = all.entry(at.clone()).or_insert_with(|| {
                 Arc::new(Lodging {
                     home: Mutex::new(None),
@@ -236,7 +243,7 @@ impl Lodgings {
     /// `home.close`: writes the home at `at` back and takes it away, with that directory, whether
     /// or not one was built there; a turn that was given up on there is waited for a while.
     pub fn close(&self, at: &str) -> io::Result<()> {
-        let at = place(Path::new(at))?;
+        let at = PathBuf::from(at);
         let until = Instant::now() + LEAVING;
         let shared = loop {
             let mut all = locked(&self.0);
@@ -253,7 +260,10 @@ impl Lodgings {
         let home = shared.and_then(|shared| locked(&shared.home).take());
         match home {
             Some(home) => home.drop_home()?,
-            None => std::fs::remove_dir_all(&at)?,
+            None => {
+                place(&at)?;
+                super::removed(&at)?;
+            }
         }
         if at.exists() {
             return Err(io::Error::other(format!("{} is still there", at.display())));
@@ -301,7 +311,7 @@ impl Drop for Lodging {
 
 /// `at`, where it is a directory for a home in one of the directories of homes of this machine,
 /// this user's alone and reached through no link.
-fn place(at: &Path) -> io::Result<PathBuf> {
+fn place(at: &Path) -> io::Result<()> {
     let homes = realpath(&crate::transport::road::machine()?).join("homes");
     let named = |path: &Path| path.file_name().is_some_and(homed);
     let ours = at
@@ -322,7 +332,7 @@ fn place(at: &Path) -> io::Result<PathBuf> {
     if mode & 0o077 != 0 {
         return Err(refused(&"others may reach it"));
     }
-    Ok(at.to_owned())
+    Ok(())
 }
 
 /// [`Homing`] with a directory for a home in it, for `homes.open`: where that is.

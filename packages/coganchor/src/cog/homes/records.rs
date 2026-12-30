@@ -9,15 +9,16 @@ use rusqlite::config::DbConfig;
 use rusqlite::{Connection, OpenFlags, params};
 
 use super::Options;
-use super::paths::{fnmatch, glob, realpath};
+use super::paths::{glob, realpath};
 
 /// Says each path under `at` that a CLI's databases hold with the home's links followed.
 ///
 /// Only through a database that is a link, which is the user's, or one of the home's own that
-/// is moved out of it as it is dropped (`moved`, globs of its names): any other goes with it.
-/// And only one the agent may write (`options`) where its links lead, opened there through none.
-/// A path in a directory of the home's own is said as where the user has it (`theirs`), once it
-/// is there. A path whose file is not there to follow to is left as it was. Never fails: what cannot be read is logged.
+/// leaves it as it is dropped (`leaves`, of its path): any other goes with it. And only one the
+/// agent may write (`options`) where its links lead, opened there through none. A path in a
+/// directory of the home's own is said as where the user has it (`theirs`), once it is there. A
+/// path whose file is not there to follow to is left as it was. Never fails: what cannot be read
+/// is logged.
 ///
 /// With `left`, as `at` is built rather than dropped (`_respelled(..., left=True)`): the paths
 /// of every *other* virtual home instead that is gone without having been dropped -- its
@@ -25,7 +26,7 @@ use super::paths::{fnmatch, glob, realpath};
 pub fn respelled(
     at: &Path,
     records: &[(String, String, String)],
-    moved: &[String],
+    leaves: &dyn Fn(&Path) -> bool,
     options: &Options,
     theirs: &dyn Fn(&Path) -> Option<PathBuf>,
     left: bool,
@@ -34,11 +35,7 @@ pub fn respelled(
         for database in glob(at, pattern) {
             let linked =
                 std::fs::symlink_metadata(&database).is_ok_and(|one| one.file_type().is_symlink());
-            let name = database
-                .file_name()
-                .map(|one| one.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            if !linked && !moved.iter().any(|one| fnmatch(&name, one)) {
+            if !linked && !leaves(&database) {
                 continue;
             }
             let leads = realpath(&database);

@@ -376,6 +376,13 @@ pub struct Homing {
     lock: fs::File,
 }
 
+impl Homing {
+    /// Lets go of its lock, and leaves it and all in it: for a sweep, once that is old.
+    pub fn left(mut self) {
+        self.dir = PathBuf::new();
+    }
+}
+
 impl Drop for Homing {
     fn drop(&mut self) {
         // Before its lock goes, with the rest of it, from `homes` as it is held.
@@ -526,7 +533,7 @@ pub fn build_with(
         options: &options,
         home: &root,
     };
-    let built = built(environ, &dir, &laying).and_then(|(linked, owned)| {
+    let built = built(environ, &dir, &laying).and_then(|(linked, mut owned)| {
         let mut theirs: Vec<OsString> = Vec::new();
         for (name, argument) in &spec.merges {
             let said: Value = serde_json::from_str(argument)
@@ -542,6 +549,7 @@ pub fn build_with(
             );
         }
         laying.files(&owned)?;
+        laying.built(&mut owned);
         Ok((linked, theirs, owned))
     });
     let ((linked, held), theirs, owned) = match built {
@@ -566,7 +574,7 @@ pub fn build_with(
         .filter(|one| linked.contains(one))
         .collect();
     // Paths an earlier home never dropped wrote down, followed before the CLI reads them.
-    records::respelled(&dir, &spec.records, &[], &options, &|_| None, true);
+    records::respelled(&dir, &spec.records, &|_| false, &options, &|_| None, true);
     let mut sets = Vec::new();
     if !spec.variable.is_empty() {
         sets.push((spec.variable.clone(), dir.to_string_lossy().into_owned()));
@@ -645,6 +653,15 @@ fn named() -> String {
         .map(|_| CHARACTERS[rand::random_range(0..CHARACTERS.len())] as char)
         .collect();
     format!("hmz.{rest}")
+}
+
+/// Removes the home at `dir`, with all in it, whatever the program made of the modes there.
+fn removed(dir: &Path) -> io::Result<()> {
+    if fs::remove_dir_all(dir).is_ok() {
+        return Ok(());
+    }
+    crate::beneath::opened_up(&crate::beneath::unlinked(dir, &|_, _| false)?);
+    fs::remove_dir_all(dir)
 }
 
 fn is_link(at: &Path) -> bool {
@@ -866,19 +883,41 @@ impl Home {
     /// it could not write back, which is logged: only the removal's own failure is said.
     ///
     /// What was made or changed beneath a directory of its own with "back" goes back before the
-    /// rest ([`own`]).
+    /// rest ([`own`]), but for a database that holds paths of the home: once those are said again,
+    /// which they are as where what they name is by then.
     pub fn drop_home(self) -> io::Result<()> {
+        // Whatever the program made of its mode.
+        let _ = nix::sys::stat::fchmodat(
+            nix::fcntl::AT_FDCWD,
+            &self.dir,
+            Mode::S_IRWXU,
+            nix::sys::stat::FchmodatFlags::NoFollowSymlink,
+        );
         let laying = own::Laying {
             spec: &self.spec,
             real: &self.real,
             options: &self.options,
             home: &self.root,
         };
-        laying.write_back(&self.dir, &self.owned);
+        let below = |path: &Path| {
+            let below = path.strip_prefix(&self.dir).unwrap_or(path);
+            crate::proto::json::from_os(below.as_os_str())
+        };
+        let databases = self
+            .records
+            .iter()
+            .flat_map(|(pattern, ..)| paths::glob(&self.dir, pattern))
+            .filter(|database| !is_link(database))
+            .map(|database| below(&database))
+            .collect();
+        let changed = laying.write_back(&self.dir, &self.owned, &databases);
         records::respelled(
             &self.dir,
             &self.records,
-            &self.kept,
+            &|database| {
+                let name = database.file_name().unwrap_or_default();
+                globbed(&name.to_string_lossy(), &self.kept) || changed.contains(&below(database))
+            },
             &self.options,
             &|below| {
                 let below = crate::proto::json::from_os(below.as_os_str());
@@ -886,6 +925,7 @@ impl Home {
             },
             false,
         );
+        laying.write_back_databases(&self.dir, &self.owned, &changed);
         for name in &self.linked {
             let whence = match &self.keeps {
                 Some(keeps) if self.held.contains(name) => keeps,
@@ -907,7 +947,7 @@ impl Home {
             }
         }
         // `shutil.rmtree(at, ignore_errors=True)`: what cannot be removed is left.
-        if let Err(why) = fs::remove_dir_all(&self.dir) {
+        if let Err(why) = removed(&self.dir) {
             tracing::warn!("could not remove {}: {why}", self.dir.display());
         }
         // And the directory it was built in goes with `homed`.
