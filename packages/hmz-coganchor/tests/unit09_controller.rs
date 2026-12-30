@@ -542,6 +542,51 @@ fn a_command_that_writes_faster_than_its_client_reads_waits() {
     assert_eq!(wrote, much);
 }
 
+/// `fs.write` lands a file with the mode asked for, else with that of the file it replaces; what
+/// is written of it before the last piece is for nobody that mode keeps out.
+#[test]
+fn a_file_written_in_pieces_is_private_from_the_first() {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let work = std::fs::canonicalize(dir.path()).unwrap().join("ws");
+    std::fs::create_dir(&work).unwrap();
+    std::fs::write(work.join("kept"), "before").unwrap();
+    let private = std::fs::Permissions::from_mode(0o600);
+    std::fs::set_permissions(work.join("kept"), private).unwrap();
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let opened = client.ok(
+        "anchors.open",
+        json!({"target": "local", "exports": [{"virtual": "/w", "real": work}]}),
+    );
+    for (name, mode) in [("new", json!(0o600)), ("kept", json!(null))] {
+        let mut piece = json!({
+            "anchor": opened["anchor"], "path": format!("/w/{name}"), "data": b64(b"told"),
+            "eof": false,
+        });
+        if !mode.is_null() {
+            piece["mode"] = mode;
+        }
+        client.ok("fs.write", piece);
+        let beside: Vec<_> = std::fs::read_dir(&work)
+            .unwrap()
+            .map(|one| one.unwrap())
+            .filter(|one| one.file_name() != "kept" && one.file_name() != "new")
+            .collect();
+        assert_eq!(beside.len(), 1);
+        assert_eq!(beside[0].metadata().unwrap().mode() & 0o777, 0o600);
+        client.ok(
+            "fs.write",
+            json!({"anchor": opened["anchor"], "path": format!("/w/{name}"), "offset": 4,
+                   "data": b64(b" all")}),
+        );
+        assert_eq!(std::fs::read(work.join(name)).unwrap(), b"told all");
+        let landed = std::fs::metadata(work.join(name)).unwrap();
+        assert_eq!(landed.mode() & 0o777, 0o600);
+    }
+}
+
 /// A cog's turn: the cog and an anchor started, the edge between them up, the program run.
 fn cog_turn(native: bool) {
     let dir = short();

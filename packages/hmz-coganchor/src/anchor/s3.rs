@@ -115,9 +115,10 @@ struct Temp {
 }
 
 impl Temp {
-    /// A new temporary beside `landing`, and the file, open to write.
-    fn new(landing: &Arc<Landing>) -> S3Result<(Temp, File)> {
-        let (name, file) = landing.spare(0o666).map_err(refusal)?;
+    /// A new temporary beside `landing`, of what lands there with `mode`, and the file, open to
+    /// write.
+    fn new(landing: &Arc<Landing>, mode: Option<u32>) -> S3Result<(Temp, File)> {
+        let (name, file) = landing.spare(mode).map_err(refusal)?;
         let temp = Temp {
             landing: Arc::clone(landing),
             name,
@@ -330,9 +331,14 @@ fn file_info(at: Result<Reached, RemoteError>) -> S3Result<Stat> {
     Ok(info)
 }
 
-/// Writes `body` to a fresh temporary beside `landing`, the file left open.
-async fn spool(landing: &Arc<Landing>, body: Option<StreamingBlob>) -> S3Result<(Temp, File)> {
-    let (temp, file) = Temp::new(landing)?;
+/// Writes `body` to a fresh temporary beside `landing`, of what lands there with `mode`, the file
+/// left open.
+async fn spool(
+    landing: &Arc<Landing>,
+    mode: Option<u32>,
+    body: Option<StreamingBlob>,
+) -> S3Result<(Temp, File)> {
+    let (temp, file) = Temp::new(landing, mode)?;
     let mut file = tokio::fs::File::from_std(file);
     let written = |e: io::Error| os(&e, &landing.beside(&temp.name));
     if let Some(mut body) = body {
@@ -506,7 +512,7 @@ async fn assemble(upload: &Upload, asked: &[CompletedPart]) -> S3Result<Stat> {
         order.push(&held.temp);
     }
     let landing = &upload.landing;
-    let (temp, out) = Temp::new(landing)?;
+    let (temp, out) = Temp::new(landing, upload.mode)?;
     let written = |e: io::Error| os(&e, &landing.beside(&temp.name));
     let mut out = tokio::fs::File::from_std(out);
     for part in order {
@@ -635,7 +641,7 @@ impl S3 for AnchorS3 {
             return Ok(S3Response::new(PutObjectOutput::default()));
         }
         let landing = self.prepare(at).await?;
-        let (temp, file) = spool(&landing, input.body).await?;
+        let (temp, file) = spool(&landing, mode, input.body).await?;
         let info = blocking(move || commit(temp, file, mode, mtime_ns)).await?;
         Ok(S3Response::new(PutObjectOutput {
             e_tag: Some(e_tag(&info)),
@@ -797,12 +803,12 @@ impl S3 for AnchorS3 {
         req: S3Request<UploadPartInput>,
     ) -> S3Result<S3Response<UploadPartOutput>> {
         let input = req.input;
-        let landing = {
+        let (landing, mode) = {
             let uploads = self.uploads.lock().unwrap();
             let upload = find(&uploads, &input.upload_id, &input.bucket, &input.key)?;
-            Arc::clone(&upload.landing)
+            (Arc::clone(&upload.landing), upload.mode)
         };
-        let (temp, file) = spool(&landing, input.body).await?;
+        let (temp, file) = spool(&landing, mode, input.body).await?;
         let size = file
             .metadata()
             .map_err(|e| os(&e, &landing.beside(&temp.name)))?
