@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from unittest import mock
 
 import pytest
 
@@ -250,10 +251,8 @@ def test_packed_is_nothing_for_a_flow_naming_no_repository(tmp_path: Path) -> No
 def test_what_signs_in_to_a_repository_of_skills_is_not_shown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(
-        "hmz.runtime.flowing.skills.fetched",
-        lambda _: tmp_path,  # pyright: ignore[reportUnknownLambdaType]
-    )
+    there = mock.Mock(return_value=tmp_path)
+    monkeypatch.setattr("hmz.runtime.flowing.skills.fetched", there)
     with pytest.raises(OSError, match="holds no skill called 'z'") as failed:
         brought("", ["https://me:TOKEN@h.test/r#z"])
     assert "TOKEN" not in str(failed.value)

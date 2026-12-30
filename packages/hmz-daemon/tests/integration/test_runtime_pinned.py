@@ -421,30 +421,30 @@ def test_what_signs_in_is_not_shown_where_a_slash_in_it_ends_the_host() -> None:
     assert "TOKEN" not in _said(failed.value)
 
 
+#: What asks for a repository, given its URL and a directory.
+_ASKS: dict[str, Callable[[str, Path], object]] = {
+    "tags": lambda url, _: _TAGS(url),
+    "their tags": lambda url, _: _TAGS(url, theirs=True),
+    "clone": lambda url, at: _CLONE(url, at / "c"),
+    "commit": lambda url, at: _CLONE(url, at / "c", "a" * 40, theirs=True),
+    "refresh": lambda url, at: verses.refresh(at, "v1", url=url),
+    "skills": lambda url, _: skills.fetched(url),
+}
+
+
 @pytest.mark.usefixtures("refusing")
 @pytest.mark.parametrize("signed", _DECODED)
-@pytest.mark.parametrize(
-    "asks",
-    [
-        lambda url, _: _TAGS(url),
-        lambda url, _: _TAGS(url, theirs=True),
-        lambda url, at: _CLONE(url, at / "c"),
-        lambda url, at: _CLONE(url, at / "c", "a" * 40, theirs=True),
-        lambda url, at: verses.refresh(at, "v1", url=url),
-        lambda url, _: skills.fetched(url),
-    ],
-    ids=["tags", "their tags", "clone", "commit", "refresh", "skills"],
-)
+@pytest.mark.parametrize("asks", _ASKS)
 def test_what_signs_in_is_not_shown_of_a_flowverse_or_skills_not_fetched(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
-    asks: Callable[[str, Path], object],
+    asks: str,
     signed: str,
 ) -> None:
     monkeypatch.setattr(verses, "clone", _CLONE)
     Repository(tmp_path / "at")
     with pytest.raises(OSError, match=r"\*\*\*@h.test: Permission denied.") as failed:
-        asks(f"ssh://{signed}@h.test/r", tmp_path / "at")
+        _ASKS[asks](f"ssh://{signed}@h.test/r", tmp_path / "at")
     assert "TOKEN" not in _said(failed.value)
 
 
