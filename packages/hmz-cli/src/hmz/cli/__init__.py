@@ -550,14 +550,27 @@ def enters(workspace: str) -> str | None:
     return None
 
 
-def _said_no(why: OSError) -> bool:
-    """Whether another machine's controller was reached and refused, rather than not reached.
+class _Waited:
+    """The daemons of other machines, each waited for while it is brought to this version."""
 
-    503 and 504 are how one says that what it was to reach in turn did not answer.
+    def client(self, name: str) -> Any:
+        """The session with one, which lets go of whatever reached it as it is closed."""
+        from hmz.sdk.client import Client
+
+        return Client.named(name, kind="tui")
+
+
+def _said_no(why: OSError) -> bool:
+    """Whether a controller was reached and refused, rather than not reached.
+
+    One of another protocol refuses whoever says hello; 503 and 504 are how one says that what
+    it was to reach in turn did not answer.
     """
+    import errno
+
     said = why.__cause__
     code = getattr(said, "code", None) or getattr(said, "status", None)
-    return code not in (None, 503, 504)
+    return why.errno == errno.EADDRINUSE or code not in (None, 503, 504)
 
 
 def opens(
@@ -575,7 +588,7 @@ def opens(
       What `hmz tui` exits with.
     """
     from hmz.reach import local
-    from hmz.reach.daemons import LOCAL, Daemons
+    from hmz.reach.daemons import LOCAL
     from hmz.reach.link import remote
 
     from .output import Out
@@ -589,28 +602,30 @@ def opens(
             print(f"hmz tui: {refused}", file=sys.stderr)
             return REFUSED
     held = "the runs held here" if afar is None else target
-    others = Daemons().remotes(kind="tui")
-    # With them goes what reached another machine: an `ssh` left would outlive this.
-    with contextlib.closing(others):
-        try:
-            with Out() as out:
-                out.spins(lambda: f"connecting to {held}")
-                link: Any = (
-                    local.attach("tui", figures=True)
-                    if afar is None
-                    else remote(others, *afar, figures=True)
-                )
-        except local.Older as why:
-            print(f"hmz: {why}", file=sys.stderr)
+    try:
+        with Out() as out:
+            out.spins(lambda: f"connecting to {held}")
+            link: Any = (
+                local.attach("tui", figures=True)
+                if afar is None
+                else remote(_Waited(), *afar, figures=True)
+            )
+    except local.Older as why:
+        print(f"hmz: {why}", file=sys.stderr)
+        return REFUSED
+    except OSError as failed:
+        if _said_no(failed):
+            print(f"hmz tui: {failed}", file=sys.stderr)
             return REFUSED
-        except OSError as failed:
-            if afar is not None and _said_no(failed):
-                print(f"hmz tui: {failed}", file=sys.stderr)
-                return REFUSED
-            print(f"hmz: the controller cannot be reached: {failed}", file=sys.stderr)
-            return UNREACHED
+        print(f"hmz: the controller cannot be reached: {failed}", file=sys.stderr)
+        return UNREACHED
+    try:
         app = humanize(link=link) if afar is None else humanize(link=link, afar=afar)
         app.run()
+    finally:
+        if afar is not None:
+            # With it goes what reached the machine: an `ssh` left would outlive this.
+            link.close()
     return app.return_code or 0
 
 

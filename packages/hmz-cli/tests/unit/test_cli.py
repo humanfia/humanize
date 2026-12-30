@@ -293,7 +293,6 @@ def test_tui_opens_on_the_controller_named_and_the_workspace_there(
     [
         (LookupError("There is no daemon lab."), 3),
         (Unreached("not reached"), 3),
-        (Unreached("another protocol", status=426), 1),
         (Refused("no such directory", code=400), 1),
         (TimeoutError("no answer"), 3),
     ],

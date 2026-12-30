@@ -73,7 +73,7 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | `0` | The command succeeded. For `run`, the flow returned or spent its budget. For `web`, `serve` and `ctl run`, a signal stopped it. |
 | `1` | Execution failed: the daemon is unreachable or incompatible, the flow or chat turn failed, a backup target failed, the update did not complete, a delete was not confirmed, or a socket could not be listened on. |
 | `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. |
-| `3` | `update`, `ctl runners` or a [declared command](#declared-commands) other than those of `skill` could not reach the daemon, or got no answer in time, or `ctl status` or `ctl stop` found none running. |
+| `3` | `tui`, `update`, `ctl runners` or a [declared command](#declared-commands) other than those of `skill` could not reach the daemon, or got no answer in time, or `ctl status` or `ctl stop` found none running. |
 | `4` | A part of Humanize the command needs is not installed: `hmz-daemon`, `hmz-tui`, `hmz-web` or a connector. |
 | `126` | `coganchor internal fence` could not put the fence up. |
 | `127` | A turn under `--native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
