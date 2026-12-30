@@ -167,9 +167,7 @@ impl Kept {
             match cog.call("home.close", json!({"at": at})).await {
                 Ok(_) => return Ok(()),
                 Err(_) if self.is_gone() => return Ok(()),
-                Err(fault) if !cog.node().is_ended() => {
-                    return Err(Fault::internal(fault.message));
-                }
+                Err(fault) if !cog.node().is_ended() => return Err(fault),
                 Err(_) => {}
             }
         }
