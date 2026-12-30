@@ -892,6 +892,26 @@ def test_a_release_is_asked_for_by_its_line_and_its_stage() -> None:
     assert asked["stage"]["options"] == ["alpha", "beta", "release"]
 
 
+def test_a_run_that_sends_a_release_on_builds_nothing() -> None:
+    jobs = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())["jobs"]
+    goes = {"plan", "send"}
+
+    assert jobs["send"]["needs"] == "plan"
+    assert jobs["send"]["if"] == "needs.plan.outputs.branch != ''"
+    assert jobs["suite"]["if"] == "needs.plan.outputs.version != ''"
+    # A job goes on only where all it needs has: none says otherwise, and each needs `suite`.
+    for name in jobs.keys() - goes - {"suite"}:
+        assert "if" not in jobs[name], name
+        reached, asked = set[str](), [name]
+        while asked:
+            needs = jobs[asked.pop()].get("needs", [])
+            fresh = {needs} if isinstance(needs, str) else set(needs)
+            asked += fresh - reached
+            reached |= fresh
+        assert "suite" in reached, name
+        assert "send" not in reached, name
+
+
 def test_the_checks_of_a_release_and_of_its_branch_cancel_neither() -> None:
     """An alpha goes from `main`, which every night is checked on as well."""
     workflow = yaml.safe_load((ROOT / ".github/workflows/full-check.yml").read_text())

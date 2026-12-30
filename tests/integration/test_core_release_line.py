@@ -1,9 +1,9 @@
 """The release rules, `.github/scripts/release-line.sh`, against a repository and a GitHub made up.
 
 `plan` is publish.yml's first step on a dispatch: from a line (`X.Y`) and a stage (`alpha`, `beta`
-or `release`) it tells the version, or refuses them: a line that follows no other, a stage behind
-the one the line is at, or a branch that stage does not go from. `pr-title` validates
-Conventional Commit pull request titles, and `notes` generates user-facing Markdown release notes
+or `release`) it tells the version, or on `main` the branch that goes from, which `send` has it
+released from; or refuses them: a line that follows no other, or a stage out of order. `pr-title`
+validates Conventional Commit pull request titles, and `notes` generates user-facing Markdown notes
 from Conventional Commits since the previous published release. Stand-ins for `gh` and `curl`
 answer from a world each test makes up: GitHub's releases and refs, and the files PyPI holds of
 each version.
@@ -45,6 +45,11 @@ PACKAGES = {
 _GH = """
 import json, os, subprocess, sys
 world = json.load(open(os.environ["WORLD"]))
+if sys.argv[1] == "workflow" or "-f" in sys.argv:
+    if any(failing in " ".join(sys.argv) for failing in world["fails"]):
+        sys.exit("gh: Unexpected inputs provided (HTTP 422)")
+    print(json.dumps(sys.argv[1:]), file=open(os.environ["WORLD"] + ".sent", "a"))
+    sys.exit()
 args, path, program = sys.argv[2:], "", "."
 while args:
     arg = args.pop(0)
@@ -203,6 +208,7 @@ class Repository:
                 **self.env,
                 "GH_TOKEN": "stand-in",
                 "GITHUB_REPOSITORY": "humanfia/humanize",
+                "GITHUB_SERVER_URL": "https://github.com",
                 "GITHUB_REF": ref,
                 "GITHUB_SHA": sha,
                 "GITHUB_OUTPUT": str(outputs),
@@ -216,8 +222,8 @@ class Repository:
         return done.returncode, done.stdout + done.stderr, outputs.read_text()
 
     def plan(self, line: str, stage: str, ref: str = "") -> tuple[int, str, str]:
-        """`plan` for `stage` of `line`, dispatched on the branch `ref` (the line's by default)."""
-        ref = ref or f"release/{line}"
+        """`plan` for `stage` of `line`, dispatched on `ref` (by default where it goes from)."""
+        ref = ref or ("main" if stage == "alpha" else f"release/{line}")
         return self.run("plan", line, stage, ref=f"refs/heads/{ref}", sha=self.tip())
 
     def planned(self, line: str, stage: str, ref: str = "") -> str:
@@ -231,6 +237,19 @@ class Repository:
         for version in versions:
             self.tag(f"v{version}", self.commit(f"fix: what {version} has"))
         self.commit("fix: what no release has")
+
+    def send(self, branch: str, cut: str) -> tuple[int, str, list[list[str]]]:
+        """`send` of 0.6's beta to `branch`: status, output, and what `gh` was had to do."""
+        sent = self.home / "world.json.sent"
+        sent.write_text("")
+        status, printed, _ = self.run(
+            "send", "0.6", "beta", branch, cut, ref="refs/heads/main", sha=self.tip()
+        )
+        return (
+            status,
+            printed,
+            [json.loads(one) for one in sent.read_text().splitlines()],
+        )
 
     def tip(self) -> str:
         """The commit checked out."""
@@ -262,12 +281,10 @@ def line(tmp_path: Path) -> Repository:
         (["0.6.0-beta.3"], "0.6", "beta", "0.6.0-beta.4", "0.6.0b4"),
         # On to a later stage, one left out or not.
         (["0.6.0-alpha.4"], "0.6", "beta", "0.6.0-beta.1", "0.6.0b1"),
-        (["0.6.0-alpha.4"], "0.6", "release", "0.6.0", "0.6.0"),
         (["0.6.0-beta.4"], "0.6", "release", "0.6.0", "0.6.0"),
-        # A new line, at any stage: the next minor, or the next major.
+        # A new line, from its first alpha or beta: the next minor, or the next major.
         ([], "0.6", "alpha", "0.6.0-alpha.1", "0.6.0a1"),
         ([], "0.6", "beta", "0.6.0-beta.1", "0.6.0b1"),
-        ([], "0.6", "release", "0.6.0", "0.6.0"),
         ([], "1.0", "alpha", "1.0.0-alpha.1", "1.0.0a1"),
         # Lines go on side by side, each by its own numbers.
         (["0.6.0-alpha.3"], "0.5", "beta", "0.5.0-beta.2", "0.5.0b2"),
@@ -310,6 +327,9 @@ def test_the_version_follows_from_the_line_and_the_stage(
         ([], "0.5", "alpha", "0.5 is at beta already"),
         (["0.6.0-alpha.1", "0.6.0"], "0.6", "alpha", "0.6 is at release already"),
         (["0.6.0"], "0.6", "beta", "0.6 is at release already"),
+        # Nothing is stable that was no beta, though it need not have been an alpha.
+        ([], "0.6", "release", "0.6 has had no beta"),
+        (["0.6.0-alpha.4"], "0.6", "release", "0.6 has had no beta"),
         *(
             ([], asked, "alpha", f"{asked} is no line")
             for asked in (
@@ -339,27 +359,120 @@ def test_a_line_or_a_stage_out_of_order_is_refused(
 
 
 @pytest.mark.parametrize(
-    ("stage", "ref", "goes"),
+    ("before", "branches", "stage", "branch", "cut"),
     [
-        ("alpha", "main", True),
-        ("alpha", "release/0.6", True),
-        ("beta", "release/0.6", True),
-        ("release", "release/0.6", True),
-        ("beta", "main", False),
-        ("release", "main", False),
-        ("alpha", "release/0.5", False),
-        ("beta", "release/0.5", False),
-        ("alpha", "fix/something", False),
+        ([], [], "beta", "release/0.6", "true"),
+        (["0.6.0-alpha.1"], [], "beta", "release/0.6", "true"),
+        # Cut by hand, or by a run that got no further.
+        ([], ["release/0.6"], "beta", "release/0.6", "false"),
+        (["0.6.0-beta.1"], ["release/0.6"], "beta", "release/0.6", "false"),
+        (["0.6.0-beta.1"], ["release/0.6"], "release", "release/0.6", "false"),
+        (["0.6.0"], ["release/0.6"], "release", "release/0.6", "false"),
     ],
 )
-def test_only_an_alpha_goes_from_main(
-    line: Repository, stage: str, ref: str, *, goes: bool
+def test_what_goes_from_a_release_branch_is_sent_there_from_main(
+    line: Repository,
+    before: list[str],
+    branches: list[str],
+    stage: str,
+    branch: str,
+    cut: str,
+) -> None:
+    line.released(*before)
+    line.branches = branches
+
+    status, printed, outputs = line.plan("0.6", stage, "main")
+
+    assert status == 0, printed
+    assert branch in printed
+    # No version: what a run is given one of, it builds.
+    assert outputs.splitlines() == [f"branch={branch}", f"cut={cut}"]
+
+
+def test_an_alpha_goes_from_main_whatever_branch_its_line_has(line: Repository) -> None:
+    line.branches.append("release/0.6")
+
+    assert line.planned("0.6", "alpha", "main") == "0.6.0-alpha.1"
+
+
+@pytest.mark.parametrize(
+    ("stage", "ref"),
+    [
+        ("alpha", "release/0.6"),
+        ("beta", "release/0.5"),
+        ("beta", "fix/something"),
+        ("alpha", "fix/something"),
+    ],
+)
+def test_no_other_branch_releases_or_sends(
+    line: Repository, stage: str, ref: str
 ) -> None:
     status, printed, outputs = line.plan("0.6", stage, ref)
 
-    assert (status == 0) == goes, printed
-    assert bool(outputs) == goes
-    assert goes or "release/0.6" in printed
+    assert status != 0
+    assert "dispatch it on main" in printed, printed
+    assert outputs == ""
+
+
+@pytest.mark.parametrize("stage", ["beta", "release"])
+def test_only_the_first_beta_cuts_a_branch(line: Repository, stage: str) -> None:
+    """Of a line that is past it, `main` has gone on."""
+    line.released("0.6.0-beta.1")
+
+    status, printed, outputs = line.plan("0.6", stage, "main")
+
+    assert status != 0
+    assert "there is no release/0.6" in printed, printed
+    assert outputs == ""
+
+
+def test_a_branch_github_does_not_say_of_is_not_cut(line: Repository) -> None:
+    line.fails = ["matching-refs/heads"]
+
+    status, printed, outputs = line.plan("0.6", "beta", "main")
+
+    assert status != 0
+    assert "GitHub did not say whether heads/release/0.6 exists" in printed
+    assert outputs == ""
+
+
+@pytest.mark.parametrize(
+    ("branches", "cut", "cuts"),
+    [
+        ([], "true", True),
+        # As where the run is rerun that cut it, and failed after.
+        (["release/0.6"], "true", False),
+        (["release/0.6"], "false", False),
+    ],
+)
+def test_a_release_is_sent_once_its_branch_is_there(
+    line: Repository, branches: list[str], cut: str, *, cuts: bool
+) -> None:
+    line.branches = branches
+
+    status, printed, sent = line.send("release/0.6", cut)
+
+    assert status == 0, printed
+    if cuts:
+        made = sent.pop(0)
+        assert made[1] == "repos/humanfia/humanize/git/refs"
+        assert {"ref=refs/heads/release/0.6", f"sha={line.tip()}"} <= set(made)
+    (command,) = sent
+    assert command[:3] == ["workflow", "run", "publish.yml"]
+    assert command[command.index("--ref") + 1] == "release/0.6"
+    assert {"version=0.6", "stage=beta"} <= set(command)
+
+
+def test_nothing_is_sent_that_the_branch_does_not_take(line: Repository) -> None:
+    """As where its publish.yml asks for a whole version still."""
+    line.branches = ["release/0.6"]
+    line.fails = ["publish.yml"]
+
+    status, printed, sent = line.send("release/0.6", "false")
+
+    assert status != 0
+    assert "Unexpected inputs" in printed
+    assert sent == []
 
 
 def test_a_branch_nothing_was_released_from_is_no_line(line: Repository) -> None:
@@ -402,7 +515,7 @@ def test_any_order_of_releases_keeps_each_line_going_forward(line: Repository) -
     stages = ["alpha", "beta", "release"]
     held: dict[tuple[int, int], list[tuple[int, int]]] = {(0, 5): [(1, 1)]}
     seen = {"0.5.0-beta.1"}
-    for _ in range(25):
+    for _ in range(40):
         major, minor = chosen.choice([0, 0, 0, 1]), chosen.randrange(9)
         if major:
             minor %= 3
@@ -415,7 +528,8 @@ def test_any_order_of_releases_keeps_each_line_going_forward(line: Repository) -
             if minor
             else any(one == major - 1 for one, _ in held)
         )
-        if not (own or follows) or any(at > stage for at, _ in own):
+        unready = stage == 2 and not any(at > 0 for at, _ in own)
+        if not (own or follows) or unready or any(at > stage for at, _ in own):
             assert status != 0, printed
             continue
         assert status == 0, printed
