@@ -6,6 +6,7 @@ import os
 import sys
 import types
 from importlib.metadata import version
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
@@ -13,6 +14,8 @@ import pytest
 
 import hmz.reach.local
 from hmz.cli import COMMANDS, main, many, opens, output, summaries
+from hmz.model import Refused
+from hmz.reach.daemons import Unreached
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -238,8 +241,9 @@ def test_a_daemon_of_an_older_humanize_is_said_and_not_opened(
 def test_a_daemon_that_cannot_be_reached_is_said_and_not_opened(
     app: type[_App], attach: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """REQ-TUI-002."""
     attach.side_effect = OSError("no fork")
-    assert opens(app) == 1
+    assert opens(app) == 3
     assert capsys.readouterr().err == "hmz: the controller cannot be reached: no fork\n"
     assert app.made == []
 
@@ -251,6 +255,84 @@ def test_an_interrupt_while_the_runs_are_reached_ends_as_interrupted(
     assert main(["tui"]) == 130
     assert capsys.readouterr() == ("", "")
     assert app.made == []
+
+
+def test_tui_opens_the_workspace_named(
+    app: type[_App],
+    attach: mock.Mock,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """REQ-TUI-001: whose workspace is the directory the interface runs in."""
+    (tmp_path / "asked").mkdir()
+    monkeypatch.chdir(tmp_path)
+    here: list[Path] = []
+    attach.side_effect = lambda *_, **__: here.append(Path.cwd())  # pyright: ignore[reportUnknownLambdaType]
+    assert main(["tui", "-w", "asked", "-t", "local"]) == 0
+    assert here == [tmp_path / "asked"]
+    assert len(app.made) == 1
+
+    assert main(["tui", "-w", str(tmp_path / "nosuch")]) == 1
+    assert "nosuch" in capsys.readouterr().err
+    assert len(here) == len(app.made) == 1
+
+
+def test_tui_opens_on_the_controller_named_and_the_workspace_there(
+    app: type[_App], attach: mock.Mock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-TUI-001: a workspace of the machine named, which this one need not have."""
+    remote = mock.Mock()
+    monkeypatch.setattr("hmz.reach.link.remote", remote)
+    assert main(["tui", "-t", "lab", "-w", "/srv/x"]) == 0
+    assert main(["tui", "-t", "lab"]) == 0
+    here = str(Path.cwd())
+    assert [one.args[1:] for one in remote.call_args_list] == [
+        ("lab", "/srv/x"),
+        ("lab", here),
+    ]
+    assert app.made == [
+        {"link": remote.return_value, "afar": ("lab", at)} for at in ("/srv/x", here)
+    ]
+    attach.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("why", "status"),
+    [
+        (LookupError("There is no daemon lab."), 3),
+        (Unreached("not reached"), 3),
+        (Refused("no such directory", code=400), 1),
+        (TimeoutError("no answer"), 3),
+    ],
+)
+def test_a_controller_named_that_is_not_attached_to_opens_nothing_in_its_place(
+    app: type[_App],
+    attach: mock.Mock,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    why: Exception,
+    status: int,
+) -> None:
+    """REQ-TUI-002, and exit status 1 where the controller is reached and refuses."""
+
+    def remote(*_: object, **__: object) -> None:
+        raise OSError(str(why)) from why
+
+    monkeypatch.setattr("hmz.reach.link.remote", remote)
+    assert main(["tui", "-t", "lab"]) == status
+    assert str(why) in capsys.readouterr().err
+    assert app.made == []
+    attach.assert_not_called()
+
+
+def test_tui_takes_no_word_of_its_own(app: type[_App], attach: mock.Mock) -> None:
+    """hmz-tui(1) has the workspace named by `-w` alone: a word was taken, and ignored."""
+    with pytest.raises(SystemExit) as ended:
+        main(["tui", "/srv/x"])
+    assert ended.value.code == 2
+    assert app.made == []
+    attach.assert_not_called()
 
 
 def test_an_interface_not_installed_is_said_before_anything_else_is_asked(

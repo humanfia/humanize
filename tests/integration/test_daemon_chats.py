@@ -25,6 +25,7 @@ import pytest
 import tomlkit
 
 from hmz import where
+from hmz.cli import main
 from hmz.model import Refused
 from hmz.model.epics import Drove, Liveness
 from hmz.places import config, data, state
@@ -170,6 +171,24 @@ def _directory(name: str) -> Path:
 
 
 # ---------------------------------------------------------------- the host of a chat
+
+
+@pytest.mark.parametrize("said", ["", SLOW], ids=["between turns", "in a turn"])
+def test_quitting_the_host_of_a_chat_says_so_and_ends_with_0(
+    project: Path, user: Peer, capsys: pytest.CaptureFixture[str], said: str
+) -> None:
+    """hmz-run(1), `quit`: done, where the host it closed is a chat's."""
+    link, _, slot, chat = _chat(project, "hello")
+    try:
+        if said:
+            link.chat_say(said)
+            assert until(lambda: _row(user, chat)["state"] == "turn")
+        capsys.readouterr()
+        ended = main(["run", "quit", "-w", str(project), "--slot", slot])
+        assert (ended, *capsys.readouterr()) == (0, "Host closed.\n", "")
+        assert until(lambda: _row(user, chat)["state"] == "resting")
+    finally:
+        link.close()
 
 
 def test_two_chats_and_a_flow_go_at_once_in_one_workspace(workspace: Path) -> None:
