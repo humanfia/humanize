@@ -6,6 +6,7 @@ use regex::Regex;
 
 use super::naming::{is_key, is_path, plain, shown, split, stripped};
 use crate::catalog::host;
+use crate::catalog::names::{is_cut, parted as sheared};
 
 /// A ref, read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -72,10 +73,7 @@ fn repository(said: &str) -> Result<Ref, String> {
         return Err(why);
     }
     let whole = shown(said);
-    let (url, fragment) = match said.split_once('#') {
-        Some((url, fragment)) => (url, Some(fragment)),
-        None => (said, None),
-    };
+    let (url, fragment) = sheared(said);
     let Some(url) = url.strip_prefix("git+") else {
         return Err(format!(
             "{whole}: a ref naming a repository is git+<url>[@<rev>][#<subdir>][:<key>]"
@@ -100,7 +98,7 @@ fn repository(said: &str) -> Result<Ref, String> {
         },
     };
     let read = Url::read(url)?;
-    if !read.is_fetched() {
+    if !read.is_fetched() || is_cut(url) {
         let url = shown(url);
         return Err(format!("{whole}: {url} is not a URL git can fetch"));
     }

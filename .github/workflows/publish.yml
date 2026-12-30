@@ -1,6 +1,8 @@
-# Releases a version: a maintainer dispatches it with the line, X.Y, and the stage, on `release/X.Y`,
-# or for an alpha on `main` (`gh workflow run publish.yml --ref release/X.Y -f version=X.Y -f stage=beta`),
-# and the run releases the branch's commit at that moment as the next version of that stage. `main` says
+# Releases a version: a maintainer dispatches it with the line, X.Y, and the stage, and picks no branch
+# (`gh workflow run publish.yml -f version=X.Y -f stage=beta`). An alpha goes from `main`. A beta or a
+# stable release goes from `release/X.Y`: the run on `main` dispatches another there, having cut the
+# branch for the line's first beta, and ends. The run on the right branch releases the branch's commit
+# at that moment as the next version of that stage, by the workflow that commit has. `main` says
 # 0.0.0; each job writes the version where it builds. The tag `v<version>` is the run's result, never its trigger: the run makes it
 # once PyPI has every package that `hmz` depends on, then publishes the GitHub release, and only then
 # uploads `hmz`.
@@ -9,7 +11,7 @@
 # programs, those in Rust and the desktop app, by the GitHub release.
 #
 # It first plans, with release-line.sh, the one owner of the release rules: the line follows one there
-# is, its stage does not go back, and the run is on a branch that stage goes from; the version,
+# is, its stage does not go back, and nothing is stable that was no beta; the version,
 # `X.Y.0-alpha.N`, `X.Y.0-beta.N` or `X.Y.Z`, is the next that neither a tag nor PyPI has. Then it
 # runs every check full-check.yml holds on that commit (with `post_issue: false`), builds the programs
 # for each platform -- hmz-connector, and hmz-daemon with every coganchor -- the Python packages, whose
@@ -37,7 +39,7 @@ on:
         required: true
         type: string
       stage:
-        description: "alpha: on main or release/X.Y. beta and release: on release/X.Y. A line never goes back a stage."
+        description: "alpha goes from main, beta and release from release/X.Y, by themselves. No going back, and no release before a beta."
         required: true
         type: choice
         options:
@@ -63,6 +65,8 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.plan.outputs.version }}
+      branch: ${{ steps.plan.outputs.branch }}
+      cut: ${{ steps.plan.outputs.cut }}
       sha: ${{ steps.plan.outputs.sha }}
       pep440: ${{ steps.plan.outputs.pep440 }}
     steps:
@@ -81,10 +85,37 @@ jobs:
           STAGE: ${{ inputs.stage }}
         run: .github/scripts/release-line.sh plan "$LINE" "$STAGE"
 
+  # What goes from another branch than `main`, which this run is on: that branch, cut where it is the
+  # line's first beta, and a run of its own there. A run that a workflow's own token dispatches does start,
+  # as one that it pushes does not. Of the rest of this run nothing goes on, as it has no version.
+  send:
+    needs: plan
+    if: needs.plan.outputs.branch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # cuts release/X.Y
+      actions: write # dispatches this workflow there
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: The release's own branch, and its run there
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINE: ${{ inputs.version }}
+          STAGE: ${{ inputs.stage }}
+          BRANCH: ${{ needs.plan.outputs.branch }}
+          CUT: ${{ needs.plan.outputs.cut }}
+        run: .github/scripts/release-line.sh send "$LINE" "$STAGE" "$BRANCH" "$CUT"
+
   # Everything full-check.yml holds, on every system, on the commit released, before anything is
   # built: a release publishes nothing that fails it.
   suite:
     needs: plan
+    if: needs.plan.outputs.version != ''
     uses: ./.github/workflows/full-check.yml
     with:
       post_issue: false

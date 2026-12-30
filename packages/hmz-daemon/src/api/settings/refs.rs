@@ -1,8 +1,13 @@
 //! What names a flow, read as far as it can be without looking for the flow.
 
-use crate::wire::pyjson::quoted;
-
 use crate::catalog::host;
+use crate::catalog::names::{is_cut, parted, plain};
+use crate::wire::pyjson;
+
+/// What was written, quoted, without what is signed into a URL of it.
+fn quoted(said: &str) -> String {
+    plain(&pyjson::quoted(said))
+}
 
 /// Whether a flow is named by where it is, a path or a repository, rather than as one offered.
 pub fn placed(flow: &str) -> bool {
@@ -73,9 +78,7 @@ pub fn check(flow: &str) -> Result<(), String> {
 /// `git+<url>[@<rev>][#<subdir>][:<key>]`.
 fn repository(said: &str) -> Result<(), String> {
     let ref_ = quoted(said);
-    let (url, fragment) = said
-        .split_once('#')
-        .map_or((said, None), |(url, of)| (url, Some(of)));
+    let (url, fragment) = parted(said);
     let Some(mut url) = url.strip_prefix("git+") else {
         return Err(format!(
             "{ref_}: a ref naming a repository is git+<url>[@<rev>][#<subdir>][:<key>]"
@@ -94,18 +97,18 @@ fn repository(said: &str) -> Result<(), String> {
     let (scheme, rest) = url.split_once(':').unwrap_or(("", url));
     let scheme = scheme.to_ascii_lowercase();
     let (host, path) = match rest.strip_prefix("//") {
-        Some(rest) => rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len())),
+        Some(rest) => rest.split_at(rest.find(['/', '?', '#']).unwrap_or(rest.len())),
         None => ("", rest),
     };
     host::protects(&scheme).map_err(|why| format!("{ref_}: {why}"))?;
     let fetched = ["https", "ssh", "file"].contains(&scheme.as_str());
-    if !fetched || host.is_empty() && scheme != "file" {
+    if !fetched || host.is_empty() && scheme != "file" || is_cut(url) {
         return Err(format!(
             "{ref_}: {} is not a URL git can fetch",
             quoted(url)
         ));
     }
-    let path = path.split('?').next().unwrap_or("");
+    let path = path.split(['?', '#']).next().unwrap_or("");
     // An `@` that starts a part of the path is that part's own.
     let rev = path
         .match_indices('@')
