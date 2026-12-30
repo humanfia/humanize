@@ -1,6 +1,6 @@
 //! What is new in a document, laid out as `tomlkit` lays it out.
 
-use hmz_wire::pyjson;
+use crate::wire::pyjson;
 use serde_json::{Map, Value};
 
 use super::item::{Item, Kind, Part, Trivia};

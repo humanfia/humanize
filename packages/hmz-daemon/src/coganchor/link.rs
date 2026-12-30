@@ -6,8 +6,8 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 
-use hmz_wire::fault::{Fault, code};
-use hmz_wire::peer::{Call, Peer, PeerConfig, Serve};
+use crate::wire::fault::{Fault, code};
+use crate::wire::peer::{Call, Peer, PeerConfig, Serve};
 use serde_json::{Map, Value, json};
 use tokio::net::UnixStream;
 use tokio::sync::mpsc::UnboundedSender;

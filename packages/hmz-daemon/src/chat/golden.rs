@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use hmz_wire::harness::NativeCommand;
+use crate::wire::harness::NativeCommand;
 use serde_json::Value;
 
 use super::figures::{lasting, money, thousands};

@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use hmz_wire::harness::{Model, Usage};
+use crate::wire::harness::{Model, Usage};
 
 use super::*;
 use crate::accounts::store::{Saved, Variables};

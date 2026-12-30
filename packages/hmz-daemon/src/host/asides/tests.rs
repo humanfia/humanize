@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use crate::wire::harness::Access;
+use crate::wire::harness::{Grant, Kept, Permission, Preset};
 use async_trait::async_trait;
-use hmz_wire::harness::Access;
-use hmz_wire::harness::{Grant, Kept, Permission, Preset};
 use serde_json::{Value, json};
 
 use crate::envs::Environments;
@@ -99,7 +99,7 @@ impl Making {
     fn held(self) -> (Arc<Self>, Held) {
         let making = Arc::new(self);
         let root = tempfile::tempdir().unwrap();
-        let owner = hmz_wire::env::Owner {
+        let owner = crate::wire::env::Owner {
             pid: std::process::id().into(),
             started: String::new(),
             run: None,

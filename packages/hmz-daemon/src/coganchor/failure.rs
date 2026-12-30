@@ -1,7 +1,7 @@
 //! What the controller, or the machine it reached, turned a call down with.
 
-use hmz_wire::Fault;
-use hmz_wire::fault::code;
+use crate::wire::Fault;
+use crate::wire::fault::code;
 use serde_json::Value;
 
 use crate::seam::Failure;

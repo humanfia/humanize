@@ -673,8 +673,8 @@ async fn crashes_from_nowhere_are_told_apart_by_what_they_say() {
 /// Answers whatever a runner says as its daemon does, and tells of each hello.
 struct Hears(tokio::sync::mpsc::UnboundedSender<String>);
 
-impl hmz_wire::peer::Serve for Hears {
-    fn serve(&self, call: hmz_wire::peer::Call) {
+impl crate::wire::peer::Serve for Hears {
+    fn serve(&self, call: crate::wire::peer::Call) {
         let _ = self.0.send(call.method.clone());
         call.answer(json!({}));
     }
@@ -696,9 +696,9 @@ async fn a_runner_a_panic_ends_is_held_and_unreachable_until_it_is_gone() {
     let mut runner = begun(root.path(), &url, "runs").await;
     let (stream, _) = daemon.accept().await.unwrap();
     let (tells, mut told) = tokio::sync::mpsc::unbounded_channel();
-    let config = hmz_wire::peer::PeerConfig::SESSION;
+    let config = crate::wire::peer::PeerConfig::SESSION;
     let (from, to) = stream.into_split();
-    let link = hmz_wire::peer::Peer::new(from, to, config, Arc::new(Hears(tells)));
+    let link = crate::wire::peer::Peer::new(from, to, config, Arc::new(Hears(tells)));
     while told.recv().await.unwrap() != "runners.hello" {}
     link.call("status", json!({})).await.unwrap();
     let record = places.host_record(root.path().to_str().unwrap(), "");

@@ -1,7 +1,7 @@
 //! What a worker asks of the blobs that carry what no line does.
 
-use hmz_wire::Fault;
-use hmz_wire::flow::{
+use crate::wire::Fault;
+use crate::wire::flow::{
     BlobCloseParams, BlobCreateParams, BlobReadParams, BlobWriteParams, ErrorKind, PIECE, method,
 };
 use serde_json::{Value, json};

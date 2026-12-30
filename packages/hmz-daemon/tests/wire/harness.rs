@@ -2,15 +2,13 @@
 //! document states is read and written back as it says, and what it does not allow is refused.
 //! REQ-HRNDRV-008, REQ-HRNDRV-010, REQ-HRNDRV-015.
 
-#![recursion_limit = "512"]
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 use std::str::FromStr;
 use std::sync::LazyLock;
 
-use hmz_wire::Fault;
-use hmz_wire::harness::*;
+use hmz_daemon::wire::Fault;
+use hmz_daemon::wire::harness::*;
 use jsonschema::Validator;
 use serde::Serialize;
 use serde::de::DeserializeOwned;

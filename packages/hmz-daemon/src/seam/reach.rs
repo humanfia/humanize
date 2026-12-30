@@ -5,8 +5,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::wire::harness::{Account, Model, Strictness, Usage as Tokens};
 use async_trait::async_trait;
-use hmz_wire::harness::{Account, Model, Strictness, Usage as Tokens};
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;

@@ -7,8 +7,8 @@ use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use hmz_wire::harness::{Account, Profile};
-use hmz_wire::pyjson::quoted;
+use crate::wire::harness::{Account, Profile};
+use crate::wire::pyjson::quoted;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 

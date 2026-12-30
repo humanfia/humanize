@@ -18,7 +18,7 @@ changed:
 | You changed | Also run |
 | --- | --- |
 | `packages/hmz-coganchor/` | `cargo fmt --check -p coganchor`, `cargo clippy --locked -p coganchor --all-targets -- -D warnings`, `cargo test --locked -p coganchor` |
-| `packages/hmz-daemon/` or `packages/hmz-wire/` | the same three with `-p hmz-wire -p hmz-daemon` |
+| `packages/hmz-daemon/` | the same three with `-p hmz-daemon` |
 | `packages/hmz-connector/` | the same three with `-p hmz-connector` |
 | `packages/hmz-desktop/` | the first two with `-p hmz-desktop`, which has no unit tests; then in `packages/hmz-desktop/`: `pnpm install` and `pnpm tauri build --debug --bundles app` and, for its disk image, `uv run --locked scripts/build-dmg.py --app <Humanize Desktop.app> --output <file>.dmg` (`--bundles nsis` alone on Windows) |
 | `packages/hmz-sdk-javascript/` | `node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'` |

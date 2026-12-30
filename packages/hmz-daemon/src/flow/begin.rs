@@ -3,11 +3,11 @@
 
 use std::sync::{Arc, Mutex};
 
-use hmz_wire::flow::{
+use crate::wire::flow::{
     AgentRole, CallBeginParams, CallBeginResult, EnvRole, ErrorKind, Given, GivenAgent, Handed,
     HandedAgent, PoolRole,
 };
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
 use tokio::sync::{Notify, OnceCell};
 
 use super::budget;
@@ -431,7 +431,7 @@ impl Epic {
     fn hands_filled(&self, filling: Filling, call: &Arc<Call>) -> HandedAgent {
         let one = |filled| match filled {
             Filled::Outside { label, asked_as } if asked_as.is_empty() => {
-                Handed::Outworlder(hmz_wire::flow::OutworlderHandle {
+                Handed::Outworlder(crate::wire::flow::OutworlderHandle {
                     outworlder: None,
                     role: label,
                     made: true,

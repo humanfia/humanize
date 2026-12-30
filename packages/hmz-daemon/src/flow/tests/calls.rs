@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use hmz_wire::harness::Preset;
+use crate::wire::harness::Preset;
 use serde_json::{Value, json};
 
 use super::bench::{Bench, Wire, agent, env, runs_out, spec, waited};

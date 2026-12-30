@@ -420,7 +420,7 @@ impl Host {
                         None => wrong,
                     }));
                 }
-                hmz_wire::pyjson::dumps(&value, hmz_wire::pyjson::Style::TEXT)
+                crate::wire::pyjson::dumps(&value, crate::wire::pyjson::Style::TEXT)
             }
         };
         let mut state = lock(&self.state);

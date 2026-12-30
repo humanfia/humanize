@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use hmz_wire::harness::Strictness;
+use crate::wire::harness::Strictness;
 use serde_json::{Value, json};
 
 use super::ending::ending;

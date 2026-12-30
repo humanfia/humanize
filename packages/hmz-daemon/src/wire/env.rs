@@ -13,7 +13,7 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Number, Value};
 
-use crate::fault::{Fault, code};
+use crate::wire::fault::{Fault, code};
 
 /// The protocol [`Protocol`] is, as text.
 pub const PROTOCOL: &str = "1";

@@ -28,9 +28,9 @@ every matched item 1-to-1, each a check of the name below:
 | `hmz-sdk-javascript` | `hmz-sdk-javascript` ES module tests (`node --test`) | `packages/hmz-sdk-javascript/`, `protocol/sdk-js/**` or `protocol/daemon/openrpc.json` |
 | `hmz-connector` | `cargo fmt`, `clippy`, and `cargo test` for `hmz-connector` | `packages/hmz-connector/`, `Cargo.toml`/`Cargo.lock`, or `protocol/connector/**` |
 | `hmz-coganchor` | `coganchor` Rust `fmt`/`clippy`/`test` (withheld + own Landlock terminals), Python unit tests, and Python integration tests (Landlock without userns + AppArmor bubblewrap), every test in a clean container | `packages/hmz-coganchor/`, `Cargo.toml`/`Cargo.lock`, `protocol/coganchor/**`, or `.github/scripts/build-coganchor-debug.sh` |
-| `hmz-daemon` | the tests of `hmz-wire` and `hmz-daemon` but for those next, several test executables at once | `packages/hmz-daemon/`, `packages/hmz-wire/`, `packages/hmz-flowrt/src/`, `Cargo.toml`/`Cargo.lock`, `protocol/{daemon,envdriver,flow,harnessdriver}/**`, or a double of `tests/support/` that the differential reads |
+| `hmz-daemon` | the tests of `hmz-daemon` but for those next, several test executables at once | `packages/hmz-daemon/`, `packages/hmz-flowrt/src/`, `Cargo.toml`/`Cargo.lock`, `protocol/{daemon,envdriver,flow,harnessdriver}/**`, or a double of `tests/support/` that the differential reads |
 | `hmz-daemon/differential` | the golden records and the requests by chance of `packages/hmz-daemon/tests/differential`, asked of the static musl debug `hmz-daemon` | the same as `hmz-daemon` |
-| `hmz-daemon/alone` | `cargo fmt` and `clippy` for `hmz-wire` and `hmz-daemon`, and then the test executables of the daemon that are run with nothing beside them; on a runner also the golden records that want the machine changed for them, without ripgrep and on a full disk | the same as `hmz-daemon` |
+| `hmz-daemon/alone` | `cargo fmt` and `clippy` for `hmz-daemon`, and then the test executables of the daemon that are run with nothing beside them; on a runner also the golden records that want the machine changed for them, without ripgrep and on a full disk | the same as `hmz-daemon` |
 | `hmz-drivers` | `hmz-drivers` unit and package-integration tests | `packages/hmz-drivers/`, its runtime dependencies, or the daemon's crates |
 | `integration/core`, `integration/daemon`, `integration/tui`, `integration/web`, `integration/anchor`, `integration/agents`, `integration/reach` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
 
@@ -207,7 +207,7 @@ compiled there, and compiles the workspace's own crates and what its lockfile ch
 - `static` prints the diff each hook wants: run `uv run pre-commit run --all-files`, commit
   what it changed, and push. For the dependencies run `.github/scripts/dependencies.sh`.
 - `hmz-daemon`, `hmz-daemon/alone` and `hmz-daemon/differential` run between them what
-  `cargo test -p hmz-wire -p hmz-daemon` runs. The first goes through `.github/scripts/side_by_side.py`:
+  `cargo test -p hmz-daemon` runs. The first goes through `.github/scripts/side_by_side.py`:
   most of its test executables wait for processes, so several run at once, and each is printed whole
   once it has ended, after a line `Ran hmz-daemon/<target>`. One that hangs is ended after
   `EACH_WITHIN` seconds, and `did not end within` stands before what it had printed. What failed is

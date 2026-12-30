@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use hmz_wire::flow::{ErrorKind, Mode};
+use crate::wire::flow::{ErrorKind, Mode};
 
 use super::epic::Agent;
 use super::failing::failure;

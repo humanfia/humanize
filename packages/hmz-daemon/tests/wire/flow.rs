@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
-use hmz_wire::Fault;
-use hmz_wire::flow::*;
+use hmz_daemon::wire::Fault;
+use hmz_daemon::wire::flow::*;
 use jsonschema::Validator;
 use proptest::prelude::*;
 use serde::{Serialize, de::DeserializeOwned};

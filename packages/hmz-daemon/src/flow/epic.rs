@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Instant;
 
-use hmz_wire::flow::{ErrorKind, OutworlderHandle, PoolHandle};
-use hmz_wire::harness::Strictness;
+use crate::wire::flow::{ErrorKind, OutworlderHandle, PoolHandle};
+use crate::wire::harness::Strictness;
 use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 
@@ -352,7 +352,7 @@ impl Epic {
         }
     }
 
-    pub fn hands_env(&self, view: &View, call: &Arc<Call>) -> hmz_wire::flow::EnvHandle {
+    pub fn hands_env(&self, view: &View, call: &Arc<Call>) -> crate::wire::flow::EnvHandle {
         let id = format!("e{}", self.number());
         let env = Arc::new(Env {
             id: id.clone(),
@@ -445,8 +445,8 @@ fn unknown(what: &str, id: &str) -> Failure {
 }
 
 impl Agent {
-    pub fn handle(&self) -> hmz_wire::flow::AgentHandle {
-        hmz_wire::flow::AgentHandle {
+    pub fn handle(&self) -> crate::wire::flow::AgentHandle {
+        crate::wire::flow::AgentHandle {
             agent: self.id.clone(),
             role: self.role.clone(),
             harness: self.driver.harness().to_owned(),
@@ -470,7 +470,7 @@ impl Agent {
     /// What an agent narrowed to less is granted.
     pub fn narrowed(
         &self,
-        permission: Option<hmz_wire::flow::Permission>,
+        permission: Option<crate::wire::flow::Permission>,
         skills: Option<Vec<String>>,
     ) -> Result<Grant, Failure> {
         let mut grant = Grant::clone(&self.grant);

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use hmz_wire::harness::{
+use crate::wire::harness::{
     AgentCheckParams, AgentCheckResult, ErrorKind, Permission, TurnResult, TurnStartParams, method,
 };
 use serde_json::{Map, Value, json};
@@ -254,7 +254,7 @@ impl Talk {
         turn_id: &str,
     ) -> Result<TurnResult, Failure> {
         let plan = &at.seat.plan;
-        let strict = self.who.strictness() != hmz_wire::harness::Strictness::Off;
+        let strict = self.who.strictness() != crate::wire::harness::Strictness::Off;
         let asked = TurnStartParams {
             turn_id: turn_id.to_owned(),
             prompt: ask.prompt.clone(),

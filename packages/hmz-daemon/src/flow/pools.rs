@@ -4,9 +4,9 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
+use crate::wire::flow::{Amounts, EnvHandle, EnvRole, ErrorKind, PoolHandle, PoolRole};
+use crate::wire::pyjson::quoted;
 use async_trait::async_trait;
-use hmz_wire::flow::{Amounts, EnvHandle, EnvRole, ErrorKind, PoolHandle, PoolRole};
-use hmz_wire::pyjson::quoted;
 use tokio::sync::{Notify, oneshot};
 
 use super::epic::Epic;

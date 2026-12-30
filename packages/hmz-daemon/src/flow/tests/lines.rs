@@ -295,11 +295,11 @@ struct Echoes(std::sync::Mutex<Vec<String>>);
 impl crate::flow::talk::Dispatch for Echoes {
     async fn call(
         &self,
-        _: &hmz_wire::flow::RequestId,
+        _: &crate::wire::flow::RequestId,
         method: &str,
         params: Value,
         _: &crate::flow::talk::Speaker,
-    ) -> Result<Value, hmz_wire::Fault> {
+    ) -> Result<Value, crate::wire::Fault> {
         self.0.lock().unwrap().push(method.to_owned());
         Ok(params)
     }
@@ -369,7 +369,7 @@ async fn a_worker_that_is_still_reading_has_its_calls_wait() {
 /// REQ-FLOW-018: nor is a call refused once there is room, however that came to be.
 #[tokio::test(start_paused = true)]
 async fn a_call_waits_for_what_is_given_up_too() {
-    use hmz_wire::flow::{FlowDescribeParams, WorkerCall};
+    use crate::wire::flow::{FlowDescribeParams, WorkerCall};
     let talk = crate::flow::talk::Talk::keeping(150_000);
     let speaker = crate::flow::talk::Speaker::default();
     let (at, entry) = ("/flow".into(), "x".repeat(200_000));
@@ -390,7 +390,7 @@ async fn a_call_waits_for_what_is_given_up_too() {
 /// call is there for the one after it.
 #[tokio::test]
 async fn a_call_there_is_no_room_for_is_not_lost() {
-    use hmz_wire::flow::{FlowDescribeParams, WorkerCall};
+    use crate::wire::flow::{FlowDescribeParams, WorkerCall};
     let talk = crate::flow::talk::Talk::new();
     let speaker = crate::flow::talk::Speaker::default();
     let (at, entry) = ("/flow".into(), "x".repeat(63_000));
@@ -414,7 +414,7 @@ async fn a_call_there_is_no_room_for_is_not_lost() {
 /// handed out, and of an answer that is too long even so.
 #[tokio::test]
 async fn nothing_is_kept_of_what_is_never_said() {
-    use hmz_wire::flow::{FlowDescribeParams, WorkerCall};
+    use crate::wire::flow::{FlowDescribeParams, WorkerCall};
     let talk = crate::flow::talk::Talk::keeping(150_000);
     let speaker = crate::flow::talk::Speaker::default();
     let (at, entry) = ("/flow".into(), "x".repeat(200_000));
@@ -448,7 +448,7 @@ async fn nothing_is_kept_of_what_is_never_said() {
 /// goes with the next, whatever the size they come to.
 #[tokio::test]
 async fn calls_that_nearly_fill_a_line_are_all_handed_out() {
-    use hmz_wire::flow::{FlowDescribeParams, WorkerCall};
+    use crate::wire::flow::{FlowDescribeParams, WorkerCall};
     let speaker = crate::flow::talk::Speaker::default();
     let id = "t".repeat(100);
     let take = json!({
@@ -477,7 +477,7 @@ async fn calls_that_nearly_fill_a_line_are_all_handed_out() {
 /// where they stand, and is whole once those are read.
 #[tokio::test]
 async fn a_long_call_names_its_blobs_where_they_stand() {
-    use hmz_wire::flow::{FlowDescribeParams, WorkerCall};
+    use crate::wire::flow::{FlowDescribeParams, WorkerCall};
     let talk = crate::flow::talk::Talk::keeping(150_000);
     let speaker = crate::flow::talk::Speaker::default();
     let (at, entry) = ("/flow".into(), "x".repeat(200_000));
@@ -514,8 +514,8 @@ async fn a_call_is_given_up_once() {
             .await;
         serde_json::from_slice::<Value>(&said.unwrap()).unwrap()["result"]["calls"].clone()
     };
-    let waiting = talk.starts(hmz_wire::flow::WorkerCall::FlowDescribe(
-        hmz_wire::flow::FlowDescribeParams {
+    let waiting = talk.starts(crate::wire::flow::WorkerCall::FlowDescribe(
+        crate::wire::flow::FlowDescribeParams {
             at: "/flow".into(),
             entry: "FLOW".into(),
         },
@@ -540,8 +540,8 @@ async fn a_call_is_given_up_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_is_told_to_stop_once_it_answered_all_it_was_handed() {
     let talk = crate::flow::talk::Talk::new();
-    let waiting = talk.starts(hmz_wire::flow::WorkerCall::FlowDescribe(
-        hmz_wire::flow::FlowDescribeParams {
+    let waiting = talk.starts(crate::wire::flow::WorkerCall::FlowDescribe(
+        crate::wire::flow::FlowDescribeParams {
             at: "/flow".into(),
             entry: "FLOW".into(),
         },
@@ -576,11 +576,11 @@ struct Nobody;
 impl crate::flow::talk::Dispatch for Nobody {
     async fn call(
         &self,
-        _: &hmz_wire::flow::RequestId,
+        _: &crate::wire::flow::RequestId,
         method: &str,
         params: Value,
         _: &crate::flow::talk::Speaker,
-    ) -> Result<Value, hmz_wire::Fault> {
+    ) -> Result<Value, crate::wire::Fault> {
         assert_eq!(method, "echo");
         Ok(params)
     }
@@ -664,7 +664,7 @@ proptest! {
     fn no_line_handed_out_is_longer_than_one_may_be(
         entries in proptest::collection::vec(("(?s).{1,300}", 1usize..700), 1..6),
     ) {
-        use hmz_wire::flow::{FlowDescribeParams, WorkerCall};
+        use crate::wire::flow::{FlowDescribeParams, WorkerCall};
         let entries: Vec<String> = entries.iter().map(|(one, times)| one.repeat(*times)).collect();
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let came = runtime.block_on(async {

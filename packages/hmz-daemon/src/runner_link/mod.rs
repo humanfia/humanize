@@ -55,8 +55,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use hmz_wire::peer::CallError;
-use hmz_wire::{Call, Fault, Peer, PeerConfig, Serve};
+use crate::wire::peer::CallError;
+use crate::wire::{Call, Fault, Peer, PeerConfig, Serve};
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixStream;
@@ -249,7 +249,7 @@ impl Carrier {
             "detach_all" => json!({"let_go": self.host.detach_all()}),
             does => {
                 let why = format!("There is no method {does}.");
-                return Err(Fault::new(hmz_wire::fault::code::METHOD_NOT_FOUND, why));
+                return Err(Fault::new(crate::wire::fault::code::METHOD_NOT_FOUND, why));
             }
         })
     }
@@ -405,7 +405,7 @@ fn refusal(why: &Fault) -> String {
         let theirs = semver::Version::parse(theirs).ok()?;
         Some(theirs < semver::Version::parse(PROTOCOL_VERSION).ok()?)
     };
-    if why.code == hmz_wire::fault::code::PROTOCOL_MISMATCH && older(theirs) == Some(true) {
+    if why.code == crate::wire::fault::code::PROTOCOL_MISMATCH && older(theirs) == Some(true) {
         return format!(
             "The daemon runs an earlier release of hmz (protocol {theirs}) and must be restarted \
              to accept this runner."
@@ -418,7 +418,7 @@ fn refusal(why: &Fault) -> String {
 mod tests {
     use std::sync::Mutex;
 
-    use hmz_wire::peer::Nothing;
+    use crate::wire::peer::Nothing;
 
     use super::*;
     use crate::host::Heard;

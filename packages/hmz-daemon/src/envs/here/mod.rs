@@ -12,8 +12,8 @@ use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use crate::wire::harness;
 use async_trait::async_trait;
-use hmz_wire::harness;
 
 use super::holds::Claim;
 use super::machine::{Env, Machine, Running, Shared, Terminal};

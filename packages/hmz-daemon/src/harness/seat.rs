@@ -4,14 +4,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use async_trait::async_trait;
-use hmz_wire::Fault;
-use hmz_wire::harness::{
+use crate::wire::Fault;
+use crate::wire::harness::{
     self, Charge, ErrorKind, Event, GivenSkill, HarnessAt, HarnessRan, HookInvokeParams, Kept,
     Nothing, Printed, Profile, SessionCloseParams, SessionMoveParams, SessionMoveResult,
     SessionOpenParams, SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnProcess,
     TurnResult, TurnStartParams, Verdict, method,
 };
+use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
 use super::plan::{Plan, Who};

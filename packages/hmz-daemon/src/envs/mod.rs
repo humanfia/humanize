@@ -22,8 +22,8 @@ mod work;
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::wire::env::{Capability, Owner};
 use async_trait::async_trait;
-use hmz_wire::env::{Capability, Owner};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 

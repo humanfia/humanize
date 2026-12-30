@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use hmz_wire::{Call, Peer, PeerConfig, Serve};
+use crate::wire::{Call, Peer, PeerConfig, Serve};
 use serde_json::json;
 use tokio::time::{Instant, sleep};
 

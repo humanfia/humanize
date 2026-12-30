@@ -574,7 +574,7 @@ def test_what_is_compiled_into_a_debug_binary_is_in_the_key_of_their_cache() -> 
     assert len(keys) == 1, "one cache has one key"
     globs = re.findall(r"'([^']+)'", keys.pop())
     hashed = [_pattern(glob) for glob in globs]
-    for crate in ("hmz-coganchor", "hmz-connector", "hmz-daemon", "hmz-wire"):
+    for crate in ("hmz-coganchor", "hmz-connector", "hmz-daemon"):
         for source in (ROOT / "packages" / crate / "src").rglob("*.rs"):
             if source.name == "tests.rs" or "tests" in source.parts[len(ROOT.parts) :]:
                 continue
@@ -600,7 +600,7 @@ def test_what_the_daemon_s_check_leaves_out_is_a_check_beside_it() -> None:
         'cargo test --locked --no-fail-fast -p hmz-daemon "${ALONE[@]/#/--test=}"'
         in alone
     )
-    assert "cargo clippy --locked -p hmz-wire -p hmz-daemon --all-targets" in alone
+    assert "cargo clippy --locked -p hmz-daemon --all-targets" in alone
     assert run.count("--without=") == 1
     assert '"${ALONE[@]/#/--without=hmz-daemon/}"' in run
     body = run.split("task_daemon_differential() {", 1)[1].split("\n}\n", 1)[0]

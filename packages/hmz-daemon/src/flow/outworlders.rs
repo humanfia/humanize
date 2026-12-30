@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use async_trait::async_trait;
-use hmz_wire::flow::{
+use crate::wire::flow::{
     AnswerCheckParams, AnswerCheckResult, Block, ErrorKind, OutworlderOpenParams,
     OutworlderRunParams, OutworlderRunResult, OutworlderShowParams, RequestId, True, WorkerCall,
 };
+use async_trait::async_trait;
 use serde_json::Value;
 
 use super::budget;
@@ -33,7 +33,7 @@ fn shown(block: &Block) -> serde_json::Result<Value> {
 fn blocks(said: &[Block]) -> Result<Vec<Value>, Failure> {
     let said: Result<Vec<Value>, _> = said.iter().map(shown).collect();
     let said = said.map_err(|why| failure(ErrorKind::ValueError, why.to_string()))?;
-    let size: usize = said.iter().map(hmz_wire::line::size).sum();
+    let size: usize = said.iter().map(crate::wire::line::size).sum();
     if size > CONTEXT {
         let why = format!("the context comes to {size} bytes, past 16 MiB");
         return Err(failure(ErrorKind::ValueError, why));
@@ -172,7 +172,7 @@ impl Epic {
     pub fn checks(
         &self,
         call: &Call,
-        budget: Option<&hmz_wire::flow::Budget>,
+        budget: Option<&crate::wire::flow::Budget>,
     ) -> Result<(), Failure> {
         let budget = budget.map(budget::read).transpose()?;
         call.asks_more();

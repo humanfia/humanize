@@ -1,6 +1,6 @@
 //! How the text of a value is read, and what is said of one that cannot be.
 
-use hmz_wire::pyjson;
+use crate::wire::pyjson;
 use serde_json::{Map, Number, Value};
 
 use super::DEEPEST;

@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use hmz_wire::harness::{Access, Grant, Permission, Preset};
+use crate::wire::harness::{Access, Grant, Permission, Preset};
 use serde_json::{Value, json};
 
 use super::link::Link;

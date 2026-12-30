@@ -3,8 +3,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::wire::harness::NativeCommand;
 use async_trait::async_trait;
-use hmz_wire::harness::NativeCommand;
 use serde_json::{Map, json};
 use tokio_util::sync::CancellationToken;
 

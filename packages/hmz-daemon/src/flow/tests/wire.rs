@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hmz_wire::Fault;
-use hmz_wire::flow::FlowSpec;
+use crate::wire::Fault;
+use crate::wire::flow::FlowSpec;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;

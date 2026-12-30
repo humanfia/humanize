@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hmz_wire::harness::{DriverInfo, Profile};
+use crate::wire::harness::{DriverInfo, Profile};
 use tokio::runtime::Handle;
 
 use crate::places::Places;

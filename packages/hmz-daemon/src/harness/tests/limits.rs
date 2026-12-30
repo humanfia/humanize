@@ -204,7 +204,7 @@ async fn req_hrndrv_012_every_attempt_is_charged() {
 /// REQ-HRNDRV-013: a harness is told whether a limit on money must hold its turn.
 #[tokio::test]
 async fn req_hrndrv_013_a_strict_cap_is_told() {
-    use hmz_wire::harness::Strictness;
+    use crate::wire::harness::Strictness;
     let bench = Bench::new();
     let limits = |cost| Limits {
         cost,

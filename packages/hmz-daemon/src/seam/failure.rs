@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use hmz_wire::Fault;
+use crate::wire::Fault;
 use serde_json::{Map, Value};
 use tokio::task::JoinError;
 

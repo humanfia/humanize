@@ -3,8 +3,8 @@
 
 use std::sync::{Arc, Mutex};
 
+use crate::wire::flow::ErrorKind;
 use async_trait::async_trait;
-use hmz_wire::flow::ErrorKind;
 
 use super::calls::away;
 use super::epic::{Epic, Loaded};

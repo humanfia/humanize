@@ -14,7 +14,7 @@ use hmz_daemon::places::Places;
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::env::{Command, Entry, EntryKind, EnvDriver};
 use hmz_daemon::seam::reach::Envs;
-use hmz_wire::env::Owner;
+use hmz_daemon::wire::env::Owner;
 use regex::Regex;
 use serde_json::{Value, json};
 

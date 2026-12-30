@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use crate::wire::flow::{ErrorKind, FlowSpec};
 use async_trait::async_trait;
-use hmz_wire::flow::{ErrorKind, FlowSpec};
 use tokio::sync::Notify;
 
 use super::failing::failure;

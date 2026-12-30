@@ -25,7 +25,7 @@ use hmz_daemon::rpc::{RpcError, RpcResult};
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::flow::{Declares, Found, NamedBy};
 use hmz_daemon::seam::record::{Ending, EpicBegins, Records};
-use hmz_wire::flow::{EnvRole, FlowSpec, Mode};
+use hmz_daemon::wire::flow::{EnvRole, FlowSpec, Mode};
 use serde_json::{Map, Value, json};
 
 fn writes(at: &Path, text: &str) {

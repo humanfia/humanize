@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use hmz_wire::harness::{TraceSession, TracesCollectParams};
+use crate::wire::harness::{TraceSession, TracesCollectParams};
 use serde_json::Value;
 
 use super::drivers::{Logs, home};
@@ -128,8 +128,8 @@ mod tests {
     use std::path::Path;
     use std::sync::Mutex;
 
+    use crate::wire::harness::{DriverInfo, TallyEntry};
     use async_trait::async_trait;
-    use hmz_wire::harness::{DriverInfo, TallyEntry};
     use serde_json::{Map, json};
 
     use super::*;

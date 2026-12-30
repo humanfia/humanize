@@ -149,7 +149,7 @@ impl Book {
             Some((_, all)) => Ok(all.iter().map(|one| route(one)).collect()),
             None if root.contains('/') => Ok(vec![route(root)]),
             None => {
-                let named = hmz_wire::pyjson::quoted(root);
+                let named = crate::wire::pyjson::quoted(root);
                 let why = format!("{named} is no nous written down");
                 Err(Failure::refused(400, why))
             }

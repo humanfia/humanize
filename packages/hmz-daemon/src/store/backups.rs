@@ -1,6 +1,6 @@
 //! The git repositories epics are backed up to, as the settings keep them under `backup`.
 
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
 use serde_json::{Map, Value, json};
 
 use super::document::is_past;

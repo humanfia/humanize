@@ -8,7 +8,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use hmz_wire::pyjson::{self, Style, quoted};
+use crate::wire::pyjson::{self, Style, quoted};
 use serde_json::{Map, Value, json};
 
 /// How long one that would hold a record alone waits for those that only read it.

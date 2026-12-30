@@ -17,7 +17,7 @@ use hmz_daemon::places::Places;
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::money::{Budget, Cap, Limit};
 use hmz_daemon::seam::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
-use hmz_wire::harness::Strictness;
+use hmz_daemon::wire::harness::Strictness;
 use jsonschema::Validator;
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
@@ -1243,12 +1243,12 @@ fn a_sessions_logs_are_found_through_no_link() {
     )
     .unwrap();
     symlink(root.path(), epic.join("sessions/claude/projects/r")).unwrap();
-    let profile = hmz_wire::harness::Profile {
+    let profile = hmz_daemon::wire::harness::Profile {
         logs: vec![
             "projects/*/{ident}.jsonl".into(),
             "projects/*/{ident}/subagents/**/*.jsonl".into(),
         ],
-        ..hmz_wire::harness::Profile::default()
+        ..hmz_daemon::wire::harness::Profile::default()
     };
     let mut session = epic::Kept {
         backend: "claude".into(),

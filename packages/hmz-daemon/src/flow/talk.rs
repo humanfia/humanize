@@ -5,14 +5,14 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use async_trait::async_trait;
-use hmz_wire::blob::{Blobs, names};
-use hmz_wire::flow::{
+use crate::wire::blob::{Blobs, names};
+use crate::wire::flow::{
     ErrorKind, HandedOut, LONGEST_WAIT, PROTOCOL, RequestId, RpcCancelParams, WAIT, WorkerCall,
     WorkerDoneParams, WorkerTakeParams, method,
 };
-use hmz_wire::shape::Contract;
-use hmz_wire::{Fault, line};
+use crate::wire::shape::Contract;
+use crate::wire::{Fault, line};
+use async_trait::async_trait;
 use serde_json::{Value, json};
 use tokio::sync::{Notify, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -438,7 +438,7 @@ impl Talk {
         if *self.fate.borrow() == Fate::Awaited && said.protocol != PROTOCOL {
             let why = format!(
                 "The worker speaks protocol {}, and this hmz speaks {PROTOCOL}.",
-                hmz_wire::pyjson::quoted(&said.protocol)
+                crate::wire::pyjson::quoted(&said.protocol)
             );
             self.gone(Failure::new("ProtocolMismatch", why.clone()));
             return Err(ErrorKind::ProtocolMismatch.fault(why));

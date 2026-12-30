@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use hmz_wire::flow::ErrorKind;
+use crate::wire::flow::ErrorKind;
 use serde_json::{Value, json};
 
 use super::bench::{Bench, Wire, agent, env};
@@ -576,7 +576,7 @@ async fn a_failure_is_told_by_what_it_is() {
     }
     // What a budget says of itself goes with it.
     let bench = Bench::new(json!({}));
-    let mut why = hmz_wire::flow::ErrorData::new(ErrorKind::DurationExceeded);
+    let mut why = crate::wire::flow::ErrorData::new(ErrorKind::DurationExceeded);
     why.own = Some(true);
     let ran = bench.runs(|_| async move { Err(why.fault("late")) });
     assert_eq!(ran.await.unwrap_err().fields["own"], Value::Bool(true));

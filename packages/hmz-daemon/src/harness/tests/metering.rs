@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use hmz_wire::harness::{Billing, Charge, Counting as Told};
+use crate::wire::harness::{Billing, Charge, Counting as Told};
 use proptest::prelude::*;
 
 use super::super::meter::Meter;

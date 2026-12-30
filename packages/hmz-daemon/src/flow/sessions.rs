@@ -5,9 +5,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 
+use crate::wire::flow::{ErrorKind, Hook as Kind, SessionOpenParams};
+use crate::wire::harness::{self, HarnessAt, PlacedHarness};
 use async_trait::async_trait;
-use hmz_wire::flow::{ErrorKind, Hook as Kind, SessionOpenParams};
-use hmz_wire::harness::{self, HarnessAt, PlacedHarness};
 use serde_json::{Map, Value, json};
 
 use super::epic::{Agent, Epic};

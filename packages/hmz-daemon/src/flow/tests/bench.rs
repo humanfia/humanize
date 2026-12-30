@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hmz_wire::flow::FlowSpec;
+use crate::wire::flow::FlowSpec;
 use serde_json::{Map, Value, json};
 use tempfile::TempDir;
 

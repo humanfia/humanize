@@ -1,10 +1,10 @@
 //! Blobs and the text both implementations must write alike.
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use hmz_wire::blob::{Blobs, KEY};
-use hmz_wire::pyjson::{Style, dumps, repr};
-use hmz_wire::shape::{Contract, Stands};
-use hmz_wire::{Fault, line};
+use hmz_daemon::wire::blob::{Blobs, KEY};
+use hmz_daemon::wire::pyjson::{Style, dumps, repr};
+use hmz_daemon::wire::shape::{Contract, Stands};
+use hmz_daemon::wire::{Fault, line};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};

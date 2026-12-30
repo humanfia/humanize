@@ -12,8 +12,8 @@ mod run;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 
+use crate::wire::harness;
 use async_trait::async_trait;
-use hmz_wire::harness;
 use nix::errno::Errno;
 use serde_json::{Value, json};
 

@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use crate::wire::Fault;
+use crate::wire::flow::{ErrorKind, RequestId};
 use async_trait::async_trait;
-use hmz_wire::Fault;
-use hmz_wire::flow::{ErrorKind, RequestId};
 use serde_json::Value;
 use tokio::sync::oneshot;
 

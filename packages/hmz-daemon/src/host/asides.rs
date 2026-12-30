@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use hmz_wire::harness::Access;
-use hmz_wire::harness::{Grant, Kept, Permission, Preset};
+use crate::wire::harness::Access;
+use crate::wire::harness::{Grant, Kept, Permission, Preset};
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;

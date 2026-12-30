@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use hmz_wire::flow::{CallbackHelloParams, method};
-use hmz_wire::line::{Read, longest, next};
+use crate::wire::flow::{CallbackHelloParams, method};
+use crate::wire::line::{Read, longest, next};
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};

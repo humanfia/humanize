@@ -5,10 +5,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::wire::Fault;
+use crate::wire::flow::{ErrorKind, FlowRunResult, WorkerCall, method};
 use async_trait::async_trait;
 use futures_util::future::join_all;
-use hmz_wire::Fault;
-use hmz_wire::flow::{ErrorKind, FlowRunResult, WorkerCall, method};
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 

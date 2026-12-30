@@ -3,9 +3,9 @@
 
 use std::path::PathBuf;
 
-use hmz_wire::flow::Sample;
-use hmz_wire::harness::TraceSession;
-use hmz_wire::pyjson::{Style, dumps};
+use crate::wire::flow::Sample;
+use crate::wire::harness::TraceSession;
+use crate::wire::pyjson::{Style, dumps};
 use serde_json::{Value, json};
 
 use super::profile::{Program, Thread};

@@ -4,8 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hmz_wire::flow::ErrorKind;
-use hmz_wire::harness::Strictness;
+use crate::wire::flow::ErrorKind;
+use crate::wire::harness::Strictness;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 

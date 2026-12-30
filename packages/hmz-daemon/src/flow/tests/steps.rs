@@ -8,8 +8,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+use crate::wire::harness::{Kept, NativeCommand};
 use async_trait::async_trait;
-use hmz_wire::harness::{Kept, NativeCommand};
 use serde_json::{Map, Value};
 use tokio::sync::Notify;
 

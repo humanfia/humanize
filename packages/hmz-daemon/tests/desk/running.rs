@@ -16,7 +16,7 @@ use hmz_daemon::seam::run::{
     ChatSpec, Chatting, Derived, EpicSpec, HeldEnv, LiveCall, Outcome, Outworlder, Person, Running,
     Runs, Told, rooted,
 };
-use hmz_wire::harness::{Kept, NativeCommand};
+use hmz_daemon::wire::harness::{Kept, NativeCommand};
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 

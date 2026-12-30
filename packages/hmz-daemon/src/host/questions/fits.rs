@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use hmz_wire::pyjson::{self, Style};
+use crate::wire::pyjson::{self, Style};
 use regex::Regex;
 use serde_json::{Map, Number, Value, json};
 

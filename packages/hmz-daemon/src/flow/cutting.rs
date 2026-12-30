@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use hmz_wire::flow::ErrorKind;
+use crate::wire::flow::ErrorKind;
 use tokio_util::sync::CancellationToken;
 
 use super::budget::{finite, general, out_of};

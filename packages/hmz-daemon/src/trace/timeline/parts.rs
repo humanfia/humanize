@@ -1,7 +1,7 @@
 //! What an epic's timeline is drawn of: its flows, its sessions, and the programs it ran.
 
-use hmz_wire::flow::Sample;
-use hmz_wire::harness::TraceSession;
+use crate::wire::flow::Sample;
+use crate::wire::harness::TraceSession;
 use serde_json::{Map, Value, json};
 
 use super::super::chrome::{agent, span};
@@ -223,7 +223,7 @@ pub(super) fn program<'a>(one: &Program) -> Process<'a> {
         slices: slices.collect(),
         track: "threads".to_owned(),
         fields: labelled(&one.name),
-        key: format!("pid:{}:{}", one.pid, hmz_wire::pyjson::repr(one.began)),
+        key: format!("pid:{}:{}", one.pid, crate::wire::pyjson::repr(one.began)),
         parent: String::new(),
         pids: (one.pid, one.ppid),
         name: label,

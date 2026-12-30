@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use futures_util::future::join_all;
-use hmz_wire::harness::{
+use crate::wire::harness::{
     Account, AccountCheckParams, AccountCheckResult, DriverInfo, ErrorKind, InstallCheckParams,
     InstallCheckResult, Model, ModelsListParams, ModelsListResult, Profile, method,
 };
+use futures_util::future::join_all;
 use tokio::sync::Mutex as Slot;
 use tokio::time::Instant;
 

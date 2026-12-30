@@ -10,9 +10,9 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::Notify;
 
-use crate::fault::{Fault, code};
-use crate::line;
-use crate::shape::{Shape, Stands};
+use crate::wire::fault::{Fault, code};
+use crate::wire::line;
+use crate::wire::shape::{Shape, Stands};
 
 /// The one key of what stands in a blob's place.
 pub const KEY: &str = "$blob";

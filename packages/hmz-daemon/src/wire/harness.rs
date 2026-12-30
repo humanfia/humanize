@@ -7,7 +7,7 @@
 //! not as it is written; only that a time is one is not looked at. An integer is one of 64 bits.
 //!
 //! Blobs are put back before a message is read as one of these, and taken out after it is written
-//! ([`crate::blob::Blobs`]).
+//! ([`crate::wire::blob::Blobs`]).
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -17,8 +17,8 @@ use serde::de::{Error as _, Visitor, value};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Number, Value};
 
-use crate::Fault;
-use crate::fault::code;
+use crate::wire::Fault;
+use crate::wire::fault::code;
 
 /// The wire this speaks: `protocol` of `driver.hello` and of its answer.
 pub const PROTOCOL: &str = "1";

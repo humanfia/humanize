@@ -1,7 +1,7 @@
 //! What a call of the engine fails with, as the worker is answered it and as the run reads it.
 
-use hmz_wire::Fault;
-use hmz_wire::flow::{ErrorData, ErrorKind};
+use crate::wire::Fault;
+use crate::wire::flow::{ErrorData, ErrorKind};
 use serde_json::Value;
 
 use crate::seam::Failure;

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
-use hmz_wire::flow::Sample;
+use crate::wire::flow::Sample;
 use serde_json::Value;
 
 /// The programs a run started, a line as each is first seen and another as it goes.

@@ -5,7 +5,7 @@ use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hmz_wire::flow::{
+use crate::wire::flow::{
     ArtifactAddParams, CallEndParams, CallExpireParams, CallProgressParams, Cause, ErrorKind,
     ProfileWriteParams, WorkerCall,
 };
@@ -248,7 +248,7 @@ impl Epic {
             let mut out = Vec::new();
             for one in &said.samples {
                 let line = json!({"t": one.t, "dt": one.dt, "stack": one.stack});
-                let line = hmz_wire::pyjson::dumps(&line, hmz_wire::pyjson::Style::DEFAULT);
+                let line = crate::wire::pyjson::dumps(&line, crate::wire::pyjson::Style::DEFAULT);
                 out.extend_from_slice(line.as_bytes());
                 out.push(b'\n');
             }

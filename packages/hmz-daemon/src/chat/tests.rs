@@ -4,9 +4,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::wire::flow::Moment;
+use crate::wire::harness::{How, NativeCommand, Permission, Preset, Sigil};
 use async_trait::async_trait;
-use hmz_wire::flow::Moment;
-use hmz_wire::harness::{How, NativeCommand, Permission, Preset, Sigil};
 
 use super::doubles::Here;
 use super::titling::Untitled;

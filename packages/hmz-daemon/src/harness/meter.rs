@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use hmz_wire::harness::{Billing, Charge, Usage as Tokens};
+use crate::wire::harness::{Billing, Charge, Usage as Tokens};
 use serde_json::{Map, Value, json};
 
 use crate::seam::Failure;
@@ -73,8 +73,8 @@ fn moved(from: &mut f64, to: f64) -> f64 {
     to - std::mem::replace(from, to)
 }
 
-fn counted(one: hmz_wire::harness::Counting) -> Counting {
-    use hmz_wire::harness::Counting as Said;
+fn counted(one: crate::wire::harness::Counting) -> Counting {
+    use crate::wire::harness::Counting as Said;
     match one {
         Said::Exact => Counting::Exact,
         Said::Accounted => Counting::Accounted,

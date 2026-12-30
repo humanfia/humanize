@@ -20,8 +20,8 @@ use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::sync::{Notify, oneshot};
 use tokio_util::sync::CancellationToken;
 
-use crate::fault::{Fault, code};
-use crate::{line, whole};
+use crate::wire::fault::{Fault, code};
+use crate::wire::{line, whole};
 
 /// How long what the other end said last is still read, where it can be written to no more. All of
 /// one that has gone is there to be read already: only one that goes on, taking nothing, is waited

@@ -2,7 +2,7 @@
 
 use std::sync::atomic::Ordering;
 
-use hmz_wire::flow::ErrorKind;
+use crate::wire::flow::ErrorKind;
 use serde_json::{Map, json};
 
 use super::epic::Epic;

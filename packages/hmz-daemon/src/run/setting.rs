@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use hmz_wire::harness::Strictness;
+use crate::wire::harness::Strictness;
 use regex::Regex;
 use serde_json::{Value, json};
 

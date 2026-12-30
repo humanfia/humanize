@@ -3,8 +3,8 @@
 //! What a role declares is held to whatever fills it. One given a machine or an agent takes that
 //! or nothing; one given none falls to what was opted in alone, the flow's own default first.
 
-use hmz_wire::flow::{AgentRole, Amounts, EnvRole, Mode};
-use hmz_wire::pyjson::quoted;
+use crate::wire::flow::{AgentRole, Amounts, EnvRole, Mode};
+use crate::wire::pyjson::quoted;
 use serde_json::Value;
 
 use crate::flow_names::given::{EnvSpec, parse_envs, place};

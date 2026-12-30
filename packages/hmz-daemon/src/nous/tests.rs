@@ -6,7 +6,7 @@ mod readings;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use hmz_wire::harness::DriverInfo;
+use crate::wire::harness::DriverInfo;
 use proptest::prelude::*;
 use serde_json::{Map, Value, json};
 use tempfile::TempDir;

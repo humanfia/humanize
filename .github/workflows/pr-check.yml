@@ -91,7 +91,6 @@ jobs:
               - packages/hmz-coganchor/**
               - packages/hmz-connector/**
               - packages/hmz-daemon/**
-              - packages/hmz-wire/**
               - protocol/*/openrpc.json
               - Cargo.toml
               - Cargo.lock
@@ -172,7 +171,6 @@ jobs:
             pkg-hmz-drivers:
               - *shared
               - packages/hmz-daemon/**
-              - packages/hmz-wire/**
               - packages/hmz-drivers/src/hmz/**
               - packages/hmz-drivers/tests/integration/**
               - packages/hmz-drivers/tests/support/**
@@ -334,7 +332,6 @@ jobs:
               - .github/scripts/side_by_side.py
               - packages/hmz-daemon/**
               - packages/hmz-flowrt/src/**
-              - packages/hmz-wire/**
               - protocol/envdriver/**
               - protocol/flow/**
               - protocol/harnessdriver/**
@@ -422,7 +419,7 @@ jobs:
             target/debug/coganchor
             target/debug/hmz-connector
             target/debug/hmz-daemon
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'packages/hmz-wire/Cargo.toml', 'packages/hmz-wire/src/**', 'protocol/*/openrpc.json') }}
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'protocol/*/openrpc.json') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -519,7 +516,7 @@ jobs:
             target/debug/coganchor
             target/debug/hmz-connector
             target/debug/hmz-daemon
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'packages/hmz-wire/Cargo.toml', 'packages/hmz-wire/src/**', 'protocol/*/openrpc.json') }}
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'protocol/*/openrpc.json') }}
 
       - name: Build static musl debug binaries (fallback)
         if: ${{ matrix.needs_debug_bins && steps.coganchor-built.outputs.cache-hit != 'true' }}

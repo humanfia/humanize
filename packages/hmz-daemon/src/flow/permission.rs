@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use hmz_wire::flow::{Access, Grant, Permission, Preset};
-use hmz_wire::{harness, pyjson};
+use crate::wire::flow::{Access, Grant, Permission, Preset};
+use crate::wire::{harness, pyjson};
 
 /// The one of the temporary directories that is said by a variable.
 const TMPDIR: &str = "$TMPDIR";

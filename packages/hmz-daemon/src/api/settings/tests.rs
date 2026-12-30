@@ -28,7 +28,7 @@ fn flows_are_named_as_they_were() {
             let refused = format!(
                 "{}: git+{scheme} is refused, as nothing protects it on the way: git+https, \
                  git+ssh or git+file",
-                hmz_wire::pyjson::quoted(said.trim())
+                crate::wire::pyjson::quoted(said.trim())
             );
             assert_eq!(why, Some(refused));
         } else {

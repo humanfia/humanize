@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::wire::peer::CallError;
 use futures_util::future::join_all;
-use hmz_wire::peer::CallError;
 use serde_json::{Value, json};
 use tokio::time::{Instant, timeout_at};
 

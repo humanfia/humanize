@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use hmz_wire::pyjson::{Style, dumps};
+use crate::wire::pyjson::{Style, dumps};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 

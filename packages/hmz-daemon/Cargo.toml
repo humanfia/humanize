@@ -27,7 +27,6 @@ flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 hex = "0.4"
 hmac = "0.13"
-hmz-wire = { path = "../hmz-wire" }
 jiff = "1.1"
 libc = "0.2"
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }

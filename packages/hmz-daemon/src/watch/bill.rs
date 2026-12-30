@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
-use hmz_wire::harness::Usage;
+use crate::wire::harness::Usage;
 
 /// Tokens by what they went on. The kind "" is of those nobody said the kind of.
 pub type Kinds = BTreeMap<String, f64>;

@@ -4,7 +4,7 @@ use std::str::FromStr;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use hmz_wire::pyjson;
+use crate::wire::pyjson;
 use pep440_rs::Version;
 use serde_json::json;
 use tokio::sync::watch;

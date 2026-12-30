@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
 use regex::Regex;
 
 /// The longest a duration is, in days.

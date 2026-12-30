@@ -6,18 +6,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use async_trait::async_trait;
-use hmz_wire::blob::{Blobs, names};
-use hmz_wire::harness::{
+use crate::wire::blob::{Blobs, names};
+use crate::wire::harness::{
     BlobCloseParams, BlobCreateParams, BlobCreateResult, BlobReadParams, BlobReadResult,
     BlobWriteParams, Charge, DriverHelloParams, DriverHelloResult, ErrorData, ErrorKind, Event,
     HookInvokeParams, Owner, Printed, Protocol, SessionRecordParams, ToolInvokeParams,
     ToolInvokeResult, TurnProcess, Verdict, method,
 };
-use hmz_wire::line::{self, longest};
-use hmz_wire::peer::{CallError, Pending};
-use hmz_wire::shape::Contract;
-use hmz_wire::{Call, Fault, Serve};
+use crate::wire::line::{self, longest};
+use crate::wire::peer::{CallError, Pending};
+use crate::wire::shape::Contract;
+use crate::wire::{Call, Fault, Serve};
+use async_trait::async_trait;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};

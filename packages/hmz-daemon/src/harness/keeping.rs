@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use hmz_wire::harness::{Placement, Profile};
+use crate::wire::harness::{Placement, Profile};
 use serde_json::json;
 
 use super::plan::Plan;

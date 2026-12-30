@@ -3,7 +3,7 @@
 //! `python.json` holds pairs of permissions, whether the first covers the second and how it is
 //! printed; paths of rules, tidied or refused; and numbers as `format(number, "g")` writes them.
 
-use hmz_wire::flow::{Access, Grant, Permission};
+use crate::wire::flow::{Access, Grant, Permission};
 use serde_json::{Value, json};
 
 use crate::flow::{budget, permission};

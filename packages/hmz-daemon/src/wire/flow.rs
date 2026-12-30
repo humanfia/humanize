@@ -12,7 +12,7 @@ use serde::de::{Error as _, IntoDeserializer};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Number, Value};
 
-use crate::fault::{Fault, code};
+use crate::wire::fault::{Fault, code};
 
 /// What a worker names in its first `worker.take`.
 pub const PROTOCOL: &str = "1";

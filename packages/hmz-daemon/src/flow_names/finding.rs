@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::wire::pyjson::quoted;
 use async_trait::async_trait;
-use hmz_wire::pyjson::quoted;
 use tokio::task::spawn_blocking;
 
 use super::fetching::Pins;

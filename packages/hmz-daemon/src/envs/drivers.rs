@@ -7,13 +7,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hmz_wire::env::{
+use crate::wire::env::{
     AddressParams, CallId, Capability, CloseParams, Config, ConfigParams, DriverInfo, ErrorKind,
     HelloParams, HelloResult, Nothing, OpenParams, OpenRequest, Owner, ProgressParams, Protocol,
     Sandbox, UnfencedResult, method,
 };
-use hmz_wire::peer::{CallError, Pending};
-use hmz_wire::{Call, Fault, Serve};
+use crate::wire::peer::{CallError, Pending};
+use crate::wire::{Call, Fault, Serve};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::Serialize;
 use serde::de::DeserializeOwned;

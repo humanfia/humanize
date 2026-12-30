@@ -5,8 +5,8 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use hmz_wire::peer::CallError;
-use hmz_wire::{Peer, PeerConfig, Serve};
+use crate::wire::peer::CallError;
+use crate::wire::{Peer, PeerConfig, Serve};
 use serde_json::Value;
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
@@ -139,7 +139,7 @@ impl Process {
     }
 
     /// Says why a call has no answer: `Err` for an error the driver itself answered.
-    pub async fn lost(&self, why: CallError) -> Result<String, hmz_wire::Fault> {
+    pub async fn lost(&self, why: CallError) -> Result<String, crate::wire::Fault> {
         if let CallError::Refused(fault) = why {
             return Err(fault);
         }
@@ -255,7 +255,7 @@ mod tests {
     struct Nothing;
 
     impl Serve for Nothing {
-        fn serve(&self, _: hmz_wire::Call) {}
+        fn serve(&self, _: crate::wire::Call) {}
     }
 
     /// A driver that is a script, which starts in the directory it is in.

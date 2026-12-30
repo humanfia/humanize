@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use hmz_wire::harness::{Model, Permission, Preset};
+use crate::wire::harness::{Model, Permission, Preset};
 use regex::Regex;
 use serde_json::{Value, json};
 
@@ -232,7 +232,7 @@ impl Untitled {
 
 #[cfg(test)]
 mod tests {
-    use hmz_wire::env::Owner;
+    use crate::wire::env::Owner;
 
     use super::*;
     use crate::catalogue::Price;

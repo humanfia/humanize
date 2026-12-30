@@ -2464,7 +2464,6 @@ dependencies = [
  "futures-util",
  "hex",
  "hmac 0.13.0",
- "hmz-wire",
  "jiff 1.1.0",
  "jsonschema",
  "libc",
@@ -2527,22 +2526,6 @@ dependencies = [
  "ureq",
  "url",
  "windows-sys 0.101.0",
-]
-
-[[package]]
-name = "hmz-wire"
-version = "0.0.0"
-dependencies = [
- "base64 0.23.1",
- "hex",
- "jsonschema",
- "proptest",
- "rand",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "tokio-util",
 ]
 
 [[package]]

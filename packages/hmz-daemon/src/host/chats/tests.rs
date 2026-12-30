@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
+use crate::wire::env::Owner;
 use async_trait::async_trait;
-use hmz_wire::env::Owner;
 use tokio::time::Instant;
 
 use super::*;

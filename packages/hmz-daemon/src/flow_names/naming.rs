@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
 use regex::Regex;
 
 pub use crate::catalog::names::{LOCAL, OFFICIAL, USER, called, is_name as is_verse, plain};

@@ -5,12 +5,12 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_trait::async_trait;
-use hmz_wire::Fault;
-use hmz_wire::flow::{
+use crate::wire::Fault;
+use crate::wire::flow::{
     DriverGetParams, ErrorKind, FlowDescribeParams, FlowParamsParams, FlowParamsResult,
     FlowResolveParams, FlowSpec, RequestId, WorkerCall, method,
 };
+use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use tokio::sync::oneshot;

@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::wire::harness::Owner;
 use anyhow::{Context, bail};
 use async_trait::async_trait;
-use hmz_wire::harness::Owner;
 use serde_json::{Value, json};
 use tokio::signal::unix::{SignalKind, signal};
 
@@ -233,7 +233,7 @@ async fn carries(
         ..shelf.means()
     };
     let harnesses = Harnesses::new(places.clone(), drivers.clone(), means);
-    let env_owner = hmz_wire::env::Owner {
+    let env_owner = crate::wire::env::Owner {
         pid: std::process::id().into(),
         started: started.clone(),
         run: None,

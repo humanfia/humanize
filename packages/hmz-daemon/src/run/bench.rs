@@ -5,11 +5,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use async_trait::async_trait;
-use hmz_wire::flow::FlowSpec;
-use hmz_wire::harness::{
+use crate::wire::flow::FlowSpec;
+use crate::wire::harness::{
     Account, AgentCheckResult, Counting, Predicted, Prediction, Strictness, Usage as Tokens,
 };
+use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
 use super::admission::{Books, Check, Checks, Grounds, Listings};

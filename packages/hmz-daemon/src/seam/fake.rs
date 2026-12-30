@@ -9,9 +9,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::wire::flow::{Hook, Moment};
+use crate::wire::harness::{self, Kept, NativeCommand};
 use async_trait::async_trait;
-use hmz_wire::flow::{Hook, Moment};
-use hmz_wire::harness::{self, Kept, NativeCommand};
 use serde_json::{Map, Value};
 use tokio::sync::{Notify, watch};
 
@@ -906,7 +906,7 @@ impl Outworlder for FakeOutworlder {
 mod tests {
     use super::*;
     use crate::seam::agent::HookTable;
-    use hmz_wire::harness::{Permission, Preset};
+    use crate::wire::harness::{Permission, Preset};
 
     fn opening(watch: Arc<Heard>, record: Arc<FakeRecord>) -> Opening {
         Opening {

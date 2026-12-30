@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use hmz_wire::harness::{DriverInfo, ErrorKind, TallyEntry};
+use crate::wire::harness::{DriverInfo, ErrorKind, TallyEntry};
 use tokio::time::Instant;
 
 use super::bill::{Bill, Kinds, Priced, Pricing, Source, Total, Unpriced};

@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use hmz_wire::env::Owner;
-use hmz_wire::harness::{Permission, Preset, Strictness};
+use crate::wire::env::Owner;
+use crate::wire::harness::{Permission, Preset, Strictness};
 use serde_json::{Value, json};
 
 use super::stage::{Client, House};

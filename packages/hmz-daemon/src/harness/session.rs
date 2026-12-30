@@ -5,13 +5,13 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use async_trait::async_trait;
-use hmz_wire::flow::{Moment, Verdict};
-use hmz_wire::harness::{
+use crate::wire::flow::{Moment, Verdict};
+use crate::wire::harness::{
     Charge, ErrorKind, Event, EventKind, Kept, NativeCommand, Nothing, Refusal, SessionFenceParams,
     SessionFenceResult, SessionKeepParams, SessionNativesParams, SessionNativesResult,
     TurnSteerParams, method,
 };
+use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
 use super::driver::Driver;

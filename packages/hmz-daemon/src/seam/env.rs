@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::wire::harness;
 use async_trait::async_trait;
-use hmz_wire::harness;
 
 use super::failure::Failure;
 

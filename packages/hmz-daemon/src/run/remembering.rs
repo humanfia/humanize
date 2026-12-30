@@ -1,7 +1,7 @@
 //! What a workspace is set up to run a flow with: what its next epic opens on.
 
-use hmz_wire::flow::FlowSpec;
-use hmz_wire::pyjson::quoted;
+use crate::wire::flow::FlowSpec;
+use crate::wire::pyjson::quoted;
 use serde_json::{Map, Value, json};
 
 use super::admission::Grounds;

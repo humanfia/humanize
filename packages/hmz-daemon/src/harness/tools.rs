@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use hmz_wire::harness::{ToolCall, ToolInvokeResult, ToolOffer};
+use crate::wire::harness::{ToolCall, ToolInvokeResult, ToolOffer};
 use serde_json::{Map, json};
 
 use crate::seam::agent::Tool;

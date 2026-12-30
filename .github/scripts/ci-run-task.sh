@@ -290,8 +290,8 @@ task_daemon_alone() {
   local status=0
   trap restore_musl_debug_bins EXIT
   readies_daemon_tests
-  cargo fmt --check -p hmz-wire -p hmz-daemon || status=1
-  cargo clippy --locked -p hmz-wire -p hmz-daemon --all-targets -- -D warnings || status=1
+  cargo fmt --check -p hmz-daemon || status=1
+  cargo clippy --locked -p hmz-daemon --all-targets -- -D warnings || status=1
   leaving_nothing limited "$EACH_WITHIN" \
     cargo test --locked --no-fail-fast -p hmz-daemon "${ALONE[@]/#/--test=}" || status=1
   # Some records want the machine changed for them, which is done to none but a runner.
@@ -312,7 +312,7 @@ task_pkg_daemon() {
   leaving_nothing python3 .github/scripts/side_by_side.py --jobs "$SIDE_BY_SIDE" \
     --limit "$EACH_WITHIN" \
     "${LONGEST[@]/#/--first=}" "${ALONE[@]/#/--without=hmz-daemon/}" \
-    --without hmz-daemon/golden --without hmz-daemon/chance hmz-wire hmz-daemon
+    --without hmz-daemon/golden --without hmz-daemon/chance hmz-daemon
 }
 
 # What `cargo test --test golden --test chance` does, of the daemon that is there: nothing is compiled.

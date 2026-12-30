@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use hmz_wire::flow::ErrorKind;
+use crate::wire::flow::ErrorKind;
 use serde_json::{Map, Value, json};
 use tokio::runtime::Handle;
 
@@ -199,7 +199,7 @@ impl Past {
         }
         self.replays(line, &said, value).map_err(|why| {
             let kind = match said.get("t") {
-                Some(Value::String(kind)) => hmz_wire::pyjson::quoted(kind),
+                Some(Value::String(kind)) => crate::wire::pyjson::quoted(kind),
                 Some(other) => other.to_string(),
                 None => "None".to_owned(),
             };

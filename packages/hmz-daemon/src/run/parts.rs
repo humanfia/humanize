@@ -4,8 +4,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::wire::harness::{AgentCheckResult, Permission, Preset, Strictness};
 use async_trait::async_trait;
-use hmz_wire::harness::{AgentCheckResult, Permission, Preset, Strictness};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -235,7 +235,7 @@ impl Checks for Asked {
 mod tests {
     use std::path::PathBuf;
 
-    use hmz_wire::harness::{Counting, Predicted};
+    use crate::wire::harness::{Counting, Predicted};
 
     use serde_json::json;
 

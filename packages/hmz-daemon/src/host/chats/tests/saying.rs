@@ -1,6 +1,6 @@
 //! What is said to a chat, what it is set to, and what its frontends are told of it.
 
-use hmz_wire::harness::{How, NativeCommand, Sigil};
+use crate::wire::harness::{How, NativeCommand, Sigil};
 
 use super::*;
 use crate::chat::RESERVED;

@@ -27,9 +27,12 @@ pub struct Shape<'a> {
 }
 
 static FLOW: LazyLock<Contract> =
-    LazyLock::new(|| Contract::read(include_str!("../../../protocol/flow/openrpc.json")));
-static HARNESS: LazyLock<Contract> =
-    LazyLock::new(|| Contract::read(include_str!("../../../protocol/harnessdriver/openrpc.json")));
+    LazyLock::new(|| Contract::read(include_str!("../../../../protocol/flow/openrpc.json")));
+static HARNESS: LazyLock<Contract> = LazyLock::new(|| {
+    Contract::read(include_str!(
+        "../../../../protocol/harnessdriver/openrpc.json"
+    ))
+});
 
 impl Contract {
     /// Reads a document, the params of each method made one schema by name.

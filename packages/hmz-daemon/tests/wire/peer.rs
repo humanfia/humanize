@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use hmz_wire::peer::{CallError, Closed, Nothing};
-use hmz_wire::{Call, Fault, Peer, PeerConfig, Serve, fault::code};
+use hmz_daemon::wire::peer::{CallError, Closed, Nothing};
+use hmz_daemon::wire::{Call, Fault, Peer, PeerConfig, Serve, fault::code};
 use serde_json::{Value, json};
 use tokio::io::{
     AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader, DuplexStream, duplex,
@@ -454,7 +454,7 @@ async fn an_end_that_serves_nothing_has_no_method() {
 /// wherever it is cut as it comes; those ahead of it are read all the same.
 #[tokio::test]
 async fn the_longest_line_is_read_and_no_longer_one() {
-    use hmz_wire::line::{Read, next};
+    use hmz_daemon::wire::line::{Read, next};
     for held in [1, 3, 8, 64] {
         let mut from = BufReader::with_capacity(held, b"a\n\n1234567\n12345678\n".as_slice());
         for line in [b"a".as_slice(), b"", b"1234567"] {

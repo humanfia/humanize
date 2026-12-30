@@ -1,6 +1,6 @@
 //! Which package a harness is known by, and what that says as it is edited.
 
-use hmz_wire::harness::DriverInfo;
+use crate::wire::harness::DriverInfo;
 
 use super::*;
 use crate::plugins::drivers::files::files;

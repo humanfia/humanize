@@ -3,8 +3,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use hmz_wire::harness::{DriverInfo, Profile};
-use hmz_wire::pyjson::quoted;
+use crate::wire::harness::{DriverInfo, Profile};
+use crate::wire::pyjson::quoted;
 
 use super::answers::FAULTS;
 use super::book::Book;

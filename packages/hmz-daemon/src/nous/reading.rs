@@ -5,8 +5,8 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use crate::wire::harness::Usage;
 use async_trait::async_trait;
-use hmz_wire::harness::Usage;
 use serde_json::Value;
 
 use super::book::Book;

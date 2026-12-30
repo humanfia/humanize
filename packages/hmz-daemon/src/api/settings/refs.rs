@@ -1,6 +1,6 @@
 //! What names a flow, read as far as it can be without looking for the flow.
 
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
 
 use crate::catalog::host;
 

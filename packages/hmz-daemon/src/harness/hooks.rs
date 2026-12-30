@@ -3,9 +3,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use hmz_wire::Fault;
-use hmz_wire::flow::{self, Moment, Verdict};
-use hmz_wire::harness::{self, ErrorKind, HookKind};
+use crate::wire::Fault;
+use crate::wire::flow::{self, Moment, Verdict};
+use crate::wire::harness::{self, ErrorKind, HookKind};
 
 use crate::lifecycle::logs;
 use crate::seam::Failure;

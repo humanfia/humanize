@@ -33,7 +33,7 @@ pub(super) fn told(text: &str, schema: Option<&Value>) -> String {
         Err(_) if form.holds(schema) => form.hidden(&json!(text)),
         Err(_) => return text.to_owned(),
     };
-    hmz_wire::pyjson::dumps(&told, hmz_wire::pyjson::Style::TEXT)
+    crate::wire::pyjson::dumps(&told, crate::wire::pyjson::Style::TEXT)
 }
 
 /// What is wrong with an answer, with no secret of it said: a flow says that in words of its own.

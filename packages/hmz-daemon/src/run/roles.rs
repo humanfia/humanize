@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use hmz_wire::flow::{AgentRole, EnvRole, FlowSpec, Mode};
-use hmz_wire::pyjson::quoted;
+use crate::wire::flow::{AgentRole, EnvRole, FlowSpec, Mode};
+use crate::wire::pyjson::quoted;
 use serde_json::{Map, Value};
 
 use super::drivers::{Drivers, EnvKind, Harness, Machines, roles, shell_quoted};

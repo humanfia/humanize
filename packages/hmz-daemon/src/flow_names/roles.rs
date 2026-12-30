@@ -1,6 +1,6 @@
 //! The places a flow declares, as clients are told of them, and the agents kept for them.
 
-use hmz_wire::flow::{AgentRole, Amounts, EnvRole, PoolRole};
+use crate::wire::flow::{AgentRole, Amounts, EnvRole, PoolRole};
 use serde_json::{Map, Value, json};
 
 use super::given::kept_agent;

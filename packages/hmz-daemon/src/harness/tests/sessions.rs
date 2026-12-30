@@ -285,14 +285,14 @@ async fn req_hrndrv_017_a_conversation_is_kept_and_carried_on() {
 
     bench.serving("plain", "[]");
     let plain = bench.agent("plain/m").await;
-    let here = hmz_wire::harness::Kept {
+    let here = crate::wire::harness::Kept {
         harness: "plain".into(),
         ..kept.clone()
     };
     let refused = plain.open(carries(here)).await.err().unwrap();
     assert_eq!(refused.message, "plain cannot fork a session");
 
-    let theirs = hmz_wire::harness::Kept {
+    let theirs = crate::wire::harness::Kept {
         harness: "claude".into(),
         ..kept
     };

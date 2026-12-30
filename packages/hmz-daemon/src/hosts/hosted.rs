@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use hmz_wire::peer::CallError;
-use hmz_wire::{Call, Peer};
+use crate::wire::peer::CallError;
+use crate::wire::{Call, Peer};
 use serde_json::{Map, Value, json};
 
 use super::{Key, Subscription, starting, stopping};

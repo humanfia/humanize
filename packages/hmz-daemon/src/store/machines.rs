@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use hmz_wire::pyjson::{self, Style, quoted};
+use crate::wire::pyjson::{self, Style, quoted};
 use serde_json::{Map, Value, json};
 
 use super::settings::{

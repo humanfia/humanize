@@ -3,7 +3,7 @@
 
 use std::sync::Mutex;
 
-use hmz_wire::Call;
+use crate::wire::Call;
 
 use super::lock;
 

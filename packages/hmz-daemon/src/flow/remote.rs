@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::wire::flow::ErrorKind;
 use async_trait::async_trait;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use hmz_wire::flow::ErrorKind;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use tokio::runtime::Handle;

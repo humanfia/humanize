@@ -7,8 +7,8 @@
 
 use std::collections::{BTreeSet, HashMap};
 
-use hmz_wire::flow::Sample;
-use hmz_wire::harness::TraceSession;
+use crate::wire::flow::Sample;
+use crate::wire::harness::TraceSession;
 use serde_json::{Map, Value, json};
 
 use super::chrome::span;

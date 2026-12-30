@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
+use crate::wire::harness::{NativeCommand, Permission};
 use async_trait::async_trait;
-use hmz_wire::harness::{NativeCommand, Permission};
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 

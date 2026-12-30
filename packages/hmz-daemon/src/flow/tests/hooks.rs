@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use hmz_wire::flow::{Hook, Moment, Verdict};
+use crate::wire::flow::{Hook, Moment, Verdict};
 use serde_json::{Map, json};
 
 use super::agents::{EVERYTHING, kind};
@@ -33,7 +33,7 @@ async fn a_hook_is_fired_in_the_worker_and_fails_the_turn_it_fails_in() {
             Ok(json!({"hook": "pre_tool_use", "block": true, "reason": "no"}))
         }
         one if one == "stop" => Ok(json!({"hook": "session_end"})),
-        _ => Err(hmz_wire::flow::ErrorKind::ValueError.fault("the hook's own")),
+        _ => Err(crate::wire::flow::ErrorKind::ValueError.fault("the hook's own")),
     });
     let openings = bench.openings.clone();
     let ran = bench.runs_with(wire, |wire: Wire| async move {
@@ -115,7 +115,7 @@ async fn a_hook_that_failed_fails_no_turn_after_its_own() {
     );
     let spec = bench.launch.spec.clone();
     let wire = Wire::default().answers("hook.fire", |_| {
-        Err(hmz_wire::flow::ErrorKind::ValueError.fault("the hook's own"))
+        Err(crate::wire::flow::ErrorKind::ValueError.fault("the hook's own"))
     });
     let (openings, agents) = (bench.openings.clone(), bench.agent.clone());
     let ran = bench.runs_with(wire, |wire: Wire| async move {
@@ -169,7 +169,7 @@ async fn a_hook_that_fails_late_stops_no_turn_under_way() {
     );
     let spec = bench.launch.spec.clone();
     let wire = Wire::default().answers("hook.fire", |_| {
-        Err(hmz_wire::flow::ErrorKind::ValueError.fault("the hook's own"))
+        Err(crate::wire::flow::ErrorKind::ValueError.fault("the hook's own"))
     });
     let (openings, agents) = (bench.openings.clone(), bench.agent.clone());
     let ran = bench.runs_with(wire, |wire: Wire| async move {
@@ -414,7 +414,7 @@ async fn a_turn_fails_with_the_very_exception_of_its_hook() {
     );
     let spec = bench.launch.spec.clone();
     let wire = Wire::default().answers("hook.fire", |_| {
-        let mut why = hmz_wire::flow::ErrorKind::Raised.fault("my own");
+        let mut why = crate::wire::flow::ErrorKind::Raised.fault("my own");
         why.data = Some(json!({"kind": "Raised", "raised": "7", "type": "demo.Stuck"}));
         Err(why)
     });

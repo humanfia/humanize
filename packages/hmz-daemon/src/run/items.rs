@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
 use regex::Regex;
 
 /// The param a run's budget is given under, a limit apiece as `budget.<limit>`.

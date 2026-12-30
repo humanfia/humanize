@@ -2,8 +2,8 @@
 
 use std::sync::LazyLock;
 
-use hmz_wire::harness::{Profile, Way};
-use hmz_wire::pyjson::{Style, dumps, quoted};
+use crate::wire::harness::{Profile, Way};
+use crate::wire::pyjson::{Style, dumps, quoted};
 use regex::Regex;
 use serde_json::{Value, json};
 

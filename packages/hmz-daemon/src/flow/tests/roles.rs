@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use hmz_wire::flow::AgentRole;
+use crate::wire::flow::AgentRole;
 use serde_json::{Value, json};
 
 use super::bench::{Bench, Wire, agent};

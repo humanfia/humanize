@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::LazyLock;
 
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
 use regex::Regex;
 
 use super::known::{ACP, HERE, Known, is_driver, is_machine};

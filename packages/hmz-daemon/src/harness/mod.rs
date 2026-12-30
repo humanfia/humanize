@@ -25,8 +25,8 @@ mod walk;
 use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 
+use crate::wire::harness::{Account, DriverInfo, ErrorKind, Permission, Preset};
 use async_trait::async_trait;
-use hmz_wire::harness::{Account, DriverInfo, ErrorKind, Permission, Preset};
 
 use crate::places::Places;
 use crate::plugins::drivers::{Drivers, Using};

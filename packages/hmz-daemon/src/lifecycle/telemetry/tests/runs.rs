@@ -1,7 +1,7 @@
 //! What is reported of the epics a runner holds: one that stands still, and one that crashes.
 
+use crate::wire::harness::{Permission, Preset};
 use async_trait::async_trait;
-use hmz_wire::harness::{Permission, Preset};
 use tokio::sync::Semaphore;
 use tokio_util::sync::CancellationToken;
 
@@ -406,7 +406,7 @@ pub(super) async fn names() -> Vec<String> {
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
     let here = format!("local/{}", house.places().0.display());
-    let owner = hmz_wire::env::Owner {
+    let owner = crate::wire::env::Owner {
         pid: std::process::id().into(),
         started: String::new(),
         run: None,
