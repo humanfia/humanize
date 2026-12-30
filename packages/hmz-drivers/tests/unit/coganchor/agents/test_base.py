@@ -58,7 +58,6 @@ from hmz.coganchor.fence import READ, WRITE, Fence
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.opened import TargetError
 from hmz.coganchor.providers import at
-from tests.support.coganchor.doubles_controller import controlled
 from tests.support.coganchor.doubles_core import (
     PromptGoal,
     Run,
@@ -71,6 +70,8 @@ from tests.support.coganchor.doubles_core import (
 from tests.support.coganchor.doubles_u4 import Spawner
 from tests.support.coganchor.doubles_u5 import afar, carried, spawning
 from tests.support.homes import setting
+
+from ....support.doubles_controller import controlled
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator, Mapping

@@ -35,17 +35,10 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-import hmz.coganchor.backends
-import hmz.coganchor.models
-from tests.support import daemons
+from tests.support import cogs, daemons
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Iterator
-
-    from hmz.coganchor._internal.model.accounts import Model
-
-#: Asking a backend what it runs, kept so that `asking` can give it back.
-_ASKS = hmz.coganchor.models.ask
 
 #: Each base directory Humanize keeps one of its own in, by the variable that moves it and
 #: where it is otherwise, under `HOME`.
@@ -389,14 +382,12 @@ def pytest_report_header(config: pytest.Config) -> list[str]:
     homes of a run whose pytest base was named there -- which Landlock can keep out only by
     refusing the fence.
     """
-    from hmz.coganchor import binary
-
     said: list[str] = []
-    if binary.found() is None:
+    if cogs.found() is None:
         said.append(
             "hmz: NO coganchor IS BUILT FOR THIS CHECKOUT, and every test that runs a turn "
             "will fail: run `cargo build -p coganchor`, or name a "
-            f"build with {binary.VARIABLE}"
+            f"build with the setting {cogs.VARIABLE}"
         )
     if sys.platform != "linux":
         return said
@@ -622,17 +613,15 @@ def hide_agents(temporary: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Hides every coding agent installed here, so a test that forgot its stand-in fails.
 
     Humanize looks for a CLI on `PATH`, then where an installer puts one: `PATH` is narrowed
-    to the system's own directories and this Python's, and where an installer puts one to
-    those under the home, which is the test's own.
+    to the system's own directories and this Python's, and the home is the test's own.
     """
     monkeypatch.setenv("HOME", tempfile.mkdtemp(prefix="home-", dir=temporary))
     monkeypatch.setenv("PATH", daemons.path(*_SEARCHED))
-    installed = hmz.coganchor.backends._INSTALLED_AT  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
-    monkeypatch.setattr(
-        hmz.coganchor.backends,
-        "_INSTALLED_AT",
-        tuple(one for one in installed if one.startswith("~")),
-    )
+
+
+def hides_agents() -> bool:
+    """Whether `PATH` is as :func:`hide_agents` left it, after what a test may put before it."""
+    return os.environ["PATH"].endswith(daemons.path(*_SEARCHED))
 
 
 @pytest.fixture(scope="session")
@@ -1003,19 +992,3 @@ def _elsewhere(url: str) -> bool:
         return scheme.lower() != "file"
     before, found, _ = url.partition(":")
     return bool(found) and "/" not in before
-
-
-@pytest.fixture(autouse=True)
-def _asks_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Never starts a real coding agent to ask what models it runs."""
-
-    def refuse(cli: str, provider: str = "", seconds: float = 0.0) -> tuple[Model, ...]:
-        raise AssertionError(f"the suite does not start {cli} to ask what it runs")
-
-    monkeypatch.setattr(hmz.coganchor.models, "ask", refuse)
-
-
-@pytest.fixture
-def asking(_asks_nothing: None, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Gives a test about the asking the real `hmz.coganchor.models.ask` back."""
-    monkeypatch.setattr(hmz.coganchor.models, "ask", _ASKS)

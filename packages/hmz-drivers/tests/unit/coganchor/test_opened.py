@@ -12,7 +12,8 @@ from hmz.coganchor import AnchorConfig
 from hmz.coganchor._internal.rpc.errors import Code, RpcError
 from hmz.coganchor.controller import CHUNK
 from hmz.coganchor.opened import Opened, TargetError
-from tests.support.coganchor.doubles_controller import Far, controlled, refused
+
+from ...support.doubles_controller import Far, controlled, refused
 
 
 @pytest.fixture

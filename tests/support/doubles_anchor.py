@@ -33,8 +33,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from hmz.coganchor import binary
-from hmz.coganchor.controller import PROTOCOL
+from tests.support import cogs
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
@@ -910,7 +909,7 @@ def controlled(*, timeout: float = 30.0) -> Generator[Controlled]:
     with log.open("wb") as written:
         starter = subprocess.Popen(
             [
-                str(binary.here()),
+                str(cogs.here()),
                 *("controller", "--socket", str(path), "--record", str(record)),
             ],
             stdin=subprocess.DEVNULL,
@@ -941,7 +940,7 @@ def controlled(*, timeout: float = 30.0) -> Generator[Controlled]:
     try:
         session.greeted = session.send(
             "session.hello",
-            {"protocol": PROTOCOL, "client": {"name": "tests", "kind": "cli"}},
+            {"protocol": cogs.protocol(), "client": {"name": "tests", "kind": "cli"}},
             timeout=timeout,
         )
         session.pid = int(session.greeted["pid"])

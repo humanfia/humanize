@@ -10,9 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from hmz.coganchor.agents.base import AgentBase, SessionBase
-from hmz.coganchor.agents.config import AgentConfig
-from hmz.coganchor.agents.event import Event
+from hmz.harnessdrivers.engine import AgentBase, AgentConfig, Event, SessionBase
 
 if TYPE_CHECKING:
     import os
@@ -21,7 +19,7 @@ if TYPE_CHECKING:
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.agents.event import Usage
+    from hmz.harnessdrivers.engine import Usage
 
 #: One turn, as a test scripts it: given the session and what it was told, what it says.
 type Script = Callable[[Turns, str], Iterable[Event]]

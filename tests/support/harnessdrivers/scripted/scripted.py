@@ -31,18 +31,21 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.coganchor.agents.base import afar
-from hmz.coganchor.types import Model, NativeCommand
+from hmz.drivers._internal.model.accounts import Model
+from hmz.drivers._internal.steering import NotOpenError
 from hmz.harnessdrivers import Listing, Profile, Sign
 from hmz.harnessdrivers.engine import (
     AgentBase,
     AgentConfig,
+    AnchoredConfig,
     Event,
     Failed,
     Moment,
+    NativeCommand,
     Question,
     SessionBase,
     Usage,
+    runs_elsewhere,
 )
 
 if TYPE_CHECKING:
@@ -258,9 +261,7 @@ class Conversation(SessionBase):
 
     def interject(self, text: str) -> None:
         if not self.taking:
-            from hmz.coganchor.agents import BetweenTurns
-
-            raise BetweenTurns("nothing is being taken")
+            raise NotOpenError("nothing is being taken")
         if text == "no":
             raise RuntimeError("it will not have it")
         self.words.append(text)
@@ -315,7 +316,11 @@ class ScriptedAgent(AgentBase):
     ) -> SessionBase:
         held = super().resume(session_id, cwd)
         assert isinstance(held, Conversation)
-        if not afar(self.config.machine):
+        machine = self.config.machine
+        afar = isinstance(machine, AnchoredConfig) and (
+            machine.anchor.native or runs_elsewhere(machine.anchor)
+        )
+        if not afar:
             at = pathlib.Path(self.keeps or "", "scripted", session_id)
             own = self.kept()
             if not at.exists() and own is not None:
