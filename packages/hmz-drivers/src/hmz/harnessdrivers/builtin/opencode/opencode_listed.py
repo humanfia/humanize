@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import datetime
 import json
-import sqlite3
 from contextlib import closing
 from typing import TYPE_CHECKING
 
@@ -21,7 +20,7 @@ from hmz.harnessdrivers.builtin.opencode.opencode_rows import (
     open_readonly,
     session_rows,
 )
-from hmz.harnessdrivers.engine import mapping
+from hmz.harnessdrivers.engine import mapping, reached
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -37,13 +36,14 @@ def _moment(seconds: float) -> str:
 def listed(harness: str, store: Path) -> list[Found]:
     """Every session opencode or mimocode keeps in its database that no other one started."""
     found: list[Found] = []
-    try:
-        # Unlike collect, adoption receives the home as configured, links and all.
-        path = store.parent.resolve() / store.name
-        with closing(open_readonly(path)) as connection:
-            v2, rows = session_rows(connection)
-    except (OSError, sqlite3.Error):
+    # Unlike collect, adoption receives the home as configured, links and all.
+    path = store.parent.resolve() / store.name
+    if not reached(path):
         return []
+    # What fails past here is raised, for whoever lists them to say: a store that cannot be
+    # read is not an empty one.
+    with closing(open_readonly(path)) as connection:
+        v2, rows = session_rows(connection)
     for row in rows:
         # By name, each where it is there: the fork dropped columns the original keeps.
         held = {name: row[name] for name in row.keys()}  # noqa: SIM118 -- a Row is no mapping

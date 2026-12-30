@@ -8,7 +8,8 @@ for a turn that failed. Each turn is a run of its own, resuming the session by `
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
+import subprocess
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from pydantic import BaseModel
@@ -24,6 +25,7 @@ from hmz.harnessdrivers.builtin.mimo.mimo_agent import (
     MimoCodeAgent,
     MimoCodeAgentConfig,
 )
+from hmz.harnessdrivers.builtin.opencode import opencode_agent
 from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
@@ -227,6 +229,68 @@ def test_v2_missing_session_is_not_created(current: Standins) -> None:
     with pytest.raises(Unrecoverable, match="ses_stand_in"):
         session("not sent")
     assert current.said() == ["first"]
+
+
+@pytest.mark.parametrize("version", ["", "sideways"])
+def test_a_chat_is_offered_commands_while_the_version_cannot_be_read(
+    current: Standins, version: str
+) -> None:
+    """REQ-HRNDRV-008 REQ-HRNDRV-019: a chat asks for them outside any turn."""
+    (current.bin / "opencode.version").write_text(version)
+    session = OpencodeAgent(OpencodeAgentConfig(model="vendor/m", effort="")).new()
+    assert [one.sigil + one.name for one in session.natives()] == [
+        "/init",
+        "/review",
+        "@",
+    ]
+    # Nor is that kept: once the version can be read, what that CLI takes is listed.
+    (current.bin / "opencode.version").write_text("opencode v2.6.7")
+    assert [one.sigil for one in session.natives()] == ["@"]
+
+
+@pytest.mark.parametrize("there", [False, True], ids=["gone", "not a program"])
+def test_an_opencode_that_is_not_installed_is_said_to_be_missing(
+    current: Standins, *, there: bool
+) -> None:
+    """REQ-HRNDRV-010: not as an incompatible version, which no other agent may take over."""
+    (current.bin / "opencode").unlink()
+    if there:
+        (current.bin / "opencode").write_text("half installed")
+    session = OpencodeAgent(OpencodeAgentConfig(model="vendor/m", effort="")).new()
+    with pytest.raises(Failed) as caught:
+        session("not sent")
+    assert not isinstance(caught.value, Unrecoverable)
+    assert (caught.value.returncode, caught.value.fault) == (127, "missing")
+
+
+def test_a_version_that_could_not_be_asked_fails_as_the_cli_did(
+    current: Standins,
+) -> None:
+    """REQ-HRNDRV-010: one failed probe says nothing of what the CLI supports."""
+    (current.bin / "opencode").write_text("#!/bin/sh\necho disk full >&2\nexit 3\n")
+    session = OpencodeAgent(OpencodeAgentConfig(model="vendor/m", effort="")).new()
+    with pytest.raises(Failed, match="disk full") as caught:
+        session("not sent")
+    assert not isinstance(caught.value, Unrecoverable)
+    assert caught.value.returncode == 3
+
+
+def test_a_version_too_slow_to_be_told_is_asked_again(
+    current: Standins, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-010: a slow machine is no incompatible CLI."""
+
+    def slow(argv: list[str], **kwargs: Any) -> None:
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    session = OpencodeAgent(OpencodeAgentConfig(model="vendor/m", effort="")).new()
+    with monkeypatch.context() as patched:
+        patched.setattr(opencode_agent, "run", slow)
+        with pytest.raises(Failed) as caught:
+            session("not sent")
+    assert not isinstance(caught.value, Unrecoverable)
+    assert session("sent") == "sent"
+    assert current.said() == ["sent"]
 
 
 def test_v2_no_silent_pure_downgrade(current: Standins) -> None:

@@ -504,3 +504,36 @@ def test_a_request_its_model_refuses_is_told_of_by_the_answer_alone(
             assert "failed" not in {kind for kind, _ in owner.events("s1-t1")}
             assert talk.turn(prompt="hello")["text"] == "hello"
             assert ("text", "hello") in owner.events("s1-t2")
+
+
+def test_an_opencode_that_cannot_be_asked_fails_the_turn_and_not_the_chat(
+    work: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-HRNDRV-008, REQ-HRNDRV-010, REQ-HRNDRV-019: broken or gone once its session is open."""
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    monkeypatch.setenv("PATH", f"{bare}:/usr/bin:/bin")
+    program = bare / "opencode"
+    program.write_text("#!/bin/sh\necho disk full >&2\nexit 3\n")
+    program.chmod(0o755)
+    with Owner(BUILTIN / "opencode") as owner:
+        talk = Talk(
+            owner, work, agent=agent(harness="opencode", model="vendor/m", effort="")
+        )
+
+        def offered() -> list[str]:
+            listed = owner.call("session.natives", session_id="s1")["commands"]
+            return [one["sigil"] + one["name"] for one in listed]
+
+        assert offered() == ["/init", "/review", "@"]
+        broken = talk.start(prompt="not sent").refused()
+        program.unlink()
+        assert offered() == ["/init", "/review", "@"]
+        gone = talk.start(prompt="not sent").refused()
+    assert broken.data["returncode"] == 3
+    assert "disk full" in str(broken)
+    assert (gone.kind, gone.data["fault"]) == ("HarnessNotInstalled", "missing")
+    assert gone.data["returncode"] == 127
+    # `final` is what keeps the owner from trying another agent.
+    assert "final" not in broken.data
+    assert "final" not in gone.data
