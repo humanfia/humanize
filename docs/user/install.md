@@ -147,7 +147,7 @@ To erase your epics, chats, accounts, and installed flows, delete `~/.local/shar
 
 - After `hmz update`, running epics and chats keep the old release until they end, and `hmz update` tells you so. The daemon moves to the new release once it restarts, without stopping them, except under a Linux login service that 0.5.0-beta.1 or earlier installed and when upgrading from a release before 0.4.0: see [The daemon](daemon.md#update-while-a-daemon-is-running).
 - `hmz update` refuses to update an installation made from a checkout or URL. Update those at their source.
-- `hmz update` only installs full releases, never pre-releases. The app updates to a pre-release only if it is already running one.
+- `hmz update` only installs full releases, never pre-releases. The app updates to a beta only if it is already a pre-release, and to an alpha only if it is already an alpha.
 - The app cannot update itself while running from the disk image. Move it to Applications first.
 - Deleting the app's data folder forgets its daemons and the secrets you typed for them, so you must add each remote daemon again. See [Connect to other machines](daemons.md).
 - On Windows, if WSL had no uv, the app downloaded one to `~/.local/bin/uv` in WSL. It stays after you uninstall.
