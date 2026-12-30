@@ -51,6 +51,7 @@ class Sentry:
     def __init__(self) -> None:
         self.inits: list[dict[str, Any]] = []
         self.closed = 0
+        self.clients: list[object] = []
         self.scopes: list[Scope] = []
         self.exceptions: list[BaseException] = []
         self.messages: list[tuple[str, str]] = []
@@ -63,6 +64,12 @@ class Sentry:
 
     def get_client(self) -> Sentry:
         return self
+
+    def get_global_scope(self) -> Sentry:
+        return self
+
+    def set_client(self, client: object) -> None:
+        self.clients.append(client)
 
     def close(self, timeout: float = 0.0) -> None:
         self.closed += 1
@@ -90,6 +97,7 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> Iterator[Sentry]:
     for name in (
         "init",
         "get_client",
+        "get_global_scope",
         "isolation_scope",
         "capture_exception",
         "capture_message",
@@ -176,11 +184,8 @@ def test_answering_no_stops_what_was_reporting(
     telemetry.answered(enable_sentry=False)
 
     assert sent.closed == 1
-    assert sent.inits[-1] == {
-        "dsn": "",
-        "spotlight": False,
-        "traces_sample_rate": 0.0,
-    }
+    assert len(sent.inits) == 1
+    assert sent.clients == [None]
     telemetry.crash(RuntimeError("after"))
     assert sent.exceptions == []
 
@@ -199,11 +204,8 @@ def test_an_answer_kept_elsewhere_is_taken_without_reading_or_writing_anything(
     telemetry.answered(enable_sentry=None)
 
     assert telemetry.enabled() is None
-    assert sent.inits[-1] == {
-        "dsn": "",
-        "spotlight": False,
-        "traces_sample_rate": 0.0,
-    }
+    assert len(sent.inits) == 1
+    assert sent.clients == [None]
     assert held == {"enable_sentry": False}
 
 
@@ -366,6 +368,15 @@ def test_what_is_sent_carries_nothing_about_the_machine(on: Sentry) -> None:
     said = on.before_send(_event(), None)
 
     assert set(said) == set()
+
+
+def test_what_is_sent_carries_no_trace(on: Sentry) -> None:
+    telemetry.start()
+    contexts = {"trace": {"trace_id": "0" * 32}, "runtime": {"name": "CPython"}}
+
+    said = on.before_send(_event(contexts=contexts), None)
+
+    assert said == {"contexts": {"runtime": {"name": "CPython"}}}
 
 
 def test_an_exception_is_sent_without_its_frames_variables_or_paths(
