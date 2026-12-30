@@ -101,6 +101,10 @@ impl Flowing {
                 // Told to stop first: it unwinds by that, and not by what its turns fail with.
                 () = self.forced.cancelled(), if !shut => {
                     shut = true;
+                    if !told {
+                        told = true;
+                        epic.talk().cancels(&id);
+                    }
                     epic.quiets();
                 }
                 () = &mut had_its_time => self.gives_up(),
@@ -576,8 +580,9 @@ impl Running for Flowing {
 
     fn force(&self) {
         let _ = self.forced_at.set(self.epic.parts.clock.now());
-        self.epic.stopping.cancel();
+        // Known to be forced before it is told to stop: its flow takes no other turn between.
         self.forced.cancel();
+        self.epic.stopping.cancel();
     }
 }
 
