@@ -251,12 +251,11 @@ impl Fetching {
         let github: &[&str] = if self.are_githubs { &[] } else { &GITHUB };
         let names = [&ANSWERS, &ASKS[..], github, &[SETTINGS, PARAMETERS]].concat();
         let [key, value] = SETTING;
-        // A git before 2.31 takes no setting so, and asks nobody by an empty `GIT_ASKPASS`.
         format!(
             "for one in $(env | sed -n 's/^\\({key}[0-9]*\\)=.*/\\1/p; s/^\\({value}[0-9]*\\)=.*/\\1/p')\n\
              do unset \"$one\"; done\n\
              unset {}\n\
-             export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS= {SETTINGS}=1 {key}0=core.askPass {value}0=\n",
+             export GIT_TERMINAL_PROMPT=0 {SETTINGS}=1 {key}0=core.askPass {value}0=\n",
             names.join(" ")
         )
     }

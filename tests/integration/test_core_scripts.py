@@ -432,6 +432,9 @@ UNITS = {
             "$@": "",
             # What `each_of` is told to run, which is read where it is told.
             "$1": "",
+            # The Python of a flow's worker, and the one that makes its environment.
+            "$1/bin/python": "python3",
+            "$makes": "python3",
             "$making/venv/bin/python": "python3",
             # The question a login shell is asked, whose words are read by themselves.
             "{frame}": "",

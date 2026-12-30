@@ -174,7 +174,8 @@ impl Provision {
     fn made(&self, root: &Path) -> Result<PathBuf, String> {
         let mut command = Command::new("/bin/sh");
         apart(&mut command);
-        let script = format!("set -eu\nroot=\"$1\"\nshift\n{}", self.script());
+        let script = self.script();
+        let script = format!("set -eu\nroot=\"$1\"\nshift\n{script}");
         command.args(["-c", &script, "sh"]).arg(root);
         // Not whichever is first on PATH, which may be too old for the package.
         let makes = python().map(|one| one.program);

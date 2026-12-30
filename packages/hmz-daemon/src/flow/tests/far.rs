@@ -535,7 +535,7 @@ async fn what_a_flow_depends_on_is_installed_there() {
 
     let on = [
         "a.b>=1",
-        "dep @ git+https://me:s3cret@elsewhere.example/dep ; os_name == 'posix'",
+        "dep @ git+https://me:s3cret@elsewhere.test/dep ; os_name == 'posix'",
     ];
     let own = python(&on).await.unwrap();
     assert_ne!(own, bare);
@@ -550,7 +550,6 @@ async fn what_a_flow_depends_on_is_installed_there() {
     // A name is that of no file there.
     assert_eq!(reads("uv.ls"), "");
     let asks_nobody = [
-        "GIT_ASKPASS=",
         "GIT_CONFIG_COUNT=1",
         "GIT_CONFIG_KEY_0=core.askPass",
         "GIT_CONFIG_VALUE_0=",
@@ -586,17 +585,13 @@ async fn what_a_flow_depends_on_is_installed_there() {
     };
     let was = left();
     assert_eq!(was.len(), 3);
-    std::fs::write(
-        there.join("broken"),
-        " at https://me:s3cret@elsewhere.example",
-    )
-    .unwrap();
+    std::fs::write(there.join("broken"), " at https://me:s3cret@elsewhere.test").unwrap();
     let why = python(&[&on[..], &["c"]].concat()).await.unwrap_err();
     assert_eq!(
         why.message,
         "remote flow_env bootstrap failed: what the flow depends on, a.b>=1, \
-         dep @ git+https://***@elsewhere.example/dep ; os_name == 'posix', c, could not be \
-         installed: no such package at https://***@elsewhere.example"
+         dep @ git+https://***@elsewhere.test/dep ; os_name == 'posix', c, could not be \
+         installed: no such package at https://***@elsewhere.test"
     );
     assert_eq!(left(), was);
 }

@@ -169,7 +169,8 @@ impl Far {
         let args = provision.args(MAKES);
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let made = self.does(provision.script(), &args, PROVISIONING);
-        let beside = format!("\"$root/{}\"", provision.beside);
+        let beside = &provision.beside;
+        let beside = format!("\"$root/{beside}\"");
         let made = self.beside(beside).holds(made).await.map_err(|why| {
             let why = provision.failed(&why.message);
             unstarted(format!("remote flow_env bootstrap failed: {why}"))
