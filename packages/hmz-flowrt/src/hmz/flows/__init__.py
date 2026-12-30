@@ -43,6 +43,10 @@ structurally. Four things here hand their call to the engine when it is made: :f
 by name the first time it is needed if nothing imported it yet -- so this imports nothing
 above it, and importing it costs pydantic and nothing of Humanize's own but `hmz.model` and
 `hmz.places`, which `hmz` hands through.
+
+A worker runs in a Python environment that holds this package, what this package depends on, and
+what the `dependencies` of the flow's `hmz.toml` name, as PEP 508 requirements. Whatever else a
+flow imports beyond the standard library is to be listed there: `hmz.sdk` too, as `hmz-sdk`.
 """
 
 import sys as _sys

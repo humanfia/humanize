@@ -215,6 +215,33 @@ print(run.run())
 
 `run.run()` returns what the flow returned. See [The Python SDK](sdk.md) for the rest, and [Test a flow](testing.md) to test one from pytest.
 
+## Use other Python packages
+
+A flow imports the standard library, `hmz.flows` and what that depends on, such as pydantic. List any other package it imports under `dependencies` in its `hmz.toml`, above the first `[entries.<key>]` table, as [PEP 508](https://peps.python.org/pep-0508/) requirements:
+
+```toml
+format = "0"
+type = "flow"
+id = "tidy"
+name = "Tidy"
+dependencies = [
+  "httpx>=0.28",
+  "hmz-sdk",
+  "house-style @ git+https://github.com/alex/house-style@v2",
+]
+
+[entries.main]
+function = "__init__:tidy"
+```
+
+- `hmz.sdk` is a package like any other here: a flow that imports it, for example to raise `hmz.sdk.Refused`, lists `hmz-sdk`.
+- A requirement names a package of an index, or an `https://` or `git+https://` URL without a `$`. Humanize refuses a flow that lists anything else, such as a path or an option of pip, before it installs anything.
+- The first time a flow with `dependencies` is shown, checked or run on a machine, Humanize makes a Python environment there with [uv](https://docs.astral.sh/uv/), or with `venv` and `pip` where there is no uv. That can take minutes. Later runs, and other flows with the same list, use it again.
+- If a package cannot be installed, the flow does not start, and the message says why.
+- On this machine, a `HMZ_PYTHON` you set is used as it is, and nothing is installed for a flow: install what it needs there yourself.
+- A flow [loads another](calling-flows.md) into its own process, so list what that one lists too, written the same.
+- A private `git+https://` repository needs a [sign-in kept for its host](../reference/environment.md#repositories-somebody-else-names).
+
 ## Write a flow in another language
 
 A flow runs in a process of its own, a *flow worker*. For a flow in Python, as on this page, that is Humanize's own worker, which imports the flow. With `format = "1"`, `hmz.toml` names a program of yours instead, in any language:

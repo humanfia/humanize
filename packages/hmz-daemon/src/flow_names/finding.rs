@@ -310,6 +310,7 @@ impl Place<'_> {
             entry,
             format: flow.format,
             exec: flow.exec,
+            dependencies: flow.dependencies,
         })
     }
 }

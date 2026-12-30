@@ -15,11 +15,14 @@ use super::epic::Epic;
 use super::failing::failure;
 use super::mixins;
 use super::remote::Far;
+use crate::catalog::manifest::FILE;
+use crate::catalog::manifest::requirement::shown;
+use crate::catalog::names::{plain, tilded};
 use crate::places::Places;
 use crate::plugins::{Kind, PluginManifest, Serves, find_plugin, is_of_a_machine};
 use crate::seam::Failure;
 use crate::seam::env::EnvDriver;
-use crate::seam::flow::{Flows, NamedBy};
+use crate::seam::flow::{Flows, Found, NamedBy};
 use crate::seam::reach::Need;
 use crate::session::lock;
 
@@ -31,6 +34,9 @@ pub struct Installed {
     pub places: Places,
     pub flows: Arc<dyn Flows>,
     pub workspace: PathBuf,
+    /// The flow the worker was started for: its directory, and all that its environment was made
+    /// with.
+    caller: (PathBuf, Vec<String>),
     /// The machine of the worker, where that is another.
     pub far: OnceLock<Arc<Far>>,
     /// Where each flow's directory there is on this one.
@@ -41,11 +47,13 @@ pub struct Installed {
 }
 
 impl Installed {
-    pub fn new(places: Places, flows: Arc<dyn Flows>, workspace: PathBuf) -> Self {
+    /// What there is for the worker of a flow, in a workspace.
+    pub fn new(places: Places, flows: Arc<dyn Flows>, workspace: PathBuf, caller: &Found) -> Self {
         Self {
             places,
             flows,
             workspace,
+            caller: (caller.at.clone(), caller.dependencies.clone()),
             far: OnceLock::new(),
             homes: Mutex::default(),
             resolved: Mutex::default(),
@@ -69,6 +77,7 @@ impl Installed {
                 self.flows
                     .find(&self.workspace, &said.r#ref, NamedBy::Flow(from.as_deref()));
             let found = found.await?;
+            self.lists(&found)?;
             let at = self.puts(&found.at).await?;
             Ok::<_, Failure>(FlowResolveResult {
                 at,
@@ -76,6 +85,24 @@ impl Installed {
             })
         });
         resolving.await.cloned()
+    }
+
+    /// Refuses a flow that depends on what the one it is loaded by does not say it does, whose
+    /// worker it is to run in (REQ-FLOW-039).
+    fn lists(&self, found: &Found) -> Result<(), Failure> {
+        let (at, listed) = &self.caller;
+        let missing = found.dependencies.iter().find(|one| !listed.contains(one));
+        let Some(missing) = missing else {
+            return Ok(());
+        };
+        let why = format!(
+            "{} depends on {}, which the flow that loads it does not list: name it so under \
+             dependencies in {}",
+            plain(&found.named),
+            shown(missing),
+            tilded(&at.join(FILE))
+        );
+        Err(failure(ErrorKind::FlowDefinitionError, why))
     }
 
     /// Where a flow's directory is on the worker's machine, put there where that is another.

@@ -338,12 +338,12 @@ WHEN the daemon uses an env driver or a harness driver, the daemon SHALL reach i
 - **WHEN** its epic is stopped
 - **THEN** the call is cancelled, and a sandbox it had opened already is closed
 
-### Requirement: REQ-DAEMON-017 Remote worker environment provisioning
+### Requirement: REQ-DAEMON-017 Flow worker environment provisioning
 
-WHEN a format 0 flow resolves to a remote `flow_env`, the daemon SHALL run its worker in a Python virtual environment kept on that machine under `~/.cache/hmz/flow-workers/<digest>/`, holding `hmz-flowrt` of the daemon's release, where `<digest>` is derived from the Python version and that release.
+WHEN the daemon starts the worker of a format 0 flow, the daemon SHALL run it in a Python virtual environment kept on the worker's machine under `~/.cache/hmz/flow-workers/<digest>/`, holding `hmz-flowrt` of the daemon's release and what the `dependencies` of the flow's `hmz.toml` name, where `<digest>` is derived from the Python version, that release and those `dependencies`.
 
 #### Scenario: First use of a machine
-- **GIVEN** a reachable remote `flow_env` with no such environment
+- **GIVEN** a `flow_env`, this machine or a reachable remote one, with no such environment
 - **WHEN** the epic starts
 - **THEN** the environment is made there with `uv`, or with `python3 -m venv` where that machine has no `uv`, and the worker runs in it
 
@@ -352,13 +352,18 @@ WHEN a format 0 flow resolves to a remote `flow_env`, the daemon SHALL run its w
 - **WHEN** another epic starts there
 - **THEN** the worker runs in it and nothing is installed
 
+#### Scenario: A flow with dependencies
+- **GIVEN** a flow whose `dependencies` hold `hmz-sdk`, and another flow without `dependencies`
+- **WHEN** an epic of each starts on one machine
+- **THEN** each runs in an environment of its own, and only the first can import `hmz.sdk`
+
 #### Scenario: Two epics at once
 - **GIVEN** a machine with no environment of a digest
 - **WHEN** two epics of that digest start there at the same time
 - **THEN** each worker runs in a complete environment, and neither install damages the other's
 
 #### Scenario: Provisioning fails
-- **GIVEN** a machine on which `hmz-flowrt` cannot be installed
+- **GIVEN** a machine on which `hmz-flowrt` or a dependency cannot be installed
 - **WHEN** the epic starts
 - **THEN** the start is aborted with a structured error saying why, no worker is left running, and the incomplete environment is not taken for a complete one later
 
@@ -1557,6 +1562,34 @@ IF the kept Ai-chan conversations exist and cannot be read or parsed, THEN the d
 - **GIVEN** kept Ai-chan conversations that cannot be parsed
 - **WHEN** a client calls `aichan.list`
 - **THEN** it is refused with `-32603`
+
+### Requirement: REQ-DAEMON-094 Dependencies a flow may not name
+
+IF an entry of the `dependencies` of a flow is no PEP 508 requirement, or has a URL that holds `$` or whose scheme is neither `https` nor `git+https`, THEN the daemon SHALL refuse the flow, naming that entry, and ask no host for any of them.
+
+#### Scenario: Installing such a flow
+- **GIVEN** a flow with the dependency `dep @ https://elsewhere.example/${HOME}/dep-1-py3-none-any.whl`
+- **WHEN** a client installs it
+- **THEN** the daemon answers `400` naming that dependency, installs nothing, and `elsewhere.example` is asked for nothing
+
+#### Scenario: Starting a flow given by its path
+- **GIVEN** a directory with such a flow
+- **WHEN** a client starts an epic of it
+- **THEN** the start is refused naming that dependency, and no worker is started
+
+#### Scenario: A URL of another scheme
+- **GIVEN** a flow with the dependency `dep @ git+ssh://git@elsewhere.example/dep`
+- **WHEN** a client installs it
+- **THEN** the daemon answers `400` naming that dependency, installs nothing, and `elsewhere.example` is asked for nothing
+
+### Requirement: REQ-DAEMON-095 No sign-in for what a flow depends on
+
+WHEN the daemon installs the `dependencies` of a flow, the daemon SHALL start the `uv` or `pip` that does it with what REQ-DAEMON-053 hands on for the hosts their `git+` URLs name.
+
+#### Scenario: A server that asks for a password
+- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a flow with the dependency `dep @ git+https://elsewhere.example/dep`, whose server asks for a password
+- **WHEN** an epic of it starts
+- **THEN** the start is aborted saying why, and that server got no token
 
 ## Invariants
 

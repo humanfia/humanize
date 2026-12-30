@@ -14,7 +14,7 @@ use super::{
 
 /// A user who signs in by a program that answers any question alone, the host of what they name,
 /// `team.example`, and the one that only somebody else does, `elsewhere.example`.
-fn signs_in() -> (Home, Host, Host) {
+pub fn signs_in() -> (Home, Host, Host) {
     let mut home = Home::new();
     let (team, other, stands) = hosts(&home);
     put(&home.env.config.join("git/config"), &stands);
@@ -46,7 +46,7 @@ fn is_refused(said: &Value, other: &Host) {
     is_told_nothing(other);
 }
 
-fn is_told_nothing(other: &Host) {
+pub fn is_told_nothing(other: &Host) {
     let (signs, asked) = other.hears();
     assert_eq!(signs, [""; 0]);
     assert!(!asked.is_empty(), "nothing is asked of it");
@@ -268,7 +268,7 @@ fn req_daemon_070_a_git_for_what_somebody_else_named_is_told_by_its_host() {
 }
 
 /// What reads a driver written in Python, and installs what it depends on.
-const PYTHON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
+pub const PYTHON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
 
 /// A driver written in Python that depends on something.
 fn depends(at: &Path, kind: &str, id: &str, on: &[&str]) {
@@ -299,13 +299,7 @@ fn req_daemon_070_a_dependency_of_a_driver_is_not_the_users() {
         depends(&at, kind, "toy", &on);
         commits(&at);
     }
-    // One that is built by nothing but itself.
-    let dep = home.at("elsewhere/dep");
-    let settings = "[project]\nname = \"dep\"\nversion = \"1\"\n\
-                    [build-system]\nrequires = []\nbuild-backend = \"builds\"\nbackend-path = [\".\"]\n";
-    put(&dep.join("pyproject.toml"), settings);
-    put(&dep.join("builds.py"), BUILDS);
-    commits(&dep);
+    builds(&home.at("elsewhere/dep"));
     let configured = home.env.config.join("git/config");
     let stands = std::fs::read_to_string(&configured).unwrap();
     let asks = home.at("says").display().to_string();
@@ -342,6 +336,15 @@ fn req_daemon_070_a_dependency_of_a_driver_is_not_the_users() {
         assert!(home.env.data.join("hmz").join(group).join("toy").exists());
     }
     assert!(!other.heard().is_empty());
+}
+
+/// The repository of a package, `dep`, that is built by nothing but itself.
+pub fn builds(at: &Path) {
+    let settings = "[project]\nname = \"dep\"\nversion = \"1\"\n\
+                    [build-system]\nrequires = []\nbuild-backend = \"builds\"\nbackend-path = [\".\"]\n";
+    put(&at.join("pyproject.toml"), settings);
+    put(&at.join("builds.py"), BUILDS);
+    commits(at);
 }
 
 /// What builds a package with nothing in it.

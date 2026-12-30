@@ -15,6 +15,7 @@ unit: flow
 filesystem:
   read:
     - "{flow:dir}/**"  # its hmz.toml, its modules, imported, and `Face.file`, a relative path from the flow's own directory
+    - ${XDG_CACHE_HOME}/hmz/flow-workers/*/**  # the environment it runs in: hmz-flowrt and what `dependencies` names, imported
     - "{workspace}/.hmz/flows/**"  # script: the project's flows
     - ${XDG_DATA_HOME}/hmz/flows/**  # script: the user's own flows, and refs to flowverses
     - ${XDG_DATA_HOME}/hmz/flowverses/**  # script: installed flows

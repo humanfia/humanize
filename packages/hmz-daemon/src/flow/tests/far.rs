@@ -24,7 +24,8 @@ use crate::session::lock;
 const UV: &str = r#"#!/bin/sh
 echo "$*" >> "$HOME/uv.log"
 if test -e "$HOME/slow"; then exec sleep 60; fi
-if test -e "$HOME/broken"; then echo "no such package" >&2; exit 1; fi
+if test -e "$HOME/broken"; then echo "no such package$(cat "$HOME/broken")" >&2; exit 1; fi
+if test "$1" = pip; then env > "$HOME/uv.env"; ls -A > "$HOME/uv.ls"; fi
 if test "$1" = venv; then
   mkdir -p "$4/bin"
   printf '#!/bin/sh\nexec python3 "$@"\n' > "$4/bin/python"
@@ -460,7 +461,7 @@ async fn a_machine_without_uv_makes_it_with_its_python() {
     let mut made = Vec::new();
     for _ in 0..2 {
         let far = Far::new(env.clone(), CancellationToken::new());
-        made.push(far.python().await.unwrap());
+        made.push(far.python(&[]).await.unwrap());
     }
     assert_eq!(made[0], made[1]);
     assert!(std::path::Path::new(&made[0]).is_file());
@@ -484,12 +485,120 @@ async fn two_workers_at_once_make_one_python_there() {
     let fars: Vec<_> = (0..4)
         .map(|_| Far::new(env.clone(), CancellationToken::new()))
         .collect();
-    let made = futures_util::future::join_all(fars.iter().map(|one| one.python())).await;
+    let made = futures_util::future::join_all(fars.iter().map(|one| one.python(&[]))).await;
     let made: Vec<String> = made.into_iter().map(Result::unwrap).collect();
     assert!(made.iter().all(|one| *one == made[0]));
     assert!(std::path::Path::new(&made[0]).is_file());
     let under = std::fs::read_dir(there.join(".cache/hmz/flow-workers")).unwrap();
     assert_eq!(under.count(), 1);
+}
+
+/// REQ-DAEMON-017 (A flow with dependencies), REQ-DAEMON-095: what a flow depends on is installed
+/// in an environment of its own, by what is told no sign-in that answers any question; half of one
+/// is none; and why there is none names it, without what signs in to it.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_flow_depends_on_is_installed_there() {
+    let mut bench = Bench::new(json!({}));
+    let there = afar(&mut bench);
+    let tells = "PATH=\"$HOME/bin:$PATH\"\nexport GIT_ASKPASS=/says SSH_ASKPASS=/says GH_TOKEN=t \
+                 GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=a.b GIT_CONFIG_VALUE_0=c\n";
+    std::fs::write(there.join(".profile"), tells).unwrap();
+    let env = bench.envs.open("base").await.unwrap();
+    let python = async |on: &[&str]| {
+        let on: Vec<String> = on.iter().map(|one| (*one).to_owned()).collect();
+        Far::new(env.clone(), CancellationToken::new())
+            .python(&on)
+            .await
+    };
+    let reads = |name: &str| std::fs::read_to_string(there.join(name)).unwrap_or_default();
+    let installed = || {
+        let all = reads("uv.log");
+        let all = all.lines().filter(|one| one.starts_with("pip install "));
+        all.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let told = || {
+        let all = reads("uv.env");
+        let mut all: Vec<String> = all.lines().map(str::to_owned).collect();
+        let named = [
+            "GIT_ASK",
+            "GIT_CONFIG_",
+            "GIT_TERMINAL",
+            "SSH_ASK",
+            "GH_TOKEN",
+        ];
+        all.retain(|one| named.iter().any(|name| one.starts_with(name)));
+        all.sort_unstable();
+        all
+    };
+    let bare = python(&[]).await.unwrap();
+    assert!(told().contains(&"GIT_ASKPASS=/says".to_owned()));
+
+    let on = [
+        "a.b>=1",
+        "dep @ git+https://me:s3cret@elsewhere.example/dep ; os_name == 'posix'",
+    ];
+    let own = python(&on).await.unwrap();
+    assert_ne!(own, bare);
+    assert_eq!(python(&on).await.unwrap(), own);
+    let package = format!("hmz-flowrt=={}", env!("CARGO_PKG_VERSION"));
+    let asked = installed();
+    assert_eq!(asked.len(), 2, "each is made once: {asked:?}");
+    assert!(
+        asked[1].ends_with(&format!(" {package} a-b>=1 {}", on[1])),
+        "{asked:?}"
+    );
+    // A name is that of no file there.
+    assert_eq!(reads("uv.ls"), "");
+    let asks_nobody = [
+        "GIT_ASKPASS=",
+        "GIT_CONFIG_COUNT=1",
+        "GIT_CONFIG_KEY_0=core.askPass",
+        "GIT_CONFIG_VALUE_0=",
+        "GIT_TERMINAL_PROMPT=0",
+    ];
+    assert_eq!(told(), asks_nobody);
+    python(&["dep @ git+https://github.com/me/dep"])
+        .await
+        .unwrap();
+    assert_eq!(told(), [&["GH_TOKEN=t"], &asks_nobody[..]].concat());
+
+    let ready = Path::new(&own).ancestors().nth(2).unwrap();
+    let ready = ready.join(".hmz-ready");
+    std::fs::remove_file(&ready).unwrap();
+    assert_eq!(python(&on).await.unwrap(), own);
+    assert!(ready.exists());
+    assert_eq!(installed().len(), 4);
+    // As where that machine's own Python was upgraded since: what was installed is for another.
+    std::fs::write(&ready, "3.1\n").unwrap();
+    assert_eq!(python(&on).await.unwrap(), own);
+    assert_ne!(std::fs::read_to_string(&ready).unwrap(), "3.1\n");
+    assert_eq!(installed().len(), 5);
+    // An earlier release did not say which it is for.
+    std::fs::write(&ready, "").unwrap();
+    assert_eq!(python(&on).await.unwrap(), own);
+    assert_eq!(installed().len(), 5);
+
+    let left = || {
+        let all = std::fs::read_dir(there.join(".cache/hmz/flow-workers")).unwrap();
+        let mut all: Vec<_> = all.map(|one| one.unwrap().file_name()).collect();
+        all.sort_unstable();
+        all
+    };
+    let was = left();
+    assert_eq!(was.len(), 3);
+    std::fs::write(
+        there.join("broken"),
+        " at https://me:s3cret@elsewhere.example",
+    )
+    .unwrap();
+    let why = python(&[&on[..], &["c"]].concat()).await.unwrap_err();
+    assert_eq!(
+        why.message,
+        "remote flow_env bootstrap failed: what the flow depends on, a.b>=1, \
+         dep @ git+https://***@elsewhere.example/dep ; os_name == 'posix', c, could not be \
+         installed: no such package at https://***@elsewhere.example"
+    );
+    assert_eq!(left(), was);
 }
 
 /// REQ-DAEMON-017: what keeps a worker from starting there, said as it is.
