@@ -5,18 +5,22 @@ Every layer that launches the anchor -- the `coganchor controller` the daemon si
 starts this program, and nothing of the anchor runs as Python: a target needs no interpreter
 at all.
 
-The wheel carries a build for every platform a target can be, under `bin/<os>-<arch>/coganchor`
-beside this module, and :func:`found` is what reaches it: that build, else one in this
-checkout's Cargo `target/`. The setting `coganchor` naming a build overrides both,
-for running one built elsewhere.
+A release has a build for every platform a target can be, as `bin/<os>-<arch>/coganchor` among its
+programs, which `hmz` keeps by their version in the data directory: `programs/<version>/`.
+:func:`found` is what reaches this machine's: that build, else one in this checkout's Cargo
+`target/`. The setting `coganchor` naming a build overrides both, for running one built elsewhere.
 """
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import os
 import platform
+import re
 from pathlib import Path
+
+from hmz.coganchor._internal.places import data
 
 __all__ = [
     "VARIABLE",
@@ -25,15 +29,20 @@ __all__ = [
     "digest",
     "found",
     "here",
+    "hint",
+    "kept",
     "named",
-    "packaged",
+    "release",
     "shelf",
     "shipped",
     "translated",
 ]
 
-#: The setting naming a built `coganchor` to run instead of the one this install carries.
+#: The setting naming a built `coganchor` to run instead of the one of this release.
 VARIABLE = "coganchor"
+
+#: The version a checkout's packages say.
+_UNRELEASED = "0.0.0"
 
 #: The Rust target each `<os>-<arch>` is built for: static against musl, on Linux.
 _TRIPLES = {
@@ -72,8 +81,36 @@ def named(system: str, machine: str) -> str | None:
     return f"{os_name}-{arch}"
 
 
-def packaged(system: str, machine: str) -> Path | None:
-    """The build the wheel carries for a machine, if it carries one.
+@functools.cache
+def release() -> str:
+    """The release this package is of, as its tag says it: `0.6.0-beta.1` for PyPI's `0.6.0b1`.
+
+    Asked once in a process: an update leaves what runs looking for the programs it is of.
+
+    Returns:
+      It, or `0.0.0` for a checkout, and for a package installed nowhere.
+    """
+    import importlib.metadata
+
+    try:
+        said = importlib.metadata.version("hmz-coganchor")
+    except importlib.metadata.PackageNotFoundError:
+        return _UNRELEASED
+    return re.sub(r"(?<=\d)b(?=\d+$)", "-beta.", said)
+
+
+def hint() -> str:
+    """What gives this machine a build where there is none, as whoever needs one is told."""
+    gives = (
+        f"build it in the checkout: cargo build --locked -p {VARIABLE}"
+        if release() == _UNRELEASED
+        else "run `hmz update --programs`"
+    )
+    return f"{gives}, or name one in the setting {VARIABLE}"
+
+
+def kept(system: str, machine: str) -> Path | None:
+    """The build this release has for a machine, if its programs are on this one.
 
     Args:
       system: As :func:`named` takes it.
@@ -85,22 +122,23 @@ def packaged(system: str, machine: str) -> Path | None:
     where = named(system, machine)
     if where is None:
         return None
-    path = Path(__file__).parent / "bin" / where / "coganchor"
-    return path if path.is_file() else None
+    path = shelf() / where / "coganchor"
+    # Not `Path.is_file`, which raises on Python 3.13 where nobody may look.
+    return path if os.path.isfile(path) else None  # noqa: PTH113
 
 
 def found() -> Path | None:
     """The `coganchor` this machine runs.
 
-    The one the setting `coganchor` names, else the wheel's build for this machine, else a build
-    in this checkout's Cargo `target/`.
+    The one the setting `coganchor` names, else this release's build for this machine, else a
+    build in this checkout's Cargo `target/`.
 
     Returns:
       Its path, or None where there is none.
     """
     if (path := chosen()) is not None:
         return path
-    if (path := packaged(platform.system(), platform.machine())) is not None:
+    if (path := kept(platform.system(), platform.machine())) is not None:
         return path
     target = _target()
     for profile in ("release", "debug"):
@@ -115,12 +153,12 @@ def _target() -> Path:
 
 
 def shelf() -> Path:
-    """The directory the wheel carries a build for each platform in, as `<os>-<arch>/coganchor`.
+    """The directory this release has a build for each platform in, as `<os>-<arch>/coganchor`.
 
     Returns:
-      Its path, whether or not this install carries any.
+      Its path, whether or not the programs of this release are there.
     """
-    return Path(__file__).parent / "bin"
+    return data() / "programs" / release() / "bin"
 
 
 def here() -> Path:
@@ -136,8 +174,7 @@ def here() -> Path:
     if path is None:
         raise FileNotFoundError(
             f"no coganchor is built for this machine "
-            f"({named(platform.system(), platform.machine()) or platform.machine()}); "
-            f"build coganchor/ or name one in the setting {VARIABLE}"
+            f"({named(platform.system(), platform.machine()) or platform.machine()}); {hint()}"
         )
     return path
 
@@ -145,9 +182,9 @@ def here() -> Path:
 def shipped(system: str, machine: str) -> Path | None:
     """The build to put on a machine, as its `uname -sm` names it.
 
-    The wheel's build for it, wherever the wheel carries one: what is copied to another machine
-    is what the install carries, whatever the setting `coganchor` names to run here. Where it
-    carries none -- a checkout -- this machine's own where the target is the same OS and
+    This release's build for it, wherever there is one: what is copied to another machine is the
+    release's, whatever the setting `coganchor` names to run here. Where there is none -- in a
+    checkout -- this machine's own where the target is the same OS and
     architecture, which is the one :func:`found` reaches, and otherwise one cross-built in this
     checkout's Cargo `target/` for that machine's Rust target, as `cargo zigbuild
     --target` leaves it.
@@ -162,7 +199,7 @@ def shipped(system: str, machine: str) -> Path | None:
     where = named(system, machine)
     if where is None:
         return None
-    if (path := packaged(system, machine)) is not None:
+    if (path := kept(system, machine)) is not None:
         return path
     if where == named(platform.system(), platform.machine()):
         return found()

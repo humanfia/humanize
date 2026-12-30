@@ -236,13 +236,13 @@ def _check_coganchor() -> Check:
             "warn",
             f"found on PATH alone, at {binary}: the daemon reaches other machines with it, "
             "and agents on this machine cannot be fenced",
-            hint="name it in the setting `coganchor`, or install hmz again",
+            hint=f"name it in the setting `coganchor`, or {coganchor.gives()}",
         )
     return Check(
         "coganchor",
         "warn",
         "no coganchor is built for this machine",
-        hint="install hmz again, or name one in the setting `coganchor`",
+        hint=f"{coganchor.gives()}, or name one in the setting `coganchor`",
     )
 
 

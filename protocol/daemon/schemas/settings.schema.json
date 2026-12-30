@@ -249,7 +249,7 @@
       "default": true
     },
     "coganchor": {
-      "description": "The path of a `coganchor` to run on this machine in place of the build the installation carries. A path naming no file is ignored.",
+      "description": "The path of a `coganchor` to run on this machine in place of the one of this release. A path naming no file is ignored.",
       "type": "string"
     },
     "workspaces": {

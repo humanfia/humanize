@@ -60,7 +60,7 @@ filesystem:
     - "{flowverse:url}/**"  # a flowverse, or an archive of one, a ref names by its path, read in place
     - "{ref:url}/**"  # a flow, an env driver or a harness driver, or an archive of one, a ref names by its path
     - "{import:archive}"  # a .hmzepic a client uploads
-    - bin/*/coganchor  # the builds beside the package hmz.coganchor
+    - bin/*/coganchor  # the builds beside this program
     - "{python:site}/hmz/{envdrivers,harnessdrivers}/builtin/*/hmz.toml"  # the manifests of Humanize's own drivers, in the package hmz-drivers
     - /etc/machine-id  # which machine this is: the name of its directory under ${XDG_DATA_HOME}/hmz/ai/
     - /dev/tty  # whether `run` has a terminal; opened, never read

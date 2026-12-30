@@ -47,6 +47,7 @@ filesystem:
     - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, installing a driver's dependencies
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # the engine: which fence backend this machine uses, how long a CLI may be silent, and the CLIs added by hand
+    - ${XDG_DATA_HOME}/hmz/programs/*/bin/*/coganchor  # the engine: the builds of its version
     - "{rpc:account}/**"  # the engine: the credentials a turn runs under
     - "{rpc:sessions}/**"  # the engine: a run's sessions, resumed, forked or kept
     - "{rpc:kept}/**"  # the engine: a kept conversation carried on

@@ -83,6 +83,11 @@ pub fn installed(bin: &Path, command: &Command) -> Command {
     if std::fs::hard_link(daemon_bin(), &at).is_err() {
         copied(daemon_bin().as_ref(), &at);
     }
+    started_as(&at, command)
+}
+
+/// The same command by another path of its program.
+pub fn started_as(at: &Path, command: &Command) -> Command {
     let mut same = Command::new(at);
     for (name, value) in command.get_envs() {
         match value {

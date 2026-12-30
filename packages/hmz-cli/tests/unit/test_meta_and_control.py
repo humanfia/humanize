@@ -6,7 +6,6 @@ import contextlib
 import errno
 import fcntl
 import importlib.metadata
-import importlib.util
 import json
 import os
 import platform
@@ -344,21 +343,31 @@ def test_doctor_waits_for_a_harness_driver_as_long_as_the_controller_does(
 
 
 @pytest.mark.usefixtures("controller")
+@pytest.mark.parametrize(
+    ("version", "release", "gives"),
+    [
+        ("0.6.0", "0.6.0", "run `hmz update --programs`"),
+        ("0.6.0b1", "0.6.0-beta.1", "run `hmz update --programs`"),
+        ("0.0.0", "0.0.0", "cargo build --locked -p coganchor"),
+    ],
+)
 def test_doctor_finds_the_coganchor_that_agents_are_run_with(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    version: str,
+    release: str,
+    gives: str,
 ) -> None:
-    """The one the setting names, else the wheel's for this machine; not one on `PATH`."""
-    import platform
+    """The one the setting names, else this release's for this machine; not one on `PATH`."""
+    installed = importlib.metadata.version
+    # What `packages` asks, which keeps the one there is as it is first imported.
+    monkeypatch.setattr("hmz.cli.version.pkg_version", installed)
 
-    finds = importlib.util.find_spec
+    def said_of(name: str) -> str:
+        return version if name == "hmz-cli" else installed(name)
 
-    def found(name: str) -> object:
-        if name == "hmz.coganchor":
-            held = [str(tmp_path / "wheel")]
-            return types.SimpleNamespace(submodule_search_locations=held)
-        return finds(name)
-
-    monkeypatch.setattr(importlib.util, "find_spec", found)
+    monkeypatch.setattr(importlib.metadata, "version", said_of)
     monkeypatch.setattr(platform, "system", lambda: "Linux")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
     monkeypatch.setattr("hmz.cli._internal.reach.coganchor._target", lambda: None)
@@ -372,16 +381,21 @@ def test_doctor_finds_the_coganchor_that_agents_are_run_with(
     # The daemon runs it, and no fence here does.
     assert str(other) in missing["summary"]
     assert "agents on this machine cannot be fenced" in missing["summary"]
-    assert "`coganchor`" in missing["hint"]
+    assert "the setting `coganchor`" in missing["hint"]
+    assert gives in missing["hint"]
 
     monkeypatch.setenv("PATH", str(tmp_path / "nowhere"))
     missing = _checks(capsys)["coganchor"]
     assert missing["status"] == "warn"
     assert "no coganchor is built for this machine" in missing["summary"]
+    assert "the setting `coganchor`" in missing["hint"]
+    assert gives in missing["hint"]
 
-    built = tmp_path / "wheel" / "bin" / "linux-aarch64" / "coganchor"
-    built.parent.mkdir(parents=True)
-    built.touch()
+    programs = tmp_path / "data" / "hmz" / "programs"
+    built = programs / release / "bin" / "linux-aarch64" / "coganchor"
+    for at in (built, programs / "0.5.9" / "bin" / "linux-aarch64" / "coganchor"):
+        at.parent.mkdir(parents=True)
+        at.touch()
     said = _checks(capsys)["coganchor"]
     assert (said["status"], said["summary"]) == ("ok", f"found at {built}")
 

@@ -159,7 +159,7 @@ def docker(tmp_path: Path) -> None:
     """A docker daemon holding the image, and a `coganchor` built for its Linux; or a skip.
 
     Where that is not this machine's own platform -- docker on a Mac runs Linux -- both builds
-    are laid out as the wheel lays them, `<os>-<arch>/coganchor` side by side, and the setting
+    are laid out as a release has them, `<os>-<arch>/coganchor` side by side, and the setting
     `coganchor` names this machine's: what lets the controller ship the other one.
     """
     if why := answers("docker", "info"):
