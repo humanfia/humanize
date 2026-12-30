@@ -9,6 +9,7 @@ use serde_json::{Map, Value};
 
 use super::drivers::{Drivers, EnvKind, Harness, Machines, roles, shell_quoted};
 use super::specs::{AgentSpec, EnvSpec, parse_agents, parse_env};
+use crate::catalog::names::plain;
 use crate::flow_names::known::HERE;
 use crate::placement::place_env;
 use crate::plugins::{is_of_a_machine, left_to_the_flow};
@@ -111,11 +112,16 @@ impl Binding<'_> {
         }
     }
 
+    /// The flow as a refusal names it: without what signs in to where it is.
+    fn shown(&self) -> String {
+        plain(self.named)
+    }
+
     /// What nothing could be found for, as a start is refused.
     fn unplaced(&self, kind: &str, why: &str) -> Failure {
         Failure {
             code: Some(409),
-            ..Failure::new(kind, format!("{}: {why}", self.named))
+            ..Failure::new(kind, format!("{}: {why}", self.shown()))
         }
     }
 
@@ -161,7 +167,8 @@ impl Binding<'_> {
         if let Some(driver) = driver.filter(|one| **one != spec.driver) {
             return Err(refused(format!(
                 "{}: flow_env is typed as {driver}'s own, and cannot be given a {} environment",
-                self.named, spec.driver
+                self.shown(),
+                spec.driver
             )));
         }
         if let Some(role) = &self.spec.flow_env {
@@ -189,7 +196,7 @@ impl Binding<'_> {
             let driver = &given.driver;
             Err(refused(format!(
                 "{}: {who} needs {names}, which a {driver} environment does not support",
-                self.named
+                self.shown()
             )))
         })
     }
@@ -199,7 +206,7 @@ impl Binding<'_> {
     }
 
     pub async fn agents(&self, given: &Map<String, Value>) -> Result<Agents, Failure> {
-        let named = self.named;
+        let named = self.shown();
         let mut held = Agents::new();
         for (name, said) in given {
             let quoted = quoted(name);
@@ -261,7 +268,7 @@ impl Binding<'_> {
     }
 
     async fn agent(&self, role: &AgentRole, said: &Value) -> Result<AgentSpec, Failure> {
-        let (named, own) = (self.named, quoted(&role.name));
+        let (named, own) = (self.shown(), quoted(&role.name));
         let Some(said) = said.as_str() else {
             return Err(refused("agents is each role's spec, as text."));
         };
@@ -312,7 +319,7 @@ impl Binding<'_> {
         &self,
         given: &Map<String, Value>,
     ) -> Result<(Vec<EnvSpec>, Vec<EnvSpec>), Failure> {
-        let (named, spec) = (self.named, self.spec);
+        let (named, spec) = (self.shown(), self.spec);
         let mut held = Vec::new();
         for (name, said) in given {
             let quoted = quoted(name);

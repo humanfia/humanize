@@ -10,6 +10,7 @@ use super::drivers::Drivers;
 use super::setting::missing;
 use super::specs::is_virtual;
 use crate::api::workspace::resolved;
+use crate::catalog::names::plain;
 use crate::harness::spec::{AUTO, parted};
 use crate::places::Places;
 use crate::rpc::RpcError;
@@ -97,7 +98,7 @@ pub async fn remembers(
     let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
     let offered = grounds.flows.offered(workspace).await;
     if !offered.iter().any(|one| one.0 == flow) {
-        let why = format!("{flow} is not a flow on offer here.");
+        let why = format!("{} is not a flow on offer here.", plain(flow));
         return Err(RpcError::not_found(why));
     }
     let none = Map::new();

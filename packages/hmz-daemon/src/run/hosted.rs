@@ -247,13 +247,14 @@ async fn a_start_is_called_something() {
 /// An epic goes by its flow's name as it was given, whatever the name is found as.
 #[tokio::test]
 async fn an_epic_goes_by_the_name_its_flow_was_given() {
-    let house = House::new("", "", true);
-    let mut one = house.attaches();
-    let named = "git+file:///one";
-    one.starts(json!({"flow": named})).await.unwrap();
-    assert_eq!(one.hears("started").await["flow"], named);
-    assert_eq!(house.run(0).flow(), named);
-    assert_eq!(house.run(0).launch.flow.named, named);
+    for named in ["git+file:///one", "git+https://me:TOKEN@h.test/one"] {
+        let house = House::new("", "", true);
+        let mut one = house.attaches();
+        one.starts(json!({"flow": named})).await.unwrap();
+        assert_eq!(one.hears("started").await["flow"], named);
+        assert_eq!(house.run(0).flow(), named);
+        assert_eq!(house.run(0).launch.flow.named, named);
+    }
 }
 
 /// What `started` says of an epic, in its order.

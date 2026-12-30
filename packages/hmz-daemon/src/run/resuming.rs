@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use super::roles::refused;
 use crate::api::workspace::resolved;
+use crate::catalog::names::plain;
 use crate::epic::{
     Check, Liveness, Uncarried, certified, checked, liveness, name_of, newest, outlay, picking,
     resumed, under,
@@ -38,9 +39,10 @@ pub fn picks(
         Some(_) => None,
     };
     let [flow, named] = by.flows;
+    let shown = plain(named);
     if !resumable {
         return Err(refused(format!(
-            "{named} does not support resuming, so there is no run to resume"
+            "{shown} does not support resuming, so there is no run to resume"
         )));
     }
     let here = resolved(by.workspace);
@@ -60,7 +62,7 @@ pub fn picks(
                 let going = name_of(&one);
                 format!("{going}, the newest epic of its line, is still going")
             });
-            refused(format!("{named} has no run to resume here: {why}"))
+            refused(format!("{shown} has no run to resume here: {why}"))
         })?,
     };
     // An epic kept anywhere else is refused without a lock, which would be left behind there.

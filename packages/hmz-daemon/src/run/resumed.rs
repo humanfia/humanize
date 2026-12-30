@@ -7,6 +7,7 @@ use std::path::Path;
 use hmz_wire::harness::Strictness;
 use serde_json::{Value, json};
 
+use super::bench::{SHOWN, SIGNED};
 use super::ending::ending;
 use super::resuming::{By, left, picks};
 use super::stage::House;
@@ -203,4 +204,39 @@ async fn a_run_is_held_to_its_cost_again_as_its_epic_is_made() {
     making.epic(next()).unwrap();
     assert_eq!((most(), told()), (2.0, json!(2.0)));
     assert_eq!(launch.budget.cost.unwrap().most, 3.0);
+}
+
+/// An epic of another flow is refused with neither flow's sign-in, and one of the very flow named
+/// is still told by the whole name.
+#[tokio::test]
+async fn an_epic_of_another_flow_is_refused_without_a_sign_in() {
+    let house = House::new("", "", true);
+    let (workspace, places) = house.places();
+    let begins = |flow: &str| EpicBegins {
+        flow: flow.to_owned(),
+        workspace: workspace.clone(),
+        resumable: true,
+        ..EpicBegins::default()
+    };
+    let named = format!("{SIGNED}one");
+    let epic = Making(places.clone()).epic(begins(&named)).unwrap();
+    let call = json!({"t": "call", "id": 1, "parent": 0, "digest": "d", "seq": 0});
+    let saved = [HEADER, format!("{call}\n").as_bytes()].concat();
+    std::fs::write(epic.path().join(RESUME), saved).unwrap();
+    epic.end(Ending::Stopped).unwrap();
+    let own = json!(name_of(epic.path()));
+    let picked = |flows: [String; 2]| {
+        let by = By {
+            places: &places,
+            workspace: &workspace,
+            flows: &flows,
+        };
+        picks(by, true, Some(&own))
+    };
+    let other = format!("{SIGNED}many");
+    let why = picked([other.clone(), other]).unwrap_err().message;
+    let ends = format!("cannot be resumed by {SHOWN}many: it is an epic of {SHOWN}one");
+    assert!(why.ends_with(&ends), "{why}");
+    let found = picked([REF.to_owned(), named]).unwrap();
+    assert_eq!(found.as_deref(), Some(epic.path()));
 }
