@@ -4,11 +4,16 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use coganchor::controller::PROTOCOL;
+use coganchor::net::lines::{Call, Incoming, Peer};
+use coganchor::net::{Secret, psk};
+use coganchor::node::control::PROTOCOL as NODE_PROTOCOL;
 use serde_json::{Value, json};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
 mod common;
 
@@ -540,6 +545,154 @@ fn a_command_that_writes_faster_than_its_client_reads_waits() {
     assert_eq!(exited["exit_code"], 0);
     let wrote: usize = output.iter().map(|one| unb64(&one["data"]).len()).sum();
     assert_eq!(wrote, much);
+}
+
+/// How many `exec.output` what [`anchor_of_much`] runs says at a time, and how many bytes the data
+/// of each is: more than a client may be behind by.
+const MUCH: (usize, usize) = (128, 87380);
+
+/// An anchor whose one command has written [`MUCH`] before it hears anything the controller says of
+/// it, as a distant one has, and as much again at each `more`. The port it listens at, under
+/// `secret`; then `said` each time the controller has all of that, and the `exec.*` calls it is
+/// made, in order: `exec.hold` is answered once no `more` can come.
+fn anchor_of_much(
+    secret: Secret,
+    mut more: UnboundedReceiver<()>,
+) -> (u16, Receiver<(String, Value)>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tell, told) = channel();
+    let serves = async move {
+        let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+        let (stream, _) = listener.accept().await.unwrap();
+        let (secured, _) = psk::answer(stream, move |_| Some((String::new(), secret.clone())))
+            .await
+            .unwrap();
+        let (peer, mut incoming) = Peer::open(secured);
+        let mut holds = Vec::new();
+        let mut running = false;
+        loop {
+            let said = tokio::select! {
+                said = incoming.recv() => said,
+                again = more.recv(), if running => {
+                    running = again.is_some();
+                    if running {
+                        writes(&peer, &tell);
+                    } else {
+                        holds.drain(..).for_each(|held: Call| held.answer(Ok(json!({}))));
+                    }
+                    continue;
+                }
+            };
+            let call = match said {
+                Some(Incoming::Call(call)) => call,
+                Some(_) => continue,
+                None => break,
+            };
+            if call.method.starts_with("exec.") && call.method != "exec.start" {
+                let _ = tell.send((call.method.clone(), call.params.clone()));
+            }
+            match call.method.as_str() {
+                "node.hello" => call.answer(Ok(json!({"protocol": NODE_PROTOCOL}))),
+                "scope.open" => call.answer(Ok(json!({"exports": []}))),
+                "exec.start" => {
+                    call.answer(Ok(json!({"exec": "much"})));
+                    writes(&peer, &tell);
+                    running = true;
+                }
+                "exec.hold" if running => holds.push(call),
+                _ => call.answer(Ok(json!({}))),
+            }
+        }
+    };
+    std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(serves)
+    });
+    (port, told)
+}
+
+/// Has the command of [`anchor_of_much`] write once, and tells `said` once that has been taken.
+fn writes(peer: &Peer, tell: &Sender<(String, Value)>) {
+    let output = json!({"exec": "much", "stream": "stdout", "data": "A".repeat(MUCH.1)});
+    for _ in 0..MUCH.0 {
+        peer.notify("exec.output", output.clone()).unwrap();
+    }
+    let (peer, tell) = (peer.clone(), tell.clone());
+    tokio::spawn(async move {
+        // Whatever this is answered, it is once all before it has been taken.
+        let _ = peer.call("nothing", json!({})).await;
+        let _ = tell.send(("said".to_owned(), Value::Null));
+    });
+}
+
+/// `exec.output`, `exec.signal`, `exec.hold`: a client that reads by fits is behind again and again
+/// before a distant anchor has answered that the command is to wait. What it sends the command does
+/// not wait behind all of that: only what the command is to do now is said, and that is to wait
+/// while the client is behind, and while the client itself holds it.
+#[test]
+fn what_a_command_is_sent_waits_behind_one_hold_alone() {
+    let dir = short();
+    let started = start(dir.path(), "600", "").unwrap();
+    let secret = Secret::generate();
+    let token = secret.text();
+    let (more, asked) = unbounded_channel();
+    let (port, told) = anchor_of_much(secret, asked);
+    let mut client = Client::connect(&started.socket);
+    client.hello();
+    let target = format!("tcp://127.0.0.1:{port}");
+    let opened = client.ok(
+        "anchors.open",
+        json!({"target": target, "token": token, "exports": []}),
+    );
+    let ran = client.ok(
+        "exec.start",
+        json!({"anchor": opened["anchor"], "argv": ["cat", "/dev/zero"], "cwd": "/w", "env": {},
+               "tty": false}),
+    );
+    let next = || told.recv_timeout(Duration::from_secs(60)).unwrap();
+    let held = |is: bool| ("exec.hold".to_owned(), json!({"exec": "much", "held": is}));
+    let mut asked = Vec::new();
+    for time in 1..=3 {
+        if time > 1 {
+            more.send(()).unwrap();
+        }
+        // All of it waits for the client before that reads any.
+        loop {
+            match next() {
+                (said, _) if said == "said" => break,
+                call => asked.push(call),
+            }
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        if time == 1 {
+            client.ok("exec.hold", json!({"exec": ran["exec"], "held": true}));
+        }
+        let output = |one: &&Value| one["method"] == "exec.output";
+        while client.heard.iter().filter(output).count() < time * MUCH.0 {
+            let said = client.read();
+            client.heard.push(said);
+        }
+    }
+    client.ok("exec.signal", json!({"exec": ran["exec"], "sig": 15}));
+    drop(more);
+    let signalled = ("exec.signal".to_owned(), json!({"exec": "much", "sig": 15}));
+    while asked.last() != Some(&signalled) {
+        asked.push(next());
+    }
+    // The one it had yet to answer, as the client was behind, and what has become of it since: the
+    // client has caught up, and holds the command itself.
+    let before = &asked[..asked.len() - 1];
+    assert!(before.len() <= 2, "{before:?}");
+    assert!(before.iter().all(|one| *one == held(true)), "{before:?}");
+
+    client.ok("exec.hold", json!({"exec": ran["exec"], "held": false}));
+    let last = std::iter::repeat_with(next).find(|one| *one != held(true));
+    assert_eq!(last, Some(held(false)));
 }
 
 /// `fs.write` lands a file with the mode asked for, else with that of the file it replaces; what
