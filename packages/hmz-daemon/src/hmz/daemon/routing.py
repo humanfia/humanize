@@ -998,7 +998,10 @@ def serves(
             while not stopped and not router.wait(_TICK):
                 if not stopped and time.monotonic() - fetched > _REFETCH:
                     fetched = time.monotonic()
-                    _fetches(verses=False)
+                    # Not once its directory has gone, where no client finds it: what is
+                    # fetched is kept there, and would make another for nobody to read.
+                    if at.is_dir():
+                        _fetches(verses=False)
         finally:
             serving = None
             router.close()

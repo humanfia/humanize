@@ -765,11 +765,7 @@ class Hosts:
             with self._lock:
                 heard |= self._ending
             silent = next(
-                (
-                    one
-                    for one in sorted(where.hosts(where.at()).glob("*.json"))
-                    if one not in heard and where.running(one)
-                ),
+                (one for one in _records() if one not in heard and where.running(one)),
                 None,
             )
             if silent is None:
@@ -1240,6 +1236,14 @@ def _money(dollars: float | None) -> str:
     from hmz.model.figures import money
 
     return money(dollars)
+
+
+def _records() -> list[Path]:
+    """The record of every runner in the daemon's directory; none where that has gone."""
+    try:
+        return sorted(where.hosts(where.found()).glob("*.json"))
+    except FileNotFoundError:
+        return []
 
 
 def _foreign(record: Path) -> None:

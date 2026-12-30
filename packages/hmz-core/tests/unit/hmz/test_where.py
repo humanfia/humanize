@@ -37,6 +37,23 @@ def test_at_is_a_private_directory_of_this_users() -> None:
     assert where.at() == found
 
 
+def test_found_is_that_directory_and_makes_none() -> None:
+    directory = where.at()
+    assert where.found() == directory
+    directory.rmdir()
+
+    with pytest.raises(FileNotFoundError):
+        where.found()
+
+    assert not directory.exists()
+
+
+def test_found_trusts_no_directory_somebody_else_could_write() -> None:
+    where.at().chmod(0o777)
+    with pytest.raises(PermissionError, match="only this user can write"):
+        where.found()
+
+
 def test_a_folderless_workspace_is_a_new_private_directory_of_the_state() -> None:
     made = [Path(where.nofolder()), Path(where.nofolder())]
     try:

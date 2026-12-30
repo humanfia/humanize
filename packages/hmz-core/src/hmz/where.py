@@ -27,7 +27,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from hmz.places import machine, state
+from hmz.places import machine, machine_found, state
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
@@ -48,6 +48,7 @@ __all__ = [
     "connects",
     "earlier_folderless",
     "folderless",
+    "found",
     "held",
     "holds",
     "hosted",
@@ -173,6 +174,20 @@ def at() -> Path:
         socket in.
     """
     return machine()
+
+
+def found() -> Path:
+    """The directory :func:`at` answers with, where it is there already: nothing is made.
+
+    For a process that looks for its daemon, or for what is kept beside it, and goes on
+    without: a flow runner outlives the daemon and the directory, which goes with the user's
+    runtime directory as they log out.
+
+    Raises:
+      FileNotFoundError: If it is not there.
+      PermissionError: As :func:`at` does.
+    """
+    return machine_found()
 
 
 #: The directory, in the state directory, that holds every folderless workspace.

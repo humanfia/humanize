@@ -280,7 +280,8 @@ def keeps(reading: int, host: Host) -> None:
     :func:`logged` writes, arrives here down a pipe and goes into the epic of the run the host
     is holding, as :data:`HOST_LOG` beside its `epic.jsonl`: what went wrong in a run is read
     where the run is. What arrives before the host has held any run belongs to none, and goes
-    beside this machine's daemon socket instead. Returns once nothing can write to the pipe.
+    beside this machine's daemon socket instead, where that directory is still there. Returns
+    once nothing can write to the pipe.
 
     Args:
       reading: The pipe's end to read.
@@ -289,7 +290,7 @@ def keeps(reading: int, host: Host) -> None:
     while said := os.read(reading, _READ):
         with contextlib.suppress(OSError):
             epic = host.epic
-            into = epic / HOST_LOG if epic is not None else where.at() / where.LOG
+            into = epic / HOST_LOG if epic is not None else where.found() / where.LOG
             writing = os.open(into, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
             try:
                 os.write(writing, said)
@@ -367,7 +368,10 @@ def serves(
 
 def _touches(workspace: str, slot: str) -> None:
     """Marks a runner's record and its lock as used, which no cleaner then takes."""
-    record = where.hosted(where.at(), workspace, slot)
+    try:
+        record = where.hosted(where.found(), workspace, slot)
+    except OSError:
+        return  # Gone, and the record with it.
     for one in (record, f"{record}.lock"):
         with contextlib.suppress(OSError):
             os.utime(one)
@@ -397,7 +401,7 @@ class _Dialing:
             time.sleep(min(wait, _TICK))
             return None
         try:
-            one = where.connects(where.at(), _DIALING)
+            one = where.connects(where.found(), _DIALING)
         except where.NotOurs as why:
             # Another user's listener, where this user's daemon was: said once, and asked
             # again only long after, as a daemon refusing the runner is.

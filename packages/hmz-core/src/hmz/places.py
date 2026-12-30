@@ -31,6 +31,7 @@ __all__ = [
     "imported_from",
     "location_environment",
     "machine",
+    "machine_found",
     "machine_path",
     "placed",
     "private_directory",
@@ -167,6 +168,24 @@ def machine() -> pathlib.Path:
     mine = machine_path()
     with contextlib.suppress(FileExistsError):
         mine.mkdir(mode=0o700)
+    return _ours_alone(mine)
+
+
+def machine_found() -> pathlib.Path:
+    """:func:`machine`, only where it is there already: nothing is made.
+
+    For what looks for something another process keeps there. While `hmz-<uid>` is in the
+    temporary directory, Landlock can hold no fence that writes that directory.
+
+    Raises:
+      FileNotFoundError: If nothing is there.
+      PermissionError: As :func:`machine` does.
+    """
+    return _ours_alone(machine_path())
+
+
+def _ours_alone(mine: pathlib.Path) -> pathlib.Path:
+    """The machine directory, once it is known to be this user's alone."""
     if not private_directory(mine):
         raise PermissionError(
             f"{mine} is not a directory only this user can write; remove it"

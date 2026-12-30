@@ -11,6 +11,7 @@ import pytest
 
 from hmz import where
 from hmz.daemon.carrying import HOST_LOG, Carrier, Printed, keeps, logged, settles
+from hmz.places import machine_path
 from hmz.runtime.doing.rewinding import Machine, Working
 
 if TYPE_CHECKING:
@@ -79,9 +80,15 @@ def test_keeps_writes_into_the_epic_of_the_run_held(tmp_path: Path) -> None:
 def test_keeps_writes_beside_the_daemon_before_any_run_is_held(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(where, "at", lambda: tmp_path)
+    monkeypatch.setattr(where, "found", lambda: tmp_path)
     _kept(mock.Mock(epic=None), b"early\n")
     assert (tmp_path / where.LOG).read_bytes() == b"early\n"
+
+
+def test_keeps_makes_no_directory_where_the_daemons_is_gone() -> None:
+    where.at().rmdir()
+    _kept(mock.Mock(epic=None), b"early\n")
+    assert not machine_path().exists()
 
 
 def test_keeps_survives_an_epic_that_cannot_be_written(tmp_path: Path) -> None:

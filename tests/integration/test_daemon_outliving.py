@@ -1,17 +1,20 @@
 """Runners outliving the daemon that started them, and a runner dying under its runs.
 
 Each host is a flow runner of its own, apart from the daemon: a daemon killed outright leaves
-every run going, and the runner dials the next daemon, which takes it on; a runner killed
-outright is settled by the daemon, which writes down that its epic failed -- the daemon of the
-moment, or the next one where none was there.
+every run going, and the runner dials the next daemon, which takes it on, wherever that one's
+directory is; a runner killed outright is settled by the daemon, which writes down that its epic
+failed -- the daemon of the moment, or the next one where none was there.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shlex
+import shutil
 import signal
 import socket
+import time
 from contextlib import closing
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -22,6 +25,7 @@ from hmz import where
 from hmz.daemon import carrying, linked
 from hmz.daemon.routing import Router
 from hmz.model import Refused
+from hmz.places import machine_path
 from hmz.reach import local
 from hmz.reach.pipes import StreamPipe
 from hmz.rpc import PROTOCOL, Peer, hello
@@ -36,6 +40,7 @@ from tests.support.doubles_daemon import (
     until,
     written,
 )
+from tests.support.homes import setting
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -205,3 +210,114 @@ def test_a_runner_that_died_with_no_daemon_is_settled_by_the_next_one(
     assert local.daemons() == []
 
     _settled(workspace, record)
+
+
+@pytest.fixture
+def sooner(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Has what is done hourly or daily done at each tick, by daemons and runners started here.
+
+    A runner marks its record as used, and a daemon asks which release is the newest. Told as
+    `folds` tells a host process, through a `sitecustomize` of its own.
+    """
+    at = tmp_path / "sooner"
+    at.mkdir()
+    (at / "sitecustomize.py").write_text(
+        "import sys\n"
+        "if 'hmz.daemon.detached' in sys.orig_argv:\n"
+        "    from hmz.daemon import carrying, routing\n"
+        "    carrying._RETOUCH = routing._REFETCH = 0.0\n"
+    )
+    monkeypatch.setenv("PYTHONPATH", str(at))
+
+
+def _ended(pid: int) -> None:
+    """Ends a process as a machine going down does, and waits for it."""
+    with contextlib.suppress(ProcessLookupError):  # gone by itself, idle
+        os.kill(pid, signal.SIGTERM)
+    assert until(lambda: not where.alive(pid))
+
+
+def _taken_on(runner: int) -> int:
+    """Starts the next daemon, and answers its pid once it holds a runner left running."""
+    local.start()
+    assert until(lambda: [one.pid for one in local.daemons()] == [runner])
+    return where.held(where.at())["pid"]
+
+
+@pytest.mark.parametrize("daemon", ["there", "gone"])
+@pytest.mark.usefixtures("sooner")
+def test_a_runner_makes_no_directory_where_its_own_is_gone_and_is_found_again(
+    workspace: Path, daemon: str
+) -> None:
+    held = local.host()
+    _going(held)
+    first = where.held(where.at())["pid"]
+    runtime = where.at().parent
+
+    # As the user logs out. Without it a machine's directory is in the temporary one.
+    shutil.rmtree(runtime)
+    temporary = machine_path()
+    assert temporary.name == f"hmz-{os.getuid()}"
+    if daemon == "gone":
+        os.kill(first, signal.SIGKILL)
+        assert until(lambda: not where.alive(first))
+    # It marks its record twice a second, and dials once a second at least.
+    ends = time.monotonic() + 3
+    while time.monotonic() < ends:
+        assert not temporary.exists()
+        time.sleep(0.05)
+    if daemon == "there":
+        _ended(first)
+    assert held.alive
+
+    second = _taken_on(held.pid)
+    assert temporary.exists(), "the next daemon keeps its socket there"
+    _ended(second)
+    shutil.rmtree(temporary)
+
+    # As they log in again.
+    runtime.mkdir(mode=0o700)
+    third = _taken_on(held.pid)
+    (workspace / "go").touch()
+    (ran,) = epic.epics(workspace)
+    assert until(lambda: not epic.going(ran))
+
+    shutil.rmtree(runtime)
+    _ended(held.pid)
+    _ended(third)
+    assert not temporary.exists()
+
+
+@pytest.mark.usefixtures("sooner")
+def test_a_daemon_makes_no_directory_where_its_own_is_gone(
+    workspace: Path, tmp_path: Path
+) -> None:
+    newest = tmp_path / "newest.json"
+    newest.write_text('{"info": {"version": "1.0.0"}}')
+    setting("releases", value=str(newest))
+    held = local.host()
+    _going(held)
+    kept = where.at() / "releases.json"
+    for _ in range(2):
+        assert until(kept.exists), (
+            "it asks again and again while its directory is there"
+        )
+        kept.unlink()
+    assert until(kept.exists)
+    daemon = where.held(where.at())["pid"]
+
+    # All at once, so that nothing is asked while half of it is there.
+    runtime = where.at().parent
+    runtime.rename(runtime.with_name("gone"))
+    temporary = machine_path()
+    try:
+        ends = time.monotonic() + 3
+        while time.monotonic() < ends:
+            assert not temporary.exists()
+            time.sleep(0.05)
+        assert where.alive(daemon)
+    finally:
+        # Which nothing else finds now that their directory is gone.
+        _ended(daemon)
+        _ended(held.pid)
+    assert not temporary.exists()

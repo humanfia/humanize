@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -11,6 +12,7 @@ from unittest import mock
 import pytest
 
 from hmz.daemon.hosts import Hosted, Hosts, Subscription, swept
+from hmz.places import machine_path
 from hmz.rpc import Closed, RpcError, Unsent
 
 if TYPE_CHECKING:
@@ -398,7 +400,8 @@ def running(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> set[Path]:
     from hmz.daemon import hosts as hosting
 
     said: set[Path] = set()
-    monkeypatch.setattr(where, "at", lambda: tmp_path)
+    for asked in ("at", "found"):
+        monkeypatch.setattr(where, asked, lambda: tmp_path)
     monkeypatch.setattr(where, "running", said.__contains__)
     monkeypatch.setattr(hosting, "_ANSWERING", 0.3)
     return said
@@ -488,6 +491,17 @@ def test_a_runner_that_runs_and_has_not_dialled_is_waited_for(
     with hosts.rewinding(by, "1:x") as working:
         assert working == [{"role": "coder", "workdir": "/w"}]
     dialling.join()
+
+
+def test_a_rewind_makes_no_directory_where_the_daemons_is_gone() -> None:
+    hosts = Hosts(mock.Mock())
+    by = _dials(hosts, _Runner("own"))
+    shutil.rmtree(machine_path())
+
+    with hosts.rewinding(by, "1:x") as working:
+        assert working == []
+
+    assert not machine_path().exists()
 
 
 def test_a_host_that_said_it_went_is_not_waited_for_while_it_ends(

@@ -284,7 +284,7 @@ For chats that an earlier release recorded under `<data>/epics/`, `hmz migrate` 
 
 ## The machine directory
 
-Humanize creates `<mdir>`, and `homes/` and `reported/` in it, with mode `0700`. Each must be owned by you, must not be writable by anyone else, and must not be a symbolic link; Humanize refuses one that is not. A cleaner of temporary files, or the end of your last login session where `<mdir>` is in `$XDG_RUNTIME_DIR`, may empty `<mdir>`; Humanize recreates files as needed. A non-open fence excludes it from its grants, but for its turn's own directory in `tmp/` or `native/` and what the rows below give its agent in `homes/` ([What the fence holds](../user/sandbox.md#what-the-fence-holds)).
+Humanize creates `<mdir>`, and `homes/` and `reported/` in it, with mode `0700`. Each must be owned by you, must not be writable by anyone else, and must not be a symbolic link; Humanize refuses one that is not. A cleaner of temporary files, or the end of your last login session where `<mdir>` is in `$XDG_RUNTIME_DIR`, may empty `<mdir>`; Humanize recreates files as needed. A flow runner that outlives `<mdir>` creates no other to look for its daemon in, nor does a daemon to keep `releases.json` in: while `hmz-<uid>` is in `<tmp>`, Landlock can hold no fence that may write `<tmp>`. A non-open fence excludes it from its grants, but for its turn's own directory in `tmp/` or `native/` and what the rows below give its agent in `homes/` ([What the fence holds](../user/sandbox.md#what-the-fence-holds)).
 
 | Path | Holds | Removed |
 | --- | --- | --- |
