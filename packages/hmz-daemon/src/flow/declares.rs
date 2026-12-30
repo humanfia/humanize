@@ -23,6 +23,7 @@ use super::spare::After;
 use super::talk::{Dispatch, Speaker, Talk};
 use super::worker::{DRAINING, Prints, Worker, launch, unstarted};
 use super::workers::{Workers, over};
+use crate::catalog::names::plain;
 use crate::lifecycle::logs;
 use crate::places::Places;
 use crate::seam::Failure;
@@ -260,7 +261,7 @@ impl Asks {
             let said = tokio::select! {
                 said = kept.talk.asks(call.clone()) => said.map_err(answered),
                 () = self.clock.sleep(ANSWERING) => {
-                    let named = &self.flow.named;
+                    let named = plain(&self.flow.named);
                     let why = format!("{named}: it did not answer {method} within 5 min");
                     Err(unstarted(why))
                 }

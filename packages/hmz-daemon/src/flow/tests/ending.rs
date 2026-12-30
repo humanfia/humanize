@@ -11,6 +11,7 @@ use super::bench::{Bench, Wire, agent, env};
 use super::keeping::said;
 use crate::epic::{Making, events, journal};
 use crate::flow::calls::away;
+use crate::flow::worker::command;
 use crate::seam::Failure;
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::seam::record::{Ending, Record};
@@ -79,6 +80,22 @@ async fn a_worker_that_never_takes_a_call_aborts_the_start() {
     let count = |what: &str| log.iter().filter(|one| one.starts_with(what)).count();
     assert_eq!(count("opened"), count("closed"));
     none_is_left(&bench);
+}
+
+/// A flow whose worker is not started is named without what signs in to where it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_that_is_not_started_shows_no_sign_in() {
+    let mut bench = Bench::new(json!({}));
+    bench.launch.flow.named = "git+https://me:TOKEN@h.test/top".to_owned();
+    bench.launch.flow.exec = Some(vec!["no-such-program".to_owned()]);
+    let running = bench.loads().await.unwrap();
+    let why = running.run(bench.told.clone()).await.unwrap_err().message;
+    let says = "The worker of git+https://***@h.test/top cannot be started: ";
+    assert!(why.starts_with(says), "{why}");
+    bench.launch.flow.exec = None;
+    let why = command(&bench.launch.flow).unwrap_err().message;
+    let says = "git+https://***@h.test/top: its hmz.toml names no [exec].command";
+    assert_eq!(why, says);
 }
 
 /// REQ-FLOW-015.
