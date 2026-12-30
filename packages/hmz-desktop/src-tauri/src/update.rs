@@ -1,12 +1,12 @@
 //! The app updating itself from each release: quietly a few seconds after launch and every 6
 //! hours, or by hand from the menu. It reads the `latest.json` of the newest release it may take
-//! -- a pre-release only where it is one -- since GitHub's latest release is never a
-//! pre-release, and may predate the app. What it finds it downloads in the background, accepts
-//! only signed with the key in tauri.conf.json, and offers once: Restart installs it and
-//! relaunches, Later installs it as the app quits. A development build, version 0.0.0, never
-//! looks. A look by hand, and an install, show in a small window of their own as they go. On
-//! Windows its setup replaces the app only once the app has quit: Restart quits into it, and it
-//! relaunches the app.
+//! -- an alpha only where it is one, a beta only where it is an alpha or a beta -- since GitHub's
+//! latest release is never a pre-release, and may predate the app. What it finds it downloads in
+//! the background, accepts only signed with the key in tauri.conf.json, and offers once: Restart
+//! installs it and relaunches, Later installs it as the app quits. A development build, version
+//! 0.0.0, never looks. A look by hand, and an install, show in a small window of their own as
+//! they go. On Windows its setup replaces the app only once the app has quit: Restart quits into
+//! it, and it relaunches the app.
 
 use std::mem;
 use std::path::Path;
@@ -233,10 +233,25 @@ pub fn checks(version: &Version) -> bool {
     *version != Version::new(0, 0, 0)
 }
 
-/// Whether `remote` replaces `current`: only a newer one, and a pre-release only one already on
-/// a pre-release. `latest` picks the release by the same rule, so this is the second guard.
+/// How far a version is on the way to a stable one: an alpha, any other pre-release, or stable.
+fn stage(version: &Version) -> u8 {
+    match version.pre.split('.').next() {
+        Some("") | None => 2,
+        Some("alpha") => 0,
+        Some(_) => 1,
+    }
+}
+
+/// Whether an app of `current` may be given `remote`: one no less stable than it is, whichever is
+/// newer, so that the alphas of the next line are not for the betas of this one.
+fn takes(current: &Version, remote: &Version) -> bool {
+    stage(remote) >= stage(current)
+}
+
+/// Whether `remote` replaces `current`: only a newer one that `current` takes. `latest` picks the
+/// release by the same rule, so this is the second guard.
 fn newer(current: &Version, remote: &Version) -> bool {
-    remote > current && (remote.pre.is_empty() || !current.pre.is_empty())
+    remote > current && takes(current, remote)
 }
 
 /// A release, as GitHub lists it.
@@ -252,9 +267,8 @@ struct Asset {
     browser_download_url: Url,
 }
 
-/// The `latest.json` of the newest release `current` may take, of those that carry one: a
-/// pre-release only where `current` is one. Whether it is newer than `current` is the
-/// updater's to say.
+/// The `latest.json` of the newest release `current` takes, of those that carry one. Whether it
+/// is newer than `current` is the updater's to say.
 fn latest(current: &Version, releases: Vec<Release>) -> Option<Url> {
     releases
         .into_iter()
@@ -264,8 +278,7 @@ fn latest(current: &Version, releases: Vec<Release>) -> Option<Url> {
                 .assets
                 .into_iter()
                 .find(|asset| asset.name == LATEST)?;
-            (version.pre.is_empty() || !current.pre.is_empty())
-                .then_some((version, asset.browser_download_url))
+            takes(current, &version).then_some((version, asset.browser_download_url))
         })
         .max_by(|(one, _), (other, _)| one.cmp(other))
         .map(|(_, url)| url)
