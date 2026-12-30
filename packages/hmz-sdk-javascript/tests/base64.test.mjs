@@ -6,12 +6,11 @@ import { test } from 'node:test'
 
 import { fromBase64, toBase64 } from '../src/index.js'
 
-/** Bytes of a random length, and now and then of one past what is encoded at once. */
-const some = (trial) => new Uint8Array(randomBytes(trial % 50 === 0 ? 0x8000 * randomInt(1, 4) + randomInt(-2, 3) : randomInt(0, 300)))
-
 test('INV-SDKJS-003: any bytes come back from their base64 as they were', () => {
   for (let trial = 0; trial < 500; trial++) {
-    const bytes = some(trial)
+    // Of any length, and now and then of one about what is encoded at once.
+    const length = trial % 50 ? randomInt(0, 300) : 0x8000 * randomInt(1, 4) + randomInt(-2, 3)
+    const bytes = new Uint8Array(randomBytes(length))
     const text = toBase64(bytes)
     assert.equal(text, Buffer.from(bytes).toString('base64'))
     const back = fromBase64(text)
@@ -24,7 +23,7 @@ test('INV-SDKJS-003: any bytes come back from their base64 as they were', () => 
 test('REQ-SDKJS-007: base64 and base64url are read, with their padding or without', () => {
   assert.deepEqual(fromBase64('-_8'), new Uint8Array([251, 255]))
   for (let trial = 0; trial < 500; trial++) {
-    const bytes = some(trial)
+    const bytes = new Uint8Array(randomBytes(randomInt(0, 300)))
     const text = toBase64(bytes)
     const url = text.replaceAll('+', '-').replaceAll('/', '_')
     for (const one of [text, url, text.replace(/=+$/, ''), url.replace(/=+$/, '')]) assert.deepEqual(fromBase64(one), bytes)
