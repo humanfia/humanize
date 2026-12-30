@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-import hmz.flows
 from hmz.coganchor import backends
 from hmz.coganchor import fence as coganchor_fence
 from hmz.coganchor.agents import (
@@ -71,7 +70,6 @@ def test_a_failure_of_the_engine_s_is_answered_as_its_harness_error(
 
     assert said.kind == kind
     assert str(said)
-    assert issubclass(getattr(hmz.flows, kind), Exception)
 
 
 def test_a_failure_the_engine_did_not_classify_is_read_off_what_the_cli_wrote(

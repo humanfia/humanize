@@ -141,7 +141,7 @@ mod tests {
             // What it names is not told by a version alone.
             ("the-sdk[all]>=0.1", false),
             (
-                "the-sdk @ https://elsewhere.example/the_sdk-1-py3-none-any.whl",
+                "the-sdk @ https://packages.test/the_sdk-1-py3-none-any.whl",
                 false,
             ),
             ("the-sdk>=0.1; python_version < '3'", false),
