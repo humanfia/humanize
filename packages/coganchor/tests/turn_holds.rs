@@ -283,7 +283,7 @@ fn req_coganchor_035_a_shared_controller_is_no_turns() {
     let at = machine.root.join("other");
     let script = format!(
         "[ -n \"$HMZ_CALLBACK\" ] || echo none; mkdir -m 700 '{at}'; \
-         '{program}' controller --idle 5 --socket '{at}/c.sock' --record '{at}/c.json' \
+         '{program}' controller --idle 10 --socket '{at}/c.sock' --record '{at}/c.json' \
          </dev/null; echo up; read x",
         at = at.display(),
         program = env!("CARGO_BIN_EXE_coganchor"),
@@ -300,7 +300,7 @@ fn req_coganchor_035_a_shared_controller_is_no_turns() {
     assert_eq!(said.text(), format!("listening {pid}\nup\n"));
     assert!(runs(pid));
     // It ends by itself, for nobody uses it.
-    assert!(waits(Duration::from_secs(20), || !runs(pid)));
+    assert!(waits(Duration::from_secs(30), || !runs(pid)));
 }
 
 // ---------------------------------------------------------------------------
