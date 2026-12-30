@@ -1,10 +1,10 @@
-// The page's RPC client: how the page speaks JSON-RPC to a daemon, whichever pipe
+// The RPC client: how a program speaks JSON-RPC to a daemon, whichever pipe
 // provider carries it. Layers, bottom up: a pipe (`pipe.js`), lines (`lines.js`), a JSON-RPC 2.0
 // session (`peer.js`), and a daemon reached and kept reached (`client.js`).
 //
 // Reaching a daemon:
 //
-//   import { bridge, connect, local, registry, tauri } from './rpc/index.js'
+//   import { bridge, connect, local, registry, tauri } from '@humanfia/hmz-sdk'
 //
 //   const store = registry()
 //   const providers = window.__TAURI_INTERNALS__ ? [tauri()] : [bridge()]
@@ -45,12 +45,17 @@
 // `wsl` on Windows in the desktop application -- and `registry()` -- `list()`, `add(entry)`,
 // `update(name, changes)` and `remove(name)`, an entry its `name`, `routes` and, where it has one,
 // `secret`; `migrated(route)` writes a route an earlier version kept as it is now.
+//
+// What the package itself says -- why a route failed, that a call was given up -- is in English,
+// unless `translated(fn)` was given a program's own words for it. `toBase64` and `fromBase64` are
+// for the methods that carry bytes, such as `files.read`.
 
 export { bridge } from './bridge.js'
 export { Client, connect, idem, PROTOCOL, reach } from './client.js'
+export { translated } from './i18n.js'
 export { encode, LineError, Lines, LONGEST } from './lines.js'
 export { Dropped, ERRORS, Peer, RpcError } from './peer.js'
-export { Pipe } from './pipe.js'
+export { fromBase64, Pipe, toBase64 } from './pipe.js'
 export { local, migrated, registry } from './registry.js'
 export { race, routeKind, trusted } from './routes.js'
 export { tauri } from './tauri.js'

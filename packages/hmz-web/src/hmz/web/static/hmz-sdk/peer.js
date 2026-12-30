@@ -2,15 +2,13 @@
 // calls it makes and their answers, the notifications it sends, and the calls and notifications
 // the other side sends it. A session that closes fails every call still unanswered with `Dropped`.
 
-import { t } from '../i18n.js'
+import { t } from './i18n.js'
 import { encode, LineError, Lines } from './lines.js'
 
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
-/**
- * What a line that is JSON but no JSON-RPC 2.0 message is refused with.
- */
-const NOT_REQUEST = 'That is not a JSON-RPC 2.0 request.'
+/** What a line that is JSON but no JSON-RPC 2.0 message is refused with. */
+const notRequest = () => t('That is not a JSON-RPC 2.0 request.')
 
 /** The error codes a daemon answers with. */
 export const ERRORS = Object.freeze({
@@ -144,7 +142,7 @@ export class Peer {
   }
 
   /** Closes the session and its pipe. */
-  close(why = 'closed') {
+  close(why) {
     this.#pipe.close(why)
   }
 
@@ -159,7 +157,7 @@ export class Peer {
       try {
         message = JSON.parse(decoder.decode(payload))
       } catch {
-        this.#write({ jsonrpc: '2.0', id: null, error: { code: ERRORS.PARSE, message: 'Send JSON.' } })
+        this.#write({ jsonrpc: '2.0', id: null, error: { code: ERRORS.PARSE, message: t('Send JSON.') } })
         continue
       }
       this.#take(message)
@@ -172,8 +170,8 @@ export class Peer {
    * or a response.
    */
   #take(message) {
-    if (Array.isArray(message)) return this.#refuse(null, 'Send one request a line.')
-    if (message === null || typeof message !== 'object' || message.jsonrpc !== '2.0') return this.#refuse(null, NOT_REQUEST)
+    if (Array.isArray(message)) return this.#refuse(null, t('Send one request a line.'))
+    if (message === null || typeof message !== 'object' || message.jsonrpc !== '2.0') return this.#refuse(null, notRequest())
     if ('method' in message) {
       const params = 'params' in message ? message.params : {}
       const formed = typeof message.method === 'string' && params !== null && typeof params === 'object' && !Array.isArray(params)
@@ -184,13 +182,13 @@ export class Peer {
         return
       }
       const id = message.id
-      if (typeof id !== 'string' && !Number.isInteger(id)) return this.#refuse(null, NOT_REQUEST)
+      if (typeof id !== 'string' && !Number.isInteger(id)) return this.#refuse(null, notRequest())
       // A refusal with the id of a call still unanswered would answer it.
-      if (this.#answering.has(id)) return this.#refuse(null, 'That id is in use by another call.')
-      if (!formed) return this.#refuse(id, NOT_REQUEST)
+      if (this.#answering.has(id)) return this.#refuse(null, t('That id is in use by another call.'))
+      if (!formed) return this.#refuse(id, notRequest())
       return this.#answer(id, message.method, params)
     }
-    if (!('id' in message) || !('result' in message || 'error' in message)) return this.#refuse(null, NOT_REQUEST)
+    if (!('id' in message) || !('result' in message || 'error' in message)) return this.#refuse(null, notRequest())
     // A response that answers no call still unanswered is dropped.
     const pending = this.#pending.get(message.id)
     if (!pending) return
@@ -209,7 +207,7 @@ export class Peer {
 
   async #answer(id, method, params) {
     if (!this.#handlers.call) {
-      this.#write({ jsonrpc: '2.0', id, error: { code: ERRORS.NO_METHOD, message: `There is no method ${method}.` } })
+      this.#write({ jsonrpc: '2.0', id, error: { code: ERRORS.NO_METHOD, message: t('There is no method {method}.', { method }) } })
       return
     }
     const abort = new AbortController()
@@ -219,20 +217,20 @@ export class Peer {
     try {
       const result = await Promise.race([this.#handlers.call(method, params, abort.signal), cancelled])
       answer = abort.signal.aborted
-        ? { error: { code: ERRORS.CANCELLED, message: 'The call was cancelled.' } }
+        ? { error: { code: ERRORS.CANCELLED, message: t('The call was cancelled.') } }
         : { result: result ?? {} }
     } catch (error) {
       answer =
         error instanceof RpcError
           ? { error: error.data === undefined ? { code: error.code, message: error.message } : { code: error.code, message: error.message, data: error.data } }
-          : { error: { code: ERRORS.INTERNAL, message: `Something went wrong here: ${error?.message ?? error}` } }
+          : { error: { code: ERRORS.INTERNAL, message: t('Something went wrong here: {why}', { why: error?.message ?? error }) } }
     }
     this.#answering.delete(id)
     try {
       this.#write({ jsonrpc: '2.0', id, ...answer })
     } catch (error) {
       if (!(error instanceof LineError)) throw error
-      this.#write({ jsonrpc: '2.0', id, error: { code: ERRORS.TOO_LARGE, message: 'That is more than an answer here may carry.' } })
+      this.#write({ jsonrpc: '2.0', id, error: { code: ERRORS.TOO_LARGE, message: t('That is more than an answer here may carry.') } })
     }
   }
 

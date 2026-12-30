@@ -3,7 +3,7 @@
 // session tried again with backoff whenever it drops or fails, every
 // subscription attached again with `since` once it is back, and every write given an `idem`.
 
-import { t } from '../i18n.js'
+import { t } from './i18n.js'
 import { Dropped, ERRORS, Peer, RpcError } from './peer.js'
 import { onAbort, toBase64url } from './pipe.js'
 import { race, routeKind, trusted } from './routes.js'
@@ -180,6 +180,8 @@ export class Client {
   #declined = false
   /** Aborted once this is closed: every route being opened is given up. */
   #gone = new AbortController()
+  /** Cached machine management RPC family (`machines.*`). */
+  #machines
 
   /**
    * @param {DaemonEntry} entry
@@ -191,7 +193,25 @@ export class Client {
     this.#providers = providers
     this.#options = options
     this.#install = options.install === true
+    this.#machines = Object.freeze({
+      list: (params = {}, callOptions) => this.call('machines.list', params, callOptions),
+      drivers: (params = {}, callOptions) => this.call('machines.drivers', params, callOptions),
+      set: (params, callOptions) => this.call('machines.set', params, callOptions),
+      remove: (params, callOptions) => this.call('machines.remove', params, callOptions),
+      check: (params, callOptions) => this.call('machines.check', params, callOptions),
+      discover: (params, callOptions) => this.call('machines.discover', params, callOptions),
+    })
     this.#run()
+  }
+
+  /** Machine management RPC family (`machines.*`). */
+  get machines() {
+    return this.#machines
+  }
+
+  /** Backward-compatible alias for {@link Client.machines}. */
+  get runtimes() {
+    return this.#machines
   }
 
   /** The daemon's state and what was said last. */

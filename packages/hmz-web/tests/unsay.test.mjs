@@ -4,7 +4,7 @@ import { after, test } from 'node:test'
 
 import { daemon, fakeIndexedDB, provider, until } from './helpers.mjs'
 import { page } from './page.mjs'
-import { WRITES } from '../src/hmz/web/static/rpc/writes.js'
+import { WRITES } from '../src/hmz/web/static/hmz-sdk/index.js'
 
 const { body } = page()
 Object.assign(globalThis, { indexedDB: fakeIndexedDB() })

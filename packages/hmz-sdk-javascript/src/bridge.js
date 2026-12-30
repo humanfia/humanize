@@ -74,7 +74,7 @@ export function bridge({ base, WebSocket: Socket = globalThis.WebSocket } = {}) 
           }
         }
         socket.onclose = (event) => {
-          const why = event.reason || said || `${route} closed.`
+          const why = event.reason || said || t('{route} closed.', { route })
           if (pipe) pipe.end(why)
           else {
             stop()

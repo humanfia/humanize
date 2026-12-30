@@ -2,7 +2,7 @@ import './files.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { bridge, connect, tauri } from '../src/hmz/web/static/rpc/index.js'
+import { bridge, connect, tauri } from '../src/hmz/web/static/hmz-sdk/index.js'
 import { daemon, fakeTauri, sleep, until } from './helpers.mjs'
 
 /** A WebSocket the test drives: what the page sends is in `sent`, `onsent` told each. */
