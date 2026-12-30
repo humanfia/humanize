@@ -5,7 +5,8 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{Map, Value, json};
 
-use super::admission::{Grounds, check};
+use super::admission::{Admission, Grounds, check};
+use super::bench::{SHOWN, SIGNED, flow};
 use super::doubles::Own;
 use super::drivers::Machines;
 use super::roles::Binding;
@@ -299,6 +300,20 @@ async fn what_is_not_here_is_checked_by_the_host() {
             "git+https://example.com/f is fetched from another machine; check it once fetched."
         )
     );
+    let signed = |more: Value| {
+        let mut given = said(more);
+        given.insert("flow".into(), json!(format!("{SIGNED}one")));
+        given
+    };
+    let no = check(&home.grounds, home.work(), &signed(json!({}))).await;
+    let is_there = "is fetched from another machine; check it once fetched.";
+    let no = no.err().unwrap().message;
+    assert_eq!(no, format!("{SHOWN}one {is_there}"));
+    // Nor is it remembered, not being on offer.
+    let given = signed(json!({"remember": true}));
+    let no = checks(&home.grounds, home.work(), &given).await;
+    let no = no.unwrap_err().message;
+    assert_eq!(no, format!("{SHOWN}one is not a flow on offer here."));
     assert!(lock(&home.bench.asked).is_empty());
     // Nor is one naming no flow checked at all.
     let none = checks(&home.grounds, home.work(), &Map::new()).await;
@@ -353,4 +368,101 @@ async fn settings_nobody_can_read_stand_in_the_way_of_what_needs_them() {
     let why = start(json!({"budget": {"duration": 60}, "remember": true}));
     assert!(why.await.unwrap_err().message.contains(&*named));
     assert_eq!(std::fs::read_to_string(&at).unwrap(), broken);
+}
+
+/// A run is refused with its flow named without what signs in to where it is. What finds the flow,
+/// and what is told and kept of it, is the name as it was given.
+#[tokio::test]
+async fn a_refusal_shows_no_sign_in_of_the_flow() {
+    let home = Home::new();
+    let golden: Value = serde_json::from_str(include_str!("golden/admitted.json")).unwrap();
+    let flows = golden["flows"].as_array().unwrap();
+    let there = std::sync::Arc::new(super::bench::Bench {
+        flows: flows.iter().map(|one| flow(one.clone())).collect(),
+        ..Default::default()
+    });
+    let grounds = there.grounds(&home.places);
+    let lead = "claude/opus";
+    for (name, more, says) in [
+        ("one", json!({"budget": null}), " requires a budget"),
+        ("one", json!({"resume": true}), " does not support resuming"),
+        (
+            "many",
+            json!({"resume": true, "agents": {"lead": lead, "crew": lead}}),
+            " has no run to resume here",
+        ),
+        ("one", json!({"agents": {}}), " needs an agent for 'coder'"),
+        (
+            "one",
+            json!({"agents": {"x": lead}}),
+            " has no agent role 'x'",
+        ),
+        (
+            "one",
+            json!({"agents": {"person": lead}}),
+            ": 'person' is assigned",
+        ),
+        (
+            "one",
+            json!({"agents": {"coder": [lead, lead]}}),
+            ": duplicate agent role 'coder'",
+        ),
+        (
+            "one",
+            json!({"agents": {"coder": [lead]}}),
+            ": 'coder' expects a single",
+        ),
+        (
+            "many",
+            json!({"agents": {"lead": "codex/x", "crew": lead}}),
+            ": 'lead' requires claude",
+        ),
+        (
+            "one",
+            json!({"agents": {"coder": "claude@ghost/opus"}}),
+            ": 'coder' names no claude account",
+        ),
+        ("able", json!({"agents": {"a": "agy/m"}}), ": 'a' needs "),
+        (
+            "put",
+            json!({"agents": {}, "envs": {}}),
+            " needs an environment for",
+        ),
+        (
+            "put",
+            json!({"agents": {}, "envs": {"x": "local/tmp"}}),
+            " has no environment role 'x'",
+        ),
+        (
+            "put",
+            json!({"agents": {}, "envs": {"far": "local/tmp"}}),
+            ": 'far' is typed as ssh's own",
+        ),
+        (
+            "put",
+            json!({"agents": {}, "flow_env": "docker/x"}),
+            ": flow_env is typed as ssh's own",
+        ),
+        (
+            "one",
+            json!({"agents": {"coder": "claude/refuses"}}),
+            ": 'coder': it refuses this",
+        ),
+    ] {
+        let mut given = said(more);
+        given.insert("flow".into(), json!(format!("{SIGNED}{name}")));
+        let no = match Admission::new(grounds.clone(), home.work(), given).await {
+            Ok(admission) => admission.check().await.expect_err("it is refused"),
+            Err(no) => no,
+        };
+        let shown = format!("{SHOWN}{name}{says}");
+        assert!(no.message.starts_with(&shown), "{shown}: {no}");
+        assert!(!no.message.contains("TOKEN"), "{no}");
+    }
+    let named = format!("{SIGNED}one");
+    let mut given = said(json!({}));
+    given.insert("flow".into(), json!(named));
+    let admission = Admission::new(grounds.clone(), home.work(), given).await;
+    let answer = admission.unwrap().check().await.unwrap();
+    assert_eq!(answer["flow"], named);
 }

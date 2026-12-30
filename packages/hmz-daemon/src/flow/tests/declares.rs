@@ -84,7 +84,9 @@ async fn a_worker_started_for_a_question_answers_it_and_goes() {
 async fn a_worker_that_does_not_answer_is_ended() {
     let bench = Bench::new(json!({}));
     let clock = bench.clock.clone();
-    let flow = bench.launch.flow.clone();
+    let mut flow = bench.launch.flow.clone();
+    // It is told of without what signs in to where it is.
+    flow.named = "git+https://me:TOKEN@h.test/top".to_owned();
     let asking = || {
         let declaring = Declaring {
             clock: clock.clone(),
@@ -116,7 +118,7 @@ async fn a_worker_that_does_not_answer_is_ended() {
         (why.code, why.message.as_str()),
         (
             Some(502),
-            "top: it did not answer flow.describe within 5 min"
+            "git+https://***@h.test/top: it did not answer flow.describe within 5 min"
         )
     );
     // It hears that it is to stop, and goes.

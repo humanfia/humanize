@@ -20,6 +20,7 @@ use super::routes::Routes;
 use super::setting::{Settings, Strict, backup};
 use super::specs::EnvSpec;
 use super::waking::beside;
+use crate::catalog::names::plain;
 use crate::flow::{Printed, Ready};
 use crate::flow_names::refs::unprotected;
 use crate::rpc::RpcError;
@@ -170,8 +171,9 @@ impl Admission {
             Some(Value::Object(said)) => budget::read(said)
                 .map_err(|why| refused(format!("the budget is invalid: {why}")))?,
             _ => {
+                let shown = plain(&named);
                 return Err(refused(format!(
-                    "{named} requires a budget: specify with -p \
+                    "{shown} requires a budget: specify with -p \
                      budget.cost=...,budget.duration=...,budget.output_tokens=..."
                 )));
             }
@@ -286,7 +288,7 @@ impl Admission {
     }
 
     fn of(&self, label: &str, why: &str) -> Failure {
-        refused(format!("{}: {}: {why}", self.named, quoted(label)))
+        refused(format!("{}: {}: {why}", plain(&self.named), quoted(label)))
     }
 
     /// Refuses a run an agent role of which could be held to its permission nowhere it works.
@@ -557,7 +559,8 @@ pub async fn check_awake(
     let flow = said.get("flow").and_then(Value::as_str).unwrap_or("");
     if flow.starts_with("git+") {
         let why = unprotected(flow).unwrap_or_else(|| {
-            format!("{flow} is fetched from another machine; check it once fetched.")
+            let shown = plain(flow);
+            format!("{shown} is fetched from another machine; check it once fetched.")
         });
         return Err(RpcError::bad_request(why));
     }

@@ -25,6 +25,7 @@ use super::spend::Spent;
 use super::{Liveness, MIGRATED, RESUME, journal, liveness, name_of, under};
 use crate::api::workspace::resolved;
 use crate::catalog::git::git_told;
+use crate::catalog::names;
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::session::lock;
@@ -132,6 +133,7 @@ pub fn checked(places: &Places, epic: &Path, asks: &Check) -> Result<Vec<u8>, Un
             of = text(began.get("flow"));
         }
         if !asks.flows.contains(&of) {
+            let [asked, of] = [asked, &of].map(|one| names::plain(one));
             return stands(format!(
                 "{name} cannot be resumed by {asked}: it is an epic of {of}"
             ));

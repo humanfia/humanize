@@ -19,6 +19,7 @@ use super::socket::Socket;
 use super::talk::{Dispatch, Fate, Talk};
 use super::there::There;
 use super::workers::{Workers, over};
+use crate::catalog::names::plain;
 use crate::going::Held;
 use crate::lifecycle::logs;
 use crate::places::Places;
@@ -119,7 +120,10 @@ pub async fn launch(flow: &Found, workspace: Option<&Path>) -> Result<Launch, Fa
 pub fn command(flow: &Found) -> Result<&[String], Failure> {
     let command = flow.exec.as_deref().filter(|one| !one.is_empty());
     command.ok_or_else(|| {
-        let why = format!("{}: its hmz.toml names no [exec].command", flow.named);
+        let why = format!(
+            "{}: its hmz.toml names no [exec].command",
+            plain(&flow.named)
+        );
         Failure::refused(400, why)
     })
 }
@@ -175,7 +179,7 @@ impl Worker {
         // In the process group of this process, which a runner that dies takes with it. Nothing
         // ends that of a daemon, which waits for the workers it asked instead.
         let (mut child, own) = own::starts(&mut command).map_err(|why| {
-            let program = launch.program.display();
+            let (named, program) = (plain(named), launch.program.display());
             unstarted(format!(
                 "The worker of {named} cannot be started: {program}: {why}"
             ))

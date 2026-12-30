@@ -50,6 +50,10 @@ pub struct Bench {
     pub fetched: [AtomicUsize; 2],
 }
 
+/// Where a flow is found as well, a sign-in written into it, and how that is shown.
+pub const SIGNED: &str = "git+https://me:TOKEN@h.test/";
+pub const SHOWN: &str = "git+https://***@h.test/";
+
 /// The flow a declaration is written down as.
 pub fn flow(said: Value) -> FlowSpec {
     serde_json::from_value(said).expect("a flow's declaration")
@@ -73,7 +77,8 @@ impl Bench {
 #[async_trait]
 impl Flows for Bench {
     async fn find(&self, _: &Path, named: &str, _: NamedBy<'_>) -> Result<Found, Failure> {
-        let named = named.strip_prefix("git+file:///").unwrap_or(named);
+        let read = ["git+file:///", SIGNED].map(|at| named.strip_prefix(at));
+        let named = read.into_iter().flatten().next().unwrap_or(named);
         let broken = self.broken.contains(&named);
         if !broken && !self.flows.iter().any(|one| one.name == named) {
             let why = format!("there is no flow {named}");
