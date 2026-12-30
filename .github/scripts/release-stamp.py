@@ -10,7 +10,6 @@ first_party = {
     "hmz-flowrt",
     "hmz-coganchor",
     "hmz-drivers",
-    "hmz-daemon",
     "hmz-cli",
     "hmz-tui",
     "hmz-sdk",

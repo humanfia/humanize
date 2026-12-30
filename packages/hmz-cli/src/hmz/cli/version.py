@@ -18,7 +18,6 @@ KNOWN_PACKAGES: tuple[str, ...] = (
     "hmz-flowrt",
     "hmz-cli",
     "hmz-sdk",
-    "hmz-daemon",
     "hmz-tui",
     "hmz-web",
     "hmz-coganchor",

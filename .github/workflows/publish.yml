@@ -2,18 +2,25 @@
 # (`gh workflow run publish.yml --ref release/X.Y -f version=<version>`), and the run releases the
 # branch's commit at that moment as that version. `main` says 0.0.0; each job writes the version
 # where it builds. The tag `v<version>` is the run's result, never its trigger: the run makes it
-# once PyPI has the package, and only then publishes the GitHub release.
+# once PyPI has every package that `hmz` depends on, then publishes the GitHub release, and only then
+# uploads `hmz`.
+#
+# Each thing goes out by one channel: the Python packages by PyPI, the JavaScript SDK by npm, and the
+# programs, those in Rust and the desktop app, by the GitHub release.
 #
 # It first plans, with release-line.sh, the one owner of the release rules: the version is `X.Y.Z`
 # or `X.Y.0-beta.N`, the run is on `release/X.Y`, and neither the tag nor PyPI has it yet. Then it
-# runs every check full-check.yml holds on that commit (with `post_issue: false`), builds the package, carrying
-# the daemon and coganchor built for each platform, and the desktop app -- the macOS disk image, the Windows
-# installer, and the signed updates the installed apps fetch through the release's `latest.json` --
-# assembles the release's files, publishes the package to PyPI (environment `pypi`), and then makes
-# the tag and publishes the GitHub release, titled with the tag's name, its notes generated
-# automatically from Conventional Commits since the previous published release. A job that fails is
-# rerun in the same run; each step that publishes first looks at what is already there.
-# docs/maintainer/releasing.md has the rest.
+# runs every check full-check.yml holds on that commit (with `post_issue: false`), builds the programs
+# for each platform -- hmz-connector, and hmz-daemon with every coganchor -- the Python packages, whose
+# hmz-cli states the SHA-256 of each archive of hmz-daemon, and the desktop app -- the macOS disk image,
+# the Windows installer, and the signed updates the installed apps fetch through the release's
+# `latest.json` -- and assembles the release's files. Then it publishes: to PyPI (environment `pypi`),
+# every package but `hmz`; the tag and the GitHub release (environment `release`), titled with the tag's
+# name, its notes generated automatically from Conventional Commits since the previous published
+# release; and `hmz` to PyPI, last, as an installed `hmz` fetches its programs from that release. The
+# installed apps are offered the release minutes before that, and find no `hmz` of its version until
+# then. A job that fails is rerun in the same run; each step that publishes first looks at what is
+# already there. docs/maintainer/releasing.md has the rest.
 #
 # PyPI trusts this file by its name and the `pypi` environment, through trusted publishing:
 # no token is stored anywhere, so renaming this file or the environment stops releases until
@@ -76,8 +83,8 @@ jobs:
       contents: read
       issues: write # declared statically by full-check.yml's analyze job (post_issue is false here)
 
-  # coganchor, the anchor as one program, built for each platform a target can be: the wheel
-  # carries all four, and a target is shipped the one its `uname -sm` names. Linux's are static
+  # coganchor, the anchor as one program, built for each platform a target can be: every archive of
+  # hmz-daemon carries all four, and a target is shipped the one its `uname -sm` names. Linux's are static
   # against musl, cross-built through zig, so they run on any distribution; macOS's are built
   # on macOS, for both architectures.
   coganchor:
@@ -142,7 +149,7 @@ jobs:
           if-no-files-found: error
 
   # hmz-connector, the unified standalone transport connector (stdio, tcp, p2p), built for the 4
-  # Unix platforms and published as GitHub Release tarballs (no longer published to PyPI).
+  # Unix platforms and published as GitHub Release tarballs.
   connector:
     name: hmz-connector (${{ matrix.platform }})
     needs: [plan, suite]
@@ -202,12 +209,12 @@ jobs:
           if-no-files-found: error
 
   # hmz-daemon, the daemon and its runner as one program, built for each platform a daemon runs
-  # on: what each of its wheels carries, and a tarball of the GitHub release beside
-  # hmz-connector's. Linux's are static against musl, so one wheel is for every distribution of
-  # an architecture; macOS's run from macOS 11, as the desktop app does.
+  # on: a tarball of the GitHub release beside hmz-connector's, which has `hmz-daemon` and, as
+  # `bin/<platform>/coganchor`, every coganchor. Linux's are static against musl, so one is for every
+  # distribution of an architecture; macOS's run from macOS 11, as the desktop app does.
   daemon:
     name: hmz-daemon (${{ matrix.platform }})
-    needs: [plan, suite]
+    needs: [plan, suite, coganchor]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     permissions:
@@ -247,6 +254,13 @@ jobs:
           TARGET: ${{ matrix.target }}
         run: .github/scripts/release-build.sh toolchain
 
+      # Each as `<platform>/coganchor`, for the archive.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coganchor-*
+          merge-multiple: true
+          path: coganchors/
+
       - name: Build
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -265,7 +279,7 @@ jobs:
           if-no-files-found: error
 
   build:
-    needs: [plan, coganchor, daemon]
+    needs: [plan, daemon]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -280,30 +294,15 @@ jobs:
           # Nothing restored from a cache another run wrote goes into what is published.
           enable-cache: false
 
-      # Where hmz.coganchor.binary finds them, as `bin/<os>-<arch>/coganchor` beside it. An
-      # artifact keeps no file's mode, so each is made executable again.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: coganchor-*
-          merge-multiple: true
-          path: packages/hmz-coganchor/src/hmz/coganchor/bin/
-
-      - name: Every coganchor is there
-        run: |
-          for platform in linux-x86_64 linux-aarch64 darwin-x86_64 darwin-aarch64; do
-            chmod 755 "packages/hmz-coganchor/src/hmz/coganchor/bin/$platform/coganchor"
-          done
-
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: daemon-*
           merge-multiple: true
           path: daemons/
 
-      # Stamp lockstep versions across all 9 Python packages and pin first-party subpackage
-      # dependencies to `==<PEP440>`, then build every wheel and sdist. hmz-daemon is a wheel for
-      # each platform, of the program its tarball holds, and has no sdist: what an install built
-      # from one would have no program in it.
+      # Stamp lockstep versions across all 8 Python packages and pin first-party subpackage
+      # dependencies to `==<PEP440>`, write what hmz-cli states of the archives in daemons/, then
+      # build every wheel and sdist.
       - name: Build the wheels and the sdists
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -313,18 +312,16 @@ jobs:
       - name: PyPI will render the description
         run: uvx twine@7.0.0 check --strict dist/*
 
-      - name: The coganchor wheel carries every coganchor, and no other wheel does
-        run: .github/scripts/release-build.sh coganchor-wheel
+      - name: The programs are stated by hmz-cli, and are in no package
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: .github/scripts/release-build.sh programs-wheel
 
       - name: An install has the daemon of this release, and drivers its Python finds
         env:
           VERSION: ${{ needs.plan.outputs.version }}
           PEP440: ${{ needs.plan.outputs.pep440 }}
-        run: |
-          uv venv --python 3.13 "$RUNNER_TEMP/installed"
-          uv pip install --python "$RUNNER_TEMP/installed" --find-links dist "hmz==$PEP440"
-          [[ "$("$RUNNER_TEMP/installed/bin/hmz-daemon" --version)" == "hmz-daemon $VERSION "* ]]
-          "$RUNNER_TEMP/installed/bin/python3" -c 'import hmz.flows, hmz.harnessdrivers, hmz.envdrivers'
+        run: .github/scripts/release-build.sh installed
 
       - name: The web wheel carries the page, and no other wheel does
         run: .github/scripts/release-build.sh web-wheel
@@ -496,12 +493,11 @@ jobs:
           name: dist
           path: dist/
 
-      # Exactly the files a release of this version is: the 9 Python packages' wheels and sdists,
-      # `hmz-daemon` being a wheel for each platform and no sdist; the standalone `hmz-connector`
-      # and `hmz-daemon` tarballs, 4 of each; the disk image and the installer; and the updates,
-      # all of them or none (none where the updater's key is not held). The Windows update goes
-      # beside the macOS one in `latest.json`, which offers only this version, from this
-      # release's own files.
+      # Exactly the files a release of this version is: the 8 Python packages' wheels and sdists;
+      # the standalone `hmz-connector` and `hmz-daemon` tarballs, 4 of each, the latter those that
+      # `hmz-cli` states; the disk image and the installer; and the updates, all of them or none
+      # (none where the updater's key is not held). The Windows update goes beside the macOS one
+      # in `latest.json`, which offers only this version, from this release's own files.
       - name: The release's files
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -517,13 +513,13 @@ jobs:
             release.sha256
           if-no-files-found: error
 
-  # The packages on PyPI, once every file of the release exists. The point of no return: PyPI takes
-  # a version's files once.
+  # The packages on PyPI but `hmz`, once every file of the release exists. The point of no return:
+  # PyPI takes a version's files once.
   #
   # One upload after another, each package after all it depends on and `hmz` last, so that whoever
-  # installs one while the run goes on, or after it failed half-way, finds what it needs. An upload
-  # is a job because pypi-publish does not support being run twice in one; within one it goes by
-  # file name, `hmz` first.
+  # installs one while the run goes on, or after it failed half-way, finds what it needs: of `hmz`,
+  # the GitHub release too, which `publish-hmz` waits for. An upload is a job because pypi-publish
+  # does not support being run twice in one; within one it goes by file name.
   publish:
     name: publish to PyPI (${{ matrix.packages }})
     needs: [plan, assemble]
@@ -534,12 +530,8 @@ jobs:
         include:
           - packages: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web
             after: ""
-          - packages: hmz-daemon hmz-cli
+          - packages: hmz-cli hmz-drivers
             after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web
-          - packages: hmz-drivers
-            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web hmz-daemon hmz-cli
-          - packages: hmz
-            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web hmz-daemon hmz-cli hmz-drivers
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -548,7 +540,8 @@ jobs:
     permissions:
       contents: read # release-line.sh, and the branches it asks about
       id-token: write # traded with PyPI for an upload token, and what the attestations are signed by
-    steps:
+    # Those of `publish-hmz` as well.
+    steps: &upload
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts
@@ -604,10 +597,11 @@ jobs:
           PACKAGES: ${{ matrix.packages }}
         run: .github/scripts/release-publish.sh uploaded
 
-  # The tag and the GitHub release, from this run's files. Each step first looks at what a failed
-  # attempt left and goes on from there, and publishing the release is the last. Authenticated as
-  # the `humanfia-release` GitHub App (via the `release` environment), the only actor allowed to
-  # create `v*` tags under the `Release Tag Creation` ruleset.
+  # The tag and the GitHub release, from this run's files, once PyPI has all that `hmz` depends on.
+  # Each step first looks at what a failed attempt left and goes on from there, and publishing the
+  # release is the last. Authenticated as the `humanfia-release` GitHub App (via the `release`
+  # environment), the only actor allowed to create `v*` tags under the `Release Tag Creation`
+  # ruleset.
   release:
     name: publish the release
     needs: [plan, publish]
@@ -666,6 +660,26 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: .github/scripts/release-publish.sh release
+
+  # `hmz` on PyPI, by the same steps as the packages before it, and last of all: from here on
+  # `uv tool install hmz` gives this version, whose programs the GitHub release has.
+  publish-hmz:
+    name: publish to PyPI (${{ matrix.packages }})
+    needs: [plan, assemble, release]
+    strategy:
+      matrix:
+        include:
+          - packages: hmz
+            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web hmz-cli hmz-drivers
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: pypi
+      url: https://pypi.org/p/hmz
+    permissions:
+      contents: read # release-line.sh, and the branches it asks about
+      id-token: write # traded with PyPI for an upload token, and what the attestations are signed by
+    steps: *upload
 
   # The JavaScript SDK on npm, once the release is public: nothing waits for it, and what fails here
   # leaves the release as it is. npm trusts this file by its name and the `npm` environment, as PyPI

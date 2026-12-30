@@ -4,7 +4,9 @@ pip installs the distributions of a release one after another, what is depended 
 takes the old one of each away as it comes to it. So a file that is another distribution's now is
 put there and then taken away with its old owner, unless the old owner is upgraded first: what
 takes a file over depends on what had it. From 0.4.5, all of it one distribution that nothing
-depends on, no order saves them, and `hmz` says what does.
+depends on, no order saves them, and `hmz` says what does. And one that nothing needs any more, as
+`hmz-daemon` is from 0.6.0 on, is not taken away at all: what took its files over keeps them, for as
+long as nobody uninstalls it.
 
 The wheels are of this checkout's own distributions, by what each needs of the others and which
 part of `hmz` it ships, with next to nothing in them; those of the releases are by what PyPI has.
@@ -221,17 +223,49 @@ def _lost(environment: Path) -> set[str]:
     }
 
 
+def _there(environment: Path) -> dict[str, str]:
+    """The version of each distribution of Humanize there."""
+    (packages,) = environment.glob("lib/python*/site-packages")
+    about = (
+        one.name.removesuffix(".dist-info") for one in packages.glob("hmz*.dist-info")
+    )
+    return {
+        name.replace("_", "-"): version
+        for name, version in (one.split("-") for one in about)
+    }
+
+
 @pytest.mark.parametrize("wanted", ["hmz", "hmz[dsh]", "hmz[tui,web]", "hmz[all]"])
 def test_pip_loses_nothing_from_the_beta_on(
     wanted: str, environment: Path, runs: Runs
 ) -> None:
     _installs(runs, f"{wanted}==0.5.0b1")
-    _installs(runs, "--upgrade", f"{wanted}=={NEW}")
+    for version in (NEW, NEWER):
+        _installs(runs, "--upgrade", f"{wanted}=={version}")
+        assert _lost(environment) == set()
+        assert runs("hmz").stdout == f"hmz {version}\n"
+        there = _there(environment)
+        # What had the drivers then is needed by nothing now, and pip leaves it where it is.
+        assert there.pop("hmz-daemon") == "0.5.0b1"
+        assert there.pop("hmz-core") == "0.5.0b1"
+        assert {"hmz", "hmz-cli", "hmz-drivers", "hmz-flowrt"} <= set(there)
+        assert set(there.values()) == {version}
+
+
+def test_the_daemon_left_behind_takes_the_drivers_along_where_it_is_uninstalled(
+    environment: Path, runs: Runs
+) -> None:
+    """It still counts their files its own, so they are to be put back once it is gone."""
+    _installs(runs, "hmz==0.5.0b1")
+    _installs(runs, "--upgrade", f"hmz=={NEW}")
+    gone = runs("python", "-m", "pip", "uninstall", "--yes", "hmz-daemon", "hmz-core")
+    assert gone.returncode == 0, gone.stderr
+    asks = "from hmz.__main__ import lost; print(lost())"
+    assert "hmz-drivers==" in runs("python", "-c", asks).stdout
+    for one in runs("python", "-c", asks).stdout.strip("[]\n").split(", "):
+        _installs(runs, "--force-reinstall", "--no-deps", one.strip("'"))
     assert _lost(environment) == set()
     assert runs("hmz").stdout == f"hmz {NEW}\n"
-    _installs(runs, "--upgrade", wanted)
-    assert _lost(environment) == set()
-    assert runs("hmz").stdout == f"hmz {NEWER}\n"
 
 
 def test_hmz_says_what_mends_what_pip_lost(environment: Path, runs: Runs) -> None:

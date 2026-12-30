@@ -21,7 +21,7 @@ every matched item 1-to-1, each a check of the name below:
 
 | Task | Runs | Selected when the change touched |
 | --- | --- | --- |
-| `static` | every pre-commit hook, the specs of `protocol/` through their validators, the wheel and sdist of every PyPI package but `hmz-daemon` checked with `twine`, and [what the locks name](#dependencies) | always |
+| `static` | every pre-commit hook, the specs of `protocol/` through their validators, the wheel and sdist of every PyPI package checked with `twine`, and [what the locks name](#dependencies) | always |
 | `docs` | the site's `check:pictures`, `check:words`, `build`, `check:anchors` and `check:phone` | `docs/` or `packages/hmz/pyproject.toml` |
 | `hmz-flowrt`, `hmz-sdk-python`, `hmz-cli`, `hmz-tui` | each pure/lightweight Python package's unit (and package-integration, for `hmz-cli`) tests | that package or what its tests import |
 | `hmz-web` | `hmz-web` Python unit tests, browser ES module tests (`node --test`), and vendored bundle verification (`pnpm build`) | `packages/hmz-web/`, `packages/hmz-sdk-javascript/`, or `protocol/daemon/openrpc.json` |

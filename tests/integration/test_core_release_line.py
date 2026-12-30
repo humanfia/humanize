@@ -307,8 +307,8 @@ def _half_on_pypi(package: str) -> Any:
 
 
 def _pypi_silent(line: Repository) -> str:
-    line.pypi_silent_on = "hmz-daemon"
-    return "PyPI did not say which files of hmz-daemon"
+    line.pypi_silent_on = "hmz-drivers"
+    return "PyPI did not say which files of hmz-drivers"
 
 
 def _pypi_empty(line: Repository) -> str:
