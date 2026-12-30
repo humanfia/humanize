@@ -162,10 +162,10 @@ A line longer than 33 554 432 bytes closes the session. A line that is not JSON 
 | A flow of format `"0"` | A Python worker, on the machine and in the directory of the flow's [environment](environments.md) |
 | A driver of format `"0"`, and each driver Humanize ships | A Python process on the daemon's machine |
 
-Python flows and drivers need a Python that has `hmz-flowrt` and `hmz-drivers`, which installing `hmz` installs beside `hmz-daemon`. The daemon uses the first that has both:
+Python flows and drivers need a Python that has `hmz-flowrt` and `hmz-drivers`, which installing `hmz` installs. The daemon uses the first that has both:
 
 1. The interpreter `HMZ_PYTHON` names. Where it is set, no other is tried. It is yours to set: Humanize never does.
-2. The interpreter `HMZ_PYTHON_FOUND` names. Where it is set, no other is tried. A command, an app or a program of the Python SDK that starts the `hmz-daemon` installed with it sets it to its own Python, where `HMZ_PYTHON` is unset.
+2. The interpreter `HMZ_PYTHON_FOUND` names. Where it is set, no other is tried. A command, an app or a program of the Python SDK that starts `hmz-daemon` sets it to its own Python, where that Python has both packages and `HMZ_PYTHON` is unset.
 3. `python3` in the directory `hmz-daemon` is in.
 4. `python3` in the directory `hmz` is in, following symbolic links, where `hmz` is on `PATH`.
 

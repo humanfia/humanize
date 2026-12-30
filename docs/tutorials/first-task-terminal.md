@@ -32,6 +32,12 @@ hmz --version
 
 ![hmz --version prints the version](/shots/tutorials-first-task-terminal-version.svg)
 
+Fetch the daemon, about 49 MB, so that it is there when you open the interface:
+
+```sh
+hmz update --programs
+```
+
 ## 2. Sign in to a coding agent
 
 Humanize drives a coding agent CLI, called a harness. You need one. To set up Claude Code, install it and sign in:

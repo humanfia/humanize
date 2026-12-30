@@ -123,6 +123,7 @@ def test_the_first_launch_on_windows_installs_the_cli() -> None:
         ("python", "Downloading cpython-3.13.7-linux-x86_64-gnu"),
         ("hmz", "Resolved 64 packages in 412ms"),
         ("hmz", f"Installed hmz=={_RELEASE}"),
+        ("programs", f"fetching hmz-daemon {_RELEASE} · 24 of 49 MB"),
     ):
         reel._add(
             _launch(

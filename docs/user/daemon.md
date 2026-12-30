@@ -5,7 +5,7 @@ description: Know what the daemon is, when it starts and stops, how to keep it r
 
 # The daemon
 
-The daemon is one background process per machine and user. It holds every epic and chat so they keep running when you close a window. The first interface that needs the daemon starts it automatically. It is a program of its own, `hmz-daemon`, which installing `hmz` installs too.
+The daemon is one background process per machine and user. It holds every epic and chat so they keep running when you close a window. The first interface that needs the daemon starts it automatically. It is a program of its own, `hmz-daemon`, which `hmz` [fetches](install.md#programs) the first time a command needs it.
 
 ![Humanize Desktop, hmz web, hmz, hmz run, hmz chat and a Python program all reach one daemon, which keeps one host process per workspace, chat or command-line run](/diagrams/user-daemon-1.svg)
 
@@ -17,7 +17,7 @@ You do not need to start or stop the daemon by hand.
 
 | What happens | When |
 | --- | --- |
-| The daemon starts | The first time you run `hmz`, `hmz run`, `hmz chat` or `hmz web`, or open Humanize Desktop, and none is running. A Python program that uses Humanize starts it the same way. |
+| The daemon starts | The first time you run `hmz`, `hmz run`, `hmz chat` or `hmz web`, or open Humanize Desktop, and none is running. A Python program that uses Humanize starts it the same way, but does not fetch `hmz-daemon`: run `hmz update --programs` before it. |
 | A host closes | When no interface is attached to it and it holds no run. A host that no interface ever attached to waits 60 seconds after it started first. |
 | A host stays | While it holds a run, and after a flow ended with nobody watching, until an interface opens that workspace to read the result. |
 | A chat folds away | 60 seconds after its turn ended with nobody reading it. It carries on when you return to it. |
@@ -185,7 +185,8 @@ The `coganchor controller`, through which Humanize runs every agent and reaches 
 
 - Each user on a machine has one daemon. Two users on the same machine have separate daemons.
 - `hmz service install` runs on macOS and Linux only.
-- `hmz service install` exits with status 4 and writes nothing where it finds no `hmz-daemon`: beside the Python `hmz` runs with, or on `PATH`. Installing `hmz` in full, such as with `uv tool install --python '>=3.13' hmz`, installs it. `hmz service uninstall` works without it.
+- Humanize starts the first `hmz-daemon` of its own version that it finds: in `~/.local/share/hmz/programs/<version>/`, then in `target/` of the checkout `hmz` runs from, then on `PATH`. It never starts one of another version.
+- `hmz service install` fetches `hmz-daemon` where there is none of its version. Where it cannot, it exits with status 4 and writes nothing: see [Without a connection to GitHub](install.md#offline). `hmz service uninstall` works without it.
 - The service records the absolute path of the `hmz` binary that ran `hmz service install`. If you move `hmz`, uninstall and reinstall the service. Run as `python -m hmz`, it records the `hmz` on `PATH`, and with none there `hmz service install` refuses and writes nothing.
 - Running `hmz service uninstall` when no service is installed prints `hmz service: no service is installed at <path>` and exits with status 1.
 - `daemon.log` is never rotated or truncated.

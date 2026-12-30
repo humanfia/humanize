@@ -27,6 +27,7 @@ Requires macOS 11 or later on Apple silicon or Intel.
    ```
 
 3. [Install the CLI](#install-the-cli) and [the connector](#install-the-connector). On macOS, the app installs nothing else.
+4. Run `hmz update --programs` in a terminal, so that the app need not wait for [the daemon's programs](#programs) when it first opens.
 
 ### Windows
 
@@ -45,11 +46,11 @@ The installer adds Humanize Desktop to the Start menu and registers `.hmzepic` f
 
 Check the box on the final page to add a desktop shortcut; it starts unchecked. Silent and passive installs skip the desktop shortcut, and updates preserve your current shortcut choice.
 
-On first launch, the app installs its matching version of `hmz` into your default WSL distribution, fetching uv and Python if needed. You do not install the CLI by hand, but the app also needs [the connector](#install-the-connector) in that distribution: put it there first, from a WSL terminal.
+On first launch, the app installs its matching version of `hmz` into your default WSL distribution, with [the daemon's programs](#programs), fetching uv and Python if needed. You do not install the CLI by hand, but the app also needs [the connector](#install-the-connector) in that distribution: put it there first, from a WSL terminal.
 
 ![The launch window on Windows goes from Starting to Installing Humanize CLI, step by step](/shots/user-install-first-launch.svg)
 
-*The first launch on Windows: Getting uv, Getting Python, Installing hmz.*
+*The first launch on Windows: Getting uv, Getting Python, Installing hmz, Getting hmz-daemon.*
 
 ## Install the CLI
 
@@ -71,7 +72,7 @@ Other ways to install or run it:
 
 With `pipx` or `pip`, use Python 3.13 or newer; on an older Python they install the newest release that Python supports.
 
-The default `hmz` install includes the command line, the daemon (`hmz-daemon`) and `coganchor`, which runs the agents. The daemon and `coganchor` are ready-made programs for Linux on x86-64 and ARM64, whichever the distribution, and for macOS 11 or later on Apple silicon and Intel. On anything else, `hmz` does not install.
+The default `hmz` install includes the command line and the Python SDK. The first command that needs the daemon fetches [the daemon's programs](#programs).
 
 Install optional extras for interfaces or for agents packaged in Python:
 
@@ -92,6 +93,51 @@ hmz version
 ![The command hmz --version printing the installed version](/shots/user-install-version.svg)
 
 If the shell says `hmz: command not found`, run `uv tool update-shell` (or `pipx ensurepath`) and open a new shell.
+
+## The daemon's programs {#programs}
+
+The daemon, `hmz-daemon`, and `coganchor`, which runs the agents, are ready-made programs. The first command that needs the daemon, where none runs yet, fetches both, about 49 MB, from the GitHub release of the same version as `hmz`. It checks them against the SHA-256 that `hmz` was released with, and keeps them in `~/.local/share/hmz/programs/<version>/`. The programs of the two releases fetched last are kept, and older ones removed.
+
+There are programs for:
+
+- Linux on x86-64 and ARM64, whichever the distribution
+- macOS 11 or later on Apple silicon and Intel
+
+On anything else, `hmz` installs, but says that no daemon is built for the machine.
+
+### Fetch them ahead of time
+
+```sh
+hmz update --programs
+```
+
+This fetches the programs of the installed `hmz` where they are not there yet, and updates nothing. Run it:
+
+- while you build a container image, or to fill a CI cache of `~/.local/share/hmz/programs`
+- before you go offline
+- before a Python program uses Humanize, since the Python SDK fetches nothing
+- when something says that there is no `hmz-daemon`, as in a Python project that pins an older `hmz`, whose programs were removed since
+
+The download goes through the proxy that `HTTPS_PROXY` names. It trusts the public certificate authorities, not the ones added to your system. **Where your network's proxy re-signs TLS**, set `SSL_CERT_FILE` to a PEM file that holds the proxy's certificate authority.
+
+### Without a connection to GitHub {#offline}
+
+Where a machine is offline, or reaches only a mirror of PyPI, bring the programs from one that reaches GitHub. Set `version` to the version of `hmz` on the machine they are for, and `platform` to `linux-x86_64`, `linux-aarch64`, `darwin-x86_64` (Intel) or `darwin-aarch64` (Apple silicon). Download the archive:
+
+```sh
+version=0.6.0 platform=linux-x86_64
+curl -fLO "https://github.com/humanfia/humanize/releases/download/v$version/hmz-daemon-$version-$platform.tar.gz"
+```
+
+Copy it to the machine, and unpack it there:
+
+```sh
+version=0.6.0 platform=linux-x86_64
+(umask 077 && mkdir -p ~/.local/share/hmz/programs/$version)
+tar -xzf "hmz-daemon-$version-$platform.tar.gz" -C ~/.local/share/hmz/programs/$version
+```
+
+The `umask` keeps `~/.local/share/hmz`, which also holds your epics and chats, to you alone where this makes it. `hmz` uses the programs it finds there as they are, and fetches nothing. Do this for each version of `hmz` you install. Write a pre-release as the [release](https://github.com/humanfia/humanize/releases) does: `0.6.0-beta.1` where `hmz version` prints `0.6.0b1`. If you set `XDG_DATA_HOME`, the directory is `hmz/programs/<version>/` in that one.
 
 ## Install the connector
 
@@ -146,11 +192,20 @@ On macOS, the app never modifies `hmz`. Update it from the command line.
 hmz update
 ```
 
-This asks the daemon, which checks PyPI at most once a day, for the newest release and updates `hmz` using the tool that installed it: `uv tool`, `pipx`, or `pip`. If you are already current, it reports that and changes nothing.
+This asks the daemon, which checks PyPI at most once a day, for the newest release and updates `hmz` using the tool that installed it: `uv tool`, `pipx`, or `pip`. Then it fetches [the programs](#programs) of the new release. If you are already current, it reports that, and fetches the programs only where they are missing. The `hmz update` of 0.5 or earlier does not fetch them: the next command that needs the daemon does, or run `hmz update --programs`.
 
 A `uv tool` installation made on an older Python stays on the newest release that Python supports, and `hmz update` cannot move it. Reinstall it on Python 3.13 or newer with `uv tool install --force --python '>=3.13' hmz`, adding the extras you used, such as `'hmz[all]'`. For `pipx` or `pip`, uninstall it and install again with Python 3.13 or newer.
 
 After upgrading from 0.4.5 or earlier with `pip`, or with a `pipx` that uses `pip`, install Humanize once more. `hmz` prints the command that does it. `pip` removes the old package after it installs the new ones, and with it the files that moved from one package to another. `uv` does not need this.
+
+After upgrading from 0.5 with `pip`, its packages `hmz-daemon` and `hmz-core` stay behind. Nothing uses them any more. `pip` reports that `hmz-daemon` requires an older `hmz-coganchor`, but the upgrade is done. Removing the two also removes files that `hmz-drivers` and `hmz-flowrt` have now, so put those back at once, with the version that `pip show hmz-drivers` prints:
+
+```sh
+python -m pip uninstall hmz-daemon hmz-core
+python -m pip install --force-reinstall --no-deps hmz-drivers==<version> hmz-flowrt==<version>
+```
+
+With a `pipx` that uses `pip`, run `pipx reinstall hmz` instead. `uv tool` removes both packages itself.
 
 ![The command hmz update saying the installed version is the newest release](/shots/user-install-update.svg)
 
@@ -172,7 +227,7 @@ Removing the app leaves `hmz` and your epics intact, and removing `hmz` leaves t
 
 If you ever ran `hmz service install`, run `hmz service uninstall` before you remove the CLI.
 
-To erase your epics, chats, accounts, and installed flows, delete `~/.local/share/hmz`. See [Files on disk](../reference/files.md) for the full list of files.
+To erase your epics, chats, accounts, installed flows and [the daemon's programs](#programs), delete `~/.local/share/hmz`. To remove only the programs, delete `~/.local/share/hmz/programs`: `hmz` fetches them again when it next needs the daemon. See [Files on disk](../reference/files.md) for the full list of files.
 
 ## Good to know
 

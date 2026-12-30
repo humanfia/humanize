@@ -22,6 +22,8 @@ Over SSH and WSL, Humanize starts the remote daemon itself and needs no secret: 
 
 Over SSH, if the remote machine has no `hmz`, a dialog asks `hmz is not installed on <name>. Install it?`: click **Install** to install it, or **Not now** to leave the machine `failed` until you click **Connect** again. After you click **Install** for a machine, Humanize does not ask about it again until you reload the page or change the machine's routes. If the remote `hmz` is a different version, Humanize replaces it without asking, but never while its daemon has running epics. `hmz doctor -t NAME` replaces nothing, and says which version is there. Humanize never asks for a password.
 
+Installing `hmz` there also fetches [the daemon's programs](install.md#programs), so that machine needs to reach both PyPI and GitHub. Where it cannot reach GitHub, [put the programs there yourself](install.md#offline), then click **Connect**.
+
 ## Make a secret
 
 On the machine you want to reach, start the daemon with a listener, then make a named secret from another terminal there:

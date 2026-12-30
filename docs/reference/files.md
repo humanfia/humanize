@@ -14,13 +14,13 @@ Every file and directory Humanize writes: the home, the machine directory, a wor
 | Root | Path | Holds |
 | --- | --- | --- |
 | Config directory | `${XDG_CONFIG_HOME:-~/.config}/hmz/` | Settings. |
-| Data directory | `${XDG_DATA_HOME:-~/.local/share}/hmz/` | Accounts, flowverses and installed flows and env drivers, your own flows, env drivers and harness drivers, epics, chats, the secrets this machine's daemon accepts, Ai-chan. |
+| Data directory | `${XDG_DATA_HOME:-~/.local/share}/hmz/` | Accounts, flowverses and installed flows and env drivers, your own flows, env drivers and harness drivers, epics, chats, the secrets this machine's daemon accepts, Ai-chan, the daemon's programs. |
 | State directory | `${XDG_STATE_HOME:-~/.local/state}/hmz/` | Prompt history, the last web port, directories derived from a working directory, folderless workspaces, mirror records, LiteLLM sessions, sessions a flow stored for an epic with no resume journal, and the sessions of side questions. |
 | Cache directory | `${XDG_CACHE_HOME:-~/.cache}/hmz/` | What can be made again: flows and env drivers that came as archives, unpacked, what env drivers and harness drivers depend on, archives and traces on their way to or from a client, copies of files open in your editor, and the faces the terminal interface opened in your browser. See [The cache directory](#the-cache-directory). |
 | Workspace directory | `<workspace>/.hmz/` | Flows of the flowverse `local`. |
 | Machine directory | `$XDG_RUNTIME_DIR/hmz/`, else `<tmp>/hmz-<uid>/` | The daemon's socket and log, caches, locks. `$XDG_RUNTIME_DIR` counts only when it names an absolute path to a directory you own. `<tmp>` is the temporary directory: the first of `$TMPDIR`, `$TEMP`, `$TMP` that exists and is writable, else the first of `/tmp`, `/var/tmp` and `/usr/tmp` that is. `<uid>` is your numeric user id. |
 
-The config, data, state and cache directories are the home. A variable that is empty or not an absolute path counts as unset. Humanize normally creates each directory when it first writes a file there; the daemon creates a missing data directory as it starts, with mode `0700`. It never removes these directories.
+The config, data, state and cache directories are the home. A variable that is empty or not an absolute path counts as unset. Humanize normally creates each directory when it first writes a file there; the daemon as it starts, and `hmz` as it fetches [the daemon's programs](../user/install.md#programs), create a missing data directory with mode `0700`. It never removes these directories.
 
 To set up a [bubblewrap fence](../user/sandbox.md#how-exclusions-affect-directories), Humanize creates any missing config, data, state and cache directories that a broader grant would expose, unless neither Humanize nor the fenced program could create one, which it then skips. To set up a Seatbelt fence, it creates each of these directories, the earlier homes, the old caches and the desktop app's directories that is missing where the fenced program could create it. It creates them empty, with mode `0700`, and gives any missing parents it creates the same mode.
 
@@ -78,6 +78,9 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 ├── flows/
 │   └── <verse>/hmz.toml
 ├── secrets.json
+├── programs/<version>/
+│   ├── hmz-daemon
+│   └── bin/<platform>/coganchor
 ├── ai/<machine>/
 ├── chats/<ws>/<stamp>-<hex6>/
 └── epics/<ws>/<stamp>-<hex6>/
@@ -119,6 +122,7 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 | `<state>/sessions/hmz.<random>/` | Sessions a flow stored in its state, for an epic with no resume journal, laid out as an epic's `sessions/`. Removed when the epic ends. | `0700` | The epic cannot carry those sessions on. |
 | `<state>/asides/hmz.<random>/` | The sessions of one side question, except a fork of a session still held by its host, which is kept with that session. Removed when the side question closes. | `0700` | The side question cannot go on. |
 | `<data>/secrets.json` | The named secrets this machine's daemon accepts. See [Secrets](#secrets). | `0600` | Every secret is revoked: no client reaches the daemon over `tcp` or `p2p` until you make new ones. |
+| `<data>/programs/<version>/` | [The daemon's programs](../user/install.md#programs) of one release: `hmz-daemon` for this machine, and `coganchor` for each platform (`linux-x86_64`, `linux-aarch64`, `darwin-x86_64`, `darwin-aarch64`). `hmz` fetches them from that release on GitHub, or uses an archive of the release you unpacked here. Fetching those of a release keeps those of the release fetched before it, and removes older ones. | `0755`; for the directories, less the umask | Fetched again when `hmz` next starts the daemon. |
 | `<data>/ai/<machine>/` | Ai-chan conversations. See [Ai-chan](#ai-chan). | `0700` | Every conversation is forgotten. Each one's chat stays, as an ordinary chat. |
 | `<data>/chats/<ws>/<stamp>-<hex6>/` | One chat. See [A chat's directory](#chat-directory). | umask | The chat no longer exists. |
 | `<data>/epics/<ws>/<stamp>-<hex6>/` | One epic. See [An epic's directory](#epic-directory). | umask | The epic no longer exists. |

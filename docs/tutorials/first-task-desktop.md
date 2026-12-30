@@ -26,7 +26,10 @@ On a Mac, install `hmz` in a terminal:
 
 ```sh
 uv tool install --python '>=3.13' hmz
+hmz update --programs
 ```
+
+The second command fetches the daemon, about 49 MB, so that the app need not wait for it later.
 
 On Windows, skip this step. The app installs `hmz` in WSL. If you do not have WSL yet, run `wsl --install` in PowerShell first.
 

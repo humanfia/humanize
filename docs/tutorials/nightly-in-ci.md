@@ -104,6 +104,7 @@ jobs:
         run: |
           uv venv --python 3.13 "$RUNNER_TEMP/hmz"
           uv pip install --python "$RUNNER_TEMP/hmz/bin/python" hmz
+          "$RUNNER_TEMP/hmz/bin/hmz" update --programs
           echo "$RUNNER_TEMP/hmz/bin" >> "$GITHUB_PATH"
           npm install -g @anthropic-ai/claude-code
 
@@ -151,7 +152,7 @@ jobs:
           title: "nightly: what the flow changed"
 ```
 
-The job runs at 02:00 UTC. It installs Humanize into a dedicated environment and adds its `bin` directory to `PATH` so subsequent steps find `hmz` and `python`. The budget stops the run at 45 minutes or 20 dollars, whichever comes first. Keep `timeout-minutes` higher than the duration budget to leave time for installation. Because the run is non-interactive, any question the flow asks is answered immediately with its default.
+The job runs at 02:00 UTC. It installs Humanize into a dedicated environment and adds its `bin` directory to `PATH` so subsequent steps find `hmz` and `python`. `hmz update --programs` fetches [the daemon's programs](../user/install.md#programs) in the same step, so that a failed download shows there and not in the run. The budget stops the run at 45 minutes or 20 dollars, whichever comes first. Keep `timeout-minutes` higher than the duration budget to leave time for installation. Because the run is non-interactive, any question the flow asks is answered immediately with its default.
 
 ## 6. Read the events
 
