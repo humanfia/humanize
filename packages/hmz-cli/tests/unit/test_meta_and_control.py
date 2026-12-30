@@ -347,6 +347,7 @@ def test_doctor_waits_for_a_harness_driver_as_long_as_the_controller_does(
     ("version", "release", "gives"),
     [
         ("0.6.0", "0.6.0", "run `hmz update --programs`"),
+        ("0.6.0a1", "0.6.0-alpha.1", "run `hmz update --programs`"),
         ("0.6.0b1", "0.6.0-beta.1", "run `hmz update --programs`"),
         ("0.0.0", "0.0.0", "cargo build --locked -p coganchor"),
     ],

@@ -84,6 +84,7 @@ def released(programs: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
 @pytest.mark.parametrize(
     ("version", "named"),
     [
+        ("0.6.0a1", "0.6.0-alpha.1"),
         ("0.6.0b1", "0.6.0-beta.1"),
         ("0.6.0b12", "0.6.0-beta.12"),
         ("0.6.0", "0.6.0"),

@@ -96,6 +96,7 @@ def release() -> str:
         said = importlib.metadata.version("hmz-coganchor")
     except importlib.metadata.PackageNotFoundError:
         return _UNRELEASED
+    said = re.sub(r"(?<=\d)a(?=\d+$)", "-alpha.", said)
     return re.sub(r"(?<=\d)b(?=\d+$)", "-beta.", said)
 
 
