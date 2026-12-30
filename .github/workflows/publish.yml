@@ -1,15 +1,16 @@
-# Releases a version: a maintainer dispatches it with the version, on `release/X.Y`
-# (`gh workflow run publish.yml --ref release/X.Y -f version=<version>`), and the run releases the
-# branch's commit at that moment as that version. `main` says 0.0.0; each job writes the version
-# where it builds. The tag `v<version>` is the run's result, never its trigger: the run makes it
+# Releases a version: a maintainer dispatches it with the line, X.Y, and the stage, on `release/X.Y`,
+# or for an alpha on `main` (`gh workflow run publish.yml --ref release/X.Y -f version=X.Y -f stage=beta`),
+# and the run releases the branch's commit at that moment as the next version of that stage. `main` says
+# 0.0.0; each job writes the version where it builds. The tag `v<version>` is the run's result, never its trigger: the run makes it
 # once PyPI has every package that `hmz` depends on, then publishes the GitHub release, and only then
 # uploads `hmz`.
 #
 # Each thing goes out by one channel: the Python packages by PyPI, the JavaScript SDK by npm, and the
 # programs, those in Rust and the desktop app, by the GitHub release.
 #
-# It first plans, with release-line.sh, the one owner of the release rules: the version is `X.Y.Z`
-# or `X.Y.0-beta.N`, the run is on `release/X.Y`, and neither the tag nor PyPI has it yet. Then it
+# It first plans, with release-line.sh, the one owner of the release rules: the line follows one there
+# is, its stage does not go back, and the run is on a branch that stage goes from; the version,
+# `X.Y.0-alpha.N`, `X.Y.0-beta.N` or `X.Y.Z`, is the next that neither a tag nor PyPI has. Then it
 # runs every check full-check.yml holds on that commit (with `post_issue: false`), builds the programs
 # for each platform -- hmz-connector, and hmz-daemon with every coganchor -- the Python packages, whose
 # hmz-cli states the SHA-256 of each archive of hmz-daemon, and the desktop app -- the macOS disk image,
@@ -32,9 +33,17 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "X.Y.Z or X.Y.0-beta.N, dispatched on release/X.Y"
+        description: "The line, X.Y: one there is, or the next minor or major. The rest of the version follows."
         required: true
         type: string
+      stage:
+        description: "alpha: on main or release/X.Y. beta and release: on release/X.Y. A line never goes back a stage."
+        required: true
+        type: choice
+        options:
+          - alpha
+          - beta
+          - release
 
 permissions: {}
 
@@ -54,7 +63,6 @@ jobs:
       contents: read
     outputs:
       version: ${{ steps.plan.outputs.version }}
-      branch: ${{ steps.plan.outputs.branch }}
       sha: ${{ steps.plan.outputs.sha }}
       pep440: ${{ steps.plan.outputs.pep440 }}
     steps:
@@ -69,8 +77,9 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-        run: .github/scripts/release-line.sh plan "$VERSION"
+          LINE: ${{ inputs.version }}
+          STAGE: ${{ inputs.stage }}
+        run: .github/scripts/release-line.sh plan "$LINE" "$STAGE"
 
   # Everything full-check.yml holds, on every system, on the commit released, before anything is
   # built: a release publishes nothing that fails it.
@@ -538,7 +547,7 @@ jobs:
       name: pypi
       url: https://pypi.org/p/hmz
     permissions:
-      contents: read # release-line.sh, and the branches it asks about
+      contents: read # release-line.sh
       id-token: write # traded with PyPI for an upload token, and what the attestations are signed by
     # Those of `publish-hmz` as well.
     steps: &upload
@@ -557,14 +566,11 @@ jobs:
           name: release
           path: assembled/
 
-      # Before anything is uploaded: verify the branch matches what was planned, and each file PyPI
-      # already holds of it is one of this run's, byte for byte, as after an upload a failed
-      # attempt left half done.
-      - name: The branch still, and what PyPI holds already
+      # Before anything is uploaded: each file PyPI already holds of the version is one of this
+      # run's, byte for byte, as after an upload a failed attempt left half done.
+      - name: What PyPI holds already
         env:
-          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
-          BRANCH: ${{ needs.plan.outputs.branch }}
         run: .github/scripts/release-publish.sh ready
 
       # The uploads run in the order they are listed in; this is what holds them to it.
@@ -677,7 +683,7 @@ jobs:
       name: pypi
       url: https://pypi.org/p/hmz
     permissions:
-      contents: read # release-line.sh, and the branches it asks about
+      contents: read # release-line.sh
       id-token: write # traded with PyPI for an upload token, and what the attestations are signed by
     steps: *upload
 
@@ -725,7 +731,7 @@ jobs:
         run: .github/scripts/release-npm.sh pack
 
       # A version npm holds already passes only as this very file. A pre-release goes under the tag
-      # `beta`, and a stable version under `latest`, where npm has no newer one.
+      # of its stage, `alpha` or `beta`, and a stable version under `latest`, where npm has no newer one.
       - name: Publish
         if: vars.NPM_PUBLISH == 'true'
         env:

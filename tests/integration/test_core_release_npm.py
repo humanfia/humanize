@@ -285,6 +285,12 @@ class TestARun:
             # A beta never takes `latest`, not even where there is no stable version.
             ("0.6.0-beta.1", ["0.0.0"], "beta"),
             ("0.6.0-beta.2", ["0.5.3", "0.6.0-beta.1"], "beta"),
+            # An alpha has a tag of its own, and neither takes the other's.
+            ("0.6.0-alpha.1", ["0.0.0"], "alpha"),
+            ("0.7.0-alpha.1", ["0.6.0-alpha.2", "0.6.0-beta.1"], "alpha"),
+            ("0.6.0-alpha.2", ["0.5.3", "0.6.0-beta.1"], "alpha"),
+            ("0.5.0-beta.2", ["0.5.0-beta.1", "0.6.0-alpha.1"], "beta"),
+            ("0.6.0-alpha.2", ["0.7.0-alpha.1"], "superseded"),
             # The first stable version, and then the newest one, by number and not by letter.
             ("0.6.0", ["0.0.0", "0.6.0-beta.1"], "latest"),
             ("0.10.0", ["0.9.1"], "latest"),

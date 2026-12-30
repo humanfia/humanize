@@ -12,7 +12,7 @@ Two standalone workflows run the repository's checks, sharing one atomic task ex
 | --- | --- | --- |
 | `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | 3 stages on `ubuntu-latest` alone: `dispatch` (Conventional Commit PR title check + path filters) → every matched check 1-to-1 (`static`, `docs`, matched `hmz-*`, matched `integration/*`), in `run` or, after `debug-bins` has warmed the musl debug-bin cache, in `run-built` → **`merge-ready`** (the one check that gates a merge) |
 | `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch; via `workflow_call` from `publish.yml` | 3 stages across all platforms: `dispatch` → `run` across 11 runtimes (`ubuntu-0` to `ubuntu-8` on `ubuntu-latest`, `macos-0` on `macos-latest`, `windows-0` on `windows-latest`) without early-stop → `analyze` (aggregates JSON artifacts, writes step summary, manages `main is red` issue on `main`, and sets the final status) |
-| `publish.yml` | a maintainer's dispatch of a release, with its version, on `release/X.Y` | plans the release, calls `full-check.yml` (`post_issue: false`) on the commit released, and only then builds and publishes ([Releasing](releasing.md)) |
+| `publish.yml` | a maintainer's dispatch of a release, with its line and stage, on `release/X.Y`, or on `main` for an alpha | plans the release, calls `full-check.yml` (`post_issue: false`) on the commit released, and only then builds and publishes ([Releasing](releasing.md)) |
 
 ## `pr-check.yml` (pull requests, `ubuntu-latest` only)
 
@@ -168,7 +168,8 @@ status. On `main` (non-`workflow_call`), `analyze` also directly manages the sin
 the issue once `main` passes again.
 
 `full-check.yml` uses per-branch concurrency (`cancel-in-progress: true`), so a newer push or
-dispatch on the same branch replaces an earlier run. `publish.yml` runs in its own concurrency
+dispatch on the same branch replaces an earlier run. The checks of a release are in a group apart, so
+they and those of the branch replace neither. `publish.yml` runs in its own concurrency
 group (`queue: max`). All macOS jobs in `full-check.yml` and `publish.yml` run on GitHub's
 `macos-latest` runners.
 

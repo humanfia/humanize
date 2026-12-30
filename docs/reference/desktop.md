@@ -56,7 +56,7 @@ uv tool install --force --python '>=3.13' --refresh-package hmz hmz[<extras>]==<
 
 It then runs `hmz update --programs`, which downloads `hmz-daemon` and `coganchor` from the GitHub release if they are missing.
 
-The app checks each `uv` download against a pinned SHA-256 hash. It accepts an app update only if signed with the updater's key, and offers pre-releases only to pre-release builds. It never replaces `hmz` in WSL while the WSL daemon is running, unless you choose **Update now** on the launch screen.
+The app checks each `uv` download against a pinned SHA-256 hash. It accepts an app update only if signed with the updater's key, and offers a beta only to alpha and beta builds, and an alpha only to alpha builds. It never replaces `hmz` in WSL while the WSL daemon is running, unless you choose **Update now** on the launch screen.
 
 Over an ssh route, the app also installs its own version of `hmz` on the host, and runs `hmz update --programs` there. See [Connect to other machines](../user/daemons.md).
 

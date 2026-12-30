@@ -765,7 +765,6 @@ class TestAnUpload:
         asked.write_text(
             "#!/bin/sh\n"
             'case "$1" in\n'
-            'branch) echo "$BRANCH";;\n'
             f"packages) echo {' '.join(sorted(PACKAGES))};;\n"
             'pypi) cat "pypi/$3";;\n'
             "*) exit 2;;\n"
@@ -783,7 +782,6 @@ class TestAnUpload:
                 **os.environ,
                 "PATH": f"{sleep.parent}:{os.environ['PATH']}",
                 "VERSION": VERSION,
-                "BRANCH": "release/1.2",
                 "PACKAGES": upload["packages"],
                 "AFTER": upload["after"],
             },
@@ -810,7 +808,7 @@ class TestAnUpload:
     def test_none_starts_where_pypi_holds_a_file_of_another_run(
         self, tmp_path: Path
     ) -> None:
-        step, upload = "The branch still, and what PyPI holds already", _uploads()[0]
+        step, upload = "What PyPI holds already", _uploads()[0]
         done = self._run(tmp_path, step, upload, DISTRIBUTIONS)
         assert done.returncode == 0, done.stdout + done.stderr
         for package in sorted(PACKAGES):
@@ -881,3 +879,21 @@ def test_a_job_that_runs_a_script_of_the_repository_has_it() -> None:
         assert "actions/download-artifact" not in uses[:at], name
         assert not any("run" in step for step in steps[:at]), name
         assert "ref" not in steps[at]["with"], name
+
+
+def test_a_release_is_asked_for_by_its_line_and_its_stage() -> None:
+    # `on` is a boolean to YAML 1.1.
+    workflow = yaml.safe_load((ROOT / ".github/workflows/publish.yml").read_text())
+    asked = workflow[True]["workflow_dispatch"]["inputs"]
+
+    assert set(asked) == {"version", "stage"}
+    assert all(one["required"] for one in asked.values())
+    assert asked["stage"]["type"] == "choice"
+    assert asked["stage"]["options"] == ["alpha", "beta", "release"]
+
+
+def test_the_checks_of_a_release_and_of_its_branch_cancel_neither() -> None:
+    """An alpha goes from `main`, which every night is checked on as well."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/full-check.yml").read_text())
+
+    assert "github.workflow }}" in workflow["concurrency"]["group"]

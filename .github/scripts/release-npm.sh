@@ -28,7 +28,7 @@ newest() {
 # npm takes a version once: what it holds of this one must be this file, as after an attempt that
 # failed once it was published.
 publish() {
-  local file integrity registry answer status=none body="" held line tag=superseded
+  local file integrity registry answer status=none body="" held line stage tag=superseded
   file="$RUNNER_TEMP/npm/humanfia-hmz-sdk-$VERSION.tgz"
   integrity="sha512-$(openssl dgst -sha512 -binary "$file" | openssl base64 -A)"
   registry="${NPM_CONFIG_REGISTRY:-https://registry.npmjs.org}"
@@ -53,11 +53,12 @@ publish() {
     echo "::error::npm holds another $package $VERSION than this run's: $held, not $integrity."
     exit 1
   fi
-  # What `npm install` takes is the newest stable version: never a beta, nor a patch of an older line.
+  # What `npm install` takes is the newest stable version: never an alpha or a beta, nor a patch of an older line.
   # No tag goes back to an older version, as where a job is rerun once the next version is out.
   line="${VERSION%%-*}" line="${line%.*}"
   if [[ "$VERSION" == *-* ]]; then
-    ! newest '-' || tag=beta
+    stage="${VERSION#*-}" stage="${stage%%.*}"
+    ! newest "-${stage}[.]" || tag="$stage"
   elif newest '^[0-9.]+$'; then
     tag=latest
   elif newest "^${line//./[.]}[.][0-9]+$"; then

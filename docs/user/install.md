@@ -137,7 +137,7 @@ version=0.6.0 platform=linux-x86_64
 tar -xzf "hmz-daemon-$version-$platform.tar.gz" -C ~/.local/share/hmz/programs/$version
 ```
 
-The `umask` keeps `~/.local/share/hmz`, which also holds your epics and chats, to you alone where this makes it. `hmz` uses the programs it finds there as they are, and fetches nothing. Do this for each version of `hmz` you install. Write a pre-release as the [release](https://github.com/humanfia/humanize/releases) does: `0.6.0-beta.1` where `hmz version` prints `0.6.0b1`. If you set `XDG_DATA_HOME`, the directory is `hmz/programs/<version>/` in that one.
+The `umask` keeps `~/.local/share/hmz`, which also holds your epics and chats, to you alone where this makes it. `hmz` uses the programs it finds there as they are, and fetches nothing. Do this for each version of `hmz` you install. Write a pre-release as the [release](https://github.com/humanfia/humanize/releases) does: `0.6.0-beta.1` where `hmz version` prints `0.6.0b1`, and `0.6.0-alpha.1` where it prints `0.6.0a1`. If you set `XDG_DATA_HOME`, the directory is `hmz/programs/<version>/` in that one.
 
 ## Install the connector
 
@@ -233,7 +233,7 @@ To erase your epics, chats, accounts, installed flows and [the daemon's programs
 
 - After `hmz update`, running epics and chats keep the old release until they end, and `hmz update` tells you so. The daemon moves to the new release once it restarts, without stopping them, except under a Linux login service that 0.5.0-beta.1 or earlier installed and when upgrading from a release before 0.4.0: see [The daemon](daemon.md#update-while-a-daemon-is-running).
 - `hmz update` refuses to update an installation made from a checkout or URL. Update those at their source.
-- `hmz update` only installs full releases, never pre-releases. The app updates to a pre-release only if it is already running one.
+- `hmz update` only installs full releases, never pre-releases. The app updates to a beta only if it is already a pre-release, and to an alpha only if it is already an alpha.
 - The app cannot update itself while running from the disk image. Move it to Applications first.
 - Deleting the app's data folder forgets its daemons and the secrets you typed for them, so you must add each remote daemon again. See [Connect to other machines](daemons.md).
 - On Windows, if WSL had no uv, the app downloaded one to `~/.local/bin/uv` in WSL. It stays after you uninstall.
