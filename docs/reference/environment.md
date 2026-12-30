@@ -336,7 +336,7 @@ litellm
 - a turn under an account made by the method `bedrock` or `vertex`, which has no key;
 - a turn on a model that LiteLLM then calls through OpenAI's Responses API, such as `o3-pro` under an `azure` account.
 
-Unset `USE_LITELLM_PROXY` to run them, or use no account to go through that proxy.
+Unset `USE_LITELLM_PROXY` to run them, or use no account to go through that proxy. Export both of that proxy's variables then: without `LITELLM_PROXY_API_BASE`, LiteLLM sends the proxy's key to OpenAI's own address.
 
 A `litellm` turn calls an endpoint on this machine, such as `http://127.0.0.1:8000/v1`, directly, past the proxy `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` names. While one of them names a SOCKS proxy, LiteLLM itself does not load unless the `socksio` package is installed.
 

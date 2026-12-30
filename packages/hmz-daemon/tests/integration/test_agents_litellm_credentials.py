@@ -268,6 +268,24 @@ def test_nothing_is_sent_where_litellm_would_mix_its_proxy_with_an_account(
     assert "USE_LITELLM_PROXY" in said
 
 
+@pytest.mark.parametrize("beside", ["LITELLM_PROXY_API_BASE", "LITELLM_PROXY_API_KEY"])
+@pytest.mark.parametrize("model", ["responses/mine", "litellm_proxy/responses/mine"])
+def test_nothing_is_sent_where_a_model_named_whole_asks_for_the_responses_api(
+    monkeypatch: pytest.MonkeyPatch,
+    sent: list[httpx.Request],
+    model: str,
+    beside: str,
+) -> None:
+    """Under an account of an address that says no protocol, whose turns name it themselves."""
+    monkeypatch.setenv("USE_LITELLM_PROXY", "true")
+    monkeypatch.setenv(beside, f"https://{OTHER}.example")
+
+    said = _takes(agent(monkeypatch, "openai-gateway", model, LITELLM_GATEWAY_API=""))
+
+    assert sent == []
+    assert "USE_LITELLM_PROXY" in said
+
+
 def _goes_alone(sent: list[httpx.Request]) -> None:
     """Every request holds the account's key, and nothing of the environment."""
     assert sent

@@ -805,10 +805,12 @@ def _alone(model: str, said: Mapping[str, str]) -> dict[str, object]:
 def _responding(module: ModuleType, model: str) -> bool:
     """Whether litellm calls a model through OpenAI's Responses API, as a proxy of its own."""
     try:
-        known = module.get_model_info(model, custom_llm_provider="litellm_proxy")
+        mode = module.get_model_info(model, custom_llm_provider="litellm_proxy")["mode"]
     except Exception:  # noqa: BLE001 -- how litellm says that it does not know the model
-        return False
-    return known.get("mode") == "responses"
+        mode = None
+    # Of one it knows no mode of, the id says so itself, where no provider is in front of it.
+    asked = model.removeprefix("litellm_proxy/").partition("/")[0]
+    return (mode or asked) == "responses"
 
 
 def _unless_wedged(session: LiteLLMSession, model: str) -> None:
