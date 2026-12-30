@@ -20,9 +20,6 @@ ignore = [
   { id = "RUSTSEC-2025-0134", reason = "rustls-pemfile is unmaintained, with no known fault; rumqttc 0.25.1 reads PEM with it only for TlsConfiguration::Simple, which hmz-connector does not use. Goes with rumqttc 0.25" },
 
   # Of the desktop app on Linux, which talks D-Bus to the user's own session.
-  { id = "RUSTSEC-2026-0724", reason = "mended in zbus 5.19.1 of 2026-12-28, too new to take yet: until then a program of the same user can cut the app off from the session bus. Goes with zbus 5.19.2" },
-  { id = "RUSTSEC-2026-0740", reason = "mended in zbus 5.19.2 of 2026-12-29, too new to take yet: until then a program of the same user can cut the app off from the session bus, end it, or have it use up memory. Goes with zbus 5.19.2" },
-  { id = "RUSTSEC-2026-0741", reason = "as RUSTSEC-2026-0740, in zvariant, which zbus reads messages with: mended in 5.15.2 of 2026-12-29. Goes with zbus 5.19.2" },
   { id = "RUSTSEC-2026-0370", reason = "zvariant is unmaintained as it was merged into zbus 6; tauri-plugin-opener and tauri-plugin-single-instance ask for zbus 5. Goes when they take zbus 6" },
   { id = "RUSTSEC-2026-0371", reason = "zbus_names is unmaintained as it was merged into zbus 6, which Tauri's plugins do not take yet. Goes when they do" },
   { id = "RUSTSEC-2026-0372", reason = "zvariant_derive is unmaintained as it was merged into zbus 6, which Tauri's plugins do not take yet. Goes when they do" },
