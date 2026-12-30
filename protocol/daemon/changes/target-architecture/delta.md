@@ -8,7 +8,7 @@ applied; units 14 and 15, and units 17, 18, 19 and 21, may be applied in any ord
 A `diff` block holds whole lines; the ones that begin with a space are there already and stay.
 -->
 
-An item, clause or scenario with the comment `beyond the approved appendices: needs approval` under its heading is a proposal that appendices A and B of the plan do not hold; where a second comment names "the part", only that part is. None of it is applied before it is approved, and the comments go into no live file.
+An item, clause or scenario with the comment `beyond the plan; approved with pull request 1827` under its heading is one that appendices A and B of the plan do not hold; where a second comment names "the part", only that part is. The comments go into no live file.
 
 ## Compatibility
 

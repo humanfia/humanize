@@ -4,7 +4,7 @@ Each item and each clause ends its heading with the unit of work that applies it
 applies exactly those, without the mark, and drops them from this file in the same pull request. The
 diffs of one file are in the order they are applied, so that one of a later unit stands on those before it.
 
-An item, clause or scenario with the comment `beyond the approved appendices: needs approval` under its heading is a proposal that appendices A and B of the plan do not hold; where a second comment names "the part", only that part is. None of it is applied before it is approved, and the comments go into no live file.
+An item, clause or scenario with the comment `beyond the plan; approved with pull request 1827` under its heading is one that appendices A and B of the plan do not hold; where a second comment names "the part", only that part is. The comments go into no live file.
 
 ## Compatibility
 
