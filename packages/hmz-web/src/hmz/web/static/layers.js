@@ -298,15 +298,21 @@ export function place(pop, anchor, { align = 'start', up = false, span = false, 
   if (span) pop.style.width = `${box.width}px`
   pop.style.removeProperty('--room')
   const vp = visibleBox()
+  // Also stay below the page's top bar when a popup opens upward from below it on short screens.
+  const pageBar = clear && !bar ? document.querySelector('[data-hmz=bar]')?.getBoundingClientRect() : null
+  const topBar = pageBar && pageBar.height > 0 && pageBar.bottom > vp.top ? pageBar : null
+  const topEdge = topBar ? Math.max(vp.top + EDGE, topBar.bottom + CLEAR) : vp.top + EDGE
   // Measured from the window's own edge: where it last stood, or stands before it is placed,
   // the window's far edge may leave it narrower than it is.
   pop.style.left = '0'
-  const room = { below: vp.bottom - under - EDGE, above: top - GAP - vp.top - EDGE }
+  const room = { below: vp.bottom - under - EDGE, above: top - GAP - topEdge }
   const [first, second] = up ? ['above', 'below'] : ['below', 'above']
   const side = pop.offsetHeight <= room[first] || room[first] >= room[second] ? first : second
-  pop.style.setProperty('--room', `${Math.max(room[side], FLOOR)}px`)
+  // Only drop below FLOOR when the top bar itself constrains upward room in a short viewport.
+  const floor = side === 'above' && topBar ? 0 : FLOOR
+  pop.style.setProperty('--room', `${Math.max(room[side], floor)}px`)
   const { offsetWidth: wide, offsetHeight: tall } = pop
-  pop.style.top = `${side === 'below' ? under : Math.max(vp.top + EDGE, top - GAP - tall)}px`
+  pop.style.top = `${side === 'below' ? under : Math.max(topEdge, top - GAP - tall)}px`
   const left = align === 'end' ? box.right - wide : box.left
   pop.style.left = `${Math.max(vp.left + EDGE, Math.min(left, vp.right - wide - EDGE))}px`
 }

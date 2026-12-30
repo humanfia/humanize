@@ -233,9 +233,139 @@
   grid-area: 2 / 2 / 4 / 3;
 }
 
+/* Phone-only collapsible folder and flow picker summary on New epic. */
+.mobile-setup-fold {
+  display: none;
+}
+
 @media (max-width: 860px) {
   .view-epic-new {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 860px) and (pointer: coarse) {
+  /* On touch phones, .mobile-setup-fold is the single source for folder, flow, and setup controls. */
+  .view-epic-new .composer-under {
+    display: none;
+  }
+
+  .mobile-setup-fold {
+    display: block;
+    margin-bottom: var(--space-12);
+    border: var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    overflow: hidden;
+  }
+
+  .mobile-setup-head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    min-height: var(--bar-h);
+    padding: var(--space-8) var(--space-12);
+    font: 500 var(--text-md) / 20px var(--sans);
+    color: var(--ink);
+    cursor: pointer;
+    list-style: none;
+  }
+
+  .mobile-setup-head::-webkit-details-marker {
+    display: none;
+  }
+
+  .mobile-setup-head .icon-down {
+    flex: none;
+    color: var(--ink-3);
+    transition: transform var(--dur) var(--ease);
+  }
+
+  .mobile-setup-summary {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-setup-fold[open] .mobile-setup-head .icon-down {
+    transform: rotate(180deg);
+  }
+
+  .mobile-setup-body {
+    display: grid;
+    gap: var(--space-12);
+    padding: var(--space-12);
+    border-top: var(--border);
+  }
+
+  .mobile-setup-group {
+    display: grid;
+    gap: var(--space-6);
+  }
+
+  .mobile-setup-group > .label {
+    font: 500 var(--text-sm) / 16px var(--sans);
+    color: var(--ink-3);
+  }
+
+  .mobile-setup-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-8);
+  }
+
+  .mobile-setup-choices .btn,
+  .mobile-setup-actions .btn {
+    min-height: var(--control-h-lg);
+    max-width: 100%;
+    padding-inline: var(--space-12);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-setup-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-8);
+    padding-top: var(--space-8);
+    border-top: var(--border);
+  }
+
+  .mobile-folder-form {
+    display: grid;
+    gap: var(--space-8);
+    padding-top: var(--space-8);
+    border-top: var(--border);
+  }
+
+  .mobile-folder-actions {
+    display: flex;
+    gap: var(--space-8);
+  }
+
+  .mobile-folder-actions .btn {
+    min-height: var(--control-h-lg);
+    padding-inline: var(--space-12);
+  }
+
+  .setup-pane .option-group > .row > .check {
+    min-height: var(--control-h-lg);
+  }
+
+  .setup-foot {
+    position: sticky;
+    bottom: 0;
+    padding: var(--space-8) var(--gutter) calc(var(--space-8) + var(--safe-bottom));
+    background: var(--surface);
+  }
+
+  .setup-foot .btn {
+    min-height: var(--control-h-lg);
+    padding-inline: var(--space-16);
   }
 }
 

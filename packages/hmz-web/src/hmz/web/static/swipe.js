@@ -31,6 +31,146 @@ export function restsOpen(offset, width) {
   return width > 0 && -offset > width / 2
 }
 
+/**
+ * How far a drawer or sheet dragged along its close axis is drawn: clamped to `0` when pulled
+ * past its resting edge opposite the close direction (`dir`: `-1` for left, `1` for right/down).
+ */
+export function dismissOffset(delta, dir) {
+  return dir < 0 ? Math.min(0, delta) : Math.max(0, delta)
+}
+
+/**
+ * Whether a drawer or sheet let go closes: dragged past its distance threshold, or flicked
+ * quickly along the close direction past a short floor.
+ */
+export function dismissCloses(offset, size, dir, velocity = 0) {
+  const moved = offset * dir
+  const threshold = Math.min(84, Math.max(48, size * 0.28))
+  return moved >= threshold || (velocity * dir >= 0.45 && moved >= 24)
+}
+
+/**
+ * Lets a touch finger drag a drawer or sheet along one axis to close it, tracking the finger
+ * with a temporary inline transform and snapping shut or back when released. Only primary touch
+ * pointers are read, so desktop mouse dragging and vertical scrolling stay untouched.
+ *
+ * @param {HTMLElement} surface Element that moves while dragged.
+ * @param {object} how
+ * @param {'x'|'y'} how.axis Axis of the closing gesture.
+ * @param {-1|1} how.dir Close direction along the axis (`-1` left, `1` right or down).
+ * @param {() => void} how.onClose Called once the gesture crosses the close threshold.
+ * @param {() => boolean} [how.active] Whether the surface is currently open and dismissible.
+ * @param {() => boolean} [how.allow] Extra guard (e.g., no popover menu open).
+ * @param {HTMLElement} [how.listen] Element receiving pointer events, defaults to `surface`.
+ * @param {string} [how.handle] Selector whose descendants may always start the drag.
+ * @param {string} [how.scroller] Selector of a vertical scroller that must be at top before dragging down.
+ * @returns {() => void} Removes all attached listeners.
+ */
+export function dismissDrag(surface, { axis, dir, onClose, active = () => true, allow = () => true, listen = surface, handle = '', scroller = '' }) {
+  /** Active touch tracking state, or null. */
+  let touch = null
+  const ignore = (target) => {
+    if (!(target instanceof Element)) return false
+    if (handle && target.closest(handle)) return false
+    return Boolean(target.closest('input, textarea, select, [contenteditable], .swiped, [data-hmz=graph], .xterm'))
+  }
+  const scrolledInside = (target) => {
+    for (let el = target; el && el !== surface; el = el.parentElement) {
+      if (el.scrollTop > 0) return true
+    }
+    const scrollEl = scroller && target ? target.closest(scroller) : null
+    return Boolean(scrollEl && scrollEl.scrollTop > 0)
+  }
+  const clear = () => {
+    surface.classList.remove('dragging')
+    surface.style.removeProperty('transform')
+  }
+  const sizeOf = () => (axis === 'x' ? surface.offsetWidth || 300 : surface.offsetHeight || 400)
+  const apply = (offset) => {
+    surface.classList.add('dragging')
+    surface.style.transform = axis === 'x' ? `translateX(${offset}px)` : `translateY(${offset}px)`
+  }
+  const onDown = (event) => {
+    if (event.pointerType !== 'touch' || !event.isPrimary) return
+    if (touch) clear()
+    if (!active() || !allow() || ignore(event.target)) return
+    const target = event.target instanceof Element ? event.target : null
+    const inHandle = Boolean(handle && target?.closest(handle))
+    if (axis === 'y' && dir > 0 && !inHandle && scrolledInside(target)) return
+    touch = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      lastPos: axis === 'x' ? event.clientX : event.clientY,
+      lastTime: event.timeStamp,
+      velocity: 0,
+      locked: false,
+      offset: 0,
+    }
+  }
+  const onMove = (event) => {
+    if (!touch || event.pointerId !== touch.id) return
+    const dx = event.clientX - touch.x
+    const dy = event.clientY - touch.y
+    const delta = axis === 'x' ? dx : dy
+    if (!touch.locked) {
+      const picked = axisOf(dx, dy)
+      if (!picked) return
+      // Wrong axis or wrong direction (e.g., left swipe on Ai-chan rows): leave the gesture alone.
+      if (picked !== axis || delta * dir <= 0) {
+        touch = null
+        return
+      }
+      touch.locked = true
+      listen.setPointerCapture(event.pointerId)
+    }
+    const at = event.timeStamp
+    const pos = axis === 'x' ? event.clientX : event.clientY
+    const dt = at - touch.lastTime
+    // Ignore sub-frame bursts (<8ms) so jitter never fakes a flick.
+    if (dt >= 8) {
+      touch.velocity = (pos - touch.lastPos) / dt
+      touch.lastPos = pos
+      touch.lastTime = at
+    }
+    touch.offset = dismissOffset(delta, dir)
+    apply(touch.offset)
+  }
+  const onEnd = (event) => {
+    if (!touch || event.pointerId !== touch.id) return
+    const current = touch
+    touch = null
+    if (!current.locked) return
+    const velocity = event.timeStamp - current.lastTime > 100 ? 0 : current.velocity
+    const close = event.type === 'pointerup' && dismissCloses(current.offset, sizeOf(), dir, velocity)
+    clear()
+    if (close) onClose()
+  }
+  const onLostCapture = (event) => {
+    // Ignore bubbled lostpointercapture from children when `listen` acquires capture.
+    if (event.target !== listen) return
+    onEnd(event)
+  }
+  const onTouchMove = (event) => {
+    if (touch?.locked && event.cancelable) event.preventDefault()
+  }
+  listen.addEventListener('pointerdown', onDown)
+  listen.addEventListener('pointermove', onMove)
+  listen.addEventListener('pointerup', onEnd)
+  listen.addEventListener('pointercancel', onEnd)
+  listen.addEventListener('lostpointercapture', onLostCapture)
+  listen.addEventListener('touchmove', onTouchMove, { passive: false })
+  return () => {
+    listen.removeEventListener('pointerdown', onDown)
+    listen.removeEventListener('pointermove', onMove)
+    listen.removeEventListener('pointerup', onEnd)
+    listen.removeEventListener('pointercancel', onEnd)
+    listen.removeEventListener('lostpointercapture', onLostCapture)
+    listen.removeEventListener('touchmove', onTouchMove)
+    clear()
+  }
+}
+
 /** The rows whose swipes and rests `swiped()` reads, so that no other hold reads them. */
 const managed = new WeakSet()
 
@@ -127,6 +267,10 @@ export function swiped(row, tray, { held = () => {} } = {}) {
       if (!touch.axis) return
       clearTimeout(touch.resting)
       if (touch.axis === 'x') {
+        if (!open && dx > 0) {
+          done()
+          return
+        }
         // Followed off the row, and never a press of it.
         try {
           row.setPointerCapture(event.pointerId)
@@ -141,6 +285,7 @@ export function swiped(row, tray, { held = () => {} } = {}) {
     put(touch.offset, true)
   })
   const letGo = (event) => {
+    if (event.type === 'lostpointercapture' && event.target !== row) return
     lifted()
     if (!touch || event.pointerId !== touch.id) return
     const { axis, offset } = touch
@@ -149,6 +294,7 @@ export function swiped(row, tray, { held = () => {} } = {}) {
   }
   row.addEventListener('pointerup', letGo)
   row.addEventListener('pointercancel', letGo)
+  row.addEventListener('lostpointercapture', letGo)
   // The browser's own menu of a finger at rest, where it has one, is the row's: opened once.
   row.addEventListener('contextmenu', done)
   return { shut }

@@ -227,9 +227,19 @@ export function mount(app, where) {
     const latest = h('span', { class: 'aichan-latest', 'data-hmz': 'aichan-latest' })
     const signs = h('span', { class: 'aichan-signs' })
     const pick = h('button', { class: 'aichan-pick', type: 'button' }, h('img', { class: 'aichan-face', src: faceUrl(id), alt: '', width: '40', height: '40', draggable: 'false' }), title, signs, latest)
+    const more = iconButton('more', t('More options'), {
+      class: 'aichan-more',
+      'data-hmz': 'aichan-more',
+      onpointerdown: (event) => event.stopPropagation(),
+      onclick: (event) => {
+        event.stopPropagation()
+        if (node.classList.contains('swiped')) swipe.shut()
+        menuOf(node, more)
+      },
+    })
     const tray = h('div', { class: 'aichan-swipe', 'data-hmz': 'aichan-swipe', inert: true })
-    const holder = h('div', {})
-    const node = h('li', { class: 'aichan-row', 'data-hmz': 'aichan-conversation', 'data-id': String(id) }, pick, tray, holder)
+    const holder = h('div', { class: 'aichan-holder' })
+    const node = h('li', { class: 'aichan-row', 'data-hmz': 'aichan-conversation', 'data-id': String(id) }, pick, more, tray, holder)
     let row = null
     let was = ''
     const swipe = swiped(node, tray, { held: () => menuOf(node, pick) })

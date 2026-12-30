@@ -865,6 +865,7 @@ code {
   max-width: min(var(--menu-max), calc(100vw - 16px));
   max-height: min(70vh, 520px, var(--room, 100vh));
   overflow: auto;
+  overscroll-behavior: contain;
   padding: var(--space-6);
   background: var(--raised);
   border: var(--border-strong);
@@ -3194,6 +3195,7 @@ details.fold[open] > summary {
   min-width: min(240px, 100%);
   max-height: min(384px, 50vh);
   overflow: auto;
+  overscroll-behavior: contain;
   padding: var(--space-6);
   background: var(--raised);
   border: var(--border-strong);
@@ -3411,6 +3413,7 @@ details.fold[open] > summary {
   position: relative;
   flex: 1;
   min-height: min(260px, 45%);
+  overflow: hidden;
 }
 
 .epic-main > .view-pad {
@@ -3469,6 +3472,41 @@ details.fold[open] > summary {
   flex-direction: column;
   gap: var(--space-8);
   overflow-y: auto;
+}
+
+/* Pure-CSS scroll-driven fade cue when more question cards or settings tabs lie past the edge. */
+@supports (animation-timeline: scroll()) {
+  @keyframes fade-end-bottom {
+    0%,
+    96% {
+      -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - var(--space-24)), transparent);
+      mask-image: linear-gradient(to bottom, #000 calc(100% - var(--space-24)), transparent);
+    }
+
+    100% {
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+  }
+
+  @keyframes fade-end-right {
+    0%,
+    96% {
+      -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--space-24)), transparent);
+      mask-image: linear-gradient(to right, #000 calc(100% - var(--space-24)), transparent);
+    }
+
+    100% {
+      -webkit-mask-image: none;
+      mask-image: none;
+    }
+  }
+
+  .questions,
+  .questions > .question:only-child:not(.ask-settled) {
+    animation: fade-end-bottom linear both !important;
+    animation-timeline: scroll(self y) !important;
+  }
 }
 
 .questions > * {
@@ -5911,10 +5949,57 @@ body:has(> .overlay > .dialog-settings) {
   }
 }
 
+/* Drag handle pill for bottom sheets: hidden on wide windows and Ai-chan's side drawer. */
+.sheet-handle {
+  display: none;
+}
+
+.sidebar.dragging,
+.inspector.dragging {
+  transition: none !important;
+}
+
+/* A window as narrow as a phone's holds the view alone: the sidebar is a drawer over it, the
+   panel beside it a sheet up from its foot, and a dialog fills it. Nothing here scrolls the page
+   sideways. */
+@media (max-width: 860px) and (pointer: coarse) {
+  .sheet-handle {
+    display: flex;
+    flex: none;
+    order: -1;
+    justify-content: center;
+    padding: var(--space-12) 0 var(--space-8);
+    touch-action: none;
+    cursor: grab;
+  }
+
+  .sheet-handle::before {
+    content: '';
+    width: 36px;
+    height: var(--space-4);
+    border-radius: var(--radius-full);
+    background: var(--line-strong);
+  }
+
+  .inspector.aichan > .sheet-handle {
+    display: none;
+  }
+
+  /* Keep horizontal touch swipes handled by JS instead of cancelled by the browser compositor. */
+  .sidebar,
+  .sidebar :is(.side-top, .side-nav, .side-scroll, .side-foot),
+  .scrim,
+  .inspector.aichan,
+  .inspector.aichan :is(.aichan-head, .panel-body, .aichan-body, .aichan-list) {
+    touch-action: pan-y;
+  }
+}
+
 /* A window as narrow as a phone's holds the view alone: the sidebar is a drawer over it, the
    panel beside it a sheet up from its foot, and a dialog fills it. Nothing here scrolls the page
    sideways. */
 @media (max-width: 860px) {
+
   .app,
   .app.side-folded {
     grid-template-columns: minmax(0, 1fr);
@@ -6119,6 +6204,13 @@ body:has(> .overlay > .dialog-settings) {
     display: none;
   }
 
+  @supports (animation-timeline: scroll()) {
+    .settings-nav {
+      animation: fade-end-right linear both !important;
+      animation-timeline: scroll(self x) !important;
+    }
+  }
+
   .settings-nav h2 {
     display: none;
   }
@@ -6242,6 +6334,80 @@ body:has(> .overlay > .dialog-settings) {
 
   .path-panel {
     width: calc(100vw - 2 * var(--space-8) - var(--safe-left) - var(--safe-right));
+  }
+
+  /* On phone widths, confirmation popovers (e.g., Stop / Cancel) wrap cleanly. */
+  .confirm > .popover[role='dialog'] {
+    flex-wrap: wrap;
+    max-width: calc(100vw - 2 * var(--space-8));
+  }
+
+  .ask-line {
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+  }
+}
+
+@media (max-width: 860px) and (pointer: coarse) {
+  .confirm > .popover[role='dialog'] .btn {
+    min-height: var(--control-h-lg);
+  }
+
+  /* Keep notification settings grouped clearly and fitting on one phone screen. */
+  .notification-settings .form > .field + .field {
+    padding-top: var(--space-12);
+    border-top: var(--border);
+  }
+
+  .notification-settings .notification-kinds {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: var(--space-8) var(--space-12);
+  }
+
+  .notification-settings .check {
+    min-height: var(--control-h-lg);
+    align-items: center;
+  }
+}
+
+/* Keep the epic canvas/log readable when >=2 question cards are waiting on portrait phones,
+   while yielding to main's :root[data-keyboard='open'] rule whenever the soft keyboard opens. */
+@media (max-width: 860px) and (min-height: 421px) and (pointer: coarse) {
+  :where(:root:not([data-keyboard='open'])) .work:has(> .dock > .questions) > .epic-main {
+    min-height: min(200px, 32dvh);
+  }
+}
+
+/* On short landscape phones, keep one scroll container in the sidebar and let .work scroll cleanly
+   so neither .epic-main nor .side-scroll collapses to a tiny sliver. */
+@media (max-width: 860px) and (max-height: 420px) and (pointer: coarse) {
+  .sidebar,
+  .app.side-folded .sidebar {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .sidebar .side-scroll {
+    overflow: visible;
+    flex: none;
+  }
+
+  :where(:root:not([data-keyboard='open'])) .work {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  :where(:root:not([data-keyboard='open'])) .work:has(> .dock > .questions) > .epic-main {
+    flex: 0 0 auto;
+    min-height: 112px;
+    max-height: 48dvh;
+  }
+
+  :where(:root:not([data-keyboard='open'])) .work > .dock {
+    flex: 0 0 auto;
   }
 }
 
@@ -8022,6 +8188,32 @@ pre.ask-plain {
   }
 }
 
+/* On phones, keep stacked question and menu choices comfortably tappable without enlarging tablet layouts. */
+@media (max-width: 860px) and (pointer: coarse) {
+  .ask-line input,
+  .ask-line .btn.small,
+  .ask-options .btn.small,
+  .ask-send {
+    min-height: var(--control-h-lg);
+    box-sizing: border-box;
+  }
+
+  .popover .choice {
+    min-height: var(--control-h-lg);
+  }
+
+  .shape-list .list-agent .links a,
+  .shape-list .node-session {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--control-h-lg);
+  }
+
+  .artifact-actions .btn {
+    min-height: var(--control-h-lg);
+  }
+}
+
 /* Where there is no keyboard to press them on, the numbers of the choices say nothing. */
 @media (pointer: coarse) {
   .ask-key {
@@ -8142,6 +8334,37 @@ pre.ask-plain {
 
 .aichan-pick:focus-visible {
   outline-offset: -2px;
+}
+
+.aichan-more {
+  display: none;
+}
+
+.aichan-holder {
+  grid-column: 1 / -1;
+}
+
+@media (pointer: coarse), (hover: none) {
+  .aichan-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .aichan-pick {
+    padding-right: var(--space-4);
+  }
+
+  .aichan-more {
+    display: inline-grid;
+    place-items: center;
+    margin-right: var(--space-4);
+    color: var(--ink-2);
+  }
+
+  .aichan-row:is(.swiped, .swiping) > .aichan-more {
+    visibility: hidden;
+  }
 }
 
 .aichan-row.is-pinned > .aichan-pick {

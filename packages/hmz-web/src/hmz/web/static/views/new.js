@@ -11,7 +11,7 @@
 // serves it, the daemon, is the whole page's, picked at the foot
 // of the sidebar and never here.
 
-import { call, given, hash } from '../api.js'
+import { call, given, hash, refresh } from '../api.js'
 import { covered, focusing, go, stays } from '../app.js'
 import { checker } from '../checked.js'
 import { folderChip } from '../chips/environment.js'
@@ -22,8 +22,9 @@ import { flowPicker } from '../flow-picker.js'
 import { ask } from '../held.js'
 import { t } from '../i18n.js'
 import { readBackends } from '../pickers.js'
-import { firstWorkspace, folderFiles, goneNote, goneSaid, missing, unplaced, workspacePicker, workspaces } from '../places.js'
-import { bar, choice, dragged, section, sidePanel } from '../shell.js'
+import { pathPicker } from '../paths.js'
+import { firstWorkspace, folderFiles, goneNote, goneSaid, mine, missing, nameOf, there, unplaced, workspacePicker, workspaces } from '../places.js'
+import { bar, choice, dragged, narrow, section, sidePanel } from '../shell.js'
 import { toast } from '../ui.js'
 import { flowSetup } from './flowsetup.js'
 
@@ -42,7 +43,7 @@ export function mount(root, { query }) {
     files.clear()
     load(picked ? picked.name : '')
     // Gone since, or back: the form says so, or reads what the folder offers again.
-  }, { none: true, hosted: true, went: (lost) => !scratch && lost !== gone && load(picked ? picked.name : query.get('flow') || '') })
+  }, { none: true, hosted: true, went: (lost) => !scratch && lost !== gone && load(picked ? picked.name : query.get('flow') || ''), onList: () => syncFold() })
   // A task names a file as a first message does: `@` completes the paths of the folder picked.
   // An epic of no folder works in a directory made as it starts, which holds nothing to name yet.
   const files = folderFiles(() => (scratch ? '' : workspace))
@@ -115,17 +116,240 @@ export function mount(root, { query }) {
   // Headed by its name in a row as high as the bar, as a chat's pane is; what scrolls under it, and `Save setup` at the foot.
   fill(panel.body, dragged(h('h2', { class: 'pane-title', 'data-hmz': 'pane-title' }, t('Flow setup')), 'deep', 'wide'), h('div', { class: 'panel-pane setup-pane' }, about, resumed, options), h('div', { class: 'setup-foot' }, saving))
 
+  // Phone-only collapsible panel showing folder, flow, and Setup shortcut even while the keyboard is open.
+  const foldSummaryText = h('span', { class: 'mobile-setup-summary' })
+  const foldBody = h('div', { class: 'mobile-setup-body' })
+  const mobileFold = h(
+    'details',
+    { class: 'mobile-setup-fold', 'data-hmz': 'mobile-setup-fold' },
+    h('summary', { class: 'mobile-setup-head', 'data-hmz': 'mobile-setup-toggle' }, icon('flows'), foldSummaryText, icon('down')),
+    foldBody,
+  )
+  /**
+   * Whether the flow picked can be copied into the folder picked: a new epic, not one picked up
+   * again; the folder read and there; and the flow not already its own.
+   */
+  const copyable = () => Boolean(picked && !resume && !scratch && workspace && !gone && !options.hasAttribute('aria-busy') && !flows.some((one) => one.whose === 'local' && one.name === picked.name))
+
+  /** Whether the inline "Open folder…" form inside the phone summary fold is open. */
+  let foldOpening = false
+  let foldFolderErr = ''
+  const foldFolderPicker = pathPicker({ label: t('Folder'), placeholder: '~/project' })
+  foldFolderPicker.input.dataset.hmz = 'fold-workspace-path'
+
+  function syncFold() {
+    const folderLabel = scratch ? t('No folder') : workspace ? (gone ? t('{name} (missing)', { name: nameOf(workspace) }) : nameOf(workspace)) : '…'
+    const flowLabel = picked ? picked.name : t('None')
+    foldSummaryText.textContent = `${t('Folder')}: ${folderLabel} · ${t('Flow@@picker')}: ${flowLabel}`
+    const pickFolder = (to) => {
+      foldOpening = false
+      foldFolderErr = ''
+      if ((to === null) === scratch && (to || '') === workspace) {
+        syncFold()
+        return
+      }
+      scratch = to === null
+      workspace = to || ''
+      place.set(to)
+      files.clear()
+      load(picked ? picked.name : '')
+    }
+    const available = place.listed().filter((one) => there(one) || one.path === workspace)
+    let folderForm = null
+    if (foldOpening) {
+      const openBtn = h('button', { class: 'btn small primary', type: 'submit', 'data-hmz': 'fold-folder-submit' }, t('Open'))
+      const errNote = foldFolderErr ? h('span', { class: 'hint', role: 'alert' }, foldFolderErr) : null
+      folderForm = h(
+        'form',
+        {
+          class: 'mobile-folder-form',
+          'data-hmz': 'fold-folder-form',
+          onsubmit: async (event) => {
+            event.preventDefault()
+            if (openBtn.disabled) return
+            openBtn.disabled = true
+            openBtn.textContent = t('Opening…')
+            try {
+              const answer = await call('workspaces.add', { workspace: foldFolderPicker.input.value.trim(), ...(await mine()) })
+              refresh('workspaces.list')
+              foldFolderPicker.input.value = ''
+              foldOpening = false
+              foldFolderErr = ''
+              pickFolder(answer.kept)
+            } catch (error) {
+              foldFolderErr = error instanceof Error ? error.message : String(error)
+              openBtn.disabled = false
+              openBtn.textContent = t('Open')
+              syncFold()
+            }
+          },
+        },
+        foldFolderPicker.node,
+        h(
+          'div',
+          { class: 'mobile-folder-actions' },
+          openBtn,
+          h(
+            'button',
+            {
+              class: 'btn small quiet',
+              type: 'button',
+              onclick: () => {
+                foldOpening = false
+                foldFolderErr = ''
+                syncFold()
+              },
+            },
+            t('Cancel'),
+          ),
+        ),
+        errNote,
+      )
+    }
+    fill(
+      foldBody,
+      h(
+        'div',
+        { class: 'mobile-setup-group' },
+        h('span', { class: 'label' }, t('Folder')),
+        h(
+          'div',
+          { class: 'mobile-setup-choices' },
+          h(
+            'button',
+            {
+              type: 'button',
+              class: ['btn small', scratch && 'primary'],
+              'data-hmz': 'fold-folder-none',
+              'aria-pressed': String(scratch),
+              onclick: () => pickFolder(null),
+            },
+            t('No folder'),
+          ),
+          available.map((one) =>
+            h(
+              'button',
+              {
+                type: 'button',
+                class: ['btn small', !scratch && workspace === one.path && 'primary'],
+                'data-hmz': 'fold-folder',
+                'data-folder': one.path,
+                'aria-pressed': String(!scratch && workspace === one.path),
+                onclick: () => pickFolder(one.path),
+              },
+              one.name || nameOf(one.path),
+            ),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn small quiet',
+              'data-hmz': 'fold-open-folder',
+              'aria-expanded': String(foldOpening),
+              onclick: () => {
+                foldOpening = !foldOpening
+                foldFolderErr = ''
+                syncFold()
+                if (foldOpening) foldFolderPicker.input.focus()
+              },
+            },
+            icon('plus'),
+            t('Open folder…'),
+          ),
+        ),
+        folderForm,
+      ),
+      h(
+        'div',
+        { class: 'mobile-setup-group' },
+        h('span', { class: 'label' }, t('Flow@@picker')),
+        flows.length
+          ? h(
+              'div',
+              { class: 'mobile-setup-choices' },
+              flows.map((one) =>
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    class: ['btn small', picked?.name === one.name && 'primary'],
+                    'data-hmz': 'fold-flow',
+                    'data-flow': one.name,
+                    'aria-pressed': String(picked?.name === one.name),
+                    onclick: () => {
+                      mobileFold.open = false
+                      pick(one.name)
+                    },
+                  },
+                  one.name,
+                ),
+              ),
+            )
+          : h('span', { class: 'hint' }, flowsRead ? t('No flow installed yet.') : t('Reading flows…')),
+      ),
+      h(
+        'div',
+        { class: 'mobile-setup-actions' },
+        h(
+          'a',
+          {
+            class: 'btn small quiet',
+            href: flowsAt(),
+            'data-hmz': 'fold-open-flows',
+          },
+          icon('flows'),
+          t('Open Flows'),
+        ),
+        copyable()
+          ? h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn small',
+                'data-hmz': 'fold-copy-flow',
+                onclick: () => {
+                  const named = picked && picked.name
+                  mobileFold.open = false
+                  copyHere(named)
+                },
+              },
+              icon('copy'),
+              t('Copy here'),
+            )
+          : null,
+        picked
+          ? h(
+              'button',
+              {
+                type: 'button',
+                class: 'btn small',
+                'data-hmz': 'fold-open-setup',
+                onclick: () => {
+                  mobileFold.open = false
+                  panel.open()
+                },
+              },
+              icon('panel'),
+              t('Flow setup'),
+            )
+          : null,
+      ),
+    )
+  }
+
   fill(
     root,
     h(
       'div',
       { class: 'view view-new view-desk view-epic-new', 'data-hmz': 'new-epic' },
       top,
-      h('div', { class: 'desk-body' }, h('div', { class: 'desk-column' }, lacking)),
+      h('div', { class: 'desk-body' }, h('div', { class: 'desk-column' }, mobileFold, lacking)),
       h('div', { class: 'dock desk-dock' }, h('div', { class: 'new-check' }, checkSaid), box.node),
       panel.node,
     ),
   )
+  syncFold()
 
   /** The menu of `Flow`: the flows on offer by where each comes from, copying one here, and where one is installed. */
   function flowRows(close) {
@@ -144,12 +368,6 @@ export function mount(root, { query }) {
       choice({ label: t('Open Flows'), glyph: 'flows', href: flowsAt(), close }),
     ]
   }
-
-  /**
-   * Whether the flow picked can be copied into the folder picked: a new epic, not one picked up
-   * again; the folder read and there; and the flow not already its own.
-   */
-  const copyable = () => Boolean(picked && !resume && !scratch && workspace && !gone && !options.hasAttribute('aria-busy') && !flows.some((one) => one.whose === 'local' && one.name === picked.name))
 
   /** Picks a flow from the menu: the panel opens on it. */
   function pick(name) {
@@ -175,6 +393,7 @@ export function mount(root, { query }) {
     panel.node.hidden = true
     fill(resumed)
     undrawn()
+    syncFold()
   }
 
   /** Reads what a workspace offers -- its flows, and the one it last set up -- and opens one. */
@@ -202,7 +421,8 @@ export function mount(root, { query }) {
       }
       // One the address named, or picked and gone since, stays picked and is said to be gone,
       // rather than swapped for a folder nobody asked for. Unread, the daemon says so itself.
-      gone = !scratch && missing(workspace, await workspaces().catch(() => null))
+      const listed = await workspaces().catch(() => null)
+      gone = !scratch && missing(workspace, listed)
       if (mine !== loading) return
       if (gone) {
         flows = []
@@ -212,6 +432,7 @@ export function mount(root, { query }) {
         lacking.hidden = true
         unpicked()
         fill(box.said, goneNote(workspace))
+        syncFold()
         return
       }
       const [found, installed, saved, settings] = await Promise.all([call('flows.list', { workspace }), readBackends(workspace), call('machines.list'), call('settings.get').catch(() => null)])
@@ -219,6 +440,7 @@ export function mount(root, { query }) {
       flows = found.flows
       flowsRead = true
       flow.again()
+      syncFold()
       backends = installed
       runtimes = saved.machines || saved.runtimes || []
       // Unread, nothing is picked and the epic goes where the defaults say.
@@ -275,6 +497,7 @@ export function mount(root, { query }) {
     if (choosing !== name || at !== workspace) return
     picked = read
     reading(false)
+    syncFold()
     setupButton.setAttribute('aria-pressed', String(!panel.node.hidden))
     fill(resumed, ran ? h('p', { class: 'note' }, t('Picks up {name}, carrying on from where it stopped.', { name: ran.name })) : null)
     // What the page asked in the middle, asked in the box.
@@ -404,8 +627,13 @@ export function mount(root, { query }) {
     if (gone) throw new Error(goneSaid(workspace))
     if (flowsRead && !flows.length) throw new Error(t('Install a flow first, from Flows.'))
     if (!picked || !setup) {
-      // Flow: None starts nothing: said, and the picker it is picked from has the focus.
-      flow.button.focus()
+      // Flow: None starts nothing: focus the visible phone summary fold or the desktop picker.
+      if (narrow.matches && matchMedia('(pointer: coarse)').matches) {
+        mobileFold.open = true
+        mobileFold.querySelector('[data-hmz=mobile-setup-toggle]')?.focus()
+      } else {
+        flow.button.focus()
+      }
       throw new Error(t('Pick a flow to run first: open Flow under the box and choose one.'))
     }
     let read

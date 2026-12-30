@@ -21,7 +21,7 @@ function part(text) {
 class El extends EventTarget {
   constructor(tag, text = '') {
     super()
-    Object.assign(this, { tagName: tag.toUpperCase(), attributes: {}, dataset: {}, kids: [], parent: null, hidden: false, disabled: false, value: '', text })
+    Object.assign(this, { tagName: tag.toUpperCase(), attributes: {}, dataset: {}, kids: [], parent: null, hidden: false, disabled: false, value: '', text, scrollTop: 0 })
     this.style = { setProperty: (name, value) => (this.style[name] = value), removeProperty: (name) => delete this.style[name] }
     /** Where it is drawn, as a test says: `left`, `top`, `width`, `height`. */
     this.box = { left: 0, top: 0, width: 100, height: 20 }
@@ -171,6 +171,8 @@ class El extends EventTarget {
     this.dispatchEvent(new Event('click'))
   }
   scrollIntoView() {}
+  setPointerCapture() {}
+  releasePointerCapture() {}
   setSelectionRange(at) {
     this.selectionStart = at
   }
@@ -186,6 +188,7 @@ export function page() {
   Object.assign(globalThis, {
     window: globalThis,
     Node: El,
+    Element: El,
     innerWidth: 1320,
     innerHeight: 860,
     location: { protocol: 'http:', host: 'page', hash: '', origin: 'http://page', search: '' },
