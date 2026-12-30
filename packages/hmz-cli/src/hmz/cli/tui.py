@@ -91,7 +91,7 @@ def tui(argv: list[str]) -> int:
             result = mod.main()
             return int(result) if isinstance(result, int) else DONE
     except KeyboardInterrupt:
-        return DONE
+        return INTERRUPTED
     except OSError as why:
         print(f"hmz tui: {why}", file=sys.stderr)
         return REFUSED

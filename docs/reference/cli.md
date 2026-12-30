@@ -78,7 +78,7 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | `126` | `coganchor internal fence` could not put the fence up. |
 | `127` | A turn under `--native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
 | `129` | `run` or `chat` ended on SIGHUP. |
-| `130` | `run` or `chat` ended on SIGINT, or a [declared command](#declared-commands), or `connector stdio` was interrupted with Ctrl+C. |
+| `130` | `run` or `chat` ended on SIGINT, `tui` was interrupted before it opened, or a [declared command](#declared-commands), or `connector stdio` was interrupted with Ctrl+C. |
 | `143` | `run` or `chat` ended on SIGTERM. |
 
 A declared command's help lists any status of its own, such as the `5` of `hmz env

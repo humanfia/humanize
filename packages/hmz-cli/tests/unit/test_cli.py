@@ -244,6 +244,15 @@ def test_a_daemon_that_cannot_be_reached_is_said_and_not_opened(
     assert app.made == []
 
 
+def test_an_interrupt_while_the_runs_are_reached_ends_as_interrupted(
+    app: type[_App], attach: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    attach.side_effect = KeyboardInterrupt
+    assert main(["tui"]) == 130
+    assert capsys.readouterr() == ("", "")
+    assert app.made == []
+
+
 def test_an_interface_not_installed_is_said_before_anything_else_is_asked(
     attach: mock.Mock,
     monkeypatch: pytest.MonkeyPatch,
