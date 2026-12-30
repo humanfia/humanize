@@ -89,6 +89,48 @@ type(os.environ).__getitem__ = notes
 atexit.register(lambda: print(json.dumps(sorted(asked))))
 """
 
+#: A process after `_NOTED` that turns reporting on and off again, and prints what was asked for
+#: until then; what was asked for from then on is printed as it ends. Something failed while
+#: reporting was on (`failed`), or nothing did.
+_TURNED_OFF = """
+import importlib
+import sentry_sdk
+telemetry = importlib.import_module(sys.argv[1])
+telemetry.DSN = sys.argv[2]
+telemetry.answered(enable_sentry=True)
+if sys.argv[3] == "failed":
+    telemetry.crash(RuntimeError("while it is on"))
+    sentry_sdk.flush(10)
+print(json.dumps(sorted(asked)))
+asked.clear()
+telemetry.answered(enable_sentry=False)
+telemetry.crash(RuntimeError("once it is off"))
+sentry_sdk.flush(10)
+"""
+
+#: A process that reports one failure and has reporting turned off, where another thread ends on
+#: an error of its own while the last reports are still being let go.
+_LATE = """
+import importlib, sys, threading
+import sentry_sdk
+telemetry = importlib.import_module(sys.argv[1])
+telemetry.DSN = sys.argv[2]
+telemetry.answered(enable_sentry=True)
+telemetry.crash(RuntimeError("while it is on"))
+client = sentry_sdk.get_client()
+close = client.close
+def fails():
+    raise ValueError("once it is off")
+def closes(*given, **named):
+    late = threading.Thread(target=fails)
+    late.start()
+    late.join()
+    print("failed while closing")
+    close(*given, **named)
+client.close = closes
+telemetry.answered(enable_sentry=False)
+"""
+
 
 class _Listener(Bound):
     """A server on this machine that notes each request: its path, headers and body."""
@@ -172,6 +214,17 @@ def test_a_report_goes_nowhere_a_variable_names(
 
 
 @pytest.mark.parametrize("module", COPIES)
+def test_an_error_on_another_thread_is_not_reported_while_reporting_is_being_turned_off(
+    module: str, project: _Listener, tmp_path: Path
+) -> None:
+    """INV-SDK-001: what was reported before still goes, and nothing that comes after."""
+    said = _done(tmp_path, {}, _LATE, module, f"http://key@{project.at}/1")
+    assert said.strip() == "failed while closing"
+    (sent,) = project.bodies
+    assert "while it is on" in sent
+
+
+@pytest.mark.parametrize("module", COPIES)
 def test_a_report_carries_no_trace_and_no_release_of_another_program(
     module: str, project: _Listener, tmp_path: Path
 ) -> None:
@@ -212,3 +265,16 @@ def test_every_variable_reporting_asks_for_is_declared(
     declared = yaml.safe_load((PROTOCOL / unit / "effects.yaml").read_text())
     assert "SENTRY_SPOTLIGHT" in asked, "what it asks for is not noted"
     assert asked <= set(declared["env"]["read"])
+
+
+@pytest.mark.parametrize("module", COPIES)
+@pytest.mark.parametrize("so_far", ["failed", "nothing failed"])
+def test_nothing_is_asked_of_the_environment_once_reporting_is_off(
+    module: str, project: _Listener, tmp_path: Path, so_far: str
+) -> None:
+    """INV-SDK-001: sentry-sdk asks for no variable from when it is turned off."""
+    to = f"http://key@{project.at}/1"
+    said = _done(tmp_path, {}, _NOTED + _TURNED_OFF, module, to, so_far)
+    on, off = (json.loads(line) for line in said.splitlines())
+    assert "SENTRY_SPOTLIGHT" in on, "what it asks for is not noted"
+    assert off == []
