@@ -22,7 +22,7 @@ from hmz.sdk._internal.reach import daemon as _daemon
 from hmz.sdk._internal.reach.link import Link
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
     from pathlib import Path
 
 _SECRET = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
@@ -208,11 +208,23 @@ def test_the_settings_are_not_changed_beside_another_writer(
     monkeypatch.setattr(settings, "_PATIENCE", 0.05)
     with at.with_name(f".{at.name}.lock").open("w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
-        with pytest.raises(OSError, match="being written by another program"):
+        with pytest.raises(OSError, match="could not be locked"):
             frontend.change_settings(lambda said: said.update(theme="dark"))
         assert not at.exists()
         settings.changes(lambda said: said.update(theme="dark"))
     assert at.exists()
+
+
+def test_the_settings_are_not_changed_where_no_lock_is_to_be_had() -> None:
+    """A lock nobody can open is one not had, as one another program holds is."""
+    at = frontend.settings_file()
+    at.parent.mkdir(parents=True)
+    # Not to be opened as a file is, whoever asks: a link that leads to itself.
+    lock = at.with_name(f".{at.name}.lock")
+    lock.symlink_to(lock)
+    with pytest.raises(OSError, match="could not be locked"):
+        frontend.change_settings(lambda said: said.update(theme="dark"))
+    assert not at.exists()
 
 
 def test_the_hosts_of_the_ssh_config(home: Path) -> None:
@@ -253,13 +265,18 @@ def test_a_carrier_starts_this_machine_s_daemon_and_tells_its_states(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     pipe = _Opened()
-    dialed: list[tuple[str, object]] = []
+    dialed: list[str] = []
 
-    def dial(route: object, *, start: object = None, **_: object) -> _Opened:
-        dialed.append((str(route), start))
+    def start(_seconds: float = 0) -> None:
+        dialed.append("started")
+
+    def dial(route: object, *, start: Callable[[], None], **_: object) -> _Opened:
+        dialed.append(str(route))
+        start()
         return pipe
 
     monkeypatch.setattr(_hmz_reach, "dial", dial)
+    monkeypatch.setattr(_hmz_reach_local, "start", start)
     told: list[tuple[str, str]] = []
     one = frontend.carrier(
         "unix:", told=lambda state, detail: told.append((state, detail))
@@ -268,7 +285,7 @@ def test_a_carrier_starts_this_machine_s_daemon_and_tells_its_states(
     assert (dialed, told) == ([], [])
 
     assert one.opens() == (pipe, "")
-    assert dialed == [("unix:", _hmz_reach_local.start)]
+    assert dialed == ["unix:", "started"]
     assert told == [("connecting", "")]
     # Nothing is asking.
     one.answer(install=True)

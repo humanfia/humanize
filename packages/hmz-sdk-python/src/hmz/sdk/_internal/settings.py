@@ -298,14 +298,14 @@ def changes(
     Args:
       change: What to do to a reading of the file, in place. A part it sets to None is
         taken out, TOML having no null.
-      alone: Whether it is not made while another writer still holds the lock once it was
-        waited for; else it is made all the same.
+      alone: Whether it is not made where the lock was not had, for another writer still
+        holding it once it was waited for, or for none to be had; else it is made all the same.
 
     Returns:
       What the file holds now.
 
     Raises:
-      OSError: If it cannot be read, or written; or, `alone`, another writer holds the lock.
+      OSError: If it cannot be read, or written; or, `alone`, the lock was not had.
       ValueError: If the change left something TOML cannot hold.
     """
     import tomlkit
@@ -314,7 +314,7 @@ def changes(
     at = where()
     with locked(at) as had:
         if alone and not had:
-            raise OSError(f"{at} is being written by another program")
+            raise OSError(f"{at} could not be locked against other programs")
         kept = tomlkit.document()
         try:
             kept = tomlkit.parse(at.read_text(encoding="utf-8"))
@@ -506,8 +506,7 @@ def locked(at: Path) -> Generator[bool]:
     halfway through a write is holding it for as long as it is stopped.
 
     Yields:
-      False where another writer still holds it, and True otherwise: it is had, or there is
-      none to be had here.
+      Whether it is had.
     """
     import fcntl
 
@@ -521,22 +520,22 @@ def locked(at: Path) -> Generator[bool]:
             0o600,
         )
     except OSError:
-        yield True
+        yield False
         return
     try:
         waited = time.monotonic() + _PATIENCE
-        alone = True
+        had = False
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                had = True
             except BlockingIOError:
                 if time.monotonic() < waited:
                     time.sleep(0.01)
                     continue
-                alone = False
             except OSError:
                 pass
             break
-        yield alone
+        yield had
     finally:
         os.close(fd)  # which lets go of the lock too

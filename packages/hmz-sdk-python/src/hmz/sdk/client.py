@@ -19,7 +19,6 @@ from hmz.sdk._internal.reach.daemons import Client as Session
 
 if TYPE_CHECKING:
     import socket
-    from collections.abc import Callable
 
     from .families.accounts import Accounts
     from .families.aichan import AiChan
@@ -49,39 +48,6 @@ __all__ = ["Client", "Remotes"]
 
 #: How long is waited before a daemon on its way up is asked for again.
 _AGAIN = 0.2
-
-
-def _listens(start: Callable[[float], object], seconds: float) -> None:
-    """Starts this machine's daemon until one listens, for as long as one is given to.
-
-    A daemon that is going holds the machine until its process ends, and none started meanwhile
-    can: started again until one is up, or its patience is spent.
-
-    Args:
-      start: What starts this machine's daemon where none listens, given so long to come up.
-      seconds: How long it is given in all.
-
-    Raises:
-      OSError: If none came up in time, as the last start said; at once where a daemon of
-        another release, or another user's, holds the machine.
-    """
-    import errno
-    import time
-
-    from hmz.sdk._internal import where
-
-    ending = time.monotonic() + seconds
-    while True:
-        try:
-            start(seconds)
-        except where.NotOurs:
-            raise
-        except OSError as why:
-            if why.errno == errno.EADDRINUSE or time.monotonic() > ending:
-                raise
-            time.sleep(_AGAIN)
-            continue
-        return
 
 
 class Client(Session):
@@ -146,7 +112,7 @@ class Client(Session):
                 # Gone as it was reached: found and then closed, or closing as this said
                 # hello. Once more, once a daemon listens again -- the one that went having
                 # let go of the machine, or one another client started in its place.
-                _listens(local.start, seconds)
+                local.comes_up(seconds)
         return said(where.connects(where.at(), seconds))
 
     #: What reached the daemon of a client made by :meth:`named`, closed with it.

@@ -1139,14 +1139,21 @@ class _Remote:
         Again at once where that has changed, or where it failed and is wanted `now` rather
         than after its wait.
         """
-        if self._thread is None or not self._thread.is_alive():
-            self._closed.clear()
-            self._thread = threading.Thread(
-                target=self._keeps, daemon=True, name=f"hmz-remote-{self.name}"
-            )
-            self._thread.start()
-        elif (now and self.state == FAILED) or _moved(said, self.entry):
-            self._again.set()
+        with self._changed:
+            if self._thread is None or not self._thread.is_alive():
+                self._closed.clear()
+                # What it is about to be reached as: asked for again before its thread has
+                # read that, it has not moved.
+                self.entry = said
+                self._thread = threading.Thread(
+                    target=self._keeps, daemon=True, name=f"hmz-remote-{self.name}"
+                )
+                self._thread.start()
+            elif (now and self.state == FAILED) or _moved(said, self.entry):
+                if self.state == FAILED:
+                    # Whoever waits for it from here waits for this, not for how it failed.
+                    self._says(CONNECTING)
+                self._again.set()
 
     def close(self) -> None:
         self._closed.set()
@@ -1387,7 +1394,7 @@ class _Remote:
     def _started(self, argv: list[str]) -> subprocess.Popen[str]:
         """A process, which is stopped as this daemon is closed or lost."""
         with self._changed:
-            if not self._racing.is_set():
+            if self._closed.is_set() or not self._racing.is_set():
                 raise _Failed("Closed.")
             try:
                 child = subprocess.Popen(
@@ -1460,10 +1467,15 @@ class Dialing(_Remote):
           It, and why the `hmz` there is not this one's, where it is not; else "".
 
         Raises:
-          Exception: Whatever went wrong, saying it.
+          Exception: Whatever went wrong, saying it; `Closed.` where it was closed first.
         """
-        from hmz.sdk._internal.reach import local
+        from hmz.sdk._internal.reach import OPENING, local
 
+        def start() -> None:
+            local.comes_up(OPENING)
+
+        if self._closed.is_set():
+            raise _Failed("Closed.")
         self._racing.set()
         try:
             self._says(CONNECTING)
@@ -1471,7 +1483,7 @@ class Dialing(_Remote):
             if self._route.kind == "ssh":
                 note = self._installed(self._route)
             pipe, _ = _secured(
-                self._route, self._secret, self.name, self._opened, local.start
+                self._route, self._secret, self.name, self._opened, start
             )
         except BaseException:
             self._ends()
