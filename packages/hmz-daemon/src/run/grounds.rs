@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
+use crate::wire::harness::{AgentCheckResult, Permission, Strictness};
 use async_trait::async_trait;
-use hmz_wire::harness::{AgentCheckResult, Permission, Strictness};
 use serde_json::Value;
 
 use super::drivers::Drivers;

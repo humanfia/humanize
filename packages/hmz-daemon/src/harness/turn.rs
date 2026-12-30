@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use hmz_wire::harness::ErrorKind;
+use crate::wire::harness::ErrorKind;
 use tokio_util::sync::CancellationToken;
 
 use super::seat::{Live, Seat};

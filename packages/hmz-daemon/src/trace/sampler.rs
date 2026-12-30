@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use hmz_wire::pyjson::{Style, dumps};
+use crate::wire::pyjson::{Style, dumps};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 

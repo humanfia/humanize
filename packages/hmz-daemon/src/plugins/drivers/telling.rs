@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use hmz_wire::harness::{DriverInfo, ErrorKind, method};
+use crate::wire::harness::{DriverInfo, ErrorKind, method};
 use serde_json::json;
 use tokio::sync::{SemaphorePermit, watch};
 use tokio::time::Instant;

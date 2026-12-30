@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use hmz_wire::env::{Capability, Check, ConfigSchema, DriverInfo, method};
+use crate::wire::env::{Capability, Check, ConfigSchema, DriverInfo, method};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sysinfo::{MemoryRefreshKind, RefreshKind, System};

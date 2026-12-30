@@ -223,7 +223,7 @@ pub fn spelled(route: &Route) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hmz_wire::harness::Model;
+    use crate::wire::harness::Model;
 
     #[test]
     fn a_fix_names_an_argument_a_turn_takes() {

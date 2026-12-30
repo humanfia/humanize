@@ -13,9 +13,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use hmz_wire::harness::{DriverInfo, ErrorKind, Owner, method};
-use hmz_wire::peer::CallError;
-use hmz_wire::{Call, Fault, Serve};
+use crate::wire::harness::{DriverInfo, ErrorKind, Owner, method};
+use crate::wire::peer::CallError;
+use crate::wire::{Call, Fault, Serve};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};

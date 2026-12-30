@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use hmz_wire::flow::Num;
+use crate::wire::flow::Num;
 use serde_json::{Map, Value, json};
 
 use super::{Host, State, members};
@@ -102,7 +102,7 @@ impl State {
         let mut message = members(json!({"type": kind, "seq": self.seq}));
         message.extend(members(said));
         let message = clipped(Value::Object(message), shows(kind));
-        let size = hmz_wire::line::size(&message);
+        let size = crate::wire::line::size(&message);
         self.tells_all(&message, None);
         self.history.push_back((message, size));
         self.kept += size;

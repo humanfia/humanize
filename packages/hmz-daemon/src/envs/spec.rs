@@ -31,7 +31,7 @@ pub enum Chosen {
     Here,
     Driver {
         plugin: Arc<DiscoveredPlugin>,
-        config: hmz_wire::env::Config,
+        config: crate::wire::env::Config,
         address: Option<String>,
     },
 }

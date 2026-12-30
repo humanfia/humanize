@@ -13,7 +13,7 @@ pub mod site;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use hmz_wire::flow::FlowSpec;
+use crate::wire::flow::FlowSpec;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 

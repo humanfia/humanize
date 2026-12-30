@@ -4,9 +4,9 @@
 use std::io::Write as _;
 use std::sync::Arc;
 
+use crate::wire::flow::ErrorKind;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use hmz_wire::flow::ErrorKind;
 use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::{mpsc, oneshot, watch};

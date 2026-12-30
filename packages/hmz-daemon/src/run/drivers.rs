@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::wire::pyjson::quoted;
 use async_trait::async_trait;
-use hmz_wire::pyjson::quoted;
 use regex::Regex;
 use serde_json::Value;
 

@@ -1,6 +1,6 @@
 //! What a harness says of an agent before any session of it is opened.
 
-use hmz_wire::harness::{
+use crate::wire::harness::{
     Account, Agent, AgentCheckParams, AgentCheckResult, Permission, Strictness, method,
 };
 

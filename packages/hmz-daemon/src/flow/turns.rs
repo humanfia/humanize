@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use hmz_wire::flow::{AgentRunParams, AgentSteerParams, ErrorKind};
+use crate::wire::flow::{AgentRunParams, AgentSteerParams, ErrorKind};
 use serde_json::{Value, json};
 
 use super::budget::{self, Held};
@@ -75,7 +75,7 @@ fn unsupported(why: String) -> Failure {
 
 /// Refuses what a harness that works nowhere cannot be given.
 fn takes_nowhere(agent: &Agent, said: &AgentRunParams) -> Result<(), Failure> {
-    use hmz_wire::flow::Mode;
+    use crate::wire::flow::Mode;
     let (role, harness) = (&agent.role, agent.driver.harness());
     let direct = format!("{role}: {harness} is a model called directly, with");
     if said.harness_env.is_some() {

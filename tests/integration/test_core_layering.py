@@ -93,6 +93,7 @@ ALLOWED: dict[str, set[str]] = {
 #: The independent distributions `hmz` is split into, each owning disjoint layers.
 #: Each imports ONLY its own layers and any public distribution in `DEPENDS` (never another
 #: package's `_internal` subtree).
+#: But `coganchor`, which ships in `hmz-drivers` and is held apart from it as if it did not.
 SPLIT: dict[str, tuple[str, ...]] = {
     "flowrt": ("hmz.flows",),
     "coganchor": ("hmz.coganchor",),
@@ -610,11 +611,11 @@ def test_the_tree_is_read_at_all() -> None:
     assert "hmz.flows.engine" in _imports()
     assert not (ROOT / "packages" / "hmz-core").exists()
     assert (ROOT / "packages" / "hmz-daemon" / "Cargo.toml").is_file()
-    assert (ROOT / "packages" / "hmz-coganchor" / "Cargo.toml").is_file()
+    assert (ROOT / "packages" / "coganchor" / "Cargo.toml").is_file()
     for marker in (
         "packages/hmz-flowrt/src/hmz/flows/py.typed",
         "packages/hmz-sdk-python/src/hmz/sdk/py.typed",
-        "packages/hmz-coganchor/src/hmz/coganchor/py.typed",
+        "packages/hmz-drivers/src/hmz/coganchor/py.typed",
         "packages/hmz-drivers/src/hmz/drivers/py.typed",
         "packages/hmz-cli/src/hmz/cli/py.typed",
         "packages/hmz-tui/src/hmz/tui/py.typed",

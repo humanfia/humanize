@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use hmz_wire::flow::{self as wire, ErrorKind, Num};
+use crate::wire::flow::{self as wire, ErrorKind, Num};
 
 use super::failing::failure;
 use super::tree::Call;

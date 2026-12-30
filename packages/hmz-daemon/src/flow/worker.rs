@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
-use hmz_wire::line::{Read, longest, next};
+use crate::wire::line::{Read, longest, next};
 use tokio::io::{AsyncRead, BufReader, ReadBuf};
 use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, oneshot, watch};

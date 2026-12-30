@@ -1,6 +1,6 @@
 //! What brackets a turn, what goes into one, and what stops it.
 
-use hmz_wire::harness::ErrorKind;
+use crate::wire::harness::ErrorKind;
 
 use super::*;
 use crate::seam::agent::{Opened, Said, ToolAnswer, ToolCall, Watch};

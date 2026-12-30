@@ -10,7 +10,7 @@ pub mod store;
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use hmz_wire::harness::{Account, Model, Way};
+use crate::wire::harness::{Account, Model, Way};
 
 use crate::api::{DaemonApp, Part};
 use crate::catalogue::models::{self, Catalogue};

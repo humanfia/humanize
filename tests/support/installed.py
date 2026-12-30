@@ -20,7 +20,6 @@ if TYPE_CHECKING:
 PACKAGES = (
     "hmz",
     "hmz-cli",
-    "hmz-coganchor",
     "hmz-drivers",
     "hmz-flowrt",
     "hmz-sdk",

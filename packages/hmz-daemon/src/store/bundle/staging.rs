@@ -4,7 +4,7 @@ use std::io::{self, ErrorKind};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
-use hmz_wire::pyjson::{Style, dumps};
+use crate::wire::pyjson::{Style, dumps};
 use serde_json::{Map, Value, json};
 
 use crate::epic::{

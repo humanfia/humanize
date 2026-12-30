@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
 use serde_json::{Map, Value};
 
 use super::answers::{FAULTS, STRATEGIES, is_policy};

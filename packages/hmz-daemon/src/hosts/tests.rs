@@ -4,8 +4,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 
+use crate::wire::{Call, Peer, PeerConfig, Serve};
 use async_trait::async_trait;
-use hmz_wire::{Call, Peer, PeerConfig, Serve};
 use serde_json::json;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::sync::mpsc;
@@ -1035,7 +1035,7 @@ async fn ends_as_it_attaches(let_go: bool) {
     }
     stuck.close();
     match attaching.await.unwrap() {
-        Err(hmz_wire::peer::CallError::Refused(why)) => {
+        Err(crate::wire::peer::CallError::Refused(why)) => {
             assert_eq!((why.code, &*why.message), (409, "This frontend has gone."));
         }
         said => panic!("it is refused, not {said:?}"),
@@ -1175,7 +1175,7 @@ async fn req_daemon_026_nobody_attaches_to_a_host_told_to_stop() {
     let at = json!({"workspace": "/work", "slot": ""});
     client.call("hosts.stop", at.clone()).await.unwrap();
     match client.call("epic.attach", at).await {
-        Err(hmz_wire::peer::CallError::Refused(why)) => {
+        Err(crate::wire::peer::CallError::Refused(why)) => {
             assert_eq!((why.code, &*why.message), (409, "this host has closed"));
         }
         said => panic!("it is refused, not {said:?}"),
@@ -1246,7 +1246,7 @@ struct Forgetting {
     daemon: Daemon,
     runner: Peer,
     asked: mpsc::UnboundedReceiver<Call>,
-    said: tokio::task::JoinHandle<Result<Value, hmz_wire::peer::CallError>>,
+    said: tokio::task::JoinHandle<Result<Value, crate::wire::peer::CallError>>,
 }
 
 impl Forgetting {
@@ -1380,7 +1380,7 @@ impl Daemon {
         &self,
         method: &'static str,
         params: Value,
-    ) -> tokio::task::JoinHandle<Result<Value, hmz_wire::peer::CallError>> {
+    ) -> tokio::task::JoinHandle<Result<Value, crate::wire::peer::CallError>> {
         let (session, client, told) = self.session(None);
         let hello = json!({"protocol": "4.16.0", "client": {"name": "one", "kind": "cli"}});
         client.call("session.hello", hello).await.unwrap();
@@ -1646,7 +1646,7 @@ async fn req_daemon_025_a_host_that_refuses_and_one_whose_link_closed() {
         let said = "Something went wrong here: no room";
         let call = asked.recv().await.unwrap();
         assert_eq!(call.method, "attach");
-        call.fail(hmz_wire::Fault::new(-32603, said));
+        call.fail(crate::wire::Fault::new(-32603, said));
     };
     let (why, ()) = tokio::join!(attaches(), refuses(&mut asked));
     assert_eq!(why, RpcError::conflict("no room"));

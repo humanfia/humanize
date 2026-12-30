@@ -67,7 +67,7 @@ impl Machine {
 
     /// How a chat of these agents answers its start, and how it is said to have ended.
     async fn chats(&self, agents: Arc<dyn Agents>) -> (Done, Value) {
-        let owner = hmz_wire::env::Owner {
+        let owner = crate::wire::env::Owner {
             pid: std::process::id().into(),
             started: String::new(),
             run: None,

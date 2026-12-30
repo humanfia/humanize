@@ -19,7 +19,7 @@ use hmz_daemon::envs::Environments;
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::env::{Command, EntryKind, EnvDriver};
 use hmz_daemon::seam::reach::{Envs, Need};
-use hmz_wire::env::Owner;
+use hmz_daemon::wire::env::Owner;
 use serde_json::json;
 
 /// Reads its options as `ssh` does, writes down what it was run with, and runs the rest here.

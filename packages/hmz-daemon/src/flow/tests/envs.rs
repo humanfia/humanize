@@ -3,9 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::wire::harness::Anchor;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use hmz_wire::harness::Anchor;
 use proptest::prelude::*;
 use proptest::strategy::ValueTree;
 use serde_json::{Value, json};
@@ -410,7 +410,7 @@ fn pool(more: Value) -> Value {
 }
 
 /// The four amounts of an environment, in the order of the text.
-async fn measured(wire: &Wire, env: &Value) -> Result<[u64; 4], hmz_wire::Fault> {
+async fn measured(wire: &Wire, env: &Value) -> Result<[u64; 4], crate::wire::Fault> {
     let mut all = [0; 4];
     for (at, of) in ["cpu_count", "memory", "gpu_count", "gpu_memory"]
         .into_iter()

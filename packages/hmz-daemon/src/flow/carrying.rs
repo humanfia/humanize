@@ -3,8 +3,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use hmz_wire::flow::{ErrorKind, Kept};
-use hmz_wire::harness;
+use crate::wire::flow::{ErrorKind, Kept};
+use crate::wire::harness;
 
 use super::epic::Epic;
 use super::failing::failure;

@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use hmz_wire::harness::Usage as Tokens;
+use crate::wire::harness::Usage as Tokens;
 use serde_json::Value;
 
 use super::multiples::{placed, served};

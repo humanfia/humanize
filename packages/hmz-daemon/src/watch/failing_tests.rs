@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use crate::wire::harness::{DriverInfo, TallyEntry, TraceSession, TracesCollectParams};
 use async_trait::async_trait;
-use hmz_wire::harness::{DriverInfo, TallyEntry, TraceSession, TracesCollectParams};
 
 use super::tests::{Rows, appends, row, seen};
 use super::*;

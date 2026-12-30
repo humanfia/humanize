@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use hmz_wire::harness::Strictness;
+use crate::wire::harness::Strictness;
 
 use super::{Spent, name_of};
 use crate::run::figures::general;

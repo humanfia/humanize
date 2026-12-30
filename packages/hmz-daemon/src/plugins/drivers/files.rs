@@ -5,7 +5,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hmz_wire::harness::{DriverInfo, ErrorKind, method};
+use crate::wire::harness::{DriverInfo, ErrorKind, method};
 use serde_json::json;
 
 use super::telling::{Answer, DESCRIBING, Telling};

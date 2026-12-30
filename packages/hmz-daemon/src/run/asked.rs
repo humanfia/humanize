@@ -34,7 +34,7 @@ fn packages(places: &Places) -> Vec<Package> {
 }
 
 pub fn environments(places: &Places) -> Arc<Environments> {
-    let owner = hmz_wire::env::Owner {
+    let owner = crate::wire::env::Owner {
         pid: std::process::id().into(),
         started: utc_stamp(),
         run: None,

@@ -1,10 +1,10 @@
 //! What one line of the callback socket holds: a call as it is read, and an error as it is written.
 
-use hmz_wire::blob::Blobs;
-use hmz_wire::fault::code;
-use hmz_wire::flow::{ErrorKind, RequestId, method};
-use hmz_wire::shape::Contract;
-use hmz_wire::{Fault, line};
+use crate::wire::blob::Blobs;
+use crate::wire::fault::code;
+use crate::wire::flow::{ErrorKind, RequestId, method};
+use crate::wire::shape::Contract;
+use crate::wire::{Fault, line};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};

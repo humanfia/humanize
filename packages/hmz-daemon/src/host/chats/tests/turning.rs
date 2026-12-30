@@ -1,6 +1,6 @@
 //! A chat in the middle of a turn, and as it is stopped, closed or left alone.
 
-use hmz_wire::flow::Moment;
+use crate::wire::flow::Moment;
 
 use super::*;
 use crate::epic::{events, journal};

@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use hmz_wire::pyjson::{Style, dumps};
+use crate::wire::pyjson::{Style, dumps};
 use regex::{Captures, Regex};
 use serde_json::Value;
 

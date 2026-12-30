@@ -2,7 +2,7 @@
 
 use serde_json::{Number, Value};
 
-use hmz_wire::pyjson;
+use crate::wire::pyjson;
 
 /// What stands in a [`Value`] for a number a `serde_json` one cannot hold, before its spelling.
 const ODD: &str = "\u{0}number:";

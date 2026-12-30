@@ -2,10 +2,10 @@
 
 use std::sync::{Arc, Weak};
 
-use async_trait::async_trait;
-use hmz_wire::flow::{
+use crate::wire::flow::{
     CliRunParams, CliRunResult, ErrorKind, Mode, ToolCallParams, ToolCallResult, WorkerCall,
 };
+use async_trait::async_trait;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 

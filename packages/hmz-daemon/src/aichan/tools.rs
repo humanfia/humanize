@@ -3,8 +3,8 @@
 
 use std::sync::{Arc, OnceLock};
 
+use crate::wire::pyjson::{Style, dumps};
 use async_trait::async_trait;
-use hmz_wire::pyjson::{Style, dumps};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 

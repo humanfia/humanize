@@ -5,12 +5,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use async_trait::async_trait;
-use hmz_wire::flow::{
+use crate::wire::flow::{
     Amount, Bytes, Derivation, Destroyed, EnvExecParams, EnvHandle, EnvSetenvParams, ErrorKind,
     ExecResult,
 };
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
+use async_trait::async_trait;
 use serde_json::json;
 use tokio::sync::oneshot;
 

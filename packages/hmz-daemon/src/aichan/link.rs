@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hmz_wire::peer::{CallError, Nothing};
-use hmz_wire::{Peer, PeerConfig};
+use crate::wire::peer::{CallError, Nothing};
+use crate::wire::{Peer, PeerConfig};
 use serde_json::{Map, Value, json};
 use tokio::net::UnixStream;
 use tokio::sync::Mutex;

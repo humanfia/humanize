@@ -97,7 +97,7 @@ mod tests {
     use std::path::PathBuf;
     use std::time::Duration;
 
-    use hmz_wire::harness::{Permission, Preset};
+    use crate::wire::harness::{Permission, Preset};
     use serde_json::{Map, Value};
 
     use super::*;

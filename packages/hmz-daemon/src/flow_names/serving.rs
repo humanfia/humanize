@@ -3,8 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::wire::flow::FlowSpec;
 use async_trait::async_trait;
-use hmz_wire::flow::FlowSpec;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
 

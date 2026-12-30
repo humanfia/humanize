@@ -1,9 +1,9 @@
 //! What a flow declares its roles to be, held against what is given for them.
 
-use hmz_wire::flow::{
+use crate::wire::flow::{
     AgentRole, Amounts, EnvRole, ErrorKind, FlowSpec, Mode, Permission, PoolRole, Tool,
 };
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
 
 use super::failing::failure;
 use super::mixins::{self, Granted, lacking};

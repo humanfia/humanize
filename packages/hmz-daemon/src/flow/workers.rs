@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use hmz_wire::flow::ErrorKind;
+use crate::wire::flow::ErrorKind;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 use super::failing::failure;

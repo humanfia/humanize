@@ -3,9 +3,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::wire::flow::Mode;
+use crate::wire::harness::Model;
 use async_trait::async_trait;
-use hmz_wire::flow::Mode;
-use hmz_wire::harness::Model;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
 

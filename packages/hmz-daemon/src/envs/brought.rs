@@ -6,8 +6,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, SystemTime};
 
+use crate::wire::env::{Capability, Config, Need, OpenRequest, Sandbox};
 use async_trait::async_trait;
-use hmz_wire::env::{Capability, Config, Need, OpenRequest, Sandbox};
 use tokio_util::sync::CancellationToken;
 
 use super::drivers::Host;

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use hmz_wire::harness::{How, Sigil};
+use crate::wire::harness::{How, Sigil};
 use serde_json::{Map, json};
 
 use super::runs;

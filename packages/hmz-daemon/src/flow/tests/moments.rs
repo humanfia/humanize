@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use crate::wire::flow::FlowSpec;
 use futures_util::stream::{self, StreamExt};
-use hmz_wire::flow::FlowSpec;
 use serde_json::{Value, json};
 
 use super::bench::{Bench, Wire, agent, runs};

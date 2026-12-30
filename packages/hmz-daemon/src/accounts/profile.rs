@@ -6,7 +6,7 @@ use std::env;
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 
-use hmz_wire::harness::{Accounting, Ask, DriverInfo, Profile, Way, Ways};
+use crate::wire::harness::{Accounting, Ask, DriverInfo, Profile, Way, Ways};
 
 use super::store::Variables;
 use crate::harness::spec::AUTO;

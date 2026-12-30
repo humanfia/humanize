@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 
 use anyhow::{Context, Result, bail};
 
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
 use sha2::{Digest, Sha256};
 
 use crate::{epic, users};

@@ -128,7 +128,7 @@ PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
     ),
     "controller": (
         Stated(
-            "packages/hmz-coganchor/src/controller/mod.rs",
+            "packages/coganchor/src/controller/mod.rs",
             _around('pub const PROTOCOL: &str = "', '";', line=True),
         ),
         (
@@ -140,7 +140,7 @@ PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
     ),
     "node": (
         Stated(
-            "packages/hmz-coganchor/src/node/control.rs",
+            "packages/coganchor/src/node/control.rs",
             _around('pub const PROTOCOL: &str = "', '";', line=True),
         ),
         (

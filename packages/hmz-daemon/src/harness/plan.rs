@@ -4,8 +4,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use crate::wire::harness::{Account, Agent, Profile, Strictness};
 use futures_util::future::join_all;
-use hmz_wire::harness::{Account, Agent, Profile, Strictness};
 use serde_json::Value;
 
 use super::Harnesses;

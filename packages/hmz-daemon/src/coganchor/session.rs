@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use crate::wire::fault::code;
+use crate::wire::peer::CallError;
 use async_trait::async_trait;
-use hmz_wire::fault::code;
-use hmz_wire::peer::CallError;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio::time::Instant;

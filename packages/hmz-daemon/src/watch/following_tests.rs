@@ -3,10 +3,10 @@ use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use async_trait::async_trait;
-use hmz_wire::harness::{
+use crate::wire::harness::{
     DriverInfo, Profile, TallyEntry, Tallying, TraceSession, TracesCollectParams, Usage,
 };
+use async_trait::async_trait;
 
 use super::*;
 use crate::seam::Failure;

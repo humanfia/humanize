@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use hmz_wire::flow::{
+use crate::wire::flow::{
     DriverGetParams, DriverGetResult, DriverType, EnvRole, ErrorKind, FlowResolveParams,
     FlowResolveResult,
 };
@@ -170,7 +170,7 @@ fn states(kind: Kind, of: &PluginManifest) -> DriverGetResult {
         let pool = serde_json::from_value(read("pool", json!("none")));
         return DriverGetResult::Env {
             env_mixins: serde_json::from_value(read("env-mixins", json!([]))).unwrap_or_default(),
-            pool: pool.unwrap_or(hmz_wire::flow::Pool::None),
+            pool: pool.unwrap_or(crate::wire::flow::Pool::None),
         };
     }
     let named = of.words("agent-mixins").unwrap_or_default();

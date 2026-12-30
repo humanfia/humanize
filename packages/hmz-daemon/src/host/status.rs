@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use hmz_wire::flow::Num;
+use crate::wire::flow::Num;
 use serde_json::{Map, Value, json};
 use tokio::time::Instant;
 

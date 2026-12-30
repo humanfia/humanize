@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use hmz_wire::flow::{EnvHandle, ErrorKind};
+use crate::wire::flow::{EnvHandle, ErrorKind};
 
 use super::failing::failure;
 use super::mixins::Granted;

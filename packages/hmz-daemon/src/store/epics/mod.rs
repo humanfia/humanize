@@ -11,7 +11,7 @@ use std::fs::File;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 
-use hmz_wire::harness::Profile;
+use crate::wire::harness::Profile;
 
 use crate::api::workspace::resolved;
 use crate::epic::{self, CHATTED, JOURNAL, Kept};

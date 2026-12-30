@@ -646,7 +646,7 @@ def test_what_hangs_is_reported_before_the_job_s_time_is_over(
     ("task", "status"),
     [
         ("hmz-connector", 101),
-        ("hmz-coganchor", 101),
+        ("coganchor", 101),
         ("hmz-daemon", 101),
         ("hmz-daemon/alone", 1),
     ],

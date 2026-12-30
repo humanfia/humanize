@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
 use serde_json::{Map, Value};
 
 use crate::flow_names::known::words;

@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, ErrorKind};
 use std::path::Path;
 
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
 use serde_json::{Map, Value};
 
 use super::RESUME;

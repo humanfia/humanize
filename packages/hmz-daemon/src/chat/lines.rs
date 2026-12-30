@@ -1,6 +1,6 @@
 //! What one line typed in a chat is: words to the assistant, a command, a flow, or the harness's.
 
-use hmz_wire::harness::{How, NativeCommand, Sigil};
+use crate::wire::harness::{How, NativeCommand, Sigil};
 
 /// The `/` commands every frontend keeps for hmz in a chat, sorted.
 pub const RESERVED: &[&str] = &[

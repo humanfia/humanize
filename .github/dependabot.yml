@@ -38,7 +38,7 @@ updates:
   # it, which its Dockerfile says as it is built, and another Python when the drivers' `IMAGE` is.
   - package-ecosystem: docker
     directories:
-      - /packages/hmz-coganchor/ci
+      - /packages/coganchor/ci
       - /tests/e2e/machines
     labels: []
     schedule:

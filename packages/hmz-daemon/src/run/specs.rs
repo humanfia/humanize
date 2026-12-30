@@ -1,11 +1,11 @@
 //! Agents and environments as `-a` and `-e` spell them.
 
-use hmz_wire::flow::EnvRole;
+use crate::wire::flow::EnvRole;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::LazyLock;
 
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
 use regex::Regex;
 
 use super::drivers::{Drivers, EnvKind, Harness, Machines};

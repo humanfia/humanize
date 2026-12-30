@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::wire::harness::NativeCommand;
 use async_trait::async_trait;
-use hmz_wire::harness::NativeCommand;
 use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
@@ -291,7 +291,7 @@ pub struct ChatSpec {
 /// What the assistant of a chat is beyond its agent: Ai-chan, in her conversations.
 pub struct ChatRole {
     pub workdir: PathBuf,
-    pub permission: hmz_wire::harness::Permission,
+    pub permission: crate::wire::harness::Permission,
     /// What it is told ahead of the first message of each new conversation.
     pub briefing: String,
     pub tools: Vec<super::agent::Tool>,

@@ -6,8 +6,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::wire::harness::{DriverInfo, SessionsAdoptListParams, SessionsAdoptListResult, method};
 use futures_util::future::join_all;
-use hmz_wire::harness::{DriverInfo, SessionsAdoptListParams, SessionsAdoptListResult, method};
 use time::OffsetDateTime;
 
 use super::{ASSISTANT, assistant};
@@ -305,7 +305,7 @@ fn matches(pattern: &str, name: &OsStr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use hmz_wire::harness::Adoption;
+    use crate::wire::harness::Adoption;
     use serde_json::json;
 
     use super::*;

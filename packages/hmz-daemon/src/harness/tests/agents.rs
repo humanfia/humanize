@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::seam::agent::Admission;
-use hmz_wire::harness::Model;
+use crate::wire::harness::Model;
 
 fn admission() -> Admission {
     Admission {
@@ -215,7 +215,7 @@ async fn a_conversation_an_added_harness_kept_is_carried_on() {
     let kept = session.keep(Path::new(&bench.at("kept"))).await.unwrap();
     assert_eq!(kept.harness, "acp");
     let carries = |harness: &str| Opening {
-        carry_on: Some(hmz_wire::harness::Kept {
+        carry_on: Some(crate::wire::harness::Kept {
             harness: harness.into(),
             ..kept.clone()
         }),
@@ -288,7 +288,7 @@ async fn an_added_harness_is_driven_by_its_protocol() {
         model: "m".into(),
         effort: String::new(),
         account: None,
-        strictness: hmz_wire::harness::Strictness::Off,
+        strictness: crate::wire::harness::Strictness::Off,
         permission: bench.opening().permission,
         dirs: Vec::new(),
         elsewhere: false,

@@ -3,8 +3,8 @@
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use crate::wire::flow::{ErrorKind, Hook as Kind, HookFireParams, Moment, Verdict, WorkerCall};
 use async_trait::async_trait;
-use hmz_wire::flow::{ErrorKind, Hook as Kind, HookFireParams, Moment, Verdict, WorkerCall};
 
 use super::epic::Epic;
 use super::failing::{answered, failure};

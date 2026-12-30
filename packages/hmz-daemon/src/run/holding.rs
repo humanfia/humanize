@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
-use hmz_wire::flow::FlowSpec;
+use crate::wire::flow::FlowSpec;
 
 use super::admission::Checks;
 use super::drivers::{EnvKind, Harness, Machines};

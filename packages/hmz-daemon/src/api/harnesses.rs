@@ -4,8 +4,8 @@ use std::collections::HashSet;
 use std::env;
 use std::path::{Path, PathBuf};
 
+use crate::wire::harness::Profile;
 use futures_util::future::join_all;
-use hmz_wire::harness::Profile;
 use nix::unistd::{AccessFlags, access};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;

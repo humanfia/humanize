@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use hmz_wire::Fault;
+use crate::wire::Fault;
 use serde_json::{Map, Value, json};
 
 /// Canonical daemon protocol version (synchronized with `protocol/daemon/openrpc.json`).

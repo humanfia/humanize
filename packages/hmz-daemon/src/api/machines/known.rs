@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use hmz_wire::env::DriverInfo;
+use crate::wire::env::DriverInfo;
 use tokio::time::{Duration, Instant};
 
 use crate::api::{DaemonApp, Part};

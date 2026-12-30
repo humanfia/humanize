@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hmz_wire::env::Owner;
+use crate::wire::env::Owner;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 

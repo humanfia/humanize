@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
+use crate::wire::flow::EnvRole;
+use crate::wire::pyjson::quoted;
 use futures_util::future::try_join_all;
-use hmz_wire::flow::EnvRole;
-use hmz_wire::pyjson::quoted;
 
 use super::epic::Epic;
 use super::held::Place;

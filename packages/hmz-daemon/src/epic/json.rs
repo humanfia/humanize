@@ -6,7 +6,7 @@
 
 mod reading;
 
-use hmz_wire::pyjson::{self, quoted};
+use crate::wire::pyjson::{self, quoted};
 use serde_json::{Map, Value};
 
 use reading::Reading;

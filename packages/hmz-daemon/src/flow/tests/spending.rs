@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use hmz_wire::harness::Strictness;
+use crate::wire::harness::Strictness;
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 

@@ -4,9 +4,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::wire::flow::{Hook as HookKind, Moment, Verdict};
+use crate::wire::harness::{How, Kept, Sigil};
 use async_trait::async_trait;
-use hmz_wire::flow::{Hook as HookKind, Moment, Verdict};
-use hmz_wire::harness::{How, Kept, Sigil};
 use serde_json::{Map, json};
 use tokio::sync::MutexGuard;
 use tokio_util::sync::CancellationToken;

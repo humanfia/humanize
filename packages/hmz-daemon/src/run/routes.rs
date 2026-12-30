@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use hmz_wire::harness::{AgentCheckResult, Counting, Strictness, Usage};
+use crate::wire::harness::{AgentCheckResult, Counting, Strictness, Usage};
 use serde_json::{Map, Value, json};
 
 use super::admission::{Check, Checks};
@@ -220,7 +220,7 @@ impl Routes {
 mod tests {
     use std::sync::Arc;
 
-    use hmz_wire::harness::{Permission, Preset};
+    use crate::wire::harness::{Permission, Preset};
 
     use super::super::bench::{Bench, Listed};
     use super::super::doubles::{Book, Own};

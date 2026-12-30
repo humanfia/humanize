@@ -3,8 +3,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use hmz_wire::flow::{AgentRole, ErrorKind};
-use hmz_wire::pyjson::quoted;
+use crate::wire::flow::{AgentRole, ErrorKind};
+use crate::wire::pyjson::quoted;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 

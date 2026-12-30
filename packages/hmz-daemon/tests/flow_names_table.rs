@@ -11,7 +11,7 @@ use hmz_daemon::flow_names::given;
 use hmz_daemon::flow_names::known::{Cli, Driver, Known, whole, words};
 use hmz_daemon::flow_names::{naming, refs, setups};
 use hmz_daemon::plugins::Kind;
-use hmz_wire::pyjson::quoted;
+use hmz_daemon::wire::pyjson::quoted;
 use regex::Regex;
 use serde_json::{Value, json};
 

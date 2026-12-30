@@ -3,9 +3,9 @@
 use std::pin::pin;
 use std::sync::Arc;
 
+use crate::wire::harness::{ErrorKind, Permission};
+use crate::wire::pyjson::quoted;
 use futures_util::stream::{self, StreamExt};
-use hmz_wire::harness::{ErrorKind, Permission};
-use hmz_wire::pyjson::quoted;
 
 use super::answers::spelled;
 use super::driver::Driver;

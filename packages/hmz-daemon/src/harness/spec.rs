@@ -68,7 +68,7 @@ impl Spec {
             found = known(named.trim()).unwrap_or(true);
         }
         if !found {
-            let harness = hmz_wire::pyjson::quoted(harness);
+            let harness = crate::wire::pyjson::quoted(harness);
             return Err(format!(
                 "unknown CLI {harness}; see the CLI reference for supported names"
             ));

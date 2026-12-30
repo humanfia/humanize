@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
+use crate::wire::flow::{Hook as HookKind, Moment, Verdict};
+use crate::wire::harness::{AgentCheckResult, Kept, NativeCommand, Permission};
 use async_trait::async_trait;
-use hmz_wire::flow::{Hook as HookKind, Moment, Verdict};
-use hmz_wire::harness::{AgentCheckResult, Kept, NativeCommand, Permission};
 use serde_json::{Map, Value};
 
 use super::env::Placement;

@@ -25,8 +25,8 @@ mod turns;
 
 use std::path::{Path, PathBuf};
 
-use hmz_wire::harness::Preset;
-use hmz_wire::pyjson::quoted;
+use crate::wire::harness::Preset;
+use crate::wire::pyjson::quoted;
 use serde_json::{Map, Value, json};
 
 pub use lines::{Kind, RESERVED, Resolved, resolve};

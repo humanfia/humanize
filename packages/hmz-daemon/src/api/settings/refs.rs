@@ -1,9 +1,8 @@
 //! What names a flow, read as far as it can be without looking for the flow.
 
-use hmz_wire::pyjson;
-
 use crate::catalog::host;
 use crate::catalog::names::{is_cut, parted, plain};
+use crate::wire::pyjson;
 
 /// What was written, quoted, without what is signed into a URL of it.
 fn quoted(said: &str) -> String {

@@ -4,9 +4,9 @@ use std::fs;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
+use crate::wire::harness::Profile;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use hmz_wire::harness::Profile;
 use regex::Regex;
 use serde_json::{Map, Value};
 

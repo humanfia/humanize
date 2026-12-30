@@ -19,11 +19,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use async_trait::async_trait;
-use hmz_wire::flow::{Hook as HookKind, Moment, Verdict};
-use hmz_wire::harness::{
+use crate::wire::flow::{Hook as HookKind, Moment, Verdict};
+use crate::wire::harness::{
     Account, Anchor, HarnessAt, Owner, PlacedHarness, Preset, Usage as Tokens,
 };
+use async_trait::async_trait;
 use serde_json::json;
 
 use super::*;

@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 
-use hmz_wire::harness::Model;
+use crate::wire::harness::Model;
 use regex::Regex;
 use serde_json::{Value, json};
 use time::OffsetDateTime;

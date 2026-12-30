@@ -5,7 +5,7 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use hmz_wire::pyjson::{self, Style};
+use crate::wire::pyjson::{self, Style};
 use serde_json::{Map, Value, json};
 
 use super::scrub::STRUCK;

@@ -1,6 +1,6 @@
 //! What a driver says it is and needs, over a double that answers when it is let.
 
-use hmz_wire::harness::Installing;
+use crate::wire::harness::Installing;
 use serde_json::json;
 
 use super::*;

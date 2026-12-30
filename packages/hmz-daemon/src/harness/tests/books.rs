@@ -1,6 +1,6 @@
 //! Turns walked by the book as the settings hold it, as the process of a run or a chat reads it.
 
-use hmz_wire::harness::Profile;
+use crate::wire::harness::Profile;
 
 use super::*;
 use crate::accounts::Accounts;

@@ -198,14 +198,14 @@ A `uv tool` installation made on an older Python stays on the newest release tha
 
 After upgrading from 0.4.5 or earlier with `pip`, or with a `pipx` that uses `pip`, install Humanize once more. `hmz` prints the command that does it. `pip` removes the old package after it installs the new ones, and with it the files that moved from one package to another. `uv` does not need this.
 
-After upgrading from 0.5 with `pip`, its packages `hmz-daemon` and `hmz-core` stay behind. Nothing uses them any more. `pip` reports that `hmz-daemon` requires an older `hmz-coganchor`, but the upgrade is done. Removing the two also removes files that `hmz-drivers` and `hmz-flowrt` have now, so put those back at once, with the version that `pip show hmz-drivers` prints:
+After upgrading from 0.5 with `pip`, its packages `hmz-daemon`, `hmz-core` and `hmz-coganchor` stay behind. Nothing uses them any more. Removing the three also removes files that `hmz-drivers` and `hmz-flowrt` have now, so put those back at once, with the version that `pip show hmz-drivers` prints:
 
 ```sh
-python -m pip uninstall hmz-daemon hmz-core
+python -m pip uninstall hmz-daemon hmz-core hmz-coganchor
 python -m pip install --force-reinstall --no-deps hmz-drivers==<version> hmz-flowrt==<version>
 ```
 
-With a `pipx` that uses `pip`, run `pipx reinstall hmz` instead. `uv tool` removes both packages itself.
+With a `pipx` that uses `pip`, run `pipx reinstall hmz` instead. `uv tool` removes the three packages itself.
 
 ![The command hmz update saying the installed version is the newest release](/shots/user-install-update.svg)
 

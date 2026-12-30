@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use hmz_wire::flow::{
+use crate::wire::flow::{
     ErrorKind, FlowParamsParams, FlowParamsResult, FlowRunParams, Given, GivenAgent, Members,
     WorkerCall, method,
 };

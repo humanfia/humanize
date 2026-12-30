@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use hmz_wire::pyjson::{quoted, repr};
+use crate::wire::pyjson::{quoted, repr};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 

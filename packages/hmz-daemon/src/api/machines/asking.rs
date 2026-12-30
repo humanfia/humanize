@@ -3,8 +3,8 @@
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use hmz_wire::env::{HelloParams, HelloResult, Owner, Protocol, method};
-use hmz_wire::peer::Nothing;
+use crate::wire::env::{HelloParams, HelloResult, Owner, Protocol, method};
+use crate::wire::peer::Nothing;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 

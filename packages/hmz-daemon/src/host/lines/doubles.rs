@@ -5,8 +5,8 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::wire::harness::{Kept, NativeCommand};
 use async_trait::async_trait;
-use hmz_wire::harness::{Kept, NativeCommand};
 use serde_json::{Map, Value, json};
 use tokio::sync::{oneshot, watch};
 use tokio_util::sync::CancellationToken;

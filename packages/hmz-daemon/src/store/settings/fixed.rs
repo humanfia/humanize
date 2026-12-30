@@ -1,6 +1,6 @@
 //! What an older Humanize, or a slip of the hand, left in the settings that there is one fix for.
 
-use hmz_wire::pyjson::quoted;
+use crate::wire::pyjson::quoted;
 use serde_json::{Map, Value, json};
 
 use crate::store::machines::{DRIVERS, is_name};

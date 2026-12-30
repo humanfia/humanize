@@ -39,7 +39,7 @@ HOLD = {
         )
         for package, name in (
             ("cli", "cli"),
-            ("coganchor", "coganchor"),
+            ("drivers", "coganchor"),
             ("drivers", "drivers"),
             ("sdk-python", "sdk"),
             ("tui", "tui"),
@@ -52,12 +52,12 @@ HOLD = {
     "packages/hmz-cli/src/hmz/cli/doctor.py": "names it in what it says",
     **dict.fromkeys(
         (
-            "packages/hmz-coganchor/src/hmz/coganchor/agents/acp.py",
-            "packages/hmz-coganchor/src/hmz/coganchor/machines/store.py",
+            "packages/hmz-drivers/src/hmz/coganchor/agents/acp.py",
+            "packages/hmz-drivers/src/hmz/coganchor/machines/store.py",
         ),
         "names it in what it says",
     ),
-    "packages/hmz-coganchor/src/hmz/coganchor/backends.py": "looks whether it changed",
+    "packages/hmz-drivers/src/hmz/coganchor/backends.py": "looks whether it changed",
     "packages/hmz-connector/src/paths.rs": "reads it",
     "packages/hmz-daemon/src/places.rs": "writes by `update_settings`, under the lock",
     "packages/hmz-daemon/src/store/migration/plan.rs": "looks for what is to be migrated",
@@ -247,7 +247,7 @@ def test_no_rust_source_writes_the_settings_but_by_the_one_that_takes_their_lock
         'let at = places.settings_toml();\nwrite(other, "at", one.at)',
     ):
         assert not _writes(said), said
-    for package in ("hmz-coganchor", "hmz-connector", "hmz-daemon", "hmz-desktop"):
+    for package in ("coganchor", "hmz-connector", "hmz-daemon", "hmz-desktop"):
         for path in sources(package):
             if path.suffix == ".rs":
                 assert not _writes(built(path.read_text())[0]), path

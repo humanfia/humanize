@@ -1,7 +1,7 @@
 //! A budget as the settings keep one: a duration in ISO 8601, a cost that is a number or
 //! `Infinity`, a whole number of output tokens, and which of them are graceful.
 
-use hmz_wire::flow::Num;
+use crate::wire::flow::Num;
 use serde_json::{Map, Value, json};
 
 use crate::seam::money::lasting_micros;

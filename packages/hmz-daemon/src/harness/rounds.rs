@@ -1,7 +1,7 @@
 //! The rounds of a turn: what its hooks and people put before the agent, and what it said.
 
-use hmz_wire::flow::{Moment, Verdict};
-use hmz_wire::harness::ErrorKind;
+use crate::wire::flow::{Moment, Verdict};
+use crate::wire::harness::ErrorKind;
 use serde_json::Value;
 
 use super::plan::Who;

@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, Weak};
 
+use crate::wire::harness::{AgentCheckResult, ErrorKind};
 use async_trait::async_trait;
-use hmz_wire::harness::{AgentCheckResult, ErrorKind};
 
 use super::plan::{Plan, Who};
 use super::seat::{Seat, absent, ran_at, session_error};

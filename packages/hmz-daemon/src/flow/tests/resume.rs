@@ -59,7 +59,7 @@ async fn an_epic_picked_up_goes_on_from_what_its_calls_kept() {
         wire.ends(&call, false).await?;
         // Written on its way out by a task its flow left behind.
         set(&call, "late", "true").await?;
-        Err(hmz_wire::flow::ErrorKind::Raised.fault("it broke"))
+        Err(crate::wire::flow::ErrorKind::Raised.fault("it broke"))
     });
     assert_eq!(ran.await.unwrap_err().kind, "Raised");
 
@@ -317,7 +317,7 @@ async fn a_conversation_kept_elsewhere_is_not_carried_on() {
         let top = bench.launch.spec.clone();
         let ran = bench.runs(|wire: Wire| async move {
             wire.begins(&top).await?;
-            Err(hmz_wire::flow::ErrorKind::Raised.fault("it broke"))
+            Err(crate::wire::flow::ErrorKind::Raised.fault("it broke"))
         });
         ran.await.unwrap_err();
         bench.launch.resume = Some(bench.record().path().to_owned());
@@ -484,7 +484,7 @@ fn jsons() -> impl Strategy<Value = String> {
             .prop_map(|one| format!("{one:e}")),
         any::<String>().prop_map(|one| json!(one).to_string()),
         "\\PC{0,8}".prop_map(|one| {
-            hmz_wire::pyjson::dumps(&json!(one), hmz_wire::pyjson::Style::DEFAULT)
+            crate::wire::pyjson::dumps(&json!(one), crate::wire::pyjson::Style::DEFAULT)
         }),
     ];
     leaf.prop_recursive(4, 24, 5, |inner| {

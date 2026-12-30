@@ -6,11 +6,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use async_trait::async_trait;
-use hmz_wire::harness::{
+use crate::wire::harness::{
     DriverInfo, Profile, TallyEntry, TallyParseParams, TallyParseResult, TraceSession,
     TracesCollectParams, TracesCollectResult, method,
 };
+use async_trait::async_trait;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};

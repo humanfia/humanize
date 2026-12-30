@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use hmz_wire::harness::{DriverInfo, ErrorKind, method};
+use crate::wire::harness::{DriverInfo, ErrorKind, method};
 use serde_json::{Value, json};
 
 use super::drivers::{Drivers, PREPARING};

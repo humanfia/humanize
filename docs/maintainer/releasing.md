@@ -19,7 +19,7 @@ Each thing goes out by one channel: the Python packages by PyPI, the JavaScript 
 by the GitHub release.
 
 `main`'s `packages/hmz*/pyproject.toml`, `packages/hmz-desktop/src-tauri/tauri.conf.json`, the
-`Cargo.toml` of `packages/hmz-coganchor`, `packages/hmz-connector` and `packages/hmz-daemon`, and
+`Cargo.toml` of `packages/coganchor`, `packages/hmz-connector` and `packages/hmz-daemon`, and
 the `package.json` of `packages/hmz-web` and `packages/hmz-sdk-javascript` say `0.0.0`. A release run releases the commit its branch is
 at when it is dispatched, as one version in lockstep; every job stamps that version where
 it builds and pins `hmz`'s first-party subpackage dependencies to `==X.Y.Z`.
@@ -76,8 +76,8 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
    holds of the version must be one of this run's, byte for byte; then the missing ones are
    uploaded by trusted publishing, with attestations, and the run checks that PyPI holds exactly
    this run's files. It is one job after another, each package after all it depends on:
-   `hmz-flowrt`, `hmz-coganchor`, `hmz-sdk`, `hmz-tui` and `hmz-web`; then `hmz-cli` and
-   `hmz-drivers`. From here on the version is taken.
+   `hmz-flowrt`, `hmz-sdk`, `hmz-tui` and `hmz-web`; then `hmz-cli` and `hmz-drivers`. From here
+   on the version is taken.
 6. **publish the release** (environment `release`, authenticated as the `humanfia-release` GitHub
    App): a draft release holding exactly this run's files, each checked by its sha256; the
    annotated tag `vX.Y.Z` on the commit, its message its name; and, last, the release out of
@@ -299,7 +299,7 @@ unfinished.
 | `plan` | nothing was built, and the log says why. A line that follows none, a stage the line is past, a stable release before any beta, or a branch other than `main` that it does not go from: dispatch it right. No `release/X.Y` of a line that is past its first beta: push the branch again from the line's last tag. A commit released at that stage already: there is nothing new to release. A version that exists already, which the clone or PyPI's list did not have yet: dispatch it again in a few minutes |
 | `send` | nothing was released: rerun it, and it goes on from a branch it cut. `Unexpected inputs`: the `publish.yml` of that branch is an older one, and needs [the newer backported](#release-a-version) |
 | `suite` or a build | nothing is out: fix it on `main`, bring the fix onto `release/X.Y`, and dispatch again |
-| `publish to PyPI`, of any package | PyPI holds files of the version this run did not build: find out why before anything else. Otherwise rerun it; it uploads only what is missing, and `hmz` only once all the others are there and the GitHub release is out. Where only `hmz` is missing, the version is on GitHub and cannot be installed yet: rerun it soon. `invalid-publisher`: PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi`. Each of the eight packages has a publisher of its own there; a package new to PyPI needs a pending one before its first release |
+| `publish to PyPI`, of any package | PyPI holds files of the version this run did not build: find out why before anything else. Otherwise rerun it; it uploads only what is missing, and `hmz` only once all the others are there and the GitHub release is out. Where only `hmz` is missing, the version is on GitHub and cannot be installed yet: rerun it soon. `invalid-publisher`: PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi`. Each of the seven packages has a publisher of its own there; a package new to PyPI needs a pending one before its first release |
 | `publish the release` | PyPI has the version of every package but `hmz`: rerun it, as a new dispatch is another version; `hmz` is uploaded after it, in the same rerun. A draft or a tag that is not this run's, or a published release that differs stops it: find out who made it before anything else |
 
 GitHub reruns a run for 30 days. A version that reached PyPI but whose run could not be finished

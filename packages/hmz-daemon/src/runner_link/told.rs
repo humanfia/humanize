@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use hmz_wire::Peer;
+use crate::wire::Peer;
 use serde_json::{Value, json};
 
 use crate::host::{Heard, Host};
@@ -60,7 +60,7 @@ pub fn told(link: &Peer, host: &Arc<Host>, tag: &str) -> (Heard, Arc<OnceLock<St
 
 #[cfg(test)]
 mod tests {
-    use hmz_wire::{Call, PeerConfig, Serve};
+    use crate::wire::{Call, PeerConfig, Serve};
     use proptest::prelude::*;
 
     use super::*;

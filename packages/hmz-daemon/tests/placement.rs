@@ -1,7 +1,7 @@
 //! Where flows and their roles are placed.
 
 use hmz_daemon::placement::{Machine, Nous, holds_agent, holds_env, place_env};
-use hmz_wire::flow::{AgentRole, Amounts, EnvRole, Mode, Permission, Preset, Tool};
+use hmz_daemon::wire::flow::{AgentRole, Amounts, EnvRole, Mode, Permission, Preset, Tool};
 use proptest::prelude::*;
 use serde_json::{Value, json};
 

@@ -10,7 +10,7 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use hmz_wire::pyjson::{self, Style};
+use crate::wire::pyjson::{self, Style};
 use serde_json::{Map, Value, json};
 
 use crate::api::DaemonApp;

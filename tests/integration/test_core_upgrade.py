@@ -5,8 +5,8 @@ takes the old one of each away as it comes to it. So a file that is another dist
 put there and then taken away with its old owner, unless the old owner is upgraded first: what
 takes a file over depends on what had it. From 0.4.5, all of it one distribution that nothing
 depends on, no order saves them, and `hmz` says what does. And one that nothing needs any more, as
-`hmz-daemon` is from 0.6.0 on, is not taken away at all: what took its files over keeps them, for as
-long as nobody uninstalls it.
+`hmz-daemon` and `hmz-coganchor` are from 0.6.0 on, is not taken away at all: what took its files
+over keeps them, for as long as nobody uninstalls it.
 
 The wheels are of this checkout's own distributions, by what each needs of the others and which
 part of `hmz` it ships, with next to nothing in them; those of the releases are by what PyPI has.
@@ -248,17 +248,21 @@ def test_pip_loses_nothing_from_the_beta_on(
         # What had the drivers then is needed by nothing now, and pip leaves it where it is.
         assert there.pop("hmz-daemon") == "0.5.0b1"
         assert there.pop("hmz-core") == "0.5.0b1"
+        assert there.pop("hmz-coganchor") == "0.5.0b1"
         assert {"hmz", "hmz-cli", "hmz-drivers", "hmz-flowrt"} <= set(there)
         assert set(there.values()) == {version}
 
 
-def test_the_daemon_left_behind_takes_the_drivers_along_where_it_is_uninstalled(
-    environment: Path, runs: Runs
+@pytest.mark.parametrize(
+    "left", [["hmz-daemon", "hmz-core"], ["hmz-coganchor"]], ids=["daemon", "coganchor"]
+)
+def test_what_is_left_behind_takes_the_drivers_along_where_it_is_uninstalled(
+    left: list[str], environment: Path, runs: Runs
 ) -> None:
     """It still counts their files its own, so they are to be put back once it is gone."""
     _installs(runs, "hmz==0.5.0b1")
     _installs(runs, "--upgrade", f"hmz=={NEW}")
-    gone = runs("python", "-m", "pip", "uninstall", "--yes", "hmz-daemon", "hmz-core")
+    gone = runs("python", "-m", "pip", "uninstall", "--yes", *left)
     assert gone.returncode == 0, gone.stderr
     asks = "from hmz.__main__ import lost; print(lost())"
     assert "hmz-drivers==" in runs("python", "-c", asks).stdout

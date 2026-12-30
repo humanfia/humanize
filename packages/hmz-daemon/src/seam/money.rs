@@ -2,8 +2,8 @@
 
 use std::sync::{Arc, OnceLock};
 
-use hmz_wire::flow::Num;
-use hmz_wire::harness::Strictness;
+use crate::wire::flow::Num;
+use crate::wire::harness::Strictness;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 

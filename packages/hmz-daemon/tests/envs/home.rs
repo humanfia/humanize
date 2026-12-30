@@ -9,7 +9,7 @@ use hmz_daemon::places::Places;
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::env::{EnvDriver, Pty};
 use hmz_daemon::seam::reach::{Controller, Envs, Need};
-use hmz_wire::env::Owner;
+use hmz_daemon::wire::env::Owner;
 use serde_json::Value;
 use tempfile::TempDir;
 

@@ -4,9 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use hmz_wire::flow::FlowSpec;
-use hmz_wire::harness::{Access, AgentCheckResult, Permission};
-use hmz_wire::pyjson::quoted;
+use crate::wire::flow::FlowSpec;
+use crate::wire::harness::{Access, AgentCheckResult, Permission};
+use crate::wire::pyjson::quoted;
 use serde_json::{Map, Value, json};
 use tokio::sync::{Mutex, OnceCell};
 
@@ -30,8 +30,8 @@ use crate::seam::money::{Budget, Cap};
 use crate::seam::reach::{Nous, Prices, Route as Turn};
 
 /// The permission a role declares, as a harness is asked of it.
-fn permission(said: &hmz_wire::flow::Permission) -> Permission {
-    use hmz_wire::{flow, harness};
+fn permission(said: &crate::wire::flow::Permission) -> Permission {
+    use crate::wire::{flow, harness};
     let grant = |one: &flow::Grant| harness::Grant {
         path: one.path.clone(),
         access: match one.access {

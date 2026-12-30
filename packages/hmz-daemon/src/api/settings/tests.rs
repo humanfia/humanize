@@ -31,12 +31,12 @@ fn flows_are_named_as_they_were() {
             let refused = format!(
                 "{}: git+{scheme} is refused, as nothing protects it on the way: git+https, \
                  git+ssh or git+file",
-                plain(&hmz_wire::pyjson::quoted(said.trim()))
+                plain(&crate::wire::pyjson::quoted(said.trim()))
             );
             assert_eq!(why, Some(refused));
         } else if parted(said).0.contains('#') {
             // Python ended the URL within what signs it in, and showed what was before that.
-            let whole = plain(&hmz_wire::pyjson::quoted(said.trim()));
+            let whole = plain(&crate::wire::pyjson::quoted(said.trim()));
             assert!(case[1].is_string() && why.is_some_and(|why| why.starts_with(&whole)));
             cut += 1;
         } else {

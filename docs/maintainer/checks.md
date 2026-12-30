@@ -17,8 +17,8 @@ changed:
 
 | You changed | Also run |
 | --- | --- |
-| `packages/hmz-coganchor/` | `cargo fmt --check -p coganchor`, `cargo clippy --locked -p coganchor --all-targets -- -D warnings`, `cargo test --locked -p coganchor` |
-| `packages/hmz-daemon/` or `packages/hmz-wire/` | the same three with `-p hmz-wire -p hmz-daemon` |
+| `packages/coganchor/` | `cargo fmt --check -p coganchor`, `cargo clippy --locked -p coganchor --all-targets -- -D warnings`, `cargo test --locked -p coganchor` |
+| `packages/hmz-daemon/` | the same three with `-p hmz-daemon` |
 | `packages/hmz-connector/` | the same three with `-p hmz-connector` |
 | `packages/hmz-desktop/` | the first two with `-p hmz-desktop`, which has no unit tests; then in `packages/hmz-desktop/`: `pnpm install` and `pnpm tauri build --debug --bundles app` and, for its disk image, `uv run --locked scripts/build-dmg.py --app <Humanize Desktop.app> --output <file>.dmg` (`--bundles nsis` alone on Windows) |
 | `packages/hmz-sdk-javascript/` | `node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'` |
@@ -33,7 +33,7 @@ changed:
 drive in [directories of their own](tests.md).
 
 Much of `coganchor` (the supervisor, Landlock, seccomp) runs only on Linux. CI runs its tests on clean
-machines: `packages/hmz-coganchor/ci/in-container.sh` runs a command in a new Docker container, which is
+machines: `packages/coganchor/ci/in-container.sh` runs a command in a new Docker container, which is
 gone when the command has ended. On a Linux machine with Docker, run them as CI does, each Rust test
 executable in a container of its own, and a run of pytest in one. A container has the kernel of your
 machine, and some tests want of it what the first line says, which is there on Ubuntu alone:
@@ -42,13 +42,13 @@ machine, and some tests want of it what the first line says, which is there on U
 sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0  # until you restart it
 uv sync --all-extras --managed-python
 cargo build --locked -p coganchor -p hmz-connector -p hmz-daemon
-clean=packages/hmz-coganchor/ci/in-container.sh
+clean=packages/coganchor/ci/in-container.sh
 cargo test --locked -p coganchor --config "target.'cfg(unix)'.runner = '$clean'"
-"$clean" uv run pytest packages/hmz-coganchor/tests/unit packages/hmz-coganchor/tests/integration
+"$clean" uv run pytest packages/hmz-drivers/tests/unit/coganchor packages/hmz-drivers/tests/integration/coganchor
 ```
 
 What is built outside has to start inside, so your glibc may be no newer than that of the image, which
-is Ubuntu's of `packages/hmz-coganchor/ci/Dockerfile`; building the image says so. A container is
+is Ubuntu's of `packages/coganchor/ci/Dockerfile`; building the image says so. A container is
 refused where a test would be skipped in it, with what is missing.
 
 On a Mac this does not work: what cargo builds there does not run in a Linux container. A Mac runs the

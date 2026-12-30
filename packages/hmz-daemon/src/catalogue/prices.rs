@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use hmz_wire::harness::Usage as Tokens;
-use hmz_wire::pyjson;
+use crate::wire::harness::Usage as Tokens;
+use crate::wire::pyjson;
 use serde_json::Value;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;

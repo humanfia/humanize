@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::path::{Component, Path};
 
-use hmz_wire::harness::{Access, ErrorKind, Permission, Placement, Preset};
+use crate::wire::harness::{Access, ErrorKind, Permission, Placement, Preset};
 
 use crate::seam::Failure;
 
@@ -66,7 +66,7 @@ pub(super) fn held(harness: &str, permission: &Permission, at: &Placement) -> Re
 
 #[cfg(test)]
 mod tests {
-    use hmz_wire::harness::Grant;
+    use crate::wire::harness::Grant;
 
     use super::*;
 

@@ -100,11 +100,12 @@ jq -rn --argjson matched "${MATCHED:-[]}" --argjson filters "$filters" \
            timeout: 20, needs_rust: true, rust_cache_key: "ubuntu-0-native"
          })]
        else [] end)
-    + ( (hit("rust-hmz-coganchor")) as $rs
-      | (hit("unit-hmz-coganchor")) as $u
-      | (hit("debug-bins") or hit("pkg-hmz-coganchor")) as $i
+    + ( (hit("rust-coganchor")) as $rs
+      # The Python that starts it is of hmz-drivers.
+      | (hit("unit-hmz-drivers")) as $u
+      | (hit("debug-bins") or hit("pkg-hmz-drivers")) as $i
       | if ($rs or $u or $i) then
-          [item("hmz-coganchor"; "hmz-coganchor"; {
+          [item("coganchor"; "coganchor"; {
             timeout: 30, needs_uv: true, needs_rust: $rs,
             rust_cache_key: "ubuntu-0-native",
             needs_debug_bins: $i,

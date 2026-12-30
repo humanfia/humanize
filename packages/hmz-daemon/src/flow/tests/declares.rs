@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use hmz_wire::flow::ErrorKind;
+use crate::wire::flow::ErrorKind;
 use serde_json::{Map, Value, json};
 
 use super::bench::{Bench, Wire, spec};

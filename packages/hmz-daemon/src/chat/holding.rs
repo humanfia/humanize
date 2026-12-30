@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use hmz_wire::harness::Permission;
+use crate::wire::harness::Permission;
 
 use super::Place;
 use super::placing::absolute;

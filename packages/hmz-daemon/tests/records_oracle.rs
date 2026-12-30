@@ -17,7 +17,7 @@ use hmz_daemon::places::Places;
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::money::Counting;
 use hmz_daemon::seam::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
-use hmz_wire::pyjson::{Style, dumps};
+use hmz_daemon::wire::pyjson::{Style, dumps};
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use time::macros::datetime;

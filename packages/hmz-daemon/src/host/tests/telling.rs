@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use hmz_wire::harness::{Permission, Preset};
+use crate::wire::harness::{Permission, Preset};
 
 use super::*;
 use crate::host::bus::LONGEST;
