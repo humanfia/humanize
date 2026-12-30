@@ -26,11 +26,11 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.anchor import NotInstalled
 from hmz.coganchor.types import Billing, Counting
 from hmz.drivers._internal.peer import Cancelled
+from hmz.drivers._internal.wire import Fault
 from hmz.drivers.harnessdriving import faults, fencing, params
 from hmz.drivers.harnessdriving.channel import Channel
 from hmz.drivers.harnessdriving.moments import Moments
 from hmz.drivers.harnessdriving.waiting import Late, Turnstile, waited
-from hmz.flows.wire import Fault
 
 if TYPE_CHECKING:
     from collections.abc import Callable

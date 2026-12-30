@@ -8,11 +8,11 @@ account the session runs as names them.
 
 from __future__ import annotations
 
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
-from hmz.flows import Access, Permission, Rule, deny
-
 from .faults import invalid
+from .params import Permission, Rule
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -20,27 +20,67 @@ if TYPE_CHECKING:
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.profile import Profile
 
-    from . import params
-
 __all__ = ["NARROWEST", "confined", "fenced", "permitted", "unconfined"]
 
 #: The permission no other is narrower than: nothing reached beyond what every program needs,
 #: and the network cut. A driver of Humanize's own, which holds a fence in full or not at all
 #: short of what it carves out, holds this one where it holds any narrowing of a grant.
-NARROWEST: Final = Permission(preset="read-only", network=False, granular=(deny("/"),))
+#: Made without reading it, which would build what reads one in every process.
+NARROWEST: Final = Permission.model_construct(
+    preset="read-only",
+    network=False,
+    granular=[Rule.model_construct(path="/", access="none")],
+)
+
+#: The rules that each preset stands for, said ahead of a permission's own.
+_EXPANSIONS: Final[Mapping[str, tuple[tuple[str, str], ...]]] = MappingProxyType(
+    {
+        "read-only": (("/", "read"),),
+        "workspace-write": (("/", "read"), (".", "write")),
+        "danger-full-access": (("/", "write"),),
+    }
+)
+
+#: What a rule's path may not hold: a glob would name paths a rule cannot be held to one by
+#: one, and a NUL no path at all.
+_UNSAID: Final = frozenset("*?[\0")
 
 
-def permitted(said: params.Permission) -> Permission:
-    """A permission as a flow says one.
+def permitted(said: Permission) -> Permission:
+    """A permission as a flow says one, the paths of its rules tidied.
 
     Raises:
       Fault: InvalidParams, for a rule of a path no fence could be drawn by.
     """
     try:
-        rules = tuple(Rule(one.path, Access(one.access)) for one in said.granular)
-        return Permission(preset=said.preset, network=said.network, granular=rules)
+        rules = [
+            one.model_copy(update={"path": _tidied(one.path)}) for one in said.granular
+        ]
     except ValueError as why:
         raise invalid(f"permission: {why}") from why
+    return said.model_copy(update={"granular": rules})
+
+
+def _tidied(path: str) -> str:
+    """A rule's path: its anchor, then its components, none empty and none `.`.
+
+    Raises:
+      ValueError: If it is not anchored at `/`, `~` or `.`, climbs out with `..`, or holds a
+        glob or a NUL.
+    """
+    head, _, rest = path.partition("/")
+    parts = [part for part in rest.split("/") if part not in ("", ".")]
+    if (
+        not path
+        or head not in ("", "~", ".")
+        or ".." in parts
+        or not _UNSAID.isdisjoint(path)
+    ):
+        raise ValueError(
+            "a rule's path is /..., ~, ~/..., . or ./..., with no '..' and no glob; "
+            f"not {path!r}"
+        )
+    return "/" + "/".join(parts) if not head else "/".join((head, *parts))
 
 
 def fenced(
@@ -91,4 +131,6 @@ def unconfined(permission: Permission, *, home: str) -> bool:
 
 
 def _rules(permission: Permission) -> list[tuple[str, str]]:
-    return [(rule.path, str(rule.access)) for rule in permission.rules]
+    """Every rule of a permission, in order: the last that matches a path decides it."""
+    own = ((rule.path, rule.access) for rule in permission.granular)
+    return [*_EXPANSIONS[permission.preset], *own]

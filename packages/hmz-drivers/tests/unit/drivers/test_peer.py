@@ -20,7 +20,7 @@ import pytest
 
 from hmz.drivers._internal import peer as peers
 from hmz.drivers._internal.peer import Call, Cancelled, LostError, Peer
-from hmz.flows.wire import CANCELLED, Fault, Shapes
+from hmz.drivers._internal.wire import CANCELLED, Fault, Shapes
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping

@@ -18,12 +18,12 @@ from hmz.coganchor import harnessed
 from hmz.coganchor.providers import lent
 from hmz.drivers._internal.hello import Plugin
 from hmz.drivers._internal.peer import Cancelled
+from hmz.drivers._internal.wire import Fault
 from hmz.drivers.harnessdriving import params, placing
 from hmz.drivers.harnessdriving.asking import Machines
 from hmz.drivers.harnessdriving.opening import opened
 from hmz.drivers.harnessdriving.served import Served
 from hmz.drivers.harnessdriving.turn import Turn
-from hmz.flows.wire import Fault
 
 from ...support.harness_owner import SCRIPTED, unchanged
 from ...support.harness_talk import opening

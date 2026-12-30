@@ -222,8 +222,9 @@ What `check` answers:
 
 ### Errors
 
-A driver raises the flow API's own errors, importable from `hmz.envdrivers`, so that a flow
-catches them as it catches every other environment's failure:
+A driver raises the errors of `hmz.envdrivers`. What a flow then catches is the error of
+`hmz.flows` of the same name, as for every other environment's failure. An error of `hmz.flows`
+itself is none of a driver's: raised by one, it reaches the flow as an `EnvError`.
 
 | Error | When |
 | --- | --- |
@@ -261,8 +262,8 @@ see [A driver that is a program](#a-driver-that-is-a-program).
   (`sandbox_driver`, not `driver`). hmz's own drivers, modules of hmz named whole, put nothing
   on it.
 - `dependencies` are installed with `uv pip install --target` into a site of the driver's own
-  under `~/.cache/hmz/envdrivers/<id>/`, once per set of requirements and Python. `uv` must be
-  on the daemon's `PATH`. `hmz driver env install` prepares them. If missing, they are
+  under `~/.cache/hmz/envdrivers/<id>/`, once per set of requirements and Python. Where the
+  daemon's `PATH` has no `uv`, the `pip` of the daemon's Python installs them. `hmz driver env install` prepares them. If missing, they are
   installed when the active package is first loaded.
 - One instance of your class lives in each such process, and every one of its methods is
   called on one event loop of hmz's, on a thread of its own: a lock or a subprocess your

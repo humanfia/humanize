@@ -5,6 +5,9 @@ type = "harness-driver"
 id = "kimi"
 name = "Kimi Code"
 description = "Moonshot AI's coding agent CLI, driven through the app server it serves itself from."
+# What its app server tells of a turn comes over. Installed as it is first driven, but where the
+# `kimi` extra of hmz has it already: kept in step with that extra of `hmz-drivers`.
+dependencies = ["websockets>=17.4,<18"]
 
 [driver]
 object = "hmz.harnessdrivers.builtin.kimi.kimi_driver:KimiDriver"

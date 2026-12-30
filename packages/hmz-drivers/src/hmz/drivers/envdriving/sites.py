@@ -1,18 +1,18 @@
 """Where what an env driver depends on is installed, and installing it there.
 
-What a driver's `dependencies` name is installed by `uv pip install --target` for the Python
-Humanize runs on, into `envdrivers/<id>/<digest>/site/` of the cache directory: the digest is
-of the requirements and the Python, so one set is installed once however many copies name it,
-and a changed set is installed beside the old one. It is installed beside that place and
-renamed into it, so that two installs at once never leave half of one. :func:`site` says
-where it is, for the process a driver is imported into to put on its path; :func:`prepared`
-installs it there where it is not yet.
+What a driver's `dependencies` name is installed by `uv pip install --target`, or by the `pip`
+of the Python Humanize runs on where there is no `uv`, for that Python, into
+`envdrivers/<id>/<digest>/site/` of the cache directory: the digest is of the requirements and
+the Python, so one set is installed once however many copies name it, and a changed set is
+installed beside the old one. It is installed beside that place and renamed into it, so that two
+installs at once never leave half of one. :func:`site` says where it is, for the process a driver
+is imported into to put on its path; :func:`prepared` installs it there where it is not yet.
 
 The same for a harness driver (:mod:`hmz.drivers.harnessdriving`), under `harnessdrivers/<id>/`
 instead. The manifest type determines the cache directory, so the two never share a site.
 
-What is to be fetched the author of a driver named, whoever named the driver: `uv` is told
-nothing by which a `git` it starts would sign in to whichever host asks (:func:`_told`).
+What is to be fetched the author of a driver named, whoever named the driver: the installer is
+told nothing by which a `git` it starts would sign in to whichever host asks (:func:`_told`).
 
 Apart from what copies packages into place, which is the daemon's, because what loads a
 driver asks only this of it.
@@ -118,14 +118,14 @@ def prepared(
       Its :func:`site`, there, or None for one that depends on nothing.
 
     Raises:
-      OSError: If one names a variable of the environment, `uv` is not there, or cannot
-        install them, or it was given up.
+      OSError: If one names a variable of the environment, there is neither `uv` nor `pip`,
+        the one there is cannot install them, or it was given up.
     """
     said = driver.manifest if isinstance(driver, Driver) else driver
     at = site(said)
     if at is None or at.is_dir():
         return at
-    # `uv` fills it in, and so tells whichever host the URL is of what it is set to.
+    # An installer may fill it in, and so tells whichever host the URL is of what it is set to.
     named = [one for one in said.dependencies if "${" in _url(one)]
     if named:
         raise OSError(
@@ -135,12 +135,13 @@ def prepared(
     # Most processes that ask where it is install nothing.
     import subprocess
 
-    uv = shutil.which("uv")
-    if uv is None:
+    installs = _installer()
+    if installs is None:
         raise OSError(
             f"{said.id} depends on {', '.join(map(shown, said.dependencies))}, and installing them "
-            "takes uv, which is not on PATH"
+            f"takes uv, which is not on PATH, or pip, which {sys.executable} does not have"
         )
+    installer, command = installs
     repositories = _repositories(said.dependencies)
     held = at.parent
     held.parent.mkdir(parents=True, exist_ok=True)
@@ -148,17 +149,7 @@ def prepared(
     try:
         try:
             done = _run(
-                [
-                    uv,
-                    "pip",
-                    "install",
-                    "--quiet",
-                    "--python",
-                    sys.executable,
-                    "--target",
-                    str(beside / at.name),
-                    *said.dependencies,
-                ],
+                [*command, "--target", str(beside / at.name), *said.dependencies],
                 held.parent,
                 given_up,
                 _told(repositories) if any(map(_url, said.dependencies)) else None,
@@ -170,7 +161,7 @@ def prepared(
         if done.returncode != 0:
             told = (done.stderr or done.stdout).strip().splitlines()
             raise OSError(
-                f"uv could not install what {said.id} depends on: "
+                f"{installer} could not install what {said.id} depends on: "
                 + (" ".join(told[-3:]) if told else f"exit {done.returncode}")
                 + _withheld(repositories)
             )
@@ -184,6 +175,24 @@ def prepared(
     finally:
         shutil.rmtree(beside, ignore_errors=True)
     return at
+
+
+def _installer() -> tuple[str, list[str]] | None:
+    """What installs a driver's dependencies, and its command up to where to; None for nothing."""
+    import importlib.util
+
+    if (uv := shutil.which("uv")) is not None:
+        return "uv", [uv, "pip", "install", "--quiet", "--python", sys.executable]
+    if importlib.util.find_spec("pip") is None:
+        return None
+    return "pip", [
+        *(sys.executable, "-Pm", "pip", "install", "--quiet"),
+        *("--disable-pip-version-check", "--no-input", "--no-cache-dir"),
+        # As `uv` leaves them: nothing is compiled beside what a driver depends on.
+        "--no-compile",
+        # Which a user may have set for every install, and by which it goes elsewhere or nowhere.
+        *("--no-user", "--root=/", "--prefix="),
+    ]
 
 
 def _url(dependency: str) -> str:
@@ -203,7 +212,7 @@ def _are_githubs(repositories: Sequence[str]) -> bool:
 
     def is_so(url: str) -> bool:
         host = urlsplit(url).hostname or ""
-        # `uv` reads a backslash as a `/`, which ends the host.
+        # An installer may read a backslash as a `/`, which ends the host.
         is_one = "\\" not in url
         return is_one and (host == "github.com" or host.endswith(".ghe.com"))
 

@@ -19,11 +19,11 @@ from hmz.coganchor import backends, controller, crossing, harnessed
 from hmz.coganchor import fence as coganchor_fence
 from hmz.drivers._internal.hello import Plugin
 from hmz.drivers._internal.peer import Cancelled
+from hmz.drivers._internal.wire import Fault
 from hmz.drivers.harnessdriving import params, placing
 from hmz.drivers.harnessdriving.asking import Machines
 from hmz.drivers.harnessdriving.served import Served
 from hmz.drivers.harnessdriving.turn import Turn
-from hmz.flows.wire import Fault
 
 from ...support.harness_owner import BUILTIN
 from ...support.harness_talk import homed, opening

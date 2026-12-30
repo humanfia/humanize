@@ -53,11 +53,16 @@ impl Chat {
         Self::started(home(), task)
     }
 
-    fn started(
+    fn started(home: (IsolatedEnv, DaemonGuard, RpcClient), task: &str) -> Self {
+        Self::started_with(home, "double/m:high", task)
+    }
+
+    fn started_with(
         (env, daemon, mut client): (IsolatedEnv, DaemonGuard, RpcClient),
+        agent: &str,
         task: &str,
     ) -> Self {
-        let given = json!({"workspace": env.workspace, "agent": "double/m:high", "task": task});
+        let given = json!({"workspace": env.workspace, "agent": agent, "task": task});
         let started = client.does("chat.start", given);
         let slot = json!({"workspace": env.workspace, "slot": started["slot"]});
         let sub = client.does("epic.attach", slot.clone())["sub"].clone();
@@ -348,6 +353,17 @@ const UNINSTALLED: &str = "the harness driver needs cannot be loaded: uv could n
 /// install them first with that.
 fn uninstallable(id: &str) -> (IsolatedEnv, DaemonGuard, RpcClient) {
     let env = IsolatedEnv::new();
+    let at = env.data.join("hmz/harnessdrivers").join(id);
+    uninstallable_at(env, id, &at, &INSTALLING)
+}
+
+/// The same with that driver at a directory, and refusing what is asked in some calls alone.
+fn uninstallable_at(
+    env: IsolatedEnv,
+    id: &str,
+    at: &Path,
+    refused: &[&str],
+) -> (IsolatedEnv, DaemonGuard, RpcClient) {
     let root = env.tmp.path().canonicalize().unwrap();
     let own = |name: &str| root.join("own").join(name);
     let said = json!({
@@ -366,15 +382,14 @@ fn uninstallable(id: &str) -> (IsolatedEnv, DaemonGuard, RpcClient) {
     let python = root.join("python");
     script(&python, &text);
 
-    let at = env.data.join("hmz/harnessdrivers").join(id);
-    std::fs::create_dir_all(&at).unwrap();
+    std::fs::create_dir_all(at).unwrap();
     let manifest = format!(
         "format = \"0\"\ntype = \"harness-driver\"\nid = \"{id}\"\nname = \"Needs\"\n\
          dependencies = [\"toy\"]\ndriver.object = \"the_driver:Driver\"\n"
     );
     std::fs::write(at.join("hmz.toml"), manifest).unwrap();
     let (_, alone) = UNINSTALLED.split_once(": ").unwrap();
-    let says: serde_json::Map<_, _> = INSTALLING
+    let says: serde_json::Map<_, _> = refused
         .iter()
         .map(|one| {
             // Asked only to install them, a host says of itself no more than why it could not.
@@ -479,6 +494,31 @@ fn req_daemon_016_an_install_that_fails_is_tried_once() {
         client.call("hosts.stop", slot);
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// REQ-DAEMON-016: one of Humanize's own is driven without what cannot be installed for it, and says
+/// itself what is missing.
+#[test]
+fn req_daemon_016_one_of_humanizes_own_goes_without_what_cannot_be_installed() {
+    let env = IsolatedEnv::new();
+    let root = env.tmp.path().canonicalize().unwrap();
+    let at = root.join("own/harnessdrivers/builtin/needs");
+    let (env, daemon, client) = uninstallable_at(env, "needs", &at, &["driver.prepare"]);
+    let says = at.join("says.json");
+    let mut said: Value = serde_json::from_slice(&std::fs::read(&says).unwrap()).unwrap();
+    said["agent.check"] = json!({"answer": {
+        "counting": "exact", "uncounted": "", "unheld": "",
+        "prediction": {"holder": "native", "why": ""},
+    }});
+    said["session.open"] = json!({"refuse": ["HarnessNotInstalled", "toy is not installed"]});
+    std::fs::write(&says, said.to_string()).unwrap();
+    let mut chat = Chat::started_with((env, daemon, client), "needs/m", "echo hello");
+    let ended = chat.until("end", |one| one["type"] == "ended");
+    assert_eq!(ended["why"], "HarnessNotInstalled: toy is not installed");
+    let heard = std::fs::read_to_string(at.join("heard")).unwrap();
+    let last = heard.lines().last().unwrap_or_default();
+    assert!(heard.contains("driver.prepare"), "{heard}");
+    assert!(last.ends_with("session.open"), "{heard}");
 }
 
 /// REQ-DAEMON-016: a start of an epic tries to install what its driver depends on in one process,

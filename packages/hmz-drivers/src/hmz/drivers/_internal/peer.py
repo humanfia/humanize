@@ -19,7 +19,7 @@ import threading
 from concurrent.futures import Future
 from typing import IO, TYPE_CHECKING, Any, Protocol, cast
 
-from hmz.flows.wire import (
+from hmz.drivers._internal.wire import (
     INTERNAL,
     INVALID_REQUEST,
     PARSE,
@@ -35,7 +35,7 @@ from hmz.flows.wire import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from hmz.flows.wire import Moved, Shape
+    from hmz.drivers._internal.wire import Moved, Shape
 
 __all__ = ["LONGEST", "Call", "Cancelled", "LostError", "Peer", "Serve"]
 

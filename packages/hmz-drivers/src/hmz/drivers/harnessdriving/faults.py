@@ -6,7 +6,7 @@ import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final
 
-from hmz.flows.wire import CONFLICT, INVALID_PARAMS, Fault
+from hmz.drivers._internal.wire import CONFLICT, INVALID_PARAMS, Fault
 
 if TYPE_CHECKING:
     import subprocess

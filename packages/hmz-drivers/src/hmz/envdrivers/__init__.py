@@ -40,11 +40,12 @@ A runtime -- the `<runtime>` after the `@` -- is one set of settings of a driver
 `runtimes.<driver>.<runtime>` and read as the driver's :class:`Config`, whose JSON Schema is
 the form the terminal interface and the page draw for it.
 
-The errors a driver raises are the flow API's own, so that a flow catches what a driver
-says it could not do as it catches every other environment's failure: :class:`ResourceUnmet`
-for a machine short of what the role asks, :class:`EnvUnavailable` for a machine that cannot
-be had, :class:`EnvConnectionError` for one that cannot be reached. Accounting what a runtime
-hands out between the runs sharing it is :mod:`hmz.envdrivers.sharing`'s.
+The errors a driver raises are written here, and what a flow catches is the one of `hmz.flows`
+of the same name: :class:`ResourceUnmet` for a machine short of what the role asks,
+:class:`EnvUnavailable` for a machine that cannot be had, :class:`EnvConnectionError` for one
+that cannot be reached. Importing this imports no other module of Humanize's.
+
+Accounting what a runtime hands out between the runs sharing it is :mod:`hmz.envdrivers.sharing`'s.
 """
 
 from __future__ import annotations
@@ -70,13 +71,6 @@ from pydantic.json_schema import (
     SkipJsonSchema,  # noqa: TC002 -- pydantic reads it at run time
 )
 
-from hmz.flows import (
-    EnvConnectionError,
-    EnvError,
-    EnvUnavailable,
-    ResourceUnmet,
-)
-
 __all__ = [
     "NEEDS",
     "CanAddress",
@@ -98,6 +92,23 @@ __all__ = [
     "Sink",
     "hints",
 ]
+
+
+class EnvError(Exception):
+    """An environment failed; itself for any failure no subclass names."""
+
+
+class EnvUnavailable(EnvError):  # noqa: N818 -- the name a flow knows it by
+    """The machine is gone, or the workdir does not exist."""
+
+
+class EnvConnectionError(EnvError, ConnectionError):
+    """The machine, or the platform it is on, cannot be reached."""
+
+
+class ResourceUnmet(Exception):  # noqa: N818 -- the name a flow knows it by
+    """The machine has not left what was asked of it. No `EnvError`."""
+
 
 #: What a role may need of a machine besides amounts, each a word of :attr:`OpenRequest.needs`.
 #: `ptrace`: its processes may trace each other -- what a harness supervised there needs to

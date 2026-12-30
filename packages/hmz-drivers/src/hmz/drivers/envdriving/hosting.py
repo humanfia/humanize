@@ -17,10 +17,10 @@ loop.
 Cancelling an ask cancels the driver's own coroutine on that loop and waits for it to stop; a
 machine that came up regardless is closed first. A line of progress the driver reports while it
 opens a machine is handed to the callback the ask gave, on the host's thread. What the driver
-raises of the flow API's errors (:class:`~hmz.flows.EnvError`,
-:class:`~hmz.flows.ResourceUnmet`) is raised to the caller as it is; anything else as an
-:class:`~hmz.flows.EnvError` saying what it was; a driver that cannot be loaded or made as
-:class:`~hmz.flows.EnvUnavailable`.
+raises of the errors of :mod:`hmz.envdrivers` (:class:`~hmz.envdrivers.EnvError`,
+:class:`~hmz.envdrivers.ResourceUnmet`) is raised to the caller as it is; anything else as an
+:class:`~hmz.envdrivers.EnvError` saying what it was; a driver that cannot be loaded or made as
+:class:`~hmz.envdrivers.EnvUnavailable`.
 """
 
 from __future__ import annotations
@@ -45,13 +45,14 @@ from hmz.envdrivers import (
     CanSweep,
     Check,
     Config,
+    EnvError,
+    EnvUnavailable,
     OpenRequest,
     Sandbox,
 )
 from hmz.envdrivers._leaving import LeftUpError
 from hmz.envdrivers._threads import to_its_end
 from hmz.envdrivers.bridge import BRIDGED, target
-from hmz.flows import EnvError, EnvUnavailable
 
 from .failing import failed, worded
 from .keeping import Kept
@@ -292,7 +293,7 @@ class Host:
           given_up: Undoes, on the host's loop, what a call that was cancelled did.
 
         Raises:
-          EnvError: The flow API's error the driver raised, an `EnvError` saying what else it
+          EnvError: The `EnvError` the driver raised, an `EnvError` saying what else it
             raised, or `EnvUnavailable` for a driver that cannot be loaded.
           ResourceUnmet: Likewise.
         """

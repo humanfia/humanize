@@ -16,9 +16,9 @@ import pytest
 from hmz.coganchor import AnchorConfig, backends
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.peer import Cancelled
+from hmz.drivers._internal.wire import Fault
 from hmz.drivers.harnessdriving import asking
 from hmz.drivers.harnessdriving.asking import Machines
-from hmz.flows.wire import Fault
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

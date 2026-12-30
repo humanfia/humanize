@@ -22,11 +22,13 @@ def _script() -> ModuleType:
     return module
 
 
-def test_every_copy_of_the_shapes_is_its_contracts() -> None:
+def test_every_copy_is_what_it_is_written_from() -> None:
     script = _script()
 
+    # The shapes of each contract, and the codec that the processes of drivers hold their own of.
+    assert len(script.copies()) == 3
     assert script.stale() == [], (
-        "a contract's shapes are stale: "
+        "a copy of a contract's shapes, or of the codec, is stale: "
         "run `uv run python packages/hmz-flowrt/scripts/wire_shapes.py`"
     )
     assert script.main(["wire_shapes.py", "--check"]) == 0

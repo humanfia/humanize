@@ -7,8 +7,7 @@ import contextlib
 from collections import Counter
 from typing import TYPE_CHECKING
 
-from hmz.flows import EnvConnectionError
-
+from . import EnvConnectionError
 from ._threads import over
 
 if TYPE_CHECKING:

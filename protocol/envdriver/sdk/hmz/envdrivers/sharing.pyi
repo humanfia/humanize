@@ -13,7 +13,7 @@ did, the process `labels` is called in itself. That is the process whose run bro
 machine up: a machine whose `PID` is gone was left by a run that is gone. A driver that marks
 a machine itself takes `PID` from `labels`, never from `os.getpid()`.
 
-Importing it imports no hmz module but `hmz.flows`. `__all__` lists exactly the names
+Importing it imports no hmz module but `hmz.envdrivers`. `__all__` lists exactly the names
 below.
 """
 
@@ -125,7 +125,7 @@ def shared(
     <the first asked.gpus free GPUs of has.gpus>)`.
 
     Raises:
-        hmz.flows.ResourceUnmet: When `has.machines` is reached, or CPUs, memory, GPUs or
+        hmz.envdrivers.ResourceUnmet: When `has.machines` is reached, or CPUs, memory, GPUs or
             the memory of each GPU are short. The message joins with `"; "` one clause
             per shortage, each naming `where`, `role` and the amounts, and, where
             allocations hold it, `(<what> held by <name>[, pid <PID> on <HOST>]; ...)`.

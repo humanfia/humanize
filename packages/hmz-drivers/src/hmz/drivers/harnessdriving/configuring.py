@@ -23,7 +23,6 @@ if TYPE_CHECKING:
     from hmz.coganchor.prices import Listing
     from hmz.coganchor.profile import Profile
     from hmz.drivers._internal.peer import Cancelled
-    from hmz.flows import Permission
 
     from . import params
     from .placing import Placement
@@ -122,7 +121,7 @@ class Agent:
 
     def settled(
         self,
-        permission: Permission,
+        permission: params.Permission,
         placement: Placement,
         hung: frozenset[str],
         machine: MachineConfig | None,

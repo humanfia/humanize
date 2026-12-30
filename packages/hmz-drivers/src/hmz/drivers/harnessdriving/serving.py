@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 from hmz.coganchor.providers import lent
 from hmz.drivers import _internal
 from hmz.drivers._internal.peer import Cancelled
-from hmz.flows.wire import METHOD_NOT_FOUND, Fault, Shapes, named
+from hmz.drivers._internal.wire import METHOD_NOT_FOUND, Fault, Shapes, named
 
 from .faults import (
     conflict,
@@ -136,7 +136,7 @@ class Harness:
         shape = says()
 
         def answered(asked: Any) -> dict[str, Any]:
-            self._served.readies(call.cancelled)
+            self._served.knows(call.cancelled)
             return waited(lambda: dict(does(asked, call.cancelled)), call.cancelled)
 
         self._runs(call, shape, answered)
