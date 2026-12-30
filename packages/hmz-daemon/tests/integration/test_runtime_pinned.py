@@ -281,7 +281,10 @@ def test_a_flowverse_is_fetched_again_at_the_branch_it_was_added_at(
         added = verses.add(f"git+{flowverse.url}@{name}", verse)
         assert verses.standing(added.at) == branch
         assert fetched(verse) == branch
-        assert fetched(verse) == flowverse.refers(f"refs/heads/{name}")
+        flowverse.is_a_flowverse()  # Another commit to be at, made in the same second or not.
+        moved = flowverse.refers(f"refs/heads/{name}")
+        assert moved != branch
+        assert fetched(verse) == moved
 
 
 @pytest.mark.parametrize("annotated", [True, False])
