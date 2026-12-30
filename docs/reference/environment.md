@@ -331,6 +331,13 @@ litellm
 
 `litellm` is a model called from Humanize's own process, not a CLI: nothing is stripped, and the account's key, address and other answers are passed with each call instead. An account's key is sent alone: `OPENAI_ORGANIZATION`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`, `OPENAI_CUSTOM_HEADERS`, `AZURE_OPENAI_AD_TOKEN` and an Azure sign-in (`AZURE_CLIENT_ID`, `AZURE_USERNAME`, `AZURE_PASSWORD`) are not used under one. Nor is an exported address: `AWS_BEDROCK_RUNTIME_ENDPOINT` and `VERTEXAI_API_BASE` apply to a turn without an account alone, as an account made by the methods `bedrock` and `vertex` has no field for an address.
 
+`USE_LITELLM_PROXY` at `true` has LiteLLM call every provider as if it were a LiteLLM proxy. A turn under an account with a key still goes to that account's own address with that key alone. Two kinds of turn fail before anything is sent, with an error that names the variable, because LiteLLM would mix the account with the proxy that `LITELLM_PROXY_API_BASE` and `LITELLM_PROXY_API_KEY` name:
+
+- a turn under an account made by the method `bedrock` or `vertex`, which has no key;
+- a turn on a model that LiteLLM then calls through OpenAI's Responses API, such as `o3-pro` under an `azure` account.
+
+Unset `USE_LITELLM_PROXY` to run them, or use no account to go through that proxy.
+
 A `litellm` turn calls an endpoint on this machine, such as `http://127.0.0.1:8000/v1`, directly, past the proxy `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY` names. While one of them names a SOCKS proxy, LiteLLM itself does not load unless the `socksio` package is installed.
 
 ## Set by Humanize

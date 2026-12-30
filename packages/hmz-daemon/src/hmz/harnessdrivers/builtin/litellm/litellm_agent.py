@@ -489,8 +489,8 @@ class LiteLLMSession(SessionBase):
           model: The model the turn is sent to.
 
         Raises:
-          Failed: For an account made some way this backend does not offer, or one that lacks
-            an answer its way asks for.
+          Failed: For an account made some way this backend does not offer, one that lacks an
+            answer its way asks for, or one litellm would mix with its proxy.
         """
         provider = self._agent.provider
         if provider is None:
@@ -752,15 +752,22 @@ def _alone(model: str, said: Mapping[str, str]) -> dict[str, object]:
 
     Returns:
       The parameter it is handed as; nothing for a provider litellm calls without such a client.
+
+    Raises:
+      ValueError: Where litellm calls every provider as a proxy of its own, for a turn it would
+        send with that proxy's key, or to its address.
     """
     prefix, _, served = model.partition("/")
     module = importlib.import_module("litellm")
-    if (
-        said.get("api_base")
-        and said.get("api_key")
-        and module.LiteLLMProxyChatConfig.should_use_litellm_proxy_by_default()
-    ):
-        # Every provider is called as a proxy of litellm's is then, at the address given.
+    if module.LiteLLMProxyChatConfig.should_use_litellm_proxy_by_default():
+        # At the address and with the key given: an account that signs in without a key has the
+        # proxy's put in its place, and the Responses API is called with the proxy's own two.
+        if not said.get("api_key") or _responding(module, model):
+            raise ValueError(
+                "USE_LITELLM_PROXY has litellm call every provider as a proxy of its own, and "
+                f"{model} would not go to this account's provider with this account's sign-in "
+                "alone; unset it, or use no account"
+            )
         prefix = "openai"
     if prefix not in {"openai", "azure"}:
         return {}
@@ -793,6 +800,15 @@ def _alone(model: str, said: Mapping[str, str]) -> dict[str, object]:
     wire = common.BaseOpenAILLM._get_sync_http_client()
     alone = type(kind, (made,), held)
     return {"client": alone(api_key=said["api_key"], http_client=wire, **where)}
+
+
+def _responding(module: ModuleType, model: str) -> bool:
+    """Whether litellm calls a model through OpenAI's Responses API, as a proxy of its own."""
+    try:
+        known = module.get_model_info(model, custom_llm_provider="litellm_proxy")
+    except Exception:  # noqa: BLE001 -- how litellm says that it does not know the model
+        return False
+    return known.get("mode") == "responses"
 
 
 def _unless_wedged(session: LiteLLMSession, model: str) -> None:

@@ -22,6 +22,7 @@ from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )
+from hmz.harnessdrivers.engine import backends
 from tests.support.litellm_calls import KEY, agent, refusing
 
 if TYPE_CHECKING:
@@ -205,6 +206,66 @@ def test_a_key_goes_alone_where_litellm_calls_all_as_its_proxy(
     _takes(agent(monkeypatch, way, model))
 
     _goes_alone(sent)
+
+
+#: A model of each kind litellm calls apart, of the ways that give litellm no key to send.
+KEYLESS = [
+    ("vertex", "gemini-2.5-flash"),
+    ("vertex", "1234567890"),
+    ("vertex", "claude-sonnet-4-5"),
+    ("vertex", "zai-org/glm-5-maas"),
+    ("vertex", "openai/1234567890"),
+    *(("bedrock", model) for model in (*RUNTIME, *MANTLE, CORE)),
+    ("bedrock", "claude_platform/claude-sonnet-4-5"),
+    ("bedrock", "agent/ABC/DEF"),
+    ("bedrock", "responses/openai.gpt-5"),
+]
+
+#: Models litellm calls through OpenAI's Responses API, where it takes a proxy's address and key
+#: from its variables, whatever the call names.
+RESPONDING = [
+    ("azure", "o3-pro"),
+    ("azure", "gpt-5-pro-2025-10-06"),
+    ("xai-key", "grok-4.20-multi-agent"),
+]
+
+
+def test_every_way_with_no_key_is_looked_at() -> None:
+    assert {way for way, _ in KEYLESS} == {
+        one.name
+        for one in backends.LITELLM_WAYS
+        if not any(asked.secret for asked in one.asks)
+    }
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        ("LITELLM_PROXY_API_BASE", "LITELLM_PROXY_API_KEY"),
+        ("LITELLM_PROXY_API_KEY",),
+        ("LITELLM_PROXY_API_BASE",),
+    ],
+    ids="+".join,
+)
+@pytest.mark.parametrize(("way", "model"), [*KEYLESS, *RESPONDING])
+def test_nothing_is_sent_where_litellm_would_mix_its_proxy_with_an_account(
+    monkeypatch: pytest.MonkeyPatch,
+    sent: list[httpx.Request],
+    google: Path,
+    way: str,
+    model: str,
+    named: tuple[str, ...],
+) -> None:
+    """Neither the proxy's key to the account's provider, nor the account's to the proxy."""
+    del google
+    monkeypatch.setenv("USE_LITELLM_PROXY", "true")
+    for name in named:
+        monkeypatch.setenv(name, f"https://{OTHER}.example/{name}")
+
+    said = _takes(agent(monkeypatch, way, model))
+
+    assert sent == []
+    assert "USE_LITELLM_PROXY" in said
 
 
 def _goes_alone(sent: list[httpx.Request]) -> None:
