@@ -231,23 +231,6 @@ def test_v2_missing_session_is_not_created(current: Standins) -> None:
     assert current.said() == ["first"]
 
 
-@pytest.mark.parametrize("version", ["", "sideways"])
-def test_a_chat_is_offered_commands_while_the_version_cannot_be_read(
-    current: Standins, version: str
-) -> None:
-    """REQ-HRNDRV-008 REQ-HRNDRV-019: a chat asks for them outside any turn."""
-    (current.bin / "opencode.version").write_text(version)
-    session = OpencodeAgent(OpencodeAgentConfig(model="vendor/m", effort="")).new()
-    assert [one.sigil + one.name for one in session.natives()] == [
-        "/init",
-        "/review",
-        "@",
-    ]
-    # Nor is that kept: once the version can be read, what that CLI takes is listed.
-    (current.bin / "opencode.version").write_text("opencode v2.6.7")
-    assert [one.sigil for one in session.natives()] == ["@"]
-
-
 @pytest.mark.parametrize("there", [False, True], ids=["gone", "not a program"])
 def test_an_opencode_that_is_not_installed_is_said_to_be_missing(
     current: Standins, *, there: bool

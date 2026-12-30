@@ -521,15 +521,13 @@ def test_an_opencode_that_cannot_be_asked_fails_the_turn_and_not_the_chat(
             owner, work, agent=agent(harness="opencode", model="vendor/m", effort="")
         )
 
-        def offered() -> list[str]:
-            listed = owner.call("session.natives", session_id="s1")["commands"]
-            return [one["sigil"] + one["name"] for one in listed]
-
-        assert offered() == ["/init", "/review", "@"]
+        # Refused, not answered with the built-ins alone: what the owner had listed then stands.
+        asked = owner.refused("session.natives", session_id="s1")
         broken = talk.start(prompt="not sent").refused()
         program.unlink()
-        assert offered() == ["/init", "/review", "@"]
+        owner.refused("session.natives", session_id="s1")
         gone = talk.start(prompt="not sent").refused()
+    assert "disk full" in str(asked)
     assert broken.data["returncode"] == 3
     assert "disk full" in str(broken)
     assert (gone.kind, gone.data["fault"]) == ("HarnessNotInstalled", "missing")

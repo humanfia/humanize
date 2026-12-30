@@ -402,17 +402,7 @@ class OpencodeSession(CommandSessionBase):
         with self._listing:
             if self._natives is not None:
                 return list(self._natives)
-            try:
-                listed, whole = self._listed()
-            except (OSError, ValueError, Failed):
-                # The version could not be read. A chat asks for this outside any turn: what
-                # is wrong is the turn's own to say.
-                return [
-                    *(NativeCommand("/", *one, "call") for one in self.builtins),
-                    NativeCommand(
-                        "@", "", "A file or directory, attached to the turn", "call"
-                    ),
-                ]
+            listed, whole = self._listed()
             if whole:
                 # Kept only once both listings answered: a catalog of the built-ins alone
                 # would have the chat refuse every configured command for good.
