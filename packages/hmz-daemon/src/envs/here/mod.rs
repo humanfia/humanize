@@ -77,7 +77,7 @@ async fn aside<T: Send + 'static>(
     done.map_err(Trouble::from)
 }
 
-fn is_program(path: &Path) -> bool {
+pub(crate) fn is_program(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     let there = path.metadata();
     there.is_ok_and(|one| one.is_file() && one.permissions().mode() & 0o111 != 0)

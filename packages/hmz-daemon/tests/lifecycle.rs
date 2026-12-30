@@ -811,37 +811,36 @@ fn req_daemon_027_it_waits_for_its_first_client() {
     local(&other).does("hosts.list", json!({}));
 }
 
-/// A Python that says the release of hmz installed is the one in a file beside it.
-fn python(env: &IsolatedEnv) -> (PathBuf, PathBuf) {
-    let (at, release) = (
-        env.tmp.path().join("python3"),
-        env.tmp.path().join("release"),
-    );
+/// A Python that has both packages.
+fn python(env: &IsolatedEnv) -> PathBuf {
+    let at = env.tmp.path().join("python3");
     let answer = json!({
         "hmz.flows": "/x", "hmz.drivers": "/x", "hmz.harnessdrivers": "/x", "hmz.envdrivers": "/x",
         "version": "3.12.0", "implementation": "cpython", "platform": "linux-x86_64",
     });
-    let text = format!(
-        "case \"$2\" in\n*find_spec*) echo '{answer}' ;;\n\
-         *version*) cat '{}' ;;\nesac\n",
-        release.display()
-    );
-    script(&at, &text);
-    (at, release)
+    script(&at, &format!("echo '{answer}'"));
+    at
 }
 
-/// REQ-DAEMON-027: with a runner it stays, until a later release than its own is installed; then
-/// it goes and leaves the runner, which the next daemon takes on.
+/// REQ-DAEMON-027: with a runner it stays, until there is an `hmz-daemon` of a later release than its
+/// own among the programs; then it goes and leaves the runner, which the next daemon takes on.
 #[test]
 fn req_daemon_027_it_makes_way_for_a_later_release() {
     let workspace = |env: &IsolatedEnv| json!({"workspace": env.workspace.to_string_lossy()});
-    for (release, goes) in [("0.0.0\n", false), ("0.0.1rc1\n", true), ("no\n", false)] {
+    let (daemon, other) = ("hmz-daemon", "hmz-connector");
+    for (release, program, goes) in [
+        ("0.0.0", daemon, false),
+        ("0.0.1rc1", daemon, true),
+        ("0.0.1", other, false),
+        ("no", daemon, false),
+    ] {
         let env = IsolatedEnv::new();
-        let (python, says) = python(&env);
-        std::fs::write(&says, release).unwrap();
-        let daemon = Detached::start(&env, |command| {
-            command.env("HMZ_PYTHON", &python);
-        });
+        let programs = env.data.join("hmz/programs");
+        script(&programs.join(release).join(program), "exit 1");
+        // What is no program is none, whatever it is called.
+        std::fs::create_dir_all(programs.join("0.0.2").join(daemon)).unwrap();
+        std::fs::write(programs.join("0.0.3"), "").unwrap();
+        let daemon = Detached::start(&env, |_| ());
         let mut client = local(&env);
         client.does("hosts.open", workspace(&env));
         let held = client.does("hosts.list", json!({}));
@@ -851,7 +850,7 @@ fn req_daemon_027_it_makes_way_for_a_later_release() {
             eventually("it makes way", 30, || !runs(daemon.pid));
         } else {
             std::thread::sleep(Duration::from_secs(4));
-            assert!(runs(daemon.pid), "{release}");
+            assert!(runs(daemon.pid), "{release} {program}");
         }
         assert!(runs(runner), "its runner went with it");
         // The next one, or the same, holds it.
@@ -872,8 +871,7 @@ fn req_daemon_018_the_python_beside_the_hmz_on_path() {
     let at = |name: &str| env.tmp.path().join(name);
     std::fs::create_dir_all(at("tool/bin")).unwrap();
     std::fs::create_dir(at("bin")).unwrap();
-    let (stub, release) = python(&env);
-    std::fs::write(release, "0.0.0").unwrap();
+    let stub = python(&env);
     std::fs::rename(stub, at("tool/bin/python3")).unwrap();
     script(&at("tool/bin/hmz"), "");
     std::os::unix::fs::symlink(at("tool/bin/hmz"), at("bin/hmz")).unwrap();
@@ -898,8 +896,7 @@ fn req_daemon_018_the_python_beside_the_hmz_on_path() {
 #[test]
 fn req_daemon_057_a_runner_is_told_of_a_python_as_one_filled_in() {
     let env = IsolatedEnv::new();
-    let (stub, release) = python(&env);
-    std::fs::write(release, "0.0.0").unwrap();
+    let stub = python(&env);
     let (named, found) = (env.tmp.path().join("named"), env.tmp.path().join("found"));
     for one in [&named, &found] {
         common::pythons::copied(&stub, one);
@@ -1085,7 +1082,7 @@ fn req_daemon_015_usage_errors_touch_nothing() {
     let bad: &[&[&str]] = &[
         &[],
         &["--unknown-flag"],
-        &["serve"],
+        &["serve", "--listen", "tcp://127.0.0.1"],
         &["run", "--listen", "tcp://127.0.0.1:1"],
         &["daemon", "--ready-fd", "x"],
         &["daemon", "--ready-fd", "99"],

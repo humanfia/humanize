@@ -129,19 +129,20 @@ pub fn look(sent: &Value, held: &Value) -> Result<Value, RpcError> {
     Ok(Value::Object(now))
 }
 
-/// The listeners sent: each `tcp://<address>:<port>` or `p2p`.
-pub fn listen(sent: &Value) -> Result<Value, RpcError> {
+/// Whether text names a listener: `tcp://<address>:<port>` or `p2p`.
+pub fn is_listener(one: &str) -> bool {
     static LISTENER: LazyLock<Regex> = LazyLock::new(|| {
         let of = r"^tcp://(?:\[[0-9A-Fa-f:.]+\]|[^\[\]/:?#@\s]+):([0-9]{1,5})$";
         Regex::new(of).expect("a pattern")
     });
-    let port = |one: &str| {
-        LISTENER
-            .captures(one)
-            .and_then(|found| found[1].parse::<u16>().ok())
-    };
+    let port = || LISTENER.captures(one)?[1].parse::<u16>().ok();
+    one == "p2p" || port().is_some()
+}
+
+/// The listeners sent.
+pub fn listen(sent: &Value) -> Result<Value, RpcError> {
     for one in sent.as_array().into_iter().flatten() {
-        if one != "p2p" && one.as_str().and_then(port).is_none() {
+        if !one.as_str().is_some_and(is_listener) {
             return Err(refused(format!("{} is not a listener.", said(one))));
         }
     }

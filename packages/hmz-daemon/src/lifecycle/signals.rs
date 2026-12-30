@@ -32,6 +32,16 @@ pub fn keeps() {
     }
 }
 
+/// The same for `serve`, which an interrupt stops however it was started, and whose connectors
+/// ignore a hangup as it does itself.
+pub fn keeps_serving() {
+    // SAFETY: nothing but which signal is ignored.
+    unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL) };
+    keeps();
+    // SAFETY: as above.
+    unsafe { libc::signal(libc::SIGHUP, libc::SIG_IGN) };
+}
+
 pub fn ignores_interrupts() -> bool {
     // SAFETY: a query into a struct of this frame, for which all zeros is a value.
     unsafe {
