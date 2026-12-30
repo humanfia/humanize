@@ -1,4 +1,4 @@
-"""Public boundary types shared by `hmz-coganchor` with its callers."""
+"""Public boundary types shared by `hmz-drivers` with its callers."""
 
 from __future__ import annotations
 

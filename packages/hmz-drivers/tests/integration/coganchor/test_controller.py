@@ -56,7 +56,7 @@ PATIENCE = 60
 
 #: The controller's methods, as prot states them.
 DOCUMENT = (
-    Path(__file__).resolve().parents[4] / "protocol" / "coganchor" / "openrpc.json"
+    Path(__file__).resolve().parents[5] / "protocol" / "coganchor" / "openrpc.json"
 )
 
 #: A mirrored session's agent is supervised by ptrace, which only Linux has, so a mirrored

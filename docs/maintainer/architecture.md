@@ -5,7 +5,7 @@ description: Find the part of the repository, the package under packages/, and t
 
 # Architecture
 
-Where a change goes: the parts of the repository, the 13 packages flat under `packages/`, the
+Where a change goes: the parts of the repository, the 12 packages flat under `packages/`, the
 layers of the Python ones and what each may import, and the files to visit for the two changes that cross
 many layers, a backend and a command. [Set up a checkout](setup.md) and [the checks](checks.md)
 have the rest.
@@ -15,13 +15,12 @@ have the rest.
 | Path | Holds |
 | --- | --- |
 | `protocol/` | The contract: every interface Humanize offers, each in the standard spec of its kind, and every effect each unit has on the outside, in `effects.yaml`; nothing about how it is built. Code follows it; a file of `protocol/` changes only when a maintainer asked for it |
-| `packages/` | All 13 packages, flat under `packages/`. Python, sharing the PEP 420 namespace `hmz`: `hmz`, `hmz-cli`, `hmz-tui`, `hmz-web`, `hmz-sdk-python` (PyPI `hmz-sdk`), `hmz-flowrt` and `hmz-drivers`. And `hmz-coganchor`, the Python that drivers are written with. Rust: `coganchor`, `hmz-daemon` and `hmz-connector`. And `hmz-sdk-javascript` (`@humanfia/hmz-sdk`) and `hmz-desktop` |
+| `packages/` | All 12 packages, flat under `packages/`. Python, sharing the PEP 420 namespace `hmz`: `hmz`, `hmz-cli`, `hmz-tui`, `hmz-web`, `hmz-sdk-python` (PyPI `hmz-sdk`), `hmz-flowrt` and `hmz-drivers`. Rust: `coganchor`, `hmz-daemon` and `hmz-connector`. And `hmz-sdk-javascript` (`@humanfia/hmz-sdk`) and `hmz-desktop` |
 | `packages/hmz-daemon/` | The daemon and its runner, as the one program `hmz-daemon` (`run`, `daemon`, `runner`). It serves every method of `protocol/daemon/openrpc.json`, which it embeds as it is built, on Unix sockets alone, and runs each flow and driver in a process of its own. The lines it speaks with its clients, its runners, flows and drivers are in `src/wire/`: JSON-RPC over NDJSON, and the messages of `protocol/{flow,envdriver,harnessdriver}`. A release has it on GitHub alone |
 | `packages/hmz-flowrt/` | What a Python flow imports, `hmz.flows`, and the worker that runs one, `python -m hmz.flows.worker` |
-| `packages/hmz-drivers/` | What a Python driver imports, `hmz.envdrivers` and `hmz.harnessdrivers`; every driver Humanize ships; and the process that runs one, apart from the daemon, `python -Pm hmz.drivers` |
+| `packages/hmz-drivers/` | What a Python driver imports, `hmz.envdrivers` and `hmz.harnessdrivers`; every driver Humanize ships; the process that runs one, apart from the daemon, `python -Pm hmz.drivers`; and `hmz.coganchor`, which drivers are written with and which starts the program `coganchor` and speaks to it |
 | `packages/hmz-connector/` | The program `hmz-connector` (`stdio`, `tcp`, `p2p`), which carries clients to the daemon from outside its machine |
 | `packages/coganchor/` | The program `coganchor` (`controller`, `node`, `cog`, `anchor`), which `hmz-daemon` reaches over `coganchor.sock` |
-| `packages/hmz-coganchor/` | The Python package `hmz.coganchor` that drivers are written with |
 | `packages/hmz-web/` | The web interface (`hmz web`): Python HTTP/WS bridge (`site.py`, `bridge.py`), its static frontend in `packages/hmz-web/src/hmz/web/static/` (also embedded by the desktop app), its JS tests in `packages/hmz-web/tests/`, and its third-party bundle build in `packages/hmz-web/vendor/` |
 | `packages/hmz-sdk-javascript/` | The standalone JavaScript/TypeScript RPC client, on npm as [`@humanfia/hmz-sdk`](releasing.md#npm) and nowhere else, with unit tests in `packages/hmz-sdk-javascript/tests/` |
 | `packages/hmz-desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on `packages/hmz-web/src/hmz/web/static/` beside the splash of `packages/hmz-desktop/ui/app`, and the pipes (`packages/hmz-desktop/src-tauri/`) that reach daemons by spawning `hmz connector stdio` |
@@ -30,7 +29,7 @@ have the rest.
 | `docs/` | The documentation site. pnpm installs what it, `packages/hmz-web/` and `packages/hmz-desktop/` need, each from a `pnpm-lock.yaml` of its own; the `package.json` of each names the pnpm, the same in all three |
 | `packages/*/scripts/` | What is run by hand or by a release for the package it is in, which does not ship it: `cli_reference.py` of `hmz-cli`, the CLI reference's writer; `wire_shapes.py` of `hmz-flowrt`, which writes what stands where in a contract's messages into the Python that speaks it; and those that build the installers of `hmz-desktop` |
 | `.github/scripts/` | What CI and a release run, and `protocol_versions.py`, protocol version sync, whose protocols are of no one package |
-| `pyproject.toml`, `uv.lock` | The uv workspace of the 8 PyPI packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree. Its `addopts` load `tests/support/suite.py`, and so `tests/support/{daemons,homes,unit,integration}.py`, for `packages/*/tests/` and `tests/` |
+| `pyproject.toml`, `uv.lock` | The uv workspace of the 7 PyPI packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree. Its `addopts` load `tests/support/suite.py`, and so `tests/support/{daemons,homes,unit,integration}.py`, for `packages/*/tests/` and `tests/` |
 
 Humanize ships no flow. Every flow lives in a repository of its own, listed in
 [humanfia/flowverse](https://github.com/humanfia/flowverse); the stand-ins the integration
@@ -225,7 +224,7 @@ this.
 
 ### The split
 
-Humanize ships as eight PyPI packages, the programs `hmz-daemon`, `coganchor` and
+Humanize ships as seven PyPI packages, the programs `hmz-daemon`, `coganchor` and
 `hmz-connector`, `@humanfia/hmz-sdk` and Humanize Desktop. Each goes out by one channel: the
 Python packages by PyPI, the JavaScript SDK by npm, and the programs and the desktop app by the
 GitHub release. No wheel carries a program. Installing `hmz` installs `hmz-cli` and what the daemon's flows and drivers
@@ -233,8 +232,9 @@ run on, `hmz-drivers` and `hmz-flowrt`. Its extras are `tui`, `web`, `dsh`, `kim
 `all`; `dsh`, `kimi` and `litellm` are what the driver of that harness needs, declared by
 `hmz-drivers` and handed on by `hmz`. `SPLIT` and `DEPENDS` in
 `tests/integration/test_core_layering.py` hold which distribution may import which:
-`hmz-drivers` imports `hmz-flowrt` and `hmz-coganchor`, `hmz-cli` imports `hmz-sdk`, and no
-other imports any. A command whose package is not installed exits `4` and says what to install.
+`hmz-drivers` imports `hmz-flowrt`, `hmz-cli` imports `hmz-sdk`, and no other imports any. They hold
+`hmz.coganchor`, which is in `hmz-drivers`, apart from the rest of it: it imports nothing else of
+`hmz`. A command whose package is not installed exits `4` and says what to install.
 
 | Distribution | Package directory | Ships |
 | --- | --- | --- |
@@ -244,8 +244,7 @@ other imports any. A command whose package is not installed exits `4` and says w
 | `hmz-web` | `packages/hmz-web/` | `web` and the page |
 | `hmz-sdk` | `packages/hmz-sdk-python/` | `sdk` |
 | `hmz-flowrt` | `packages/hmz-flowrt/` | `flows` |
-| `hmz-drivers` | `packages/hmz-drivers/` | `drivers`, `envdrivers`, `harnessdrivers`; and it depends on `dateparser`, which the daemon reads times with on the Python that has the drivers |
-| `hmz-coganchor` | `packages/hmz-coganchor/` | `coganchor`, in Python alone |
+| `hmz-drivers` | `packages/hmz-drivers/` | `drivers`, `envdrivers`, `harnessdrivers`, `coganchor`; and it depends on `dateparser`, which the daemon reads times with on the Python that has the drivers |
 | `hmz-daemon` | `packages/hmz-daemon/` | the `hmz-daemon` program, on GitHub Releases alone: an archive for each platform, with the `coganchor` program of every platform in it, as the daemon ships one to each machine it reaches |
 | `hmz-connector` | `packages/hmz-connector/` | the `hmz-connector` program, on GitHub Releases alone |
 

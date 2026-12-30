@@ -528,10 +528,10 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - packages: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web
+          - packages: hmz-flowrt hmz-sdk hmz-tui hmz-web
             after: ""
           - packages: hmz-cli hmz-drivers
-            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web
+            after: hmz-flowrt hmz-sdk hmz-tui hmz-web
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
@@ -670,7 +670,7 @@ jobs:
       matrix:
         include:
           - packages: hmz
-            after: hmz-flowrt hmz-coganchor hmz-sdk hmz-tui hmz-web hmz-cli hmz-drivers
+            after: hmz-flowrt hmz-sdk hmz-tui hmz-web hmz-cli hmz-drivers
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:

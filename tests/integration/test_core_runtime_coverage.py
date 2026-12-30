@@ -34,6 +34,12 @@ PROGRAMS = {
         "harnessdriver",
         "sdk",
     ),
+    # What drivers run on, ahead of the package it is in.
+    ROOT / "packages" / "hmz-drivers" / "src" / "hmz" / "coganchor": (
+        "coganchor",
+        "daemon",
+        "harnessdriver",
+    ),
     # The library and the driver host still hold code that only the daemon ran, such as
     # fetching the price list, which its manifest states.
     ROOT / "packages" / "hmz-drivers" / "src": (
@@ -57,11 +63,6 @@ PROGRAMS = {
     ),
     ROOT / "packages" / "hmz-web" / "src" / "hmz": ("web", "daemon", "connector"),
     ROOT / "packages" / "coganchor" / "src": ("coganchor",),
-    ROOT / "packages" / "hmz-coganchor" / "src": (
-        "coganchor",
-        "daemon",
-        "harnessdriver",
-    ),
     ROOT / "packages" / "hmz-desktop" / "src-tauri" / "src": ("desktop",),
 }
 SOURCES = tuple(PROGRAMS)

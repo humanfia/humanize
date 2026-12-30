@@ -53,7 +53,7 @@ struct Stores {
 
 static STORES: LazyLock<Stores> = LazyLock::new(|| {
     serde_json::from_str(include_str!(
-        "../../../hmz-coganchor/src/hmz/coganchor/fence/private.json"
+        "../../../hmz-drivers/src/hmz/coganchor/fence/private.json"
     ))
     .expect("the bundled list of private stores")
 });

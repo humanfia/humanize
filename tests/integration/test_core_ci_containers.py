@@ -87,7 +87,7 @@ def test_every_test_of_coganchor_runs_in_a_container(tmp_path: Path) -> None:
         tmp_path / "bin", cargo=cargo, docker=DOCKER, uv=uv, sudo=":", sysctl=":"
     )
     ran = subprocess.run(
-        ["bash", str(RUN_TASK), "run", "hmz-coganchor"],
+        ["bash", str(RUN_TASK), "run", "coganchor"],
         cwd=workspace,
         env={
             **os.environ,
@@ -122,13 +122,13 @@ def test_every_test_of_coganchor_runs_in_a_container(tmp_path: Path) -> None:
         _after(run, "--user") == ["0"] for run in rust
     ]
     python = [
-        next(one for one in run if one.startswith("packages/hmz-coganchor/tests/"))
+        next(one for one in run if one.startswith("packages/hmz-drivers/tests/"))
         for run in containers
         if "pytest" in run
     ]
     assert len(python) == len(containers) - len(rust)
     for suite in ("unit", "integration"):
-        assert f"packages/hmz-coganchor/tests/{suite}" in python
+        assert f"packages/hmz-drivers/tests/{suite}/coganchor" in python
 
 
 def test_a_container_has_what_the_fences_are_made_of(tmp_path: Path) -> None:

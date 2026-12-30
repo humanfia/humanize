@@ -56,7 +56,7 @@ UNWRITTEN = {
         "test_a_session_admitted_by_a_secret_has_a_terminal_only_where_the_setting_is_true",
     ),
     "fallbacks": (
-        "packages/hmz-coganchor/tests/unit/test_nous.py",
+        "packages/hmz-drivers/tests/unit/coganchor/test_nous.py",
         "test_the_old_fallbacks_are_read_as_then_and_dropped_at_the_next_write",
     ),
     "releases": (
@@ -96,7 +96,7 @@ UNWRITTEN = {
         "test_the_setting_connector_names_the_program_before_the_path_does",
     ),
     "coganchor": (
-        "packages/hmz-coganchor/tests/unit/test_binary.py",
+        "packages/hmz-drivers/tests/unit/coganchor/test_binary.py",
         "test_the_variable_chooses_a_file",
     ),
     "runtimes": (

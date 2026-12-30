@@ -627,8 +627,8 @@ class TestThePrograms:
             *(
                 {CLI: {PROGRAMS: _states(PACKED)}, package: {program: "a program"}}
                 for package in (
-                    f"hmz_coganchor-{PEP440}-py3-none-any.whl",
-                    f"hmz_coganchor-{PEP440}.tar.gz",
+                    f"hmz_drivers-{PEP440}-py3-none-any.whl",
+                    f"hmz_drivers-{PEP440}.tar.gz",
                 )
                 for program in (
                     "hmz/coganchor/bin/linux-x86_64/coganchor",

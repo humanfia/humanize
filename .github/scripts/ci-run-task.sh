@@ -84,7 +84,7 @@ task_static() {
     npx --yes "@asyncapi/cli@${ASYNCAPI_VERSION}" validate "$doc"
   done
 
-  for pkg in hmz hmz-flowrt hmz-coganchor hmz-drivers hmz-cli hmz-tui hmz-sdk hmz-web; do
+  for pkg in hmz hmz-flowrt hmz-drivers hmz-cli hmz-tui hmz-sdk hmz-web; do
     uv build --package "$pkg" --no-sources --out-dir "$_STATIC_DIST_DIR"
   done
 
@@ -247,7 +247,7 @@ task_pkg_coganchor() {
   PYTEST_XDIST_AUTO_NUM_WORKERS="$(pytest_workers)"
 
   if [[ "$run_unit" == true ]]; then
-    "$clean" --unfenced uv run --frozen --all-extras pytest packages/hmz-coganchor/tests/unit --durations=10
+    "$clean" --unfenced uv run --frozen --all-extras pytest packages/hmz-drivers/tests/unit/coganchor --durations=10
   fi
 
   if [[ "$run_int" == true ]]; then
@@ -257,15 +257,15 @@ task_pkg_coganchor() {
     if [[ -n "${_COGANCHOR_ORIG_USERNS:-}" ]]; then
       sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$_COGANCHOR_ORIG_USERNS" >/dev/null 2>&1 || true
     fi
-    "$clean" uv run --frozen --all-extras pytest packages/hmz-coganchor/tests/integration/test_fence_landlock.py
+    "$clean" uv run --frozen --all-extras pytest packages/hmz-drivers/tests/integration/coganchor/test_fence_landlock.py
 
     # Bubblewrap fences under Ubuntu's AppArmor profile for bubblewrap.
     HMZ_BUBBLEWRAP_REQUIRED=1 "$clean" uv run --frozen --all-extras pytest \
-      packages/hmz-coganchor/tests/integration/test_fence_bubblewrap.py \
+      packages/hmz-drivers/tests/integration/coganchor/test_fence_bubblewrap.py \
       --timeout-method=thread
 
     ensure_linux_userns_open
-    "$clean" uv run --frozen --all-extras pytest packages/hmz-coganchor/tests/integration \
+    "$clean" uv run --frozen --all-extras pytest packages/hmz-drivers/tests/integration/coganchor \
       --durations=25 --timeout-method=thread -o faulthandler_timeout=240
   fi
 }
@@ -411,6 +411,7 @@ goes_on_with_a_full_disk() {
   fi
 }
 
+# Every test but those of `hmz.coganchor`, which `coganchor` runs, on clean machines.
 task_pkg_drivers() {
   local run_unit="${RUN_UNIT:-true}"
   local run_int="${RUN_INT:-true}"
@@ -418,12 +419,14 @@ task_pkg_drivers() {
   PYTEST_XDIST_AUTO_NUM_WORKERS="$(pytest_workers)"
 
   if [[ "$run_unit" == true ]]; then
-    uv run --frozen --all-extras pytest packages/hmz-drivers/tests/unit --durations=10
+    uv run --frozen --all-extras pytest packages/hmz-drivers/tests/unit \
+      --ignore=packages/hmz-drivers/tests/unit/coganchor --durations=10
   fi
   if [[ "$run_int" == true ]]; then
     test -x target/debug/coganchor && test -x target/debug/hmz-connector && test -x target/debug/hmz-daemon
     ensure_linux_userns_open
     uv run --frozen --all-extras pytest packages/hmz-drivers/tests/integration \
+      --ignore=packages/hmz-drivers/tests/integration/coganchor \
       --durations=25 --timeout-method=thread -o faulthandler_timeout=240
   fi
 }
@@ -657,8 +660,8 @@ dispatch_task() {
     hmz-web-py) RUN_UNIT=true RUN_JS=false RUN_VENDOR=false task_pkg_web ;;
     hmz-sdk-javascript) task_pkg_sdk_javascript ;;
     hmz-connector) task_pkg_connector ;;
-    hmz-coganchor) task_pkg_coganchor ;;
-    hmz-coganchor-py) RUN_RUST=false RUN_UNIT=true RUN_INT=true task_pkg_coganchor ;;
+    coganchor) task_pkg_coganchor ;;
+    coganchor-py) RUN_RUST=false RUN_UNIT=true RUN_INT=true task_pkg_coganchor ;;
     hmz-daemon) task_pkg_daemon ;;
     hmz-daemon/alone) task_daemon_alone ;;
     hmz-daemon/differential) task_daemon_differential ;;

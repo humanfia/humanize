@@ -11,11 +11,11 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
     "hmz-flowrt",
-    "hmz-coganchor",
     # Not for a driver: `hmz-daemon`, which is no package of Python, reads the times a person
     # gives with it, on the Python that has the drivers.
     "dateparser>=1.4.3",
     "json5>=0.12",
+    "markdown-it-py>=4.2",
     "packaging>=26.2",
     "psutil>=7.2.2",
     "pydantic>=2.13.5",

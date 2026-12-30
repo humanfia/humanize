@@ -93,7 +93,7 @@ def release() -> str:
     import importlib.metadata
 
     try:
-        said = importlib.metadata.version("hmz-coganchor")
+        said = importlib.metadata.version("hmz-drivers")
     except importlib.metadata.PackageNotFoundError:
         return _UNRELEASED
     return re.sub(r"(?<=\d)b(?=\d+$)", "-beta.", said)

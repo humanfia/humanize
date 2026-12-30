@@ -18,7 +18,7 @@ from hmz.coganchor import binary
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-SCHEMAS = Path(__file__).resolve().parents[4] / "protocol" / "coganchor" / "schemas"
+SCHEMAS = Path(__file__).resolve().parents[5] / "protocol" / "coganchor" / "schemas"
 
 #: Each record, by whose it is: what starts that, and where its record is written.
 STARTED = {

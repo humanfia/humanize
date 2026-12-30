@@ -824,11 +824,33 @@ def test_coganchor_s_tests_run_when_the_machine_they_run_on_changed() -> None:
     for name in made_of:
         at = f"packages/coganchor/ci/{name}"
         assert (ROOT / at).is_file()
-        for suite in ("rust-hmz-coganchor", "unit-hmz-coganchor", "pkg-hmz-coganchor"):
+        for suite in ("rust-coganchor", "unit-hmz-drivers", "pkg-hmz-drivers"):
             assert any(one.fullmatch(at) for one in filters[suite]), f"{suite}: {at}"
     # The checkout's own uv and Python are what a container has, whichever of them it runs.
-    planned = PR_CHECK_PLAN.read_text().split('item("hmz-coganchor"; ', 1)[1]
+    planned = PR_CHECK_PLAN.read_text().split('item("coganchor"; ', 1)[1]
     assert "needs_uv: true" in planned.split("})", 1)[0]
+
+
+def test_what_the_drivers_check_leaves_out_is_what_coganchor_s_runs() -> None:
+    """The tests of `hmz.coganchor`, on whatever has the others of `hmz-drivers` run."""
+    run = CI_RUN_TASK.read_text()
+    left, ran = (
+        run.split(f"\n{task}() {{\n", 1)[1].split("\n}\n", 1)[0]
+        for task in ("task_pkg_drivers", "task_pkg_coganchor")
+    )
+    at = {
+        f"packages/hmz-drivers/tests/{kind}/coganchor"
+        for kind in ("unit", "integration")
+    }
+    assert {*re.findall(r"--ignore=(\S+)", left)} == at
+    assert at <= {*re.findall(r"pytest (\S+)", ran)}
+    assert all(any((ROOT / one).rglob("test_*.py")) for one in at)
+
+    plan = PR_CHECK_PLAN.read_text()
+    asked = 'hit("unit-hmz-drivers")', 'hit("debug-bins") or hit("pkg-hmz-drivers")'
+    for check in ("coganchor", "hmz-drivers"):
+        before = plan.split(f'item("{check}"; ', 1)[0].rsplit("\n    + ", 1)[1]
+        assert all(f"({one})" in before for one in asked), check
 
 
 @pytest.mark.parametrize(
@@ -1025,7 +1047,7 @@ def test_a_pull_request_reads_the_rust_that_main_compiled_and_keeps_none() -> No
         )
     )
     assert sorted(read) == [
-        "hmz-coganchor",
+        "coganchor",
         "hmz-connector",
         "hmz-daemon",
         "hmz-daemon/alone",
@@ -1163,8 +1185,6 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
         for t in tasks:
             if t == "hmz-web-py":
                 out.add("hmz-web")
-            elif t == "hmz-coganchor-py":
-                out.add("hmz-coganchor")
             elif t.startswith("hmz-"):
                 out.add(t)
         return out
@@ -1199,6 +1219,7 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     for required in (
         "static",
         "docs",
+        "coganchor",
         "hmz-connector",
         "hmz-sdk-javascript",
         "runtime/linux-landlock",
@@ -1236,7 +1257,7 @@ def test_full_check_runtimes_cover_every_package_topic_and_platform() -> None:
     alone = {rt["id"]: rt["tasks"][: rt["alone"]] for rt in runtimes if "alone" in rt}
     assert alone == {
         # They build programs in place of those that others run, or write to the checkout.
-        "ubuntu-0": ["hmz-connector", "hmz-coganchor", "hmz-web"],
+        "ubuntu-0": ["hmz-connector", "coganchor", "hmz-web"],
         "ubuntu-1": ["hmz-daemon/alone", "hmz-daemon"],
         "macos-0": ["runtime/macos-build"],
     }

@@ -35,7 +35,6 @@ ROOT = Path(__file__).resolve().parents[2]
 PACKAGES = {
     "coganchor": ("coganchor",),
     "hmz-cli": ("cli", "tui", "web"),
-    "hmz-coganchor": ("coganchor",),
     "hmz-connector": ("connector",),
     "hmz-daemon": ("daemon",),
     "hmz-desktop": ("desktop",),
@@ -46,20 +45,24 @@ PACKAGES = {
     "hmz-web": ("web",),
 }
 
+#: The parts of a package held to other units than the rest of it: `hmz.coganchor` starts the
+#: program `coganchor` and speaks to it.
+PARTS = {"packages/hmz-drivers/src/hmz/coganchor/": ("coganchor",)}
+
 #: The modules of a package that run in a program of another's, by the units that judge them.
 #: `hmz.coganchor.litellm_params` answers for the litellm harness driver, in its process; nothing
-#: of hmz-coganchor itself imports it.
+#: of `hmz.coganchor` itself imports it.
 ELSEWHERE = {
-    "packages/hmz-coganchor/src/hmz/coganchor/litellm_params.py": ("harnessdriver",),
+    "packages/hmz-drivers/src/hmz/coganchor/litellm_params.py": ("harnessdriver",),
 }
 
 #: The functions that ask an environment that is no process's own, but what a turn of an account
 #: is to run under, handed in. What they ask it for are the account's variables, which
 #: `protocol/harnessdriver/effects.yaml` gives as `{account:variables}`.
 HANDED = {
-    "packages/hmz-coganchor/src/hmz/coganchor/backends.py": ("reachable",),
-    "packages/hmz-coganchor/src/hmz/coganchor/homes.py": ("real",),
-    "packages/hmz-coganchor/src/hmz/coganchor/models.py": ("_pointed", "_secret"),
+    "packages/hmz-drivers/src/hmz/coganchor/backends.py": ("reachable",),
+    "packages/hmz-drivers/src/hmz/coganchor/homes.py": ("real",),
+    "packages/hmz-drivers/src/hmz/coganchor/models.py": ("_pointed", "_secret"),
 }
 
 #: The variables that only some functions of a module read, which the packages hold a copy of
@@ -500,6 +503,7 @@ def _undeclared(package: str, *, handed: bool = False) -> frozenset[tuple[str, s
     written: dict[str, set[str]] = {}
     for unit in {
         *PACKAGES[package],
+        *(one for units in PARTS.values() for one in units),
         *(one for units in ELSEWHERE.values() for one in units),
     }:
         manifest = yaml.safe_load(
@@ -511,7 +515,8 @@ def _undeclared(package: str, *, handed: bool = False) -> frozenset[tuple[str, s
     passed = {} if handed else {ROOT / at: one for at, one in HANDED.items()}
     for path, held in named([*sources(package)], passed):
         at = path.relative_to(ROOT).as_posix()
-        units = ELSEWHERE.get(at, PACKAGES[package])
+        part = (units for under, units in PARTS.items() if at.startswith(under))
+        units = ELSEWHERE.get(at) or next(part, PACKAGES[package])
         told = TOLD.get(at, {})
         reads, sets = (
             {name for one in names for name in told.get(one, (one,))}
@@ -600,7 +605,11 @@ def test_a_module_that_runs_in_a_program_of_another_package_runs_in_none_of_its_
     for at in ELSEWHERE:
         path = ROOT / at
         package = path.relative_to(ROOT / "packages").parts[0]
-        for one in sources(package):
+        # Of the part that it is in, where that is held apart from the package's others.
+        within = next((ROOT / under for under in PARTS if at.startswith(under)), ROOT)
+        beside = [one for one in sources(package) if one.is_relative_to(within)]
+        assert path in beside
+        for one in beside:
             assert one == path or path.stem not in one.read_text(), one
 
 

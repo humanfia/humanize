@@ -405,7 +405,7 @@ _REACH = {
     # What `ssh` is given to run there, escaped.
     '$(printf %b "$0")': "",
 }
-_COGANCHOR = "packages/hmz-coganchor/src/hmz/coganchor"
+_COGANCHOR = "packages/hmz-drivers/src/hmz/coganchor"
 _ENVS = "packages/hmz-daemon/src/envs"
 _DESK = "packages/hmz-daemon/src/desk"
 _DRIVERS = "packages/hmz-drivers/src/hmz"

@@ -21,10 +21,10 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def installed(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], None]]:
-    """Has `hmz-coganchor` be installed at a version, as its package says it."""
+    """Has `hmz-drivers` be installed at a version, as its package says it."""
 
     def at(version: str) -> None:
-        said = {"hmz-coganchor": version}
+        said = {"hmz-drivers": version}
         monkeypatch.setattr(importlib.metadata, "version", said.__getitem__)
         binary.release.cache_clear()
 
@@ -38,7 +38,7 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(platform, "system", lambda: "Linux")
     monkeypatch.setattr(platform, "machine", lambda: "x86_64")
     root = tmp_path / "checkout"
-    module = root / "packages/hmz-coganchor/src/hmz/coganchor/binary.py"
+    module = root / "packages/hmz-drivers/src/hmz/coganchor/binary.py"
     monkeypatch.setattr(binary, "__file__", str(module))
     # The suite has it name a stand-in.
     setting(binary.VARIABLE, value="")

@@ -118,7 +118,7 @@ def environment(tmp_path_factory: pytest.TempPathFactory) -> Path:
     runs(
         *("pip", "install", "--python", str(env), "--no-index"),
         *("--find-links", str(dist), "--no-deps"),
-        *("hmz", "hmz-cli", "hmz-sdk", "hmz-drivers", "hmz-flowrt", "hmz-coganchor"),
+        *("hmz", "hmz-cli", "hmz-sdk", "hmz-drivers", "hmz-flowrt"),
     )
     # What they need of others is this interpreter's: only Humanize's own is under test.
     (packages,) = env.glob("lib/python*/site-packages")
@@ -193,7 +193,7 @@ def test_the_wheels_bring_no_program(environment: Path) -> None:
 def test_hmz_starts_the_daemon_of_the_archive_unpacked(installed: Installed) -> None:
     # REQ-CLI-016, REQ-DAEMON-015, REQ-DAEMON-018
     held = json.loads(installed.ran("version", "--json").stdout)["packages"]
-    assert {"hmz-drivers", "hmz-flowrt", "hmz-coganchor"} <= set(held)
+    assert {"hmz-drivers", "hmz-flowrt"} <= set(held)
     assert "hmz-daemon" not in held
     assert not installed.status()["running"]
 
