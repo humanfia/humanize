@@ -379,9 +379,12 @@ class OpencodeSession(CommandSessionBase):
         if type(self).command != "opencode":
             return False
         if self._standalone is None:
-            version = self._query(["--version"])
+            version = self._query(["--version"], failing=True)
+            if version is None:
+                # Too slow this once: that says nothing of what it supports.
+                raise Failed(1, [self.command], "", "Cannot ask OpenCode its version")
             try:
-                self._standalone = standalone(version or "")
+                self._standalone = standalone(version)
             except ValueError as error:
                 raise Unrecoverable(1, [self.command], "", str(error)) from error
         return self._standalone
@@ -476,11 +479,19 @@ class OpencodeSession(CommandSessionBase):
         except ValueError:
             return None
 
-    def _query(self, args: list[str], *, strict: bool = True) -> str | None:
-        """A bounded, prompt-free CLI question under the turn's account and fence."""
+    def _query(
+        self, args: list[str], *, strict: bool = True, failing: bool = False
+    ) -> str | None:
+        """A bounded, prompt-free CLI question under the turn's account and fence.
+
+        With `failing`, a CLI that cannot be started or exits non-zero is raised as the turn's
+        own run raises it, for the turn to say why, be tried again or go to another agent.
+        """
         try:
             argv, environ, home = self._spawning([type(self).command, *args])
         except OSError:
+            if failing:
+                raise
             return None
         except ValueError:
             if strict:
@@ -499,12 +510,20 @@ class OpencodeSession(CommandSessionBase):
                 timeout=_LISTING,
                 check=False,
             )
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except OSError:
+            if failing:
+                raise
+            return None
+        except (ValueError, subprocess.SubprocessError):
             return None
         finally:
             if home is not None:
                 home.drop()
-        return str(done.stdout) if done.returncode == 0 else None
+        if done.returncode != 0:
+            if failing:
+                raise Failed(done.returncode, argv, done.stdout, done.stderr)
+            return None
+        return str(done.stdout)
 
     def _native(self, argv: list[str], prompt: str) -> tuple[list[str], str]:
         """A chat's line as the flags a run carries it by, and the message left to send.

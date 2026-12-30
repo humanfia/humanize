@@ -143,6 +143,15 @@ def test_lists_a_linked_home_but_not_a_linked_database(store: Path) -> None:
     assert OpencodeDriver().collect(store.parent, None, None, ALL) == []
 
 
+def test_a_store_that_cannot_be_read_is_not_an_empty_one(store: Path) -> None:
+    """REQ-HRNDRV-007: whoever lists them is told, and can say why there are none."""
+    stored = OpencodeDriver().adoption().stored
+    assert stored is not None
+    store.write_bytes(b"half written" * 100)
+    with pytest.raises(sqlite3.Error):
+        stored[1]("opencode", store)
+
+
 def test_live_session_in_the_write_ahead_log(store: Path) -> None:
     """REQ-HRNDRV-007: a committed session is visible even while the CLI is open."""
     driver = OpencodeDriver()
