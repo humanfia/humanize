@@ -2,8 +2,7 @@
 # What publish.yml uploads and publishes, each command a step of it, beside the files of `assemble` in
 # assembled/. All of them look first at what an attempt that failed left there.
 #
-#   release-publish.sh ready      VERSION still goes on BRANCH, dist/ is what was assembled, and PyPI
-#                                 holds no file of it but these
+#   release-publish.sh ready      dist/ is what was assembled, and PyPI holds no file of VERSION but these
 #   release-publish.sh after      PyPI holds all of the packages AFTER, which go before
 #   release-publish.sh uploaded   PyPI holds the files of PACKAGES, once its index has caught up
 #   release-publish.sh draft      the draft release of VERSION on SHA holds this run's files and no others;
@@ -19,11 +18,6 @@ set -eu
 
 # Before anything is uploaded.
 ready() {
-  now="$(.github/scripts/release-line.sh branch "$VERSION")"
-  if [[ "$now" != "$BRANCH" ]]; then
-    echo "::error::$VERSION now goes on $now, not $BRANCH: dispatch it again there."
-    exit 1
-  fi
   (cd dist && sha256sum --check --strict ../assembled/dist.sha256)
   packages="$(.github/scripts/release-line.sh packages)"
   held="$(

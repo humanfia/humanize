@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
-# The release rules, in one place: which versions there are, the branch each is released from,
+# The release rules, in one place: which version comes next, the branch each is released from,
 # pull request title checks, and automatic release note generation from Conventional Commits.
 #
-# A version is X.Y.Z or X.Y.0-beta.N: a patch has no beta. Its tag is the version with a `v`,
-# and PyPI has it in PEP 440 (X.Y.0bN, X.Y.Z). Every version of X.Y -- including its first beta --
-# is released from `release/X.Y`, which a maintainer cuts from `main`.
+# A release is asked for by its line, X.Y, and its stage, `alpha`, `beta` or `release`; the rest of the
+# version follows. It is X.Y.0-alpha.N, X.Y.0-beta.N or X.Y.Z: a patch has no pre-release. Its tag is
+# the version with a `v`, and PyPI has it in PEP 440 (X.Y.0aN, X.Y.0bN, X.Y.Z). Several lines go on side
+# by side. What a line has had is what has a tag or is on PyPI, where a release that failed half-way
+# may have left some of its packages: either way the number is taken.
 #
-#   release-line.sh plan VERSION         publish.yml's first step, in a run dispatched on $GITHUB_REF at
-#                                        $GITHUB_SHA: VERSION is a version; the run's ref is `release/X.Y`;
-#                                        and neither the tag nor PyPI has VERSION yet, of any package. Writes `version`,
-#                                        `branch`, `sha`, and `pep440` to $GITHUB_OUTPUT.
+#   release-line.sh plan X.Y STAGE       publish.yml's first step, in a run dispatched on $GITHUB_REF at
+#                                        $GITHUB_SHA. It tells the version, the next of STAGE in the line, and
+#                                        refuses: a new line that is not the minor after one there is, nor
+#                                        the X.0 after a major there is; a stage before the one the line is
+#                                        at; a run that is not on `release/X.Y`, nor, for an alpha, on
+#                                        `main`; a commit that STAGE of the line has been released of; and a
+#                                        version that is taken after all. Writes `version`, `sha` and
+#                                        `pep440` to $GITHUB_OUTPUT.
 #   release-line.sh notes VERSION [SHA]  generates user-facing Markdown release notes for VERSION at SHA
 #                                        (default: $GITHUB_SHA or HEAD) from Conventional Commits since the
 #                                        previous published release.
-#   release-line.sh branch VERSION       the branch VERSION goes on (`release/X.Y`).
 #   release-line.sh pypi VERSION [PKG]   the files PyPI holds of PKG (default: hmz) at VERSION, as `sha256  name` lines, sorted.
 #   release-line.sh packages             the packages a release is on PyPI, one a line.
 #   release-line.sh pr-title TITLE       a pull request's title must be a valid Conventional Commit.
@@ -27,15 +32,21 @@ packages=(hmz hmz-flowrt hmz-drivers hmz-cli hmz-tui hmz-sdk hmz-web)
 
 conventional='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\(([^()]+)\))?(!)?: (.+)$'
 
-# Sets `line` (X.Y), `patch` and `pre` (beta or nothing) from the version $1, or refuses it.
+# Sets `line` (X.Y), `patch`, `pre` (alpha, beta or nothing) and `number`, that of the pre-release, from the
+# version $1; or is false, where it is none.
+split() {
+  local version='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(alpha|beta)\.([1-9][0-9]*))?$'
+  line="" patch="" pre="" number=""
+  [[ "$1" =~ $version ]] || return 1
+  line="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}"
+  pre="${BASH_REMATCH[5]}" number="${BASH_REMATCH[6]}"
+  [[ "$patch" == 0 || -z "$pre" ]]
+}
+
+# Sets what `split` does, or refuses the version $1.
 parse() {
-  local version='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(beta)\.[1-9][0-9]*)?$'
-  line="" patch="" pre=""
-  if [[ "$1" =~ $version ]]; then
-    line="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}" patch="${BASH_REMATCH[3]}" pre="${BASH_REMATCH[5]}"
-  fi
-  if [[ -z "$patch" || ("$patch" != 0 && -n "$pre") ]]; then
-    echo "::error::$1 is no release version: X.Y.Z or X.Y.0-beta.N."
+  if ! split "$1"; then
+    echo "::error::$1 is no release version: X.Y.Z, X.Y.0-alpha.N or X.Y.0-beta.N."
     exit 1
   fi
 }
@@ -55,16 +66,22 @@ exists() {
   echo "$said"
 }
 
+# Asks PyPI for $1, in the form $2 where one is given: sets `status`, the HTTP status or `none`, and `body`.
+ask() {
+  local answer
+  status=none body=""
+  if answer="$(curl -s -w '\n%{http_code}' ${2:+-H "Accept: $2"} "https://pypi.org/$1")"; then
+    status="${answer##*$'\n'}" body="${answer%$'\n'*}"
+  fi
+}
+
 # Sets `held`, the files PyPI holds of package $2 (default `hmz`) at version $1 as `sha256  name` lines, sorted;
 # `listed`, whether PyPI has a release of it at all, files or none; and `pep440`, the version as PyPI writes it.
 pypi() {
-  local answer status body pkg="${2:-hmz}"
+  local status body pkg="${2:-hmz}"
   parse "$1"
-  pep440="${1/-beta./b}"
-  status=none
-  if answer="$(curl -s -w '\n%{http_code}' "https://pypi.org/pypi/$pkg/$pep440/json")"; then
-    status="${answer##*$'\n'}" body="${answer%$'\n'*}"
-  fi
+  pep440="${1/-alpha./a}" pep440="${pep440/-beta./b}"
+  ask "pypi/$pkg/$pep440/json"
   held="" listed=false
   if [[ "$status" == 200 ]] && jq -se 'length == 1 and (.[0] | type == "object" and (.urls | type) == "array"
     and all(.urls[]; (.filename | type) == "string" and (.digests.sha256 | type) == "string"))' <<< "$body" \
@@ -76,10 +93,72 @@ pypi() {
   fi
 }
 
-# Sets `target`, the branch the version $1 goes on: always `release/X.Y`.
-decide() {
-  parse "$1"
-  target="release/$line"
+# Sets `taken`, every version there has been, one a line and some twice: those with a tag, and those
+# PyPI lists of any package, which has none of one that was never released.
+had() {
+  local status body pkg
+  taken="$(git tag --list 'v*' | sed 's/^v//')"
+  for pkg in "${packages[@]}"; do
+    ask "simple/$pkg/" application/vnd.pypi.simple.v1+json
+    if [[ "$status" == 200 ]] && jq -se 'length == 1 and (.[0] | type == "object"
+      and (.versions | type) == "array" and all(.versions[]; type == "string"))' <<< "$body" > /dev/null; then
+      taken+=$'\n'"$(jq -r '.versions[] | sub("(?<=[0-9])a(?=[0-9]+$)"; "-alpha.")
+        | sub("(?<=[0-9])b(?=[0-9]+$)"; "-beta.")' <<< "$body")"
+    elif [[ "$status" != 404 ]]; then
+      echo "::error::PyPI did not say which versions of $pkg it has (HTTP $status, or not its JSON)."
+      exit 1
+    fi
+  done
+}
+
+# Sets `version`, the next of the stage $2 in the line $1, or refuses them.
+derive() {
+  local asked="$1" stage="$2" one at=-1 follows=false
+  local -a stages=(alpha beta release) last=(0 0 -1)
+  local wanted
+  if [[ ! "$asked" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+    echo "::error::$asked is no line: X.Y, such as 0.6."
+    exit 1
+  fi
+  local major="${BASH_REMATCH[1]}" minor="${BASH_REMATCH[2]}"
+  case "$stage" in
+    alpha) wanted=0 ;;
+    beta) wanted=1 ;;
+    release) wanted=2 ;;
+    *)
+      echo "::error::$stage is no stage: alpha, beta or release."
+      exit 1
+      ;;
+  esac
+  had
+  while read -r one; do
+    split "$one" || continue
+    if [[ "$line" == "$asked" ]]; then
+      local is=2 its="$patch"
+      case "$pre" in
+        alpha) is=0 its="$number" ;;
+        beta) is=1 its="$number" ;;
+      esac
+      ((is <= at)) || at="$is"
+      ((its <= last[is])) || last[is]="$its"
+    elif ((minor > 0)); then
+      [[ "$line" != "$major.$((minor - 1))" ]] || follows=true
+    elif ((${line%.*} == major - 1)); then
+      follows=true
+    fi
+  done <<< "$taken"
+  if ((at < 0)) && ! $follows; then
+    one="$major.$((minor - 1))"
+    ((minor > 0)) || one="a line of the major before it"
+    echo "::error::$asked follows no line there is: release $one first."
+    exit 1
+  fi
+  if ((at > wanted)); then
+    echo "::error::$asked is at ${stages[at]} already, and does not go back to $stage."
+    exit 1
+  fi
+  version="$asked.$((last[2] + 1))"
+  ((wanted == 2)) || version="$asked.0-$stage.$((last[wanted] + 1))"
 }
 
 # Finds the nearest published GitHub release tag reachable from $1, excluding $2; if $3 is given,
@@ -108,10 +187,9 @@ generate_notes() {
   local ctype scope bang desc entry has_any=0
   local -a breaking=() features=() fixes=() perf=() reverts=()
   parse "$version"
-  if [[ "$patch" != 0 || -z "$pre" ]]; then
-    local eligible="^v${line//./\\.}\\.(0(-beta\\.[1-9][0-9]*)?|[1-9][0-9]*)$"
-    prev="$(previous_release "$sha" "$tag" "$eligible")"
-  fi
+  # Of its own line, else, as for a line's first, of any.
+  local eligible="^v${line//./\\.}\\.(0(-(alpha|beta)\\.[1-9][0-9]*)?|[1-9][0-9]*)$"
+  prev="$(previous_release "$sha" "$tag" "$eligible")"
   if [[ -z "$prev" ]]; then
     prev="$(previous_release "$sha" "$tag")"
   fi
@@ -180,13 +258,24 @@ generate_notes() {
 
 case "${1:-}" in
   plan)
-    [[ $# == 2 ]] || { echo "usage: release-line.sh plan VERSION" >&2; exit 2; }
-    version="$2" tag="v$2"
-    decide "$version"
-    if [[ "$GITHUB_REF" != "refs/heads/$target" ]]; then
-      echo "::error::$version is released from $target: dispatch the run there (--ref $target), not on $GITHUB_REF."
+    [[ $# == 3 ]] || { echo "usage: release-line.sh plan X.Y STAGE" >&2; exit 2; }
+    derive "$2" "$3"
+    tag="v$version"
+    if [[ "$GITHUB_REF" != "refs/heads/release/$2" && ("$3" != alpha || "$GITHUB_REF" != refs/heads/main) ]]; then
+      from="release/$2"
+      [[ "$3" != alpha ]] || from="main or $from"
+      echo "::error::$version is released from $from: dispatch the run there, not on $GITHUB_REF."
       exit 1
     fi
+    # What a second dispatch, or a run that is rerun whole, would release once more.
+    parse "$version"
+    asked="$line $pre"
+    for one in $(git tag --points-at "$GITHUB_SHA"); do
+      if split "${one#v}" && [[ "$line $pre" == "$asked" ]]; then
+        echo "::error::$GITHUB_SHA is $one already: a commit is released once at a stage of a line."
+        exit 1
+      fi
+    done
     found="$(exists "tags/$tag")"
     if [[ "$found" != absent ]]; then
       echo "::error::$tag exists already: a version is released once."
@@ -200,7 +289,9 @@ case "${1:-}" in
         exit 1
       fi
     done
-    { echo "version=$version"; echo "branch=$target"; echo "sha=$GITHUB_SHA"; echo "pep440=$pep440"; } \
+    echo "$3 of $2 on ${GITHUB_REF#refs/heads/} is $version, at $GITHUB_SHA." \
+      | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    { echo "version=$version"; echo "sha=$GITHUB_SHA"; echo "pep440=$pep440"; } \
       >> "$GITHUB_OUTPUT"
     ;;
   notes)
@@ -208,12 +299,6 @@ case "${1:-}" in
     sha="${3:-${GITHUB_SHA:-HEAD}}"
     sha="$(git rev-parse --verify "${sha}^{commit}")"
     generate_notes "$2" "$sha"
-    exit 0
-    ;;
-  branch)
-    [[ $# == 2 ]] || { echo "usage: release-line.sh branch VERSION" >&2; exit 2; }
-    decide "$2"
-    echo "$target"
     exit 0
     ;;
   packages)
@@ -237,7 +322,7 @@ case "${1:-}" in
     exit 0
     ;;
   *)
-    echo "usage: release-line.sh plan VERSION | notes VERSION [SHA] | branch VERSION | pypi VERSION [PKG] | packages | pr-title TITLE" >&2
+    echo "usage: release-line.sh plan X.Y STAGE | notes VERSION [SHA] | pypi VERSION [PKG] | packages | pr-title TITLE" >&2
     exit 2
     ;;
 esac

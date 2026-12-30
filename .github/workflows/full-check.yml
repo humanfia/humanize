@@ -44,9 +44,10 @@ on:
 permissions: {}
 
 # Per-branch concurrency: a newer push or dispatch on the same branch cancels an earlier run. One of
-# some runtimes alone cancels only one of the same.
+# some runtimes alone cancels only one of the same. `github.workflow` is the caller's where one calls
+# this: a release and the checks of the branch it is on, `main` for an alpha, cancel neither.
 concurrency:
-  group: full-check-${{ github.ref }}${{ inputs.runtimes && format('-{0}', inputs.runtimes) }}
+  group: full-check-${{ github.workflow }}-${{ github.ref }}${{ inputs.runtimes && format('-{0}', inputs.runtimes) }}
   cancel-in-progress: true
 
 env:

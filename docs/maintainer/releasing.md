@@ -1,12 +1,13 @@
 ---
 title: Releasing
-description: Release a Humanize version by dispatching publish.yml on release/X.Y, check what was published, and yank a broken one.
+description: Release a Humanize version by dispatching publish.yml with its line and stage, check what was published, and yank a broken one.
 ---
 
 # Releasing
 
-For maintainers of [humanfia/humanize](https://github.com/humanfia/humanize). Every release —
-including the first beta of a minor line — is dispatched from `release/X.Y` through `publish.yml`.
+For maintainers of [humanfia/humanize](https://github.com/humanfia/humanize). Every release is
+a dispatch of `publish.yml` with two things: the line, `X.Y`, and the stage, `alpha`, `beta` or
+`release`. The rest of the version follows from what the line has had.
 The tag `vX.Y.Z` is what a release that passed leaves behind, never what starts one. A release is
 never replaced: a broken one is yanked, and the next one fixes it.
 `.github/scripts/release-line.sh` is the single owner of the release rules.
@@ -19,17 +20,29 @@ by the GitHub release.
 
 `main`'s `packages/hmz*/pyproject.toml`, `packages/hmz-desktop/src-tauri/tauri.conf.json`, the
 `Cargo.toml` of `packages/coganchor`, `packages/hmz-connector` and `packages/hmz-daemon`, and
-the `package.json` of `packages/hmz-web` and `packages/hmz-sdk-javascript` say `0.0.0`. A release run releases the commit `release/X.Y` is
-at when it is dispatched, as the version given in lockstep; every job stamps that version where
+the `package.json` of `packages/hmz-web` and `packages/hmz-sdk-javascript` say `0.0.0`. A release run releases the commit its branch is
+at when it is dispatched, as one version in lockstep; every job stamps that version where
 it builds and pins `hmz`'s first-party subpackage dependencies to `==X.Y.Z`.
 
-| Version | On PyPI | Released from |
-| --- | --- | --- |
-| `X.Y.0-beta.N`, a beta | `X.Y.0bN` | `release/X.Y` |
-| `X.Y.Z`, a stable or patch release | `X.Y.Z` | `release/X.Y` |
+| Stage | Version | On PyPI | Released from |
+| --- | --- | --- | --- |
+| `alpha` | `X.Y.0-alpha.N`, `N` one more than the line's last alpha | `X.Y.0aN` | `main` or `release/X.Y` |
+| `beta` | `X.Y.0-beta.N`, `N` one more than the line's last beta | `X.Y.0bN` | `release/X.Y` |
+| `release` | `X.Y.0`, and after it each patch, `X.Y.Z` | `X.Y.Z` | `release/X.Y` |
 
-A maintainer cuts `release/X.Y` from `main` when ready to start the `X.Y` line (for example before
-`X.Y.0-beta.1`). Later changes to `release/X.Y` land through pull requests against it, gated by
+- **Several lines go on at once**, each by numbers of its own: patches of 0.5, betas of 0.6 and
+  alphas of 0.7.
+- **A new line follows one there is**: `X.Y` once `X.(Y-1)` has had a version, and `X.0` once any
+  line of the major before it has. A branch nothing was released from is no line yet.
+- **A line never goes back a stage**, and may leave one out: no alpha once it has a beta, and
+  neither once it is stable.
+- **A number is taken** once it has a tag or PyPI has any package of it, so what a release that
+  failed half-way left is passed over.
+- **A commit is released once at a stage of a line**, so that a second dispatch, or a run rerun
+  whole, releases nothing twice. It may go on to a later stage.
+
+A maintainer cuts `release/X.Y` from `main` for the line's first beta, or its first stable release
+where it has none. Later changes to `release/X.Y` land through pull requests against it, gated by
 `merge-ready` (`pr-check.yml`, which also checks that the PR title follows Conventional Commits).
 Fixes normally land on `main` first and are cherry-picked onto `release/X.Y`; maintainers decide
 what belongs on the branch.
@@ -38,11 +51,10 @@ Release notes are generated automatically from Conventional Commits since the pr
 release (`release-line.sh notes`), grouped into user-facing sections (Breaking Changes, Features,
 Bug Fixes, Performance, Reverts) with a full changelog link.
 
-**`publish.yml`**, dispatched on `release/X.Y` with the version:
+**`publish.yml`**, dispatched with the line and the stage:
 
-1. **plan** (`release-line.sh plan`): the version is `X.Y.0-beta.N` or `X.Y.Z`; the run is on
-   `release/X.Y`; and neither the tag nor PyPI has the version yet, of any of the packages. What
-   it refuses it names, and nothing is built.
+1. **plan** (`release-line.sh plan`): tells the version, by the rules above, and says it in the
+   run's summary. What it refuses it names, and nothing is built.
 2. **suite**: every check of `full-check.yml` (`dispatch` → 4-runtime `run` → `analyze`, with
    `post_issue: false`) on every system, on that commit. One release runs at a time, queued in its
    own concurrency group rather than waiting on `full-check.yml`.
@@ -61,7 +73,8 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
    holds of the version must be one of this run's, byte for byte; then the missing ones are
    uploaded by trusted publishing, with attestations, and the run checks that PyPI holds exactly
    this run's files. It is one job after another, each package after all it depends on:
-   `hmz-flowrt`, `hmz-sdk`, `hmz-tui` and `hmz-web`; then `hmz-cli` and `hmz-drivers`. From here on the version is taken.
+   `hmz-flowrt`, `hmz-sdk`, `hmz-tui` and `hmz-web`; then `hmz-cli` and `hmz-drivers`. From here
+   on the version is taken.
 6. **publish the release** (environment `release`, authenticated as the `humanfia-release` GitHub
    App): a draft release holding exactly this run's files, each checked by its sha256; the
    annotated tag `vX.Y.Z` on the commit, its message its name; and, last, the release out of
@@ -105,6 +118,7 @@ stored. Nothing waits for the job, so whatever happens in it the release itself 
 
 | Version | dist-tag |
 | --- | --- |
+| `X.Y.0-alpha.N`, where npm has no newer alpha | `alpha` |
 | `X.Y.0-beta.N`, where npm has no newer beta | `beta` |
 | `X.Y.Z`, where npm has no newer stable version | `latest` |
 | `X.Y.Z`, a patch of an older line, where npm has no newer one of that line | `release-X.Y` |
@@ -125,7 +139,8 @@ with a warning that the JavaScript SDK was not published. A maintainer sets it u
    npm publish
    ```
 
-3. Create the GitHub environment `npm`, and let only `release/*` deploy to it, as for `pypi`.
+3. Create the GitHub environment `npm`, and let only `release/*` and `main` deploy to it, as for `pypi`
+   and `release`: an alpha goes from `main`.
 4. Set the variable:
 
    ```sh
@@ -158,8 +173,9 @@ A version that is broken is deprecated on npm, beside being yanked on PyPI:
 
 ## Release a version
 
-1. **Prepare `release/X.Y`.**
-   - For the first release of a new minor line (e.g. `0.5.0-beta.1`), cut `release/0.5` from `main`:
+1. **Prepare the branch.**
+   - An alpha goes from `main` as it is.
+   - For the first beta of a line (e.g. `0.5.0-beta.1`), cut `release/0.5` from `main`:
 
      ```sh
      git fetch origin &&
@@ -182,14 +198,18 @@ A version that is broken is deprecated on npm, beside being yanked on PyPI:
 
 2. **Run a real agent on the branch's tip**, over what changed since the last release. CI never
    does.
-3. **Dispatch the release** on `release/X.Y`:
+3. **Dispatch the release** on its branch, here the next patch of 0.5:
 
    ```sh
-   gh workflow run publish.yml --repo humanfia/humanize --ref release/0.5 -f version=0.5.1
+   gh workflow run publish.yml --repo humanfia/humanize --ref release/0.5 \
+     -f version=0.5 -f stage=release
    run="$(gh run list --repo humanfia/humanize --workflow publish.yml --event workflow_dispatch \
      --user "$(gh api user --jq .login)" --limit 1 --json databaseId --jq '.[0].databaseId')" &&
      gh run watch "$run" --repo humanfia/humanize
    ```
+
+   An alpha of 0.6 is `--ref main -f version=0.6 -f stage=alpha`. The run's summary says which
+   version it is.
 
    Once `plan`, `suite`, the builds and `assemble` pass, `publish.yml` uploads to PyPI, creates
    the tag `vX.Y.Z`, publishes the GitHub release, and uploads `hmz`, without requiring manual
@@ -205,8 +225,8 @@ A version that is broken is deprecated on npm, beside being yanked on PyPI:
    gh attestation verify hmz-daemon-0.5.1-linux-x86_64.tar.gz --repo humanfia/humanize
    ```
 
-A run uses the `publish.yml` and `.github/scripts/` of the commit it releases, so a line cut
-before a change to either needs those commits backported in a pull request against `release/X.Y`.
+A run uses the `publish.yml` and `.github/scripts/` of the commit it releases, and
+takes the inputs that one declares, so a line cut before a change to either needs those commits backported in a pull request against `release/X.Y`.
 
 ### The programs {#programs}
 
@@ -270,14 +290,16 @@ Let the run end first; to end it sooner, cancel it (`gh run cancel <run-id>`) an
 has ended (`gh run watch <run-id>`). A failure that needs no change, such as a job no runner
 took or a lookup GitHub or PyPI did not answer, is rerun in the same run:
 `gh run rerun <run-id> --failed`. Each step that publishes first looks at what a failed attempt
-left, so a rerun goes on from there; never dispatch the version again once PyPI has it.
+left, so a rerun goes on from there. Rerun only what failed: once PyPI has a package of the
+version, a new dispatch or a rerun of the whole run releases the next number, and leaves this one
+unfinished.
 
 | The run fails in | Do |
 | --- | --- |
-| `plan` | nothing was built, and the log says why. A version other than `X.Y.0-beta.N` or `X.Y.Z`, or dispatched off `release/X.Y`: dispatch it right. A version already tagged or on PyPI is out: release the next one |
+| `plan` | nothing was built, and the log says why. A line that follows none, a stage the line is past, or a branch that stage does not go from: dispatch it right. A commit released at that stage already: there is nothing new to release. A version that exists already, which the clone or PyPI's list did not have yet: dispatch it again in a few minutes |
 | `suite` or a build | nothing is out: fix it on `main`, bring the fix onto `release/X.Y`, and dispatch again |
 | `publish to PyPI`, of any package | PyPI holds files of the version this run did not build: find out why before anything else. Otherwise rerun it; it uploads only what is missing, and `hmz` only once all the others are there and the GitHub release is out. Where only `hmz` is missing, the version is on GitHub and cannot be installed yet: rerun it soon. `invalid-publisher`: PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi`. Each of the seven packages has a publisher of its own there; a package new to PyPI needs a pending one before its first release |
-| `publish the release` | PyPI has the version of every package but `hmz`: rerun it, never dispatch again; `hmz` is uploaded after it, in the same rerun. A draft or a tag that is not this run's, or a published release that differs stops it: find out who made it before anything else |
+| `publish the release` | PyPI has the version of every package but `hmz`: rerun it, as a new dispatch is another version; `hmz` is uploaded after it, in the same rerun. A draft or a tag that is not this run's, or a published release that differs stops it: find out who made it before anything else |
 
 GitHub reruns a run for 30 days. A version that reached PyPI but whose run could not be finished
 in that time is abandoned: yank it on PyPI with a reason naming the next version, say so at the top
