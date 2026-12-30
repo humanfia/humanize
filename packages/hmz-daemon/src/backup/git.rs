@@ -10,10 +10,11 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use crate::catalog::git::mirrored;
+use crate::catalog::names::signed_out;
 use crate::catalog::source::protects_skills;
 use crate::places::Places;
 use crate::store::backups::Target;
-use crate::store::bundle::plain;
+use crate::store::bundle::{REDACTED, plain};
 use crate::store::epics::locks;
 use crate::store::running::{Ended, Program};
 
@@ -42,6 +43,7 @@ const WHOSE: [&str; 4] = [
 /// One target's clone, held against every other process and thread that uses it.
 pub struct Clone {
     pub at: PathBuf,
+    url: String,
     branch: String,
     /// Where hooks are run from instead, where git would run those the repository holds.
     hooks: Option<String>,
@@ -74,6 +76,7 @@ impl Clone {
         unlocks(&at.join(".git"));
         let mut clone = Self {
             at: at.canonicalize()?,
+            url: target.url.clone(),
             branch: target.branch.clone(),
             hooks: None,
             fetching: Vec::new(),
@@ -164,7 +167,8 @@ impl Clone {
         match self.runs(said)? {
             Ended::Done(..) => Ok(()),
             Ended::Failed(_, errors) => {
-                let why = plain(String::from_utf8_lossy(&errors).trim());
+                let why = String::from_utf8_lossy(&errors);
+                let why = plain(&signed_out(why.trim(), [&*self.url], REDACTED));
                 let failed = || format!("git {} failed", said[0]);
                 Err(io::Error::other(if why.is_empty() {
                     failed()

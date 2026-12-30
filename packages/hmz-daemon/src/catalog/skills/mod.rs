@@ -85,8 +85,8 @@ impl Catalog {
                 }
                 continue;
             }
-            let (url, wanted) = said.split_once('#').unwrap_or((said, ""));
-            let (url, wanted) = (url.trim(), wanted.trim());
+            let (url, wanted) = super::names::parted(said);
+            let (url, wanted) = (url.trim(), wanted.unwrap_or("").trim());
             // One the flow has of its own is the flow's, and there is nothing to fetch.
             if url.is_empty() || seen.contains(wanted) {
                 continue;
@@ -156,7 +156,8 @@ fn kept_as(url: &str) -> String {
         let kept: String = kept.collect();
         kept.trim_matches(['.', '-']).to_owned()
     };
-    let mut parts = url
+    let shown = super::names::plain(url);
+    let mut parts = shown
         .trim_end_matches('/')
         .rsplit('/')
         .filter(|one| !one.is_empty());

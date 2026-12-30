@@ -767,3 +767,52 @@ fn nothing_signed_into_a_target_is_said() {
     assert_eq!(last["event"], "imported");
     assert!(plain(last).contains("private_token=[redacted]"), "{last}");
 }
+
+/// Why a target over ssh is not reached is said without what signs in to it, though ssh names where
+/// it was going by no URL.
+#[test]
+fn what_ssh_says_of_a_target_is_shown_without_what_signs_in() {
+    // Run again by itself, as which ssh there is is told by the environment.
+    const NAME: &str = "what_ssh_says_of_a_target_is_shown_without_what_signs_in";
+    if std::env::var_os("SSH_REFUSES").is_none() {
+        let root = tempfile::tempdir().unwrap();
+        let ssh = root.path().join("ssh");
+        let says = "for one; do case $one in *@*) echo \"$one: Permission denied.\" >&2;; esac; \
+                    done\nexit 255\n";
+        script(&ssh, says);
+        let mut again = Command::new(std::env::current_exe().unwrap());
+        again.args(["--exact", NAME]).env("SSH_REFUSES", "x");
+        again.env("GIT_SSH_COMMAND", &ssh);
+        let done = again.output().unwrap();
+        let said = String::from_utf8_lossy(&done.stdout);
+        assert!(done.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    }
+    let targets = [
+        ("own", "me:hunter2"),
+        ("mail", "me%40o.test:hunter2"),
+        ("nobody", ":hunter2"),
+        ("space", "me%40o.test:hunter2%20hunter2"),
+        ("slash", "me%40o.test:hunter2%2Fx"),
+        ("git", "git"),
+    ];
+    let home = Home::new();
+    let said = targets.map(|(name, signed)| {
+        let url = format!("ssh://{signed}@h.test/r.git");
+        target(name, Path::new(&url))
+    });
+    home.settings(&said.concat());
+    let home = home.started();
+    let mut client = home.client();
+    for (name, _) in targets {
+        let refused = client.call("backups.epics", json!({"target": name}));
+        assert_eq!(refused["error"]["code"], 502, "{refused}");
+        let said = refused.to_string();
+        let shown = match name {
+            "git" => "git@h.test: Permission denied.",
+            "slash" => "[redacted]: Permission denied.",
+            _ => "[redacted]@h.test: Permission denied.",
+        };
+        assert!(said.contains(shown) && !said.contains("hunter2"), "{said}");
+    }
+}

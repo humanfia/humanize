@@ -25,6 +25,7 @@ fn a_clone_is_named_after_its_repository_and_the_whole_url() {
     ] {
         assert_eq!(kept_as(url), format!("{named}{}", digest(url)));
     }
+    assert!(!kept_as("https://me:TOKEN@x.test/skills").contains("TOKEN"));
 }
 
 #[test]

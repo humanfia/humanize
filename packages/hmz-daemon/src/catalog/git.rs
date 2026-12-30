@@ -9,13 +9,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 
-use regex::Regex;
-
 use super::digest::blake2b;
-use super::names::plain;
+use super::names::{plain, signed_out};
 use super::placing::{Holding, Turn, keeps_private, put, unmoved};
 use super::program::{run, told, wanted};
 use super::source::{host_of, protects_skills};
@@ -128,6 +125,15 @@ impl<'a> By<'a> {
         match named {
             Named::ByUser => Self::User,
             Named::ByAuthor => Self::Author(url, None),
+        }
+    }
+
+    /// The URL somebody else named the repository by, which git is not told again where a clone of
+    /// it holds it.
+    fn url(self) -> Option<&'a str> {
+        match self {
+            Self::User => None,
+            Self::Author(url, _) => Some(url),
         }
     }
 
@@ -293,7 +299,9 @@ fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, Stri
             } else {
                 String::new()
             };
-            Err(signed_out(ran.err.trim()) + &more)
+            let asked = words.iter().filter_map(|one| one.to_str());
+            let why = signed_out(ran.err.trim(), asked.chain(by.url()), "***");
+            Err(why + &more)
         }
     }
 }
@@ -410,15 +418,6 @@ fn signed_in(said: &str, led: &str) -> Option<[String; 6]> {
 /// git holds or left.
 pub fn is_theirs(why: &str) -> bool {
     why.starts_with(IN_THE_WAY) || why.contains(".lock': File exists")
-}
-
-/// What git said, without what signs in to a host: neither in a URL, nor as ssh says where it was
-/// going, `<user>:<password>@<host>`.
-fn signed_out(said: &str) -> String {
-    static SIGNED: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#"(^|[\s'"])[^\s'"/:@]+:[^\s/]\S*@"#).expect("a pattern"));
-    let shown = |line| SIGNED.replace_all(&plain(line), "${1}***@").into_owned();
-    said.lines().map(shown).collect::<Vec<_>>().join("\n")
 }
 
 fn words<'a>(all: &'a [&'a str]) -> Vec<&'a OsStr> {
@@ -1840,23 +1839,6 @@ pub mod tests {
             let why = pins_within((By::User, Duration::from_secs(1)), given).unwrap_err();
             let end = format!(": git {slow} took longer than 1s");
             assert!(why.ends_with(&end), "{why}");
-        }
-    }
-
-    #[test]
-    fn what_git_says_is_shown_without_what_signs_a_url() {
-        assert_eq!(
-            signed_out("fatal: 'https://u:tok@h/r'\nno"),
-            "fatal: 'https://***@h/r'\nno"
-        );
-        for (said, shown) in [
-            ("u:tok@h: Permission denied.", "***@h: Permission denied."),
-            ("fatal: 'u:t@o/k@h:1' is no", "fatal: '***@h:1' is no"),
-            ("git@h: Permission denied.", "git@h: Permission denied."),
-            ("fatal: https://h/r@v1", "fatal: https://h/r@v1"),
-            ("error: no x@y", "error: no x@y"),
-        ] {
-            assert_eq!(signed_out(said), shown);
         }
     }
 }
