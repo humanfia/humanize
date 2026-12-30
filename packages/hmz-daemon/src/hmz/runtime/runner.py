@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 from hmz import telemetry
 from hmz.model import Refused
 from hmz.model.budget import Counting, Strictness
+from hmz.model.verses import plain
 
 log = logging.getLogger(__name__)
 
@@ -265,6 +266,8 @@ class Runner:
         from hmz.runtime.flowing.verses import spelled
 
         self._named = flow.ref if isinstance(flow, FlowImpl) else spelled(flow)
+        #: As a message says it: without what signs in to a repository it is named by.
+        self._shown = plain(self._named)
         self._workspace = Path(workspace) if workspace is not None else Path.cwd()
         self._attempt = attempt or secrets.token_urlsafe(16)
         self._local = local
@@ -288,7 +291,7 @@ class Runner:
             raise Refused(str(why)) from why
         if budget is None:
             raise Refused(
-                f"{self._named} requires a budget: specify with -p "
+                f"{self._shown} requires a budget: specify with -p "
                 "budget.cost=...,budget.duration=...,budget.output_tokens=..."
             )
         self._budget = budget if isinstance(budget, Budget) else _budget(budget)
@@ -372,7 +375,7 @@ class Runner:
         from hmz.runtime.flowing.specs import AgentSpec, parse_agents
         from hmz.runtime.flowing.spi import HARNESS_CAPABILITIES
 
-        named = self._named
+        named = self._shown
         drivers: dict[str, AgentSpec | AgentDriver] = {}
         specs: dict[str, str] = {}
         for name, given_as in _by_role(given):
@@ -460,7 +463,7 @@ class Runner:
         from hmz.model import SpecError
         from hmz.runtime.flowing.specs import parse_agents
 
-        named = self._named
+        named = self._shown
         made = driver.spec
         if not made.nous:
             return
@@ -486,7 +489,7 @@ class Runner:
         from hmz.model import SpecError
         from hmz.runtime.flowing.specs import EnvSpec, parse_envs, spelled
 
-        named = self._named
+        named = self._shown
         drivers: dict[str, EnvSpec | EnvDriver] = {}
         specs: dict[str, str] = {}
         for name, given_as in _by_role(given):
@@ -591,7 +594,7 @@ class Runner:
             return None
         if not self._impl.resumable:
             raise Refused(
-                f"{self._named} does not support resuming, so there is no run to resume"
+                f"{self._shown} does not support resuming, so there is no run to resume"
             )
         if resume is True:
             found = resumed(self._impl.ref, self._workspace)
@@ -606,7 +609,7 @@ class Runner:
                     None,
                 )
                 raise Refused(
-                    f"{self._named} has no run to resume here: "
+                    f"{self._shown} has no run to resume here: "
                     + (
                         f"{going.name}, the newest epic of its line, is still going"
                         if going is not None
@@ -958,7 +961,7 @@ class Runner:
             try:
                 own = nous.entry(given, self._rules)
             except ValueError as why:
-                raise Refused(f"{self._named}: {role!r}: {why}") from why
+                raise Refused(f"{self._shown}: {role!r}: {why}") from why
             via = role if own == given else f"{role}={given}"
             asked = [
                 (f"{own} (via {via})", ""),
@@ -1000,7 +1003,7 @@ class Runner:
                 rules=self._rules,
             )
             if why:
-                said.append(f"{self._named}: {role!r}: {why}")
+                said.append(f"{self._shown}: {role!r}: {why}")
         return "; ".join(said)
 
     def _dirs(self) -> tuple[list[PurePosixPath], bool, bool]:
@@ -1175,7 +1178,7 @@ class Runner:
             try:
                 reached = nous.reachable(given, self._rules)
             except ValueError as why:
-                raise Refused(f"{self._named}: {role!r}: {why}") from why
+                raise Refused(f"{self._shown}: {role!r}: {why}") from why
             for one in reached:
                 # Asked of the agent a turn there is taken by, made as a walk makes it and kept
                 # nowhere, with nothing installed. One whose driver will not load without what

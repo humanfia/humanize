@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pydantic.json_schema import GenerateJsonSchema
 
+from hmz.model.verses import plain
 from hmz.rpc import Code, RpcError
 
 from .settings import remembered
@@ -448,7 +449,7 @@ def checked(hmz: Any, said: Mapping[str, Any]) -> dict[str, Any]:
     if flow.startswith("git+"):
         # Loaded only once fetched, and a check reaches no other machine.
         raise _refused(
-            f"{flow} is fetched from another machine; check it once fetched."
+            f"{plain(flow)} is fetched from another machine; check it once fetched."
         )
     agents, envs = _specs(said, "agents"), _specs(said, "envs")
     resume: bool | str = said.get("resume") or False

@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
+from unittest import mock
 
 import pydantic
 import pytest
@@ -505,6 +506,89 @@ def test_a_required_environment_left_out_is_refused(engine_: Flowing) -> None:
 
     with pytest.raises(Refused, match="needs an environment for 'box', 'spare'"):
         _runner()
+
+
+#: A flow of a repository a sign-in is written into, and as it is shown.
+SIGNED = "git+https://me:TOKEN@h.test/r"
+SHOWN = "git+https://***@h.test/r"
+
+
+@pytest.mark.parametrize(
+    ("given", "says"),
+    [
+        ({"budget": None}, " requires a budget"),
+        ({"agents": {}}, " needs an agent for 'builder'"),
+        ({"agents": {"outworlder": "claude"}}, ": 'outworlder' is assigned"),
+        ({"envs": {"x": "local/x"}}, " has no environment role 'x'"),
+        ({"envs": {"local": "local/x"}}, ": 'local' is the workspace"),
+        ({"resume": True}, " does not support resuming"),
+    ],
+)
+def test_a_refusal_shows_no_sign_in_of_the_flow(
+    given: dict[str, object], says: str, engine_: Flowing
+) -> None:
+    said = {"agents": {"builder": Agent()}, "budget": BUDGET, **given}
+    with pytest.raises(Refused) as refused:
+        Runner(SIGNED, **cast("Any", said))
+    assert "TOKEN" not in str(refused.value)
+    assert f"{SHOWN}{says}" in str(refused.value)
+    # What finds the flow is told the whole of it.
+    assert engine_.named == SIGNED
+
+
+def test_a_run_with_nothing_to_resume_shows_no_sign_in_of_the_flow(
+    engine_: Flowing, tmp_path: Path
+) -> None:
+    engine_.impl.resumable = True
+    with pytest.raises(Refused, match="has no run to resume here") as refused:
+        Runner(
+            SIGNED,
+            agents=cast("Any", {"builder": Agent()}),
+            budget=BUDGET,
+            resume=True,
+            workspace=tmp_path,
+        )
+    assert str(refused.value).startswith(SHOWN)
+
+
+def test_a_nous_no_walk_starts_at_is_refused_with_no_sign_in_of_the_flow(
+    engine_: Flowing, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def nowhere(_: str, _rules: object = None) -> str:
+        raise ValueError("no way on")
+
+    at = AgentSpec("builder", HarnessKind.CLAUDE, "", "opus", "high", "claude")
+    held = harnesses.FlowHarness(at, cast("Any", object), cast("Any", object()), None)
+    runner = Runner(SIGNED, agents={"builder": held}, budget=BUDGET)
+    monkeypatch.setattr(nous, "entry", nowhere)
+    monkeypatch.setattr(nous, "reachable", nowhere)
+    monkeypatch.setattr(runner, "_dirs", mock.Mock(return_value=([], False, False)))
+    unheld = mock.Mock(return_value="held nowhere")
+    monkeypatch.setattr(harnesses.FlowHarness, "unheld", unheld)
+    held_at = runner._holding(probing=False)  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
+    assert held_at == f"{SHOWN}: 'builder': held nowhere"
+    with pytest.raises(Refused) as unreached:
+        runner._routes()  # pyright: ignore[reportPrivateUsage]  # noqa: SLF001
+    monkeypatch.setattr(runner, "_reached", [])
+    with pytest.raises(Refused) as unentered:
+        runner.holders()
+    for refused in (unreached, unentered):
+        assert str(refused.value) == f"{SHOWN}: 'builder': no way on"
+
+
+def test_an_epic_of_another_flow_is_refused_with_no_sign_in_of_either(
+    engine_: Flowing, tmp_path: Path
+) -> None:
+    engine_.impl.resumable = True
+    engine_.impl.ref = SIGNED
+    other = "git+https://me:TOKEN@h.test/other"
+    with epic.Epic(other, "t", tmp_path, ref=other, resumable=True) as one:
+        one.resume.write_text("".join(json.dumps(said) + "\n" for said in SAVED))
+    with pytest.raises(Refused, match="cannot be resumed by") as refused:
+        _runner(resume=one.path, workspace=tmp_path)
+    assert str(refused.value).endswith(
+        f"resumed by {SHOWN}: it is an epic of git+https://***@h.test/other"
+    )
 
 
 def test_params_the_flow_does_not_take_are_refused(engine_: Flowing) -> None:

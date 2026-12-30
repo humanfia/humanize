@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz.atomic import synced
 from hmz.model.budget import Counting
 from hmz.model.epics import Liveness
+from hmz.model.verses import plain
 
 from .replay import LOST, framed
 from .spend import Spent, dollars, owed
@@ -738,7 +739,8 @@ def checked(
         ref, flow = str(began.get("ref") or ""), str(began.get("flow") or "")
         if (ref or flow) not in flows:
             raise Uncarried(
-                f"{name} cannot be resumed by {flows[0]}: it is an epic of {ref or flow}"
+                f"{name} cannot be resumed by {plain(flows[0])}: "
+                f"it is an epic of {plain(ref or flow)}"
             )
     if why := _unlined(epic):
         raise Uncarried(f"{name} cannot be resumed: its line is not one: {why}")
