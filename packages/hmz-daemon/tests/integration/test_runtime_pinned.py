@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import traceback
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 import pytest
 
@@ -324,3 +326,79 @@ def test_a_flowverse_whose_branch_is_gone_stays_as_it_was_fetched(
         verses.fetch("theirs")
 
     assert verses.standing(added.at) == branch
+
+
+#: What signs each URL below in, no word of which may be shown.
+_SIGNED = ["me:TOKEN", "TOKEN", "me:p@TOKEN"]
+
+
+def _said(failed: BaseException) -> str:
+    """Everything a failure says, with what it was raised from, as a log has it."""
+    return "".join(traceback.format_exception(failed, limit=0))
+
+
+@pytest.mark.parametrize("signed", _SIGNED)
+@pytest.mark.parametrize(
+    ("rev", "said"),
+    [
+        (None, "https://***@127.0.0.1:1/r could not be reached: "),
+        ("a" * 40, f"https://***@127.0.0.1:1/r@{'a' * 40} could not be fetched: "),
+        ("-x", "https://***@127.0.0.1:1/r@-x could not be fetched: "),
+    ],
+)
+def test_what_signs_in_to_a_repository_that_is_not_reached_is_not_shown(
+    rev: str | None, said: str, signed: str
+) -> None:
+    with pytest.raises(FlowNotFound) as failed:
+        pinned(f"https://{signed}@127.0.0.1:1/r", rev)
+    assert str(failed.value).startswith(said)
+    assert "TOKEN" not in _said(failed.value)
+
+
+def test_what_signs_in_is_not_shown_where_there_is_nowhere_to_keep_a_checkout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("hmz.places.machine", mock.Mock(side_effect=OSError("taken")))
+    with pytest.raises(FlowNotFound) as failed:
+        pinned("https://me:TOKEN@h.test/r", None)
+    assert str(failed.value) == "https://***@h.test/r could not be fetched: taken"
+
+
+def test_what_signs_in_is_not_shown_where_git_takes_too_long(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def runs(command: list[str], **_: Any) -> None:
+        raise subprocess.TimeoutExpired(command, 120)
+
+    monkeypatch.setattr(subprocess, "run", runs)
+    with pytest.raises(FlowNotFound) as failed:
+        pinned("https://me:TOKEN@h.test/r", None)
+    assert "git ls-remote took longer than" in str(failed.value)
+    assert "TOKEN" not in _said(failed.value)
+
+
+@pytest.mark.parametrize("signed", ["me:TOKEN", "me:p%40TOKEN"])
+@pytest.mark.parametrize("theirs", [True, False])
+@pytest.mark.parametrize("rev", [None, "a" * 40])
+def test_what_signs_in_is_not_shown_out_of_what_git_and_its_ssh_say(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    rev: str | None,
+    signed: str,
+    *,
+    theirs: bool,
+) -> None:
+    ssh = tmp_path / "ssh"
+    # As OpenSSH says it: the destination git gave it, which is no URL.
+    ssh.write_text(
+        "#!/bin/sh\n"
+        'for one; do case $one in *@h.test) echo "$one: Permission denied." >&2;; esac; done\n'
+        "exit 255\n"
+    )
+    ssh.chmod(0o700)
+    monkeypatch.setenv("GIT_SSH", str(ssh))
+    monkeypatch.setenv("GIT_SSH_VARIANT", "ssh")
+    with pytest.raises(FlowNotFound) as failed:
+        pinned(f"ssh://{signed}@h.test/r", rev, theirs=theirs)
+    assert "***@h.test: Permission denied." in str(failed.value)
+    assert "TOKEN" not in _said(failed.value)

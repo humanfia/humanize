@@ -149,7 +149,7 @@ def git_parts(said: str) -> tuple[str, str | None, str]:
     url, _, fragment = said.removeprefix("git+").partition("#")
     split = urlsplit(url)
     if split.scheme not in _GIT or not (split.netloc or split.scheme == "file"):
-        raise ValueError(f"{said!r}: {url!r} is not a URL git can fetch")
+        raise ValueError(f"{plain(said)!r}: {plain(url)!r} is not a URL git can fetch")
     # The first `@` inside a part of the path ends the repository, so a ref after it may hold
     # a `/`, as a branch `feat/x` does; an `@` that starts a part, as `@scope` does, is the
     # path's.
@@ -161,9 +161,9 @@ def git_parts(said: str) -> tuple[str, str | None, str]:
         else (split.path, "")
     )
     if not path.strip("/"):
-        raise ValueError(f"{said!r} names no repository")
+        raise ValueError(f"{plain(said)!r} names no repository")
     if at and not ref:
-        raise ValueError(f"{said!r} has an @ with no ref after it")
+        raise ValueError(f"{plain(said)!r} has an @ with no ref after it")
     if ref.startswith("-"):
         raise ValueError(f"{plain(said)!r} has an @ with an option of git after it")
     where = inside(fragment.strip("/"), said)
@@ -299,7 +299,7 @@ def renamed(name: str, verses: Collection[str]) -> str:
 
 
 def plain(url: str) -> str:
-    """One URL with whatever was signed into it taken out.
+    """A URL, or text with URLs in it, with whatever was signed into each taken out.
 
     A flowverse is cloned from wherever somebody said, and a private one in CI is normally
     said as `https://x-access-token:$TOKEN@github.com/org/flows` -- which git writes into the
@@ -311,10 +311,11 @@ def plain(url: str) -> str:
     one place it is scrubbed, whichever way somebody reached it.
 
     Args:
-      url: Where it was fetched from, as its clone records it.
+      url: Where it was fetched from, as its clone records it, or what git said of it.
 
     Returns:
-      The same URL with any user and password between `//` and `@` replaced, and the URL
-      untouched where there is none -- which is nearly always.
+      The same with any user and password between `//` and the last `@` before a path replaced
+      -- a password may hold an `@` -- and untouched where there is none, which is nearly
+      always.
     """
-    return re.sub(r"(?<=//)[^/@]+@", "***@", url, count=1)
+    return re.sub(r"(?<=//)[^/\n]+@", "***@", url)

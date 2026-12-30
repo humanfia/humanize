@@ -115,6 +115,12 @@ def test_split_refuses_what_is_no_name(name: str) -> None:
         ("https://github.com/o/r", "https://github.com/o/r"),
         ("ssh://git@host/r", "ssh://***@host/r"),
         ("o/r", "o/r"),
+        ("https://me:p@secret@host/r@v1", "https://***@host/r@v1"),
+        (
+            "'https://a@h/r'\nand 'https://b@h/r'",
+            "'https://***@h/r'\nand 'https://***@h/r'",
+        ),
+        ("no 'https://h'\na@h/r", "no 'https://h'\na@h/r"),
     ],
 )
 def test_plain_takes_what_was_signed_into_a_url_out(url: str, expected: str) -> None:
@@ -166,6 +172,20 @@ def test_a_refused_ref_says_nothing_of_what_was_signed_into_the_url() -> None:
     with pytest.raises(ValueError, match="an option of git") as refused:
         git_parts("git+https://me:sesame@example.org/flows@-f")
     assert "sesame" not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "git+ftp://me:sesame@example.org/flows",
+        "git+https://me:sesame@example.org/",
+        "git+https://me:sesame@example.org/flows@",
+    ],
+)
+def test_what_signs_in_is_not_shown_of_a_repository_written_wrong(said: str) -> None:
+    with pytest.raises(ValueError, match=r"\*\*\*@example.org/") as failed:
+        git_parts(said)
+    assert "sesame" not in str(failed.value)
 
 
 def test_a_ref_may_hold_a_dash_anywhere_else() -> None:

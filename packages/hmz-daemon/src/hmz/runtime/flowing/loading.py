@@ -54,7 +54,7 @@ from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 from hmz.flows import (
     FlowDefinitionError,
@@ -185,7 +185,7 @@ def _vcs(said: str) -> Ref:
     url, hashed, fragment = said.partition("#")
     if not url.startswith("git+"):
         raise FlowRefError(
-            f"{said!r}: a ref naming a repository is git+<url>[@<rev>][#<subdir>][:<key>]"
+            f"{plain(said)!r}: a ref naming a repository is git+<url>[@<rev>][#<subdir>][:<key>]"
         )
     url = url.removeprefix("git+")
     if hashed:
@@ -198,7 +198,9 @@ def _vcs(said: str) -> Ref:
             colon, sub, where = "", "", ""
     split_ = urlsplit(url)
     if split_.scheme not in _SCHEMES or not (split_.netloc or split_.scheme == "file"):
-        raise FlowRefError(f"{said!r}: {url!r} is not a URL git can fetch")
+        raise FlowRefError(
+            f"{plain(said)!r}: {plain(url)!r} is not a URL git can fetch"
+        )
     # The first `@` inside a part of the path ends the repository, so a rev after it may hold
     # a `/`, as a branch `feat/x` does; an `@` that starts a part, as `@scope` does, is the
     # path's.
@@ -209,13 +211,13 @@ def _vcs(said: str) -> Ref:
         else (split_.path, "")
     )
     if not path.strip("/"):
-        raise FlowRefError(f"{said!r}: {url!r} names no repository")
+        raise FlowRefError(f"{plain(said)!r}: {plain(url)!r} names no repository")
     where = where.strip("/")
     parts = where.split("/") if where else []
     if any(not NAME.match(one) or one.startswith(".") for one in parts) or (
         colon and not NAME.match(sub)
     ):
-        raise FlowRefError(f"{said!r}: #{fragment} is not <subdir>[:<key>]")
+        raise FlowRefError(f"{plain(said)!r}: #{fragment} is not <subdir>[:<key>]")
     fetched = split_._replace(path=path, fragment="", query="").geturl()
     return Ref(fetched, rev or None, "/".join(parts), sub)
 
@@ -1046,7 +1048,8 @@ class Remote:
 
     def __init__(self, said: Ref, ref: str, *, theirs: bool) -> None:
         self._said = said
-        self._ref = ref
+        #: As it is shown, which is without what signs its URL in.
+        self._ref = plain(ref)
         self._theirs = theirs
         self.flow: FlowImpl | None = None
 
@@ -1064,9 +1067,9 @@ class Remote:
         said = self._said
         at = checkout / said.where if said.where else checkout
         if not (at / FILE).is_file() and not (at.is_file() and archived(at)):
-            where = said.where or "its root"
+            url, where = plain(said.url or ""), said.where or "its root"
             raise FlowNotFound(
-                f"{self._ref}: {said.url} has no flow in {where}, which holds no {FILE}"
+                f"{self._ref}: {url} has no flow in {where}, which holds no {FILE}"
             )
         flow = pick(module_of(at, run), said.sub, self._ref)
         self.flow = flow
@@ -1205,7 +1208,7 @@ def pinned(url: str, rev: str | None, *, theirs: bool = False) -> Path:
     except OSError as error:
         # Somebody else's directory under this user's name in a temporary directory everybody
         # shares, which is a checkout there is nowhere to keep rather than a crash.
-        raise FlowNotFound(f"{url} could not be fetched: {error}") from error
+        raise FlowNotFound(f"{plain(url)} could not be fetched: {error}") from error
     if rev is not None and rev.startswith("-"):
         # Given to git beside its options, and no branch or tag starts so.
         raise FlowNotFound(
@@ -1249,7 +1252,7 @@ def pinned(url: str, rev: str | None, *, theirs: bool = False) -> Path:
                         raise
         except OSError as error:
             raise FlowNotFound(
-                f"{url}{'@' + rev if rev else ''} could not be fetched: {error}"
+                f"{plain(url)}{'@' + rev if rev else ''} could not be fetched: {error}"
             ) from error
         finally:
             shutil.rmtree(beside, ignore_errors=True)
@@ -1261,7 +1264,7 @@ def _remote_sha(url: str, rev: str | None, theirs: str) -> str | None:
     try:
         found = ref_of(partial(_asked, theirs=theirs), url, rev or "HEAD")
     except OSError as error:
-        raise FlowNotFound(f"{url} could not be reached: {error}") from error
+        raise FlowNotFound(f"{plain(url)} could not be reached: {error}") from error
     return found[1] if found else None
 
 
@@ -1296,12 +1299,27 @@ def _asked(*said: str, theirs: str = "") -> str:
         )
     except FileNotFoundError as gone:
         raise OSError("git is not installed here") from gone
-    except subprocess.TimeoutExpired as slow:
-        raise OSError(f"git {said[0]} took longer than {_PATIENCE:.0f}s") from slow
+    except subprocess.TimeoutExpired:
+        # Raised from nothing: what ran out of time says its whole command, the URL with it.
+        raise OSError(f"git {said[0]} took longer than {_PATIENCE:.0f}s") from None
     if done.returncode != 0:
-        raise failed(done.stderr.strip() or f"git {said[0]} failed", theirs)
+        why = _signed_out(done.stderr.strip(), said)
+        raise failed(why or f"git {said[0]} failed", theirs)
     # Only the line's end: a ref's name may end in what Python takes for space.
     return done.stdout.strip("\n")
+
+
+def _signed_out(why: str, said: Sequence[str]) -> str:
+    """What git said, without what signs in to the repositories its command names.
+
+    Neither in a URL nor before a host alone, as ssh says where it was going: `<user>@<host>`,
+    the user as git reads it out of the URL.
+    """
+    for word in said:
+        signs = urlsplit(word).netloc.rpartition("@")[0] if "://" in word else ""
+        for one in filter(None, (signs, unquote(signs))):
+            why = why.replace(f"{one}@", "***@")
+    return plain(why)
 
 
 def modules() -> Iterator[FlowModule]:

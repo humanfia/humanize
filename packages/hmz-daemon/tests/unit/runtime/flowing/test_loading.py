@@ -634,3 +634,41 @@ def test_a_repository_with_no_flow_where_it_says_says_so(tmp_path: Path) -> None
     assert isinstance(root, Remote)
     with pytest.raises(FlowNotFound, match="has no flow in its root"):
         root.settle(tmp_path, None)
+
+
+def test_what_signs_in_to_a_repository_is_not_shown_where_it_holds_no_such_flow(
+    tmp_path: Path,
+) -> None:
+    signed = "git+https://me:TOKEN@h.test/r"
+    remote = load(signed, {})
+    assert isinstance(remote, Remote)
+    with pytest.raises(FlowNotFound) as failed:
+        remote.settle(tmp_path, None)
+    assert str(failed.value).startswith(
+        "git+https://***@h.test/r: https://***@h.test/r has no flow in its root"
+    )
+    flow_dir(tmp_path, "zz_signed")
+    other = load(f"{signed}#zz_signed:nosuch", {})
+    assert isinstance(other, Remote)
+    with pytest.raises(FlowNotFound) as failed:
+        other.settle(tmp_path, None)
+    assert str(failed.value).startswith("git+https://***@h.test/r#zz_signed:nosuch: ")
+    assert "TOKEN" not in repr(other)
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "git+ftp://me:TOKEN@h.test/r",
+        "git+https://me:TOKEN@h.test/",
+        "git+https://me:TOKEN@h.test/r#my flow",
+        "git+https://me:p@TOKEN@h.test/r#my flow",
+    ],
+)
+def test_what_signs_in_to_a_repository_is_not_shown_of_a_ref_written_wrong(
+    ref: str,
+) -> None:
+    with pytest.raises(FlowRefError) as failed:
+        load(ref, {})
+    assert "***@h.test/" in str(failed.value)
+    assert "TOKEN" not in str(failed.value)
