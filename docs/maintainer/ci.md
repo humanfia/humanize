@@ -35,8 +35,8 @@ every matched item 1-to-1, each a check of the name below:
 | `integration/core`, `integration/daemon`, `integration/tui`, `integration/web`, `integration/anchor`, `integration/agents`, `integration/reach` | cross-package integration tests under `tests/integration/test_<topic>_*.py` (1 job per topic) | what that topic's tests import, or `.github/scripts/build-coganchor-debug.sh` |
 
 `hmz-coganchor` lints and builds on the runner, and tests in Docker containers alone, by
-`packages/hmz-coganchor/ci/in-container.sh`: each Rust test executable, which cargo hands it as its
-runner, and each run of pytest has a new one, of the image that `packages/hmz-coganchor/ci/Dockerfile`
+`packages/coganchor/ci/in-container.sh`: each Rust test executable, which cargo hands it as its
+runner, and each run of pytest has a new one, of the image that `packages/coganchor/ci/Dockerfile`
 makes. Each begins with `preflight.py`, which fails where a program or a feature of the kernel is missing
 that a test would be skipped for, or pass without. The image is built once in a run, in about 40 seconds. What AppArmor lets an ordinary user do is said to
 the kernel, which the containers share with the runner: the task sets it on the runner, and puts it back.

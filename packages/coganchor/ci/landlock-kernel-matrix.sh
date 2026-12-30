@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the Landlock integration tests inside one kernel under QEMU's software emulation.
 #
-#   packages/hmz-coganchor/ci/landlock-kernel-matrix.sh 5.15 1
+#   packages/coganchor/ci/landlock-kernel-matrix.sh 5.15 1
 #
 # KVM is deliberately not needed: these tests check kernel behaviour, not speed. Kernels are
 # downloaded from kernel.org, checked against fixed SHA-256 sums, built once under the workspace's target/ with

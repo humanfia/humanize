@@ -4,7 +4,7 @@
 [workspace]
 resolver = "3"
 members = [
-    "packages/hmz-coganchor",
+    "packages/coganchor",
     "packages/hmz-connector",
     "packages/hmz-daemon",
     "packages/hmz-desktop/src-tauri",

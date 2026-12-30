@@ -574,7 +574,7 @@ def test_what_is_compiled_into_a_debug_binary_is_in_the_key_of_their_cache() -> 
     assert len(keys) == 1, "one cache has one key"
     globs = re.findall(r"'([^']+)'", keys.pop())
     hashed = [_pattern(glob) for glob in globs]
-    for crate in ("hmz-coganchor", "hmz-connector", "hmz-daemon"):
+    for crate in ("coganchor", "hmz-connector", "hmz-daemon"):
         for source in (ROOT / "packages" / crate / "src").rglob("*.rs"):
             if source.name == "tests.rs" or "tests" in source.parts[len(ROOT.parts) :]:
                 continue
@@ -818,11 +818,11 @@ def test_a_script_of_ci_is_not_changed_without_a_check() -> None:
 
 
 def test_coganchor_s_tests_run_when_the_machine_they_run_on_changed() -> None:
-    """All of them: each runs in a container of what `packages/hmz-coganchor/ci/` says."""
+    """All of them: each runs in a container of what `packages/coganchor/ci/` says."""
     filters = _filters()
     made_of = ("Dockerfile", "in-container.sh", "clean-machine.sh", "preflight.py")
     for name in made_of:
-        at = f"packages/hmz-coganchor/ci/{name}"
+        at = f"packages/coganchor/ci/{name}"
         assert (ROOT / at).is_file()
         for suite in ("rust-hmz-coganchor", "unit-hmz-coganchor", "pkg-hmz-coganchor"):
             assert any(one.fullmatch(at) for one in filters[suite]), f"{suite}: {at}"

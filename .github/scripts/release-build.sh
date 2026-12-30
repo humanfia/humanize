@@ -49,7 +49,7 @@ EOF
 # None is beside `hmz-daemon` itself, where it would find it first, and look no further for the others.
 program() {
   local program="$1" kept built platform
-  local manifest="packages/hmz-${program#hmz-}/Cargo.toml"
+  local manifest="packages/$program/Cargo.toml"
   local version="$VERSION"
   perl -0pi -e 's/^version = "0\.0\.0"$/version = "'"$version"'"/m' "$manifest"
   perl -0pi -e 's/(\nname = "'"$program"'"\nversion = )"0\.0\.0"/$1"'"$version"'"/' Cargo.lock

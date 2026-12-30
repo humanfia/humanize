@@ -18,7 +18,7 @@ Each thing goes out by one channel: the Python packages by PyPI, the JavaScript 
 by the GitHub release.
 
 `main`'s `packages/hmz*/pyproject.toml`, `packages/hmz-desktop/src-tauri/tauri.conf.json`, the
-`Cargo.toml` of `packages/hmz-coganchor`, `packages/hmz-connector` and `packages/hmz-daemon`, and
+`Cargo.toml` of `packages/coganchor`, `packages/hmz-connector` and `packages/hmz-daemon`, and
 the `package.json` of `packages/hmz-web` and `packages/hmz-sdk-javascript` say `0.0.0`. A release run releases the commit `release/X.Y` is
 at when it is dispatched, as the version given in lockstep; every job stamps that version where
 it builds and pins `hmz`'s first-party subpackage dependencies to `==X.Y.Z`.

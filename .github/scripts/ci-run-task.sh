@@ -188,7 +188,7 @@ task_pkg_coganchor() {
   local run_musl_release="${RUN_MUSL_RELEASE:-false}"
   # Every test runs in a container of its executable's own, or of its run of pytest's. What AppArmor
   # allows there is the runner's to say: it is one kernel.
-  local clean=packages/hmz-coganchor/ci/in-container.sh
+  local clean=packages/coganchor/ci/in-container.sh
   local -a contained=(--config "target.\"cfg(unix)\".runner = \"$clean\"")
   local -a contained_as_root=(--config "target.\"cfg(unix)\".runner = \"$clean --root\"")
   _COGANCHOR_ORIG_USERNS="$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null || true)"
@@ -561,7 +561,7 @@ task_runtime_linux_landlock() {
     read -r kernel abi <<< "$pair"
     echo "--- Landlock ABI $abi on Linux $kernel ---"
     HMZ_LANDLOCK_KERNEL_CACHE="$HOME/.cache/landlock-kernels" \
-      packages/hmz-coganchor/ci/landlock-kernel-matrix.sh "$kernel" "$abi" \
+      packages/coganchor/ci/landlock-kernel-matrix.sh "$kernel" "$abi" \
       || { status=1; echo "::error::Landlock ABI $abi on Linux $kernel failed"; }
   done
   return "$status"

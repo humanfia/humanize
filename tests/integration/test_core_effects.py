@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: The packages, with the units whose manifests they are held to.
 PACKAGES = {
+    "coganchor": ("coganchor",),
     "hmz-cli": ("cli", "tui", "web"),
     "hmz-coganchor": ("coganchor",),
     "hmz-connector": ("connector",),
@@ -110,23 +111,23 @@ KNOWN = {
     "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/opencode/opencode_agent.py": {
         "<m[1]>": "what the configuration names: `{opencode:env}` of protocol/harnessdriver",
     },
-    "packages/hmz-coganchor/src/anchor/sessions.rs": dict.fromkeys(
+    "packages/coganchor/src/anchor/sessions.rs": dict.fromkeys(
         (
             "DISPLAY", "HOSTNAME", "HOSTTYPE", "LOGNAME", "MACHTYPE", "MAIL", "OLDPWD",
             "OSTYPE", "SECURITYSESSIONID", "SHLVL", "USER", "WAYLAND_DISPLAY",
         ),
         _DROPPED,
     ),
-    "packages/hmz-coganchor/src/cog/callbacks.rs": {
+    "packages/coganchor/src/cog/callbacks.rs": {
         "XXXXXX": "the end of a template of mkdtemp's",
     },
-    "packages/hmz-coganchor/src/cog/said.cjs": {
+    "packages/coganchor/src/cog/said.cjs": {
         "NODE_OPTIONS": "what loads it: `{client:preload}` of protocol/coganchor",
     },
-    "packages/hmz-coganchor/src/fence/bubblewrap.rs": {
+    "packages/coganchor/src/fence/bubblewrap.rs": {
         "ALL": "what `--cap-drop` is given",
     },
-    "packages/hmz-coganchor/src/net/psk.rs": dict.fromkeys(
+    "packages/coganchor/src/net/psk.rs": dict.fromkeys(
         ("TLS_AES_128_GCM_SHA256", "TLS_CHACHA20_POLY1305_SHA256"), _SUITES
     ),
     "packages/hmz-connector/src/net/psk.rs": dict.fromkeys(

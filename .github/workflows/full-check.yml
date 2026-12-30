@@ -308,7 +308,7 @@ jobs:
             target/debug/coganchor
             target/debug/hmz-connector
             target/debug/hmz-daemon
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'protocol/*/openrpc.json') }}
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-coganchor/src/hmz/coganchor/fence/private.json', 'packages/coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'protocol/*/openrpc.json') }}
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: ${{ steps.plan.outputs.debug_bins == 'true' && steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -409,7 +409,7 @@ jobs:
             target/debug/coganchor
             target/debug/hmz-connector
             target/debug/hmz-daemon
-          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/hmz-coganchor/Cargo.toml', 'packages/hmz-coganchor/build.rs', 'packages/hmz-coganchor/src/**', 'packages/hmz-coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'protocol/*/openrpc.json') }}
+          key: coganchor-debug-static-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.*', 'packages/coganchor/Cargo.toml', 'packages/coganchor/build.rs', 'packages/coganchor/src/**', 'packages/hmz-coganchor/src/hmz/coganchor/fence/private.json', 'packages/coganchor/proto/**', 'packages/hmz-connector/Cargo.toml', 'packages/hmz-connector/src/**', 'packages/hmz-daemon/Cargo.toml', 'packages/hmz-daemon/src/**', 'protocol/*/openrpc.json') }}
 
       - name: Build static musl debug binaries (fallback)
         if: ${{ matrix.needs_debug_bins && steps.coganchor-built.outputs.cache-hit != 'true' }}
@@ -430,8 +430,8 @@ jobs:
         if: ${{ matrix.needs_landlock_kernels }}
         with:
           path: ~/.cache/landlock-kernels
-          key: landlock-kernels-5.15-6.8-6.10-6.12-7.1-${{ hashFiles('packages/hmz-coganchor/ci/kernel.config', 'packages/hmz-coganchor/ci/landlock-kernel-matrix.sh') }}
-          restore-keys: landlock-kernels-5.15-6.8-6.10-6.12-7.1-${{ hashFiles('packages/hmz-coganchor/ci/kernel.config', 'packages/hmz-coganchor/ci/landlock-kernel-matrix.sh') }}-
+          key: landlock-kernels-5.15-6.8-6.10-6.12-7.1-${{ hashFiles('packages/coganchor/ci/kernel.config', 'packages/coganchor/ci/landlock-kernel-matrix.sh') }}
+          restore-keys: landlock-kernels-5.15-6.8-6.10-6.12-7.1-${{ hashFiles('packages/coganchor/ci/kernel.config', 'packages/coganchor/ci/landlock-kernel-matrix.sh') }}-
 
       - name: Install Linux runtime tools
         if: ${{ matrix.needs_bwrap || matrix.needs_landlock_kernels }}

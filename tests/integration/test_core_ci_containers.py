@@ -1,4 +1,4 @@
-"""CogAnchor's tests run on clean machines: containers of `packages/hmz-coganchor/ci/`.
+"""CogAnchor's tests run on clean machines: containers of `packages/coganchor/ci/`.
 
 What starts one is asked here with a `docker` that stands in and keeps what it was given, so that no
 test needs Docker, and what a container runs is run on this machine.
@@ -22,7 +22,7 @@ import yaml
 from hmz.envdrivers.builtin.docker.docker_driver import IMAGE
 
 ROOT = Path(__file__).resolve().parents[2]
-CI = ROOT / "packages/hmz-coganchor/ci"
+CI = ROOT / "packages/coganchor/ci"
 RUN_TASK = ROOT / ".github/scripts/ci-run-task.sh"
 
 pytestmark = pytest.mark.skipif(
@@ -71,7 +71,7 @@ def test_every_test_of_coganchor_runs_in_a_container(tmp_path: Path) -> None:
     for program in ("coganchor", "hmz-connector", "hmz-daemon"):
         (workspace / "target/debug" / program).write_text("")
         (workspace / "target/debug" / program).chmod(0o755)
-    for one in (".github", "packages/hmz-coganchor/ci"):
+    for one in (".github", "packages/coganchor/ci"):
         shutil.copytree(ROOT / one, workspace / one)
     # A cargo that has each test executable run by what it was told to.
     cargo = """
@@ -254,7 +254,7 @@ def test_a_machine_whose_tests_would_be_skipped_is_refused(
     tmp_path: Path, cannot: str
 ) -> None:
     """A test says so to nobody, and passes."""
-    at = tmp_path / "packages/hmz-coganchor/ci"
+    at = tmp_path / "packages/coganchor/ci"
     at.mkdir(parents=True)
     shutil.copy2(CI / "preflight.py", at)
     able = f"""
@@ -337,7 +337,7 @@ def test_what_an_image_is_made_from_is_kept_fresh() -> None:
         capture_output=True,
         text=True,
     ).stdout.split()
-    assert "packages/hmz-coganchor/ci/Dockerfile" in listed
+    assert "packages/coganchor/ci/Dockerfile" in listed
     updates = cast(
         "list[dict[str, Any]]",
         yaml.safe_load((ROOT / ".github/dependabot.yml").read_text())["updates"],

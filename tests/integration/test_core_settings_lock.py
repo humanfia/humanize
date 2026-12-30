@@ -247,7 +247,7 @@ def test_no_rust_source_writes_the_settings_but_by_the_one_that_takes_their_lock
         'let at = places.settings_toml();\nwrite(other, "at", one.at)',
     ):
         assert not _writes(said), said
-    for package in ("hmz-coganchor", "hmz-connector", "hmz-daemon", "hmz-desktop"):
+    for package in ("coganchor", "hmz-connector", "hmz-daemon", "hmz-desktop"):
         for path in sources(package):
             if path.suffix == ".rs":
                 assert not _writes(built(path.read_text())[0]), path

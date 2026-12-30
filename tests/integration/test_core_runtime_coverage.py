@@ -56,6 +56,7 @@ PROGRAMS = {
         "connector",
     ),
     ROOT / "packages" / "hmz-web" / "src" / "hmz": ("web", "daemon", "connector"),
+    ROOT / "packages" / "coganchor" / "src": ("coganchor",),
     ROOT / "packages" / "hmz-coganchor" / "src": (
         "coganchor",
         "daemon",

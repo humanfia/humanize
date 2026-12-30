@@ -610,7 +610,7 @@ def test_the_tree_is_read_at_all() -> None:
     assert "hmz.flows.engine" in _imports()
     assert not (ROOT / "packages" / "hmz-core").exists()
     assert (ROOT / "packages" / "hmz-daemon" / "Cargo.toml").is_file()
-    assert (ROOT / "packages" / "hmz-coganchor" / "Cargo.toml").is_file()
+    assert (ROOT / "packages" / "coganchor" / "Cargo.toml").is_file()
     for marker in (
         "packages/hmz-flowrt/src/hmz/flows/py.typed",
         "packages/hmz-sdk-python/src/hmz/sdk/py.typed",

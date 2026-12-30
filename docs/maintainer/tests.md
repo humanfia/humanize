@@ -25,7 +25,7 @@ directory. The directory decides when a test runs; there is no marker to write.
   and run with `cargo test -p <crate>`. Cargo ignores the `unit/` and `integration/` Python
   subdirectories of `packages/hmz-coganchor/tests/` because they contain no `main.rs`. The
   daemon's tests drive the built `hmz-daemon` over its socket.
-- Every test executable of `coganchor` takes in `packages/hmz-coganchor/tests/common/alone.rs`,
+- Every test executable of `coganchor` takes in `packages/coganchor/tests/common/alone.rs`,
   which gives it an `XDG_RUNTIME_DIR` and a `TMPDIR` of its own before its `main`, and ends what is
   left of it after. A new `tests/*.rs` there needs its two lines, or `keeping_alone.rs` fails:
 
