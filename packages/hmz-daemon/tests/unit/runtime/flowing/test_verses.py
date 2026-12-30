@@ -404,6 +404,7 @@ class Runs:
         self.asked: list[list[str]] = []
         self.heads: dict[str, str] = {}
         self.status = ""
+        self.refs = ""
         self.missing = False
         self.fails = ""
 
@@ -427,6 +428,8 @@ class Runs:
             return subprocess.CompletedProcess(argv, 0, f"{head}\n", "")
         if rest[0] == "status":
             return subprocess.CompletedProcess(argv, 0, self.status, "")
+        if rest[0] == "ls-remote":
+            return subprocess.CompletedProcess(argv, 0, self.refs, "")
         return subprocess.CompletedProcess(argv, 0, "", "")
 
 
@@ -457,9 +460,27 @@ def test_refresh_fetches_and_resets(runs: Runs, tmp_path: Path) -> None:
     ]
 
 
-def test_refresh_follows_a_ref(runs: Runs, tmp_path: Path) -> None:
+def test_refresh_fetches_a_ref_by_its_whole_name(runs: Runs, tmp_path: Path) -> None:
+    runs.refs = f"{'a' * 40}\trefs/heads/x/v1\n{'b' * 40}\trefs/tags/v1\n"
     verses.refresh(tmp_path, "v1")
-    assert runs.asked[0][3:] == ["fetch", "--depth", "1", "origin", "v1"]
+    assert runs.asked[1][3:] == ["fetch", "--depth", "1", "origin", "refs/tags/v1"]
+
+
+@pytest.mark.parametrize("ref", ["refs/tags/v1", "a" * 40])
+def test_refresh_looks_for_no_ref_that_is_named_whole(
+    runs: Runs, tmp_path: Path, ref: str
+) -> None:
+    verses.refresh(tmp_path, ref)
+    assert runs.asked[0][3:] == ["fetch", "--depth", "1", "origin", ref]
+
+
+def test_refresh_fetches_nothing_where_there_is_no_such_ref(
+    runs: Runs, tmp_path: Path
+) -> None:
+    runs.refs = f"{'a' * 40}\trefs/heads/x/v1\n"
+    with pytest.raises(OSError, match="x@v1 could not be fetched: there is no such"):
+        verses.refresh(tmp_path, "v1", url="file://u:p@/srv/x")
+    assert [one[3] for one in runs.asked] == ["ls-remote"]
 
 
 def test_tags_reads_ls_remote_peeling_annotated_ones(

@@ -85,7 +85,7 @@ from .manifest import (
 from .signing import QUIET, failed, told
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from http.client import HTTPMessage
 
 __all__ = [
@@ -105,6 +105,7 @@ __all__ = [
     "origin",
     "pathed",
     "problem",
+    "ref_of",
     "refresh",
     "remove",
     "shown",
@@ -626,16 +627,68 @@ def refresh(
 
     Args:
       at: The clone.
-      ref: The branch, tag or commit to fetch, or None for the default branch.
+      ref: The branch, tag or commit to fetch, or None for the default branch. A branch
+        before a tag of the same name, as :func:`clone` takes them.
       url: The repository to fetch from, defaulting to the clone's origin.
       theirs: The URL somebody else than the user named it by, or "" where the user did
         (:func:`.signing.told`).
 
     Raises:
-      OSError: If git is not there, or the fetch failed. What git said is attached.
+      OSError: If git is not there, the repository has no such ref, or the fetch failed.
+        What git said is attached.
     """
-    _git("-C", str(at), "fetch", "--depth", "1", url, ref or "HEAD", theirs=theirs)
-    _git("-C", str(at), "reset", "--hard", "FETCH_HEAD", theirs=theirs)
+
+    def git(*said: str) -> str:
+        return _git("-C", str(at), *said, theirs=theirs)
+
+    name = ref or "HEAD"
+    if ref and not _whole(ref):
+        # Fetched by its short name it would be the tag where a branch is called that too, and
+        # where nothing is, whatever else git makes of it: `main` of `+main`.
+        found = ref_of(git, url, ref)
+        if found is None:
+            raise OSError(
+                f"{plain(url)}@{ref} could not be fetched: there is no such ref"
+            )
+        name, _ = found
+    git("fetch", "--depth", "1", url, name)
+    git("reset", "--hard", "FETCH_HEAD")
+
+
+def _whole(ref: str) -> bool:
+    """Whether it names one ref or commit alone, which git fetches by no other name."""
+    return ref.startswith("refs/") or _COMMIT.match(ref) is not None
+
+
+def ref_of(ask: Callable[..., str], url: str, name: str) -> tuple[str, str] | None:
+    """The ref of a repository a name is of, or None where it has none of that name.
+
+    A branch before a tag of the same name, as `git clone --branch` takes them, and what the
+    repository keeps of a remote of its own last.
+
+    Args:
+      ask: Runs a git command, answering with what it printed.
+      url: Where the repository is, as git takes it.
+      name: What the ref is called, whole or without what it is under.
+
+    Returns:
+      The whole name of the ref, and the commit it stands at.
+
+    Raises:
+      OSError: If the repository could not be asked.
+    """
+    if name.endswith("^{}"):
+        return None  # What an annotated tag's commit is answered as below, and no ref's name.
+    # Every ref whose last parts are these is answered, not only the one of this name; and an
+    # annotated tag is an object of its own, whose commit is answered as `<tag>^{}`.
+    said = ask("ls-remote", url, name, f"{name}^{{}}")
+    lines = (line.partition("\t") for line in said.split("\n"))
+    at = {ref: sha for sha, _, ref in lines}
+    for under in ("", "refs/heads/", "refs/tags/", "refs/", "refs/remotes/"):
+        ref = f"{under}{name}"
+        if sha := at.get(f"{ref}^{{}}") or at.get(ref):
+            return ref, sha
+    return None
 
 
 def edited(at: Path) -> bool:
@@ -673,7 +726,7 @@ def clone(url: str, at: Path, ref: str | None = None, *, theirs: bool = False) -
     beside = Path(tempfile.mkdtemp(dir=at.parent, prefix=f".{at.name}."))
     beside.rmdir()  # git clones into a directory it makes; this was only to take the name
     # --branch accepts short branch and tag names. Fetch full refs and commits directly.
-    direct = bool(ref and (ref.startswith("refs/") or _COMMIT.match(ref)))
+    direct = bool(ref and _whole(ref))
     branch = ("--branch", ref) if ref and not direct else ()
     try:
         by = url if theirs else ""
@@ -768,8 +821,8 @@ class _HttpsOnly(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _git(*said: str, theirs: str = "") -> None:
-    """Runs one git command, and says what it said if it would not.
+def _git(*said: str, theirs: str = "") -> str:
+    """Runs one git command and answers what it printed, or says why if it would not.
 
     Raises:
       OSError: If git is not there, or the command failed.
@@ -782,6 +835,9 @@ def _git(*said: str, theirs: str = "") -> None:
             stdin=subprocess.DEVNULL,
             env=around,
             text=True,
+            # A repository may name a ref in bytes that are no text.
+            encoding="utf-8",
+            errors="replace",
             check=False,
             timeout=_PATIENCE,
         )
@@ -793,6 +849,8 @@ def _git(*said: str, theirs: str = "") -> None:
         raise OSError(f"git {said[0]} took longer than {_PATIENCE:.0f}s") from slow
     if done.returncode != 0:
         raise failed(done.stderr.strip() or f"git {said[0]} failed", theirs)
+    # Only the line's end: a ref's name may end in what Python takes for space.
+    return done.stdout.strip("\n")
 
 
 def _asked(*said: str) -> str:

@@ -349,8 +349,8 @@ was skipped and why.
   the first `@` inside a part of the repository's path; an `@` that starts a part, as in
   `/@scope/repo`, is the path's. Without it, the repository's default branch is used, or for
   a ref to a flow, its tags. A branch or a tag is named in full: `@x` is never `feat/x`. Where a
-  branch and a tag of a flow's or a driver's repository share a name, the branch is installed.
-  What git works out from a name, such as `@main~1`, is refused.
+  branch and a tag share a name, the branch is taken; `@refs/tags/x` is the tag. What git works
+  out from a name, such as `@main~1`, is refused.
 - `#<dir>` is a directory inside the repository, written with `/`, with no `..` and not
   absolute.
 
