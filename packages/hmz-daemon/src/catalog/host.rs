@@ -9,9 +9,9 @@ pub fn checked(host: &str, said: &str) -> Result<(), String> {
     bracketed(host)?;
     folded(host).map_err(|()| {
         // Up to its path, as a key that was not escaped may hold what ends a host.
-        let signed = said.split_once("//").map_or("", |(_, rest)| rest);
-        let signed = plain(&format!("//{}", signed.split('/').next().unwrap_or("")));
-        let host = signed[2..].split(['?', '#']).next().unwrap_or("");
+        let said = plain(said);
+        let host = said.split_once("//").map_or("", |(_, rest)| rest);
+        let host = host.split(['/', '?', '#']).next().unwrap_or("");
         format!("netloc '{host}' contains invalid characters under NFKC normalization")
     })
 }

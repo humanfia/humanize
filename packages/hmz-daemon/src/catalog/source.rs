@@ -10,7 +10,7 @@ use regex::Regex;
 
 use super::digest::blake2b;
 use super::host;
-use super::names::{check_name, plain, quoted};
+use super::names::{check_name, is_cut, parted, plain, quoted};
 use crate::api::workspace::resolved;
 
 /// What was written, quoted, without what is signed into a URL of it.
@@ -176,11 +176,11 @@ pub fn downloaded(url: &str) -> String {
 fn repository(said: &str) -> Result<Repository, String> {
     let shown = shown(said);
     let whole = said.strip_prefix("git+").unwrap_or(said);
-    let (url, fragment) = whole.split_once('#').unwrap_or((whole, ""));
+    let (url, fragment) = parted(whole);
     let mut split = Split::of(url);
     host::checked(&split.netloc, url)?;
     let named = !split.netloc.is_empty() || split.scheme == "file";
-    if !GIT.contains(&split.scheme.as_str()) || !named {
+    if !GIT.contains(&split.scheme.as_str()) || !named || is_cut(url) {
         let url = self::shown(url);
         return Err(format!("{shown}: {url} is not a URL git can fetch"));
     }
@@ -203,7 +203,7 @@ fn repository(said: &str) -> Result<Repository, String> {
     if at.is_some_and(|at| at.starts_with('-')) {
         return Err(format!("{shown} has an @ with an option of git after it"));
     }
-    let within = inside(fragment.trim_matches('/'), said)?;
+    let within = inside(fragment.unwrap_or("").trim_matches('/'), said)?;
     split.path = path.to_owned();
     Ok(Repository {
         at: at.map(str::to_owned),
@@ -487,6 +487,31 @@ mod tests {
     #[test]
     fn an_option_of_git_is_no_ref() {
         Source::reached("git+https://h/r@-f").unwrap_err();
+    }
+
+    /// What signs in is not shown of a repository written wrong, whatever in it nobody escaped.
+    #[test]
+    fn what_signs_in_is_not_shown_of_a_repository_written_wrong() {
+        for url in [
+            "git+ftp://me:TOKEN@h.test/r",
+            "git+https://me:TOKEN@h.test/",
+            "git+https://me:TOKEN@h.test/r@",
+            "git+https://me:TOKEN@h.test/r#../out",
+            "git+https://me:TOKEN@h.test/r#a\\b",
+            "git+https://me:TOKEN#x@h.test/r",
+            "git+ftp://me:TOKEN#x@h.test/r",
+            "git+https://me:TOKEN?x@h.test/r",
+            "git+https://me:TOKEN/x@h.test/r",
+            "git+https://me:x/TOKEN@h.test/r",
+            "git+https://me:TOKEN/\u{2100}@h.test/r",
+            "git+https://me:TOKEN\u{2100}/x@h.test/r",
+        ] {
+            let why = Source::published(url).unwrap_err();
+            assert!(
+                why.contains("***@h.test") && !why.contains("TOKEN"),
+                "{why}"
+            );
+        }
     }
 
     /// REQ-DAEMON-047: nothing is fetched over a connection that protects nothing, though a package

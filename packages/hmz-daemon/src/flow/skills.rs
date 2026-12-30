@@ -9,6 +9,7 @@ use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use super::failing::failure;
+use crate::catalog::names::{parted, plain};
 use crate::catalog::offloaded;
 use crate::catalog::skills::repository;
 use crate::seam::Failure;
@@ -101,8 +102,8 @@ pub async fn brought(
             found.insert(said.clone(), vec![one]);
             continue;
         }
-        let (url, wanted) = said.split_once('#').unwrap_or((said, ""));
-        let (url, wanted) = (url.trim(), wanted.trim());
+        let (url, wanted) = parted(said);
+        let (url, wanted) = (url.trim(), wanted.unwrap_or("").trim());
         let mut brings = Vec::new();
         if let Some(names) = installed.get(said) {
             for name in names.iter().filter(|one| !seen.contains(*one)) {
@@ -122,7 +123,7 @@ pub async fn brought(
                 } else {
                     format!("; it holds {}", names.join(", "))
                 };
-                let wanted = quoted(wanted);
+                let (url, wanted) = (plain(url), quoted(wanted));
                 return Err(unfetched(format!(
                     "{url} holds no skill called {wanted}{holds}"
                 )));
@@ -291,6 +292,13 @@ mod tests {
                 .ends_with("holds no skill called 'none'; it holds both, one, two"),
             "{why}"
         );
+        let signed = url.replace("file://", "file://me:TOKEN@");
+        for one in [&signed, &signed.replace("TOKEN", "TOKEN#x")] {
+            let (none, apart) = (format!("{one}#none"), home.path().join("signed"));
+            let found = brought("local/top:FLOW", &flow, &role(&[&none]), &apart).await;
+            let why = found.unwrap_err();
+            assert!(!why.message.contains("TOKEN"), "{why}");
+        }
 
         // Brought up to date, and worked by as it is once it cannot be reached.
         holds(&theirs, &["three"]);

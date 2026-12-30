@@ -2744,6 +2744,76 @@ async fn req_daemon_047_a_named_flow_is_fetched_as_the_user_reaches_it() {
     assert!(!told.iter().any(|one| one.starts_with("OF_THE_USERS_OWN")));
 }
 
+/// REQ-DAEMON-014: why a repository over ssh is not fetched is said without what signs in to it,
+/// though ssh names where it was going by no URL.
+#[tokio::test]
+async fn req_daemon_014_what_ssh_says_is_shown_without_what_signs_in() {
+    // Run again by itself, as which ssh there is is told by the environment.
+    const NAME: &str = "req_daemon_014_what_ssh_says_is_shown_without_what_signs_in";
+    if std::env::var_os("SSH_REFUSES").is_none() {
+        let root = tempfile::tempdir().unwrap();
+        let ssh = root.path().join("ssh");
+        let says = "for one; do case $one in *@*) echo \"$one: Permission denied.\" >&2;; esac; \
+                    done\nexit 255\n";
+        script(&ssh, says);
+        let mut again = Command::new(std::env::current_exe().unwrap());
+        again.args(["--exact", NAME]).env("SSH_REFUSES", "x");
+        again.env("GIT_SSH_COMMAND", &ssh);
+        let done = again.output().unwrap();
+        let said = String::from_utf8_lossy(&done.stdout);
+        assert!(done.status.success() && said.contains("1 passed"), "{said}");
+        return;
+    }
+    let served = Served::new();
+    let commit = format!("@{}", "a".repeat(40));
+    for (signed, rev, is) in [
+        ("me:TOKEN", "", "reached"),
+        ("me:TOKEN", &commit, "fetched"),
+        ("me:p%40TOKEN", "", "reached"),
+        ("me%40o.test:TOKEN", "", "reached"),
+        ("me%40o.test:TOKEN", &commit, "fetched"),
+        (":TOKEN", "", "reached"),
+        ("me:TOKEN%20TOKEN", "", "reached"),
+        ("me%40o.test:TOKEN%20TOKEN", "", "reached"),
+    ] {
+        let named = format!("git+ssh://{signed}@h.test/r{rev}");
+        let (kind, message) = served.finds(&named, None).await.unwrap_err();
+        let start = format!("ssh://***@h.test/r{rev} could not be {is}: ***@h.test: Permission");
+        assert!(
+            kind == "FlowNotFound" && message.starts_with(&start) && !message.contains("TOKEN"),
+            "{message}"
+        );
+    }
+    // A `/` in it ends the host there.
+    let named = "git+ssh://me%40o.test:TOKEN%2Fx@h.test/r";
+    let (_, message) = served.finds(named, None).await.unwrap_err();
+    assert!(
+        message.contains("***: Permission") && !message.contains("TOKEN"),
+        "{message}"
+    );
+}
+
+/// REQ-DAEMON-014: a ref that is none is refused without what signs its URL in.
+#[tokio::test]
+async fn req_daemon_014_a_ref_written_wrong_is_shown_without_what_signs_in() {
+    let served = Served::new();
+    for said in [
+        "git+ftp://me:TOKEN@h.test/r",
+        "git+https://me:TOKEN@h.test/",
+        "git+https://me:TOKEN@h.test/r#..",
+        "git+https://me:TOKEN#x@h.test/r",
+        "git+ftp://me:TOKEN#x@h.test/r",
+        "git+https://me:TOKEN/x@h.test/r",
+        "git+https://me:x/TOKEN@h.test/r",
+    ] {
+        let (_, message) = served.finds(said, None).await.unwrap_err();
+        assert!(
+            message.contains("***@h.test") && !message.contains("TOKEN"),
+            "{message}"
+        );
+    }
+}
+
 /// REQ-DAEMON-014: a commit says what a flow of it is, so a link out of its checkout is no flow.
 #[tokio::test]
 async fn a_link_out_of_a_checkout_is_no_flow_of_it() {

@@ -3,6 +3,8 @@
 use hmz_wire::pyjson::quoted;
 use serde_json::{Map, Value, json};
 
+pub use crate::catalog::names::plain;
+
 use super::document::is_past;
 use super::machines::spelled;
 
@@ -28,21 +30,6 @@ pub fn is_name(name: &str) -> bool {
     (1..=32).contains(&name.len())
         && name.as_bytes()[0].is_ascii_alphanumeric()
         && name.bytes().all(rest)
-}
-
-/// A URL with whatever was signed into it struck, an `@` in a password included.
-pub fn plain(url: &str) -> String {
-    let mut from = 0;
-    while let Some(found) = url[from..].find("//") {
-        let at = from + found + 2;
-        let whole = url[at..].find('/').map_or(url.len(), |end| at + end);
-        let end = url[at..whole].rfind('@').map(|end| at + end);
-        if let Some(end) = end.filter(|end| *end > at) {
-            return format!("{}***@{}", &url[..at], &url[end + 1..]);
-        }
-        from = at - 1;
-    }
-    url.to_owned()
 }
 
 /// A value as text: what is nothing is `otherwise`.
@@ -188,6 +175,7 @@ mod tests {
             ("https://@host", "https://@host"),
             ("///a@b", "///***@b"),
             ("ssh://a:b@c@d/x", "ssh://***@d/x"),
+            ("https://me:sec/ret@host/x", "https://***@host/x"),
         ] {
             assert_eq!(plain(url), said, "{url}");
         }
