@@ -1,7 +1,8 @@
 """The release rules, `.github/scripts/release-line.sh`, against a repository and a GitHub made up.
 
-`plan` is publish.yml's first step on a dispatch: the version (`X.Y.0-beta.N` or `X.Y.Z`), the
-branch it goes on (`release/X.Y`), and its tag and PyPI not having it yet. `pr-title` validates
+`plan` is publish.yml's first step on a dispatch: from a line (`X.Y`) and a stage (`alpha`, `beta`
+or `release`) it tells the version, or refuses them: a line that follows no other, a stage behind
+the one the line is at, or a branch that stage does not go from. `pr-title` validates
 Conventional Commit pull request titles, and `notes` generates user-facing Markdown release notes
 from Conventional Commits since the previous published release. Stand-ins for `gh` and `curl`
 answer from a world each test makes up: GitHub's releases and refs, and the files PyPI holds of
@@ -12,21 +13,33 @@ from __future__ import annotations
 
 import json
 import os
+import random
+import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+#: Found before a test's own `PATH` is set, which may not have it.
+JQ = shutil.which("jq")
+
 pytestmark = pytest.mark.skipif(
-    any(shutil.which(tool) is None for tool in ("bash", "git", "jq")),
+    JQ is None or any(shutil.which(tool) is None for tool in ("bash", "git")),
     reason="needs bash, git and jq",
 )
 
 #: The rules, in the repository `hmz/tests/` is in.
 SCRIPT = Path(__file__).resolve().parents[2] / ".github/scripts/release-line.sh"
+
+#: Every distribution of the repository, as PyPI names it.
+PACKAGES = {
+    tomllib.loads(one.read_text())["project"]["name"]
+    for one in (SCRIPT.parents[2] / "packages").glob("*/pyproject.toml")
+}
 
 #: `gh api [--paginate] PATH --jq PROGRAM`: GitHub's releases and refs, through the program.
 _GH = """
@@ -58,19 +71,28 @@ sys.stderr.write(said.stderr)
 sys.exit(said.returncode)
 """
 
-#: `curl -s -w '\\n%{http_code}' https://pypi.org/pypi/hmz/<version>/json`: PyPI's answer.
+#: `curl -s -w '\\n%{http_code}' [-H ...] URL`: PyPI's answer, of
+#: `https://pypi.org/simple/<package>/`, which lists its versions, and of
+#: `https://pypi.org/pypi/<package>/<version>/json`, its files of one.
 _CURL = """
 import json, os, sys
 world = json.load(open(os.environ["WORLD"]))
-version = sys.argv[-1].split("/")[-2]
+parts = sys.argv[-1].split("/")
+index = parts[3] == "simple"
+package, version = parts[4], parts[5]
 if world["pypi_broken"] == "transfer":
     print('{"urls": [', end="")
     sys.exit(18)
 if world["pypi_broken"] == "truncated":
     print('{"urls": [\\n200', end="")
-elif world["pypi"] is None:
+elif world["pypi"] is None or package == world["pypi_silent_on"]:
     print("upstream unavailable\\n503", end="")
-elif version in world["pypi"]:
+elif index and "Accept: application/vnd.pypi.simple.v1+json" not in sys.argv:
+    print("<!DOCTYPE html>\\n200", end="")
+elif index and world["pypi"] and package == world["pypi_package"]:
+    listed = [one for one in world["pypi"] if one not in world["pypi_unlisted"]]
+    print(json.dumps({"versions": listed}) + "\\n200", end="")
+elif version in world["pypi"] and package == world["pypi_package"]:
     files = [{"filename": name, "digests": {"sha256": digest}}
              for name, digest in world["pypi"][version]]
     print(json.dumps({"urls": files}) + "\\n200", end="")
@@ -88,14 +110,22 @@ class Repository:
         self.path.mkdir()
         (home / "bin").mkdir()
         for name, source in (("gh", _GH), ("curl", _CURL)):
-            (home / "bin" / name).write_text(f"#!{sys.executable} -I\n{source}")
+            (home / "bin" / name).write_text(f"#!{sys.executable} -IS\n{source}")
             (home / "bin" / name).chmod(0o755)
+        assert JQ is not None
+        (home / "bin" / "jq").symlink_to(JQ)
         #: The releases GitHub lists, as its API gives them.
         self.releases: list[dict[str, Any]] = []
         #: The branches GitHub has, beyond `main`.
         self.branches: list[str] = ["release/0.5"]
         #: The files PyPI holds of each version, as (name, sha256); None: PyPI does not answer.
         self.pypi: dict[str, list[tuple[str, str]]] | None = {}
+        #: The package PyPI holds those of, and one it does not answer about.
+        self.pypi_package, self.pypi_silent_on = "hmz", ""
+        #: The versions of those that PyPI's list of them leaves out, as before it has caught up.
+        self.pypi_unlisted: list[str] = []
+        #: The tags GitHub has that the clone does not.
+        self.unfetched: list[str] = []
         #: How PyPI's answer breaks: "truncated" (a cut 200), "transfer" (curl fails), or not.
         self.pypi_broken = ""
         #: The paths GitHub fails, and the paths it answers with a body of the test's own.
@@ -149,6 +179,7 @@ class Repository:
         world, outputs = self.home / "world.json", self.home / "outputs"
         tags = [f"refs/tags/{name}" for name in self.git("tag", "-l").split()]
         refs = [f"refs/heads/{branch}" for branch in ["main", *self.branches]] + tags
+        refs += [f"refs/tags/{name}" for name in self.unfetched]
         world.write_text(
             json.dumps(
                 {
@@ -156,6 +187,9 @@ class Repository:
                     "refs": refs,
                     "pypi": self.pypi,
                     "pypi_broken": self.pypi_broken,
+                    "pypi_package": self.pypi_package,
+                    "pypi_unlisted": self.pypi_unlisted,
+                    "pypi_silent_on": self.pypi_silent_on,
                     "fails": self.fails,
                     "answers": self.answers,
                 }
@@ -181,11 +215,22 @@ class Repository:
         )
         return done.returncode, done.stdout + done.stderr, outputs.read_text()
 
-    def plan(
-        self, version: str, ref: str = "release/0.5", sha: str = ""
-    ) -> tuple[int, str, str]:
-        """`plan` for `version`, dispatched on the branch `ref` at `sha` (its tip by default)."""
-        return self.run("plan", version, ref=f"refs/heads/{ref}", sha=sha or self.tip())
+    def plan(self, line: str, stage: str, ref: str = "") -> tuple[int, str, str]:
+        """`plan` for `stage` of `line`, dispatched on the branch `ref` (the line's by default)."""
+        ref = ref or f"release/{line}"
+        return self.run("plan", line, stage, ref=f"refs/heads/{ref}", sha=self.tip())
+
+    def planned(self, line: str, stage: str, ref: str = "") -> str:
+        """The version `plan` gives, which is to be one."""
+        status, printed, outputs = self.plan(line, stage, ref)
+        assert status == 0, printed
+        return outputs.splitlines()[0].removeprefix("version=")
+
+    def released(self, *versions: str) -> None:
+        """Each of `versions` tagged, on a commit of its own, and then one that is in none."""
+        for version in versions:
+            self.tag(f"v{version}", self.commit(f"fix: what {version} has"))
+        self.commit("fix: what no release has")
 
     def tip(self) -> str:
         """The commit checked out."""
@@ -199,92 +244,218 @@ def line(tmp_path: Path) -> Repository:
 
 
 @pytest.mark.parametrize(
-    ("version", "branch"),
+    ("before", "asked", "stage", "version", "pep440"),
     [
-        ("0.6.0-beta.1", "release/0.6"),
-        ("0.6.0-beta.12", "release/0.6"),
-        ("0.6.0", "release/0.6"),
-        ("0.6.2", "release/0.6"),
+        # The next number of the stage the line is at.
+        (["0.6.0-alpha.1"], "0.6", "alpha", "0.6.0-alpha.2", "0.6.0a2"),
+        (["0.6.0-beta.1"], "0.6", "beta", "0.6.0-beta.2", "0.6.0b2"),
+        (["0.6.0"], "0.6", "release", "0.6.1", "0.6.1"),
+        # By number, not by letter, and after the newest where one is left out.
+        (
+            ["0.6.0-alpha.9", "0.6.0-alpha.10"],
+            "0.6",
+            "alpha",
+            "0.6.0-alpha.11",
+            "0.6.0a11",
+        ),
+        (["0.6.9", "0.6.10"], "0.6", "release", "0.6.11", "0.6.11"),
+        (["0.6.0-beta.3"], "0.6", "beta", "0.6.0-beta.4", "0.6.0b4"),
+        # On to a later stage, one left out or not.
+        (["0.6.0-alpha.4"], "0.6", "beta", "0.6.0-beta.1", "0.6.0b1"),
+        (["0.6.0-alpha.4"], "0.6", "release", "0.6.0", "0.6.0"),
+        (["0.6.0-beta.4"], "0.6", "release", "0.6.0", "0.6.0"),
+        # A new line, at any stage: the next minor, or the next major.
+        ([], "0.6", "alpha", "0.6.0-alpha.1", "0.6.0a1"),
+        ([], "0.6", "beta", "0.6.0-beta.1", "0.6.0b1"),
+        ([], "0.6", "release", "0.6.0", "0.6.0"),
+        ([], "1.0", "alpha", "1.0.0-alpha.1", "1.0.0a1"),
+        # Lines go on side by side, each by its own numbers.
+        (["0.6.0-alpha.3"], "0.5", "beta", "0.5.0-beta.2", "0.5.0b2"),
+        (["0.6.0-alpha.3"], "0.7", "alpha", "0.7.0-alpha.1", "0.7.0a1"),
+        (["0.6.0", "0.7.0-beta.1"], "0.6", "release", "0.6.1", "0.6.1"),
+        (["1.0.0-alpha.1"], "0.6", "alpha", "0.6.0-alpha.1", "0.6.0a1"),
+        # One line's numbers are not another's that starts the same.
+        (["0.6.0", "0.60.0"], "0.6", "release", "0.6.1", "0.6.1"),
     ],
 )
-def test_every_version_goes_on_its_release_branch(
-    line: Repository, version: str, branch: str
+def test_the_version_follows_from_the_line_and_the_stage(
+    line: Repository,
+    before: list[str],
+    asked: str,
+    stage: str,
+    version: str,
+    pep440: str,
 ) -> None:
-    status, printed, _ = line.run("branch", version)
+    line.released(*before)
 
-    assert (status, printed.strip()) == (0, branch), printed
-
-
-@pytest.mark.parametrize(
-    "version",
-    [
-        "next",
-        "0.6",
-        "v0.6.0",
-        "06.0.0",
-        "0.6.0-dev.1",
-        "0.6.0-alpha.1",
-        "0.6.0-rc.1",
-        "0.6.2-rc.1",
-        "0.6.0-beta.0",
-        "0.6.2-alpha.1",
-        "0.6.2-beta.1",
-    ],
-)
-def test_no_other_version_is_released(line: Repository, version: str) -> None:
-    status, printed, _ = line.run("branch", version)
-
-    assert status != 0
-    assert f"{version} is no release version" in printed, printed
-
-
-@pytest.mark.parametrize(
-    ("version", "ref", "pep440"),
-    [
-        ("0.6.0-beta.1", "release/0.6", "0.6.0b1"),
-        ("0.5.0", "release/0.5", "0.5.0"),
-        ("0.5.1", "release/0.5", "0.5.1"),
-    ],
-)
-def test_a_release_on_its_branch_is_planned_with_what_the_jobs_after_need(
-    line: Repository, version: str, ref: str, pep440: str
-) -> None:
-    if ref == "release/0.6":
-        line.branches.append("release/0.6")
-        line.git("switch", "-q", "-c", "release/0.6", "main")
-    else:
-        line.commit("feat(core): maintainers decide what lands on release branches")
-
-    status, printed, outputs = line.plan(version, ref=ref)
+    status, printed, outputs = line.plan(asked, stage)
 
     assert status == 0, printed
+    assert version in printed
     assert outputs.splitlines() == [
         f"version={version}",
-        f"branch={ref}",
         f"sha={line.tip()}",
         f"pep440={pep440}",
     ]
 
 
-def _wrong_ref(line: Repository) -> str:
-    return "0.6.0-beta.1 is released from release/0.6"
+@pytest.mark.parametrize(
+    ("before", "asked", "stage", "says"),
+    [
+        ([], "0.7", "alpha", "0.7 follows no line"),
+        ([], "2.0", "alpha", "2.0 follows no line"),
+        ([], "1.1", "alpha", "1.1 follows no line"),
+        ([], "0.4", "release", "0.4 follows no line"),
+        ([], "0.0", "alpha", "0.0 follows no line"),
+        ([], "0.5", "alpha", "0.5 is at beta already"),
+        (["0.6.0-alpha.1", "0.6.0"], "0.6", "alpha", "0.6 is at release already"),
+        (["0.6.0"], "0.6", "beta", "0.6 is at release already"),
+        *(
+            ([], asked, "alpha", f"{asked} is no line")
+            for asked in (
+                "next",
+                "6",
+                "v0.6",
+                "06.0",
+                "0.06",
+                "0.6.0",
+                "0.6.0-alpha.1",
+                "",
+            )
+        ),
+        *(([], "0.6", stage, f"{stage} is no stage") for stage in ("rc", "Alpha", "")),
+    ],
+)
+def test_a_line_or_a_stage_out_of_order_is_refused(
+    line: Repository, before: list[str], asked: str, stage: str, says: str
+) -> None:
+    line.released(*before)
+
+    status, printed, outputs = line.plan(asked, stage)
+
+    assert status != 0
+    assert says in printed, printed
+    assert outputs == ""
+
+
+@pytest.mark.parametrize(
+    ("stage", "ref", "goes"),
+    [
+        ("alpha", "main", True),
+        ("alpha", "release/0.6", True),
+        ("beta", "release/0.6", True),
+        ("release", "release/0.6", True),
+        ("beta", "main", False),
+        ("release", "main", False),
+        ("alpha", "release/0.5", False),
+        ("beta", "release/0.5", False),
+        ("alpha", "fix/something", False),
+    ],
+)
+def test_only_an_alpha_goes_from_main(
+    line: Repository, stage: str, ref: str, *, goes: bool
+) -> None:
+    status, printed, outputs = line.plan("0.6", stage, ref)
+
+    assert (status == 0) == goes, printed
+    assert bool(outputs) == goes
+    assert goes or "release/0.6" in printed
+
+
+def test_a_branch_nothing_was_released_from_is_no_line(line: Repository) -> None:
+    line.branches.append("release/0.6")
+
+    status, printed, _ = line.plan("0.7", "alpha", "main")
+
+    assert status != 0
+    assert "0.7 follows no line" in printed
+
+
+@pytest.mark.parametrize("package", sorted(PACKAGES))
+def test_a_number_only_pypi_has_is_taken(line: Repository, package: str) -> None:
+    """As after a release that failed half-way, which has no tag."""
+    line.pypi, line.pypi_package = {"0.6.0a1": [], "0.6.0a2": []}, package
+    line.commit("fix: what no release has")
+
+    assert line.planned("0.6", "alpha") == "0.6.0-alpha.3"
+    assert line.planned("0.6", "beta") == "0.6.0-beta.1"
+    assert line.planned("0.7", "alpha") == "0.7.0-alpha.1"
+
+
+def test_a_commit_is_released_once_at_a_stage(line: Repository) -> None:
+    """As where a run that ended well is run again from its start."""
+    line.tag("v0.6.0-alpha.1", line.commit("feat: what 0.6 adds"))
+
+    status, printed, outputs = line.plan("0.6", "alpha")
+
+    assert status != 0
+    assert "is v0.6.0-alpha.1 already" in printed, printed
+    assert outputs == ""
+    # The same commit goes on to the next stage, and to another line.
+    assert line.planned("0.6", "beta") == "0.6.0-beta.1"
+    assert line.planned("0.7", "alpha") == "0.7.0-alpha.1"
+
+
+def test_any_order_of_releases_keeps_each_line_going_forward(line: Repository) -> None:
+    """Whatever is asked next: a version is new, and is the one its line is to have, or refused."""
+    chosen = random.Random(0)  # noqa: S311 -- the same releases on every run
+    stages = ["alpha", "beta", "release"]
+    held: dict[tuple[int, int], list[tuple[int, int]]] = {(0, 5): [(1, 1)]}
+    seen = {"0.5.0-beta.1"}
+    for _ in range(25):
+        major, minor = chosen.choice([0, 0, 0, 1]), chosen.randrange(9)
+        if major:
+            minor %= 3
+        stage = chosen.randrange(3)
+        line.commit("fix: something")
+        status, printed, outputs = line.plan(f"{major}.{minor}", stages[stage])
+        own = held.get((major, minor), [])
+        follows = (
+            (major, minor - 1) in held
+            if minor
+            else any(one == major - 1 for one, _ in held)
+        )
+        if not (own or follows) or any(at > stage for at, _ in own):
+            assert status != 0, printed
+            continue
+        assert status == 0, printed
+        numbers = [number for at, number in own if at == stage]
+        first = 0 if stage == 2 else 1
+        number = max(numbers) + 1 if numbers else first
+        version = f"{major}.{minor}." + (
+            str(number) if stage == 2 else f"0-{stages[stage]}.{number}"
+        )
+        assert outputs.splitlines()[0] == f"version={version}"
+        assert version not in seen
+        seen.add(version)
+        held.setdefault((major, minor), []).append((stage, number))
+        # Some leave a tag; some failed half-way, and only PyPI has them.
+        if chosen.random() < 0.7:
+            line.tag(f"v{version}", line.tip())
+        else:
+            assert line.pypi is not None
+            pep440 = re.sub(r"-(a|b)[a-z]*\.", r"\1", version)
+            line.pypi[pep440] = []
+    assert len(seen) > 10
 
 
 def _tagged(line: Repository) -> str:
-    line.tag("v0.6.0-beta.1", line.tip())
+    line.unfetched.append("v0.6.0-beta.1")
     return "v0.6.0-beta.1 exists already"
 
 
-def _on_pypi(line: Repository) -> str:
-    assert line.pypi is not None
-    line.pypi["0.6.0b1"] = [("hmz-0.6.0b1.tar.gz", "0" * 64)]
-    return "PyPI has hmz 0.6.0b1 already"
+def _unlisted(package: str) -> Any:
+    def make(line: Repository) -> str:
+        line.pypi, line.pypi_package = {"0.6.0b1": []}, package
+        line.pypi_unlisted = ["0.6.0b1"]
+        return f"PyPI has {package} 0.6.0b1 already"
+
+    return make
 
 
-def _pypi_empty(line: Repository) -> str:
-    assert line.pypi is not None
-    line.pypi["0.6.0b1"] = []
-    return "PyPI has hmz 0.6.0b1 already"
+def _pypi_silent(line: Repository) -> str:
+    line.pypi_silent_on = "hmz-daemon"
+    return "PyPI did not say which versions of hmz-daemon"
 
 
 def _pypi_down(line: Repository) -> str:
@@ -311,10 +482,14 @@ def _github(fails: list[str], answers: dict[str, Any]) -> Any:
 @pytest.mark.parametrize(
     "make",
     [
-        pytest.param(_wrong_ref, id="dispatched on main, not its line"),
-        pytest.param(_tagged, id="its tag exists"),
-        pytest.param(_on_pypi, id="PyPI has it"),
-        pytest.param(_pypi_empty, id="PyPI has it, with no file"),
+        pytest.param(_tagged, id="GitHub has its tag, and the clone does not"),
+        *(
+            pytest.param(
+                _unlisted(package), id=f"PyPI has its {package}, not listed yet"
+            )
+            for package in sorted(PACKAGES)
+        ),
+        pytest.param(_pypi_silent, id="PyPI does not answer about one package"),
         pytest.param(_pypi_down, id="PyPI does not answer"),
         pytest.param(_pypi_broken("truncated"), id="PyPI's answer cut short"),
         pytest.param(_pypi_broken("transfer"), id="PyPI's transfer failing"),
@@ -327,19 +502,35 @@ def _github(fails: list[str], answers: dict[str, Any]) -> Any:
         ),
     ],
 )
-def test_a_release_the_rules_refuse_is_planned_no_further(
+def test_nothing_is_planned_where_the_version_may_be_taken(
     line: Repository, make: Any
 ) -> None:
-    line.branches.append("release/0.6")
-    line.git("switch", "-q", "-c", "release/0.6", "main")
     names = make(line)
-    ref = "main" if make is _wrong_ref else "release/0.6"
 
-    status, printed, outputs = line.plan("0.6.0-beta.1", ref=ref)
+    status, printed, outputs = line.plan("0.6", "beta")
 
     assert status != 0
     assert names in printed, printed
     assert outputs == ""
+
+
+def test_every_package_is_one_of_a_release(line: Repository) -> None:
+    status, printed, _ = line.run("packages")
+
+    assert status == 0, printed
+    assert sorted(printed.split()) == sorted(PACKAGES)
+
+
+@pytest.mark.parametrize(
+    "version",
+    ["next", "0.6", "v0.6.0", "06.0.0", "0.6.0-rc.1", "0.6.0-alpha.0", "0.6.2-beta.1"],
+)
+def test_no_other_version_is_one_of_a_release(line: Repository, version: str) -> None:
+    for asked in ("pypi", "notes"):
+        status, printed, _ = line.run(asked, version, *["HEAD"] * (asked == "notes"))
+
+        assert status != 0
+        assert f"{version} is no release version" in printed, printed
 
 
 def test_pypi_lists_the_files_it_holds_of_a_version(line: Repository) -> None:
@@ -351,12 +542,15 @@ def test_pypi_lists_the_files_it_holds_of_a_version(line: Repository) -> None:
 
     held = line.run("pypi", "0.5.0")
     none = line.run("pypi", "0.5.1")
+    line.pypi["0.6.0a2"] = [("hmz-0.6.0a2.tar.gz", "c" * 64)]
+    alpha = line.run("pypi", "0.6.0-alpha.2")
 
     assert held[:2] == (
         0,
         f"{'a' * 64}  hmz-0.5.0-py3-none-any.whl\n{'b' * 64}  hmz-0.5.0.tar.gz\n",
     )
     assert none[:2] == (0, "")
+    assert alpha[:2] == (0, f"{'c' * 64}  hmz-0.6.0a2.tar.gz\n")
 
 
 @pytest.mark.parametrize(
@@ -425,3 +619,29 @@ def test_notes_falls_back_when_no_user_facing_commits(line: Repository) -> None:
     assert status == 0, printed
     assert printed.startswith("No user-facing changes.\n")
     assert "compare/v0.5.0-beta.1...v0.5.0" in printed
+
+
+@pytest.mark.parametrize(
+    ("version", "since"),
+    [
+        ("0.6.0-alpha.2", "0.6.0-alpha.1"),
+        ("0.6.0-beta.1", "0.6.0-alpha.1"),
+        ("0.6.0", "0.6.0-alpha.1"),
+        # A line's first is since the release before it, of whichever line.
+        ("0.8.0-alpha.1", "0.7.0-alpha.1"),
+    ],
+)
+def test_notes_are_since_the_release_before_it_of_its_line(
+    line: Repository, version: str, since: str
+) -> None:
+    line.git("switch", "-q", "main")
+    line.tag("v0.6.0-alpha.1", line.commit("feat: first"), published=True)
+    line.tag("v0.7.0-alpha.1", line.commit("feat: second"), published=True)
+    line.commit("feat: third")
+
+    status, printed, _ = line.run("notes", version, line.tip())
+
+    assert status == 0, printed
+    assert f"compare/v{since}...v{version}" in printed
+    assert "- first (" not in printed
+    assert "- third (" in printed
