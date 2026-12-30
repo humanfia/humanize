@@ -578,6 +578,12 @@ def test_a_check_reaches_no_other_machine_and_takes_specs_as_text() -> None:
     with pytest.raises(RpcError) as fetched:
         flows.checked(hmz, {"flow": "git+https://example.com/flows#loop"})
     assert fetched.value.code == Code.REFUSED
+    with pytest.raises(RpcError) as signed:
+        flows.checked(hmz, {"flow": "git+https://me:TOKEN@example.com/flows#loop"})
+    assert signed.value.message == (
+        "git+https://***@example.com/flows#loop is fetched from another machine; "
+        "check it once fetched."
+    )
     with pytest.raises(RpcError) as untyped:
         flows.checked(hmz, {"flow": "chat", "agents": {"assistant": 3}})
     assert untyped.value.message == "agents is each role's spec, as text."
