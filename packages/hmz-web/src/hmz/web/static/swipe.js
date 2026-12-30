@@ -105,19 +105,21 @@ export function swiped(row, tray, { held = () => {} } = {}) {
     clearTimeout(touch.resting)
     touch = null
   }
+  /** What a finger does that rested on the row itself as long as it takes. */
+  const rested = () => {
+    if (!touch || touch.axis) return
+    done()
+    unclicked()
+    held()
+  }
 
   row.addEventListener('pointerdown', (event) => {
     if (event.pointerType !== 'touch' || !event.isPrimary) return
     done()
-    touch = { id: event.pointerId, x: event.clientX, y: event.clientY, axis: '', offset: open ? -tray.offsetWidth : 0, resting: 0 }
+    touch = { id: event.pointerId, x: event.clientX, y: event.clientY, axis: '', offset: open ? -tray.offsetWidth : 0, resting: 0, began: event.timeStamp }
     // On the row itself, never on what is under it: those are pressed, not rested on.
     if (!tray.contains(event.target))
-      touch.resting = setTimeout(() => {
-        if (!touch || touch.axis) return
-        done()
-        unclicked()
-        held()
-      }, HOLD)
+      touch.resting = setTimeout(rested, HOLD)
   })
   row.addEventListener('pointermove', (event) => {
     if (!touch || event.pointerId !== touch.id) return
@@ -141,6 +143,8 @@ export function swiped(row, tray, { held = () => {} } = {}) {
     put(touch.offset, true)
   })
   const letGo = (event) => {
+    // It rested long enough, though the page was too busy to hear so before it lifted.
+    if (event.type === 'pointerup' && touch?.resting && event.pointerId === touch.id && event.timeStamp - touch.began >= HOLD) rested()
     lifted()
     if (!touch || event.pointerId !== touch.id) return
     const { axis, offset } = touch

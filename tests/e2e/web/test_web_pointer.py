@@ -110,6 +110,32 @@ def test_a_long_press_opens_what_a_right_click_opens(
         expect(menu.locator(".context-head")).to_have_text(str(project.resolve()))
 
 
+def test_a_long_press_counts_though_the_page_was_busy(
+    project: Path, engine: str
+) -> None:
+    """A finger held long enough opens the menu, though the page only hears so as it lifts."""
+    with served() as site, opened(site, engine=engine, touch=True) as page:
+        folder = _folder(page, project)
+        point = _touch_point(folder)
+        # In one task, so that no timer of the page is heard between the press and the lift.
+        folder.evaluate(
+            """(el, point) => {
+                const sends = (kind, buttons) => el.dispatchEvent(new PointerEvent(kind, {
+                    bubbles: true, cancelable: true, composed: true, pointerType: 'touch',
+                    pointerId: 1, isPrimary: true, button: 0, buttons,
+                    clientX: point.x, clientY: point.y}))
+                sends('pointerdown', 1)
+                const began = performance.now()
+                while (performance.now() - began < 550);
+                sends('pointerup', 0)
+            }""",
+            point,
+        )
+        menu = page.locator(".popover.context")
+        expect(menu).to_be_visible()
+        expect(menu.locator(".context-head")).to_have_text(str(project.resolve()))
+
+
 def test_a_long_press_that_moves_first_opens_nothing(
     project: Path, engine: str
 ) -> None:
