@@ -350,6 +350,14 @@ def plain(url: str) -> str:
     return _SIGNED.sub("***@", url)
 
 
+def parted(said: str) -> tuple[str, str, str]:
+    """A URL parted at its first `#` that is not of what signs it in, as `str.partition` does."""
+    found = _SIGNED.search(said)
+    signed = said[: found.end()] if found else ""
+    url, mark, after = said[len(signed) :].partition("#")
+    return signed + url, mark, after
+
+
 def signed_out(said: str, *urls: str, instead: str = "***") -> str:
     """What git, and the ssh it started, said, without what signs in to any repository.
 

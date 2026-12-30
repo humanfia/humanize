@@ -66,7 +66,7 @@ from hmz.flows import (
 )
 from hmz.flows import engine as flows_engine
 from hmz.model.budget import Counting, Strictness, api_part
-from hmz.model.verses import plain
+from hmz.model.verses import parted, plain
 from hmz.runtime import artifacts
 
 from .declaring import (
@@ -858,7 +858,7 @@ def _skills_for(flow: FlowImpl, role: AgentRole) -> dict[str, tuple[Skill, ...]]
             # The one skill it wanted, where the flow has one of that name of its own: the
             # flow's, which is what winning a shared name is -- and what a fork of an installed
             # flow has of every skill installing it fetched.
-            wanted = own.get(said.partition("#")[2].strip())
+            wanted = own.get(parted(said)[2].strip())
             if not skills[said] and wanted is not None:
                 skills[said] = (Skill(wanted.name, wanted.at),)
             continue

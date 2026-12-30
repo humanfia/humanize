@@ -35,7 +35,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from hmz.coganchor.agents.skills import CARD, SKILLS, Loaded
-from hmz.model.verses import plain
+from hmz.model.verses import parted, plain
 from hmz.places import machine
 
 if TYPE_CHECKING:
@@ -54,9 +54,6 @@ __all__ = [
 ]
 
 log = logging.getLogger(__name__)
-
-#: What separates the repository from the skill wanted out of it.
-_WANTED = "#"
 
 
 def under() -> Path:
@@ -109,7 +106,7 @@ def brought(at: Path | str, declared: Iterable[str] = ()) -> list[Loaded]:
                     seen.add(name)
                     found.append(Loaded(name, Path(at) / SKILLS / name, said))
             continue
-        url, _, wanted = said.partition(_WANTED)
+        url, _, wanted = parted(said)
         wanted = wanted.strip()
         # The one skill it wanted, where the flow has one of that name already: the flow's
         # wins it, so there is nothing to fetch -- a fork of an installed flow runs offline.
