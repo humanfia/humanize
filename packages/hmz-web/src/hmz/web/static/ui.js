@@ -298,7 +298,7 @@ document.addEventListener('pointerdown', (event) => {
   let at = target
   while (at && !menus.has(at)) at = at.parentElement
   if (!at || manages(at)) return
-  holding = { x: event.clientX, y: event.clientY, pointerId: event.pointerId,
+  holding = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, began: event.timeStamp,
     timer: setTimeout(openHeld, HOLD) }
 }, true)
 
@@ -308,7 +308,11 @@ document.addEventListener('pointermove', (event) => {
 }, true)
 
 document.addEventListener('pointerup', (event) => {
-  if (holding?.pointerId === event.pointerId) release()
+  if (holding?.pointerId === event.pointerId) {
+    // Held long enough, though the page was too busy to hear so before the finger lifted.
+    if (event.timeStamp - holding.began >= HOLD) openHeld()
+    else release()
+  }
   // A little after that finger lifts, its click -- where the browser made one -- is past,
   // and a tap of the user's own must not be eaten.
   if (swallow?.pointerId === event.pointerId) {

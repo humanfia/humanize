@@ -627,6 +627,10 @@ def refuses(number: object, why: RefusedError) -> None:
     tell({"id": number, "error": error})
 
 
+def begins(whose: tuple[str, str]) -> None:
+    """Told of a turn before it takes any word, by which a copy of this may have it take none."""
+
+
 def main() -> None:
     with Path(__file__).with_name("heard.jsonl").open("ab", buffering=0) as heard:
         for line in sys.stdin.buffer:
@@ -651,6 +655,7 @@ def main() -> None:
             if message["method"] == "turn.start":
                 # Known before the next line is read, which may be about it.
                 turns[number] = whose = (params["session_id"], params["turn_id"])
+                begins(whose)
                 going[whose] = queue.Queue()
             given = (number, message["method"], params, held)
             threading.Thread(target=answers, args=given, daemon=True).start()

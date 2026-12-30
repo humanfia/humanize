@@ -214,6 +214,9 @@ def test_the_environment_in_its_own_view(world: World) -> None:
         expect(page.locator("[data-hmz=envs-view]")).to_be_visible()
         # Room for the panels: the sidebar folded, and the list of changes drawn wider.
         page.get_by_role("button", name="Hide sidebar").click()
+        # Only once it has slid shut does the list stand still: what is pressed in the middle of
+        # a row meanwhile lands on the buttons at its end.
+        expect(page.locator(".sidebar")).to_be_hidden()
         split = page.locator("[data-hmz=changes-split]")
         split.focus()
         for _ in range(6):

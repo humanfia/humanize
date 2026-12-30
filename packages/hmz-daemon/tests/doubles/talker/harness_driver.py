@@ -306,11 +306,14 @@ def turned(session: dict[str, Any], whose: tuple[str, str], prompt: str) -> obje
     return base.turned(*whose, prompt, base.going[whose])
 
 
+def begins(whose: tuple[str, str]) -> None:
+    if (HOME / "deaf").exists():
+        base.deaf.add(whose)
+
+
 def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
     session = base.sessions[params["session_id"]]
     whose = (params["session_id"], params["turn_id"])
-    if (HOME / "deaf").exists():
-        base.deaf.add(whose)
     try:
         if session["carries"] and (HOME / "elsewhere").exists():
             raise base.RefusedError("SessionError", "It is already in use.")
@@ -350,6 +353,7 @@ def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
 
 
 served, base.serve, base.start = base.serve, serve, start
+base.begins = begins
 base.host.forks = lambda: not (HOME / "sole").exists()
 base.host.counting = "exact"
 
