@@ -162,6 +162,7 @@ impl Daemon {
                     Err(why) => exit::failed(why),
                 };
                 crate::killing::finish();
+                crate::cog::homes::finish();
                 std::process::exit(status);
             }
         }

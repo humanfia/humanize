@@ -53,21 +53,61 @@ pub fn merge(
     readable: &dyn Fn(&str) -> bool,
     writable: &dyn Fn(&str) -> bool,
 ) -> io::Result<Vec<String>> {
+    let may = May { readable, writable };
     let none = |done: io::Result<()>| done.map(|()| Vec::new());
     match name {
-        "hmz.harnessdrivers.builtin.agy.agy_agent:_agents" => none(agy::agents(home)),
-        "hmz.harnessdrivers.builtin.codex.agent:_ruled" => none(codex::ruled(home, said)),
-        "hmz.harnessdrivers.builtin.grok.agent:_entered" => none(grok::entered(home, said)),
-        "hmz.harnessdrivers.builtin.mcode.mcode_agent:_plugged" => none(mcode::plugged(home, said)),
-        "hmz.harnessdrivers.builtin.mcode.mcode_agent:_unlinked" => {
-            mcode::unlinked(home, said, readable, writable)
+        "hmz.harnessdrivers.builtin.agy.agy_agent:_agents" => none(agy::agents(home, &may)),
+        "hmz.harnessdrivers.builtin.codex.agent:_ruled" => none(codex::ruled(home, said, &may)),
+        "hmz.harnessdrivers.builtin.grok.agent:_entered" => none(grok::entered(home, said, &may)),
+        "hmz.harnessdrivers.builtin.mcode.mcode_agent:_plugged" => {
+            none(mcode::plugged(home, said, &may))
         }
-        "hmz.harnessdrivers.builtin.pi.agent:_declare" => none(pi::declare(home, said)),
-        "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged" => none(qwen::merged(home, said)),
+        "hmz.harnessdrivers.builtin.mcode.mcode_agent:_unlinked" => {
+            mcode::unlinked(home, said, &may)
+        }
+        "hmz.harnessdrivers.builtin.pi.agent:_declare" => none(pi::declare(home, said, &may)),
+        "hmz.harnessdrivers.builtin.qwen.qwen_agent:_merged" => {
+            none(qwen::merged(home, said, &may))
+        }
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             format!("no merger {name:?}"),
         )),
+    }
+}
+
+/// What the agent a home is for may reach, a path judged where its links lead: by which a merger,
+/// outside the agent's fence, reads and writes what a name in its home may be a link to.
+pub(crate) struct May<'a> {
+    pub(crate) readable: &'a dyn Fn(&str) -> bool,
+    pub(crate) writable: &'a dyn Fn(&str) -> bool,
+}
+
+impl May<'_> {
+    pub(crate) fn reads(&self, at: &Path) -> bool {
+        (self.readable)(&at.to_string_lossy())
+    }
+
+    pub(crate) fn writes(&self, at: &Path) -> bool {
+        (self.writable)(&at.to_string_lossy())
+    }
+
+    /// The file at `at`: not there where the agent may not read what it is.
+    pub(crate) fn read(&self, at: &Path) -> io::Result<Vec<u8>> {
+        if self.reads(at) {
+            std::fs::read(at)
+        } else {
+            Err(io::ErrorKind::NotFound.into())
+        }
+    }
+
+    /// Writes the file at `at`: in place of a link to what the agent may not write.
+    pub(crate) fn write(&self, at: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
+        let link = std::fs::symlink_metadata(at).is_ok_and(|one| one.is_symlink());
+        if link && !self.writes(at) {
+            std::fs::remove_file(at)?;
+        }
+        std::fs::write(at, bytes)
     }
 }
 
@@ -86,8 +126,9 @@ pub(crate) fn said_field<'a>(said: &'a Value, field: &str) -> io::Result<&'a Val
 /// holding a link to each of that directory's entries but `ours`: what `agy._agents` and
 /// `codex._ruled` both do before writing their own files beside them.
 ///
-/// Returns nothing; the directory is there after it, the user's own untouched.
-pub(crate) fn owned(into: &Path, ours: &[String]) -> io::Result<()> {
+/// Returns nothing; the directory is there after it, the user's own untouched. One the agent may
+/// not read has nothing in it.
+pub(crate) fn owned(into: &Path, ours: &[String], may: &May<'_>) -> io::Result<()> {
     use std::fs;
     // `into.resolve() if into.is_symlink() else None`.
     let theirs = if fs::symlink_metadata(into).is_ok_and(|one| one.file_type().is_symlink()) {
@@ -104,10 +145,10 @@ pub(crate) fn owned(into: &Path, ours: &[String]) -> io::Result<()> {
     {
         return Err(error);
     }
-    if let Some(theirs) = theirs.filter(|one| one.is_dir()) {
-        for entry in fs::read_dir(&theirs)? {
-            let entry = entry?;
-            let name = entry.file_name();
+    if let Some(theirs) = theirs.filter(|one| one.is_dir() && may.reads(one)) {
+        let held = crate::beneath::unlinked(&theirs, &|_, _| false)?;
+        for name in crate::beneath::entries(&held)? {
+            let name = name?;
             if ours.iter().any(|one| *one.as_str() == *name) {
                 continue;
             }

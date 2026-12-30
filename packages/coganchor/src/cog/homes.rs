@@ -10,19 +10,28 @@
 //!   it is written back as the home is dropped ([`Home::drop_home`]), unless what is there is
 //!   newer;
 //! - the skills directory (`Virtual::lodges`) is a directory of links to each of the user's
-//!   skills, with the flow's beside them.
+//!   skills, with the flow's beside them;
+//! - what [`Virtual::own`], `copies`, `scoped` and `files` name is the home's own instead
+//!   ([`own`]).
+//!
+//! It is built and written back outside the fence of the program it is for, by what that fence
+//! lets the program reach ([`reach`]).
 
+mod lodge;
+mod own;
 pub(crate) mod paths;
+mod reach;
 mod records;
 mod scripts;
 
 use std::collections::HashMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io;
 use std::os::fd::OwnedFd;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use nix::errno::Errno;
 use nix::fcntl::{OFlag, open, openat};
@@ -30,14 +39,17 @@ use nix::sys::stat::{Mode, mkdirat};
 use nix::unistd::{UnlinkatFlags, unlinkat};
 use serde_json::{Map, Value};
 
+use crate::beneath::Root;
 use crate::cog::mergers::{self, pyjson};
 
+pub use lodge::{Homeless, Lodged, Lodgings, finish, opened};
 pub use paths::realpath;
+pub use reach::Judge;
 pub use scripts::{BACK, SCRIPT, words};
 
 /// What one CLI's virtual home is made of, wherever it is built: `hmz.coganchor.homes.Virtual`,
 /// field for field (its docstring says what each is).
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Virtual {
     /// The variable that moves the CLI's home, set to the virtual one; "" for a CLI only a
     /// flag moves.
@@ -69,6 +81,21 @@ pub struct Virtual {
     pub records: Vec<(String, String, String)>,
     /// The absolute directory its conversations are kept in instead of the user's home, or "".
     pub keeps: String,
+    /// The directory `homes.open` answered that it is built in and kept in between turns, or ""
+    /// for one of the turn's own.
+    pub at: String,
+    /// Directories under the home that are its own, holding a link to each entry of the user's
+    /// that no other key names, as `(path, "back" or "")`: with "back", what is made or changed
+    /// beneath goes back to the user's. `*` in a name is any run of characters, of a directory
+    /// that is no link.
+    pub own: Vec<(String, String)>,
+    /// Files and directories under the home that are copies of the user's, `*` as in `own`.
+    pub copies: Vec<String>,
+    /// Names directly in the home that are links to directories of the driver's, as
+    /// `(name, absolute directory)`.
+    pub scoped: Vec<(String, String)>,
+    /// Files written into the home once all else is there, as `(path, bytes in base64)`.
+    pub files: Vec<(String, String)>,
 }
 
 impl Virtual {
@@ -140,6 +167,11 @@ impl Virtual {
                 .map(|one| (one[0].clone(), one[1].clone(), one[2].clone()))
                 .collect(),
             keeps: text("keeps", false)?,
+            at: text("at", false)?,
+            own: pairs("own", false)?,
+            copies: tuples("copies", 0, false)?.into_iter().flatten().collect(),
+            scoped: pairs("scoped", false)?,
+            files: pairs("files", false)?,
         };
         spec.checked()?;
         Ok(spec)
@@ -187,6 +219,22 @@ impl Virtual {
             ),
         );
         held.insert("keeps".into(), self.keeps.clone().into());
+        // What Python's `Virtual` has not, only where it says something.
+        if !self.at.is_empty() {
+            held.insert("at".into(), self.at.clone().into());
+        }
+        if !self.copies.is_empty() {
+            held.insert("copies".into(), strings(&self.copies));
+        }
+        for (key, all) in [
+            ("own", &self.own),
+            ("scoped", &self.scoped),
+            ("files", &self.files),
+        ] {
+            if !all.is_empty() {
+                held.insert(key.into(), pairs(all));
+            }
+        }
         pyjson::dumps(&Value::Object(held), pyjson::Layout::Compact)
     }
 
@@ -218,7 +266,7 @@ impl Virtual {
                 self.keeps
             ));
         }
-        Ok(())
+        self.apart()
     }
 
     /// The user's own home for this CLI, as a process with that environment finds it.
@@ -264,6 +312,10 @@ pub struct Options {
     pub readable: Reaches,
     /// Whether it may write one: where the home is written back to as it is dropped.
     pub writable: Reaches,
+    /// What the fences the program was held to let it reach, all of which are asked too.
+    pub judges: Vec<Arc<Judge>>,
+    /// The directory, made and empty, that is to be the home, rather than one made in `under`.
+    pub at: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -273,6 +325,8 @@ impl Default for Options {
             answered: Box::new(|_| None),
             readable: Box::new(|_| true),
             writable: Box::new(|_| true),
+            judges: Vec::new(),
+            at: None,
         }
     }
 }
@@ -298,22 +352,16 @@ pub struct Home {
     /// The names of `linked` that were links into `keeps`.
     held: Vec<OsString>,
     options: Options,
+    /// What it is made of, and what of it is its own rather than linked.
+    spec: Virtual,
+    owned: own::Owned,
+    /// It, held open: what is written back out of it is reached from here through no link.
+    root: Root,
     /// The directory it was built in, held while it is and taken away as it goes
     /// ([`Homing`]); `None` for one built where its caller said.
     homed: Option<Homing>,
-}
-
-/// Builds `virtual_home` for a process started with this process's environment, in `homing`
-/// ([`homing`]): a supervised turn's, which is held to no fence (`refused`), so that what is
-/// copied into it and written back out of it is the user's own to read and write.
-pub fn build(virtual_home: &Virtual, homing: Homing) -> io::Result<Home> {
-    let options = Options {
-        under: Some(homing.dir.clone()),
-        ..Options::default()
-    };
-    let mut home = build_with(virtual_home, &environment(), options)?;
-    home.homed = Some(homing);
-    Ok(home)
+    /// What counts it, until it is taken away.
+    standing: Option<lodge::Standing>,
 }
 
 /// A directory a home is built in: `hmz.<8>` in `homes` of this machine's directory, `0700`,
@@ -461,24 +509,49 @@ pub fn build_with(
     options: Options,
 ) -> io::Result<Home> {
     let real = spec.real(environ);
-    let dir = realpath(&mkdtemp(options.under.as_deref())?);
-    let built = built(spec, environ, &real, &dir, &options).and_then(|linked| {
+    let dir = match &options.at {
+        Some(at) => realpath(at),
+        None => realpath(&mkdtemp(options.under.as_deref())?),
+    };
+    let root = Root::led(&dir, &dir)?;
+    if crate::beneath::entries(root.fd())?.next().is_some() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!("{} is not empty", dir.display()),
+        ));
+    }
+    let laying = own::Laying {
+        spec,
+        real: &real,
+        options: &options,
+        home: &root,
+    };
+    let built = built(environ, &dir, &laying).and_then(|(linked, owned)| {
         let mut theirs: Vec<OsString> = Vec::new();
         for (name, argument) in &spec.merges {
             let said: Value = serde_json::from_str(argument)
                 .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
+            let reaches = |write| {
+                let options = &options;
+                move |path: &str| options.reaches(Path::new(path), write)
+            };
             theirs.extend(
-                mergers::merge(name, &dir, &said, &*options.readable, &*options.writable)?
+                mergers::merge(name, &dir, &said, &reaches(false), &reaches(true))?
                     .into_iter()
                     .map(OsString::from),
             );
         }
-        Ok((linked, theirs))
+        laying.files(&owned)?;
+        Ok((linked, theirs, owned))
     });
-    let ((linked, held), theirs) = match built {
+    let ((linked, held), theirs, owned) = match built {
         Ok(one) => one,
         Err(error) => {
-            let _ = fs::remove_dir_all(&dir);
+            // The directory itself is its maker's, where the caller said it.
+            let _ = match options.at {
+                Some(_) => crate::beneath::empty(root.fd()),
+                None => fs::remove_dir_all(&dir),
+            };
             return Err(error);
         }
     };
@@ -493,7 +566,7 @@ pub fn build_with(
         .filter(|one| linked.contains(one))
         .collect();
     // Paths an earlier home never dropped wrote down, followed before the CLI reads them.
-    records::respelled(&dir, &spec.records, &[], &*options.writable, true);
+    records::respelled(&dir, &spec.records, &[], &options, &|_| None, true);
     let mut sets = Vec::new();
     if !spec.variable.is_empty() {
         sets.push((spec.variable.clone(), dir.to_string_lossy().into_owned()));
@@ -522,7 +595,11 @@ pub fn build_with(
         keeps: (!spec.keeps.is_empty()).then(|| paths::pure(&spec.keeps)),
         held,
         options,
+        spec: spec.clone(),
+        owned,
+        root,
         homed: None,
+        standing: None,
     })
 }
 
@@ -588,15 +665,22 @@ fn link(at: &Path, to: &Path) -> io::Result<bool> {
     }
 }
 
-/// Fills a virtual home in (`homes._built`), returning the names directly in it that it linked
-/// to the user's home or to where conversations are kept, and of those the latter.
+/// The names directly in a home that it links to the user's home or to where conversations are
+/// kept, and of those the latter.
+type Linked = (Vec<OsString>, Vec<OsString>);
+
+/// Fills a virtual home in (`homes._built`), returning what it linked and what is its own.
 fn built(
-    spec: &Virtual,
     environ: &HashMap<String, String>,
-    real: &Path,
     at: &Path,
-    options: &Options,
-) -> io::Result<(Vec<OsString>, Vec<OsString>)> {
+    laying: &own::Laying,
+) -> io::Result<(Linked, own::Owned)> {
+    let own::Laying {
+        spec,
+        real,
+        options,
+        ..
+    } = *laying;
     let mut linked = Vec::new();
     let mut held = Vec::new();
     let keeps = (!spec.keeps.is_empty()).then(|| paths::pure(&spec.keeps));
@@ -613,14 +697,18 @@ fn built(
                 }
             }
         }
-        // `answered(...) or whence`: an empty answer is none.
-        let answered = (options.answered)(&whence.to_string_lossy()).filter(|one| !one.is_empty());
-        let source = answered.map_or(whence, |one| paths::pure(&one));
+        let source = options.answers(whence);
         let into = paths::pure(&format!("{}/{one}", at.display()));
         if let Some(parent) = into.parent() {
             fs::create_dir_all(parent)?;
         }
-        if source.is_dir() {
+        let Ok(place) = reach::Place::of(&source) else {
+            continue;
+        };
+        let Ok(Some(what)) = place.seen() else {
+            continue;
+        };
+        if what.is_dir() {
             // A directory the CLI writes into starts empty: none of the user's is read back.
             match fs::create_dir(&into) {
                 Err(error) if !(error.kind() == io::ErrorKind::AlreadyExists && into.is_dir()) => {
@@ -628,15 +716,24 @@ fn built(
                 }
                 _ => {}
             }
-        } else if source.is_file() {
-            if (options.readable)(&realpath(&source).to_string_lossy()) {
-                paths::copy2(&source, &into)?;
-            } else {
-                tracing::warn!(
-                    "not copying {}: the agent may not read it",
-                    source.display()
-                );
+        } else if what.is_file() {
+            let mut file = match options.read(&place) {
+                Ok(Some(file)) => file,
+                Err(error) if !options.judged() || !reach::withheld(&error) => return Err(error),
+                _ => {
+                    tracing::warn!(
+                        "not copying {}: the agent may not read it",
+                        source.display()
+                    );
+                    continue;
+                }
+            };
+            let into = reach::Place::of(&into)?;
+            if into.seen()?.is_some() {
+                crate::beneath::remove_in(&into.dir, &into.name)?;
             }
+            let mode = what.mode() & 0o7777;
+            reach::put(&into.dir, &into.name, &mut file, mode, Some(&what))?;
         }
     }
     let copied: Vec<&str> = spec
@@ -644,16 +741,31 @@ fn built(
         .iter()
         .map(|one| one.split('/').next().unwrap_or(""))
         .collect();
-    for name in &spec.made {
-        if copied.contains(&name.as_str()) || *name == spec.lodges {
-            continue;
-        }
+    let made = || {
+        // One below a directory is made with that directory, where that is the home's own.
+        let below = |name: &str| {
+            spec.own
+                .iter()
+                .any(|(one, _)| own::named(own::parted(name).0, one))
+        };
+        spec.made
+            .iter()
+            .filter(move |name| **name != spec.lodges && !below(name))
+    };
+    for name in made().filter(|name| !copied.contains(&name.as_str())) {
         if !name.contains('.') {
-            fs::create_dir_all(sessions.join(name))?;
+            options.made(&sessions.join(name))?;
         } else if !sessions.is_dir() {
-            fs::create_dir_all(&sessions)?;
+            options.made(&sessions)?;
         }
-        if link(&at.join(name), &sessions.join(name))? {
+    }
+    let owned = laying.owned()?;
+    // What a key gave the home already stays as it is, and what one leaves out stays out.
+    let link = |name: &OsStr, to: &Path| -> io::Result<bool> {
+        Ok(!spec.takes(&crate::proto::json::from_os(name)) && link(&at.join(name), to)?)
+    };
+    for name in made().filter(|name| !copied.contains(&name.as_str())) {
+        if link(OsStr::new(name), &sessions.join(name))? {
             linked.push(OsString::from(name));
             held.push(OsString::from(name));
         }
@@ -661,59 +773,55 @@ fn built(
     if let Some(keeps) = keeps.as_ref().filter(|_| !spec.kept.is_empty()) {
         // A database named for its schema's version: whichever the user's home or the kept
         // directory has, linked to the kept one -- there or not yet.
-        fs::create_dir_all(keeps)?;
+        options.made(keeps)?;
         let mut names = std::collections::BTreeSet::new();
         for root in [real, keeps.as_path()] {
-            if !root.is_dir() {
-                continue;
-            }
-            for entry in fs::read_dir(root)? {
-                // Matched as Python spells a name it cannot decode, linked by its own bytes.
-                let name = entry?.file_name();
-                if globbed(&name.to_string_lossy(), &spec.kept) {
-                    names.insert(name);
-                }
-            }
+            // Matched as Python spells a name it cannot decode, linked by its own bytes.
+            let listed = options.listed(root)?.map(|listing| listing.names);
+            names.extend(
+                listed
+                    .into_iter()
+                    .flatten()
+                    .filter(|name| globbed(&name.to_string_lossy(), &spec.kept)),
+            );
         }
         for name in names {
-            if link(&at.join(&name), &keeps.join(&name))? {
+            if link(&name, &keeps.join(&name))? {
                 linked.push(name.clone());
                 held.push(name);
             }
         }
     }
-    if real.is_dir() {
-        for entry in fs::read_dir(real)? {
-            let name = entry?.file_name();
-            let said = name.to_string_lossy();
-            if copied.contains(&&*said) || said == spec.lodges.as_str() {
-                continue;
-            }
-            if globbed(&said, &spec.private) {
-                continue;
-            }
-            if link(&at.join(&name), &real.join(&name))? {
-                linked.push(name);
-            }
+    for name in options.listed(real)?.into_iter().flat_map(|one| one.names) {
+        let said = name.to_string_lossy();
+        if copied.contains(&&*said) || said == spec.lodges.as_str() || globbed(&said, &spec.private)
+        {
+            continue;
+        }
+        if link(&name, &real.join(&name))? {
+            linked.push(name);
         }
     }
+    let link = self::link;
     if !spec.lodges.is_empty() {
         let into = paths::pure(&format!("{}/{}", at.display(), spec.lodges));
         fs::create_dir_all(&into)?;
         let theirs = paths::pure(&format!("{}/{}", real.display(), spec.lodges));
-        if theirs.is_dir() {
-            for entry in fs::read_dir(&theirs)? {
-                let name = entry?.file_name();
-                if !spec.skills.iter().any(|(one, _)| *one.as_str() == *name) {
-                    link(&into.join(&name), &theirs.join(&name))?;
-                }
+        for name in options
+            .listed(&theirs)?
+            .into_iter()
+            .flat_map(|one| one.names)
+        {
+            if !spec.skills.iter().any(|(one, _)| *one.as_str() == *name) {
+                link(&into.join(&name), &theirs.join(&name))?;
             }
         }
         for (name, whence) in &spec.skills {
             link(&into.join(name), &paths::pure(whence))?;
         }
     }
-    Ok((linked, held))
+    laying.scoped()?;
+    Ok(((linked, held), owned))
 }
 
 impl Home {
@@ -756,56 +864,47 @@ impl Home {
     /// write, nor from a file it may not read. What the CLI made that is the user's to keep
     /// (`kept`) and that the user's home has none of yet is moved there. Never fails on what
     /// it could not write back, which is logged: only the removal's own failure is said.
+    ///
+    /// What was made or changed beneath a directory of its own with "back" goes back before the
+    /// rest ([`own`]).
     pub fn drop_home(self) -> io::Result<()> {
+        let laying = own::Laying {
+            spec: &self.spec,
+            real: &self.real,
+            options: &self.options,
+            home: &self.root,
+        };
+        laying.write_back(&self.dir, &self.owned);
         records::respelled(
             &self.dir,
             &self.records,
             &self.kept,
-            &*self.options.writable,
+            &self.options,
+            &|below| {
+                let below = crate::proto::json::from_os(below.as_os_str());
+                Some(self.spec.theirs(&self.real, &below))
+            },
             false,
         );
         for name in &self.linked {
             let whence = match &self.keeps {
-                Some(keeps) if self.held.contains(name) => keeps.clone(),
-                _ => self.real.clone(),
+                Some(keeps) if self.held.contains(name) => keeps,
+                _ => &self.real,
             };
-            let entry = self.dir.join(name);
-            if is_link(&entry) || !entry.exists() {
-                continue;
-            }
-            if entry.is_dir() {
-                let mut files = Vec::new();
-                if let Err(why) = walk(&entry, &mut files) {
-                    tracing::warn!("could not write {} back: {why}", entry.display());
-                    continue;
-                }
-                files.sort();
-                for one in files {
-                    let under = one.strip_prefix(&entry).unwrap_or(&one);
-                    self.back(&one, &whence.join(name).join(under));
-                }
-            } else {
-                self.back(&entry, &whence.join(name));
+            // Neither what is still a link nor what is gone.
+            if let Err(why) = self.back(name, whence, true) {
+                tracing::warn!(
+                    "could not write {} back: {why}",
+                    self.dir.join(name).display()
+                );
             }
         }
-        let into = self.keeps.clone().unwrap_or_else(|| self.real.clone());
         if !self.kept.is_empty() {
             // Any failure ends the moving, as Python's `contextlib.suppress(OSError)` does.
-            let _ = (|| -> io::Result<()> {
-                for entry in fs::read_dir(&self.dir)? {
-                    let entry = entry?;
-                    let name = entry.file_name();
-                    let there = into.join(&name);
-                    // Nor over a link, which a move across devices would write through.
-                    if !entry.file_type()?.is_symlink()
-                        && globbed(&name.to_string_lossy(), &self.kept)
-                        && fs::symlink_metadata(&there).is_err()
-                    {
-                        paths::move_to(&entry.path(), &there)?;
-                    }
-                }
-                Ok(())
-            })();
+            let into = self.keeps.as_ref().unwrap_or(&self.real);
+            if let Err(why) = self.moved_to(into) {
+                tracing::warn!("could not move all of {} there: {why}", into.display());
+            }
         }
         // `shutil.rmtree(at, ignore_errors=True)`: what cannot be removed is left.
         if let Err(why) = fs::remove_dir_all(&self.dir) {
@@ -815,103 +914,63 @@ impl Home {
         Ok(())
     }
 
-    /// Writes one file the CLI saved in place of a link back to where the link pointed
-    /// (`homes._back`). Never fails: this is the end of a turn.
-    fn back(&self, entry: &Path, whence: &Path) {
-        let answered =
-            (self.options.answered)(&whence.to_string_lossy()).filter(|one| !one.is_empty());
-        let there = realpath(&answered.map_or_else(|| whence.to_path_buf(), PathBuf::from));
-        let wrote = (|| -> io::Result<()> {
-            if !(self.options.readable)(&realpath(entry).to_string_lossy())
-                || !(self.options.writable)(&there.to_string_lossy())
+    /// Moves what the CLI made that is the user's to keep into `into`, where there is none yet.
+    fn moved_to(&self, into: &Path) -> io::Result<()> {
+        for name in crate::beneath::entries(self.root.fd())? {
+            let name = name?;
+            let there = into.join(&name);
+            // Nor a link, which a move across devices would write through.
+            let link = reach::seen(self.root.fd(), &name)?.is_none_or(|one| one.is_link());
+            if link
+                || !globbed(&name.to_string_lossy(), &self.kept)
+                || self.spec.takes(&crate::proto::json::from_os(&name))
+                || fs::symlink_metadata(&there).is_ok()
             {
-                tracing::warn!(
-                    "not writing {} back to {}: the agent may not reach it",
-                    entry.display(),
-                    there.display()
-                );
-                return Ok(());
+                continue;
             }
-            let now = fs::metadata(entry)?;
-            let was = match fs::metadata(&there) {
-                Ok(one) => Some(one),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-                Err(error) => return Err(error),
-            };
-            if let Some(was) = &was {
-                let newer = (was.mtime(), was.mtime_nsec()) >= (now.mtime(), now.mtime_nsec());
-                if !was.file_type().is_file() || newer {
-                    return Ok(()); // saved there since, or not a file to write over
-                }
+            if self.options.judged() {
+                self.back(&name, into, false)?;
+            } else {
+                paths::move_to(&self.dir.join(&name), &there)?;
             }
-            if let Some(parent) = there.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let mode = was.as_ref().unwrap_or(&now).permissions().mode() & 0o7777;
-            writes(&there, &mut fs::File::open(entry)?, mode)?;
-            paths::utime(&there, &now)
-        })();
-        if let Err(why) = wrote {
-            tracing::warn!(
-                "could not write {} back to {}: {why}",
-                entry.display(),
-                there.display()
-            );
         }
+        Ok(())
     }
-}
 
-/// Every file under `at` that is not a link, links to directories not followed: what
-/// `entry.rglob("*")` filtered by `is_file() and not is_symlink()` gives.
-fn walk(at: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
-    for entry in fs::read_dir(at)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        if kind.is_dir() {
-            // What cannot be listed below is passed over, as `rglob` passes it over.
-            let _ = walk(&entry.path(), files);
-        } else if kind.is_file() {
-            files.push(entry.path());
+    /// Writes what the CLI saved at `name`, a file or a directory with every file in it, to where
+    /// `whence` has it (`homes._back`): over what is there only where `over`.
+    fn back(&self, name: &OsStr, whence: &Path, over: bool) -> io::Result<()> {
+        use nix::fcntl::openat;
+
+        let home = self.root.fd();
+        let back = |dir: &OwnedFd, name: &OsStr, below: &Path| {
+            let (at, whence) = (self.dir.join(below), whence.join(below));
+            if let Err(why) = self.options.back(dir, name, &at, whence, over) {
+                tracing::warn!("could not write {} back: {why}", at.display());
+            }
+        };
+        match reach::seen(home, name)? {
+            Some(one) if one.is_file() => back(home, name, Path::new(name)),
+            Some(one) if one.is_dir() => {
+                let dir = openat(home, name, crate::beneath::passing(), Mode::empty())?;
+                let at = crate::proto::json::from_os(name);
+                reach::walked(&dir, &at, &|_| false, &mut |dir, name, below| {
+                    back(dir, name, Path::new(&crate::proto::json::to_os(below)));
+                });
+            }
+            _ => {}
         }
+        Ok(())
     }
-    Ok(())
-}
 
-/// `atomic.writes(at, reading, mode=mode)`: replaces a file with what is read, whole and on
-/// disk before it is moved into place, written beside it under a name nothing else has with
-/// `mode` set before anything is written.
-fn writes(at: &Path, reading: &mut dyn Read, mode: u32) -> io::Result<()> {
-    let name = at
-        .file_name()
-        .map(|one| one.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let (beside, mut file) = loop {
-        let token = hex::encode(rand::random::<[u8; 8]>());
-        let beside = at.with_file_name(format!(".{name}.{token}.new"));
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(&beside)
+    /// Holds what is written back out of it to one more fence, that of another turn in it.
+    fn judged_too(&mut self, judge: Option<Arc<Judge>>) {
+        if let Some(judge) = judge
+            && self.options.judges.last() != Some(&judge)
         {
-            Ok(file) => break (beside, file),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(error) => return Err(error),
+            self.options.judges.push(judge);
         }
-    };
-    let written = (|| -> io::Result<()> {
-        // Exactly, which is more than the umask allows.
-        file.set_permissions(fs::Permissions::from_mode(mode))?;
-        io::copy(reading, &mut file)?;
-        file.flush()?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&beside, at)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&beside);
     }
-    written
 }
 
 #[cfg(test)]
@@ -983,7 +1042,13 @@ mod tests {
             merges: vec![("no merger's".into(), "{}".into())],
             ..super::Virtual::default()
         };
-        assert!(super::build(&spec, super::homing_in(&root).unwrap()).is_err());
+        let homing = super::homing_in(&root).unwrap();
+        let options = super::Options {
+            at: Some(super::mkdtemp(Some(&homing.dir)).unwrap()),
+            ..super::Options::default()
+        };
+        assert!(super::build_with(&spec, &super::environment(), options).is_err());
+        drop(homing);
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 0);
     }
 

@@ -1,0 +1,1099 @@
+//! Virtual homes of the controller's turns, as `protocol/coganchor/` states them: beside a fence
+//! (`REQ-COGANCHOR-021` to `023`), with the keys `own`, `copies`, `scoped` and `files`
+//! (`REQ-COGANCHOR-024` to `027`), and kept between turns (`REQ-COGANCHOR-034`, `036`, `037`).
+//! Each drives a controller as a client does.
+
+use std::fs;
+use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use rand::rngs::StdRng;
+use rand::{RngExt as _, SeedableRng as _};
+use serde_json::{Value, json};
+
+#[path = "common/alone.rs"]
+mod alone;
+#[path = "common/session.rs"]
+mod session;
+
+use session::{Client, Machine, Said, b64, fences, home, tree, waits};
+
+/// Runs one turn with `keys` of a home, and `more` params, to its end.
+fn homed(machine: &Machine, script: &str, keys: Value, more: Value) -> Said {
+    let mut more = more;
+    more["home"] = home(keys);
+    machine.client().ran(machine, script, more)
+}
+
+/// Asserts that nothing built for a turn is left.
+fn nothing_left(machine: &Machine) {
+    let left = || tree(&machine.homes());
+    assert!(
+        waits(Duration::from_secs(5), || left().is_empty()),
+        "{:?}",
+        left()
+    );
+}
+
+/// Makes `at` as old as `seconds` ago.
+fn aged(at: &Path, seconds: u64) {
+    let when = SystemTime::now() - Duration::from_secs(seconds);
+    fs::File::open(at).unwrap().set_modified(when).unwrap();
+}
+
+// ---------------------------------------------------------------------------
+// REQ-COGANCHOR-021 to 023: a home beside a fence
+// ---------------------------------------------------------------------------
+
+/// REQ-COGANCHOR-021: without a fence a plain turn has its home too, which goes with it.
+#[test]
+fn req_coganchor_021_a_plain_turn_has_a_home() {
+    let machine = Machine::new();
+    machine.has("a.json", "the user's");
+    let said = homed(
+        &machine,
+        "echo \"$CLI\"; cat \"$CLI/a.json\"; echo x > \"$CLI/new\"",
+        json!({}),
+        json!({}),
+    );
+    assert_eq!(said.code(), 0, "{said:?}");
+    let text = said.text();
+    let (at, read) = text.split_once('\n').unwrap();
+    assert!(Path::new(at).starts_with(machine.homes()), "{at}");
+    assert_eq!(read, "the user's");
+    nothing_left(&machine);
+    assert_eq!(tree(&machine.cli()).len(), 1);
+}
+
+/// REQ-COGANCHOR-021: a flag that names the home comes right after the program's name.
+#[test]
+fn req_coganchor_021_a_flag_moves_the_home_of_a_plain_turn() {
+    let machine = Machine::new();
+    machine.has("a.json", "a");
+    let mut keys = home(json!({"flag": "--home-dir"}));
+    keys["variable"] = "".into();
+    let mut client = machine.client();
+    let turn = client.ok(
+        "turns.start",
+        json!({"argv": ["/bin/echo", "said"], "cwd": machine.root, "env": machine.env(),
+               "home": keys}),
+    );
+    let said = client.ended(&turn["sub"]);
+    let text = said.text();
+    let words: Vec<&str> = text.split_whitespace().collect();
+    assert_eq!(words.len(), 2, "{said:?}");
+    assert!(words[0].starts_with("--home-dir="), "{said:?}");
+    assert!(words[0].contains("hmz/homes/hmz."), "{said:?}");
+    assert_eq!(words[1], "said");
+    nothing_left(&machine);
+}
+
+/// REQ-COGANCHOR-021: the home is built, and the fence lets the program read and write it.
+#[test]
+fn req_coganchor_021_a_home_is_read_and_written_inside_the_fence() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    machine.has("a.json", "a");
+    let secret = machine.root.join("secret");
+    fs::write(&secret, "secret").unwrap();
+    let said = homed(
+        &machine,
+        "echo x > \"$CLI/new\" && cat \"$CLI/new\" \"$CLI/a.json\"; ls \"$CLI\"; echo \"$CLI\"; \
+         cat \"$SECRET\"; echo y > \"$HOME/.cli/no\"",
+        json!({}),
+        json!({
+            "fence": machine.fence(&[], &[&secret]),
+            "env": {"HOME": machine.user, "PATH": "/usr/bin:/bin", "SECRET": secret},
+        }),
+    );
+    let text = said.text();
+    assert!(text.starts_with("x\na"), "{said:?}");
+    assert!(
+        !text.contains("secret\n") && !text.ends_with("secret"),
+        "{said:?}"
+    );
+    let at = PathBuf::from(text.lines().last().unwrap());
+    assert!(at.starts_with(machine.homes()), "{at:?}");
+    assert!(!machine.cli().join("no").exists());
+    nothing_left(&machine);
+}
+
+/// REQ-COGANCHOR-021: no other fence lets a program see the home of a turn.
+#[test]
+fn req_coganchor_021_the_home_of_another_turn_is_out_of_reach() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    machine.has("a.json", "a");
+    let mut client = machine.client();
+    let more = json!({"home": home(json!({})), "fence": machine.fence(&[], &[])});
+    let first = client.turn(
+        &machine,
+        "echo mine > \"$CLI/own\"; echo \"at $CLI.\"; read x",
+        more.clone(),
+    );
+    client.wrote(&first["sub"], ".\n");
+    let said = session::output(&client.heard, &first["sub"]);
+    let at = said.trim().trim_start_matches("at ").trim_end_matches('.');
+    assert!(Path::new(at).is_dir());
+    let other = client.ran(
+        &machine,
+        &format!("ls '{at}'; ls \"$CLI\"; cat '{at}/own'; echo z > '{at}/z'"),
+        more,
+    );
+    assert_eq!(other.text(), "a.json\n", "{other:?}");
+    assert!(!Path::new(at).join("z").exists());
+    client.ok(
+        "turns.stdin",
+        json!({"turn": first["turn"], "data": b64("go\n"), "eof": true}),
+    );
+    client.ended(&first["sub"]);
+}
+
+/// REQ-COGANCHOR-021: a home is said once, beside `cog` or in it.
+#[test]
+fn req_coganchor_021_a_home_beside_a_cog_is_refused() {
+    let machine = Machine::new();
+    let more =
+        json!({"cog": {"target": "local", "workspace": machine.root}, "home": home(json!({}))});
+    let refused = machine
+        .client()
+        .refused("turns.start", session::turn(&machine, "true", more));
+    assert_eq!(refused.0, -32602, "{refused:?}");
+}
+
+/// REQ-COGANCHOR-021: a supervised turn takes a home and a fence together.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_021_a_supervised_turn_has_a_home_inside_its_fence() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    machine.has("a.json", "a");
+    let work = machine.root.join("work");
+    let shadow = machine.root.join("shadow");
+    let secret = machine.root.join("secret");
+    fs::create_dir(&work).unwrap();
+    fs::write(work.join("f"), "of the work\n").unwrap();
+    fs::write(&secret, "secret").unwrap();
+    let mut cog = json!({
+        "target": "local", "harness": "local", "workspace": work, "shadow": shadow,
+        "home": home(json!({"rewrites": ["a.json"]})),
+    });
+    cog["local-path"] = json!([secret]);
+    // A fence of a turn with a target says the rules it was drawn from too.
+    let mut fence = machine.fence(&[&work], &[&secret]);
+    fence["policy"]["drawn"] = json!([["/", "read"], [".", "write"], [secret, "none"]]);
+    // By the shell alone: every command it runs, it runs on the target.
+    let script = format!(
+        "says() {{ read -r it < \"$1\"; echo \"$it\"; }}; echo x > \"$CLI/new\"; \
+         for one in f \"$CLI/new\" \"$CLI/a.json\"; do says \"$one\"; done; \
+         echo \"$CLI\"; it=; says '{}'",
+        secret.display()
+    );
+    let more = json!({"cog": cog, "fence": fence});
+    let said = machine.client().ran(&machine, &script, more);
+    let text = said.text();
+    let lines: Vec<&str> = text.lines().collect();
+    let wanted: &[&str] = &["of the work", "x", "a"];
+    let err = String::from_utf8_lossy(&said.err);
+    assert_eq!(lines.get(..3), Some(wanted), "{said:?} {err}");
+    assert!(Path::new(lines[3]).starts_with(machine.homes()), "{said:?}");
+    assert!(!text.contains("secret"), "{said:?}");
+    nothing_left(&machine);
+}
+
+/// REQ-COGANCHOR-022: a file is judged where its links lead, and left out where the program may
+/// not read it: named by `rewrites` or by `copies`, or in a directory `copies` names.
+#[test]
+fn req_coganchor_022_what_the_program_may_not_read_is_left_out() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    let secret = machine.root.join("secret");
+    fs::create_dir(&secret).unwrap();
+    fs::write(secret.join("key"), "secret").unwrap();
+    machine.has("open.json", "open");
+    machine.has("d/open", "open");
+    let shut = machine.has("d/shut", "secret");
+    for name in ["a.json", "b.json"] {
+        symlink(secret.join("key"), machine.cli().join(name)).unwrap();
+    }
+    symlink(&secret, machine.cli().join("e")).unwrap();
+    let said = homed(
+        &machine,
+        "ls -R \"$CLI\"; cat \"$CLI/open.json\"; grep -r secret \"$CLI\"; echo ran",
+        json!({"rewrites": ["a.json", "open.json"], "copies": ["b.json", "d", "e"]}),
+        json!({"fence": machine.fence(&[], &[&secret, &shut])}),
+    );
+    let text = said.text();
+    assert!(text.ends_with("openran\n"), "{said:?}");
+    for name in ["a.json", "b.json", "shut", "key"] {
+        assert!(!text.contains(name), "{name}: {said:?}");
+    }
+}
+
+/// REQ-COGANCHOR-022: what the program cannot list is not told by the names of links to it.
+#[test]
+fn req_coganchor_022_the_names_of_what_cannot_be_listed_are_kept() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    machine.has("hidden-name", "x");
+    let cli = machine.cli();
+    let said = homed(
+        &machine,
+        "ls -a \"$CLI\"",
+        json!({}),
+        json!({"fence": machine.fence(&[], &[&cli])}),
+    );
+    assert_eq!(said.code(), 0, "{said:?}");
+    assert!(!said.text().contains("hidden-name"), "{said:?}");
+}
+
+/// REQ-COGANCHOR-023: a file goes back only where the program could have written it.
+#[test]
+fn req_coganchor_023_nothing_is_written_back_past_the_fence() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    let shut = machine.has("a.json", "the user's");
+    let led = machine.root.join("elsewhere");
+    fs::write(&led, "the user's").unwrap();
+    symlink(&led, machine.cli().join("b.json")).unwrap();
+    machine.has("s/one", "the user's");
+    let script = "cd \"$CLI\"; for one in a.json b.json s/one s/new; do \
+                  echo changed > .t && mv .t \"$one\"; done; echo ran";
+    let keys = json!({"own": [["s", "back"]]});
+    let said = homed(
+        &machine,
+        script,
+        keys.clone(),
+        json!({"fence": machine.fence(&[], &[])}),
+    );
+    assert_eq!(said.text(), "ran\n", "{said:?}");
+    let user = tree(&machine.cli());
+    assert_eq!(fs::read_to_string(&shut).unwrap(), "the user's");
+    assert_eq!(fs::read_to_string(&led).unwrap(), "the user's");
+    assert_eq!(user[Path::new("s/one")], "the user's");
+    assert!(!user.contains_key(Path::new("s/new")), "{user:?}");
+    // A fence that lets the CLI's home be written, and not where a link of it leads.
+    let cli = machine.cli();
+    let said = homed(
+        &machine,
+        script,
+        keys,
+        json!({"fence": machine.fence(&[&cli], &[])}),
+    );
+    assert_eq!(said.text(), "ran\n", "{said:?}");
+    let user = tree(&machine.cli());
+    assert_eq!(fs::read_to_string(&shut).unwrap(), "changed\n");
+    assert_eq!(user[Path::new("s/one")], "changed\n");
+    assert_eq!(user[Path::new("s/new")], "changed\n");
+    assert_eq!(fs::read_to_string(&led).unwrap(), "the user's");
+}
+
+/// REQ-COGANCHOR-023: a link the program puts in its home, in place of a file or of a directory,
+/// is never followed as the home is written back: neither to read nor to write.
+#[test]
+fn req_coganchor_023_no_link_a_program_makes_leads_the_write_back() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    machine.has("a.json", "the user's");
+    machine.has("s/one/x", "the user's");
+    let secret = machine.root.join("secret");
+    fs::create_dir(&secret).unwrap();
+    fs::write(secret.join("x"), "secret").unwrap();
+    let cli = machine.cli();
+    let script = format!(
+        "cd \"$CLI\"; rm a.json; ln -s '{0}/x' a.json; rm -r s; ln -s '{0}' s; \
+         mkdir t2; ln -s '{0}/x' t/new; rm -r '{1}/s/one'; ln -s '{0}' '{1}/s/one'; echo ran",
+        secret.display(),
+        cli.display()
+    );
+    let said = homed(
+        &machine,
+        &script,
+        json!({"own": [["s", "back"], ["s/one", "back"], ["t", "back"]]}),
+        json!({"fence": machine.fence(&[&cli], &[&secret])}),
+    );
+    assert_eq!(said.text(), "ran\n", "{said:?}");
+    let all = tree(&cli);
+    assert_eq!(all[Path::new("a.json")], "the user's");
+    assert!(!all.values().any(|one| one == "secret"), "{all:?}");
+    assert_eq!(tree(&secret).len(), 1);
+}
+
+/// REQ-COGANCHOR-022, REQ-COGANCHOR-023: a file swapped for a link again and again, by a program
+/// of another turn that may write there, is never read or written where the link leads.
+#[test]
+fn req_coganchor_022_023_a_file_swapped_between_check_and_use_leads_nowhere() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    let secret = machine.root.join("secret");
+    fs::create_dir(&secret).unwrap();
+    fs::write(secret.join("d"), "secret").unwrap();
+    machine.has("d/d", "open");
+    machine.has("a.json", "open");
+    let cli = machine.cli();
+    let mut client = machine.client();
+    let swapping = format!(
+        "cd '{0}'; mkdir l; ln -s '{1}' l/d; ln -s '{1}/d' l/a.json; echo up; \
+         while :; do mv d k; mv l/d d; mv d l/d; mv k d; \
+         cp -P l/a.json m; mv m a.json; echo open > m; mv m a.json; done",
+        cli.display(),
+        secret.display()
+    );
+    let fence = machine.fence(&[&cli], &[&secret]);
+    let swaps = client.turn(&machine, &swapping, json!({"fence": fence}));
+    client.wrote(&swaps["sub"], "up");
+    for _ in 0..25 {
+        let said = client.ran(
+            &machine,
+            "cat \"$CLI/a.json\" \"$CLI/d/d\"; echo more > \"$CLI/t\"; mv \"$CLI/t\" \"$CLI/a.json\"; \
+             echo more > \"$CLI/s/d\"",
+            json!({
+                "fence": fence,
+                "home": home(json!({
+                    "rewrites": ["a.json"], "copies": ["d"], "own": [["s", "back"]],
+                })),
+            }),
+        );
+        assert!(!said.text().contains("secret"), "{said:?}");
+        assert_eq!(
+            tree(&secret),
+            std::collections::HashMap::from([(PathBuf::from("d"), "secret".to_owned())])
+        );
+    }
+    client.ok(
+        "turns.signal",
+        json!({"turn": swaps["turn"], "sig": 9, "tree": true}),
+    );
+    client.ended(&swaps["sub"]);
+}
+
+// ---------------------------------------------------------------------------
+// REQ-COGANCHOR-024: files
+// ---------------------------------------------------------------------------
+
+/// REQ-COGANCHOR-024: over a copy, with its mode, and 0600 where there is none; and never back.
+#[test]
+fn req_coganchor_024_files_are_written_last_and_never_back() {
+    let machine = Machine::new();
+    let theirs = machine.has("settings.json", "the user's");
+    fs::set_permissions(&theirs, fs::Permissions::from_mode(0o640)).unwrap();
+    let own = machine.has("own.json", "the user's");
+    let said = homed(
+        &machine,
+        "cd \"$CLI\"; cat settings.json own.json n/e/w; \
+         python3 -c 'import os,sys; print([oct(os.lstat(p).st_mode & 0o777) for p in sys.argv[1:]])' \
+         settings.json own.json n/e/w; for one in settings.json own.json n/e/w; do \
+         echo changed > t; mv t \"$one\"; done",
+        json!({
+            "rewrites": ["settings.json"],
+            "files": [["settings.json", b64("1")], ["own.json", b64("2")], ["n/e/w", b64("3\n")]],
+        }),
+        json!({}),
+    );
+    assert_eq!(
+        said.text(),
+        "123\n['0o640', '0o600', '0o600']\n",
+        "{said:?}"
+    );
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), "the user's");
+    assert_eq!(fs::read_to_string(&own).unwrap(), "the user's");
+    assert_eq!(tree(&machine.cli()).len(), 2);
+}
+
+/// REQ-COGANCHOR-024: a file beneath a directory of the user's that no key makes the home's own
+/// cannot be given: the turn ends before its program, with status 1.
+#[test]
+fn req_coganchor_024_a_file_beneath_a_link_ends_the_turn() {
+    let machine = Machine::new();
+    machine.has("agents/mine.md", "mine");
+    let elsewhere = machine.root.join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    symlink(&elsewhere, machine.cli().join("led")).unwrap();
+    fs::write(machine.cli().join("led/x"), "x").unwrap();
+    let before = tree(&machine.root.join("user"));
+    for path in [
+        "agents/a.md",
+        "agents/b/a.md",
+        "led/a.md",
+        "agents/mine.md/a",
+    ] {
+        let ran = machine.root.join("ran");
+        let said = homed(
+            &machine,
+            &format!("touch '{}'", ran.display()),
+            json!({"files": [[path, b64("x")]]}),
+            json!({}),
+        );
+        assert_eq!(said.code(), 1, "{path}: {said:?}");
+        assert!(!said.err.is_empty(), "{path}");
+        assert!(!ran.exists(), "{path}");
+        assert_eq!(tree(&machine.root.join("user")), before, "{path}");
+        assert_eq!(tree(&elsewhere).len(), 1);
+    }
+    nothing_left(&machine);
+}
+
+// ---------------------------------------------------------------------------
+// REQ-COGANCHOR-025: directories of a home's own
+// ---------------------------------------------------------------------------
+
+/// REQ-COGANCHOR-025.
+#[test]
+fn req_coganchor_025_an_own_directory_holds_links_to_the_users() {
+    let machine = Machine::new();
+    machine.has("rules/mine.rules", "mine");
+    machine.has("rules/secret.key", "key");
+    machine.has("rules/deep/x", "x");
+    let said = homed(
+        &machine,
+        "cd \"$CLI\"; ls rules none; test -L rules/mine.rules && echo link; \
+         test -L rules/hmz.rules || echo file; test -L rules && echo wrong",
+        json!({
+            "own": [["rules", ""], ["none", ""]], "private": ["rules/*.key"],
+            "files": [["rules/hmz.rules", b64("x")]],
+        }),
+        json!({}),
+    );
+    assert_eq!(
+        said.text(),
+        "none:\n\nrules:\ndeep\nhmz.rules\nmine.rules\nlink\nfile\n",
+        "{said:?}"
+    );
+    let user = tree(&machine.cli());
+    assert_eq!(user.len(), 5, "{user:?}");
+}
+
+/// REQ-COGANCHOR-025: `*` matches one name, of a directory that is no link.
+#[test]
+fn req_coganchor_025_a_pattern_matches_directories_that_are_no_links() {
+    let machine = Machine::new();
+    for path in ["s/a/x", "s/b/y", "elsewhere/z", "s/file"] {
+        machine.has(path, path);
+    }
+    symlink(machine.cli().join("elsewhere"), machine.cli().join("s/c")).unwrap();
+    let said = homed(
+        &machine,
+        "cd \"$CLI/s\"; for one in *; do test -L $one && echo \"$one link\" || echo \"$one own\"; \
+         done; test -L a/x && echo link",
+        json!({"own": [["s", ""], ["s/*", ""]]}),
+        json!({}),
+    );
+    assert_eq!(
+        said.text(),
+        "a own\nb own\nc link\nfile link\nlink\n",
+        "{said:?}"
+    );
+}
+
+/// REQ-COGANCHOR-025: a directory `own` names that the program may not read ends the turn; one
+/// that only a pattern matches is left as it was.
+#[test]
+fn req_coganchor_025_an_own_directory_out_of_reach_ends_the_turn() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    machine.has("s/a/x", "x");
+    machine.has("s/b/x", "x");
+    let shut = machine.cli().join("s/a");
+    let fence = json!({"fence": machine.fence(&[], &[&shut])});
+    let ran = machine.root.join("tmp/ran");
+    let said = homed(
+        &machine,
+        &format!("touch '{}'", ran.display()),
+        json!({"own": [["s", ""], ["s/a", ""]]}),
+        json!({"fence": machine.fence(&[&machine.root.join("tmp")], &[&shut])}),
+    );
+    assert_eq!(said.code(), 1, "{said:?}");
+    assert!(!ran.exists());
+    let said = homed(
+        &machine,
+        "ls \"$CLI/s/b\"; ls \"$CLI/s/a\"; echo ran",
+        json!({"own": [["s", ""], ["s/*", ""]]}),
+        fence,
+    );
+    assert_eq!(said.text(), "x\nran\n", "{said:?}");
+}
+
+/// REQ-COGANCHOR-025: a path of `made` below an `own` is made in the user's, and linked.
+#[test]
+fn req_coganchor_025_what_is_made_below_an_own_directory_is_the_users() {
+    let machine = Machine::new();
+    machine.has("s/x", "x");
+    let said = homed(
+        &machine,
+        "cd \"$CLI/s\"; ls; test -L log && echo link; echo y > log/y",
+        json!({"own": [["s", ""]], "made": ["s/log"]}),
+        json!({}),
+    );
+    assert_eq!(said.text(), "log\nx\nlink\n", "{said:?}");
+    assert_eq!(tree(&machine.cli())[Path::new("s/log/y")], "y\n");
+}
+
+/// REQ-COGANCHOR-025: a name that is a link to a directory of the driver's, made where missing.
+#[test]
+fn req_coganchor_025_a_scoped_name_leads_to_the_directory_it_names() {
+    let machine = Machine::new();
+    machine.has("sessions/theirs", "x");
+    let kept = machine.root.join("kept/of/one");
+    let said = homed(
+        &machine,
+        "cd \"$CLI\"; ls sessions; echo y > sessions/mine; readlink sessions",
+        json!({"scoped": [["sessions", kept]]}),
+        json!({}),
+    );
+    assert_eq!(said.text(), format!("{}\n", kept.display()), "{said:?}");
+    assert_eq!(fs::read_to_string(kept.join("mine")).unwrap(), "y\n");
+    assert_eq!(tree(&machine.cli()).len(), 2);
+}
+
+/// REQ-COGANCHOR-025: a home whose keys break what coganchor.1 says of them is refused, and
+/// nothing is started.
+#[test]
+fn req_coganchor_025_a_home_that_breaks_its_rules_is_refused() {
+    let machine = Machine::new();
+    machine.has("s/x", "x");
+    let mut client = machine.client();
+    let good = b64("x");
+    for keys in [
+        json!({"own": [["/s", ""]]}),
+        json!({"own": [["../s", ""]]}),
+        json!({"own": [["s/../t", ""]]}),
+        json!({"own": [["", ""]]}),
+        json!({"own": [["s", "forth"]]}),
+        json!({"own": [["s/t", ""]]}),
+        json!({"own": ["s"]}),
+        json!({"copies": ["s/x"]}),
+        json!({"copies": ["/etc/passwd"]}),
+        json!({"copies": [["s", ""]]}),
+        json!({"own": [["s", ""]], "copies": ["s"]}),
+        json!({"own": [["s", ""], ["s/a", ""]], "copies": ["s/*"]}),
+        json!({"files": [["../x", good]]}),
+        json!({"files": [["/x", good]]}),
+        json!({"files": [["x/", good]]}),
+        json!({"files": [["x", "not base64!"]]}),
+        json!({"files": [["x"]]}),
+        json!({"files": [["s", good]], "own": [["s", ""]]}),
+        json!({"scoped": [["a/b", "/tmp/x"]]}),
+        json!({"scoped": [["..", "/tmp/x"]]}),
+        json!({"scoped": [["a", "relative"]]}),
+        json!({"scoped": [["s", "/tmp/x"]], "own": [["s", ""]]}),
+        json!({"at": "relative"}),
+        json!({"at": 1}),
+        json!({"variable": "", "own": []}),
+    ] {
+        let more = json!({"home": home(keys.clone())});
+        let refused = client.refused("turns.start", session::turn(&machine, "true", more));
+        assert!([400, -32602].contains(&refused.0), "{keys}: {refused:?}");
+    }
+    let more = json!({"home": "text"});
+    let refused = client.refused("turns.start", session::turn(&machine, "true", more));
+    assert_eq!(refused.0, -32602);
+}
+
+// ---------------------------------------------------------------------------
+// REQ-COGANCHOR-026: copies
+// ---------------------------------------------------------------------------
+
+/// REQ-COGANCHOR-026.
+#[test]
+fn req_coganchor_026_copies_take_the_place_of_links() {
+    let machine = Machine::new();
+    let one = machine.has("s/one/deep/f", "f");
+    fs::set_permissions(&one, fs::Permissions::from_mode(0o640)).unwrap();
+    aged(&one, 1000);
+    aged(&machine.cli().join("s/one/deep"), 2000);
+    symlink("deep/f", machine.cli().join("s/one/link")).unwrap();
+    machine.has("s/two/f", "f");
+    machine.has("v/m/lock", "lock");
+    machine.has("v/m/log", "log");
+    machine.has("v/m/deep/lock", "deep");
+    let when = |at: &Path| fs::metadata(at).unwrap().mtime();
+    let (file, dir) = (when(&one), when(&machine.cli().join("s/one/deep")));
+    let said = homed(
+        &machine,
+        "cd \"$CLI\"; test -L s/one && echo wrong; test -L s/two && echo link; readlink s/one/link; \
+         python3 -c 'import os; f = os.lstat(\"s/one/deep/f\"); d = os.lstat(\"s/one/deep\"); \
+         print(int(f.st_mtime), oct(f.st_mode & 0o777), int(d.st_mtime))'; ls v/m; ls none",
+        json!({
+            "own": [["s", ""], ["v", ""]], "copies": ["s/one", "v/m", "v/none", "none"],
+            "private": ["v/m/lock"],
+        }),
+        json!({}),
+    );
+    assert_eq!(
+        said.text(),
+        format!("link\ndeep/f\n{file} 0o640 {dir}\ndeep\nlog\n"),
+        "{said:?}"
+    );
+}
+
+/// REQ-COGANCHOR-026: neither a socket nor a pipe stops a directory from being copied.
+#[test]
+fn req_coganchor_026_what_is_no_file_is_left_out_of_a_copy() {
+    let machine = Machine::new();
+    machine.has("d/f", "f");
+    nix::unistd::mkfifo(&machine.cli().join("d/pipe"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+    let _held = std::os::unix::net::UnixListener::bind(machine.cli().join("d/sock")).unwrap();
+    let keys = json!({"copies": ["d"]});
+    assert_eq!(
+        homed(&machine, "ls \"$CLI/d\"", keys, json!({})).text(),
+        "f\n"
+    );
+}
+
+/// REQ-COGANCHOR-026: a file that `cred` answers is copied from what answers it, and goes back
+/// there.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_026_a_file_cred_answers_is_copied_from_and_back_to_what_answers_it() {
+    let machine = Machine::new();
+    let theirs = machine.has("s/creds", "the user's");
+    let other = machine.root.join("provider");
+    fs::write(&other, "the provider's\n").unwrap();
+    aged(&other, 100);
+    let cred = json!({"keep": [[theirs, other]]});
+    let script = "cat \"$CLI/s/creds\"";
+    let said = homed(
+        &machine,
+        script,
+        json!({"own": [["s", ""]], "copies": ["s/creds"]}),
+        json!({"cred": cred}),
+    );
+    assert_eq!(said.text(), "the provider's\n", "{said:?}");
+    let said = homed(
+        &machine,
+        "cd \"$CLI\"; echo new > t; mv t s/creds",
+        json!({"own": [["s", "back"]]}),
+        json!({"cred": cred}),
+    );
+    assert_eq!(said.code(), 0, "{said:?}");
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), "the user's");
+    assert_eq!(fs::read_to_string(&other).unwrap(), "new\n");
+}
+
+// ---------------------------------------------------------------------------
+// REQ-COGANCHOR-027: what goes back
+// ---------------------------------------------------------------------------
+
+/// REQ-COGANCHOR-027.
+#[test]
+fn req_coganchor_027_only_what_is_below_an_own_with_back_goes_back() {
+    let machine = Machine::new();
+    machine.has("s/one/log", "a\n");
+    machine.has("s/two/log", "a\n");
+    machine.has("c/one/log", "a\n");
+    machine.has("only.json", "a\n");
+    let said = homed(
+        &machine,
+        "cd \"$CLI\"; echo b >> s/one/log; echo new > s/new; mkdir -p s/dir/deep; \
+         echo new > s/dir/deep/f; echo new > n/f; echo b >> c/one/log; echo new > c/one/new; \
+         echo new > c/new; echo b >> only.json; cp s/two/log t; echo b >> t; mv t s/two/log",
+        json!({
+            "own": [["s", "back"], ["s/one", "back"], ["s/two", ""], ["n", ""], ["c", "back"]],
+            "copies": ["c/one"], "rewrites": ["only.json"],
+        }),
+        json!({}),
+    );
+    assert_eq!(said.code(), 0, "{said:?}");
+    let user = tree(&machine.cli());
+    let is = |path: &str| user.get(Path::new(path)).map(String::as_str);
+    assert_eq!(is("s/one/log"), Some("a\nb\n"));
+    assert_eq!(is("s/new"), Some("new\n"));
+    assert_eq!(is("s/dir/deep/f"), Some("new\n"));
+    assert_eq!(is("c/new"), Some("new\n"));
+    assert_eq!(is("c/one/log"), Some("a\n"));
+    assert_eq!(is("c/one/new"), None);
+    assert_eq!(is("n"), None);
+    assert_eq!(is("only.json"), Some("a\n"));
+    // Replaced below an own without back.
+    assert_eq!(is("s/two/log"), Some("a\n"));
+}
+
+/// REQ-COGANCHOR-027: a file the user changed since is left as the user left it.
+#[test]
+fn req_coganchor_027_what_is_newer_stays() {
+    let machine = Machine::new();
+    let theirs = machine.has("s/log", "a\n");
+    let said = homed(
+        &machine,
+        &format!(
+            "cd \"$CLI/s\"; echo b > t; touch -t 200001010000 t; mv t log; echo c > '{}'",
+            theirs.display()
+        ),
+        json!({"own": [["s", "back"]]}),
+        json!({}),
+    );
+    assert_eq!(said.code(), 0, "{said:?}");
+    assert_eq!(fs::read_to_string(&theirs).unwrap(), "c\n");
+}
+
+/// REQ-COGANCHOR-025, REQ-COGANCHOR-026, REQ-COGANCHOR-027: whatever the user has and whatever
+/// is made the home's own or copied, a program that changes everything it can reach through no
+/// link changes nothing of the user's but below an `own` with `back`.
+#[test]
+fn req_coganchor_025_026_027_the_users_own_stays_whatever_a_home_names() {
+    let machine = Machine::new();
+    let mut client = machine.client();
+    let mut dice = StdRng::seed_from_u64(6);
+    for round in 0..100 {
+        let cli = machine.cli();
+        let _ = fs::remove_dir_all(&cli);
+        fs::create_dir(&cli).unwrap();
+        for _ in 0..dice.random_range(0..12) {
+            let names: Vec<&str> = (0..dice.random_range(1..4))
+                .map(|_| ["a", "b", "c"][dice.random_range(0..3)])
+                .collect();
+            let at = cli.join(names.join("/"));
+            if fs::create_dir_all(at.parent().unwrap()).is_ok() && !at.exists() {
+                fs::write(&at, "theirs").unwrap();
+                aged(&at, 100);
+            }
+        }
+        let mut own: Vec<(String, bool)> = Vec::new();
+        let mut copies: Vec<String> = Vec::new();
+        for path in ["a", "b", "c", "a/a", "a/b", "b/a", "b/c", "a/a/a"] {
+            let parent = path.rsplit_once('/').map(|(parent, _)| parent);
+            if cli.join(path).is_file() || !parent.is_none_or(|p| own.iter().any(|(o, _)| o == p)) {
+                continue;
+            }
+            match dice.random_range(0..4) {
+                0 | 1 => own.push((path.into(), dice.random())),
+                2 => copies.push(path.into()),
+                _ => {}
+            }
+        }
+        let pairs: Vec<Value> = (own.iter())
+            .map(|(path, back)| json!([path, if *back { "back" } else { "" }]))
+            .collect();
+        let before = tree(&cli);
+        // Changes every file that is the home's own, and makes one in each directory of its own.
+        let said = client.ran(
+            &machine,
+            "cd \"$CLI\"; find . -type f -exec sh -c 'echo ours > \"$1\"' _ {} \\;; \
+             find . -mindepth 1 -type d -exec sh -c 'echo ours > \"$1/new\"' _ {} \\;",
+            json!({"home": home(json!({"own": pairs, "copies": copies}))}),
+        );
+        assert_eq!(said.code(), 0, "{round}: {said:?}");
+        let after = tree(&cli);
+        for (path, was) in &before {
+            assert_eq!(
+                after.get(path),
+                Some(was),
+                "{round}: {path:?} {own:?} {copies:?}"
+            );
+        }
+        for path in after.keys().filter(|path| !before.contains_key(*path)) {
+            // The deepest `own` it is below says so, and it is below no copy.
+            let below = |one: &str| path.starts_with(one);
+            // One on the way to what goes back is made for it.
+            if own
+                .iter()
+                .any(|(one, back)| *back && Path::new(one).starts_with(path))
+            {
+                continue;
+            }
+            let deepest = own
+                .iter()
+                .filter(|(one, _)| below(one))
+                .max_by_key(|(one, _)| one.len());
+            assert!(
+                deepest.is_some_and(|(_, back)| *back),
+                "{round}: {path:?} {own:?}"
+            );
+            assert!(
+                !copies.iter().any(|one| below(one)),
+                "{round}: {path:?} {copies:?}"
+            );
+        }
+        for (path, _) in own.iter().filter(|(_, back)| *back) {
+            assert_eq!(
+                after[&Path::new(path).join("new")],
+                "ours\n",
+                "{round}: {own:?}"
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// REQ-COGANCHOR-034, 036, 037: a home kept between turns
+// ---------------------------------------------------------------------------
+
+/// A directory `homes.open` answered to the client: its handle and it.
+fn opened(client: &mut Client) -> (Value, PathBuf) {
+    let said = client.ok("homes.open", json!({}));
+    let at = PathBuf::from(said["at"].as_str().unwrap());
+    assert!(at.is_absolute(), "{at:?}");
+    (said["home"].clone(), at)
+}
+
+/// REQ-COGANCHOR-034.
+#[test]
+fn req_coganchor_034_two_programs_have_one_home_until_it_is_closed() {
+    let machine = Machine::new();
+    machine.has("s/one", "a\n");
+    let mut client = machine.client();
+    let (handle, at) = opened(&mut client);
+    let keys = json!({"at": at, "own": [["s", "back"]], "copies": ["s/one"]});
+    let said = client.ran(
+        &machine,
+        "echo \"$CLI\"; echo 1 > \"$CLI/a.json\"; echo b >> \"$CLI/s/one\"; echo n > \"$CLI/s/new\"",
+        json!({"home": home(keys.clone())}),
+    );
+    assert_eq!(said.text(), format!("{}\n", at.display()), "{said:?}");
+    // Nothing goes back while it is kept.
+    assert!(!machine.cli().join("s/new").exists());
+    let said = client.ran(
+        &machine,
+        "cat \"$CLI/a.json\" \"$CLI/s/one\" \"$CLI/s/new\"",
+        json!({"home": home(keys.clone())}),
+    );
+    assert_eq!(said.text(), "1\na\nb\nn\n", "{said:?}");
+    assert_eq!(client.ok("homes.close", json!({"home": handle})), json!({}));
+    assert!(!at.exists());
+    nothing_left(&machine);
+    assert_eq!(
+        fs::read_to_string(machine.cli().join("s/new")).unwrap(),
+        "n\n"
+    );
+    assert_eq!(
+        fs::read_to_string(machine.cli().join("s/one")).unwrap(),
+        "a\n"
+    );
+    let refused = client.refused("homes.close", json!({"home": handle}));
+    let missing = format!("There is no home {}.", handle.as_str().unwrap());
+    assert_eq!(refused, (404, missing));
+    // Closed, it is no turn's any more.
+    let more = json!({"home": home(keys)});
+    let refused = client.refused("turns.start", session::turn(&machine, "true", more));
+    assert_eq!(
+        refused,
+        (404, format!("There is no home at {}.", at.display()))
+    );
+    // One no turn was given goes too.
+    let (handle, at) = opened(&mut client);
+    client.ok("homes.close", json!({"home": handle}));
+    assert!(!at.exists());
+}
+
+/// REQ-COGANCHOR-034: as the session ends, a home is written back and removed, a turn that still
+/// runs in it killed first.
+#[test]
+fn req_coganchor_034_a_home_goes_with_its_session() {
+    let machine = Machine::new();
+    machine.has("s/one", "a\n");
+    for during in [false, true] {
+        let mut client = machine.client();
+        let (_, at) = opened(&mut client);
+        let keys = json!({"at": at, "own": [["s", "back"]]});
+        let name = format!("new-{during}");
+        let pid = machine.root.join("pid");
+        let _ = fs::remove_file(&pid);
+        let turn = client.turn(
+            &machine,
+            &format!(
+                "trap '' TERM; echo n > \"$CLI/s/{name}\"; echo $$ > '{}'; echo up; {}",
+                pid.display(),
+                if during { "sleep 60" } else { "true" }
+            ),
+            json!({"home": home(keys)}),
+        );
+        if during {
+            client.wrote(&turn["sub"], "up");
+        } else {
+            client.ended(&turn["sub"]);
+        }
+        assert!(at.exists());
+        drop(client);
+        assert!(waits(Duration::from_secs(10), || !at.exists()), "{during}");
+        nothing_left(&machine);
+        assert!(!session::runs(session::pid_in(&pid)), "{during}");
+        assert_eq!(
+            fs::read_to_string(machine.cli().join("s").join(name)).unwrap(),
+            "n\n"
+        );
+    }
+}
+
+/// REQ-COGANCHOR-034, REQ-COGANCHOR-036: neither closed nor given to another turn while one runs.
+#[test]
+fn req_coganchor_034_036_a_home_is_one_turns_at_a_time() {
+    let machine = Machine::new();
+    let mut client = machine.client();
+    let (handle, at) = opened(&mut client);
+    let more = json!({"home": home(json!({"at": at}))});
+    let turn = client.turn(&machine, "echo up; read x; echo \"$x\"", more.clone());
+    client.wrote(&turn["sub"], "up");
+    let runs = format!("The turn {} still runs.", turn["turn"].as_str().unwrap());
+    let refused = client.refused("homes.close", json!({"home": handle}));
+    assert_eq!(refused, (409, runs.clone()));
+    let ran = machine.root.join("ran");
+    let other = session::turn(
+        &machine,
+        &format!("touch '{}'", ran.display()),
+        more.clone(),
+    );
+    assert_eq!(client.refused("turns.start", other), (409, runs));
+    client.ok(
+        "turns.stdin",
+        json!({"turn": turn["turn"], "data": b64("on\n")}),
+    );
+    assert_eq!(client.ended(&turn["sub"]).text(), "up\non\n");
+    assert!(!ran.exists());
+    // Once `turns.exited` is sent, it is free.
+    assert_eq!(client.ran(&machine, "echo next", more).text(), "next\n");
+    client.ok("homes.close", json!({"home": handle}));
+    assert!(!at.exists());
+}
+
+/// REQ-COGANCHOR-036.
+#[test]
+fn req_coganchor_036_only_a_directory_answered_to_the_session_is_a_home() {
+    let machine = Machine::new();
+    let mut client = machine.client();
+    let (handle, at) = opened(&mut client);
+    let mut other = machine.client();
+    let (_, theirs) = opened(&mut other);
+    let plain = machine.root.join("plain");
+    fs::create_dir(&plain).unwrap();
+    let link = machine.root.join("link");
+    symlink(&at, &link).unwrap();
+    let inside = at.join("..").join(at.file_name().unwrap());
+    let beside = at.with_file_name("hmz.abcdefgh");
+    for one in [&plain, &theirs, &link, &inside, &beside, &at.join("x")] {
+        let more = json!({"home": home(json!({"at": one}))});
+        let refused = client.refused("turns.start", session::turn(&machine, "true", more));
+        assert_eq!(
+            refused,
+            (404, format!("There is no home at {}.", one.display()))
+        );
+        assert!(tree(one).is_empty(), "{one:?}");
+    }
+    let refused = client.refused("homes.close", json!({"home": "home-none"}));
+    assert_eq!(refused.0, 404);
+    assert_eq!(other.refused("homes.close", json!({"home": handle})).0, 404);
+    // A harness on another machine.
+    let cog = json!({
+        "target": "local", "workspace": machine.root, "harness": "exec://elsewhere?argv=/bin/false",
+        "home": home(json!({"at": at})),
+    });
+    let refused = client.refused(
+        "turns.start",
+        session::turn(&machine, "true", json!({"cog": cog})),
+    );
+    assert_eq!(refused.0, 400, "{refused:?}");
+    // And a program that is the target's.
+    let cog = json!({
+        "target": "exec://elsewhere?argv=/bin/false", "workspace": machine.root, "native": true,
+        "home": home(json!({"at": at})),
+    });
+    let refused = client.refused(
+        "turns.start",
+        session::turn(&machine, "true", json!({"cog": cog})),
+    );
+    assert_eq!(refused.0, 400, "{refused:?}");
+    client.ok("homes.close", json!({"home": handle}));
+}
+
+/// REQ-COGANCHOR-037: what the first turn's fence let into a home is no other fence's to give.
+#[test]
+fn req_coganchor_037_a_kept_home_has_one_fence() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    machine.has("a.json", "a");
+    let secret = machine.root.join("secret");
+    fs::write(&secret, "secret").unwrap();
+    symlink(&secret, machine.cli().join("b.json")).unwrap();
+    let mut client = machine.client();
+    let (handle, at) = opened(&mut client);
+    let keys = home(json!({"at": at, "copies": ["b.json"]}));
+    let wide = machine.fence(&[], &[]);
+    let said = client.ran(
+        &machine,
+        "cat \"$CLI/b.json\"",
+        json!({"home": keys, "fence": wide}),
+    );
+    assert_eq!(said.text(), "secret", "{said:?}");
+    let ran = machine.root.join("tmp/ran");
+    for more in [
+        json!({"home": keys, "fence": machine.fence(&[], &[&secret])}),
+        json!({"home": keys, "fence": machine.fence(&[&machine.root.join("tmp")], &[])}),
+        json!({"home": keys}),
+    ] {
+        let turn = session::turn(&machine, &format!("touch '{}'", ran.display()), more);
+        assert_eq!(client.refused("turns.start", turn).0, 409);
+    }
+    assert!(!ran.exists());
+    let said = client.ran(&machine, "echo same", json!({"home": keys, "fence": wide}));
+    assert_eq!(said.text(), "same\n");
+    client.ok("homes.close", json!({"home": handle}));
+}
+
+/// REQ-COGANCHOR-034, REQ-COGANCHOR-023: what a kept home is written back is judged by the fence
+/// its turns ran with.
+#[test]
+fn req_coganchor_034_023_a_kept_home_goes_back_within_its_fence() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    machine.has("s/one", "a");
+    machine.has("t/one", "a");
+    let mut client = machine.client();
+    let (handle, at) = opened(&mut client);
+    let open = machine.cli().join("s");
+    let said = client.ran(
+        &machine,
+        "cd \"$CLI\"; echo n > s/new; echo n > t/new; echo ran",
+        json!({
+            "home": home(json!({"at": at, "own": [["s", "back"], ["t", "back"]]})),
+            "fence": machine.fence(&[&open], &[]),
+        }),
+    );
+    assert_eq!(said.text(), "ran\n", "{said:?}");
+    client.ok("homes.close", json!({"home": handle}));
+    assert!(machine.cli().join("s/new").exists());
+    assert!(!machine.cli().join("t/new").exists());
+}
+
+/// REQ-COGANCHOR-034: a home whose first turn could not build it is as it was answered.
+#[test]
+fn req_coganchor_034_a_home_that_could_not_be_built_is_still_there_to_close() {
+    let machine = Machine::new();
+    machine.has("agents/mine.md", "mine");
+    let mut client = machine.client();
+    let (handle, at) = opened(&mut client);
+    let bad = home(json!({"at": at, "files": [["agents/a.md", b64("x")]]}));
+    assert_eq!(client.ran(&machine, "true", json!({"home": bad})).code(), 1);
+    let good = home(json!({"at": at}));
+    let said = client.ran(&machine, "ls \"$CLI/agents\"", json!({"home": good}));
+    assert_eq!(said.text(), "mine.md\n", "{said:?}");
+    client.ok("homes.close", json!({"home": handle}));
+    nothing_left(&machine);
+}

@@ -111,6 +111,14 @@ pub fn answered(redirects: &[(String, String)], path: &str) -> Option<String> {
         .find_map(|(named, instead)| answered_by(named, instead, path))
 }
 
+/// [`answered`] by whichever of `redirects` names the most of a path, for a virtual home built
+/// for a program whose own reads they answer.
+pub fn answering(redirects: impl IntoIterator<Item = (String, String)>) -> super::homes::Answered {
+    let mut longest: Vec<_> = redirects.into_iter().collect();
+    longest.sort_by_key(|(named, _)| std::cmp::Reverse(named.len()));
+    Box::new(move |path| answered(&longest, path))
+}
+
 /// Makes the directory a redirect target that is about to be created is in. Port of
 /// `policy.parents`, less its memo of what was made, which the caller keeps.
 ///

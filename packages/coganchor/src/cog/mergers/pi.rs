@@ -1,24 +1,23 @@
 //! pi's merger: one provider into the virtual home's copy of `models.json`. Port of
 //! `hmz.harnessdrivers.builtin.pi.agent._declare`.
 
-use std::fs;
 use std::io;
 use std::path::Path;
 
 use serde_json::{Map, Value};
 
 use super::pyjson::{self, Layout};
-use super::{refused, said_field};
+use super::{May, refused, said_field};
 
 /// `_declare(home, given)`: `given` holds `named`, what the provider is called, and
 /// `declared`, what it is. Everything the file already holds is kept.
-pub fn declare(home: &Path, given: &Value) -> io::Result<()> {
+pub fn declare(home: &Path, given: &Value, may: &May<'_>) -> io::Result<()> {
     let at = home.join("models.json");
     let named = said_field(given, "named")?
         .as_str()
         .ok_or_else(|| refused("pi: `named` is not a string"))?;
     let declared = said_field(given, "declared")?;
-    let said: Value = match fs::read(&at) {
+    let said: Value = match may.read(&at) {
         Ok(bytes) => match std::str::from_utf8(&bytes)
             .ok()
             .and_then(|text| serde_json::from_str(text).ok())
@@ -58,5 +57,5 @@ pub fn declare(home: &Path, given: &Value) -> io::Result<()> {
     };
     providers.insert(named.to_owned(), declared.clone());
     let text = pyjson::dumps(&Value::Object(held), Layout::Indent(2)) + "\n";
-    fs::write(&at, text)
+    may.write(&at, text)
 }

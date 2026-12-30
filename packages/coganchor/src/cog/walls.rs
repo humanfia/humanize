@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 
 use crate::fence::landlock::{self, Devpts, Ruleset};
 use crate::fence::proxy::Proxy;
+use crate::fence::seat::overlay;
 use crate::fence::wrap::{Expansion, walled};
 use crate::fence::{Fence, Outside, Terminals};
 
@@ -229,14 +230,6 @@ impl Walls {
             ]);
         }
         said
-    }
-}
-
-/// Sets `name` in `env`, in its place where it is there already.
-pub fn overlay(env: &mut Vec<(OsString, OsString)>, name: OsString, value: OsString) {
-    match env.iter_mut().find(|(key, _)| *key == name) {
-        Some(slot) => slot.1 = value,
-        None => env.push((name, value)),
     }
 }
 

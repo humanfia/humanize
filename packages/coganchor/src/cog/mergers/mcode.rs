@@ -12,7 +12,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde_json::{Map, Value};
 
 use super::pyjson::{self, Layout};
-use super::{refused, said_field};
+use super::{May, refused, said_field};
 use crate::cog::homes::paths::copied;
 use crate::cog::homes::realpath;
 
@@ -89,18 +89,13 @@ fn name(at: &Path) -> &std::ffi::OsStr {
 /// [`refused`] -- Python's `Unrecoverable` -- where the agent may not read where the link leads
 /// or a directory to be copied in, the directory of databases is not there and may not be made,
 /// or anything else stopped it.
-pub fn unlinked(
-    home: &Path,
-    given: &Value,
-    readable: &dyn Fn(&str) -> bool,
-    writable: &dyn Fn(&str) -> bool,
-) -> io::Result<Vec<String>> {
+pub fn unlinked(home: &Path, given: &Value, may: &May<'_>) -> io::Result<Vec<String>> {
     let state = home.join(STATE);
     if !fs::symlink_metadata(&state).is_ok_and(|one| one.file_type().is_symlink()) {
         return Ok(Vec::new());
     }
     let theirs = realpath(&state);
-    taken_in(&state, &theirs, given, readable, writable).map_err(|error| {
+    taken_in(&state, &theirs, given, may).map_err(|error| {
         refused(format!(
             "{COMMAND}: the state its home links to cannot be taken in as the agent may read \
              and write it ({error})"
@@ -110,14 +105,8 @@ pub fn unlinked(
 }
 
 /// What [`unlinked`] does once `state`, the home's `v2`, is a link to `theirs`.
-fn taken_in(
-    state: &Path,
-    theirs: &Path,
-    given: &Value,
-    readable: &dyn Fn(&str) -> bool,
-    writable: &dyn Fn(&str) -> bool,
-) -> io::Result<()> {
-    if !readable(&theirs.to_string_lossy()) {
+fn taken_in(state: &Path, theirs: &Path, given: &Value, may: &May<'_>) -> io::Result<()> {
+    if !may.reads(theirs) {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             format!("the agent may not read {}", theirs.display()),
@@ -127,13 +116,13 @@ fn taken_in(
     if fs::symlink_metadata(&databases).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
     {
         let made = databases.to_string_lossy().into_owned();
-        if !writable(&made) {
+        if !(may.writable)(&made) {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 format!("the agent may not make {made}"),
             ));
         }
-        crate::beneath::unlinked(&databases, &|at, _| at == made && writable(at))?;
+        crate::beneath::unlinked(&databases, &|at, _| at == made && (may.writable)(at))?;
     }
     fs::remove_file(state)?;
     fs::create_dir(state)?;
@@ -147,7 +136,7 @@ fn taken_in(
         copied(
             &realpath(&theirs.join(MIGRATED)),
             &state.join(MIGRATED),
-            readable,
+            may.readable,
         )?;
         for lock in LOCKS {
             match fs::remove_file(state.join(MIGRATED).join(lock)) {
@@ -165,9 +154,15 @@ fn taken_in(
     if !is_directory(&kept) {
         return Ok(());
     }
-    for year in subdirectories(&kept)? {
-        for month in subdirectories(&year)? {
-            for day in subdirectories(&month)? {
+    // Only those the agent may read are gone through, each a directory and no link.
+    let within = |at: &Path| -> io::Result<Vec<PathBuf>> {
+        let mut found = subdirectories(at)?;
+        found.retain(|one| may.reads(one));
+        Ok(found)
+    };
+    for year in within(&kept)? {
+        for month in within(&year)? {
+            for day in within(&month)? {
                 let into = state
                     .join(SESSIONS)
                     .join(name(&year))
@@ -180,7 +175,7 @@ fn taken_in(
                         .as_deref()
                         .is_some_and(|suffix| named.to_string_lossy().ends_with(suffix));
                     if theirs_carried {
-                        copied(&realpath(&one), &into.join(named), readable)?;
+                        copied(&realpath(&one), &into.join(named), may.readable)?;
                     } else {
                         symlink(&one, into.join(named))?;
                     }
@@ -193,9 +188,9 @@ fn taken_in(
 
 /// `_plugged(home, given)`: `given["servers"]` merged over the `mcpServers` of the home's copy
 /// of the user's `mcp.json`, refusing a file that is not a JSON object with an object of them.
-pub fn plugged(home: &Path, given: &Value) -> io::Result<()> {
+pub fn plugged(home: &Path, given: &Value, may: &May<'_>) -> io::Result<()> {
     let at = home.join(SERVERS);
-    let raw: Value = match fs::read(&at) {
+    let raw: Value = match may.read(&at) {
         Ok(bytes) => {
             let text = String::from_utf8(bytes).map_err(|error| unread(&error))?;
             serde_json::from_str(&text).map_err(|error| unread(&error))?
@@ -227,7 +222,7 @@ pub fn plugged(home: &Path, given: &Value) -> io::Result<()> {
         merged.insert(key.clone(), value.clone());
     }
     held.insert("mcpServers".into(), Value::Object(merged));
-    fs::write(&at, pyjson::dumps(&Value::Object(held), Layout::Indent(2)))
+    may.write(&at, pyjson::dumps(&Value::Object(held), Layout::Indent(2)))
 }
 
 /// The refusal for a user's file that cannot be read as JSON.
@@ -243,6 +238,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// An agent nothing holds.
+    const ANY: May<'static> = May {
+        readable: &|_| true,
+        writable: &|_| true,
+    };
+
     #[test]
     fn a_session_folder_is_named_for_its_id_in_url_safe_base64() {
         assert_eq!(
@@ -255,9 +256,7 @@ mod tests {
     fn a_home_whose_state_is_its_own_already_is_left_alone() {
         let home = tempfile::tempdir().expect("a directory");
         fs::create_dir(home.path().join(STATE)).expect("v2");
-        let anything = |_: &str| true;
-        let kept =
-            unlinked(home.path(), &json!({"session": null}), &anything, &anything).expect("merged");
+        let kept = unlinked(home.path(), &json!({"session": null}), &ANY).expect("merged");
         assert!(kept.is_empty());
     }
 
@@ -276,9 +275,7 @@ mod tests {
         let home = root.path().join("home");
         fs::create_dir(&home).expect("home");
         symlink(&theirs, home.join(STATE)).expect("linked");
-        let anything = |_: &str| true;
-        let kept =
-            unlinked(&home, &json!({"session": "s1"}), &anything, &anything).expect("merged");
+        let kept = unlinked(&home, &json!({"session": "s1"}), &ANY).expect("merged");
         assert_eq!(kept, vec![STATE.to_owned()]);
         let state = home.join(STATE);
         let is_link = |at: &Path| {
@@ -316,7 +313,10 @@ mod tests {
         let off_limits = denied.to_string_lossy().into_owned();
         let readable =
             move |at: &str| at != off_limits && !at.starts_with(&format!("{off_limits}/"));
-        let anything = |_: &str| true;
+        let may = May {
+            readable: &readable,
+            writable: &|_| true,
+        };
         let carried = format!("sessions/2026/12/10/00-00-00-000-{}", folder("s1"));
         for (case, linked) in [("migration", "migration"), ("carried", carried.as_str())] {
             let theirs = root.join(case).join("v2");
@@ -325,8 +325,7 @@ mod tests {
             let home = root.join(case).join("home");
             fs::create_dir(&home).expect("home");
             symlink(&theirs, home.join(STATE)).expect("linked");
-            let refused = unlinked(&home, &json!({"session": "s1"}), &readable, &anything)
-                .expect_err("refused");
+            let refused = unlinked(&home, &json!({"session": "s1"}), &may).expect_err("refused");
             assert_eq!(refused.kind(), io::ErrorKind::InvalidData, "{case}");
             assert!(
                 !home.join(STATE).join(linked).join("key").exists(),
@@ -340,7 +339,7 @@ mod tests {
         let home = root.join("year/home");
         fs::create_dir(&home).expect("home");
         symlink(&theirs, home.join(STATE)).expect("linked");
-        unlinked(&home, &json!({"session": "s1"}), &readable, &anything).expect("merged");
+        unlinked(&home, &json!({"session": "s1"}), &may).expect("merged");
         assert!(!home.join(STATE).join("sessions/2026").exists());
     }
 
@@ -355,6 +354,7 @@ mod tests {
         plugged(
             home.path(),
             &json!({"servers": {"hmz": {"command": "new"}}}),
+            &ANY,
         )
         .expect("merged");
         let said: Value =
@@ -370,7 +370,7 @@ mod tests {
     fn a_file_that_is_not_an_object_of_servers_is_refused() {
         let home = tempfile::tempdir().expect("a directory");
         fs::write(home.path().join(SERVERS), r#"{"mcpServers": [1]}"#).expect("written");
-        let error = plugged(home.path(), &json!({"servers": {}})).expect_err("refused");
+        let error = plugged(home.path(), &json!({"servers": {}}), &ANY).expect_err("refused");
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
     }
 }

@@ -36,10 +36,11 @@ use nix::sys::signal::Signal;
 use serde_json::{Map, Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, Command};
-use tokio::sync::{Notify, mpsc, watch};
+use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::edges::Lent;
+use super::homes::{self, Claim};
 use super::link::Node;
 use super::nodes::{self, Kind, Scoped};
 use super::server::{Fault, Params, Session, b64, blocking, locked};
@@ -48,8 +49,8 @@ use crate::killing::kill_group;
 use crate::proto::RemoteError;
 use crate::transport::Target;
 
-/// How long a stopped turn is given to end before it is killed, and how long the output of
-/// a program killed for its time is waited on.
+/// How long a stopped turn is given to end before it is given up on, and how long the output of a
+/// program killed for its time is waited on.
 const STOPPING: Duration = Duration::from_secs(5);
 
 /// The most bytes `procs.run` answers on either output.
@@ -139,6 +140,70 @@ impl Called {
     }
 }
 
+/// A call of the cog's about a turn, and who is told once it was answered.
+struct Order {
+    method: String,
+    params: Map<String, Value>,
+    done: Option<oneshot::Sender<()>>,
+}
+
+/// What a turn says to its session: nothing of its output, nor its end, while it is held.
+#[derive(Default)]
+struct Outlet(watch::Sender<Withheld>);
+
+#[derive(Default)]
+struct Withheld {
+    held: bool,
+    /// The output the cog had sent before it was held there too.
+    waiting: Vec<Value>,
+}
+
+impl Outlet {
+    /// Holds what the turn says, or lets it go with what waited.
+    fn hold(&self, session: &Session, held: bool) {
+        self.0.send_modify(|withheld| {
+            withheld.held = held;
+            if !held {
+                for said in withheld.waiting.drain(..) {
+                    session.notify("turns.output", said);
+                }
+            }
+        });
+    }
+
+    /// Says a piece of the turn's output, or keeps it until the turn is let go.
+    fn output(&self, session: &Session, said: Value) {
+        self.0.send_if_modified(|withheld| {
+            if withheld.held {
+                withheld.waiting.push(said);
+            } else {
+                session.notify("turns.output", said);
+            }
+            false
+        });
+    }
+
+    /// Runs `ending`, which says the turn's end, once the turn is not held, and before it can be
+    /// held again.
+    async fn end(&self, ending: impl FnOnce()) {
+        let mut ending = Some(ending);
+        let mut watched = self.0.subscribe();
+        loop {
+            self.0.send_if_modified(|withheld| {
+                if !withheld.held
+                    && let Some(ending) = ending.take()
+                {
+                    ending();
+                }
+                false
+            });
+            if ending.is_none() || watched.wait_for(|withheld| !withheld.held).await.is_err() {
+                return;
+            }
+        }
+    }
+}
+
 /// A turn, running or ended; it is the session's until the session ends.
 pub struct Turn {
     /// Its name, which the cog knows it by too, and the scope it is served in on its target.
@@ -147,26 +212,20 @@ pub struct Turn {
     cog: Arc<Node>,
     /// What starts its cog again for `sessions.migrate`: a turn with a target's.
     again: Option<Again>,
-    /// What the session sends the turn, in order: a method of the cog's and its params.
-    orders: mpsc::UnboundedSender<(String, Map<String, Value>)>,
+    /// What the session sends the turn, in order.
+    orders: mpsc::UnboundedSender<Order>,
+    /// What it says to the session.
+    outlet: Outlet,
     /// Set once the turn has ended.
     ended: Arc<AtomicBool>,
     /// Told once the turn is given up on: its end is said without waiting for the cog's.
     abandoned: Arc<Notify>,
+    /// The kept home it has, let go before its end is said.
+    homed: Mutex<Option<Claim>>,
     /// What it holds while it runs, let go once it has ended.
     holding: Mutex<Option<Holding>>,
     /// Set to true once it has ended.
     over: watch::Sender<bool>,
-}
-
-/// The params of a call of the cog's about the turn `turn`: `{turn, sig?}`.
-fn named(turn: &str, sig: Option<i32>) -> Map<String, Value> {
-    let mut params = Map::new();
-    params.insert("turn".into(), Value::from(turn.to_owned()));
-    if let Some(sig) = sig {
-        params.insert("sig".into(), Value::from(sig));
-    }
-    params
 }
 
 /// What a turn holds while it runs: its cog's channel and, with a target, its scope on the
@@ -177,42 +236,51 @@ struct Holding {
 }
 
 impl Turn {
-    /// Ends the turn: a plain one is sent `SIGTERM`, then stopped after a while, or stopped at
-    /// once where `now`; one with a target is stopped at once. One the cog does not end in a
-    /// while is given up on.
-    pub fn stop(&self, now: bool) {
+    /// Has the cog do `method` once it has done all it was asked before; nothing for a turn that
+    /// has ended.
+    fn order(
+        &self,
+        method: &str,
+        mut params: Map<String, Value>,
+        done: Option<oneshot::Sender<()>>,
+    ) {
+        if self.ended.load(Ordering::SeqCst) {
+            return;
+        }
+        params.insert("turn".into(), Value::from(self.name.clone()));
+        let _ = self.orders.send(Order {
+            method: method.to_owned(),
+            params,
+            done,
+        });
+    }
+
+    /// Ends the turn at once. One the cog does not end in a while is given up on.
+    pub fn stop(&self) {
         if self.ended.load(Ordering::SeqCst) {
             return;
         }
         // Straight to the cog, not after what the session sent before: a turn stuck taking
         // that is stopped all the same.
-        let cog = Arc::clone(&self.cog);
-        let tell = move |method: &'static str, params: Map<String, Value>| {
-            let cog = Arc::clone(&cog);
-            tokio::spawn(async move {
-                if let Err(fault) = cog.call(method, Value::Object(params)).await {
-                    tracing::debug!("cannot tell the cog {method}: {}", fault.message);
-                }
-            });
-        };
-        let gently = !now && self.again.is_none();
-        if gently {
-            tell("turn.signal", named(&self.name, Some(libc::SIGTERM)));
-        } else {
-            tell("turn.stop", named(&self.name, None));
-        }
+        let (cog, asked) = (Arc::clone(&self.cog), json!({"turn": self.name}));
+        tokio::spawn(async move {
+            if let Err(fault) = cog.call("turn.stop", asked).await {
+                tracing::debug!("cannot tell the cog turn.stop: {}", fault.message);
+            }
+        });
         let (ended, abandoned) = (Arc::clone(&self.ended), Arc::clone(&self.abandoned));
-        let name = self.name.clone();
         tokio::spawn(async move {
             tokio::time::sleep(STOPPING).await;
-            if gently && !ended.load(Ordering::SeqCst) {
-                tell("turn.stop", named(&name, None));
-                tokio::time::sleep(STOPPING).await;
-            }
             if !ended.load(Ordering::SeqCst) {
                 abandoned.notify_one();
             }
         });
+    }
+
+    /// [`Turn::stop`], as its session closes: nobody can let it go any more.
+    pub fn stop_with(&self, session: &Session) {
+        self.outlet.hold(session, false);
+        self.stop();
     }
 
     /// Lets go of what it holds.
@@ -253,7 +321,7 @@ pub async fn able(p: &Params) -> Result<Value, Fault> {
     .await
 }
 
-/// `turns.start {cog?, argv, cwd?, env?, cred?, fence?, tty?, winsize?}` -> `{turn, sub, pid?}`.
+/// `turns.start {cog?, argv, cwd?, env?, cred?, fence?, home?, tty?, winsize?}` -> `{turn, sub, pid?}`.
 pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
     p.only(&[
         "cog",
@@ -262,6 +330,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         "env",
         "cred",
         "fence",
+        "home",
         "tty",
         "winsize",
         "callbacks",
@@ -281,6 +350,7 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         asked.insert("winsize".into(), json!([window.ws_row, window.ws_col]));
     }
     asked.insert("argv".into(), json!(argv));
+    let home = p.opt_object("home")?.map(Value::Object);
     // A cog of no options is a plain turn: the program runs here, under `cred` and `fence`.
     let Some(cog) = p.opt_object("cog")?.filter(|cog| !cog.is_empty()) else {
         let held = held(p)?;
@@ -294,17 +364,52 @@ pub async fn start(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         }
         merge(&mut options, "map", held.maps);
         merge(&mut options, "redirect", held.keeps);
+        if let Some(home) = home {
+            options.insert("home".into(), home);
+        }
+        here(p, &mut asked)?;
+        let turn = session.controller.next("turn");
+        let homed = claimed(session, &turn, &options, &asked, true)?;
         if let Some(called) = &called {
             called.give(&mut options);
         }
         asked.insert("options".into(), Value::Object(options));
-        here(p, &mut asked)?;
         let local = Target::parse("local").map_err(Fault::internal)?;
         let cog = attached(session, &local).await?;
-        let turn = session.controller.next("turn");
-        return begun(session, turn, cog, None, None, asked, called).await;
+        return begun(session, turn, cog, None, None, asked, called, homed).await;
     };
+    if home.is_some() {
+        return Err(Fault::params(
+            "turns.start takes home without a cog: that says its own.",
+        ));
+    }
     start_cog(session, p, cog, argv, asked, called).await
+}
+
+/// The kept home that a turn of `options` has, where its `home` names one, taken for it: only
+/// where its program runs on this machine (`here`).
+fn claimed(
+    session: &Session,
+    turn: &str,
+    options: &Map<String, Value>,
+    asked: &Map<String, Value>,
+    here: bool,
+) -> Result<Option<Claim>, Fault> {
+    let Some(home) = options.get("home") else {
+        return Ok(None);
+    };
+    let home = homes::read(home)?;
+    if home.at.is_empty() {
+        return Ok(None);
+    }
+    if !here {
+        return Err(Fault::refused(
+            "A turn whose program runs on another machine takes no virtual home at a directory \
+             of this one.",
+        ));
+    }
+    let fence = homes::fenced(options, asked)?;
+    homes::claimed(session, &home.at, turn, fence).map(Some)
 }
 
 /// The call's `cwd` and `env`, or this controller's own, as a turn on this machine is given
@@ -352,7 +457,8 @@ async fn attached(session: &Arc<Session>, harness: &Target) -> Result<nodes::Hel
 
 /// Asks the cog on `cog` for the turn `turn` that `asked` says, and holds it as the session's;
 /// `targeted` is what a turn with a target holds beside it, let go with it if the cog refuses;
-/// `called`, where its callbacks are called.
+/// `called`, where its callbacks are called; `homed`, the kept home it has.
+#[allow(clippy::too_many_arguments)]
 async fn begun(
     session: &Arc<Session>,
     turn: String,
@@ -361,6 +467,7 @@ async fn begun(
     again: Option<Again>,
     mut asked: Map<String, Value>,
     called: Option<Called>,
+    homed: Option<Claim>,
 ) -> Result<Value, Fault> {
     let controller = &session.controller;
     let sub = controller.next("sub");
@@ -371,6 +478,9 @@ async fn begun(
     }
     let lost = targeted.as_ref().map(|(lent, _)| lent.lost());
     let heard = cog.listen(&format!("turn:{turn}"));
+    if let Some(homed) = &homed {
+        homed.asked(&cog);
+    }
     let answer = match cog.call("turn.start", Value::Object(asked)).await {
         Ok(answer) => answer,
         Err(fault) => {
@@ -391,8 +501,10 @@ async fn begun(
         cog: node,
         again,
         orders,
+        outlet: Outlet::default(),
         ended: Arc::clone(&ended),
         abandoned: Arc::new(Notify::new()),
+        homed: Mutex::new(homed),
         holding: Mutex::new(Some(Holding {
             _cog: cog,
             _targeted: targeted,
@@ -402,7 +514,7 @@ async fn begun(
     locked(&session.turns).insert(turn.clone(), Arc::clone(&held));
     if session.is_closed() {
         // The session ended while the turn was being started: so does the turn.
-        held.stop(true);
+        held.stop();
     }
     if let Some(lost) = lost {
         tokio::spawn(lost_with(Arc::downgrade(&held), lost));
@@ -441,7 +553,7 @@ async fn lost_with(turn: std::sync::Weak<Turn>, mut lost: watch::Receiver<bool>)
     }
     if let Some(turn) = turn.upgrade() {
         tracing::warn!("turn {}: its target edge is lost", turn.name);
-        turn.stop(true);
+        turn.stop();
         turn.abandoned.notify_one();
     }
 }
@@ -474,14 +586,33 @@ fn winsize(p: &Params) -> Result<libc::winsize, Fault> {
     Ok(window)
 }
 
+/// The turn a call names.
+fn of(session: &Session, p: &Params) -> Result<Arc<Turn>, Fault> {
+    let name = p.text("turn")?;
+    locked(&session.turns)
+        .get(&name)
+        .cloned()
+        .ok_or_else(|| Fault::missing(format!("There is no turn {name}.")))
+}
+
+/// `turns.hold {turn, held}`, carried out in the order sent, and what is told once the cog has
+/// answered it: from then on nothing more is said of a held turn's output.
+pub fn hold(session: &Session, p: &Params) -> Result<oneshot::Receiver<()>, Fault> {
+    p.only(&["turn", "held"])?;
+    let held = p
+        .opt_bool("held")?
+        .ok_or_else(|| Fault::params("turns.hold needs held."))?;
+    let turn = of(session, p)?;
+    turn.outlet.hold(session, held);
+    let (done, answered) = oneshot::channel();
+    turn.order("turn.hold", p.without(&["turn"]), Some(done));
+    Ok(answered)
+}
+
 /// `turns.stdin`, `turns.signal` and `turns.resize`, carried out in the order sent, and
 /// answered `{}` whether or not the turn still runs.
 pub fn control(session: &Session, p: &Params) -> Result<Value, Fault> {
-    let name = p.text("turn")?;
-    let turn = locked(&session.turns)
-        .get(&name)
-        .cloned()
-        .ok_or_else(|| Fault::missing(format!("There is no turn {name}.")))?;
+    let turn = of(session, p)?;
     let mut params = p.without(&["turn"]);
     match p.method.as_str() {
         "turns.stdin" => {
@@ -490,7 +621,8 @@ pub fn control(session: &Session, p: &Params) -> Result<Value, Fault> {
             p.opt_bool("eof")?;
         }
         "turns.signal" => {
-            p.only(&["turn", "sig"])?;
+            p.only(&["turn", "sig", "tree"])?;
+            p.opt_bool("tree")?;
             let sig = p.signal("sig")?;
             Signal::try_from(sig)
                 .map_err(|_| Fault::params("turns.signal takes sig as a signal."))?;
@@ -504,11 +636,8 @@ pub fn control(session: &Session, p: &Params) -> Result<Value, Fault> {
             }
         }
     }
-    if !turn.ended.load(Ordering::SeqCst) {
-        params.insert("turn".into(), Value::from(turn.name.clone()));
-        let method = p.method.replacen("turns.", "turn.", 1);
-        let _ = turn.orders.send((method, params));
-    }
+    params.retain(|_, value| !value.is_null());
+    turn.order(&p.method.replacen("turns.", "turn.", 1), params, None);
     Ok(Value::Object(Map::new()))
 }
 
@@ -784,6 +913,7 @@ async fn start_cog(
     let controller = &session.controller;
     let ice = controller.ice_servers().to_vec();
     let turn = controller.next("turn");
+    let homed = claimed(session, &turn, &options, &asked, local && !settled.native)?;
     if target.scheme == "tcp" {
         // An anchor listening at a tcp:// target serves its own.
         exports.clear();
@@ -822,18 +952,20 @@ async fn start_cog(
         Some(again),
         asked,
         called,
+        homed,
     )
     .await
 }
 
 /// Hands on what the session sends a turn, one call after another.
-async fn hand_on(
-    cog: Arc<Node>,
-    mut queued: mpsc::UnboundedReceiver<(String, Map<String, Value>)>,
-) {
-    while let Some((method, params)) = queued.recv().await {
-        if let Err(fault) = cog.call(&method, Value::Object(params)).await {
+async fn hand_on(cog: Arc<Node>, mut queued: mpsc::UnboundedReceiver<Order>) {
+    while let Some(order) = queued.recv().await {
+        let method = order.method;
+        if let Err(fault) = cog.call(&method, Value::Object(order.params)).await {
             tracing::debug!("cannot hand {method} on to the cog: {}", fault.message);
+        }
+        if let Some(done) = order.done {
+            let _ = done.send(());
         }
     }
 }
@@ -861,7 +993,7 @@ async fn relayed(
         said.remove("turn");
         said.insert("sub".into(), Value::from(sub.clone()));
         match method.as_str() {
-            "turn.output" => session.notify("turns.output", Value::Object(said)),
+            "turn.output" => turn.outlet.output(&session, Value::Object(said)),
             "turn.fenced" => session.notify("turns.fenced", Value::Object(said)),
             "turn.exited" => {
                 exited = Some(said);
@@ -876,8 +1008,13 @@ async fn relayed(
         said.insert("exit_code".into(), Value::from(255));
         said
     });
-    ended.store(true, Ordering::SeqCst);
-    session.notify("turns.exited", Value::Object(said));
+    let ending = || {
+        ended.store(true, Ordering::SeqCst);
+        // Its home is there for the next turn as soon as its end is known.
+        drop(locked(&turn.homed).take());
+        session.notify("turns.exited", Value::Object(said));
+    };
+    turn.outlet.end(ending).await;
     turn.release();
 }
 

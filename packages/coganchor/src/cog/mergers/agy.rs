@@ -1,11 +1,10 @@
 //! agy's merger: Humanize's agents in the virtual home's `agents/`. Port of
 //! `hmz.harnessdrivers.builtin.agy.agy_agent._agents` and the `_DEFINED` it writes.
 
-use std::fs;
 use std::io;
 use std::path::Path;
 
-use super::owned;
+use super::{May, owned};
 
 /// Each agent of Humanize's, by name, as the file agy reads it out of (`agy._DEFINED`, in its
 /// order).
@@ -59,15 +58,15 @@ You have no tool that reaches the web, and the commands you run cannot reach it 
 
 /// `_agents(home, None)`: the home's `agents/` made its own, linking each of the user's
 /// agents and holding Humanize's beside them.
-pub fn agents(home: &Path) -> io::Result<()> {
+pub fn agents(home: &Path, may: &May<'_>) -> io::Result<()> {
     let into = home.join("agents");
     let ours: Vec<String> = DEFINED
         .iter()
         .map(|(name, _)| format!("{name}.md"))
         .collect();
-    owned(&into, &ours)?;
+    owned(&into, &ours, may)?;
     for (name, text) in DEFINED {
-        fs::write(into.join(format!("{name}.md")), text)?;
+        may.write(&into.join(format!("{name}.md")), text)?;
     }
     Ok(())
 }

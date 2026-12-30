@@ -21,13 +21,15 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use rand::RngExt;
 use serde_json::{Map, Value, json};
-use tokio::io::AsyncReadExt as _;
+use tokio::io::{AsyncRead, AsyncReadExt as _};
 use tokio::net::UnixListener;
 use tokio::net::unix::pipe::Receiver;
 use tokio::process::{Child, Command};
+use tokio::sync::watch;
 
 use crate::anchor::{ExportTable, server as anchor_server};
 use crate::cli::{NodeArgs, parse_capabilities};
@@ -35,20 +37,33 @@ use crate::cog::callbacks::{Dir, SOCKET};
 use crate::exit;
 use crate::fence::seat::{self, UNHIDDEN};
 use crate::fence::wrap::Scratch;
-use crate::killing::kill_group;
 use crate::node::control::{Context, Many, Notify, Ops, Refusal, Start, refuse};
 use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
 use crate::node::edges::{BoxFuture, Delivered, Role, Wiring};
 use crate::node::ops::AnchorOps;
 use crate::node::wiring;
 use crate::node::{flow_callback, flow_fence, flow_report};
+use crate::processes::Tree;
 use crate::transport::road;
 
 /// Strict maximum payload size in bytes for `flow.callback` control messages (`REQ-COGANCHOR-013`).
 pub const FLOW_CALLBACK_MAX_BYTES: usize = 65536;
 
+/// The variable a worker finds its callback socket by.
+const CALLBACK: &str = "HMZ_FLOW_CALLBACK";
+
 /// How long a flow's callback socket waits after a connection it could not accept.
-const ACCEPTING: std::time::Duration = std::time::Duration::from_millis(100);
+const ACCEPTING: Duration = Duration::from_millis(100);
+
+/// How long the processes of a stopped flow are waited for once they were killed.
+const LEAVING: Duration = Duration::from_secs(5);
+
+/// How long what still holds a worker's output open is read once the worker has ended, beyond
+/// what the worker itself wrote.
+const LINGERING: Duration = Duration::from_millis(300);
+
+/// How long the end of a flow waits for its directories to be taken away.
+const TAKING_AWAY: Duration = Duration::from_millis(300);
 
 /// A granted `NodeFlow <-> NodeWork` data-edge scope bound to a running flow worker.
 #[derive(Clone, Debug)]
@@ -61,7 +76,8 @@ pub struct ScopeGrant {
 }
 
 struct RunningFlow {
-    pid: i32,
+    /// What is killed as it is stopped.
+    tree: Tree,
     /// Held for as long as the worker runs: a sweep of what killed processes left behind takes
     /// away a directory that nothing holds.
     dir: Dir,
@@ -70,6 +86,32 @@ struct RunningFlow {
     scratch: Option<Scratch>,
     grants: HashMap<String, ScopeGrant>,
     stop_tx: Option<tokio::sync::oneshot::Sender<()>>,
+    /// How far its end has come.
+    ending: Arc<Ending>,
+}
+
+impl RunningFlow {
+    /// Takes away its callback socket and its grants.
+    fn revoke(&mut self) {
+        self.grants.clear();
+        if let Some(tx) = self.stop_tx.take() {
+            let _ = tx.send(());
+        }
+    }
+}
+
+/// How the end of a flow is come to, by what stops it and what tells of its end.
+#[derive(Default)]
+struct Ending {
+    /// Set by the first that stops it.
+    stopping: AtomicBool,
+    /// Told once its worker is waited for no longer.
+    given_up: tokio::sync::Notify,
+    /// How many of its processes were still there once they were given up on, when that is
+    /// known.
+    left: watch::Sender<Option<usize>>,
+    /// Set to true once `flow.exited` was sent.
+    told: watch::Sender<bool>,
 }
 
 /// The callback socket of a flow's directory `dir`, by a name that fits an address: as `dir`
@@ -241,7 +283,7 @@ impl FlowOps {
             .collect(),
             None => std::env::vars_os().collect(),
         };
-        env.insert("HMZ_FLOW_CALLBACK".into(), callback_env.into());
+        env.insert(CALLBACK.into(), callback_env.clone().into());
         let started = |e: std::io::Error| refuse(409, format!("cannot start flow worker: {e}"));
         let mut report = None;
         let held = flow_fence::held(&fence, &own, &sock_path, &machine, cwd.as_deref())?;
@@ -322,16 +364,27 @@ impl FlowOps {
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
 
+        let tree = Tree {
+            roots: vec![pid],
+            group: pid,
+            marked: Some((CALLBACK.into(), callback_env.into())),
+            // The worker's own, which it was started in as every program here is. What goes to
+            // another is meant to outlive it.
+            // SAFETY: getsid takes no pointers.
+            session: Some(unsafe { libc::getsid(0) }),
+        };
+        let ending = Arc::new(Ending::default());
         let refused = {
             let mut guard = self.locked();
             let taken = guard.contains_key(&flow);
             if !taken && !self.ended.load(Ordering::SeqCst) {
                 let running = RunningFlow {
-                    pid,
+                    tree: tree.clone(),
                     dir,
                     scratch,
                     grants: HashMap::new(),
                     stop_tx: Some(stop_tx),
+                    ending: Arc::clone(&ending),
                 };
                 guard.insert(flow.clone(), running);
                 None
@@ -340,7 +393,7 @@ impl FlowOps {
             }
         };
         if let Some((dir, scratch, taken)) = refused {
-            kill_group(pid);
+            killed(tree).await;
             let _ = child.wait().await;
             taken_away(dir, scratch).await;
             return Err(if taken {
@@ -373,44 +426,26 @@ impl FlowOps {
             }
             let _ = tells.send(backend);
 
-            let pump = |stream_no: u8,
-                        reader: Option<tokio::process::ChildStdout>,
-                        notify: Notify,
-                        flow: String| async move {
-                let Some(mut reader) = reader else { return };
-                let mut buf = [0u8; 8192];
-                while let Ok(n) = reader.read(&mut buf).await {
-                    if n == 0 {
-                        break;
-                    }
-                    let encoded = base64::engine::general_purpose::STANDARD.encode(&buf[..n]);
-                    notify(
-                        "flow.output",
-                        json!({"flow": flow, "stream": stream_no, "data": encoded}),
-                    );
-                }
+            let over = watch::channel(false).0;
+            let ends = async {
+                let status = tokio::select! {
+                    status = child.wait() => Some(status),
+                    () = ending.given_up.notified() => None,
+                };
+                over.send_replace(true);
+                status
             };
-            let pump_err = |reader: Option<tokio::process::ChildStderr>,
-                            notify: Notify,
-                            flow: String| async move {
-                let Some(mut reader) = reader else { return };
-                let mut buf = [0u8; 8192];
-                while let Ok(n) = reader.read(&mut buf).await {
-                    if n == 0 {
-                        break;
-                    }
-                    let encoded = base64::engine::general_purpose::STANDARD.encode(&buf[..n]);
-                    notify(
-                        "flow.output",
-                        json!({"flow": flow, "stream": 2, "data": encoded}),
-                    );
-                }
+            let says = |stream: u8, data: &[u8]| {
+                let data = base64::engine::general_purpose::STANDARD.encode(data);
+                notify_out(
+                    "flow.output",
+                    json!({"flow": flow_id, "stream": stream, "data": data}),
+                );
             };
-
             let (_, _, status) = tokio::join!(
-                pump(1, stdout, Arc::clone(&notify_out), flow_id.clone()),
-                pump_err(stderr, Arc::clone(&notify_out), flow_id.clone()),
-                child.wait(),
+                pumped(stdout, over.subscribe(), |data| says(1, data)),
+                pumped(stderr, over.subscribe(), |data| says(2, data)),
+                ends,
             );
 
             // Clean up flow registration and per-flow socket directory.
@@ -419,26 +454,30 @@ impl FlowOps {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(&flow_id);
             if let Some(mut entry) = ended {
-                if let Some(tx) = entry.stop_tx.take() {
-                    let _ = tx.send(());
-                }
-                taken_away(entry.dir, entry.scratch).await;
+                entry.revoke();
+                // What does not go may hold a directory for as long as it is there.
+                let taken = tokio::spawn(taken_away(entry.dir, entry.scratch));
+                let _ = tokio::time::timeout(TAKING_AWAY, taken).await;
             }
 
             let mut exited = json!({"flow": flow_id});
-            if let Ok(st) = status {
-                if let Some(code) = st.code() {
-                    exited["exit_code"] = json!(code);
-                } else {
-                    use std::os::unix::process::ExitStatusExt;
-                    if let Some(sig) = st.signal() {
-                        exited["signal"] = json!(sig);
+            match status {
+                Some(Ok(st)) => {
+                    if let Some(code) = st.code() {
+                        exited["exit_code"] = json!(code);
+                    } else {
+                        use std::os::unix::process::ExitStatusExt;
+                        if let Some(sig) = st.signal() {
+                            exited["signal"] = json!(sig);
+                        }
                     }
                 }
-            } else {
-                exited["exit_code"] = json!(255);
+                Some(Err(_)) => exited["exit_code"] = json!(255),
+                // Killed, and still there: what ends it once it goes.
+                None => exited["signal"] = json!(libc::SIGKILL),
             }
             notify_out("flow.exited", exited);
+            ending.told.send_replace(true);
         });
 
         let mut started = json!({"pid": pid});
@@ -453,18 +492,36 @@ impl FlowOps {
             .get("flow")
             .and_then(Value::as_str)
             .ok_or_else(|| refuse(-32602, "flow.stop needs flow."))?;
-        let mut entry = self
-            .locked()
-            .remove(flow)
-            .ok_or_else(|| refuse(404, format!("There is no flow {flow}.")))?;
-        // Revoke all granted scopes immediately.
-        entry.grants.clear();
-        if let Some(tx) = entry.stop_tx.take() {
-            let _ = tx.send(());
+        let (tree, ending) = {
+            let mut flows = self.locked();
+            let entry = flows
+                .get_mut(flow)
+                .ok_or_else(|| refuse(404, format!("There is no flow {flow}.")))?;
+            entry.revoke();
+            (entry.tree.clone(), Arc::clone(&entry.ending))
+        };
+        let mut left = ending.left.subscribe();
+        if !ending.stopping.swap(true, Ordering::SeqCst) {
+            let ending = Arc::clone(&ending);
+            // Apart from this call, which may be given up.
+            tokio::spawn(async move {
+                let killed = killed(tree).await;
+                let there = killed.gone(Instant::now() + LEAVING).await;
+                if there > 0 {
+                    ending.given_up.notify_one();
+                }
+                ending.left.send_replace(Some(there));
+            });
         }
-        kill_group(entry.pid);
-        taken_away(entry.dir, entry.scratch).await;
-        Ok(json!({}))
+        let there = left
+            .wait_for(Option::is_some)
+            .await
+            .map_or(0, |left| left.unwrap_or(0));
+        let _ = ending.told.subscribe().wait_for(|told| *told).await;
+        Ok(match there {
+            0 => json!({}),
+            there => json!({"left": there}),
+        })
     }
 
     fn grant_scope(&self, params: &Map<String, Value>) -> Result<Value, Refusal> {
@@ -548,12 +605,67 @@ impl Ops for FlowOps {
             flows.drain().map(|(_, v)| v).collect()
         };
         for mut entry in entries {
-            entry.grants.clear();
-            if let Some(tx) = entry.stop_tx.take() {
-                let _ = tx.send(());
-            }
-            kill_group(entry.pid);
+            entry.revoke();
+            entry.tree.kill();
             drop((entry.dir, entry.scratch));
+        }
+    }
+}
+
+/// Kills every process of `tree`, apart from the runtime's threads: this machine's processes are
+/// all looked at.
+async fn killed(tree: Tree) -> crate::processes::Killed {
+    tokio::task::spawn_blocking(move || tree.kill())
+        .await
+        .unwrap_or_default()
+}
+
+/// Hands what a worker writes on one of its streams to `says`: to its end, or, once the worker is
+/// `over`, all that was written by then, and what comes for a moment after, whatever holds it
+/// open still.
+async fn pumped(
+    from: Option<impl AsyncRead + std::os::fd::AsRawFd + Unpin>,
+    mut over: watch::Receiver<bool>,
+    says: impl Fn(&[u8]),
+) {
+    let Some(mut from) = from else { return };
+    let mut data = [0u8; 8192];
+    loop {
+        let read = tokio::select! {
+            read = from.read(&mut data) => read,
+            _ = over.wait_for(|over| *over) => break,
+        };
+        match read {
+            Ok(read) if read > 0 => says(&data[..read]),
+            _ => return,
+        }
+    }
+    let mut owed: libc::c_int = 0;
+    // SAFETY: FIONREAD writes one int, on a descriptor `from` holds open.
+    if unsafe { libc::ioctl(from.as_raw_fd(), libc::FIONREAD, &raw mut owed) } != 0 {
+        owed = 0;
+    }
+    let mut owed = usize::try_from(owed).unwrap_or(0);
+    let until = tokio::time::Instant::now() + LINGERING;
+    loop {
+        // What is owed is there, and waited for by nobody.
+        let read = if owed > 0 {
+            from.read(&mut data).await
+        } else {
+            match tokio::time::timeout_at(until, from.read(&mut data)).await {
+                Ok(read) => read,
+                Err(_) => return,
+            }
+        };
+        match read {
+            Ok(read) if read > 0 => {
+                owed = owed.saturating_sub(read);
+                says(&data[..read]);
+            }
+            _ => return,
+        }
+        if owed == 0 && tokio::time::Instant::now() >= until {
+            return;
         }
     }
 }
@@ -588,6 +700,13 @@ impl UnifiedOps {
     }
 }
 
+/// Whether `method` is one of a cog's own.
+fn of_harness(method: &str) -> bool {
+    ["turn.", "state.", "home."]
+        .iter()
+        .any(|kind| method.starts_with(kind))
+}
+
 impl Ops for UnifiedOps {
     fn call(
         &self,
@@ -598,7 +717,7 @@ impl Ops for UnifiedOps {
     ) -> BoxFuture<Result<Value, Refusal>> {
         if method.starts_with("flow.") {
             self.flow.call(method, params, notify, context)
-        } else if method.starts_with("turn.") || method.starts_with("state.") {
+        } else if of_harness(method) {
             self.harness.call(method, params, notify, context)
         } else {
             self.work.call(method, params, notify, context)
@@ -606,7 +725,7 @@ impl Ops for UnifiedOps {
     }
 
     fn at_once(&self, method: &str, params: &Map<String, Value>) -> Option<Result<Value, Refusal>> {
-        if method.starts_with("turn.") || method.starts_with("state.") {
+        if of_harness(method) {
             self.harness.at_once(method, params)
         } else if method.starts_with("flow.") {
             self.flow.at_once(method, params)

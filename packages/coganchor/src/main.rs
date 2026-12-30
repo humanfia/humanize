@@ -38,6 +38,7 @@ fn main() {
         Mode::Internal(Internal::Session) => coganchor::cog::drive::session_here(),
     };
     coganchor::killing::finish();
+    coganchor::cog::homes::finish();
     std::process::exit(status);
 }
 

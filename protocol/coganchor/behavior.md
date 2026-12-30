@@ -193,12 +193,17 @@ WHERE Landlock holds the fence of a flow worker and no user namespace lets a mou
 
 ### Requirement: REQ-COGANCHOR-012 Controller flow lifecycle and scope grant RPCs
 
-WHEN a daemon session invokes `flows.start`, `flows.stop`, or `flows.grant_scope` on `coganchor controller`, the controller SHALL orchestrate the flow worker lifecycle and scope grants over the existing `coganchor node` control channel without exposing any network endpoint on `hmz daemon`.
+WHEN a daemon session invokes `flows.start`, `flows.stop`, or `flows.grant_scope` on `coganchor controller`, the controller SHALL carry the call out over the control channel of the target's `coganchor node`, the target `local` included, without exposing any network endpoint of `hmz-daemon`.
 
 #### Scenario: Starting and stopping a remote flow worker through controller RPCs
 - **GIVEN** a daemon session with an open `callbacks` handle and a reachable target node supporting `--cap flow`
 - **WHEN** the daemon calls `flows.start` and subsequently calls `flows.stop` with the returned `flow` handle
-- **THEN** `coganchor controller` relays `flow.start` and `flow.stop` over the pooled node control channel, terminates the flow worker process group on stop, and emits `flows.exited`
+- **THEN** `coganchor controller` relays `flow.start` and `flow.stop` over the pooled node control channel, the flow worker is stopped, and `flows.exited` is sent
+
+#### Scenario: A flow worker on this machine
+- **GIVEN** a daemon session with an open `callbacks` handle
+- **WHEN** the daemon calls `flows.start` with the target `local`, the `fence` `{}` and an `env`
+- **THEN** the worker runs on this machine with exactly that `env` and `HMZ_FLOW_CALLBACK`, held to no fence, and its lines come as `flows.callback`
 
 #### Scenario: Stopping an unknown flow handle returns 404
 - **GIVEN** an active controller session
@@ -261,6 +266,321 @@ WHEN a flow worker closes a callback connection whose line has not been answered
 - **GIVEN** a callback connection whose every line was answered
 - **WHEN** the worker closes it
 - **THEN** no `session.cancel` is sent
+
+### Requirement: REQ-COGANCHOR-017 Output of a held turn
+
+WHEN `turns.hold` with `held` true is answered for a turn, `coganchor controller` SHALL send no `turns.output` of that turn until `turns.hold` is called for it with `held` false.
+
+#### Scenario: A held turn
+- **GIVEN** a turn whose program writes without end
+- **WHEN** a client calls `turns.hold` with `held` true and has its answer
+- **THEN** no `turns.output` of that turn follows the answer
+
+#### Scenario: Another turn on the same channel
+- **GIVEN** two turns of one cog, one of them held
+- **WHEN** the program of the other writes a line
+- **THEN** that line comes as `turns.output`
+
+#### Scenario: Held twice
+- **GIVEN** a held turn
+- **WHEN** a client calls `turns.hold` with `held` true again, and then once with `held` false
+- **THEN** the turn is held no more
+
+#### Scenario: A turn nobody has
+- **GIVEN** a session without the turn that is named
+- **WHEN** a client calls `turns.hold`
+- **THEN** it is answered with error `404` `There is no turn <turn>.`
+
+### Requirement: REQ-COGANCHOR-018 A held turn's program waits
+
+WHILE a turn is held, the cog SHALL read nothing more of what the turn's program writes.
+
+#### Scenario: A program that writes more than its pipe holds
+- **GIVEN** a held turn whose program is to write 8388608 bytes to its standard output and then make a file
+- **WHEN** 2 seconds have passed
+- **THEN** that file is not there
+
+#### Scenario: Input for a held turn
+- **GIVEN** a held turn whose program reads its standard input
+- **WHEN** a client calls `turns.stdin`
+- **THEN** the program reads those bytes
+
+### Requirement: REQ-COGANCHOR-019 A turn let go
+
+WHEN `turns.hold` with `held` false is called for a held turn, `coganchor controller` SHALL send every byte the program wrote while the turn was held, in the order written.
+
+#### Scenario: Nothing is lost
+- **GIVEN** a held turn whose program writes 8388608 bytes and ends
+- **WHEN** a client lets the turn go
+- **THEN** the `data` of its `turns.output`, joined, is those 8388608 bytes
+
+### Requirement: REQ-COGANCHOR-020 End of a held turn
+
+WHILE a turn is held, `coganchor controller` SHALL withhold its `turns.exited`.
+
+#### Scenario: A program that ends while its turn is held
+- **GIVEN** a held turn whose program writes a line and exits with status 3
+- **WHEN** a client lets the turn go
+- **THEN** that line comes as `turns.output`, and then `turns.exited` with `exit_code` 3
+
+#### Scenario: A session that closes
+- **GIVEN** a held turn whose program runs
+- **WHEN** the session of the turn closes
+- **THEN** the program is killed as that of any turn is
+
+### Requirement: REQ-COGANCHOR-021 A virtual home beside a fence
+
+WHEN a turn whose program runs on its cog's machine is given both a virtual home and a fence, the cog SHALL build the home and let the program read and write that home inside the fence.
+
+#### Scenario: A plain turn with both
+- **GIVEN** `turns.start` without `cog`, with `home` and a `fence` that is not open
+- **WHEN** the program writes a file into the directory the home's variable names
+- **THEN** the write succeeds, and the directory is one in `homes` of the machine directory
+
+#### Scenario: Work on another machine
+- **GIVEN** `turns.start` whose `cog` has a `target` on another machine, `harness` `local`, `home` and `fence`
+- **WHEN** the turn starts
+- **THEN** the program runs held to that fence, with that home
+
+#### Scenario: The home of another turn
+- **GIVEN** two turns at once, each with a home and a fence
+- **WHEN** the program of one lists the home of the other
+- **THEN** the listing fails
+
+#### Scenario: Said twice
+- **GIVEN** `turns.start` with a non-empty `cog` and with `home`
+- **WHEN** the call arrives
+- **THEN** it is refused with `-32602`
+
+### Requirement: REQ-COGANCHOR-022 What a fence keeps out of a virtual home
+
+IF the fence of a turn keeps its program from reading a file of the user's that its virtual home would copy, THEN the cog SHALL leave that file out of the home.
+
+#### Scenario: A link to a file the program may not read
+- **GIVEN** a file of `rewrites` that is a symbolic link to a file the fence does not let the program read
+- **WHEN** the home is built
+- **THEN** the home holds no copy of it, and the turn runs
+
+### Requirement: REQ-COGANCHOR-023 What a fence keeps from being written back
+
+IF the fence of a turn keeps its program from writing where a file of its virtual home would be written back, THEN the cog SHALL leave what is there unchanged.
+
+#### Scenario: A home the program may only read
+- **GIVEN** a fence that lets the program read the user's own home of the CLI and not write it
+- **WHEN** the program replaces a link of its virtual home by a file, and ends
+- **THEN** the user's file has the bytes it had
+
+### Requirement: REQ-COGANCHOR-024 Files given to a virtual home
+
+WHEN a virtual home names `files`, the cog SHALL write each into the home before the program starts, over a copy of the same path.
+
+#### Scenario: A file over a copy
+- **GIVEN** a home whose `rewrites` and `files` both name `settings.json`
+- **WHEN** the program reads it
+- **THEN** it reads the bytes `files` gives
+
+#### Scenario: The user's own file
+- **GIVEN** a home whose `files` names `settings.json`
+- **WHEN** the program changes that file and ends
+- **THEN** `settings.json` of the user's own home has the bytes it had
+
+#### Scenario: A file beneath a link
+- **GIVEN** a home whose `files` names `agents/a.md`, `agents` being a directory of the user's that `own` does not name
+- **WHEN** the turn is started
+- **THEN** the program does not run, the turn ends with `exit_code` 1, and nothing is written in the user's `agents`
+
+### Requirement: REQ-COGANCHOR-025 Directories a virtual home has of its own
+
+WHEN a virtual home names a directory in `own`, the cog SHALL make it a directory of the home holding a link to each entry of the user's directory that `files`, `own`, `copies` and `private` do not name.
+
+#### Scenario: A file beside the user's
+- **GIVEN** a user's `rules` holding `mine.rules`, and a home with `own` `[["rules", ""]]` and a file `rules/hmz.rules`
+- **WHEN** the program lists `rules` of its home
+- **THEN** it finds `mine.rules`, a link to the user's, and `hmz.rules`, and the user's `rules` holds `mine.rules` alone
+
+#### Scenario: Nothing of the user's there
+- **GIVEN** a user without `rules`, and a home with `own` `[["rules", ""]]`
+- **WHEN** the home is built
+- **THEN** `rules` of it is an empty directory
+
+#### Scenario: A pattern
+- **GIVEN** a user's `s` holding directories `a` and `b` and a symbolic link `c` to a directory, and a home with `own` `[["s", ""], ["s/*", ""]]`
+- **WHEN** the home is built
+- **THEN** `s/a` and `s/b` of it are directories of its own, and `s/c` is not
+
+#### Scenario: A directory the program may not read
+- **GIVEN** a fence that keeps the program from reading a directory `own` names without `*`
+- **WHEN** the turn is started
+- **THEN** the program does not run, and the turn ends with `exit_code` 1
+
+### Requirement: REQ-COGANCHOR-026 Copies in a virtual home
+
+WHEN a virtual home names a path in `copies`, the cog SHALL put there a copy of the user's file or directory in place of a link to it.
+
+#### Scenario: One session among many
+- **GIVEN** a user's `s` holding directories `one` and `two`, and a home with `own` `[["s", ""]]` and `copies` `["s/one"]`
+- **WHEN** the home is built
+- **THEN** `s/one` of it is a directory with the files of the user's, and `s/two` a link
+
+#### Scenario: A file left out
+- **GIVEN** a home with `own` `[["v", ""]]`, `copies` `["v/m"]` and `private` `["v/m/lock"]`, and a user's `v/m` holding `lock` and `log`
+- **WHEN** the home is built
+- **THEN** `v/m` of it holds `log` and no `lock`
+
+#### Scenario: Nothing to copy
+- **GIVEN** a path of `copies` that the user's home does not have
+- **WHEN** the home is built
+- **THEN** the home has nothing there, and the program runs
+
+### Requirement: REQ-COGANCHOR-027 What is written back out of own directories and copies
+
+WHEN a virtual home is taken away, the cog SHALL write each file made or changed beneath a path of `own` whose `back` is set, other than what `files` gave or `copies` brought, back to where the user's home has it, unless what is there is newer.
+
+#### Scenario: A session carried on
+- **GIVEN** a home with `own` `[["s", "back"], ["s/one", "back"]]`
+- **WHEN** the program appends to a file in `s/one` and ends
+- **THEN** the user's file has the appended bytes by the time `turns.exited` is sent
+
+#### Scenario: Changed meanwhile
+- **GIVEN** a file beneath such an `own` that the program changed
+- **WHEN** the user's own is changed after that, and then the program ends
+- **THEN** the user's own is as the user left it
+
+#### Scenario: A directory without back
+- **GIVEN** a home with `own` `[["s", ""]]`
+- **WHEN** the program makes a file in `s` and ends
+- **THEN** the user's `s` does not hold it
+
+#### Scenario: A copy the program changed
+- **GIVEN** a home with `own` `[["s", "back"]]` and `copies` `["s/one"]`
+- **WHEN** the program changes a file in `s/one` and ends
+- **THEN** the user's own is unchanged
+
+#### Scenario: A path that is only rewritten
+- **GIVEN** a file `rewrites` names, and neither `own` nor `copies`
+- **WHEN** the program changes it and ends
+- **THEN** the user's own is unchanged
+
+### Requirement: REQ-COGANCHOR-029 Processes of a stopped flow
+
+WHEN `flows.stop` is called, the node SHALL kill the worker, every process of its process group and, within its session, every process that descends from it or whose environment holds its `HMZ_FLOW_CALLBACK`, before the call is answered.
+
+#### Scenario: A command in a process group of its own
+- **GIVEN** a worker that started a program in another process group of the same session
+- **WHEN** `flows.stop` is answered
+- **THEN** neither the worker nor that program runs
+
+#### Scenario: A program in a session of its own
+- **GIVEN** a worker that started a program in a new session
+- **WHEN** `flows.stop` is answered
+- **THEN** that program still runs
+
+### Requirement: REQ-COGANCHOR-030 Output of a stopped flow
+
+WHEN `flows.stop` is called, `coganchor controller` SHALL answer it only after every `flows.output` of what the worker wrote and then `flows.exited` were sent.
+
+#### Scenario: A last line
+- **GIVEN** a worker that wrote a line just before it is stopped
+- **WHEN** a client calls `flows.stop`
+- **THEN** it gets that line as `flows.output`, then `flows.exited`, then the answer, and nothing more of that flow
+
+#### Scenario: Stopped once it was over
+- **GIVEN** a flow whose `flows.exited` was sent
+- **WHEN** a client calls `flows.stop` for it
+- **THEN** it is answered with error `404`
+
+### Requirement: REQ-COGANCHOR-031 A flow whose processes do not go
+
+IF a process of a stopped flow is still there 5 seconds after it was killed, THEN `coganchor controller` SHALL send `flows.exited` and answer `flows.stop` with `left`, the number of such processes.
+
+#### Scenario: A process the system does not let go of
+- **GIVEN** a worker that waits in the kernel where no signal ends it
+- **WHEN** a client calls `flows.stop`
+- **THEN** `flows.exited` is sent, and the call is answered `{"left": 1}` no later than 6 seconds after it was made
+
+### Requirement: REQ-COGANCHOR-032 A worker that ends by itself
+
+WHEN a flow worker ends without `flows.stop`, the node SHALL send `flow.exited` no later than 1 second after it ended, whatever process it left holds its output open.
+
+#### Scenario: A program left behind
+- **GIVEN** a worker that started a program which keeps the worker's standard output open for 60 seconds
+- **WHEN** the worker exits with status 0
+- **THEN** the client gets what the worker wrote, and `flows.exited` with `exit_code` 0, within 2 seconds
+
+### Requirement: REQ-COGANCHOR-033 Flows of a session that closes
+
+WHEN a session closes, `coganchor controller` SHALL stop every flow it started, as `flows.stop` does.
+
+#### Scenario: A client that is killed
+- **GIVEN** a flow worker that runs
+- **WHEN** the client that started it is killed with `SIGKILL`
+- **THEN** no process of that flow, as REQ-COGANCHOR-029 names them, runs 6 seconds later
+
+### Requirement: REQ-COGANCHOR-034 A virtual home kept between turns
+
+WHERE the `home` of `turns.start` holds `at`, a directory `homes.open` answered, the cog SHALL build the home there for the first such turn, give each later one the same home, and write it back and remove it as `homes.close` is called or the session ends.
+
+#### Scenario: Two programs, one home
+- **GIVEN** a directory `homes.open` answered, and a turn with a home at it that wrote `a.json` there and ended
+- **WHEN** a second turn with the same `at` starts
+- **THEN** its program reads `a.json`, and `homes.close` removes the directory
+
+#### Scenario: A session that ends
+- **GIVEN** a directory `homes.open` answered, and a turn with a home at it that ended
+- **WHEN** the session that opened it ends without `homes.close`
+- **THEN** the directory is removed
+
+#### Scenario: A session that ends during a turn
+- **GIVEN** a turn that runs with a home at a directory `homes.open` answered, its `own` `[["s", "back"]]`, and a file its program made in `s`
+- **WHEN** the session ends
+- **THEN** the program is killed, the user's `s` has that file, and the directory is removed
+
+#### Scenario: Closed during a turn
+- **GIVEN** a turn that runs with a home at a directory `homes.open` answered
+- **WHEN** a client calls `homes.close` for it
+- **THEN** it is answered with error `409`, the turn goes on, and `homes.close` succeeds once that turn has ended
+
+### Requirement: REQ-COGANCHOR-035 Every process of a turn
+
+WHEN `turns.signal` is called with `tree` true, or a turn is given up or its session closes, the cog SHALL send the signal, `SIGKILL` in the last two cases, to the turn's program, its process group and every process that descends from it or whose environment holds the turn's `HMZ_CALLBACK`, whatever session they are in.
+
+#### Scenario: A child in a session of its own
+- **GIVEN** a turn whose program started a child in a new session
+- **WHEN** a client calls `turns.signal` with `tree` true and signal 9
+- **THEN** neither the program nor that child runs
+
+#### Scenario: A session that closes
+- **GIVEN** a turn whose program started a child in a new session
+- **WHEN** the session of the turn closes
+- **THEN** neither the program nor that child runs
+
+### Requirement: REQ-COGANCHOR-036 A kept home that a turn may not use
+
+IF the `at` of a turn's virtual home was not answered to that session by `homes.open`, is closed, has another turn running at it, or is given for a turn whose program runs on another machine, THEN `coganchor controller` SHALL refuse `turns.start` and start nothing.
+
+#### Scenario: A directory nobody answered
+- **GIVEN** a directory that `homes.open` did not answer to this session
+- **WHEN** a client calls `turns.start` with a home at it
+- **THEN** it is answered with error `404`, and nothing is written in that directory
+
+#### Scenario: Two turns at once
+- **GIVEN** a turn that runs with a home at a directory `homes.open` answered
+- **WHEN** a client calls `turns.start` with a home at the same directory
+- **THEN** it is answered with error `409`, and the first turn goes on
+
+#### Scenario: A program on another machine
+- **GIVEN** a directory `homes.open` answered, and a harness on another machine
+- **WHEN** a client calls `turns.start` with a `cog` whose `home` is at that directory
+- **THEN** it is answered with error `400`, and no program runs
+
+### Requirement: REQ-COGANCHOR-037 One fence for a kept home
+
+IF a turn is given a virtual home at a directory `homes.open` answered with another fence than the first turn at it had, THEN `coganchor controller` SHALL refuse `turns.start` with error `409` and start nothing.
+
+#### Scenario: A narrower fence later
+- **GIVEN** a home at such a directory that a turn built whose fence lets `/a` be read, and that turn ended
+- **WHEN** a client calls `turns.start` with a home at it and a fence that does not let `/a` be read
+- **THEN** it is answered with error `409`, and no program runs
 
 ## Invariants
 

@@ -5,16 +5,19 @@
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::{Connection, params};
+use rusqlite::config::DbConfig;
+use rusqlite::{Connection, OpenFlags, params};
 
+use super::Options;
 use super::paths::{fnmatch, glob, realpath};
 
 /// Says each path under `at` that a CLI's databases hold with the home's links followed.
 ///
 /// Only through a database that is a link, which is the user's, or one of the home's own that
 /// is moved out of it as it is dropped (`moved`, globs of its names): any other goes with it.
-/// And only one the agent may write (`writable`) where its links lead. A path whose file is
-/// not there to follow to is left as it was. Never fails: what cannot be read is logged.
+/// And only one the agent may write (`options`) where its links lead, opened there through none.
+/// A path in a directory of the home's own is said as where the user has it (`theirs`), once it
+/// is there. A path whose file is not there to follow to is left as it was. Never fails: what cannot be read is logged.
 ///
 /// With `left`, as `at` is built rather than dropped (`_respelled(..., left=True)`): the paths
 /// of every *other* virtual home instead that is gone without having been dropped -- its
@@ -23,7 +26,8 @@ pub fn respelled(
     at: &Path,
     records: &[(String, String, String)],
     moved: &[String],
-    writable: &dyn Fn(&str) -> bool,
+    options: &Options,
+    theirs: &dyn Fn(&Path) -> Option<PathBuf>,
     left: bool,
 ) {
     for (pattern, table, column) in records {
@@ -37,21 +41,22 @@ pub fn respelled(
             if !linked && !moved.iter().any(|one| fnmatch(&name, one)) {
                 continue;
             }
-            if !writable(&realpath(&database).to_string_lossy()) {
+            let leads = realpath(&database);
+            if !options.reaches(&database, true) {
                 tracing::warn!(
                     "not respelling {}: the agent may not write it",
                     database.display()
                 );
                 continue;
             }
-            let connection = match Connection::open(&database) {
+            let connection = match opened(&database, &leads, options.judged()) {
                 Ok(one) => one,
                 Err(why) => {
                     tracing::warn!("could not read {}: {why}", database.display());
                     continue;
                 }
             };
-            if let Err(why) = respell(&connection, at, table, column, left) {
+            if let Err(why) = respell(&connection, at, table, column, theirs, left) {
                 tracing::warn!(
                     "could not respell {column} in {}: {why}",
                     database.display()
@@ -59,6 +64,22 @@ pub fn respelled(
             }
         }
     }
+}
+
+/// The database at `database`, which leads to `leads`: opened there, through no link, for an agent
+/// held to a fence, which may have made what is in it.
+fn opened(database: &Path, leads: &Path, judged: bool) -> rusqlite::Result<Connection> {
+    if !judged {
+        return Connection::open(database);
+    }
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+        | OpenFlags::SQLITE_OPEN_NOFOLLOW
+        | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let connection = Connection::open_with_flags(leads, flags)?;
+    // Nothing its schema calls is run for it, and nothing it says writes another file.
+    connection.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
+    connection.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
+    Ok(connection)
 }
 
 /// Where a path written down in a virtual home since gone is, followed (`homes._left`): the
@@ -85,6 +106,7 @@ fn respell(
     at: &Path,
     table: &str,
     column: &str,
+    theirs: &dyn Fn(&Path) -> Option<PathBuf>,
     left: bool,
 ) -> rusqlite::Result<()> {
     connection.busy_timeout(Duration::from_secs(10))?;
@@ -112,7 +134,11 @@ fn respell(
         let followed = if left {
             elsewhere(at, &path).unwrap_or_else(|| PathBuf::from(&path))
         } else {
-            realpath(Path::new(&path))
+            let followed = realpath(Path::new(&path));
+            match followed.strip_prefix(at) {
+                Ok(below) => theirs(below).map_or(followed.clone(), |one| realpath(&one)),
+                Err(_) => followed,
+            }
         };
         let there = followed.exists();
         let followed = followed.to_string_lossy().into_owned();

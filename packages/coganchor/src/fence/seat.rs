@@ -598,6 +598,14 @@ pub fn rooted() -> io::Result<()> {
     Ok(())
 }
 
+/// Sets `name` in `env`, in its place where it is there already.
+pub fn overlay(env: &mut Vec<(OsString, OsString)>, name: OsString, value: OsString) {
+    match env.iter_mut().find(|(key, _)| *key == name) {
+        Some(slot) => slot.1 = value,
+        None => env.push((name, value)),
+    }
+}
+
 /// Where a program runs.
 #[derive(Clone, Debug, Default)]
 pub struct Seat {

@@ -447,7 +447,8 @@ against the turn's *cwd* where it has one.
 
 *--plain*
 	A plain turn (see *cog* above); takes only *--fence*, *--sandbox*,
-	*--map*, *--redirect* and *--stage*. Any other turn option is refused.
+	*--map*, *--redirect*, *--stage* and *--home*. Any other turn option is
+	refused.
 
 *--sandbox* auto|landlock|bwrap
 	Under *--plain*, on Linux: what puts the fence up, as *fence.able*
@@ -524,13 +525,50 @@ against the turn's *cwd* where it has one.
 	is kept.
 
 *--home* _json_
-	The program's virtual config home: an object with exactly the string keys
-	*variable*, *default*, *lodges*, *secures*, *flag*, *keeps*, the
-	string-list keys *rewrites*, *private*, *made*, *kept*, the pair-list keys
-	*outside*, *skills*, *merges* and the triple-list key *records*; the
-	first seven are required. For a supervised turn it is built in a
-	directory of its own in _machine_*/homes* (see FILES), outside any fence,
-	so a supervised turn takes *--home* or *--fence*, never both. Under
+	The program's virtual config home: an object with the string keys
+	*variable*, *default*, *lodges*, *secures*, *flag*, *keeps*, *at*, the
+	string-list keys *rewrites*, *private*, *made*, *kept*, *copies*, the
+	pair-list keys *outside*, *skills*, *own*, *scoped*, *files*, *merges* and
+	the triple-list key *records*. *flag*, *keeps*, *at*, *own*, *copies*,
+	*scoped*, *files*, *merges* and *records* may be left out, and are then
+	empty.
+	*at*: a directory *homes.open* (_openrpc.json_) answered. The home is
+	built there for the first turn that names it, is the same for each later
+	one, and is taken away as *homes.close* is called or the session ends;
+	any other home is taken away as its turn ends. It is on the controller's
+	machine and holds one turn at a time: a turn is refused while another
+	runs there, and so is one whose program runs on another machine.
+	A path in *own*, *copies* and *files* is relative to the home, without
+	*..*; in *own* and *copies*, *\** matches any run of characters within one
+	name. The directory a path is in is the home itself or one *own* names;
+	for *files* it may also be one that *copies* brings, or one that neither
+	home has, which is made. A home that breaks this, or that names one path
+	in both *own* and *copies*, is refused; one with a path of *files* in a
+	directory of the user's that *own* does not name cannot be built.
+	*own*: pairs of a path and *back* or an empty string; only what is
+	beneath a path with *back* is written back. Each path is a directory made
+	the home's own, holding a link to every entry of the user's directory
+	that no other key names, and empty where the user has none. A path with
+	*\** matches only directories that are no symbolic link. *copies*: files
+	and directories copied in, with their modes and times, in place of a
+	link; a symbolic link beneath one is copied as a link, and what the
+	program may not read is left out. A path of *private* with a */* is
+	neither linked nor copied there, and a path of *made* with a */*, in a
+	directory of *own*, is made in the user's where missing and then linked.
+	*files*: each a path and its bytes in base64, written last, with the mode
+	of the copy it replaces or else 0600. *scoped*: each a name directly in
+	the home and an absolute directory, made where missing, that the name is
+	a link to. What the program made or changed beneath a path of *own* with
+	*back* is written back as the home is taken away, unless what is there is
+	newer; what *files* gave or *copies* brought never is.
+	A home that cannot be built ends the turn with status 1 before the
+	program runs. *own*, *copies*, *scoped* and *files* are refused under
+	*--native*. For a plain or a supervised turn it is built in a
+	directory of its own in _machine_*/homes* (see FILES), or in the one *at*
+	names, which the turn's *--fence* lets the program read and write and no
+	other fence does. What is copied in is only what that fence lets the
+	program read, and what is written back only where it lets it write, each
+	path judged where its links lead and then reached through none. Under
 	*--native* it is built in the turn's directory on the target, and the
 	files of each *skills* directory are carried there as those of a
 	*--project* directory are, whatever their size; a relative *skills* path
@@ -742,9 +780,11 @@ _machine_*/cog.sock*, _machine_*/cog.json*, _machine_*/cog.json.lock*, _machine_
 	machine, as *attach cog* starts it.
 
 _machine_*/homes/hmz.*_XXXXXXXX_*/*
-	The directory a supervised turn's *--home* is built in, mode 0700, held
-	with an exclusive flock(2) while the turn runs and removed with it. One
-	left unlocked by a turn that was killed is removed as a later one is made.
+	The directory a plain or supervised turn's *--home* is built in, mode
+	0700, held with an exclusive flock(2) while the turn runs and removed with
+	it, or, where *homes.open* answered it, until *homes.close* is called or
+	the session ends. One left unlocked by a turn that was killed is removed
+	as a later one is made.
 
 _machine_*/staged/hmz.*_pid_*-*_XXXXXXXXXXXXXXXX_*-*_XXXXXXXX_*/*
 	The copies *--map* answers reads with for a program walled in by nothing

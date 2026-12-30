@@ -15,6 +15,7 @@
 
 pub mod edges;
 pub mod flows;
+mod homes;
 pub mod link;
 pub mod nodes;
 pub mod proxy;
@@ -37,7 +38,7 @@ use crate::detach;
 use crate::exit;
 
 /// The controller protocol version, a version of SemVer.
-pub const PROTOCOL: &str = "2.6.0";
+pub const PROTOCOL: &str = "2.7.0";
 
 /// What the controller says it is: `coganchor <version>`.
 pub const VERSION: &str = concat!("coganchor ", env!("CARGO_PKG_VERSION"));

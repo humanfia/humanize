@@ -12,6 +12,8 @@
 # {harness:sessions} is the directory a harness's sessions are kept in where that is not its real
 # home; {harness:linked} the file a link in its real home, or in that directory, leads to, and
 # {harness:linked-dir} the directory that file is in.
+# {home:made} and {home:scoped} are what `--home` names under those keys: a path under the
+# harness's real home, and an absolute directory.
 version: 1
 unit: coganchor
 
@@ -52,8 +54,9 @@ filesystem:
     - /proc/self/fdinfo/*  # Linux: which mount a machine directory is on, to hide it from a flow's worker
     - "{mount:devpts}"  # Linux, metadata: Landlock, whether this user can reach the mount point by name, as only one it can reach is carved out of a fence's grants; bubblewrap, whether one a grant exposes can be reached and is a directory, to mask it
     - /proc/self/fd/  # bubblewrap: list inherited descriptors when close_range is unavailable
-    - /proc/*/environ  # `internal tools|hook|cli`, Linux: HMZ_CALLBACK of the nearest process above that has it
-    - /proc/*/stat  # the same: each process's parent
+    - /proc/  # Linux: the process table, listed as a flow is stopped, and as a turn is ended
+    - /proc/*/environ  # `internal tools|hook|cli`, Linux: HMZ_CALLBACK of the nearest process above that has it; and as a flow is stopped, whether HMZ_FLOW_CALLBACK of a process in the worker's session is that worker's; and as a turn is ended, the same of its processes
+    - /proc/*/stat  # the same: each process's parent; and as a flow is stopped, its group, session, state and start; and as a turn is ended, the same of its processes
     - ${XDG_RUNTIME_DIR}/hmz/tmp/  # listed as the directory of a turn with `--callbacks` is made, here or on a native turn's target, for those of turns left behind
     - ${TMPDIR}/hmz-{uid}/tmp/
     - ${XDG_RUNTIME_DIR}/hmz/tmp/*/  # each: its age read, and opened and its lock tried
@@ -62,7 +65,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/tmp/*/s
     - ${XDG_RUNTIME_DIR}/hmz/native/  # on a native turn's target, by `internal session`: looked at, to be a directory of the user's alone, and opened through no link as the turn's directory is made in it
     - ${TMPDIR}/hmz-{uid}/native/
-    - ${XDG_RUNTIME_DIR}/hmz/homes/  # listed as a supervised turn's virtual home is made, for the directories of homes a killed turn left behind
+    - ${XDG_RUNTIME_DIR}/hmz/homes/  # listed as a plain or supervised turn's virtual home is made, for the directories of homes a killed turn left behind
     - ${TMPDIR}/hmz-{uid}/homes/
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/  # each so named: opened through no link, its lock tried and its age read
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/
@@ -80,7 +83,7 @@ filesystem:
     - ${XDG_STATE_HOME}/hmz/machine-id
     - ${XDG_RUNTIME_DIR}/hmz/machine-id
     - ${TMPDIR}/hmz-{uid}/machine-id
-    - "{harness:home}/**"  # as a virtual home is made: what it is made of, and its databases, for paths of a home whose turn was killed; as its turn ends: whether each file its links led to is still older than what the harness wrote in its place
+    - "{harness:home}/**"  # as a virtual home is made: what it is made of, and its databases, for paths of a home whose turn was killed; as its turn ends: whether each file its links led to is still older than what the harness wrote in its place; what `--home`'s own and copies name is listed and read, as far as the program's fence lets it be
     - "{harness:sessions}/**"  # the same
     - "{harness:linked}"  # the same
     - /proc/*/{cwd,exe,status}  # Linux, of a supervised turn's processes: where one works, which program it runs, its group of threads and the signals that wait for it
@@ -156,7 +159,7 @@ filesystem:
     - ${XDG_STATE_HOME}/hmz/machine-id.*.tmp
     - ${XDG_RUNTIME_DIR}/hmz/machine-id.*.tmp
     - ${TMPDIR}/hmz-{uid}/machine-id.*.tmp
-    - "{harness:home}/**"  # within the agent's fence. As a virtual home is made: the directories its sessions are kept in, where missing, and its databases, the paths of a home whose turn was killed corrected in them. As its turn ends: a file the harness wrote in place of a link, put back where that link led, renamed over what is there unless that is newer; and its databases, the paths of this virtual home corrected in them
+    - "{harness:home}/**"  # within the agent's fence. As a virtual home is made: the directories its sessions are kept in, where missing, and its databases, the paths of a home whose turn was killed corrected in them. As its turn ends: a file the harness wrote in place of a link, put back where that link led, renamed over what is there unless that is newer; and its databases, the paths of this virtual home corrected in them; and as the home is taken away: each file made or changed beneath a path of `--home`'s own with back, unless what is there is newer
     - "{harness:sessions}/**"  # the same
     - "{harness:linked}"  # the same: such a file and such a database, where the one in the harness's home or in that directory is itself a link
     - "{harness:home}/**/.*.new"  # what such a file is written as first
@@ -217,11 +220,13 @@ filesystem:
     - "{fence:tmp}/hmz.*/*"
     - "{fence:stage}/hmz.*/"  # the same, inside a fence that names where its copies are kept: a directory of the agent's own in the machine directory
     - "{fence:stage}/hmz.*/*"
-    - ${XDG_RUNTIME_DIR}/hmz/homes/  # where a supervised turn's virtual home (`--home`) is built, mode 0700
+    - ${XDG_RUNTIME_DIR}/hmz/homes/  # where a plain or supervised turn's virtual home (`--home`) is built, mode 0700
     - ${TMPDIR}/hmz-{uid}/homes/
-    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/**  # a directory of its own for it, locked while the turn runs, and the home in it
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/**  # a directory of its own for it, locked while the turn runs or, where `homes.open` answered it, until it is closed, and the home in it
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/**
     - "{harness:home}/v2/sqlite/"  # the same: where its databases are, made where the home's v2 link led -- the harness's real home, or where its sessions are kept -- before that link is replaced
+    - "{harness:home}/{home:made}/"  # the same: a directory `--home`'s made names, where missing in the harness's real home or where its sessions are kept
+    - "{home:scoped}/"  # a directory `--home`'s scoped names, with each missing directory above it
     - "{arg:tell}/*"  # that file
     - "{arg:tell}/.hmz.*.new"
     - "{arg:project}/**/.hmz.*.new"  # a refreshed sign-in written aside
@@ -257,7 +262,7 @@ filesystem:
     - ${XDG_STATE_HOME}/hmz/machine-id.*.tmp
     - ${XDG_RUNTIME_DIR}/hmz/machine-id.*.tmp
     - ${TMPDIR}/hmz-{uid}/machine-id.*.tmp
-    - "{harness:home}/**"  # within the agent's fence. As a virtual home is made: the directories its sessions are kept in, where missing, and its databases, the paths of a home whose turn was killed corrected in them. As its turn ends: a file the harness wrote in place of a link, put back where that link led, renamed over what is there unless that is newer; and its databases, the paths of this virtual home corrected in them
+    - "{harness:home}/**"  # within the agent's fence. As a virtual home is made: the directories its sessions are kept in, where missing, and its databases, the paths of a home whose turn was killed corrected in them. As its turn ends: a file the harness wrote in place of a link, put back where that link led, renamed over what is there unless that is newer; and its databases, the paths of this virtual home corrected in them; and as the home is taken away: each file made or changed beneath a path of `--home`'s own with back, unless what is there is newer
     - "{harness:sessions}/**"  # the same
     - "{harness:linked}"  # the same: such a file and such a database, where the one in the harness's home or in that directory is itself a link
     - "{harness:home}/**/.*.new"  # what such a file is written as first
@@ -285,7 +290,7 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/staged/hmz.*/  # the staged credentials of a run, as it ends, or as a later run finds its maker gone
     - ${TMPDIR}/hmz-{uid}/staged/hmz.*/
     - "{arg:stage}/hmz.*/"
-    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/  # a supervised turn's virtual home and its directory, as the turn ends, or as a later one finds it left unlocked
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/  # a plain or supervised turn's virtual home and its directory, as the turn ends or, where `homes.open` answered it, as it is closed, or as a later one finds it left unlocked
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/
     - "{fence:tmp}/hmz.*/"  # the staged credentials of a fenced turn, as it ends
     - "{fence:stage}/hmz.*/"  # the same, where its fence names where its copies are kept
@@ -293,6 +298,8 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2/migration/migration.lock*  # the same: a migration lock copied in with the migrations
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2/migration/migration.lock*
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/**  # in a virtual home being built: a link or a copy that `--home`'s own, copies or files takes the place of
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/**
     - "{arg:tell}/*"  # that file, as the turn ends
     - "{arg:tell}/.hmz.*.new"  # where it could not be renamed into place
     - "{arg:project}/**/.hmz.*.new"  # a refreshed sign-in written aside that could not be renamed into place
@@ -479,9 +486,10 @@ subprocess:
     - unix://${XDG_RUNTIME_DIR}/hmz/node.sock  # `attach node`, splicing its standard input and output to the unified shared node
     - unix://${TMPDIR}/hmz-{uid}/node.sock
     - signal://SIGUSR1  # `attach anchor`, `attach cog` and `attach node`, to the pid of anchor.json, cog.json or node.json: a node of another build, told to drain
-    - "signal://{client:sig}"  # `turn.signal`, to a turn's program or its process group
+    - "signal://{client:sig}"  # `turn.signal`, to a turn's program or its process group, or, with `tree`, every process of the turn
     - signal://0  # the staging sweep: whether the process a directory of copies is named after is there, no signal sent
-    - signal://SIGKILL  # to a turn's program and its process group as it is stopped (`turn.stop`) or its channel ends, what a plain turn left behind in its group, and the process group of the bubblewrap probing whether it holds a fence, once that bubblewrap has ended
+    - signal://SIGKILL  # to a turn's program and its process group as it is stopped (`turn.stop`) or its channel ends, what a plain turn left behind in its group, and the process group of the bubblewrap probing whether it holds a fence, once that bubblewrap has ended; and to a flow worker, its process group and what it started in its session, as it is stopped (`flow.stop`) or its channel ends; and as a turn is ended, the same of its processes
+    - signal://SIGSTOP  # just before that, to the same: so that none starts another meanwhile
     - "fd://{info-fd}"  # bubblewrap's --info-fd
     - "fd://{arg:report}"  # `internal fence --relay --report`: why the relay starts nothing, to the wrapper outside
     - "fd://{arg:inward}"  # `internal fence --relay --inward`: each connection to a fence's listen port, handed by the wrapper outside to the relay inside, with the port
@@ -494,7 +502,8 @@ system:
   clock: true
   random: true  # edge secrets, ids, and a turn's callback token
   hardware:
-    - sysctl:kern.procargs2  # `internal tools|hook|cli`, macOS: the environment of a process above it
+    - sysctl:kern.procargs2  # macOS: the environment of a process above it (`internal tools|hook|cli`), or of one in a stopped flow worker's session; and as a turn is ended, the same of its processes
+    - sysctl:kern.proc.all  # macOS: the process table, as a flow is stopped, and as a turn is ended
 
 observability:
   stdout: false  # stdout is a control channel, or the controller's, shared anchor's or shared cog's `listening <pid>`
