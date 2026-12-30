@@ -14,7 +14,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ### protocol/coganchor/openrpc.json
 
 #### Methods
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: `Conflict` of `homes.close` -->
 
 | Method | Direction | Params | Result | Errors |
@@ -28,7 +28,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 | `flows.stop` (MODIFIED) (unit 6) | client to controller | unchanged | name `stopped`, `{left?: integer >= 1}`, other members allowed | unchanged |
 
 - `info.version`: `2.6.0` becomes `2.7.0`. (unit 6)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `info.description` (unit 6)
 
 ```old
@@ -67,7 +67,7 @@ every turn, flow, anchor handle, callbacks handle, home,
 ```
 
 #### `homes.open`, ADDED (unit 6)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "of this machine", and "As the session ends, its turns are ended first and then each of its homes is closed as `homes.close` does." -->
 
 ```json
@@ -99,7 +99,7 @@ every turn, flow, anchor handle, callbacks handle, home,
 ```
 
 #### `homes.close`, ADDED (unit 6)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the error `Conflict`, "and is answered once it is", and "one where a turn still runs is 409 `The turn <turn> still runs.`, and that home stays." -->
 
 ```json
@@ -127,9 +127,9 @@ every turn, flow, anchor handle, callbacks handle, home,
 ```
 
 #### `turns.start`, MODIFIED (unit 6)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "Refused with -32602 beside a non-empty `cog`, whose `home` says it." -->
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "a file `cred` answers is copied into it from, and written back to, what answers it." -->
 
 New parameter, after `fence`:
@@ -156,7 +156,7 @@ Without, the turn is a plain one on this machine's cog, `cred` and `fence` are a
 #### `turns.start`, where `home` holds `at` (unit 6)
 
 - Appended to `description`: `` Where the turn's virtual home holds `at`: a directory `homes.open` did not answer to this session, or one closed since, is 404 `There is no home at <at>.`; one where a turn still runs is 409 `The turn <turn> still runs.`; and a turn whose program runs on another machine takes no `at` and is refused with 400.`` (unit 6)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 #### `turns.signal`, MODIFIED (unit 6)
 
@@ -183,15 +183,15 @@ Sends `sig` to the turn's program or, with `tree` true, to it, its process group
 #### `flows.start`, MODIFIED (unit 6)
 
 - The schema of `target`: `{"$ref": "#/components/schemas/Target"}` becomes `{"type": "string"}`. (unit 6)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - In `errors`: `{"$ref": "#/components/errors/BadRequest"}` becomes `{"$ref": "#/components/errors/Refused"}`. (unit 6)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - Appended to `description`: `` `env`, where given, is the whole environment of the worker but for `HMZ_FLOW_CALLBACK`; otherwise it is the node's. A `fence` of `{}` holds nothing. `target` may be `local`.`` (unit 6)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: "`env`, where given, is the whole environment of the worker but for `HMZ_FLOW_CALLBACK`; otherwise it is the node's. A `fence` of `{}` holds nothing." -->
 
 #### `flows.stop`, MODIFIED (unit 6)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "A flow whose `flows.exited` was sent is 404." -->
 
 New `description`:
@@ -212,7 +212,7 @@ The schema of `result`:
 ```
 
 ### protocol/coganchor/control.openrpc.json
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the row `home.close` -->
 
 | Method | Direction | Params | Result | Errors |
@@ -224,7 +224,7 @@ The schema of `result`:
 | `flow.stop` (MODIFIED) (unit 6) | controller to node | unchanged | name `ok`, `{left?: integer >= 1}` | unchanged |
 
 - `info.version`: `3.7.0` becomes `3.8.0`. (unit 6)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `TurnOptions` and `node.proto` do not change.
 
 #### `turn.hold`, ADDED (unit 6)
@@ -269,7 +269,7 @@ a program forked on the cog's machine is killed, now or as soon as it is forked,
 ```
 
 #### `home.close`, ADDED (unit 6)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 
 ```json
 {
@@ -302,15 +302,15 @@ The schema of `result`: `{"type": "object", "properties": {"left": {"type": "int
 ### protocol/coganchor/coganchor.1.scd
 
 #### `--home`, the keys (unit 6)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "It is on the controller's machine and holds one turn at a time: a turn is refused while another runs there, and so is one whose program runs on another machine." -->
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "*own*, *copies*, *scoped* and *files* are refused under *--native*." -->
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "A home that cannot be built ends the turn with status 1 before the program runs." -->
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "A path with *\** matches only directories that are no symbolic link."; and "a path of *made* with a */*, in a directory of *own*, is made in the user's where missing and then linked." -->
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "with the mode of the copy it replaces or else 0600" -->
 
 The entry goes on with ` For a supervised turn it is built in a`, which the next item replaces.
@@ -366,7 +366,7 @@ The entry goes on with ` For a supervised turn it is built in a`, which the next
 ```
 
 #### `--home`, where it is built (unit 6)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "each path judged where its links lead and then reached through none" -->
 
 ```old
@@ -453,7 +453,7 @@ After `# {harness:linked-dir} the directory that file is in.`, two lines:
 ```
 
 ### `filesystem.read` (unit 6)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 
 Before the line of `/proc/*/environ`:
 
@@ -500,7 +500,7 @@ The same line in both lists:
 ```
 
 ### `filesystem.create` (unit 6)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 
 ```old
     - ${XDG_RUNTIME_DIR}/hmz/homes/  # where a supervised turn's virtual home (`--home`) is built, mode 0700
@@ -526,7 +526,7 @@ After the line of `{harness:home}/v2/sqlite/`:
 ```
 
 ### `filesystem.delete` (unit 6)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 
 ```old
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/  # a supervised turn's virtual home and its directory, as the turn ends, or as a later one finds it left unlocked
@@ -563,7 +563,7 @@ Before the line `    - "{arg:tell}/*"  # that file, as the turn ends`:
 ```
 
 ### `system.hardware` (unit 6)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: `sysctl:kern.proc.all` -->
 
 ```old
@@ -677,7 +677,7 @@ WHEN a turn whose program runs on its cog's machine is given both a virtual home
 - **THEN** the listing fails
 
 #### Scenario: Said twice
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 - **GIVEN** `turns.start` with a non-empty `cog` and with `home`
 - **WHEN** the call arrives
 - **THEN** it is refused with `-32602`
@@ -824,7 +824,7 @@ WHEN `flows.stop` is called, `coganchor controller` SHALL answer it only after e
 - **THEN** it gets that line as `flows.output`, then `flows.exited`, then the answer, and nothing more of that flow
 
 #### Scenario: Stopped once it was over
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 - **GIVEN** a flow whose `flows.exited` was sent
 - **WHEN** a client calls `flows.stop` for it
 - **THEN** it is answered with error `404`
@@ -834,7 +834,7 @@ WHEN `flows.stop` is called, `coganchor controller` SHALL answer it only after e
 IF a process of a stopped flow is still there 5 seconds after it was killed, THEN `coganchor controller` SHALL send `flows.exited` and answer `flows.stop` with `left`, the number of such processes.
 
 #### Scenario: A process the system does not let go of
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "no later than 6 seconds" -->
 - **GIVEN** a worker that waits in the kernel where no signal ends it
 - **WHEN** a client calls `flows.stop`
@@ -845,7 +845,7 @@ IF a process of a stopped flow is still there 5 seconds after it was killed, THE
 WHEN a flow worker ends without `flows.stop`, the node SHALL send `flow.exited` no later than 1 second after it ended, whatever process it left holds its output open.
 
 #### Scenario: A program left behind
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "within 2 seconds" -->
 - **GIVEN** a worker that started a program which keeps the worker's standard output open for 60 seconds
 - **WHEN** the worker exits with status 0
@@ -875,13 +875,13 @@ WHERE the `home` of `turns.start` holds `at`, a directory `homes.open` answered,
 - **THEN** the directory is removed
 
 #### Scenario: A session that ends during a turn
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 - **GIVEN** a turn that runs with a home at a directory `homes.open` answered, its `own` `[["s", "back"]]`, and a file its program made in `s`
 - **WHEN** the session ends
 - **THEN** the program is killed, the user's `s` has that file, and the directory is removed
 
 #### Scenario: Closed during a turn
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 - **GIVEN** a turn that runs with a home at a directory `homes.open` answered
 - **WHEN** a client calls `homes.close` for it
 - **THEN** it is answered with error `409`, the turn goes on, and `homes.close` succeeds once that turn has ended
@@ -901,7 +901,7 @@ WHEN `turns.signal` is called with `tree` true, or a turn is given up or its ses
 - **THEN** neither the program nor that child runs
 
 ### Requirement: REQ-COGANCHOR-036 A kept home that a turn may not use (unit 6)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 
 IF the `at` of a turn's virtual home was not answered to that session by `homes.open`, is closed, has another turn running at it, or is given for a turn whose program runs on another machine, THEN `coganchor controller` SHALL refuse `turns.start` and start nothing.
 
@@ -921,7 +921,7 @@ IF the `at` of a turn's virtual home was not answered to that session by `homes.
 - **THEN** it is answered with error `400`, and no program runs
 
 ### Requirement: REQ-COGANCHOR-037 One fence for a kept home (unit 6)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 
 IF a turn is given a virtual home at a directory `homes.open` answered with another fence than the first turn at it had, THEN `coganchor controller` SHALL refuse `turns.start` with error `409` and start nothing.
 

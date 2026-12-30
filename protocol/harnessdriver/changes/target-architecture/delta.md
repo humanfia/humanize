@@ -18,7 +18,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ### `protocol/harnessdriver/openrpc.json`
 
 - `driver.prepare`, `description` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   - where `uv` is missing or cannot install them
@@ -81,32 +81,32 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
   ```
 
 - `session.move`, `description`, append after a space (unit 14)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + A home built and a process started for the session before stay as they were until they are closed.
   ```
 
 - `session.fence`: add `"deprecated": true`, and to `errors` `{"$ref": "#/components/errors/UnsupportedOperation"}` (unit 14)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: the error `UnsupportedOperation` -->
 
 - `session.fence`, `description`, append after a space (unit 14)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + For a driver that says no starts; one that says it refuses it UnsupportedOperation, its owner knowing the fence.
   ```
 
 - `session.close`, `description`, append after a space (unit 14)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + The owner then stops what it still runs for the session and removes its homes.
   ```
 
 - `session.record`, `params.holder.description` (unit 14)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   - Null while it cannot be said.
@@ -114,21 +114,21 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
   ```
 
 - `session.record`, `params.harness.description`, append after a space (unit 14)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + Absent from a driver that says starts.
   ```
 
 - `agent.check`, `params.probe.description`, append after a space (unit 14)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + Always false for a driver that says starts.
   ```
 
 - `agent.check`, `result.schema.properties.prediction.description`, append after a space (unit 14)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + From a driver that says starts, the holder only where the CLI's own sandbox would be it, else null.
@@ -152,7 +152,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
   ```
 
 - `x-notifications`, `turn.process`, `description`, append after a space (unit 14)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + Never sent by a driver that says starts.
@@ -232,7 +232,7 @@ A process id stays known until `process.exited` is answered and, after it, for `
 ### `protocol/harnessdriver/asyncapi.yaml`
 
 - `info.version` (unit 14)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   -   version: 1.0.0
@@ -528,9 +528,9 @@ The new calls are of the message `Call`; no message is added.
 ### `protocol/harnessdriver/effects.yaml`
 
 - The comment at the head of the file, `{uv:index}`: replace `uv's own configuration (uv.toml, UV_INDEX_URL) names` by `uv's or pip's own configuration (uv.toml, pip.conf, UV_INDEX_URL, PIP_INDEX_URL) names` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `filesystem.read`, insert after `${XDG_CONFIG_HOME}/uv/uv.toml` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + - ${XDG_CONFIG_HOME}/pip/pip.conf  # by `pip`, the same where there is no `uv`
@@ -540,34 +540,34 @@ The new calls are of the message `Call`; no message is added.
   ```
 
 - `network.outbound`, in the comment of `https://{uv:index}`: replace `` by `uv` `` by `` by `uv` or `pip` `` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `env.read`, insert after `UV_INDEX_URL` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + # dynamic env var pattern: PIP_{option} # by `pip`: an option of its own configuration
   ```
 
 - `filesystem.write`, in the comment of `${XDG_CACHE_HOME}/hmz/harnessdrivers/**`: replace `` by `uv` `` by `` by `uv` or `pip` `` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `filesystem.create`, in the comment of `${XDG_CACHE_HOME}/hmz/harnessdrivers/**`: replace `` by `uv` `` by `` by `uv` or `pip` `` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `network.outbound`, in the comment of `https://pypi.org:443/simple/**`: replace `` by `uv` `` by `` by `uv` or `pip` `` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `network.outbound`, in the comment of `https://files.pythonhosted.org:443/**`: replace `` by `uv` `` by `` by `uv` or `pip` `` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `network.outbound`, in the comment of `git+https://{driver:dependency}`: replace `` by `uv` `` by `` by `uv` or `pip` `` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `env.write`, in the comment of `GIT_ASKPASS`: replace `` the git that `uv` starts `` by `` the git that `uv` or `pip` starts `` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `env.write`, in the comment of `GIT_CONFIG_COUNT`: replace `` the git that `uv` starts `` by `` the git that `uv` or `pip` starts `` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `subprocess.ipc`, in the comment of `signal://SIGKILL`: replace `the uv that driver.prepare started` by `the installer that driver.prepare started` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `subprocess.exec`, in the comment of `{python}`: replace `which the SDK starts in place of the runtime and which has the controller start it` by `` which the SDK starts in place of the runtime and which has the controller start it; and `-m pip install --no-cache-dir --target`, for a driver's dependencies, where there is no `uv` `` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `filesystem.tmpdir`, its comment (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   - removed with the agent
@@ -592,38 +592,38 @@ The new calls are of the message `Call`; no message is added.
   ```
 
 - `filesystem.read`, insert after `{rpc:skill}/**` (unit 20)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + - "{rpc:home}/**"  # used by hmz's built-in claude, codex and mcode drivers: what the CLI wrote in the home it was started in
   ```
 
 - `filesystem.write`, insert after `{rpc:sessions}/**` (unit 20)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + - "{rpc:given}/**"  # used by hmz's built-in agy, devin, dsh and pi drivers: what each writes for its CLI to load
   ```
 
 - `filesystem.create`, insert after `{rpc:sessions}/**` (unit 20)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + - "{rpc:given}/**"  # the same
   ```
 
 - `filesystem.delete`, insert after `{rpc:sessions}/**` (unit 20)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + - "{rpc:given}/**"  # the same, a file written again
   ```
 
 - `subprocess.exec`, in the comment of `{python}`: replace `` ; and `-m pip install --no-cache-dir --target` `` by `` ; its relay, which the SDK starts in place of the runtime and which has the owner start it; and `-m pip install --no-cache-dir --target` `` (unit 28)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 - `network.listen`, where nothing is now (unit 28)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   -   listen: []
@@ -632,7 +632,7 @@ The new calls are of the message `Call`; no message is added.
   ```
 
 - `subprocess.ipc`, insert at the end (unit 28)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + - "unix://{rpc:given}/relay-*.sock"  # used by hmz's built-in dsh driver: its relay dials it
@@ -948,7 +948,7 @@ WHEN a driver calls `process.start` or `process.run` with a `session_id` and wit
 - **THEN** the write succeeds
 
 #### Scenario: Its own sandbox not chosen
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 - **GIVEN** a session whose `runs.native` is false
 - **WHEN** the driver calls `process.start` with `native` true
 - **THEN** it is refused `HarnessSandboxed` and nothing is started
@@ -1130,7 +1130,7 @@ IF neither a fence nor the CLI's own sandbox can hold the permission of an agent
 ## MODIFIED Requirements
 
 ### Requirement: REQ-HRNDRV-008 Bidirectional stdio NDJSON JSON-RPC wire protocol compliance (unit 14)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the scenarios; the sentence is the live one -->
 
 WHEN the owner starts a harness-driver process, the driver SHALL serve every `owner-to-driver` method of `protocol/harnessdriver/openrpc.json` over standard input and output as `protocol/harnessdriver/asyncapi.yaml` states.
@@ -1155,7 +1155,7 @@ WHEN the owner starts a harness-driver process, the driver SHALL serve every `ow
 - **THEN** it is answered first, and the first goes on undisturbed
 
 ### Requirement: REQ-HRNDRV-009 Opening the conversation (unit 14)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the scenarios; the sentence is the live one -->
 
 IF a call arrives before `driver.hello` was answered, THEN the harness driver SHALL refuse it with kind `InvalidRequest` and keep serving.
@@ -1171,7 +1171,7 @@ IF a call arrives before `driver.hello` was answered, THEN the harness driver SH
 - **THEN** it is refused `ProtocolMismatch`
 
 ### Requirement: REQ-HRNDRV-018 Recording the conversation (unit 14)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the scenarios; the sentence is the live one -->
 
 WHEN the CLI names a conversation or what holds it to its permission changes, the harness driver SHALL send `session.record`, go on once it is answered, and land no turn of a conversation whose name was not recorded.
@@ -1187,7 +1187,7 @@ WHEN the CLI names a conversation or what holds it to its permission changes, th
 - **THEN** the turn goes on, and the driver sends it again as the next attempt ends
 
 ### Requirement: REQ-HRNDRV-020 Admission without spending (unit 14)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the scenarios; the sentence is the live one -->
 
 WHEN the owner sends `agent.check`, the harness driver SHALL answer how well the agent's spending can be counted and whether its permission could be held, without starting a session and without sending the harness a prompt.

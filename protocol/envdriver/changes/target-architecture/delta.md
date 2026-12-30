@@ -31,7 +31,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
   ```
 
 - `info.version` (unit 23)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   - 1.0.0
@@ -133,9 +133,9 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
   ```
 
 - The comment at the head of the file, `{uv:index}`: replace `uv's own configuration (uv.toml, UV_INDEX_URL) names` by `uv's or pip's own configuration (uv.toml, pip.conf, UV_INDEX_URL, PIP_INDEX_URL) names` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `filesystem.read`, insert after `${XDG_CONFIG_HOME}/uv/uv.toml` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + - ${XDG_CONFIG_HOME}/pip/pip.conf  # by `pip`, the same where there is no `uv`
@@ -145,9 +145,9 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
   ```
 
 - `network.outbound`, in the comment of `https://{uv:index}`: replace `` by `uv` `` by `` by `uv` or `pip` `` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 - `env.read`, insert after `UV_INDEX_URL` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   + # dynamic env var pattern: PIP_{option} # by `pip`: an option of its own configuration
@@ -163,7 +163,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 - `subprocess.ipc`, in the comment of `signal://SIGKILL`: replace `the uv that driver.prepare started` by `the installer that driver.prepare started` (unit 5)
 
 - `filesystem.tmpdir`, its comment (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
   ```diff
   - for each machine, made and removed with it
@@ -171,7 +171,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
   ```
 
 - `subprocess.exec`, insert after `uv` (unit 5)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: `--no-cache-dir` -->
 
   ```diff
@@ -276,7 +276,7 @@ WHEN a driver imports `hmz.envdrivers`, the package SHALL import no other module
 ## MODIFIED Requirements
 
 ### Requirement: REQ-ENVDRV-008 Python host for format 0 drivers (unit 5)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the scenarios; the sentence is the live one -->
 
 WHERE an env driver's manifest has `format = "0"`, the daemon and its flow runners SHALL run the driver only in a separate Python driver host process speaking `protocol/envdriver/openrpc.json`.
@@ -302,7 +302,7 @@ WHERE an env driver's manifest has `format = "0"`, the daemon and its flow runne
 - **THEN** `cat` reads the end of input at once and `env.check` is answered
 
 ### Requirement: REQ-ENVDRV-009 Dependencies installed without importing the driver (unit 5)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the scenarios; the sentence is the live one -->
 
 WHEN `driver.prepare` is called, the driver host SHALL install what the package's `dependencies` name into the driver's site directory and import none of the driver's code.
@@ -324,7 +324,7 @@ WHEN `driver.prepare` is called, the driver host SHALL install what the package'
 - **THEN** it is answered with `data.kind` `EnvUnavailable`, and no site directory is left behind
 
 ### Requirement: REQ-ENVDRV-011 Refusals move an environment down the fallback list (unit 23)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the scenarios; the sentence is the live one -->
 
 IF bringing up an environment on a machine fails with any error kind but `Cancelled`, THEN the daemon SHALL try the next machine the environment may move to, in the order of the first machine's fallback list.
@@ -352,7 +352,7 @@ IF bringing up an environment on a machine fails with any error kind but `Cancel
 ## MODIFIED Invariants
 
 ### Invariant: INV-ENVDRV-006 Where compiled modules are left (unit 17)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 - **Category:** `security`
 - **Verification:** `contract`
 

@@ -76,9 +76,9 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ```
 
 #### `read`, `write`, `create` and `delete`: programs, and no uv (unit 22)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the line of the directories themselves -->
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the reads of the links, of `daemon.json`, `hosts/*.json` and `/proc`, and of the login service -->
 
 ```diff
@@ -147,7 +147,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ```
 
 #### `env` (unit 22)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: `XDG_CONFIG_HOME` -->
 
 ```diff
@@ -175,7 +175,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ```
 
 #### `exec` and `ipc`: `hmz-connector`, and no uv (unit 22)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the `hmz` line of `exec` -->
 
 ```diff

@@ -12,7 +12,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ## Inbound Contract Diff
 
 ### protocol/flow/schemas/flow.schema.json (unit 7)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "Unused where another worker runs the flow, and where HMZ_PYTHON names the Python." -->
 
 ADDED in `properties`, after `url`:
@@ -74,7 +74,7 @@ Under `Raises:`:
 `protocol/flow/effects.yaml`. Every line is given whole.
 
 ### `filesystem.read` (unit 7)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 
 After the line of `{flow:dir}/**`:
 
@@ -125,7 +125,7 @@ IF a flow loads another whose `dependencies` hold an entry that the manifest of 
 - **THEN** the second runs in the worker of the first
 
 #### Scenario: A caller that does not
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "and saying to list it in the caller's `hmz.toml`" -->
 - **GIVEN** a flow without `dependencies` that loads one with `dependencies = ["httpx>=0.28"]`
 - **WHEN** `load` is called
@@ -136,7 +136,7 @@ IF a flow loads another whose `dependencies` hold an entry that the manifest of 
 <!-- The sentence and the first five scenarios are unchanged. -->
 
 ### Requirement: REQ-FLOW-012 Flow manifest schema validation (unit 7)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the scenarios; the sentence is the live one -->
 
 IF a `hmz.toml` with `type = "flow"` fails validation against `protocol/flow/schemas/flow.schema.json`, THEN the loader SHALL reject it before starting any worker process.
@@ -179,7 +179,7 @@ IF a `hmz.toml` with `type = "flow"` fails validation against `protocol/flow/sch
 <!-- The sentence and every scenario without a mark are unchanged. -->
 
 ### Requirement: REQ-FLOW-013 Flow worker process and its one channel (unit 7) (unit 15)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the scenarios; the sentence is the live one -->
 
 WHEN the daemon describes or runs a flow, it SHALL do so through a flow worker process that speaks `protocol/flow/openrpc.json` only over the socket named by `HMZ_FLOW_CALLBACK`: hmz's Python worker for `format = "0"`, `[exec].command` for `format = "1"`.

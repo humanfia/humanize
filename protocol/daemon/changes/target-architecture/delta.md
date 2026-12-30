@@ -59,11 +59,11 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ````
 
 - `DESCRIPTION`, after the item *run* (unit 4)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: the order of the four places the *hmz-connector* is looked for in -->
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: "after 1 second, doubling up to 60" -->
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: the members of the objects *status*, *stop* and *service* write with *--json* -->
 
 ````diff
@@ -122,11 +122,11 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ````
 
 - `OPTIONS`, after `--slot` (unit 4)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: what *-q* does -->
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: what *--no-color*, *-v* and *--verbose* do -->
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: "a refusal as *{"error": {"code":* _N_*, "message":* _TEXT_*}}*" -->
 
 ````diff
@@ -150,7 +150,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ````
 
 - `EXIT STATUS` (unit 4)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: "Both: _MDIR_ is not a directory of this user's that nobody else can write." -->
 
 ````diff
@@ -235,7 +235,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ````
 
 - `FINDING PYTHON`, its first sentence (unit 15)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 ````diff
 -Flows of *format = "0"*, and the drivers the Python host runs, need a Python
@@ -245,7 +245,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ````
 
 - `FINDING PYTHON`, at its end (unit 15)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 ````diff
  driver is refused, saying which interpreters were tried.
@@ -268,7 +268,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ````
 
 - `FILES`, _MDIR_/flow-\*.sock (unit 15)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 ````diff
 -	Mode-0600 socket for one flow worker on this machine, removed with it: a
@@ -332,7 +332,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ````
 
 - `FINDING PYTHON` becomes `DRIVERS` and `PYTHON`; the paragraph of unit 15 stays as the last of `PYTHON` (unit 17)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: "A fetch is given up after 900 seconds." -->
 
 ````diff
@@ -511,14 +511,14 @@ Texts of descriptions alone.
 - `harnessdrivers.list`, `description`: replace `` `builtin` (shipped in hmz, every harness of hmz's own) `` by `` `builtin` (Humanize's own, drivers/<version>/ of the data directory, or packages/hmz-drivers/ of a checkout; an env driver there is passed over unsaid) `` (unit 17)
 
 - `flows.backends`, `description`: replace `adding {cli: what is missing and the command that adds it}` by `adding {cli: what is missing and, where the daemon does not install it itself, how to install the CLI; never a command that changes the daemon's own Python environment}` (unit 17)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 ### `protocol/daemon/schemas/settings.schema.json`
 
 - `listen`, `description`: replace `` the network connector of `hmz serve` opens `` by `` the network connector of `hmz-daemon serve` opens `` (unit 4)
 
 - `connector`, `description`: replace `Absent, or naming no file: the one on PATH.` by `` Absent, or naming no file: the one beside the program, else the one of its own version in `${XDG_DATA_HOME}/hmz/programs/<version>/`, else the first of its own version on PATH. `` (unit 12)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 ## Outbound Effects Diff
 
@@ -565,7 +565,7 @@ Texts of descriptions alone.
 ````
 
 - `subprocess.exec` (unit 4)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: the commands of `launchctl`, and `--version` of `hmz-connector` -->
 
 ````diff
@@ -585,7 +585,7 @@ Texts of descriptions alone.
 - `subprocess.exec`, the comment of `{python}`: replace `asking which release is installed now, and the version,` by `asking the version,` (unit 4)
 
 - `subprocess.ipc` (unit 4)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: `unix://${TMPDIR}/hmz-{uid}/daemon.sock` and `pipe://hmz-connector` -->
 
 ````diff
@@ -598,7 +598,7 @@ Texts of descriptions alone.
 - `subprocess.ipc`, the comment of `signal://SIGTERM`: replace `to the process group of a git or an [exec].setup given up or out of time` at the end of the line by `` to the process group of a git or an [exec].setup given up or out of time; by `stop`, to the daemon; by `serve`, to the daemon and connectors it started, and, on Linux, by the kernel to a connector whose `serve` is gone `` (unit 4)
 
 - `subprocess.ipc`, the comment of `signal://SIGKILL`: replace `that is in its process group or in that of the epic's process` at the end of the line by `` that is in its process group or in that of the epic's process; by `serve`, to the daemon and connectors it started, not gone after 5 s `` (unit 4)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: "not gone after 5 s" -->
 
 - header, at its end (unit 7)
@@ -649,7 +649,7 @@ Texts of descriptions alone.
 ````
 
 - header, `{uv:index}` (unit 15)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: `PIP_INDEX_URL` -->
 
 ````diff
@@ -698,9 +698,9 @@ Texts of descriptions alone.
 - `network.listen`, the comment of `flow-*.sock`: replace `a runner's for an epic or this process's to ask what a flow declares, or of one started ahead` by `this process's to ask what a flow declares, or of one started ahead` (unit 15)
 
 - `env.read` (unit 15)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: the line of `PIP_{option}` -->
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: the line of `UV_INDEX_URL` -->
 
 ````diff
@@ -737,7 +737,7 @@ Texts of descriptions alone.
 ````
 
 - `subprocess.ipc` (unit 15)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 ````diff
      - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
@@ -799,7 +799,7 @@ Texts of descriptions alone.
 - `subprocess.exec`, the comment of `{python}`: replace `the host of a format 0 or built-in driver;` by `the host of a format 0 driver;` (unit 17)
 
 - `subprocess.exec` (unit 17)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: "and its pip with `--no-cache-dir`" -->
 
 ````diff
@@ -817,7 +817,7 @@ Texts of descriptions alone.
 ````
 
 - `filesystem.create`, moved from `protocol/harnessdriver/effects.yaml` (unit 18)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 ````diff
      - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
@@ -850,7 +850,7 @@ Texts of descriptions alone.
 - `filesystem.read`, the comment of `/proc/`: replace `or of a dead flow worker,` by `or of a runner that died,` (unit 21)
 
 - `filesystem.read` (unit 21)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 ````diff
 -    - /proc/*/environ  # the same: of the processes in the group of this runner or of a flow worker it kills, whether HMZ_FLOW_CALLBACK is that worker's
@@ -912,7 +912,7 @@ Texts of descriptions alone.
 ## MODIFIED Requirements
 
 ### Requirement: REQ-DAEMON-014 Flow worker execution (unit 15)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the comment on the order of the units -->
 
 <!-- Unit 15 moves the workers of epics. A worker that is only asked what a flow declares, or that is started ahead, moves with unit 21, as INV-DAEMON-006 does; until then it is started here as it was, on its own socket. -->
@@ -1049,7 +1049,7 @@ WHEN the daemon uses an env driver or a harness driver, the daemon SHALL reach i
 - **THEN** the user's is answered, and Humanize's own is among `shadowed`
 
 ### Requirement: REQ-DAEMON-017 Flow worker environment provisioning (unit 7)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the comment on the order of the units -->
 
 <!-- Unit 7 brings `dependencies` and the environments of every other machine. On this machine the environment is used from unit 15 on, with REQ-DAEMON-014 and REQ-DAEMON-093; until then the present REQ-DAEMON-018 says which Python a flow worker here runs on. -->
@@ -1082,7 +1082,7 @@ WHEN the daemon starts the worker of a format 0 flow, the daemon SHALL run it in
 - **THEN** the start is aborted with a structured error saying why, no worker is left running, and the incomplete environment is not taken for a complete one later
 
 ### Requirement: REQ-DAEMON-018 Python environment for driver hosts (unit 17)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the comment on the order of the units -->
 
 <!-- Unit 17 replaces the whole of it. What the present text says of flow workers gives way to REQ-DAEMON-017 and REQ-DAEMON-093 from unit 15 on, and for a worker that is only asked what a flow declares from unit 21 on. -->
@@ -1170,7 +1170,7 @@ WHILE a detached daemon has no session and no runner, the daemon SHALL exit 2 se
 - **THEN** it exits and leaves its runners running
 
 ### Requirement: REQ-DAEMON-057 Python named by the user alone (unit 17)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the comment on the order of the units -->
 
 <!-- `HMZ_PYTHON_FOUND` itself goes with unit 30, out of `hmz-daemon.1.scd` and `effects.yaml`. -->
@@ -1209,7 +1209,7 @@ WHEN `hmz-daemon status` is run, `hmz-daemon` SHALL write whether a daemon of th
 - **THEN** it writes one JSON object with `running` false and `pid` null, exits with status `3`, and starts no daemon
 
 #### Scenario: One that does not answer
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "within 11 seconds" -->
 - **GIVEN** a daemon that takes a connection and answers nothing
 - **WHEN** `hmz-daemon status` is run
@@ -1249,7 +1249,7 @@ WHILE `hmz-daemon serve` runs, `hmz-daemon` SHALL keep a daemon of this machine 
 - **THEN** no second one is started while the first runs, and one is started once it has ended
 
 #### Scenario: A connector that exits
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 - **GIVEN** a connector that exits each time it is started
 - **WHEN** `hmz-daemon serve` runs
 - **THEN** it is started again after 1 second, and each time after twice the wait before, at most 60 seconds
@@ -1391,7 +1391,7 @@ IF Humanize's own drivers cannot be fetched, THEN the daemon SHALL go on serving
 - **THEN** that driver has `loads` true
 
 #### Scenario: The network is back
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "more than 10 seconds ago" -->
 - **GIVEN** a fetch that failed more than 10 seconds ago
 - **WHEN** a call needs a driver of Humanize's own

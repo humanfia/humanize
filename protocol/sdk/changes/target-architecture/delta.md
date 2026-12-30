@@ -12,16 +12,16 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ## Inbound Contract Diff
 
 ### `protocol/sdk/behavior.md`, `## Purpose` (unit 12)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 
 Replace the paragraph by
 
 > Provide the thin Python RPC client SDK (`hmz.sdk`) declared in `protocol/sdk/sdk/hmz/sdk/__init__.pyi`, connecting to local or remote daemons over Unix sockets, SSH, WSL, or TLS 1.3 PSK TCP routes, exposing every daemon RPC family without embedding an in-process daemon, and putting `hmz-daemon` and `hmz-connector` on this machine or on one reached over a channel that the caller controls.
 
 ### `protocol/sdk/behavior.md`, `## Out of Scope` (unit 2)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: `OOS-006` -->
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: `OOS-004` -->
 
 Replace `OOS-002` and add the others:
@@ -106,7 +106,7 @@ from typing import Any, ClassVar, Literal, NamedTuple, Protocol, Self, type_chec
 ```
 
 - Before (unit 2)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: "after 1 second at first and 60 at most", and "It is not up within 30 seconds" -->
 
 ```python
@@ -423,9 +423,9 @@ from typing import (
 ```
 
 - Before, after `class Remotes` (unit 12)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: "or did not answer in 60 seconds", and "or 900 seconds passed" -->
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: "Or its directory of this release holds the programs of another platform.", and the same under `provision` -->
 
 ```python
@@ -1205,7 +1205,7 @@ def verse_fetched_at(
 What `flows.backends` of the daemon answers from that unit on.
 
 - Replace, in `Hmz.adding` (unit 17)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 ```python
         """What the daemon's machine is missing for `backend`, and the command that adds it.
@@ -1275,7 +1275,7 @@ All of it is of `protocol/sdk/effects.yaml`.
 ```
 
 - After (unit 12)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: the line of `${HOME}/.local/bin/` -->
 
 ```yaml
@@ -1354,7 +1354,7 @@ All of it is of `protocol/sdk/effects.yaml`.
 ```
 
 - Replace (unit 12)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 ```yaml
     - hmz-daemon  # this machine's daemon, where none is present
@@ -1379,7 +1379,7 @@ All of it is of `protocol/sdk/effects.yaml`.
 ```
 
 - Replace (unit 12)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 ```yaml
     - signal://0  # whether a daemon's process is alive, nothing sent: the one this machine's daemon.json names; on an ssh host, by its probe, the one there
@@ -1422,7 +1422,7 @@ All of it is of `protocol/sdk/effects.yaml`.
 ```
 
 - After (unit 22)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: `ssh:${HOME}/.local/bin/{hmz-daemon,hmz-connector}` -->
 
 ```yaml
@@ -1442,7 +1442,7 @@ All of it is of `protocol/sdk/effects.yaml`.
 ```
 
 - After, in `create` (unit 22)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
   <!-- the part: the line of the directories themselves -->
 
 ```yaml
@@ -1605,7 +1605,7 @@ All of it is of `protocol/sdk/effects.yaml`.
 ```
 
 - Replace (unit 22)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 ```yaml
     - hmz-daemon  # this machine's daemon, where none is present; and `--version`: whether the one of its release runs here
@@ -1656,7 +1656,7 @@ All of it is of `protocol/sdk/effects.yaml`.
 ### The Python of the caller (unit 30)
 
 - Remove (unit 30)
-  <!-- beyond the approved appendices: needs approval -->
+  <!-- beyond the plan; approved with pull request 1827 -->
 
 ```yaml
     - HMZ_PYTHON  # where it is set already, handed on as it is
@@ -1699,7 +1699,7 @@ WHEN it opens an `ssh` or `wsl` route, the SDK SHALL run on the machine there th
 - **THEN** the programs are in the directory that the profile names, and the connector there runs
 
 ### Requirement: REQ-SDK-013 A machine left at another version (unit 22)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- unit 22. The third choice, `hmz connector stdio`, goes in the minor release after the one that brings this clause. -->
 
 WHERE a machine that an `ssh` or `wsl` route leads to has no `hmz-connector` of the SDK's version and none was put there, the SDK SHALL run the first there is of: the `hmz-connector` of the newest release in its programs directory, the `hmz-connector` on its `PATH`, and `hmz connector stdio`.

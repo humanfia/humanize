@@ -52,7 +52,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ```
 
 #### `read`, `create` and `delete`: the programs of its release (unit 16)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the line of `${HOME}/.local/bin/` -->
 
 ```diff
@@ -124,7 +124,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ```
 
 #### `read`, `create` and `delete` on a machine it provisions (unit 22)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the line of the directories themselves -->
 
 ```diff
@@ -239,7 +239,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ```
 
 #### `env`: no Python named to the daemon (unit 30)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the line of `HMZ_PYTHON` -->
 
 ```diff

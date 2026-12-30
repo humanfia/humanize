@@ -155,7 +155,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ### `protocol/connector/effects.yaml`
 
 #### `read`, `write` and `create`: the daemon it starts itself (unit 12)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the lines of `programs/*/hmz-daemon` and of `daemon.log` -->
 
 ```diff
@@ -192,7 +192,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ```
 
 #### `exec` and `ipc`: `hmz-daemon` itself (unit 12)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: `pipe://hmz-daemon` -->
 
 ```diff
@@ -225,7 +225,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ```
 
 #### `read`: the programs of the machine there (unit 22)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 
 ```diff
      - /etc/passwd  # the user's home, where HOME is unset
@@ -236,7 +236,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ```
 
 #### `exec`: what finds and runs the connector there (unit 22)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: `/bin/sh` and `hmz-connector` -->
 
 ```diff

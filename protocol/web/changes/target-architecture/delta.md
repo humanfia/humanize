@@ -16,9 +16,9 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ### `protocol/web/hmz-web.1.scd`
 
 #### ADDED, from the page of `hmz web` (unit 9)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "Before anything else, it sets its core size limit as *hmz*(1) does." -->
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: exit status 4 is removed ("The *hmz-web* package is not installed."): it cannot be -->
 
 A copy of `protocol/cli/hmz-web.1.scd`, which stays until unit 16 takes `hmz web` away, with these changes.
@@ -134,7 +134,7 @@ A copy of `protocol/cli/hmz-web.1.scd`, which stays until unit 16 takes `hmz web
 ### `protocol/web/openapi.yaml`
 
 #### The name of the program (unit 9)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 
 The refusals that are served change with it. `.github/scripts/protocol_versions.py` finds the version by the title, so it changes in the same commit.
 
@@ -225,7 +225,7 @@ The refusals that are served change with it. `.github/scripts/protocol_versions.
 ```
 
 #### Header: `{proxy:url}`, `{tls:ca}` and `{pid}` (unit 16)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: `{proxy:url}` and `{tls:ca}` -->
 
 ```diff
@@ -242,9 +242,9 @@ The refusals that are served change with it. `.github/scripts/protocol_versions.
 ```
 
 #### `read`, `create` and `delete`: the programs of its release (unit 16)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: `{tls:ca}` -->
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the line of `${HOME}/.local/bin/` -->
 
 ```diff
@@ -285,7 +285,7 @@ The refusals that are served change with it. `.github/scripts/protocol_versions.
 ```
 
 #### `outbound` and `env`: the archive, and the proxy to it (unit 16)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the lines of `{proxy:url}`, of the proxy variables and of the certificates -->
 
 ```diff
@@ -313,7 +313,7 @@ The refusals that are served change with it. `.github/scripts/protocol_versions.
 ```
 
 #### `read`, `create` and `delete` on a machine it provisions (unit 22)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the line of the directories themselves -->
 
 ```diff
@@ -424,7 +424,7 @@ The refusals that are served change with it. `.github/scripts/protocol_versions.
 ```
 
 #### `env`: no Python named to the daemon (unit 30)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the line of `HMZ_PYTHON` -->
 
 ```diff
@@ -490,7 +490,7 @@ The `hmz-web` program SHALL dial, start and provision daemons through the public
 ## MODIFIED Requirements
 
 ### Requirement: REQ-WEB-001 Loopback client restriction (unit 9)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the scenarios; the sentence is the live one -->
 
 WHILE bound to a loopback address (`127.0.0.1` or `::1`), the web server SHALL reject any request originating from a non-loopback client IP with HTTP status `403`.
@@ -501,7 +501,7 @@ WHILE bound to a loopback address (`127.0.0.1` or `::1`), the web server SHALL r
 - **THEN** the server responds with HTTP `403` and the refusal message declared in `protocol/web/openapi.yaml`
 
 ### Requirement: REQ-WEB-002 Allowed Host header enforcement (unit 9)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the scenarios; the sentence is the live one -->
 
 WHERE `--allow-host` is configured, the web server SHALL reject any HTTP request whose `Host` header does not match an allowed host with HTTP status `403`.
@@ -512,7 +512,7 @@ WHERE `--allow-host` is configured, the web server SHALL reject any HTTP request
 - **THEN** the server responds with HTTP `403` before checking session cookies or routes
 
 ### Requirement: REQ-WEB-003 Per-start cryptographic session key (unit 9)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: `hmz web` becomes `hmz-web` in the live sentence and its scenarios -->
 
 WHEN `hmz-web` starts, the web server SHALL generate a fresh 32-byte random URL-safe base64 key and require that key via query bootstrap or authenticated session cookie before granting access to protected endpoints.
@@ -523,7 +523,7 @@ WHEN `hmz-web` starts, the web server SHALL generate a fresh 32-byte random URL-
 - **THEN** the server denies access with the unauthorized status declared in `protocol/web/openapi.yaml`
 
 ### Requirement: REQ-WEB-006 Routes of kind p2p through the connector (unit 9)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: `hmz web` becomes `hmz-web` in the live sentence and its scenarios -->
 
 WHEN a route of kind `p2p` is dialled, `hmz-web` SHALL leave finding the daemon and the connection to it to `hmz-connector`, and open no connection of its own for it.

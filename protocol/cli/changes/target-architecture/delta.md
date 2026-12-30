@@ -68,7 +68,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ```
 
 #### The error document (unit 16)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: *501* is removed -->
 
 ```diff
@@ -89,9 +89,9 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ```
 
 #### Commands that moved (unit 16)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "*hmz connector list*: *hmz doctor*" -->
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "The exit status is that program's, or 4 where there is none." -->
 
 ```diff
@@ -122,7 +122,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ```
 
 #### Exit status 4 (unit 16)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 
 ```diff
  *4*
@@ -274,7 +274,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ```
 
 #### The extras (unit 16)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "An *hmz-web* installed as a tool of its own is updated by the installer that installed it." -->
 
 ```diff
@@ -319,7 +319,7 @@ An item, clause or scenario with the comment `beyond the approved appendices: ne
 ### `protocol/cli/hmz-connector.1.scd`
 
 #### Where there is none (unit 12)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 
 It holds until unit 16 removes the page.
 
@@ -348,7 +348,7 @@ It holds until unit 16 removes the page.
 ```
 
 #### What `runners` does (unit 16)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the names of the fields under *--json* -->
 
 ```diff
@@ -405,7 +405,7 @@ It holds until unit 16 removes the page.
 ### `protocol/cli/schemas/error.schema.json`
 
 #### No code 501 (unit 16)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 
 ```diff
          "code": {
@@ -476,7 +476,7 @@ The files of the login service, which are read as well to keep the programs it n
 ```
 
 #### `create`: the links (unit 12)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the line of `${HOME}/.local/bin/` -->
 
 ```diff
@@ -597,7 +597,7 @@ The files of the login service, which are read as well to keep the programs it n
 ```
 
 #### `read`, `create` and `delete` on a machine it provisions (unit 22)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the line of the directories themselves -->
 
 ```diff
@@ -714,7 +714,7 @@ The files of the login service, which are read as well to keep the programs it n
 ```
 
 #### `env`: no Python named to the daemon (unit 30)
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the line of `HMZ_PYTHON` -->
 
 ```diff
@@ -770,7 +770,7 @@ WHEN invoked as `hmz connector stdio` or `hmz serve`, the CLI SHALL become `hmz-
 - **THEN** `hmz-daemon serve` runs under the main process ID of that unit
 
 #### Scenario: No such program
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 - **GIVEN** a released `hmz`, no programs, and no way to GitHub
 - **WHEN** `hmz serve` is executed
 - **THEN** it says why on `stderr` and exits with status `4`
@@ -789,7 +789,7 @@ WHEN invoked as `hmz connector stdio` or `hmz serve`, the CLI SHALL write to `st
 WHEN invoked with `web`, `ctl`, `service`, or `connector` followed by anything but `stdio`, the CLI SHALL write to `stderr` the command line that does the same now, start nothing, and exit with status `2`.
 
 #### Scenario: The web interface
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: "and `uv tool install hmz-web`" -->
 - **GIVEN** no `hmz-web` on `PATH`
 - **WHEN** `hmz web --port 8080` is executed
@@ -800,7 +800,7 @@ WHEN invoked with `web`, `ctl`, `service`, or `connector` followed by anything b
 - **THEN** `stderr` names `hmz remote runners`, and the CLI exits with status `2`
 
 #### Scenario: A program that is not on PATH
-<!-- beyond the approved appendices: needs approval -->
+<!-- beyond the plan; approved with pull request 1827 -->
 - **GIVEN** the programs of this release, and no `hmz-daemon` on `PATH`
 - **WHEN** `hmz ctl stop` is executed
 - **THEN** `stderr` names `stop` after the absolute path of that `hmz-daemon`, and no daemon is stopped
