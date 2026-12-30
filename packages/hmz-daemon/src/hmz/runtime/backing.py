@@ -31,9 +31,10 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
+from hmz.model.verses import signed_out
 from hmz.places import machine
 from hmz.runtime.epic import BACKED, chatted, journal, note
-from hmz.runtime.exporting import MANIFEST, placed, plain, unpacked
+from hmz.runtime.exporting import MANIFEST, REDACTED, placed, plain, unpacked
 from hmz.runtime.settings import Settings
 
 if TYPE_CHECKING:
@@ -206,7 +207,7 @@ def listed(name: str) -> list[Stored]:
     target = _target(name)
     found: list[Stored] = []
     with _cloned(target) as at:
-        _fetches(at, target.branch)
+        _fetches(at, target)
         for manifest in at.glob(f"*/*/*/{MANIFEST}"):
             epic = manifest.parent
             key = epic.relative_to(at).as_posix()
@@ -271,7 +272,7 @@ def pulled(name: str, key: str) -> Path:
     ):
         raise ValueError(f"{key} is not <machine>/<workspace>/<epic>")
     with _cloned(target) as at:
-        _fetches(at, target.branch)
+        _fetches(at, target)
         epic = at.joinpath(*parts)
         if not _inside(at, epic) or not journal(epic).is_file():
             raise ValueError(f"{name} holds no epic at {key}")
@@ -385,7 +386,7 @@ def _commits(target: Target, epic: Path, why: str) -> None:
             _git(at, "config", "user.email", "hmz@localhost")
         into = where(epic)
         for tried in (False, True):
-            _fetches(at, target.branch)
+            _fetches(at, target)
             if not _inside(at, at / into):
                 raise ValueError(f"{into} is not a plain directory in the backup")
             shutil.rmtree(at / into, ignore_errors=True)
@@ -400,7 +401,8 @@ def _commits(target: Target, epic: Path, why: str) -> None:
                 return
             _git(at, "commit", "-q", "-m", f"Back up epic {epic.name} ({why})")
             try:
-                _git(at, "push", "-q", "origin", f"HEAD:refs/heads/{target.branch}")
+                onto = f"HEAD:refs/heads/{target.branch}"
+                _git(at, "push", "-q", "origin", onto, url=target.url)
             except OSError:
                 if tried:
                     raise
@@ -441,9 +443,10 @@ def _unbacked(journal: Path) -> None:
         )
 
 
-def _fetches(at: Path, branch: str) -> None:
+def _fetches(at: Path, target: Target) -> None:
     """Takes the clone to what the remote's branch holds, or to nothing where it has none."""
-    _git(at, "fetch", "-q", "--prune", "origin")
+    branch = target.branch
+    _git(at, "fetch", "-q", "--prune", "origin", url=target.url)
     there = f"refs/remotes/origin/{branch}"
     if not _git(at, "rev-parse", "-q", "--verify", there, checked=False).returncode:
         _git(at, "checkout", "-q", "-f", "-B", branch, there)
@@ -456,9 +459,11 @@ def _fetches(at: Path, branch: str) -> None:
 
 
 def _git(
-    at: Path, *said: str, checked: bool = True
+    at: Path, *said: str, checked: bool = True, url: str = ""
 ) -> subprocess.CompletedProcess[str]:
     """Runs one git command in a clone, never asking anybody anything.
+
+    One that asks the remote is told its `url`, as what signs in to it is not to be said.
 
     Raises:
       OSError: If git is not there, took too long, or -- where `checked` -- failed.
@@ -478,11 +483,12 @@ def _git(
         )
     except FileNotFoundError as gone:
         raise OSError("git is not installed here") from gone
-    except subprocess.TimeoutExpired as slow:
-        raise OSError(f"git {said[0]} took longer than {_PATIENCE:.0f}s") from slow
+    except subprocess.TimeoutExpired:
+        raise OSError(f"git {said[0]} took longer than {_PATIENCE:.0f}s") from None
     if checked and done.returncode:
         # Never with what was signed into a URL: what git says is shown to somebody.
-        raise OSError(plain(done.stderr.strip()) or f"git {said[0]} failed")
+        why = signed_out(done.stderr.strip(), url, *said, instead=REDACTED)
+        raise OSError(plain(why) or f"git {said[0]} failed")
     return done
 
 

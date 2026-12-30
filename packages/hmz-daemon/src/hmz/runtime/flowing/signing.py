@@ -14,6 +14,8 @@ import os
 import re
 import subprocess
 
+from hmz.model.verses import signed_out
+
 __all__ = ["QUIET", "failed", "is_github", "narrowed", "told", "unsigned"]
 
 #: What git is run with: never a prompt for a password nobody is there to type.
@@ -108,13 +110,15 @@ def unsigned(*, github: bool) -> str:
     )
 
 
-def failed(said: str, theirs: str) -> OSError:
+def failed(said: str, theirs: str, *asked: str) -> OSError:
     """What is raised where git failed: what it said, and what it was not given.
 
     Args:
       said: Why, as git says it.
       theirs: The URL somebody else than the user named the repository by, or "".
+      asked: The command, the URLs in it among its words: what signs in to one is not said.
     """
+    said = signed_out(said, theirs, *asked)
     return OSError(said + (unsigned(github=_signs(theirs)) if theirs else ""))
 
 

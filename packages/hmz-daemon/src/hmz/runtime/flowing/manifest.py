@@ -67,7 +67,7 @@ import zipfile
 import zlib
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING, Annotated, Any, Literal, NamedTuple, cast
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 from pydantic import (
     BaseModel,
@@ -79,7 +79,7 @@ from pydantic import (
     model_validator,
 )
 
-from hmz.model.verses import git_parts, inside
+from hmz.model.verses import git_parts, inside, plain, url_parts
 from hmz.places import MANIFEST as FILE
 
 if TYPE_CHECKING:
@@ -230,7 +230,7 @@ class Source(NamedTuple):
           ValueError: For a source that is not a path.
         """
         if self.kind != "path":
-            raise ValueError(f"{self.url!r} is not a path")
+            raise ValueError(f"{plain(self.url)!r} is not a path")
         written = Path(self.url).expanduser()
         return written if written.is_absolute() else base / written
 
@@ -250,26 +250,27 @@ def source(said: str, *, local: bool = False) -> Source:
         raise ValueError("a url is empty")
     if url.startswith("git+"):
         return Source("git", *git_parts(url))
-    scheme = urlsplit(url).scheme
-    if scheme in _WEB:
+    if url.partition(":")[0].lower() in _WEB:
         return _archive(url)
     if local and "://" not in url:
         return Source("path", url, None, "")
     shown = "git+<url>[@<ref>][#<dir>], an https:// archive" + (
         ", or a path" if local else ""
     )
-    raise ValueError(f"{said!r} is not {shown}")
+    raise ValueError(f"{plain(said)!r} is not {shown}")
 
 
 def _archive(said: str) -> Source:
     """Reads the URL of an archive on the web."""
-    split = urlsplit(said)
+    split = url_parts(said)
+    if split is None:
+        raise ValueError(f"{plain(said)!r} is not a URL")
     if not split.netloc:
-        raise ValueError(f"{said!r} names no host")
+        raise ValueError(f"{plain(said)!r} names no host")
     if split.fragment:
-        raise ValueError(f"{said!r}: an archive's URL has no #")
+        raise ValueError(f"{plain(said)!r}: an archive's URL has no #")
     if not archived(Path(unquote(split.path))):
-        raise ValueError(f"{said!r} is not an archive: {', '.join(ARCHIVES)}")
+        raise ValueError(f"{plain(said)!r} is not an archive: {', '.join(ARCHIVES)}")
     return Source("archive", said, None, "")
 
 
@@ -497,11 +498,8 @@ class Driver(BaseModel):
 
 
 def shown(dependency: str) -> str:
-    """What a driver depends on as it is shown: without what signs its URL.
-
-    That ends at the last `@` before the path, as a password may hold one.
-    """
-    return re.sub(r"//[^/]+@", "//***@", dependency)
+    """What a driver depends on as it is shown: without what signs its URL."""
+    return plain(dependency)
 
 
 class _Packaged(_Located):
@@ -527,7 +525,9 @@ class _Packaged(_Located):
                     f"{shown(one)!r} is no PEP 508 requirement: {said}"
                 ) from None
             if requirement.url:
-                url = urlsplit(requirement.url)
+                url = url_parts(requirement.url)
+                if url is None:
+                    raise ValueError(f"{shown(one)!r} is at what is not a URL")
                 if not url.scheme or not url.netloc or url.scheme.endswith("file"):
                     raise ValueError(f"{shown(one)!r} refers to a local dependency")
             held.append(one.strip())

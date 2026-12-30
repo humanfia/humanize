@@ -245,3 +245,16 @@ def test_packed_copies_what_roles_name_into_the_flow(tmp_path: Path, git: Git) -
 def test_packed_is_nothing_for_a_flow_naming_no_repository(tmp_path: Path) -> None:
     (tmp_path / "__init__.py").write_text("x = 1\n")
     assert packed(tmp_path) == {}
+
+
+def test_what_signs_in_to_a_repository_of_skills_is_not_shown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "hmz.runtime.flowing.skills.fetched",
+        lambda _: tmp_path,  # pyright: ignore[reportUnknownLambdaType]
+    )
+    with pytest.raises(OSError, match="holds no skill called 'z'") as failed:
+        brought("", ["https://me:TOKEN@h.test/r#z"])
+    assert "TOKEN" not in str(failed.value)
+    assert "TOKEN" not in str(cached("https://me:TOKEN@h.test/r"))

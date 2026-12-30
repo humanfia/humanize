@@ -16,10 +16,11 @@ from unittest import mock
 import pytest
 
 from hmz.flows import FlowNotFound
-from hmz.runtime.flowing import verses
+from hmz.runtime.flowing import skills, verses
 from hmz.runtime.flowing.loading import pinned
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
@@ -377,28 +378,85 @@ def test_what_signs_in_is_not_shown_where_git_takes_too_long(
     assert "TOKEN" not in _said(failed.value)
 
 
-@pytest.mark.parametrize("signed", ["me:TOKEN", "me:p%40TOKEN"])
-@pytest.mark.parametrize("theirs", [True, False])
-@pytest.mark.parametrize("rev", [None, "a" * 40])
-def test_what_signs_in_is_not_shown_out_of_what_git_and_its_ssh_say(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    rev: str | None,
-    signed: str,
-    *,
-    theirs: bool,
-) -> None:
+@pytest.fixture
+def refusing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """An ssh that signs nobody in, and says so as OpenSSH does: by no URL."""
     ssh = tmp_path / "ssh"
-    # As OpenSSH says it: the destination git gave it, which is no URL.
     ssh.write_text(
         "#!/bin/sh\n"
-        'for one; do case $one in *@h.test) echo "$one: Permission denied." >&2;; esac; done\n'
+        'for one; do case $one in *TOKEN*) echo "$one: Permission denied." >&2;; esac; done\n'
         "exit 255\n"
     )
     ssh.chmod(0o700)
     monkeypatch.setenv("GIT_SSH", str(ssh))
     monkeypatch.setenv("GIT_SSH_VARIANT", "ssh")
+
+
+#: As they are: the suite refuses both for a repository that is not on this machine, which the
+#: ssh here never reaches.
+_CLONE, _TAGS = verses.clone, verses.tags
+
+#: What signs a URL in over ssh, as git decodes it.
+_DECODED = ["me:TOKEN", "me:p%40TOKEN", "a%40b:TOKEN", ":TOKEN", "a%40b:p%20TOKEN"]
+
+
+@pytest.mark.usefixtures("refusing")
+@pytest.mark.parametrize("signed", _DECODED)
+@pytest.mark.parametrize("theirs", [True, False])
+@pytest.mark.parametrize("rev", [None, "a" * 40])
+def test_what_signs_in_is_not_shown_out_of_what_git_and_its_ssh_say(
+    rev: str | None, signed: str, *, theirs: bool
+) -> None:
     with pytest.raises(FlowNotFound) as failed:
         pinned(f"ssh://{signed}@h.test/r", rev, theirs=theirs)
-    assert "***@h.test: Permission denied." in str(failed.value)
+    assert ": ***@h.test: Permission denied." in str(failed.value)
     assert "TOKEN" not in _said(failed.value)
+
+
+@pytest.mark.usefixtures("refusing")
+def test_what_signs_in_is_not_shown_where_a_slash_in_it_ends_the_host() -> None:
+    with pytest.raises(FlowNotFound) as failed:
+        pinned("ssh://me:TOKEN%2Fx@h.test/r", None)
+    assert ": ***: Permission denied." in str(failed.value)
+    assert "TOKEN" not in _said(failed.value)
+
+
+@pytest.mark.usefixtures("refusing")
+@pytest.mark.parametrize("signed", _DECODED)
+@pytest.mark.parametrize(
+    "asks",
+    [
+        lambda url, _: _TAGS(url),
+        lambda url, _: _TAGS(url, theirs=True),
+        lambda url, at: _CLONE(url, at / "c"),
+        lambda url, at: _CLONE(url, at / "c", "a" * 40, theirs=True),
+        lambda url, at: verses.refresh(at, "v1", url=url),
+        lambda url, _: skills.fetched(url),
+    ],
+    ids=["tags", "their tags", "clone", "commit", "refresh", "skills"],
+)
+def test_what_signs_in_is_not_shown_of_a_flowverse_or_skills_not_fetched(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    asks: Callable[[str, Path], object],
+    signed: str,
+) -> None:
+    monkeypatch.setattr(verses, "clone", _CLONE)
+    Repository(tmp_path / "at")
+    with pytest.raises(OSError, match=r"\*\*\*@h.test: Permission denied.") as failed:
+        asks(f"ssh://{signed}@h.test/r", tmp_path / "at")
+    assert "TOKEN" not in _said(failed.value)
+
+
+def test_what_signs_in_is_not_shown_where_git_takes_too_long_with_a_flowverse(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def runs(command: list[str], **_: Any) -> None:
+        raise subprocess.TimeoutExpired(command, 120)
+
+    monkeypatch.setattr(subprocess, "run", runs)
+    with pytest.raises(OSError, match="took longer than") as asked:
+        _TAGS("https://me:TOKEN@h.test/r")
+    with pytest.raises(OSError, match="took longer than") as cloned:
+        _CLONE("https://me:TOKEN@h.test/r", tmp_path / "c")
+    assert "TOKEN" not in _said(asked.value) + _said(cloned.value)

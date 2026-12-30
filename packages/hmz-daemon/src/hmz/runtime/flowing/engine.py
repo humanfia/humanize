@@ -66,6 +66,7 @@ from hmz.flows import (
 )
 from hmz.flows import engine as flows_engine
 from hmz.model.budget import Counting, Strictness, api_part
+from hmz.model.verses import plain
 from hmz.runtime import artifacts
 
 from .declaring import (
@@ -864,7 +865,7 @@ def _skills_for(flow: FlowImpl, role: AgentRole) -> dict[str, tuple[Skill, ...]]
         one = own.get(said)
         if one is None:
             raise FlowDefinitionError(
-                f"{flow.ref}: {role.name!r} names the skill {said!r}, and "
+                f"{flow.ref}: {role.name!r} names the skill {plain(said)!r}, and "
                 f"{root / 'skills' if root else 'a flow that is one file'} has none of it"
             )
         skills[said] = (Skill(one.name, one.at),)

@@ -124,7 +124,7 @@ def brought(at: Path | str, declared: Iterable[str] = ()) -> list[Loaded]:
             # hour in -- and it names what the repository does hold, since the answer is
             # usually one of them.
             raise OSError(
-                f"{url.strip()} holds no skill called {wanted!r}"
+                f"{plain(url.strip())} holds no skill called {wanted!r}"
                 + (
                     f"; it holds {', '.join(one.name for one in inside)}"
                     if inside
@@ -264,7 +264,7 @@ def cached(url: str) -> Path:
       unique: `acme/skills` on one host and `acme/skills` on another are two repositories,
       and one directory for both is a flow silently working by somebody else's skills.
     """
-    said = PurePosixPath(url.rstrip("/"))
+    said = PurePosixPath(plain(url.rstrip("/")))
     name = said.name.removesuffix(".git") or "skills"
     whose = said.parent.name
     # Kept to what a directory name may be, since a URL holds whatever somebody put in it.
@@ -296,7 +296,7 @@ def fetched(url: str) -> Path:
     from .verses import clone, refresh
 
     if url.startswith("-"):
-        raise OSError(f"{url} is an option of git, not a repository of skills")
+        raise OSError(f"{plain(url)} is an option of git, not a repository of skills")
     at = cached(url)
     if (at / ".git").exists():
         try:

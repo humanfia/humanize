@@ -663,6 +663,13 @@ def test_what_signs_in_to_a_repository_is_not_shown_where_it_holds_no_such_flow(
         "git+https://me:TOKEN@h.test/",
         "git+https://me:TOKEN@h.test/r#my flow",
         "git+https://me:p@TOKEN@h.test/r#my flow",
+        "git+https://me:TOKEN#p@h.test/r",
+        "git+https://TOKEN#p@h.test/r",
+        "git+https://me:TOKEN/p@h.test/r",
+        "git+https://me:TOKEN\u2100@h.test/r",
+        "https://me:TOKEN@h.test/r",
+        "https://me:TOKEN@h.test/r:a b",
+        "https://me:TOKEN@h.test/r#flow",
     ],
 )
 def test_what_signs_in_to_a_repository_is_not_shown_of_a_ref_written_wrong(

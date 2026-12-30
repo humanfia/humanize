@@ -54,7 +54,6 @@ from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import unquote, urlsplit
 
 from hmz.flows import (
     FlowDefinitionError,
@@ -63,7 +62,7 @@ from hmz.flows import (
     FlowNotFound,
     FlowRefError,
 )
-from hmz.model.verses import AT, plain, split
+from hmz.model.verses import AT, plain, split, url_parts
 
 from .engine import FlowImpl, current
 from .finding import ENTRY, placed
@@ -142,7 +141,8 @@ class Ref:
         self.sub = sub
 
     def __repr__(self) -> str:
-        return f"Ref(url={self.url!r}, rev={self.rev!r}, where={self.where!r}, sub={self.sub!r})"
+        url = None if self.url is None else plain(self.url)
+        return f"Ref(url={url!r}, rev={self.rev!r}, where={self.where!r}, sub={self.sub!r})"
 
 
 def parse(ref: str) -> Ref:
@@ -153,20 +153,20 @@ def parse(ref: str) -> Ref:
         which is what a path written without the `./` before it is.
     """
     if not isinstance(ref, str) or not ref.strip():  # pyright: ignore[reportUnnecessaryIsInstance]
-        raise FlowRefError(f"{ref!r} is not a flow ref")
+        raise FlowRefError(f"{plain(str(ref))!r} is not a flow ref")
     said = ref.strip()
     if "#" in said or said.startswith("git+"):
         return _vcs(said)
     if said.startswith(":"):
         sub = said[1:]
         if not NAME.match(sub):
-            raise FlowRefError(f"{ref!r}: {sub!r} is not an entry point's key")
+            raise FlowRefError(f"{plain(ref)!r}: {sub!r} is not an entry point's key")
         return Ref(None, None, "", sub)
     where, colon, sub = said.rpartition(":")
     if not colon or "/" in sub or os.sep in sub:
         where, sub = said, ""
     elif not where or not NAME.match(sub):
-        raise FlowRefError(f"{ref!r} is not <flow>:<key>")
+        raise FlowRefError(f"{plain(ref)!r} is not <flow>:<key>")
     if not pathed(where):
         try:
             split(where)
@@ -196,11 +196,13 @@ def _vcs(said: str) -> Ref:
             url, where = head, ""
         else:
             colon, sub, where = "", "", ""
-    split_ = urlsplit(url)
-    if split_.scheme not in _SCHEMES or not (split_.netloc or split_.scheme == "file"):
-        raise FlowRefError(
-            f"{plain(said)!r}: {plain(url)!r} is not a URL git can fetch"
-        )
+    split_ = url_parts(url)
+    if (
+        split_ is None
+        or split_.scheme not in _SCHEMES
+        or not (split_.netloc or split_.scheme == "file")
+    ):
+        raise FlowRefError(f"{plain(said)!r} is not a URL git can fetch")
     # The first `@` inside a part of the path ends the repository, so a rev after it may hold
     # a `/`, as a branch `feat/x` does; an `@` that starts a part, as `@scope` does, is the
     # path's.
@@ -211,7 +213,7 @@ def _vcs(said: str) -> Ref:
         else (split_.path, "")
     )
     if not path.strip("/"):
-        raise FlowRefError(f"{plain(said)!r}: {plain(url)!r} names no repository")
+        raise FlowRefError(f"{plain(said)!r} names no repository")
     where = where.strip("/")
     parts = where.split("/") if where else []
     if any(not NAME.match(one) or one.startswith(".") for one in parts) or (
@@ -1303,23 +1305,9 @@ def _asked(*said: str, theirs: str = "") -> str:
         # Raised from nothing: what ran out of time says its whole command, the URL with it.
         raise OSError(f"git {said[0]} took longer than {_PATIENCE:.0f}s") from None
     if done.returncode != 0:
-        why = _signed_out(done.stderr.strip(), said)
-        raise failed(why or f"git {said[0]} failed", theirs)
+        raise failed(done.stderr.strip() or f"git {said[0]} failed", theirs, *said)
     # Only the line's end: a ref's name may end in what Python takes for space.
     return done.stdout.strip("\n")
-
-
-def _signed_out(why: str, said: Sequence[str]) -> str:
-    """What git said, without what signs in to the repositories its command names.
-
-    Neither in a URL nor before a host alone, as ssh says where it was going: `<user>@<host>`,
-    the user as git reads it out of the URL.
-    """
-    for word in said:
-        signs = urlsplit(word).netloc.rpartition("@")[0] if "://" in word else ""
-        for one in filter(None, (signs, unquote(signs))):
-            why = why.replace(f"{one}@", "***@")
-    return plain(why)
 
 
 def modules() -> Iterator[FlowModule]:

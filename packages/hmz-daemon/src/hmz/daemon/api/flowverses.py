@@ -105,7 +105,7 @@ def _installed(one: Any) -> dict[str, Any]:
         "commit": one.commit,
         "url": plain(one.url),
         "path": one.path,
-        "skills": {url: list(names) for url, names in one.skills.items()},
+        "skills": {plain(url): list(names) for url, names in one.skills.items()},
     }
 
 
