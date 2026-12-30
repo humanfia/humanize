@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sys
 import types
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -110,3 +111,30 @@ def test_web_rejects_invalid_allow_host_as_usage_error(
     assert exited.value.code == 2
     assert "argument --allow-host" in capsys.readouterr().err
     assert not calls
+
+
+def test_web_offers_the_workspace_named_and_serves_no_other_controller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """hmz-web(1): `-w` is offered first, and this machine's controller stands in for none."""
+    here: list[Path] = []
+    fake, _ = _fake_page()
+
+    def serve(**_: Any) -> None:
+        here.append(Path.cwd())
+
+    fake.serve = serve
+    monkeypatch.setitem(sys.modules, "hmz.web", fake)
+    monkeypatch.chdir(tmp_path)
+    asked = tmp_path / "asked"
+    asked.mkdir()
+    assert web(["--no-open", "-w", "asked", "-t", "local"]) == 0
+    assert here == [asked]
+
+    assert web(["--no-open", "-w", str(tmp_path / "nosuch")]) == 1
+    assert "nosuch" in capsys.readouterr().err
+    assert web(["--no-open", "-t", "lab"]) == 1
+    said = capsys.readouterr()
+    assert said.out == ""
+    assert said.err.startswith("hmz web: lab is not served from here")
+    assert here == [asked]

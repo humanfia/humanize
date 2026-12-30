@@ -172,11 +172,13 @@ def web(argv: list[str]) -> int:
       argv: What followed the command name.
 
     Returns:
-      Zero once it has been stopped; four if `hmz-web` is not installed; one on runtime error.
+      Zero once it has been stopped; four if `hmz-web` is not installed; one on runtime error, and
+      for the controller of another machine.
     """
     import argparse
 
-    from .tree import missing_plugin
+    from . import enters
+    from .tree import REFUSED, missing_plugin
 
     parser = argparse.ArgumentParser(
         prog="hmz web",
@@ -229,14 +231,14 @@ def web(argv: list[str]) -> int:
         "--target",
         default="",
         metavar="NAME",
-        help="controller target to serve (`local` by default)",
+        help="controller target to serve: `local`, the only one served so far",
     )
     parser.add_argument(
         "-w",
         "--workspace",
         default=None,
         metavar="DIR",
-        help="workspace directory to focus",
+        help="workspace directory offered first (the current directory by default)",
     )
     parser.add_argument(
         "--no-color",
@@ -273,6 +275,21 @@ def web(argv: list[str]) -> int:
                 f"argument --allow-host: {said} is not a host: "
                 "<host>[:<port>] or [<ipv6>][:<port>]"
             )
+
+    from hmz.reach.daemons import LOCAL
+
+    if line.target not in ("", LOCAL):
+        # Never this machine's in its place: what is started there would run here.
+        print(
+            f"hmz web: {line.target} is not served from here, only this machine's "
+            f"controller: add {line.target} to the daemons in the page, or run `hmz web` "
+            "on that machine",
+            file=sys.stderr,
+        )
+        return REFUSED
+    if line.workspace is not None and (why := enters(line.workspace)) is not None:
+        print(f"hmz web: {why}", file=sys.stderr)
+        return REFUSED
 
     import webbrowser
 

@@ -32,7 +32,7 @@ This starts the daemon if none is running, prints the page address, and opens it
 
 `hmz web` opens a browser only on macOS or on Linux with a desktop. Over SSH, it only prints the address.
 
-The folder where you run `hmz web` is the folder offered first for new chats and epics.
+The folder where you run `hmz web`, or the one you give with `-w`, is the folder offered first for new chats and epics.
 
 ### Sign in with the key
 

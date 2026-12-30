@@ -627,7 +627,15 @@ _WENT = "the daemon went away"
 
 
 class _Failed(Exception):  # noqa: N818 -- the sentence a daemon's state says
-    """Reaching a daemon went wrong, as its state says it."""
+    """Reaching a daemon went wrong, as its state says it.
+
+    Attributes:
+      status: The error code the daemon refused hello with, or 503 where none did.
+    """
+
+    def __init__(self, sentence: str, status: int = 503) -> None:
+        super().__init__(sentence)
+        self.status = status
 
 
 def _here_version() -> str:
@@ -731,7 +739,7 @@ class _Session:
             self.said = hello(self.peer, here, kind, timeout=left, newest=newest)
         except RpcError as why:
             self.peer.close()
-            raise _Failed(why.message) from why
+            raise _Failed(why.message, why.code) from why
         except Closed as why:
             # What the carrier said as it ended, which an error of the system's is not.
             said = why.__cause__
@@ -1083,6 +1091,8 @@ class _Remote:
         self._where = name
         self.state = IDLE
         self.detail = ""
+        #: The error code it last failed with: 503 where no daemon refused.
+        self.status = 503
         self.there = ""
         self.entry: dict[str, Any] | None = None
         self.session: _Session | None = None
@@ -1164,7 +1174,9 @@ class _Remote:
                 self._ends()
                 if self._closed.is_set():
                     break
-                self._says(FAILED, str(why) or type(why).__name__)
+                with self._changed:
+                    self.status = why.status if isinstance(why, _Failed) else 503
+                    self._says(FAILED, str(why) or type(why).__name__)
                 if self._declined:
                     # Not again by itself: when the user next asks to connect (3.8.3.9).
                     self._again.wait()
@@ -1632,4 +1644,6 @@ class Remotes:
             )
             if held.state == UP:
                 return held
-            raise Unreached(held.detail or f"{name} is not reached yet.", held.seen())
+            status = held.status if held.state == FAILED else 503
+            why = held.detail or f"{name} is not reached yet."
+            raise Unreached(why, held.seen(), status)
