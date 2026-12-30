@@ -60,8 +60,9 @@ def version() -> str:
         said = importlib.metadata.version(f"hmz-{__name__.split('.')[1]}")
     except importlib.metadata.PackageNotFoundError:
         return _UNRELEASED
-    # Python's own way of writing a beta, `0.6.0b1`, is the one place the two differ.
-    return re.sub(r"b(\d+)$", r"-beta.\1", said)
+    # Python's own way of writing a pre-release, `0.6.0a1` or `0.6.0b1`, is where the two differ.
+    said = re.sub(r"(?<=\d)a(?=\d+$)", "-alpha.", said)
+    return re.sub(r"(?<=\d)b(?=\d+$)", "-beta.", said)
 
 
 def programs() -> Path:
