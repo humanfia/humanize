@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = [
+    "hmz-sdk",
     "cryptography>=49",
     "pydantic>=2.13.5",
     "pyfiglet>=1.0",

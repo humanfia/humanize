@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from tests.support.core.copies import CLIENTS, copies
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -399,6 +401,14 @@ class Unit:
     """The functions of these files whose scripts are another unit's."""
 
 
+def _reaching(client: str) -> tuple[str, ...]:
+    """The sources of a client, and of the SDK those it reaches a machine by with none its own."""
+    own = f"packages/{CLIENTS[client]}/src/**/*.py"
+    if client in copies("reach/ssh"):
+        return (own,)
+    return (own, "packages/hmz-sdk-python/src/hmz/sdk/_internal/reach/*.py")
+
+
 #: What the carrier of a route gives its script, of which four units have the same.
 _REACH = {
     "$shell": "${SHELL}",
@@ -414,13 +424,13 @@ _DRIVERS = "packages/hmz-drivers/src/hmz"
 UNITS = {
     "cli": Unit(
         "INV-CLI-005",
-        ("packages/hmz-cli/src/**/*.py",),
+        _reaching("cli"),
         # The login service is `hmz serve`, whose words follow the script.
         {**_REACH, "$0": "hmz", "{command}": ""},
     ),
-    "tui": Unit("INV-TUI-002", ("packages/hmz-tui/src/**/*.py",), _REACH),
-    "web": Unit("INV-WEB-003", ("packages/hmz-web/src/**/*.py",), _REACH),
-    "sdk": Unit("INV-SDK-001", ("packages/hmz-sdk-python/src/**/*.py",), _REACH),
+    "tui": Unit("INV-TUI-002", _reaching("tui"), _REACH),
+    "web": Unit("INV-WEB-003", _reaching("web"), _REACH),
+    "sdk": Unit("INV-SDK-001", _reaching("sdk"), _REACH),
     "daemon": Unit(
         "INV-DAEMON-001",
         ("packages/hmz-daemon/src/**/*.sh", "packages/hmz-daemon/src/**/*.rs"),

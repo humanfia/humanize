@@ -7,7 +7,9 @@ import pytest
 import hmz.sdk
 import hmz.sdk._internal.model as _hmz_model
 import hmz.sdk._internal.model.asks as _hmz_model_asks
+import hmz.sdk._internal.reach.routes as _hmz_reach_routes
 import hmz.sdk.accounts
+import hmz.sdk.client
 import hmz.sdk.envdrivers
 import hmz.sdk.epics
 import hmz.sdk.flows
@@ -22,12 +24,15 @@ import hmz.sdk.runtimes
     [
         ("Accounts", hmz.sdk.accounts),
         ("Ask", _hmz_model_asks),
+        ("Client", hmz.sdk.client),
         ("Epics", hmz.sdk.epics),
         ("NousBook", hmz.sdk.nous),
         ("Flows", hmz.sdk.flows),
         ("Flowverses", hmz.sdk.flows),
         ("Hmz", hmz.sdk.running),
         ("Refused", _hmz_model),
+        ("Remotes", hmz.sdk.client),
+        ("Route", _hmz_reach_routes),
         ("Run", hmz.sdk.running),
         ("Runtimes", hmz.sdk.runtimes),
         ("EnvDrivers", hmz.sdk.envdrivers),
@@ -38,10 +43,11 @@ def test_each_name_is_the_object_its_layer_holds(name: str, layer: object) -> No
     assert getattr(hmz.sdk, name) is getattr(layer, name)
 
 
-def test_all_is_exactly_the_thirteen_names() -> None:
+def test_all_is_exactly_the_sixteen_names() -> None:
     assert hmz.sdk.__all__ == [
         "Accounts",
         "Ask",
+        "Client",
         "EnvDrivers",
         "Epics",
         "Flows",
@@ -51,6 +57,8 @@ def test_all_is_exactly_the_thirteen_names() -> None:
         "Machines",
         "NousBook",
         "Refused",
+        "Remotes",
+        "Route",
         "Run",
         "Runtimes",
     ]
@@ -73,7 +81,9 @@ def test_the_sdk_has_no_daemon_or_runtime_references() -> None:
         for line in path.read_text("utf-8").splitlines():
             # Neither imported, named to be started, nor pointed at from a docstring.
             assert "hmz.runtime" not in line, f"{path}: {line}"
-            assert "hmz.daemon" not in line, f"{path}: {line}"
+            # What macOS calls the daemon's login service is no module.
+            said = line.replace("ai.humanfia.hmz.daemon.plist", "")
+            assert "hmz.daemon" not in said, f"{path}: {line}"
 
 
 def test_the_sdk_offers_no_host() -> None:
@@ -101,7 +111,6 @@ def test_from_import_takes_every_name() -> None:
         "_WRITTEN_NOT",
         "daemons_",
         "Host",
-        "Client",
         "Daemons",
         "Daemon",
         "Link",

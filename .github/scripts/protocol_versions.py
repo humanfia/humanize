@@ -79,17 +79,17 @@ PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
                 "packages/hmz-sdk-python/src/hmz/sdk/_internal/rpc/hello.py",
                 _around('PROTOCOL = "', '"', line=True),
             ),
-            Stated(
-                "packages/hmz-cli/src/hmz/cli/_internal/rpc/hello.py",
-                _around('PROTOCOL = "', '"', line=True),
-            ),
-            Stated(
-                "packages/hmz-tui/src/hmz/tui/_internal/rpc/hello.py",
-                _around('PROTOCOL = "', '"', line=True),
-            ),
-            Stated(
-                "packages/hmz-web/src/hmz/web/_internal/rpc/hello.py",
-                _around('PROTOCOL = "', '"', line=True),
+            # A client without a copy of its own says the SDK's.
+            *(
+                Stated(path, _around('PROTOCOL = "', '"', line=True))
+                for client in ("cli", "tui", "web")
+                if (
+                    ROOT
+                    / (
+                        path
+                        := f"packages/hmz-{client}/src/hmz/{client}/_internal/rpc/hello.py"
+                    )
+                ).is_file()
             ),
             Stated(
                 "protocol/daemon/openrpc.json",

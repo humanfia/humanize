@@ -79,15 +79,17 @@ ALLOWED: dict[str, set[str]] = {
     "hmz.drivers._internal": {"hmz.coganchor.types", "hmz.flows"},
     # What a flow imports (`hmz-flowrt`): nothing outside `hmz.flows`.
     "hmz.flows": set(),
-    # Standalone TUI: owns its own `_internal` helpers and imports nothing from any other package.
-    "hmz.tui": set(),
+    # The terminal interface: a client of the daemon through the public `hmz.sdk` API, plus its
+    # own private `_internal` helpers.
+    "hmz.tui": {"hmz.sdk"},
     # The command line: a client of the daemon through the public `hmz.sdk` API, plus its own
     # private `_internal` helpers.
     "hmz.cli": {"hmz.sdk"},
     # Standalone SDK (`hmz-sdk`): zero dependency on `hmz-flowrt` or any other `hmz-*` package.
     "hmz.sdk": set(),
-    # Standalone Web bridge (`hmz-web`): owns its own `_internal` helpers and static frontend.
-    "hmz.web": set(),
+    # The web bridge (`hmz-web`): a client of the daemon through the public `hmz.sdk` API, plus
+    # its own `_internal` helpers and the page it serves.
+    "hmz.web": {"hmz.sdk"},
 }
 
 #: The independent distributions `hmz` is split into, each owning disjoint layers.
@@ -113,6 +115,8 @@ SPLIT: dict[str, tuple[str, ...]] = {
 DEPENDS: dict[str, frozenset[str]] = {
     "drivers": frozenset({"flowrt", "coganchor"}),
     "cli": frozenset({"sdk"}),
+    "tui": frozenset({"sdk"}),
+    "web": frozenset({"sdk"}),
 }
 
 #: The hand-offs across the split: each the module that makes it and the module it reaches, by

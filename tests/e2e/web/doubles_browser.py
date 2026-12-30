@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import psutil
 
-from hmz.web._internal import where
+from hmz.sdk._internal import where
 from tests.support.doubles_web import PATIENCE
 from tests.support.homes import places, rehome
 from tests.support.records import JOURNAL
@@ -653,7 +653,7 @@ def backed_up_elsewhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
 
     import tomlkit
 
-    from hmz.web._internal.places import config
+    from hmz.sdk._internal.places import config
     from tests.support.doubles_core import AGENT, hmz_run
     from tests.support.records import every
 

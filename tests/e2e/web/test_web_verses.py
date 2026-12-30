@@ -18,8 +18,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-from hmz.web._internal.places import data
-from hmz.web._internal.rpc import RpcError
+from hmz.sdk._internal.places import data
+from hmz.sdk._internal.rpc import RpcError
 from tests.e2e.web.doubles_browser import ENGINES, Wire, go, opened
 from tests.support.doubles_core import install
 from tests.support.doubles_web import Browser, Session, served

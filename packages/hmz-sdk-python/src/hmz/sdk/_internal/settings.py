@@ -275,7 +275,9 @@ def at(*key: str) -> object:
     return cast("object", held)
 
 
-def changes(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+def changes(
+    change: Callable[[dict[str, Any]], None], *, alone: bool = False
+) -> dict[str, Any]:
     """Makes one change to the file, and to nothing else in it.
 
     Two writers are alive at once wherever a menu writes a setting while the interface goes
@@ -296,19 +298,23 @@ def changes(change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
     Args:
       change: What to do to a reading of the file, in place. A part it sets to None is
         taken out, TOML having no null.
+      alone: Whether it is not made while another writer still holds the lock once it was
+        waited for; else it is made all the same.
 
     Returns:
       What the file holds now.
 
     Raises:
-      OSError: If it cannot be read, or written.
+      OSError: If it cannot be read, or written; or, `alone`, another writer holds the lock.
       ValueError: If the change left something TOML cannot hold.
     """
     import tomlkit
     from tomlkit.exceptions import TOMLKitError
 
     at = where()
-    with locked(at):
+    with locked(at) as had:
+        if alone and not had:
+            raise OSError(f"{at} is being written by another program")
         kept = tomlkit.document()
         try:
             kept = tomlkit.parse(at.read_text(encoding="utf-8"))

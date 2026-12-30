@@ -9,17 +9,26 @@ distribution, and is where the SDK's fakes are the daemon's own objects.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
+import signal
 import subprocess
 import sys
+from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
+from hmz.sdk._internal import where
 from tests.integration.test_core_layering import SPLIT
+from tests.support.core.copies import copies
 from tests.support.doubles_core import install, write_flow
+from tests.support.doubles_ssh import Host, faked, written
 
 if TYPE_CHECKING:
-    import pytest
+    from collections.abc import Iterator
 
 #: The distributions a client install provides.
 CLIENTS = ("cli", "sdk")
@@ -104,13 +113,14 @@ COMMAND_LINE = (
     REFUSING
     + """
 import contextlib
+import importlib
 import io
 import subprocess
 
 from hmz.cli import main
-from hmz.cli._internal.reach import daemon as _daemon_bin
 
-_daemon_bin.found = lambda: None
+for finding in json.loads(sys.argv[2]):
+    importlib.import_module(finding).found = lambda: None
 
 ran = []
 
@@ -175,6 +185,37 @@ print(json.dumps({"status": status, "told": told.getvalue(), "asked": asked}))
 """
 )
 
+#: A program with `hmz-sdk` and no other package of Humanize: what `Client.named` reaches of
+#: `argv[2]`, which other package it asked for, by module or by distribution, and what it said.
+_ALONE = (
+    REFUSING
+    + """
+import importlib.metadata
+
+found = importlib.metadata.Distribution.from_name.__func__
+
+
+def alone(cls, name):
+    if name.startswith("hmz") and name != "hmz-sdk":
+        asked.append(name)
+        raise importlib.metadata.PackageNotFoundError(name)
+    return found(cls, name)
+
+
+importlib.metadata.Distribution.from_name = classmethod(alone)
+
+from hmz.sdk import Client
+
+with Client.named(sys.argv[2]) as client:
+    print(json.dumps({
+        "hosts": client.call("hosts.list"),
+        "version": client.version,
+        "standing": client.standing,
+        "asked": asked,
+    }))
+"""
+)
+
 #: A flow no agent or environment is needed for, which answers with its task.
 PLAIN = """
 from hmz.flows import AgentCollection, EnvCollection, FlowParams, flow
@@ -212,6 +253,7 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
     assert said["names"] == [
         "Accounts",
         "Ask",
+        "Client",
         "EnvDrivers",
         "Epics",
         "Flows",
@@ -221,6 +263,8 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
         "Machines",
         "NousBook",
         "Refused",
+        "Remotes",
+        "Route",
         "Run",
         "Runtimes",
     ]
@@ -241,7 +285,12 @@ def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
     else:
         service = Path.home() / ".config/systemd/user/hmz-daemon.service"
         asked_the_manager = [["systemctl", "--user", "show-environment"]]
-    said = _said(COMMAND_LINE, json.dumps(ABSENT))
+    # Whichever copy the command line looks for the daemon with.
+    finding = [
+        f"hmz.{client}._internal.reach.daemon"
+        for client in copies("reach/daemon", *CLIENTS)
+    ]
+    said = _said(COMMAND_LINE, json.dumps(ABSENT), json.dumps(finding))
 
     # Bare `hmz` and each command's `--help` ask for nothing missing.
     for line in (
@@ -281,3 +330,40 @@ def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
         [],
     ]
     assert said["ran"] == asked_the_manager
+
+
+@pytest.fixture
+def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
+    """Another machine, `box`, over `ssh`: this one, under a home of its own."""
+    found = faked(tmp_path, monkeypatch)
+    written({"name": "box", "routes": ["ssh://me@box.example"]})
+    yield found
+    # Its daemon, which outlives its client.
+    pid = where.held(found.tmp / f"hmz-{os.getuid()}").get("pid")
+    if isinstance(pid, int):
+        with contextlib.suppress(OSError):
+            os.kill(pid, signal.SIGTERM)
+
+
+def test_the_sdk_alone_reaches_a_daemon_over_ssh(host: Host) -> None:
+    """REQ-SDK-003: with no other package of Humanize, `Client.named` answers calls."""
+    absent = sorted(
+        root for part, roots in SPLIT.items() if part != "sdk" for root in roots
+    )
+    ran = subprocess.run(
+        [sys.executable, "-c", _ALONE, json.dumps(absent), "box"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert ran.returncode == 0, ran.stderr
+    said = json.loads(ran.stdout)
+    assert said == {
+        "hosts": said["hosts"],
+        "version": version("hmz-sdk"),
+        "standing": "",
+        "asked": [],
+    }
+    assert "hmz connector stdio" in host.told()[-1][-1]

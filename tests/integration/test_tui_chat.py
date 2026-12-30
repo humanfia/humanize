@@ -22,9 +22,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.sdk._internal.model.agents import Runs
 from hmz.sdk.client import Client
 from hmz.tui import Humanize
-from hmz.tui._internal.model.agents import Runs
 from hmz.tui._internal.model.epics import Ran
 from hmz.tui._internal.places import config
 from hmz.tui._internal.reach import local

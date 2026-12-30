@@ -185,8 +185,8 @@ edit `ALLOWED` and this table together.
 | `harnessdrivers.builtin` | hmz's own harness drivers, each a package under `harnessdrivers/builtin/<module>/` found and loaded as any other is: `acp`, `agy`, `claude`, `codex`, `cursor_agent`, `devin`, `dsh`, `grok`, `kimi`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | `drivers._internal`, `harnessdrivers` |
 | `sdk` | the Python SDK: a client of a daemon over JSON-RPC | nothing |
 | `cli` | every command, each parsing its line and handing it on | `sdk` |
-| `tui` | the terminal interface (`hmz tui`) | nothing |
-| `web` | the page server (`hmz web`): serves `src/hmz/web/static/` (`site.py`) and bridges `/rpc` and `/dial` to daemons (`bridge.py`) | nothing |
+| `tui` | the terminal interface (`hmz tui`) | `sdk` |
+| `web` | the page server (`hmz web`): serves `src/hmz/web/static/` (`site.py`) and bridges `/rpc` and `/dial` to daemons (`bridge.py`) | `sdk` |
 
 Naming a layer covers every module inside it, and a module's layer is the longest one it is
 under. A distribution keeps its private helpers in `hmz.<package>._internal`, which no other
@@ -232,7 +232,8 @@ run on, `hmz-drivers` and `hmz-flowrt`. Its extras are `tui`, `web`, `dsh`, `kim
 `all`; `dsh`, `kimi` and `litellm` are what the driver of that harness needs, declared by
 `hmz-drivers` and handed on by `hmz`. `SPLIT` and `DEPENDS` in
 `tests/integration/test_core_layering.py` hold which distribution may import which:
-`hmz-drivers` imports `hmz-flowrt`, `hmz-cli` imports `hmz-sdk`, and no other imports any. They hold
+`hmz-drivers` imports `hmz-flowrt`, `hmz-cli`, `hmz-tui` and `hmz-web` import `hmz-sdk`, and no
+other imports any. They hold
 `hmz.coganchor`, which is in `hmz-drivers`, apart from the rest of it: it imports nothing else of
 `hmz`. A command whose package is not installed exits `4` and says what to install.
 

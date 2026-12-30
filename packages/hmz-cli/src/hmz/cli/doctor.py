@@ -330,7 +330,7 @@ def _check_controller(target: str) -> list[Check]:
         client = (
             Client.local(kind="cli")
             if target == "local"
-            else Client.named(target, kind="cli", replace=False)
+            else Client.named(target, kind="cli", update=False)
         )
     except LookupError:
         return unasked(f"unknown target {target}")

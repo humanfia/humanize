@@ -26,7 +26,7 @@ import re
 import subprocess
 import threading
 import time
-from typing import TYPE_CHECKING, Any, ClassVar, Self, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Self, cast
 
 from hmz.sdk._internal.model import Refused
 
@@ -36,6 +36,7 @@ if TYPE_CHECKING:
 
     from hmz.sdk._internal.reach import Route
     from hmz.sdk._internal.rpc import Call, Kind, Pipe
+    from hmz.sdk.client import Remotes as Reaching
 
 __all__ = [
     "ASKING",
@@ -513,24 +514,22 @@ class Daemons:
 
     def remotes(
         self,
-        version: str | None = None,
         *,
         install: bool | None = False,
-        replace: bool = True,
-        kind: Kind = "sdk",
-    ) -> Remotes:
+        update: bool = True,
+        kind: Literal["sdk", "cli", "tui", "web"] = "sdk",
+    ) -> Reaching:
         """Every daemon written down, each reached as it is first asked for, until closed.
 
         Args:
-          version: The version of `hmz` installed over `ssh` where another is found;
-            this one's by default.
           install: What is done where no `hmz` is found there: `False` installs nothing,
-            `True` installs unasked, and `None` has the daemon `asking` until
-            :meth:`Remotes.answer` answers it.
-          replace: Whether an `hmz` of another version there is replaced.
+            `True` installs unasked, and `None` has the daemon `asking` until it is answered.
+          update: Whether an `hmz` of another version there is replaced.
           kind: What whoever reaches them is, as each session's `session.hello` says it.
         """
-        return Remotes(version, install=install, replace=replace, kind=kind)
+        from hmz.sdk.client import Remotes as Reaching
+
+        return Reaching(install=install, update=update, kind=kind)
 
 
 #: The release of uv fetched onto a host that has none, through astral's installer for it:
@@ -638,10 +637,10 @@ class _Failed(Exception):  # noqa: N818 -- the sentence a daemon's state says
 
 
 def _here_version() -> str:
-    """This Humanize's version, as PyPI has it."""
+    """This Humanize's version, as PyPI has it: the SDK's own, which may be all there is here."""
     from importlib.metadata import version
 
-    return version("hmz")
+    return version("hmz-sdk")
 
 
 def _entry(name: str) -> dict[str, Any] | None:
@@ -705,6 +704,7 @@ class _Session:
         kind: Kind = "sdk",
         until: float | None = None,
         newest: bool = False,
+        seconds: float | None = None,
     ) -> None:
         """Opens the session over a carrier secured.
 
@@ -718,6 +718,7 @@ class _Session:
           until: When, on the monotonic clock, the 30 seconds its carrier was started with
             end; 30 seconds from now where it is `None`.
           newest: Whether hello asks the daemon to learn the newest release first.
+          seconds: How long hello is given to be answered, in place of what `until` leaves it.
 
         Raises:
           _Failed: If the daemon refused hello or did not answer it by then, or the carrier
@@ -732,8 +733,9 @@ class _Session:
         self._inboxes: list[_Inbox] = []
         self.peer = Peer(pipe, self._serves, name=f"hmz-remote-{name}")
         self.peer.closing(self._ended)
+        given = OPENING if seconds is None else seconds
         try:
-            left = OPENING if until is None else max(until - time.monotonic(), 0)
+            left = given if until is None else max(until - time.monotonic(), 0)
             here = client or socket.gethostname().split(".")[0]
             self.said = hello(self.peer, here, kind, timeout=left, newest=newest)
         except RpcError as why:
@@ -746,7 +748,7 @@ class _Session:
             raise _Failed(told or f"{route} closed before it said hello.") from why
         except TimeoutError as why:
             self.peer.close()
-            raise _Failed(f"{route} did not open within {OPENING:g} seconds.") from why
+            raise _Failed(f"{route} did not open within {given:g} seconds.") from why
 
     def hears(self, inbox: _Inbox) -> None:
         """Puts every notification from here on in `inbox` too, then None once it ends."""
@@ -808,7 +810,13 @@ class Client:
 
     @classmethod
     def over(
-        cls, pipe: Pipe, *, name: str = "", kind: Kind = "sdk", newest: bool = False
+        cls,
+        pipe: Pipe,
+        *,
+        name: str = "",
+        kind: Kind = "sdk",
+        newest: bool = False,
+        seconds: float | None = None,
     ) -> Self:
         """A client of a session of its own, over a trusted pipe to a daemon: hello said.
 
@@ -818,6 +826,7 @@ class Client:
           kind: What it is: `sdk`, `cli`, `tui`.
           newest: Whether hello asks the daemon to learn the newest release first, where it
             never did: what `newer` is to be read for, waiting a few seconds at most.
+          seconds: How long the daemon is given to answer hello; 30 where it is `None`.
 
         Raises:
           ConnectionResetError: If the daemon closed before it said hello: it went as it was
@@ -838,6 +847,7 @@ class Client:
                 client=name,
                 kind=kind,
                 newest=newest,
+                seconds=seconds,
             )
         except _Failed as why:
             cause = why.__cause__
@@ -958,7 +968,11 @@ class Client:
 
 
 def _secured(
-    route: Route, secret: str, name: str, opened: Callable[[Pipe], None]
+    route: Route,
+    secret: str,
+    name: str,
+    opened: Callable[[Pipe], None],
+    start: Callable[[], object] | None = None,
 ) -> tuple[Pipe, float]:
     """The carrier a route names, inside TLS keyed by the daemon's secret where it is untrusted.
 
@@ -967,6 +981,7 @@ def _secured(
       secret: The secret of the daemon's it is opened with, `""` for none.
       name: What the daemon is called, for a refusal.
       opened: Told each carrier as it opens, for closing it however reaching it ends.
+      start: What starts the daemon of this machine where `unix:` finds none running.
 
     Returns:
       It, and when, on the monotonic clock, the 30 seconds it was started with end: what
@@ -981,7 +996,7 @@ def _secured(
 
     until = time.monotonic() + OPENING
     if route.trusted:
-        pipe = dial(route, timeout=OPENING)
+        pipe = dial(route, start=start, timeout=OPENING)
         opened(pipe)
         return pipe, until
     if not secret:
@@ -1411,8 +1426,9 @@ class Dialing(_Remote):
     """One route opened for a client of its own, `hmz web`'s `/dial`.
 
     Opened as a remote daemon's route is -- hmz installed over `ssh`, TLS keyed by the secret
-    given on an untrusted carrier -- with each state told as it goes. Closing it closes the
-    carrier and stops every process started for it.
+    given on an untrusted carrier -- with each state told as it goes; `unix:` starts this
+    machine's daemon where none runs. Closing it closes the carrier and stops every process
+    started for it.
 
     Args:
       route: The route.
@@ -1446,13 +1462,17 @@ class Dialing(_Remote):
         Raises:
           Exception: Whatever went wrong, saying it.
         """
+        from hmz.sdk._internal.reach import local
+
         self._racing.set()
         try:
             self._says(CONNECTING)
             note = ""
             if self._route.kind == "ssh":
                 note = self._installed(self._route)
-            pipe, _ = _secured(self._route, self._secret, self.name, self._opened)
+            pipe, _ = _secured(
+                self._route, self._secret, self.name, self._opened, local.start
+            )
         except BaseException:
             self._ends()
             raise
@@ -1585,7 +1605,9 @@ class Remotes:
             held.answer(install)
         return self.state(name)
 
-    def client[Made: Client](self, name: str, made: type[Made] = Client) -> Made:
+    def client[Made: Client](
+        self, name: str, made: type[Made] = Client, *, installing: bool = False
+    ) -> Made:
         """The client of the session to a daemon, reached first where it was not.
 
         Never waited for where it is `asking`.
@@ -1594,12 +1616,13 @@ class Remotes:
           name: What the daemon is written down as.
           made: The class the client is made as, for a caller whose clients do more than
             this module's: the SDK's, which has the families.
+          installing: Whether one whose machine is being installed on is waited for too.
 
         Raises:
           Unreached: If it cannot be reached, with its state.
           LookupError: If none is called that.
         """
-        held = self._up(name)
+        held = self._up(name, installing=installing)
         with self._changed:
             session = held.session
         if session is None or session.peer.closed:
@@ -1647,18 +1670,23 @@ class Remotes:
         held.starts(said, now=now)
         return held
 
-    def _up(self, name: str) -> _Remote:
+    def _up(self, name: str, *, installing: bool) -> _Remote:
         """A daemon once it is up, waiting a while for one being reached.
+
+        Args:
+          name: What it is written down as.
+          installing: Whether one being installed on is waited for as one being reached is.
 
         Raises:
           Unreached: If it is not up, with its state.
           LookupError: If none is called that.
         """
         held = self._starts(name, now=False)
+        settled = (UP, FAILED, ASKING, *(() if installing else (INSTALLING,)))
         with self._changed:
             # Not past a failure, which is reached again after its wait rather than at once.
             self._changed.wait_for(
-                lambda: held.state in (UP, FAILED, ASKING, INSTALLING),
+                lambda: held.state in settled,
                 timeout=_WAITING,
             )
             if held.state == UP:

@@ -26,8 +26,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from hmz.cli import main
-from hmz.cli._internal.reach import connector as connector_bin
-from hmz.cli._internal.reach import daemon as daemon_bin
+from hmz.sdk._internal.reach import connector as connector_bin
+from tests.support.core.copies import finds_no_daemon
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
@@ -373,7 +373,7 @@ def types(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> Types:
     """Types one line on a machine without a controller."""
-    monkeypatch.setattr(daemon_bin, "found", lambda: None)
+    finds_no_daemon(monkeypatch)
     monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO()))
     monkeypatch.chdir(tmp_path)
 

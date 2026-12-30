@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import pytest
 
+import hmz.sdk
 from hmz.sdk._internal.model import Refused
 from hmz.sdk._internal.reach.daemons import (
     ASKING,
@@ -304,13 +305,13 @@ def test_what_is_done_where_no_hmz_is_found_is_said_as_remotes_are_made(
 
     monkeypatch.setattr("hmz.sdk._internal.reach.daemons.Remotes", Made)
     assert ASKING == "asking"
-    assert isinstance(Daemons().remotes("1.2.3", install=install), Made)
-    assert isinstance(Daemons().remotes(), Made)
-    assert isinstance(Daemons().remotes(replace=False), Made)
+    assert isinstance(Daemons().remotes(install=install), hmz.sdk.Remotes)
+    assert isinstance(Daemons().remotes(), hmz.sdk.Remotes)
+    assert isinstance(Daemons().remotes(update=False, kind="tui"), hmz.sdk.Remotes)
     assert made == [
-        ("1.2.3", {"install": install, "replace": True, "kind": "sdk"}),
+        (None, {"install": install, "replace": True, "kind": "sdk"}),
         (None, {"install": False, "replace": True, "kind": "sdk"}),
-        (None, {"install": False, "replace": False, "kind": "sdk"}),
+        (None, {"install": False, "replace": False, "kind": "tui"}),
     ]
 
 
@@ -491,7 +492,7 @@ def test_a_daemon_is_reached_as_the_kind_of_client_asked_for_and_held_as_its_cla
 
     monkeypatch.setattr(_hmz_rpc, "hello", hello)
     Daemons().write("box", {"routes": ["unix:/run/box.sock"]})
-    remotes = Daemons().remotes(kind="cli")
+    remotes = Remotes(kind="cli")
     try:
         client = remotes.client("box", Mine)
         assert type(client) is Mine

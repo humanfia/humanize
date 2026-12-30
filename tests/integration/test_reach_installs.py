@@ -16,12 +16,14 @@ from pathlib import Path
 
 import pytest
 
+from tests.support.core.copies import copies
 from tests.support.doubles_ssh import Host, faked
 
 pytestmark = pytest.mark.timeout(120)
 
 ROOT = Path(__file__).resolve().parents[2]
-CLIENTS = ("cli", "sdk", "tui", "web")
+#: The clients that reach a daemon by a copy of their own: every other by the SDK's.
+CLIENTS = copies("reach/daemons")
 
 #: What installing says of a release that no route can be opened to, up to what each client
 #: names the command it lacks.

@@ -60,7 +60,7 @@ import psutil
 import pytest
 
 import hmz.sdk._internal.places as _hmz_places
-from hmz.web._internal.rpc import RpcError
+from hmz.sdk._internal.rpc import RpcError
 from tests.e2e.docs import disguise, shots
 from tests.e2e.web.doubles_browser import Wire, opened
 from tests.support import daemons
