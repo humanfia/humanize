@@ -1,12 +1,13 @@
-# Releases a version: a maintainer dispatches it with the line, X.Y, and the stage, on `release/X.Y`,
-# or for an alpha on `main` (`gh workflow run publish.yml --ref release/X.Y -f version=X.Y -f stage=beta`),
-# and the run releases the branch's commit at that moment as the next version of that stage. `main` says
+# Releases a version: a maintainer dispatches it with the line, X.Y, and the stage, and picks no branch
+# (`gh workflow run publish.yml -f version=X.Y -f stage=beta`): that runs on `main`, whose own copy of this
+# file dispatches this one on `release/X.Y` for a beta or a stable release. The run here releases the
+# branch's commit at that moment as the next version of that stage. `main` says
 # 0.0.0; each job writes the version where it builds. The tag `v<version>` is the run's result,
 # never its trigger: the run makes it once PyPI has the package, and only then publishes the GitHub
 # release.
 #
 # It first plans, with release-line.sh, the one owner of the release rules: the line follows one there
-# is, its stage does not go back, and the run is on a branch that stage goes from; the version,
+# is, its stage does not go back, and nothing is stable that was no beta; the version,
 # `X.Y.0-alpha.N`, `X.Y.0-beta.N` or `X.Y.Z`, is the next that neither a tag nor PyPI has. Then it
 # runs every check _suite.yml holds on that commit (in `release` mode), builds the package, carrying
 # coganchor built for each platform, and the desktop app -- the macOS disk image, the Windows
@@ -31,7 +32,7 @@ on:
         required: true
         type: string
       stage:
-        description: "alpha: on main or release/X.Y. beta and release: on release/X.Y. A line never goes back a stage."
+        description: "beta and release go from release/X.Y, and alpha from main alone. No going back, and no release before a beta."
         required: true
         type: choice
         options:

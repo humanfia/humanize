@@ -8,14 +8,22 @@
 # by side. What a line has had is what has a tag or is on PyPI, where a release that failed half-way
 # may have left some of its packages: either way the number is taken.
 #
+# An alpha goes from `main`, and a beta or a stable release from `release/X.Y`. Whoever releases picks no
+# branch: the run on `main` sends what goes from another there, and cuts it for the line's first beta.
+#
 #   release-line.sh plan X.Y STAGE       publish.yml's first step, in a run dispatched on $GITHUB_REF at
-#                                        $GITHUB_SHA. It tells the version, the next of STAGE in the line, and
-#                                        refuses: a new line that is not the minor after one there is, nor
-#                                        the X.0 after a major there is; a stage before the one the line is
-#                                        at; a run that is not on `release/X.Y`, nor, for an alpha, on
-#                                        `main`; a commit that STAGE of the line has been released of; and a
-#                                        version that is taken after all. Writes `version`, `sha` and
-#                                        `pep440` to $GITHUB_OUTPUT.
+#                                        $GITHUB_SHA. It refuses a new line that is not the minor after one
+#                                        there is, nor the X.0 after a major there is; a stage before the one
+#                                        the line is at; and a stable release of a line that has had no beta.
+#                                        On the branch STAGE goes from, it tells the version, the next of
+#                                        STAGE in the line, and writes `version`, `sha` and `pep440` to
+#                                        $GITHUB_OUTPUT, unless the commit has been released at STAGE of the
+#                                        line or the version is taken after all. On `main`, for another
+#                                        branch, it writes that `branch`, and `cut`: whether to cut it.
+#   release-line.sh send X.Y STAGE BRANCH CUT
+#                                        dispatches publish.yml with X.Y and STAGE on BRANCH, first cut at
+#                                        $GITHUB_SHA where CUT is `true` and it is not there. Needs
+#                                        `contents: write` and `actions: write`.
 #   release-line.sh notes VERSION [SHA]  generates user-facing Markdown release notes for VERSION at SHA
 #                                        (default: $GITHUB_SHA or HEAD) from Conventional Commits since the
 #                                        previous published release.
@@ -112,7 +120,8 @@ had() {
   done
 }
 
-# Sets `version`, the next of the stage $2 in the line $1, or refuses them.
+# Sets `version`, the next of the stage $2 in the line $1, and `first`, whether it is the first beta; or
+# refuses them.
 derive() {
   local asked="$1" stage="$2" one at=-1 follows=false
   local -a stages=(alpha beta release) last=(0 0 -1)
@@ -158,6 +167,12 @@ derive() {
     echo "::error::$asked is at ${stages[at]} already, and does not go back to $stage."
     exit 1
   fi
+  if ((wanted == 2 && at < 1)); then
+    echo "::error::$asked has had no beta: a line is stable only after one."
+    exit 1
+  fi
+  first=false
+  ((wanted != 1 || last[1] > 0)) || first=true
   version="$asked.$((last[2] + 1))"
   ((wanted == 2)) || version="$asked.0-$stage.$((last[wanted] + 1))"
 }
@@ -262,11 +277,27 @@ case "${1:-}" in
     [[ $# == 3 ]] || { echo "usage: release-line.sh plan X.Y STAGE" >&2; exit 2; }
     derive "$2" "$3"
     tag="v$version"
-    if [[ "$GITHUB_REF" != "refs/heads/release/$2" && ("$3" != alpha || "$GITHUB_REF" != refs/heads/main) ]]; then
-      from="release/$2"
-      [[ "$3" != alpha ]] || from="main or $from"
-      echo "::error::$version is released from $from: dispatch the run there, not on $GITHUB_REF."
-      exit 1
+    from="release/$2"
+    [[ "$3" != alpha ]] || from=main
+    if [[ "$GITHUB_REF" != "refs/heads/$from" ]]; then
+      if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+        echo "::error::$version is not released from $GITHUB_REF: dispatch it on main, which finds its branch."
+        exit 1
+      fi
+      cut=false
+      found="$(exists "heads/$from")"
+      if [[ "$found" == absent ]]; then
+        if ! $first; then
+          echo "::error::$version is released from $from, and there is no $from: only a line's first beta cuts it."
+          exit 1
+        fi
+        cut=true
+      fi
+      runs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/publish.yml?query=branch%3A${from/\//%2F}"
+      echo "$3 of $2 goes from $from: [its run is there]($runs), and not this one." \
+        | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+      { echo "branch=$from"; echo "cut=$cut"; } >> "$GITHUB_OUTPUT"
+      exit 0
     fi
     # What a second dispatch, or a run that is rerun whole, would release once more.
     parse "$version"
@@ -294,6 +325,17 @@ case "${1:-}" in
       | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
     { echo "version=$version"; echo "sha=$GITHUB_SHA"; echo "pep440=$pep440"; } \
       >> "$GITHUB_OUTPUT"
+    ;;
+  send)
+    [[ $# == 5 ]] || { echo "usage: release-line.sh send X.Y STAGE BRANCH CUT" >&2; exit 2; }
+    found="$(exists "heads/$4")"
+    if [[ "$found" == absent && "$5" == true ]]; then
+      gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/heads/$4" -f sha="$GITHUB_SHA" > /dev/null
+      echo "$4 is cut from main at $GITHUB_SHA."
+    fi
+    gh workflow run publish.yml --repo "$GITHUB_REPOSITORY" --ref "$4" -f version="$2" -f stage="$3"
+    echo "$3 of $2 is dispatched on $4."
+    exit 0
     ;;
   notes)
     [[ $# == 2 || $# == 3 ]] || { echo "usage: release-line.sh notes VERSION [SHA]" >&2; exit 2; }
@@ -323,7 +365,7 @@ case "${1:-}" in
     exit 0
     ;;
   *)
-    echo "usage: release-line.sh plan X.Y STAGE | notes VERSION [SHA] | pypi VERSION [PKG] | packages | pr-title TITLE" >&2
+    echo "usage: release-line.sh plan X.Y STAGE | send X.Y STAGE BRANCH CUT | notes VERSION [SHA] | pypi VERSION [PKG] | packages | pr-title TITLE" >&2
     exit 2
     ;;
 esac

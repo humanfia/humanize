@@ -12,7 +12,7 @@ Three entrypoint workflows call it with a `mode` (`pr`, `main`, or `release`):
 | --- | --- | --- |
 | `pr-check.yml` | pull request `opened`, `synchronize`, `reopened`, `edited` | `pr`: on Linux alone, only the jobs the change could alter, plus `pr-policy` (Conventional Commit PR title check). **`merge-ready`** is the one check that gates a merge |
 | `full-check.yml` | every night on `main`; on every push to `release/*`; by hand on any branch | `main`: everything, on Linux, macOS and Windows, whatever changed |
-| `publish.yml` | a maintainer's dispatch of a release, with its line and stage, on `release/X.Y`, or on `main` for an alpha | `release`: everything, as `full-check.yml`, on the commit released, once `release-line.sh` has planned it, and before anything is built to be published ([Releasing](releasing.md)) |
+| `publish.yml` | a maintainer's dispatch of a release, with its line and stage, on `main`, which sends all but an alpha on to `release/X.Y` | `release`: everything, as `full-check.yml`, on the commit released, once `release-line.sh` has planned it, and before anything is built to be published ([Releasing](releasing.md)) |
 
 | Job | Runs | In `pr-check.yml` when the change touched |
 | --- | --- | --- |

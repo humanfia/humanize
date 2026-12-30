@@ -7,7 +7,7 @@ description: Release a Humanize version by dispatching publish.yml with its line
 
 For maintainers of [humanfia/humanize](https://github.com/humanfia/humanize). Every release is
 a dispatch of `publish.yml` with two things: the line, `X.Y`, and the stage, `alpha`, `beta` or
-`release`. The rest of the version follows from what the line has had.
+`release`. The rest of the version follows from what the line has had, and the branch from the stage.
 The tag `vX.Y.Z` is what a release that passed leaves behind, never what starts one. A release is
 never replaced: a broken one is yanked, and the next one fixes it.
 `.github/scripts/release-line.sh` is the single owner of the release rules.
@@ -22,7 +22,7 @@ it builds and pins `hmz`'s first-party subpackage dependencies to `==X.Y.Z`.
 
 | Stage | Version | On PyPI | Released from |
 | --- | --- | --- | --- |
-| `alpha` | `X.Y.0-alpha.N`, `N` one more than the line's last alpha | `X.Y.0aN` | `main` or `release/X.Y` |
+| `alpha` | `X.Y.0-alpha.N`, `N` one more than the line's last alpha | `X.Y.0aN` | `main` |
 | `beta` | `X.Y.0-beta.N`, `N` one more than the line's last beta | `X.Y.0bN` | `release/X.Y` |
 | `release` | `X.Y.0`, and after it each patch, `X.Y.Z` | `X.Y.Z` | `release/X.Y` |
 
@@ -30,15 +30,18 @@ it builds and pins `hmz`'s first-party subpackage dependencies to `==X.Y.Z`.
   alphas of 0.7.
 - **A new line follows one there is**: `X.Y` once `X.(Y-1)` has had a version, and `X.0` once any
   line of the major before it has. A branch nothing was released from is no line yet.
-- **A line never goes back a stage**, and may leave one out: no alpha once it has a beta, and
-  neither once it is stable.
+- **A line never goes back a stage**: no alpha once it has a beta, and neither once it is stable.
+- **Nothing is stable that was no beta.** An alpha may be left out.
 - **A number is taken** once it has a tag or PyPI has any package of it, so what a release that
   failed half-way left is passed over.
 - **A commit is released once at a stage of a line**, so that a second dispatch, or a run rerun
   whole, releases nothing twice. It may go on to a later stage.
 
-A maintainer cuts `release/X.Y` from `main` for the line's first beta, or its first stable release
-where it has none. Later changes to `release/X.Y` land through pull requests against it, gated by
+Nobody picks a branch: every release is dispatched on `main`, the default. An alpha is released right
+there. Of a beta or a stable release, that run only finds `release/X.Y`, dispatches `publish.yml` on it
+and ends, and the run there releases the branch's tip. For a line's first beta, `X.Y.0-beta.1`, it
+first cuts `release/X.Y` from the commit of `main` it was dispatched at, unless the branch is there
+already. Later changes to `release/X.Y` land through pull requests against it, gated by
 `merge-ready` (`pr-check.yml`, which also checks that the PR title follows Conventional Commits).
 Fixes normally land on `main` first and are cherry-picked onto `release/X.Y`; maintainers decide
 what belongs on the branch.
@@ -47,7 +50,7 @@ Release notes are generated automatically from Conventional Commits since the pr
 release (`release-line.sh notes`), grouped into user-facing sections (Breaking Changes, Features,
 Bug Fixes, Performance, Reverts) with a full changelog link.
 
-**`publish.yml`**, dispatched with the line and the stage:
+**`publish.yml`**, on the branch the release goes from:
 
 1. **plan** (`release-line.sh plan`): tells the version, by the rules above, and says it in the
    run's summary. What it refuses it names, and nothing is built.
@@ -99,14 +102,7 @@ workflow and commit.
 ## Release a version
 
 1. **Prepare the branch.**
-   - An alpha goes from `main` as it is.
-   - For the first beta of a line (e.g. `0.5.0-beta.1`), cut `release/0.5` from `main`:
-
-     ```sh
-     git fetch origin &&
-       git push origin origin/main:refs/heads/release/0.5
-     ```
-
+   - An alpha, and the first beta of a line, go from `main` as it is.
    - For later releases on an existing line, cherry-pick the fixes from `main` in a pull request
      against `release/X.Y` and merge once `merge-ready` passes:
 
@@ -123,18 +119,22 @@ workflow and commit.
 
 2. **Run the end-to-end tests that cover what changed** since the last release, on the branch's
    tip, a file at a time: `uv run pytest tests/e2e/test_flows_ralph.py`. CI never runs them.
-3. **Dispatch the release** on its branch, here the next patch of 0.5:
+3. **Dispatch the release**, here the next patch of 0.5, with no branch named:
 
    ```sh
-   gh workflow run publish.yml --repo humanfia/humanize --ref release/0.5 \
-     -f version=0.5 -f stage=release
-   run="$(gh run list --repo humanfia/humanize --workflow publish.yml --event workflow_dispatch \
-     --user "$(gh api user --jq .login)" --limit 1 --json databaseId --jq '.[0].databaseId')" &&
+   gh workflow run publish.yml --repo humanfia/humanize -f version=0.5 -f stage=release
+   ```
+
+   Then watch its run, on `release/0.5` once the one on `main` has sent it there, or on `main` for an
+   alpha:
+
+   ```sh
+   run="$(gh run list --repo humanfia/humanize --workflow publish.yml --branch release/0.5 \
+     --limit 1 --json databaseId --jq '.[0].databaseId')" &&
      gh run watch "$run" --repo humanfia/humanize
    ```
 
-   An alpha of 0.6 is `--ref main -f version=0.6 -f stage=alpha`. The run's summary says which
-   version it is.
+   The run's summary says which version it is.
 
    Once `plan`, `suite`, the builds and `assemble` pass, `publish.yml` uploads to PyPI, creates
    the tag `vX.Y.Z`, and publishes the GitHub release without requiring manual approval.
@@ -177,7 +177,8 @@ unfinished.
 
 | The run fails in | Do |
 | --- | --- |
-| `plan` | nothing was built, and the log says why. A line that follows none, a stage the line is past, or a branch that stage does not go from: dispatch it right. A commit released at that stage already: there is nothing new to release. A version that exists already, which the clone or PyPI's list did not have yet: dispatch it again in a few minutes |
+| `plan` | nothing was built, and the log says why. A line that follows none, a stage the line is past, a stable release before any beta, or a branch other than `main` that it does not go from: dispatch it right. No `release/X.Y` of a line that is past its first beta: push the branch again from the line's last tag. A commit released at that stage already: there is nothing new to release. A version that exists already, which the clone or PyPI's list did not have yet: dispatch it again in a few minutes |
+| `send` | nothing was released: rerun it, and it goes on from a branch it cut. `Unexpected inputs`: the `publish.yml` of that branch is an older one, and needs [the newer backported](#release-a-version) |
 | `suite` or a build | nothing is out: fix it on `main`, bring the fix onto `release/X.Y`, and dispatch again |
 | `publish to PyPI` | PyPI holds files of the version this run did not build: find out why before anything else. Otherwise rerun it; it uploads only what is missing. `invalid-publisher`: PyPI's trusted publisher must name owner `humanfia`, repository `humanize`, workflow `publish.yml`, environment `pypi` |
 | `publish the release` | PyPI has the version: rerun it, as a new dispatch is another version. A draft or a tag that is not this run's, or a published release that differs stops it: find out who made it before anything else |
