@@ -9,7 +9,10 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
+
+use regex::Regex;
 
 use super::digest::blake2b;
 use super::names::plain;
@@ -409,9 +412,13 @@ pub fn is_theirs(why: &str) -> bool {
     why.starts_with(IN_THE_WAY) || why.contains(".lock': File exists")
 }
 
-/// What git said, without what signs the URLs in it.
+/// What git said, without what signs in to a host: neither in a URL, nor as ssh says where it was
+/// going, `<user>:<password>@<host>`.
 fn signed_out(said: &str) -> String {
-    said.lines().map(plain).collect::<Vec<_>>().join("\n")
+    static SIGNED: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"(^|[\s'"])[^\s'"/:@]+:[^\s/]\S*@"#).expect("a pattern"));
+    let shown = |line| SIGNED.replace_all(&plain(line), "${1}***@").into_owned();
+    said.lines().map(shown).collect::<Vec<_>>().join("\n")
 }
 
 fn words<'a>(all: &'a [&'a str]) -> Vec<&'a OsStr> {
@@ -1842,5 +1849,14 @@ pub mod tests {
             signed_out("fatal: 'https://u:tok@h/r'\nno"),
             "fatal: 'https://***@h/r'\nno"
         );
+        for (said, shown) in [
+            ("u:tok@h: Permission denied.", "***@h: Permission denied."),
+            ("fatal: 'u:t@o/k@h:1' is no", "fatal: '***@h:1' is no"),
+            ("git@h: Permission denied.", "git@h: Permission denied."),
+            ("fatal: https://h/r@v1", "fatal: https://h/r@v1"),
+            ("error: no x@y", "error: no x@y"),
+        ] {
+            assert_eq!(signed_out(said), shown);
+        }
     }
 }
