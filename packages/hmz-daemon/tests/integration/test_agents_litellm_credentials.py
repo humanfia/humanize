@@ -13,6 +13,7 @@ import types
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
+import litellm
 import pytest
 
 from hmz.coganchor.agents import Failed
@@ -262,6 +263,8 @@ def test_a_key_sent_alone_is_sent_where_and_as_litellm_sends_it(
         return {}
 
     monkeypatch.setattr(litellm_agent, "_alone", nothing)
+    # litellm keeps the client it was handed, and would send this turn by it too.
+    litellm.in_memory_llm_clients_cache.flush_cache()
     _takes(agent(monkeypatch, way, model, **env))
 
     assert ours
