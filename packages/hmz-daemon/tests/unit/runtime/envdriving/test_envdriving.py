@@ -9,6 +9,7 @@ import json
 import subprocess
 import tarfile
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 import pytest
 
@@ -564,3 +565,14 @@ def test_an_install_that_no_longer_runs_is_still_removed(
     assert not (data() / "envdrivers" / "toy").exists()
     with pytest.raises(ValueError, match="is not @<flowverse>/<driver>"):
         remove("@/toy")
+
+
+def test_what_signs_in_to_a_repository_that_holds_no_driver_is_not_shown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    there = mock.Mock(return_value=tmp_path)
+    monkeypatch.setattr("hmz.runtime.flowing.loading.pinned", there)
+    (tmp_path / "hmz.toml").write_text('format = "0"\ntype = "nothing"\n')
+    with pytest.raises(ValueError, match="holds no") as failed:
+        envdriving.install("git+https://me:TOKEN@h.test/r")
+    assert "TOKEN" not in str(failed.value)

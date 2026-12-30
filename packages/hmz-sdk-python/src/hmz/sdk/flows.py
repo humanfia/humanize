@@ -282,7 +282,9 @@ class Flowverses:
         # Named by the daemon after the repository: the one the list did not hold before.
         new = [one for one in kept.verses if one.name not in before]
         if len(new) != 1:
-            raise Refused(f"{url} was added, but which flowverse it is cannot be told")
+            raise Refused(
+                f"{plain(url)} was added, but which flowverse it is cannot be told"
+            )
         return new[0]
 
     def fetch(self, name: str) -> Verse:

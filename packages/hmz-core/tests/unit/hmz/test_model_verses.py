@@ -13,10 +13,12 @@ from hmz.model.verses import (
     USER,
     called,
     git_parts,
+    parted,
     pathed,
     placed,
     plain,
     renamed,
+    signed_out,
     split,
     tilded,
 )
@@ -115,6 +117,14 @@ def test_split_refuses_what_is_no_name(name: str) -> None:
         ("https://github.com/o/r", "https://github.com/o/r"),
         ("ssh://git@host/r", "ssh://***@host/r"),
         ("o/r", "o/r"),
+        ("https://me:p@secret@host/r@v1", "https://***@host/r@v1"),
+        (
+            "'https://a@h/r'\nand 'https://b@h/r'",
+            "'https://***@h/r'\nand 'https://***@h/r'",
+        ),
+        ("no 'https://h'\na@h/r", "no 'https://h'\na@h/r"),
+        ("https://h:x,ssh://o/r@v1", "https://h:x,ssh://o/r@v1"),
+        ("https://x:t//o:/k@h/r", "https://***@h/r"),
     ],
 )
 def test_plain_takes_what_was_signed_into_a_url_out(url: str, expected: str) -> None:
@@ -168,9 +178,90 @@ def test_a_refused_ref_says_nothing_of_what_was_signed_into_the_url() -> None:
     assert "sesame" not in str(refused.value)
 
 
+@pytest.mark.parametrize(
+    "said",
+    [
+        "git+ftp://me:sesame@example.org/flows",
+        "git+https://me:sesame@example.org/",
+        "git+https://me:sesame@example.org/flows@",
+        "git+https://me:sesame@example.org/flows#../out",
+        "git+https://me:sesame@example.org/flows#a\\b",
+        "git+https://me:pass#sesame@example.org/flows",
+        "git+https://me:pass/sesame@example.org/flows",
+        "git+https://me:sesame/pass@example.org/flows",
+        "git+https://me:sesame\u2100@example.org/flows",
+    ],
+)
+def test_what_signs_in_is_not_shown_of_a_repository_written_wrong(said: str) -> None:
+    with pytest.raises(ValueError, match=r"\*\*\*@example.org/") as failed:
+        git_parts(said)
+    assert "sesame" not in str(failed.value)
+
+
 def test_a_ref_may_hold_a_dash_anywhere_else() -> None:
     assert git_parts("git+https://example.org/flows@feat/-x-#review") == (
         "https://example.org/flows",
         "feat/-x-",
         "review",
     )
+
+
+@pytest.mark.parametrize(
+    ("url", "said", "shown"),
+    [
+        # As ssh says it: decoded, and by no URL.
+        ("ssh://u:tok@h/r", "u:tok@h: Permission denied.", "***@h: Permission denied."),
+        ("ssh://a%40b:tok@h/r", "a@b:tok@h: no", "***@h: no"),
+        ("ssh://:tok@h/r", "fatal: ':tok@h' is no", "fatal: '***@h' is no"),
+        ("ssh://a%40b:t%20ok@h/r", "a@b:t ok@h: no", "***@h: no"),
+        ("ssh://a%40b:t%40ok@h/r", "a@b:t@ok@h: no", "***@h: no"),
+        ("ssh://a%40b:t%C3%A9k@h/r", "a@b:t\\303\\251k@h: no", "***@h: no"),
+        ("ssh://a%40b:t%5Ck@h/r", "a@b:t\\\\k@h: no", "***@h: no"),
+        # A `/` in it ends the host there.
+        (
+            "ssh://u:t%2Fok@h/r",
+            "ssh: no hostname u:t: unknown",
+            "ssh: no hostname ***: unknown",
+        ),
+        # Of a library that takes the password for the port.
+        ("https://u:tok@h/r", "nonnumeric port: 'tok@h'", "nonnumeric port: '***@h'"),
+        ("https://u:t%20k@h/r", "'https://u:t%20k@h/r'", "'https://***@h/r'"),
+        ("https://tok@h/r", "no password of tok@h", "no password of ***@h"),
+        # Of a repository that is not the one asked for, as a setting of git's leads to it.
+        ("", "u:tok@h: Permission denied.", "***@h: Permission denied."),
+        ("", "fatal: 'u:t@o/k@h:1' is no", "fatal: '***@h:1' is no"),
+        # And what signs nothing in stays.
+        ("ssh://git@h/r", "git@h: Permission denied.", "git@h: Permission denied."),
+        ("ssh://git@h/r", "ask me@h.test at 12:30", "ask me@h.test at 12:30"),
+        (
+            "https://h/r",
+            "git@h:o/r@v1 and https://h/r@v1",
+            "git@h:o/r@v1 and https://h/r@v1",
+        ),
+    ],
+)
+def test_what_git_said_is_shown_without_what_signs_in(
+    url: str, said: str, shown: str
+) -> None:
+    assert signed_out(said, url) == shown
+
+
+@pytest.mark.parametrize(
+    ("said", "parts"),
+    [
+        ("https://u:t#k@h/r#x#y", ("https://u:t#k@h/r", "#", "x#y")),
+        ("https://h/r#x@y", ("https://h/r", "#", "x@y")),
+        ("https://h/r#ssh://u:t#k@h/r", ("https://h/r", "#", "ssh://u:t#k@h/r")),
+        ("https://h/r", ("https://h/r", "", "")),
+    ],
+)
+def test_a_url_is_parted_after_what_signs_it_in(
+    said: str, parts: tuple[str, str, str]
+) -> None:
+    assert parted(said) == parts
+
+
+def test_what_signs_in_is_not_shown_of_a_name_that_is_a_url() -> None:
+    with pytest.raises(ValueError, match="is not a flow's name") as failed:
+        split("https://me:sesame@example.org/flows")
+    assert "sesame" not in str(failed.value)

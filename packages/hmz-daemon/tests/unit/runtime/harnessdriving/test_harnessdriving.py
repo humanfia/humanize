@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import sys
 from typing import TYPE_CHECKING
+from unittest import mock
 
 import pytest
 
@@ -458,3 +459,14 @@ def test_a_driver_that_will_not_load_is_not_tried_again_until_edited(
         driven("toy")
     _touched(at)
     assert isinstance(driven("toy"), harnessed.HarnessDriver)
+
+
+def test_what_signs_in_to_a_repository_that_holds_no_driver_is_not_shown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    there = mock.Mock(return_value=tmp_path)
+    monkeypatch.setattr("hmz.runtime.flowing.loading.pinned", there)
+    (tmp_path / "hmz.toml").write_text('format = "0"\ntype = "nothing"\n')
+    with pytest.raises(ValueError, match="holds no") as failed:
+        harnessdriving.install("git+https://me:TOKEN@h.test/r")
+    assert "TOKEN" not in str(failed.value)

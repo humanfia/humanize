@@ -21,7 +21,7 @@ import posixpath
 import re
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
-from urllib.parse import unquote, unquote_to_bytes, urlsplit
+from urllib.parse import SplitResult, unquote, unquote_to_bytes, urlsplit
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Mapping
@@ -91,6 +91,16 @@ _GIT = frozenset({"https", "http", "ssh", "git", "file"})
 #: The `@` that ends a repository's path and starts its ref: one that does not start a part.
 _AT = re.compile(r"(?<!/)@")
 
+#: What signs a URL in, with its `@`: up to the last one before the path, as a password may hold
+#: one; or, where what follows the `:` is no port, a password with a `/` nobody escaped, before
+#: another URL begins.
+_SIGNED = re.compile(
+    r"(?<=//)(?:[^/\n]+|[^/\s@:\[\]]*:(?!\d*(?:[/?#\s'\"]|$))(?:(?!://)[^\s'\"])*)@"
+)
+
+#: What is shaped as `<user>:<password>@`, and stands where a word starts.
+_SHAPED = re.compile(r"(^|[\s'\"])[^\s'\"/:@]*:[^\s/]\S*@", re.MULTILINE)
+
 
 def tilded(at: Path, home: Path) -> str:
     """A path as a person writes it: under the home directory, from `~`.
@@ -137,19 +147,39 @@ def inside(said: str, whole: str) -> str:
       ValueError: For an absolute one, or one with a `..` in it.
     """
     if "\\" in said:
-        raise ValueError(f"{whole!r}: {said!r} is written with /, not \\")
+        raise ValueError(f"{plain(whole)!r}: {said!r} is written with /, not \\")
     written = PurePosixPath(said)
     if written.is_absolute() or ".." in written.parts:
-        raise ValueError(f"{whole!r}: {said!r} is not a directory inside the root")
+        raise ValueError(
+            f"{plain(whole)!r}: {said!r} is not a directory inside the root"
+        )
     return posixpath.normpath(said) if said else "."
+
+
+def url_parts(url: str) -> SplitResult | None:
+    """A URL taken apart, or None for what is none.
+
+    Among them one whose password holds a `/`, `?` or `#` nobody escaped: what is before that is
+    then a host and what would be its port, and what is after it a path.
+    """
+    try:
+        split = urlsplit(url)
+        _ = split.port
+    except ValueError:  # Which may say the host, and what signs in before it.
+        return None
+    return split
 
 
 def git_parts(said: str) -> tuple[str, str | None, str]:
     """Reads `git+<scheme>://<repository>[@<ref>][#<directory>]`."""
     url, _, fragment = said.removeprefix("git+").partition("#")
-    split = urlsplit(url)
-    if split.scheme not in _GIT or not (split.netloc or split.scheme == "file"):
-        raise ValueError(f"{said!r}: {url!r} is not a URL git can fetch")
+    split = url_parts(url)
+    if (
+        split is None
+        or split.scheme not in _GIT
+        or not (split.netloc or split.scheme == "file")
+    ):
+        raise ValueError(f"{plain(said)!r} is not a URL git can fetch")
     # The first `@` inside a part of the path ends the repository, so a ref after it may hold
     # a `/`, as a branch `feat/x` does; an `@` that starts a part, as `@scope` does, is the
     # path's.
@@ -161,9 +191,9 @@ def git_parts(said: str) -> tuple[str, str | None, str]:
         else (split.path, "")
     )
     if not path.strip("/"):
-        raise ValueError(f"{said!r} names no repository")
+        raise ValueError(f"{plain(said)!r} names no repository")
     if at and not ref:
-        raise ValueError(f"{said!r} has an @ with no ref after it")
+        raise ValueError(f"{plain(said)!r} has an @ with no ref after it")
     if ref.startswith("-"):
         raise ValueError(f"{plain(said)!r} has an @ with an option of git after it")
     where = inside(fragment.strip("/"), said)
@@ -270,7 +300,7 @@ def split(name: str) -> tuple[str, str]:
         or any(not one or one.startswith(".") for one in parts)
         or len(parts) > 1
     ):
-        raise ValueError(f"{name!r} is not a flow's name, [@<flowverse>/]<flow>")
+        raise ValueError(f"{plain(name)!r} is not a flow's name, [@<flowverse>/]<flow>")
     return verse, flow
 
 
@@ -299,7 +329,7 @@ def renamed(name: str, verses: Collection[str]) -> str:
 
 
 def plain(url: str) -> str:
-    """One URL with whatever was signed into it taken out.
+    """A URL, or text with URLs in it, with whatever was signed into each taken out.
 
     A flowverse is cloned from wherever somebody said, and a private one in CI is normally
     said as `https://x-access-token:$TOKEN@github.com/org/flows` -- which git writes into the
@@ -311,10 +341,71 @@ def plain(url: str) -> str:
     one place it is scrubbed, whichever way somebody reached it.
 
     Args:
-      url: Where it was fetched from, as its clone records it.
+      url: Where it was fetched from, as its clone records it, or what git said of it.
 
     Returns:
-      The same URL with any user and password between `//` and `@` replaced, and the URL
-      untouched where there is none -- which is nearly always.
+      The same with any user and password between `//` and the last `@` before a path replaced
+      -- a password may hold an `@` -- and untouched where there is none, which is nearly
+      always.
     """
-    return re.sub(r"(?<=//)[^/@]+@", "***@", url, count=1)
+    return _SIGNED.sub("***@", url)
+
+
+def parted(said: str) -> tuple[str, str, str]:
+    """A URL parted at its first `#` that is not of what signs it in, as `str.partition` does."""
+    found = _SIGNED.search(said)
+    # One further on signs another URL in, that what is after the `#` may hold.
+    is_first = found is not None and found.start() == said.find("//") + 2
+    signed = said[: found.end()] if found and is_first else ""
+    url, mark, after = said[len(signed) :].partition("#")
+    return signed + url, mark, after
+
+
+def signed_out(said: str, *urls: str, instead: str = "***") -> str:
+    """What git, and the ssh it started, said, without what signs in to any repository.
+
+    ssh names where it was going by no URL, but as `<user>:<password>@<host>`, each decoded. What
+    signs in to the repositories asked for is known, so it is struck out as it is written and as
+    it is decoded; and what is shaped as one, for a repository git's settings led to.
+
+    Args:
+      said: What was said.
+      urls: The repositories it may be about; a word that is no URL of one says nothing.
+      instead: What to say in place of each.
+
+    Returns:
+      It, with a user alone before a host, as `git@` is, left as it is.
+    """
+    struck: dict[str, tuple[str, str]] = {}
+    for url in urls:
+        found = _SIGNED.search(url)
+        if found is None:
+            continue
+        web = url[: found.start()].endswith(("http://", "https://"))
+        for one in _spelled(found[0][:-1]):
+            password = one.partition(":")[2]
+            # A `/` in it ends the host for git: `<user>:<half the password>`.
+            head, slash, _ = one.partition("/")
+            if password or web:  # Where a user alone is a token.
+                struck[f"{one}@"] = "", f"{instead}@"
+            if password:
+                struck[f"{password}@"] = "", f"{instead}@"
+            if slash and head.partition(":")[2]:
+                struck[head] = r"(?!\w)", instead
+    # The longest first, as one may be the end of another.
+    for one in sorted(struck, key=len, reverse=True):
+        after, put = struck[one]
+        begins = r"(?<!\w)" if one[0].isalnum() else ""
+        said = re.sub(f"{begins}{re.escape(one)}{after}", lambda _, put=put: put, said)
+    said = _SIGNED.sub(lambda _: f"{instead}@", said)
+    return _SHAPED.sub(lambda found: f"{found[1]}{instead}@", said)
+
+
+def _spelled(signs: str) -> set[str]:
+    """What signs a URL in, as it is written, as git decodes it, and as OpenSSH shows that."""
+    raw = unquote_to_bytes(signs)
+    shown = "".join(
+        chr(one) if chr(one) in "\t\n" or 0x20 <= one < 0x7F else f"\\{one:03o}"  # noqa: PLR2004
+        for one in raw.replace(b"\\", b"\\\\")
+    )
+    return {signs, raw.decode(errors="replace"), shown}

@@ -39,6 +39,7 @@ like any other, and until one is there is nothing to run but a chat, which is no
 from __future__ import annotations
 
 import contextlib
+import http.client
 import os
 import re
 import shutil
@@ -62,6 +63,7 @@ from hmz.model.verses import (
     lookup_order,
     pathed,
     plain,
+    signed_out,
     tilded,
     url_key,
 )
@@ -475,7 +477,7 @@ def add(url: str, name: str = "") -> Flowverse:
     except ValueError as why:
         raise ValueError(str(why)) from None
     if read_.kind == "path" and not Path(said).expanduser().is_absolute():
-        raise ValueError(f"{said!r} is a relative path; name it whole")
+        raise ValueError(f"{plain(said)!r} is a relative path; name it whole")
     called = name or _called(read_)
     if called in _ALWAYS:
         raise ValueError(f"{called} is always listed; pick another name")
@@ -732,7 +734,7 @@ def clone(url: str, at: Path, ref: str | None = None, *, theirs: bool = False) -
         by = url if theirs else ""
         _git("clone", "--depth", "1", *branch, url, str(beside), theirs=by)
         if direct:
-            refresh(beside, ref, theirs=by)
+            refresh(beside, ref, url=url, theirs=by)
     except BaseException:
         shutil.rmtree(beside, ignore_errors=True)
         raise
@@ -798,8 +800,15 @@ def download(url: str, at: Path) -> None:
                     )
                 writing.write(chunk)
         Path(beside).replace(at)
-    except (urllib.error.URLError, TimeoutError, ValueError) as why:
-        raise OSError(f"{plain(url)} could not be downloaded: {why}") from why
+    except (
+        urllib.error.URLError,
+        http.client.HTTPException,
+        TimeoutError,
+        ValueError,
+    ) as why:
+        # Raised from nothing: one says what signs in, taken for the port.
+        said = signed_out(str(why), url)
+        raise OSError(f"{plain(url)} could not be downloaded: {said}") from None
     finally:
         Path(beside).unlink(missing_ok=True)
 
@@ -845,10 +854,11 @@ def _git(*said: str, theirs: str = "") -> str:
         raise OSError(
             "git is not installed here, and this is a git repository"
         ) from gone
-    except subprocess.TimeoutExpired as slow:
-        raise OSError(f"git {said[0]} took longer than {_PATIENCE:.0f}s") from slow
+    except subprocess.TimeoutExpired:
+        # Raised from nothing: what ran out of time says its whole command, the URL with it.
+        raise OSError(f"git {said[0]} took longer than {_PATIENCE:.0f}s") from None
     if done.returncode != 0:
-        raise failed(done.stderr.strip() or f"git {said[0]} failed", theirs)
+        raise failed(done.stderr.strip() or f"git {said[0]} failed", theirs, *said)
     # Only the line's end: a ref's name may end in what Python takes for space.
     return done.stdout.strip("\n")
 
@@ -896,11 +906,12 @@ def tags(url: str, *, theirs: bool = False) -> list[tuple[str, str]]:
         )
     except FileNotFoundError as gone:
         raise OSError("git is not installed here") from gone
-    except subprocess.TimeoutExpired as slow:
-        raise OSError(f"git ls-remote took longer than {_PATIENCE:.0f}s") from slow
+    except subprocess.TimeoutExpired:
+        # Raised from nothing: what ran out of time says its whole command, the URL with it.
+        raise OSError(f"git ls-remote took longer than {_PATIENCE:.0f}s") from None
     if done.returncode != 0:
         raise failed(
-            done.stderr.strip() or "git ls-remote failed", url if theirs else ""
+            done.stderr.strip() or "git ls-remote failed", url if theirs else "", url
         )
     found: dict[str, str] = {}
     peeled: dict[str, str] = {}

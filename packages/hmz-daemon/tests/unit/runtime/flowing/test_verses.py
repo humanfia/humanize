@@ -585,3 +585,14 @@ def test_who_named_a_flowverse_is_told_by_where_its_ref_is(
         LOCAL: "",
         USER: "",
     }
+
+
+#: As it is: the suite downloads nothing, and this names no host it could reach.
+_DOWNLOAD = verses.download
+
+
+def test_a_download_says_nothing_of_what_signs_in(tmp_path: Path) -> None:
+    # The library takes what is after the first `:` for the port, and says what that is.
+    with pytest.raises(OSError, match="could not be downloaded") as failed:
+        _DOWNLOAD("https://me:TOKEN@127.0.0.1/a.zip", tmp_path / "a.zip")
+    assert "TOKEN" not in str(failed.value)

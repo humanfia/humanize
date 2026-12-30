@@ -668,3 +668,21 @@ def test_scan_follows_a_link_out_of_its_root_only_to_an_entry(tmp_path: Path) ->
     found, _ = scan(root, ALL, REFS)
 
     assert [one.at for one in found] == [root / "mine"]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://me:TOKEN@h.test/flow.zip",
+        "https://me:TOKEN@h.test/flow",
+        "https://me:TOKEN@h.test/flow.zip#dir",
+        "https://me:TOKEN#p@h.test/flow.zip",
+        "https://me:TOKEN/p@h.test/flow.zip",
+        "https://me:TOKEN\u2100@h.test/flow.zip",
+        "git+https://me:TOKEN@h.test/r#../out",
+    ],
+)
+def test_what_signs_in_is_not_shown_of_a_url_that_is_refused(url: str) -> None:
+    with pytest.raises(ValueError, match=r"\*\*\*@h.test/") as failed:
+        source(url)
+    assert "TOKEN" not in str(failed.value)

@@ -22,6 +22,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from hmz.model.verses import plain
 from hmz.runtime.envdriving.finding import RECORD, Installed, project
 from hmz.runtime.envdriving.installing import got, put
 from hmz.runtime.flowing.manifest import (
@@ -56,24 +57,25 @@ def install(said: str) -> Package:
     """
     if said.startswith("@"):
         raise ValueError(
-            f"{said}: flowverses do not list harnesses; install one by its path or URL"
+            f"{plain(said)}: flowverses do not list harnesses; install one by its path or URL"
         )
     try:
         where = source(said, local=True)
     except ValueError as why:
         raise ValueError(str(why)) from None
     at, commit = got(where, Path.cwd())
-    found = _read(at, said)
+    shown = plain(said)
+    found = _read(at, shown)
     if isinstance(found, Ref):
         ref = found.source
         # The user named where the ref is, and what is fetched from there names the rest.
         at, commit = got(ref, at, theirs=where.kind != "path")
         try:
-            reached = followed(found.of, read(at), ref.url)
+            reached = followed(found.of, read(at), plain(ref.url))
         except ManifestError as why:
-            raise ValueError(f"{said}: {why}") from None
+            raise ValueError(f"{shown}: {why}") from None
         if not isinstance(reached, HarnessDriver):  # pragma: no cover -- _read says
-            raise ValueError(f"{said} holds no harness driver")  # noqa: TRY004
+            raise ValueError(f"{shown} holds no harness driver")  # noqa: TRY004
         found = reached
     held = found
     python = platform.python_version()

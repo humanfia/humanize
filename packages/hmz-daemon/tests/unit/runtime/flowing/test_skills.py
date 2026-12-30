@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from unittest import mock
 
 import pytest
 
@@ -245,3 +246,30 @@ def test_packed_copies_what_roles_name_into_the_flow(tmp_path: Path, git: Git) -
 def test_packed_is_nothing_for_a_flow_naming_no_repository(tmp_path: Path) -> None:
     (tmp_path / "__init__.py").write_text("x = 1\n")
     assert packed(tmp_path) == {}
+
+
+def test_what_signs_in_to_a_repository_of_skills_is_not_shown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    there = mock.Mock(return_value=tmp_path)
+    monkeypatch.setattr("hmz.runtime.flowing.skills.fetched", there)
+    with pytest.raises(OSError, match="holds no skill called 'z'") as failed:
+        brought("", ["https://me:TOKEN@h.test/r#z"])
+    assert "TOKEN" not in str(failed.value)
+    assert "TOKEN" not in str(cached("https://me:TOKEN@h.test/r"))
+
+
+def test_a_mark_in_what_signs_in_does_not_end_the_url_of_a_skill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+
+    def fetched(url: str) -> Path:
+        asked.append(url)
+        return tmp_path
+
+    monkeypatch.setattr("hmz.runtime.flowing.skills.fetched", fetched)
+    with pytest.raises(OSError, match="holds no skill called 'z'") as failed:
+        brought("", ["https://me:TO#KEN@h.test/r#z"])
+    assert asked == ["https://me:TO#KEN@h.test/r"]
+    assert "TO" not in str(failed.value)

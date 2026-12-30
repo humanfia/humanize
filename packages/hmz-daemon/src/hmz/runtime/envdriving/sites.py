@@ -29,6 +29,7 @@ import sys
 import uuid
 from typing import TYPE_CHECKING
 
+from hmz.model.verses import signed_out
 from hmz.places import cache
 from hmz.runtime.flowing.manifest import shown
 
@@ -183,11 +184,10 @@ def prepared(driver: Driver | EnvDriver | HarnessDriver) -> Path | None:
                 f"installing what {said.id} depends on took over {_PATIENCE:.0f} s"
             ) from None
         if done.returncode != 0:
-            told = (done.stderr or done.stdout).strip().splitlines()
+            told = " ".join((done.stderr or done.stdout).strip().splitlines()[-3:])
+            why = signed_out(told, *said.dependencies) or f"exit {done.returncode}"
             raise OSError(
-                f"uv could not install what {said.id} depends on: "
-                + (" ".join(told[-3:]) if told else f"exit {done.returncode}")
-                + unsigned
+                f"uv could not install what {said.id} depends on: {why}{unsigned}"
             )
         try:
             beside.rename(held)

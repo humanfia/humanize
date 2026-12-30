@@ -9,6 +9,7 @@ import subprocess
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
+from urllib.parse import unquote
 
 import pytest
 
@@ -38,6 +39,7 @@ class Git:
 
     asked: list[list[str]] = field(default_factory=list[list[str]])
     refuses: str = ""
+    refused: str = "push"
 
     def __call__(self, argv: list[str], **_: Any) -> subprocess.CompletedProcess[str]:
         said = argv[3:] if argv[:2] == ["git", "-C"] else argv[1:]
@@ -46,7 +48,7 @@ class Git:
             said[:1] == ["rev-parse"]
             or said[:3] == ["diff", "--cached", "--quiet"]
             or said == ["config", "user.email"]
-            or (said[:1] == ["push"] and bool(self.refuses))
+            or (said[:1] == [self.refused] and bool(self.refuses))
         )
         return subprocess.CompletedProcess(argv, int(failed), "", self.refuses)
 
@@ -317,3 +319,20 @@ def test_a_chat_a_target_holds_is_listed_as_one_and_pulled_among_the_chats(
         if '"imported"' in line
     ]
     assert came[-1]["from"] == f"{keys[1]} on lab (ssh://{REDACTED}@host/epics)"
+
+
+@pytest.mark.parametrize("asked", ["fetch", "push"])
+@pytest.mark.parametrize("signed", ["me:pw", "a%40b:pw", ":pw", "a%40b:x%20pw"])
+def test_what_ssh_says_of_a_target_is_shown_without_what_signs_in(
+    git: Git, ran: Path, monkeypatch: pytest.MonkeyPatch, asked: str, signed: str
+) -> None:
+    lab = Target("lab", f"ssh://{signed}@host/epics")
+    monkeypatch.setattr(backing, "configured", lambda: ((lab,), ()))
+    git.refuses, git.refused = f"{unquote(signed)}@host: Permission denied.", asked
+
+    backing.push(ran, ["lab"], "end")
+
+    assert backing.wait(10)
+    said = read(ran)
+    assert said is not None
+    assert said.backed["lab"]["error"] == f"{REDACTED}@host: Permission denied."

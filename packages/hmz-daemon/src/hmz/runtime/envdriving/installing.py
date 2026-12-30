@@ -27,6 +27,7 @@ import shutil
 import tempfile
 from pathlib import Path
 
+from hmz.model.verses import plain
 from hmz.places import cache
 from hmz.runtime.flowing.manifest import (
     EnvDriver,
@@ -81,7 +82,7 @@ def install(said: str, version: str = "") -> Driver:
     if said.startswith("@"):
         verse, slash, id_ = said[1:].partition("/")
         if not slash or not verse or not id_:
-            raise ValueError(f"{said!r} is not @<flowverse>/<driver>")
+            raise ValueError(f"{plain(said)!r} is not @<flowverse>/<driver>")
         from hmz.runtime.flowing.index import fetched
 
         got = fetched(verse, id_, version, driver=True)
@@ -132,17 +133,18 @@ def _fetched(said: str) -> tuple[Path, str, EnvDriver]:
     except ValueError as why:
         raise ValueError(str(why)) from None
     at, commit = got(where, Path.cwd())
-    held = _read(at, said)
+    shown = plain(said)
+    held = _read(at, shown)
     if isinstance(held, Ref):
         ref = held.source
         # The user named where the ref is, and what is fetched from there names the rest.
         at, commit = got(ref, at, theirs=where.kind != "path")
         try:
-            reached = followed(held.of, read(at), ref.url)
+            reached = followed(held.of, read(at), plain(ref.url))
         except ManifestError as why:
-            raise ValueError(f"{said}: {why}") from None
+            raise ValueError(f"{shown}: {why}") from None
         if not isinstance(reached, EnvDriver):  # pragma: no cover -- _read says so
-            raise ValueError(f"{said} holds no env driver")  # noqa: TRY004
+            raise ValueError(f"{shown} holds no env driver")  # noqa: TRY004
         held = reached
     _runs(held)
     return at, commit, held
@@ -171,7 +173,7 @@ def got(where: Source, base: Path, *, theirs: bool = False) -> tuple[Path, str]:
             raise OSError(str(why)) from why
         held = (checkout / where.path).resolve() if where.path else checkout
         if not held.is_relative_to(checkout):
-            raise ValueError(f"{where.path} climbs out of {where.url}")
+            raise ValueError(f"{where.path} climbs out of {plain(where.url)}")
         commit = checkout.name
     elif where.kind == "archive":
         from hmz.model.verses import downloaded
@@ -292,7 +294,7 @@ def remove(said: str) -> bool:
     if said.startswith("@"):
         verse, slash, id_ = said[1:].partition("/")
         if not slash or not verse or not id_:
-            raise ValueError(f"{said!r} is not @<flowverse>/<driver>")
+            raise ValueError(f"{plain(said)!r} is not @<flowverse>/<driver>")
     copies = installed(id_, verse)
     if not copies:
         found = drivers().find(id_)

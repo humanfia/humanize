@@ -35,7 +35,7 @@ from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
 from hmz.coganchor.agents.skills import CARD, SKILLS, Loaded
-from hmz.model.verses import plain
+from hmz.model.verses import parted, plain
 from hmz.places import machine
 
 if TYPE_CHECKING:
@@ -54,9 +54,6 @@ __all__ = [
 ]
 
 log = logging.getLogger(__name__)
-
-#: What separates the repository from the skill wanted out of it.
-_WANTED = "#"
 
 
 def under() -> Path:
@@ -109,7 +106,7 @@ def brought(at: Path | str, declared: Iterable[str] = ()) -> list[Loaded]:
                     seen.add(name)
                     found.append(Loaded(name, Path(at) / SKILLS / name, said))
             continue
-        url, _, wanted = said.partition(_WANTED)
+        url, _, wanted = parted(said)
         wanted = wanted.strip()
         # The one skill it wanted, where the flow has one of that name already: the flow's
         # wins it, so there is nothing to fetch -- a fork of an installed flow runs offline.
@@ -124,7 +121,7 @@ def brought(at: Path | str, declared: Iterable[str] = ()) -> list[Loaded]:
             # hour in -- and it names what the repository does hold, since the answer is
             # usually one of them.
             raise OSError(
-                f"{url.strip()} holds no skill called {wanted!r}"
+                f"{plain(url.strip())} holds no skill called {wanted!r}"
                 + (
                     f"; it holds {', '.join(one.name for one in inside)}"
                     if inside
@@ -264,7 +261,7 @@ def cached(url: str) -> Path:
       unique: `acme/skills` on one host and `acme/skills` on another are two repositories,
       and one directory for both is a flow silently working by somebody else's skills.
     """
-    said = PurePosixPath(url.rstrip("/"))
+    said = PurePosixPath(plain(url.rstrip("/")))
     name = said.name.removesuffix(".git") or "skills"
     whose = said.parent.name
     # Kept to what a directory name may be, since a URL holds whatever somebody put in it.
@@ -296,7 +293,7 @@ def fetched(url: str) -> Path:
     from .verses import clone, refresh
 
     if url.startswith("-"):
-        raise OSError(f"{url} is an option of git, not a repository of skills")
+        raise OSError(f"{plain(url)} is an option of git, not a repository of skills")
     at = cached(url)
     if (at / ".git").exists():
         try:
