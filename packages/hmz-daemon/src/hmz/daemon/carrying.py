@@ -98,6 +98,10 @@ _REDIALING = 0.1
 #: How long a runner waits at most to dial again a daemon that is not there.
 _REDIAL = 1.0
 
+#: How long a host that has closed goes on answering whoever asked something of it before. What
+#: is asked of it from then on it refuses at once.
+_LEAVING = 3.0
+
 #: How long a runner waits to dial again a daemon that refused it.
 _REFUSED = 10.0
 
@@ -141,6 +145,9 @@ class Carrier:
         self.peer: Peer | None = None
         #: Whether a frontend has ever attached, after which an idle host goes at once.
         self.ever = False
+        #: How many calls are being answered, off the thread they are read on.
+        self._answering = 0
+        self._answered = threading.Condition()
 
     def serve(self, call: Call) -> None:
         """Takes one call or notification of the daemon's, carried out off the reading thread."""
@@ -153,9 +160,35 @@ class Carrier:
             # In the order the daemon said them, ahead of whatever it asks next: neither waits.
             self._carries(call)
             return
-        threading.Thread(
-            target=self._carries, args=(call,), daemon=True, name="hmz-host-call"
-        ).start()
+        with self._answered:
+            self._answering += 1
+        try:
+            threading.Thread(
+                target=self._apart, args=(call,), daemon=True, name="hmz-host-call"
+            ).start()
+        except BaseException:
+            self._lets_one_go()
+            raise
+
+    def _apart(self, call: Call) -> None:
+        try:
+            self._carries(call)
+        finally:
+            self._lets_one_go()
+
+    def _lets_one_go(self) -> None:
+        with self._answered:
+            self._answering -= 1
+            self._answered.notify_all()
+
+    def finishes(self, seconds: float) -> None:
+        """Waits, `seconds` at most, until every call taken so far has its answer written.
+
+        Whoever closes a host is one of those: the host has closed well before what its run held
+        is let go of, and only then is the call that closed it answered.
+        """
+        with self._answered:
+            self._answered.wait_for(lambda: not self._answering, seconds)
 
     def _carries(self, call: Call) -> None:
         from hmz.rpc import RpcError
@@ -358,6 +391,8 @@ def serves(
                 host.close()
     finally:
         host.close()
+        if peer is not None:
+            carrier.finishes(_LEAVING)
         # How it stood as it goes, which nobody can ask of it after: the epic that just ended
         # here is still to be made a notice of.
         if peer is not None:
