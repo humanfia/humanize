@@ -240,7 +240,7 @@ After the epic ends, the command waits up to 60 seconds for backups, unless stop
 Serve the browser interface for all workspaces until stopped. By default listens on `127.0.0.1` and, where the machine has it, on `::1` at the same port, and admits loopback connections only. Prints `hmz web: http://<host>:<port>/?key=<key>` on stdout. Whenever `--host` is non-loopback or `--allow-host` / `--origin` is passed, prints a security warning to stderr stating that securing access is the operator's responsibility.
 
 ```text
-hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-open] [--attached]
+hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-open] [--attached] [-w DIR] [-t local]
 ```
 
 | Option | Value | What it does |
@@ -251,6 +251,8 @@ hmz web [--host ADDR] [--port PORT] [--origin ORIGIN] [--allow-host HOST] [--no-
 | `--allow-host` | `HOST[:PORT]` or `[IPV6][:PORT]` | An allowed `Host` header value (repeatable). When set, requests with any other `Host` header are refused with 403, and allowed hosts are also admitted alongside `--origin` and `Sec-Fetch-Site`. Prints a security warning to stderr. Any other value is a usage error. |
 | `--no-open` | | Prints the address without opening a browser. |
 | `--attached` | | Stops when standard input closes. |
+| `-w`, `--workspace` | A folder | The folder the page offers first for something new. Defaults to the current folder. |
+| `-t`, `--target` | `local` | This machine's daemon, as without the option. Any other name is refused with exit 1; the page itself [reaches other daemons](../user/daemons.md). |
 
 A browser opens automatically on macOS, or when `DISPLAY` or `WAYLAND_DISPLAY` is set. SIGINT, SIGTERM or SIGHUP stops the server with exit 0 without stopping any epics. Exits 1 if the page cannot be served. See [The browser page](../user/web.md).
 

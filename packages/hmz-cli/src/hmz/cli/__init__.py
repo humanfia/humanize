@@ -27,7 +27,9 @@ to ask.
 from __future__ import annotations
 
 import contextlib
+import os
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -38,7 +40,15 @@ if TYPE_CHECKING:
 
     from .output import Out
 
-__all__ = ["COMMANDS", "OPTIONAL_COMMANDS", "main", "many", "opens", "summaries"]
+__all__ = [
+    "COMMANDS",
+    "OPTIONAL_COMMANDS",
+    "enters",
+    "main",
+    "many",
+    "opens",
+    "summaries",
+]
 
 #: How long a second interrupt waits for the daemon to say it forced the epic.
 _FORCING = 5.0
@@ -525,24 +535,82 @@ def summaries() -> dict[str, str]:
     return found
 
 
-def opens(humanize: Callable[..., Any]) -> int:
-    """Opens the terminal interface as a frontend of this machine's controller."""
-    from hmz.reach import local
+def enters(workspace: str) -> str | None:
+    """Goes to the workspace a line names: an interface reads its own off where it runs.
 
-    from .output import Out
+    Returns:
+      Why it could not, or None.
+    """
+    from .tree import whole
 
     try:
-        with Out() as out:
-            out.spins(lambda: "connecting to the runs held here")
-            link = local.attach("tui", figures=True)
-    except local.Older as why:
-        print(f"hmz: {why}", file=sys.stderr)
-        return 1
-    except OSError as failed:
-        print(f"hmz: the controller cannot be reached: {failed}", file=sys.stderr)
-        return 1
-    app = humanize(link=link)
-    app.run()
+        os.chdir(Path(whole(workspace)).expanduser())
+    except (OSError, RuntimeError) as why:
+        return str(why)
+    return None
+
+
+def _said_no(why: OSError) -> bool:
+    """Whether another machine's controller was reached and refused, rather than not reached.
+
+    503 and 504 are how one says that what it was to reach in turn did not answer.
+    """
+    said = why.__cause__
+    code = getattr(said, "code", None) or getattr(said, "status", None)
+    return code not in (None, 503, 504)
+
+
+def opens(
+    humanize: Callable[..., Any], *, target: str = "", workspace: str | None = None
+) -> int:
+    """Opens the terminal interface as a frontend of one workspace's runs.
+
+    Args:
+      humanize: The interface, given its link and, for another machine's controller, which.
+      target: The controller, as `hmz remote` names it: "" or `local` for this machine's.
+      workspace: The workspace on the controller's machine, or None for the directory this was
+        typed in.
+
+    Returns:
+      What `hmz tui` exits with.
+    """
+    from hmz.reach import local
+    from hmz.reach.daemons import LOCAL, Daemons
+    from hmz.reach.link import remote
+
+    from .output import Out
+    from .tree import REFUSED, UNREACHED, whole
+
+    here = whole(workspace) if workspace is not None else str(Path.cwd())
+    afar = (target, here) if target and target != LOCAL else None
+    if afar is None and workspace is not None:
+        refused = enters(workspace)
+        if refused is not None:
+            print(f"hmz tui: {refused}", file=sys.stderr)
+            return REFUSED
+    held = "the runs held here" if afar is None else target
+    others = Daemons().remotes(kind="tui")
+    # With them goes what reached another machine: an `ssh` left would outlive this.
+    with contextlib.closing(others):
+        try:
+            with Out() as out:
+                out.spins(lambda: f"connecting to {held}")
+                link: Any = (
+                    local.attach("tui", figures=True)
+                    if afar is None
+                    else remote(others, *afar, figures=True)
+                )
+        except local.Older as why:
+            print(f"hmz: {why}", file=sys.stderr)
+            return REFUSED
+        except OSError as failed:
+            if afar is not None and _said_no(failed):
+                print(f"hmz tui: {failed}", file=sys.stderr)
+                return REFUSED
+            print(f"hmz: the controller cannot be reached: {failed}", file=sys.stderr)
+            return UNREACHED
+        app = humanize(link=link) if afar is None else humanize(link=link, afar=afar)
+        app.run()
     return app.return_code or 0
 
 

@@ -72,9 +72,9 @@ def receipt() -> str:
     return json.loads((state() / "migration.json").read_text())["phase"]
 
 
-def _opens(humanize: object) -> int:
+def _opens(humanize: object, **said: object) -> int:
     """The interface as opening it leaves it here: closed at once."""
-    del humanize
+    del humanize, said
     return 0
 
 
