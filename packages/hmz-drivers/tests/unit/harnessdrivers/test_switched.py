@@ -254,7 +254,7 @@ def test_the_type_of_a_process_is_none() -> None:
 @pytest.mark.parametrize(
     ("package", "shares"),
     [
-        ("claude", set[str]()),
+        ("claude", {"clouds"}),
         ("opencode", {"opencode"}),
         ("pi", {"pi"}),
         ("grok", {"grokbuild"}),
