@@ -393,9 +393,6 @@ fn schemas_and_types_agree() {
     agrees::<Resources>(&schema("Resources"), &amounts());
     agrees::<Given>(&schema("Given"), &amounts());
     agrees::<OpenRequest>(&schema("OpenRequest"), &request());
-    let mut legacy = request();
-    legacy["runtime"] = json!("gpu-box");
-    agrees::<OpenRequest>(&schema("OpenRequest"), &legacy);
     agrees::<Sandbox>(&schema("Sandbox"), &sandbox());
     agrees::<Check>(&schema("Check"), &checked());
     agrees::<Details>(&schema("Check/properties/details"), &details());
@@ -636,7 +633,7 @@ fn open_request() {
             neither,
             with("needs", json!(["root"])),
             with("placement", json!("a")),
-            with("runtime", json!(1)),
+            with("runtime", json!("gpu-box")),
             with("memory", json!(null)),
             with("labels", json!({"a": 1})),
         ],
@@ -907,19 +904,14 @@ fn notifications() {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(200))]
 
-    /// Whichever spelling a request comes in, it is written with `machine`, and
-    /// that reads and writes the same again.
+    /// Any request is written as it was read, its `machine` the same.
     #[test]
-    fn a_machine_is_written_as_one(
-        machine in prop::option::of(".{0,12}"),
-        runtime in ".{0,12}",
+    fn a_request_is_written_as_it_was_read(
+        machine in ".{0,12}",
         cpu_count in prop::option::of(any::<u64>()),
         labels in prop::option::of(prop::collection::btree_map(".{0,6}", ".{0,6}", 0..4)),
     ) {
-        let mut said = json!({"name": "a", "runtime": runtime, "role": "", "workdir": "/"});
-        if let Some(machine) = &machine {
-            said["machine"] = json!(machine);
-        }
+        let mut said = json!({"name": "a", "machine": machine, "role": "", "workdir": "/"});
         if let Some(count) = cpu_count {
             said["cpu_count"] = json!(count);
         }
@@ -928,8 +920,6 @@ proptest! {
         }
         let read: OpenRequest = read(&said).unwrap();
         let written = serde_json::to_value(&read).unwrap();
-        said.as_object_mut().unwrap().remove("runtime");
-        said["machine"] = json!(machine.unwrap_or(runtime));
         prop_assert_eq!(&written, &said);
         prop_assert_eq!(serde_json::from_value::<OpenRequest>(written).unwrap(), read);
     }

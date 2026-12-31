@@ -384,14 +384,14 @@ against the turn's *cwd* where it has one.
 	Where the work lands; a target spelling. Default *local*. One of
 	*local*[:_dir_], *ssh://*[_user_@]_host_[:_port_][?_keyword_=_value_&...],
 	*docker://*_container_[?_options_][@_endpoint_], *apple-container://*_container_,
-	*slurm://*_jobid_[?python=_path_], *tcp://*_host_:_port_, or
-	*exec://*_name_[?argv=_word_&...][&cache=_dir_][&mirrors=_dir_][&quote=1][&owned=1]:
+	*slurm://*_jobid_, *tcp://*_host_:_port_, or
+	*exec://*_name_[?argv=_word_&...][&cache=_dir_][&quote=1][&owned=1]:
 	the machine _name_ names, reached by running the *argv* words here ahead of
 	each command (as one shell-quoted *exec* string under *quote=1*), coganchor
 	kept in *cache* (absolute; default *${XDG_CACHE_HOME:-$HOME/.cache}/hmz* there),
-	refused unless the far user's alone under *owned=1*; *mirrors* (absolute) is
-	taken and has no effect; with no *argv*, each command runs here as it is. Values are
-	URL-quoted; *cache* and *mirrors* may not hold *$*, *`*, *"* or *\\*.
+	refused unless the far user's alone under *owned=1*;
+	with no *argv*, each command runs here as it is. Values are
+	URL-quoted; *cache* may not hold *$*, *`*, *"* or *\\*.
 	Choose a *cache* directory only Humanize uses. Fences on the target
 	exclude a separate *cache* from broader grants only if the far user owns
 	it, nobody else can write it and it is neither */* nor that user's home.

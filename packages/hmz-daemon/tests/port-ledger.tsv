@@ -94,7 +94,7 @@ packages/hmz-daemon/tests/unit/envdrivers/test_builtin_slurm.py	15	restored	pack
 packages/hmz-daemon/tests/unit/envdrivers/test_builtin_ssh.py	14	restored	packages/hmz-drivers/tests/unit/envdrivers/test_builtin_ssh.py	0	0	
 packages/hmz-daemon/tests/unit/envdrivers/test_builtin_swarm.py	28	restored	packages/hmz-drivers/tests/unit/envdrivers/test_builtin_swarm.py	0	0	
 packages/hmz-daemon/tests/unit/envdrivers/test_envdrivers.py	15	restored	packages/hmz-drivers/tests/unit/envdrivers/test_envdrivers.py	0	0	
-packages/hmz-daemon/tests/unit/envdrivers/test_protocol_envdriver_machine_config.py	3	restored	packages/hmz-drivers/tests/unit/envdrivers/test_protocol_envdriver_machine_config.py	0	0	
+packages/hmz-daemon/tests/unit/envdrivers/test_protocol_envdriver_machine_config.py	3	restored	packages/hmz-drivers/tests/unit/envdrivers/test_open_request.py	0	0	
 packages/hmz-daemon/tests/unit/envdrivers/test_sharing.py	18	restored	packages/hmz-drivers/tests/unit/envdrivers/test_sharing.py	0	0	
 packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_acp.py	2	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_acp.py	0	0	
 packages/hmz-daemon/tests/unit/harnessdrivers/test_builtin_agy_traces.py	11	restored	packages/hmz-drivers/tests/unit/harnessdrivers/test_builtin_agy_traces.py	0	0	

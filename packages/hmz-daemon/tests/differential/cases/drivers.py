@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from . import case, puts
 from .flowverses import commit, put, ref, verse
@@ -26,11 +26,35 @@ OWN = {
         ITS_PACKAGE,
     ),
 }
-#: What each env driver of Humanize's own says of its settings, by the name they are written under.
+
+
+def _described(said: Any) -> object:
+    """What an env driver of Humanize's own said of its settings, as it says it now."""
+    named = puts((r"`runtimes\.", "`machines."))(said)
+    if not isinstance(named, str) or "`machines.slurm." not in named:
+        return named
+    return puts(
+        (
+            r"The fields a runtime under (\S+) has always had, read as they were\.",
+            (
+                r"The settings of a runtime under \1. A `python` or a `via` saved in one\n"
+                r"says nothing, and is read as if it were not there."
+            ),
+        ),
+        (r"(?s)  python: Accepted.*?(?=  run_args: )", ""),
+    )(named)
+
+
+#: What each env driver of Humanize's own says of its settings, by the name they are written under,
+#: and the two the Slurm one has no more.
 NAMED = {
     r"/calls/\d+/result/env_drivers/\d+/schema/description": (
         "the settings of a machine are named by `machines`: Python's still said `runtimes`",
-        puts((r"`runtimes\.", "`machines.")),
+        _described,
+    ),
+    r"/calls/\d+/result/env_drivers/\d+/schema/properties/(python|via)": (
+        "a Slurm machine has no `python` and no `via`, which did nothing",
+        lambda said: "<absent>" if isinstance(said, dict) else None,
     ),
 }
 #: What the listings of harness drivers differ in besides.

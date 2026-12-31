@@ -1,8 +1,8 @@
 //! Target spellings, read as Python's `hmz.coganchor.transport` reads them.
 //!
 //! `unit07_targets.json` is what `unit07_targets.py` had Python make of each of a hundred
-//! spellings: the spelling back, the fields, the road's line, cache and mirrors, or the
-//! refusal. The port has to make the same of every one.
+//! spellings: the spelling back, the fields, the road's line and cache, or the refusal.
+//! The port has to make the same of every one.
 
 use std::ffi::OsString;
 use std::process::Command;
@@ -91,7 +91,6 @@ fn targets_read_as_python_reads_them() {
         }
         let road = Road::to(&target);
         check(&mut wrong, case, "cache", Value::from(road.cache()));
-        check(&mut wrong, case, "mirrors", Value::from(road.mirrors()));
         check(&mut wrong, case, "owned", Value::from(road.owned()));
         if case.get("line").is_some() {
             let argv: Vec<OsString> = ["prog", "a b", "it's"].map(OsString::from).to_vec();

@@ -65,13 +65,12 @@ SLURM = "slurm"
 EXEC = "exec"
 
 #: What an `exec://` target may say after its `?`, each `KEY=VALUE`: `argv`, a word of the
-#: prefix, any number of times; `cache` and `mirrors`, once each, the absolute directories
-#: `coganchor` and a harness's mirrors are kept in there, which the far side's shell reads as
-#: they are written; `quote=1`, after the prefix, that it hands what follows it to a shell,
-#: which has to be given one quoted string; and `owned=1`, that those
-#: directories are to be checked to be the far side's user's alone before anything goes in
-#: them.
-_EXEC_OPTIONS = ("argv", "cache", "mirrors", "quote", "owned")
+#: prefix, any number of times; `cache`, once, the absolute directory `coganchor` is kept in
+#: there, which the far side's shell reads as it is written; `quote=1`, after the prefix, that
+#: it hands what follows it to a shell, which has to be given one quoted string; and `owned=1`,
+#: that the directory is to be checked to be the far side's user's alone before anything goes
+#: in it.
+_EXEC_OPTIONS = ("argv", "cache", "quote", "owned")
 
 #: What a docker target may say after a `?` ahead of its endpoint, each `KEY=VALUE`: `user`
 #: once, the `UID[:GID]` every command there is run as; `env`, a `NAME=VALUE` each is run
@@ -307,8 +306,7 @@ class Target:
       host: The host, the container, for a `slurm://` target the job's id, or for an
         `exec://` one the name it is known by.
       path: For a `local` target, the directory standing in for the workspace; for a
-        `docker://` one, its daemon; for a `slurm://` one, the Python it names, `?python=PATH`,
-        which is read and kept for the spelling and not used: `coganchor` needs none.
+        `docker://` one, its daemon.
       options: For an ssh target, what its `ssh` is told besides the destination, as
         `(KEYWORD, VALUE)` pairs: each an ssh_config keyword, passed as `-o KEYWORD=VALUE`,
         but for `F`, the config file ssh reads instead of the user's own (`-F VALUE`).
@@ -371,10 +369,9 @@ class Target:
                 _contained(container, spec)
                 return cls(APPLE, host=container)
         if spec.startswith(f"{SLURM}://"):
-            job, _, query = spec[len(f"{SLURM}://") :].partition("?")
-            python = _python_option(query, spec)
+            job = spec[len(f"{SLURM}://") :]
             if job.isdigit():
-                return cls(SLURM, host=job, path=python)
+                return cls(SLURM, host=job)
         if spec.startswith(f"{EXEC}://"):
             name, _, query = spec[len(f"{EXEC}://") :].partition("?")
             if name and not set("@/?#") & set(name):
@@ -387,7 +384,7 @@ class Target:
         raise ValueError(
             f"unsupported target {spec!r}; expected ssh://HOST, "
             f"docker://CONTAINER[@ENDPOINT], {APPLE}://CONTAINER, "
-            f"{SLURM}://JOBID[?python=PATH], {EXEC}://NAME[?argv=WORD&...], "
+            f"{SLURM}://JOBID, {EXEC}://NAME[?argv=WORD&...], "
             "tcp://HOST:PORT or local[:PATH]"
         )
 
@@ -411,10 +408,7 @@ class Target:
         if self.scheme == APPLE:
             return f"{APPLE}://{self.host}"
         if self.scheme == SLURM:
-            from urllib.parse import quote
-
-            python = f"?python={quote(self.path, safe='/~:@,')}" if self.path else ""
-            return f"{SLURM}://{self.host}{python}"
+            return f"{SLURM}://{self.host}"
         if self.scheme == EXEC:
             from urllib.parse import quote, urlencode
 
@@ -535,7 +529,7 @@ def _exec_options(query: str, spec: str) -> tuple[tuple[str, str], ...]:
 
     Raises:
       ValueError: For one that is not one of :data:`_EXEC_OPTIONS`, an empty `argv`, a
-        `cache` or `mirrors` that is not absolute or holds what the far side's shell would
+        `cache` that is not absolute or holds what the far side's shell would
         expand (`$`, a backquote, a double quote or a backslash), a `quote` or `owned` that
         is not `1`, a `quote` before any `argv`, any but `argv` said twice, or any value that
         would be two lines or holds a NUL.
@@ -549,12 +543,12 @@ def _exec_options(query: str, spec: str) -> tuple[tuple[str, str], ...]:
     except ValueError as error:
         raise ValueError(
             f"malformed target {spec!r}; expected "
-            f"{EXEC}://NAME?argv=WORD&...&cache=DIR&mirrors=DIR&quote=1&owned=1"
+            f"{EXEC}://NAME?argv=WORD&...&cache=DIR&quote=1&owned=1"
         ) from error
     for at, (key, value) in enumerate(pairs):
         if key == "argv":
             fits = bool(value)
-        elif key in ("cache", "mirrors"):
+        elif key == "cache":
             fits = value.startswith("/") and not set(value) & set('$`"\\')
         elif key == "quote":
             fits = value == "1" and any(said == "argv" for said, _ in pairs[:at])
@@ -566,32 +560,6 @@ def _exec_options(query: str, spec: str) -> tuple[tuple[str, str], ...]:
                 f"malformed target {spec!r}; {key}={value!r} is not an exec option"
             )
     return tuple(pairs)
-
-
-def _python_option(query: str, spec: str) -> str:
-    """The Python a `slurm://` target names after its `?`, or "" for none.
-
-    Raises:
-      ValueError: For anything but one `python=PATH`, the path absolute or under `~/`.
-    """
-    from urllib.parse import parse_qsl
-
-    if not query:
-        return ""
-    try:
-        pairs = parse_qsl(query, strict_parsing=True)
-    except ValueError:
-        pairs = []
-    if (
-        len(pairs) != 1
-        or pairs[0][0] != "python"
-        or not pairs[0][1].startswith(("/", "~/"))
-        or set(pairs[0][1]) & set('\n\r\0"')
-    ):
-        raise ValueError(
-            f"malformed target {spec!r}; expected {SLURM}://JOBID[?python=PATH]"
-        )
-    return pairs[0][1]
 
 
 @dataclass(frozen=True, slots=True)

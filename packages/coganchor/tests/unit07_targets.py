@@ -7,8 +7,8 @@ Run from the repository root, and commit what it writes beside it:
 
 `tests/unit07_targets.rs` reads the file and checks the Rust port makes the same of each:
 the same spelling back, the same fields, the same road and the same refusals. Where coganchor
-and the mirrors are kept on a target, and whether the cache is checked to be its user's
-alone, is the Rust side's alone -- Python's road no longer ships anything -- so :func:`kept`
+is kept on a target, and whether that cache is checked to be its user's alone, is the Rust
+side's alone -- Python's road no longer ships anything -- so :func:`kept`
 writes down what it is to answer.
 """
 
@@ -124,6 +124,7 @@ SPELLINGS = [
     "exec://t?argv=/bin/run",
     "exec://t?argv=/bin/run&argv=--in&argv=a%20b&argv=a+b",
     "exec://t?argv=/bin/run&quote=1",
+    "exec://t?argv=env&argv=A=1&argv=x%40y&cache=/c/hmz",
     "exec://t?argv=env&argv=A=1&argv=x%40y&cache=/c/hmz&mirrors=/c/m",
     "exec://t?argv=/bin/run&owned=1",
     "exec://t?argv=caf%C3%A9",
@@ -138,6 +139,7 @@ SPELLINGS = [
     "exec://t?quote=1",
     "exec://t?quote=1&argv=/x",
     "exec://t?argv=/x&cache=/a%24b",
+    "exec://t?argv=/x&cache=/a%60b",
     "exec://t?argv=/x&mirrors=/a%60b",
     "exec://t?argv=/x&cache=/a%5Cb",
     "exec://t?argv=/x&cache=/a%20b",
@@ -164,34 +166,28 @@ SPELLINGS = [
 
 
 def kept(target: Target) -> dict[str, object]:
-    """Where coganchor and the mirrors are kept on a target, and whether the cache is owned.
+    """Where coganchor is kept on a target, and whether that cache is owned.
 
-    The cache and the mirrors beside it in that user's XDG cache directory on a machine
-    reached over ssh or srun, and on one reached through an `exec://` prefix unless it names
-    them; under `/tmp` in a container, `-UID` after each for a docker target naming its user,
-    the cache checked there as the user's alone, as `owned=1` makes an `exec://` target's;
-    none on this machine.
+    In that user's XDG cache directory on a machine reached over ssh or srun, and on one
+    reached through an `exec://` prefix unless it names another; under `/tmp` in a container,
+    `-UID` after it for a docker target naming its user, checked there as the user's alone, as
+    `owned=1` makes an `exec://` target's; none on this machine.
     """
-    remote = (
-        "${XDG_CACHE_HOME:-$HOME/.cache}/hmz",
-        "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors",
-    )
+    remote = "${XDG_CACHE_HOME:-$HOME/.cache}/hmz"
     said = dict(reversed(target.options))
-    cache, mirrors, owned = "", "", False
+    cache, owned = "", False
     if target.scheme in ("ssh", SLURM):
-        cache, mirrors = remote
+        cache = remote
     elif target.scheme == EXEC:
-        cache = said.get("cache", remote[0])
-        mirrors = said.get("mirrors", remote[1])
+        cache = said.get("cache", remote)
         owned = "owned" in said
     elif target.scheme in ("docker", APPLE):
         users = [value for key, value in target.options if key == "user"]
         own = f"-{users[-1].split(':')[0]}" if users else ""
         # A container's own `/tmp`, not this machine's.
         cache = f"/tmp/hmz{own}"
-        mirrors = f"/tmp/hmz-mirrors{own}"
         owned = True
-    return {"cache": cache, "mirrors": mirrors, "owned": owned}
+    return {"cache": cache, "owned": owned}
 
 
 def entry(spelling: str) -> dict[str, object]:

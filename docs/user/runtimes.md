@@ -44,7 +44,7 @@ The form is drawn from the driver itself: each field its [env driver](../builder
 | **Docker container** | **Endpoint**, **TLS directory**, **Image**, **OCI runtime**, **Run arguments**, **Name prefix**, **CPUs**, **Memory**, **GPUs**, **GPU memory**, **Max containers**. For a running container: **Running container**, **Exec user**, **Exec variables**, **Exec wrapper** |
 | **Docker swarm** | **Manager**, **TLS directory**, **Image**, **Run arguments**, **Name prefix**, **CPUs**, **Memory**, **GPU resource**, **Constraints**, **Tasks**, **Nodes** |
 | **Apple container** | **Image**, **Run arguments**, **CPUs**, **Memory**, **Max containers** |
-| **Slurm cluster** | **Partition**, **Account**, **Quality of service**, **Time limit**, **Constraint**, **CPUs**, **Memory**, **Max jobs**, **Max wait (s)**, **Python**, **sbatch arguments**, **Via** |
+| **Slurm cluster** | **Partition**, **Account**, **Quality of service**, **Time limit**, **Constraint**, **CPUs**, **Memory**, **Max jobs**, **Max wait (s)**, **sbatch arguments** |
 
 Every driver also includes **Workdir** and **Falls back to**, under **Where it works**. Every field is optional, except an SSH host requires either a **Host** or an **Alias**. See [Environments and runtimes](../reference/environments.md) for all field meanings and defaults.
 

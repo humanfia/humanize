@@ -35,7 +35,6 @@ import secrets
 import shutil
 import time
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import quote
 
 from pydantic import Field, JsonValue, field_validator, model_validator
 
@@ -91,6 +90,10 @@ _TIME = re.compile(
 #: A partition, an account or a quality of service: one word Slurm takes as a name.
 _SLURM_NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._-]*\Z")
 
+#: The settings a saved runtime may still hold and that are read as if it did not: nothing on a
+#: node needs a Python, and how a node is reached is not a runtime's to say.
+_NO_MORE = frozenset({"python", "via"})
+
 #: The states of a Slurm node that may be given a job, as `sinfo` names them, less the `~`,
 #: `#`, `!`, `%`, `$`, `@` and `^` it adds for a node powered down, powering up or down,
 #: rebooting or reserved -- but not the `*` of one that is not responding, which may not.
@@ -102,7 +105,8 @@ _TAKING = frozenset(
 class ClusterConfig(Config):
     """A Slurm runtime: how a job of Humanize's is asked of the cluster this machine submits to.
 
-    The fields a runtime under `machines.slurm.<name>` has always had, read as they were.
+    The settings of a runtime under `machines.slurm.<name>`. A `python` or a `via` saved in one
+    says nothing, and is read as if it were not there.
 
     Attributes:
       partition: The partition a job is submitted to, or "" for the cluster's default.
@@ -110,10 +114,6 @@ class ClusterConfig(Config):
       qos: Its quality of service, or "" for the default.
       time: How long a job may run, as `--time` takes it, or "" for the partition's default.
       constraint: The node features a job needs, as `--constraint` takes them, or "".
-      python: Accepted and not used: `coganchor` needs no Python on a node. If set,
-        absolute or under `~/`.
-      via: `srun` or `tcp`, accepted and not used: the coganchor controller picks the edge
-        to a job's node itself.
       run_args: What else `sbatch` is told.
       cpus: How many CPUs its jobs may hold all told, or 0 for as many as the cluster gives.
       memory: How many bytes of memory, likewise.
@@ -146,12 +146,19 @@ class ClusterConfig(Config):
     max_wait: int = Field(
         default=0, ge=0, json_schema_extra=hints(label="Max wait (s)", order=8)
     )
-    python: str = Field(default="", json_schema_extra=hints(label="Python", order=9))
     run_args: tuple[str, ...] = Field(
         default=(), json_schema_extra=hints(label="sbatch arguments", order=10)
     )
-    via: str = Field(default="srun", json_schema_extra=hints(label="Via", order=11))
     made: str = Field(default="typed", json_schema_extra={"readOnly": True})
+
+    @model_validator(mode="before")
+    @classmethod
+    def _said_no_more(cls, value: object) -> object:
+        """What is read, but for the two settings a runtime once had, which said nothing."""
+        if not isinstance(value, dict):
+            return value
+        held = cast("dict[object, object]", value)
+        return {key: one for key, one in held.items() if key not in _NO_MORE}
 
     @field_validator("cpus", "memory", "max_jobs", "max_wait", mode="before")
     @classmethod
@@ -196,16 +203,6 @@ class ClusterConfig(Config):
             self.constraint.startswith("-") or not re.fullmatch(r"\S+", self.constraint)
         ):
             raise ValueError(f"{name}: invalid constraint {self.constraint!r}")
-        if self.via not in ("srun", "tcp"):
-            raise ValueError(f"{name}: via must be srun or tcp, not {self.via!r}")
-        if set(self.python) & set('\n\r\0"'):
-            raise ValueError(
-                f"the Python {self.python!r} cannot contain newlines or quotes"
-            )
-        if self.python and not self.python.startswith(("/", "~/")):
-            raise ValueError(
-                f"{name}: the Python {self.python!r} must be absolute or under ~/"
-            )
         for said in self.run_args:
             if set(said) & set("\n\r\0"):
                 raise ValueError(f"{name}: argument {said!r} cannot contain newlines")
@@ -304,7 +301,7 @@ class SlurmDriver:
         except BaseException as error:
             if job is not None:
                 # Whether it was given up on or failed: a job left waiting holds its share.
-                left = _box(job, name, config, workdir)
+                left = _box(job, name, workdir)
                 await taken_down(job.stop, lambda: left, error)
             raise
         given: dict[str, int] = {"gpu_count": req.gpu_count}
@@ -314,7 +311,7 @@ class SlurmDriver:
             given["memory"] = share.memory
         if not req.gpu_count:
             given["gpu_memory"] = 0
-        return _box(job, name, config, workdir).model_copy(
+        return _box(job, name, workdir).model_copy(
             update={"resources": Resources(**given)}
         )
 
@@ -366,13 +363,11 @@ class SlurmDriver:
         return await to_its_end(asyncio.to_thread(_checked, config, _CHECKING))
 
 
-def _box(job: Job, name: str, config: ClusterConfig, workdir: str) -> Sandbox:
+def _box(job: Job, name: str, workdir: str) -> Sandbox:
     """The sandbox of a submitted job: its id, and coganchor's spelling of it."""
-    # Kept for its spelling: nothing on a node needs the Python a runtime names.
-    python = f"?python={quote(config.python, safe='/~:@,')}" if config.python else ""
     return Sandbox(
         handle=f"{job.job}:{name}",
-        target=f"slurm://{job.job}{python}",
+        target=f"slurm://{job.job}",
         workdir=workdir,
     )
 

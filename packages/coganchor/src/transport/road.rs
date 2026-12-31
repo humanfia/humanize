@@ -26,15 +26,8 @@ use crate::transport::target::{APPLE, EXEC, Endpoint, SLURM, ssh_flags};
 /// than `~`. `transport.REMOTE_CACHE`.
 pub const REMOTE_CACHE: &str = "${XDG_CACHE_HOME:-$HOME/.cache}/hmz";
 
-/// Where a harness put on such a machine keeps its mirrors, beside the cache rather than in
-/// it (see `transport.REMOTE_MIRRORS` for why). `transport.REMOTE_MIRRORS`.
-pub const REMOTE_MIRRORS: &str = "${XDG_CACHE_HOME:-$HOME/.cache}/hmz-mirrors";
-
 /// And in a container. `transport.CONTAINER_CACHE`.
 pub const CONTAINER_CACHE: &str = "/tmp/hmz";
-
-/// `transport.CONTAINER_MIRRORS`.
-pub const CONTAINER_MIRRORS: &str = "/tmp/hmz-mirrors";
 
 /// What every `ssh` carries: `-T`, the far side being a pipe, and a keepalive.
 /// `reach.ssh._OPTIONS`.
@@ -229,19 +222,6 @@ impl Road {
                 .unwrap_or_else(|| REMOTE_CACHE.to_owned()),
             "docker" => CONTAINER_CACHE.to_owned() + &self.own(),
             APPLE => CONTAINER_CACHE.to_owned(),
-            _ => String::new(),
-        }
-    }
-
-    /// The directory mirrors are kept in on the target.
-    pub fn mirrors(&self) -> String {
-        match self.target.scheme.as_str() {
-            "ssh" | SLURM => REMOTE_MIRRORS.to_owned(),
-            EXEC => self
-                .said("mirrors")
-                .unwrap_or_else(|| REMOTE_MIRRORS.to_owned()),
-            "docker" => CONTAINER_MIRRORS.to_owned() + &self.own(),
-            APPLE => CONTAINER_MIRRORS.to_owned(),
             _ => String::new(),
         }
     }
@@ -1121,7 +1101,6 @@ mod tests {
     fn caches_are_named_for_the_user() {
         let road = Road::to(&Target::parse("docker://box?user=7:8").unwrap());
         assert_eq!(road.cache(), "/tmp/hmz-7");
-        assert_eq!(road.mirrors(), "/tmp/hmz-mirrors-7");
         assert!(road.owned());
         let road = Road::to(&Target::parse("ssh://h").unwrap());
         assert_eq!(road.cache(), "${XDG_CACHE_HOME:-$HOME/.cache}/hmz");
@@ -1142,13 +1121,9 @@ mod tests {
         let road = Road::to(&Target::parse("exec://box?argv=/bin/run").unwrap());
         assert!(!road.quotes());
         assert_eq!(road.cache(), REMOTE_CACHE);
-        assert_eq!(road.mirrors(), REMOTE_MIRRORS);
         assert!(!road.owned());
-        let road = Road::to(
-            &Target::parse("exec://box?argv=/bin/run&cache=/c&mirrors=/m&owned=1").unwrap(),
-        );
+        let road = Road::to(&Target::parse("exec://box?argv=/bin/run&cache=/c&owned=1").unwrap());
         assert_eq!(road.cache(), "/c");
-        assert_eq!(road.mirrors(), "/m");
         assert!(road.owned());
     }
 

@@ -70,11 +70,6 @@ from hmz.coganchor.transport import (
         ),
         (f"{APPLE}://box", Target(APPLE, host="box")),
         (f"{SLURM}://42", Target(SLURM, host="42")),
-        (
-            f"{SLURM}://42?python=/opt/py%20b",
-            Target(SLURM, host="42", path="/opt/py b"),
-        ),
-        (f"{SLURM}://42?python=~/py", Target(SLURM, host="42", path="~/py")),
         ("tcp://h:9", Target("tcp", host="h", port=9)),
         ("tcp://::1:9", Target("tcp", host="::1", port=9)),
     ],
@@ -100,12 +95,10 @@ def test_a_target_reads_as_what_it_names(spec: str, target: Target) -> None:
         "docker://c?env=MAIL=a%40b&exec=a%2Bb%26c@ssh://me@h?IdentityFile=/k",
         f"{APPLE}://box",
         f"{SLURM}://42",
-        f"{SLURM}://42?python=/opt/py%20b",
-        f"{SLURM}://42?python=~/py",
         "tcp://h:9",
         f"{EXEC}://t",
         f"{EXEC}://t?argv=/bin/run&argv=a%20b&argv=x@y",
-        f"{EXEC}://t?argv=/bin/run&quote=1&cache=/c&mirrors=/m&owned=1",
+        f"{EXEC}://t?argv=/bin/run&quote=1&cache=/c&owned=1",
     ],
 )
 def test_a_target_describes_itself_as_it_was_spelled(spec: str) -> None:
@@ -143,6 +136,9 @@ def test_a_target_describes_itself_as_it_was_spelled(spec: str) -> None:
         f"{SLURM}://",
         f"{SLURM}://job",
         f"{SLURM}://42@n1",
+        f"{SLURM}://42?",
+        f"{SLURM}://42?python=/a",
+        f"{SLURM}://42?python=~/py",
         f"{SLURM}://42?python=py",
         f"{SLURM}://42?other=/x",
         f"{SLURM}://42?python=/a&python=/b",
@@ -160,13 +156,13 @@ def test_a_target_describes_itself_as_it_was_spelled(spec: str) -> None:
         f"{EXEC}://t?argv=a%0Ab",
         f"{EXEC}://t?argv=a%00b",
         f"{EXEC}://t?cache=rel",
-        f"{EXEC}://t?mirrors=~/m",
+        f"{EXEC}://t?mirrors=/m",
         f"{EXEC}://t?cache=/a&cache=/b",
         f"{EXEC}://t?quote=yes",
         f"{EXEC}://t?quote=1",
         f"{EXEC}://t?quote=1&argv=/x",
         f"{EXEC}://t?argv=/x&cache=/a%24b",
-        f"{EXEC}://t?argv=/x&mirrors=/a%22b",
+        f"{EXEC}://t?argv=/x&cache=/a%22b",
         f"{EXEC}://t?owned=1&owned=1",
         f"{EXEC}://t?shell=sh",
         f"{EXEC}://t?argv",
@@ -390,13 +386,12 @@ def test_a_container_road_naming_no_user_runs_as_the_containers_own() -> None:
 
 
 def test_a_slurm_road_is_a_step_of_the_job_carrying_argv_straight_through() -> None:
-    road = Road.to(Target.parse(f"{SLURM}://42?python=/opt/py"))
+    road = Road.to(Target.parse(f"{SLURM}://42"))
     line = road.line(["ls", "a b"])
     assert line[:3] == ["srun", "--jobid=42", "--overlap"]
     assert "--export=HOME,USER" in line
     assert "--chdir=/" in line
     assert line[-2:] == ["ls", "a b"]
-    assert "/opt/py" not in line
 
 
 def test_an_exec_target_reads_as_its_name_and_its_options() -> None:
