@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
-  title: hmz web
+  title: hmz-web
   version: 4.16.0
-  summary: The HTTP server `hmz web` runs for its page.
+  summary: The HTTP server `hmz-web` runs for its page.
   description: |
     By default the server listens on `127.0.0.1` and, where the machine has IPv6, on `::1`, on
     one port, and on no other address; port `0` picks one free on both. When `--host` is given,
@@ -15,9 +15,9 @@ info:
 
     Every request is checked in this order, the first failed check answering its refusal:
     1. when bound to loopback (the default, or a loopback `--host`), a connection not from a
-       loopback address: 403 `Open the address hmz web printed, on the machine it runs on.`;
+       loopback address: 403 `Open the address hmz-web printed, on the machine it runs on.`;
     2. when `--allow-host` is given, a `Host` header that does not match an allowed host: 403
-       `This Host header is not allowed by hmz web.`;
+       `This Host header is not allowed by hmz-web.`;
     3. `GET /?key=`: 303 or 403, as that operation states;
     4. `/here`, `/rpc`, `/dial`, and `/artifacts/{name}/{digest}` alone: security scheme `admission`, 401 or 403;
     5. any method but `GET`, on any path: 405 `Only the page's own files are here.`;
@@ -74,7 +74,7 @@ paths:
           content:
             application/json; charset=utf-8:
               schema: { $ref: "#/components/schemas/Refusal" }
-              example: { error: "That key is not this server's: open the address hmz web printed." }
+              example: { error: "That key is not this server's: open the address hmz-web printed." }
         default: { $ref: "#/components/responses/Refused" }
   /here:
     get:
@@ -279,11 +279,11 @@ components:
       name: hmz-<port>
       description: |
         The cookie `GET /?key=` sets, `<port>` the server's port; without it, 401
-        `Open the address hmz web printed to let this browser in.` The request MUST also come from
+        `Open the address hmz-web printed to let this browser in.` The request MUST also come from
         the page, else 403 `Use this server's own page to make this request.`: it carries
         `Sec-Fetch-Site: same-origin`; or, without `Sec-Fetch-Site`, no `Origin`, or an `Origin`
-        that is the origin given to `hmz web --origin`, or whose scheme is `http` or `https` and
-        whose host and port match an entry of `hmz web --allow-host` or those of `Host`, an absent
+        that is the origin given to `hmz-web --origin`, or whose scheme is `http` or `https` and
+        whose host and port match an entry of `hmz-web --allow-host` or those of `Host`, an absent
         port being the scheme's default. No other header is read for the origin or the host.
   parameters:
     Upgrade:
@@ -368,7 +368,7 @@ components:
       content:
         application/json; charset=utf-8:
           schema: { $ref: "#/components/schemas/Refusal" }
-          example: { error: Open the address hmz web printed to let this browser in. }
+          example: { error: Open the address hmz-web printed to let this browser in. }
     NotFromThePage:
       description: Not made by the server's own page.
       headers:

@@ -360,9 +360,7 @@ def test_a_run_and_a_page_whose_controller_is_not_reached_end_with_3(
     runs: Runs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """INV-CLI-002, for hmz-run(1) and hmz-web(1)."""
-    for package in ("sdk", "web"):
-        found = f"hmz.{package}._internal.reach.daemon.found"
-        monkeypatch.setattr(found, lambda: None)
+    monkeypatch.setattr("hmz.sdk._internal.reach.daemon.found", lambda: None)
     for line in (["run", "-f", "x", "-p", "budget.cost=1", "do"], ["web", "--no-open"]):
         said = runs(*line)
         assert said.status == 3, (line, said)

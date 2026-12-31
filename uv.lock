@@ -1077,25 +1077,13 @@ name = "hmz-web"
 version = "0.0.0"
 source = { editable = "packages/hmz-web" }
 dependencies = [
-    { name = "cryptography" },
     { name = "hmz-sdk" },
-    { name = "pydantic" },
-    { name = "pyyaml" },
-    { name = "semver" },
-    { name = "tomlkit" },
-    { name = "typing-extensions" },
     { name = "websockets" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "cryptography", specifier = ">=49" },
     { name = "hmz-sdk", editable = "packages/hmz-sdk-python" },
-    { name = "pydantic", specifier = ">=2.13.5" },
-    { name = "pyyaml", specifier = ">=6.0.3" },
-    { name = "semver", specifier = ">=3.0.4" },
-    { name = "tomlkit", specifier = ">=0.15.1" },
-    { name = "typing-extensions", specifier = ">=4.13" },
     { name = "websockets", specifier = ">=17.4,<18" },
 ]
 

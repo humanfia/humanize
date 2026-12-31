@@ -151,7 +151,7 @@ The page enforces these rules on a face:
 
 ## Endpoints
 
-`hmz web` serves the page's static files and four endpoints: `/here`, `/rpc`, `/dial` and `/artifacts/`. The page does everything else with a daemon through the two WebSockets. See the [CLI reference](cli.md) for the command flags.
+`hmz web` serves the page's static files and four endpoints: `/here`, `/rpc`, `/dial` and `/artifacts/`. The page does everything else with a daemon through the two WebSockets. `hmz-web` is the same server as a program of its own, with the same options, and says its own name in place of `hmz web`. See the [CLI reference](cli.md) for the command flags.
 
 ![The page reaches the local daemon through /rpc and a remote daemon through /dial](/diagrams/reference-web-2.svg)
 
@@ -173,10 +173,10 @@ hmz web: http://127.0.0.1:<port>/?key=<key>
 
 | Status | When | `error` |
 | --- | --- | --- |
-| `403` | The connection is not from a loopback address, while `hmz web` listens on loopback. | `Open the address hmz web printed, on the machine it runs on.` |
-| `403` | `--allow-host` was given and `Host` matches none of the hosts it names. | `This Host header is not allowed by hmz web.` |
-| `403` | `GET /?key=` with a wrong key. | `That key is not this server's: open the address hmz web printed.` |
-| `401` | An endpoint asked without the cookie. The page then shows `This browser is not let in.` | `Open the address hmz web printed to let this browser in.` |
+| `403` | The connection is not from a loopback address, while `hmz web` listens on loopback. | `Open the address hmz-web printed, on the machine it runs on.` |
+| `403` | `--allow-host` was given and `Host` matches none of the hosts it names. | `This Host header is not allowed by hmz-web.` |
+| `403` | `GET /?key=` with a wrong key. | `That key is not this server's: open the address hmz-web printed.` |
+| `401` | An endpoint asked without the cookie. The page then shows `This browser is not let in.` | `Open the address hmz-web printed to let this browser in.` |
 | `403` | An endpoint asked by another page: `Sec-Fetch-Site` is not `same-origin`, or, with no `Sec-Fetch-Site`, `Origin` is neither the address asked, over `http` or `https`, nor one that `--origin` or `--allow-host` names. | `Use this server's own page to make this request.` |
 | `405` | Any method other than `GET`. | `Only the page's own files are here.` |
 | `400` | `/rpc` or `/dial` asked without a WebSocket upgrade. | `Open this as a WebSocket.` |

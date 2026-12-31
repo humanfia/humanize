@@ -48,7 +48,7 @@ BUILDS = [
 PROGRAMS = ["hmz-daemon", *BUILDS]
 
 #: What finds the daemon for each client there is: the one that starts it is not always `hmz`'s.
-CLIENTS = [f"hmz.{one}._internal.reach.daemon" for one in ("cli", "sdk", "web")]
+CLIENTS = [f"hmz.{one}._internal.reach.daemon" for one in ("cli", "sdk")]
 
 MACHINE = {"amd64": "x86_64", "arm64": "aarch64"}.get(
     platform.machine().lower(), platform.machine().lower()
@@ -840,8 +840,7 @@ def test_a_command_fetches_the_daemon_before_it_starts_one(
         raise ConnectionRefusedError("no further than this")
 
     monkeypatch.setattr("hmz.sdk.client.Client.local", starts)
-    for one in ("cli", "web"):
-        monkeypatch.setattr(f"hmz.{one}._internal.reach.local.start", starts)
+    monkeypatch.setattr("hmz.cli._internal.reach.local.start", starts)
     monkeypatch.setattr("time.sleep", mock.Mock())
     assert _ends(*argv) == 3
     assert there[-1]

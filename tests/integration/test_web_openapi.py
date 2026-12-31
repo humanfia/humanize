@@ -36,10 +36,10 @@ CONTRACT = Path(__file__).resolve().parents[2] / "protocol/web/openapi.yaml"
 #: Headers of HTTP itself, which every answer may carry and the contract says nothing of.
 HTTP = frozenset({"date", "server", "content-length", "content-type", "connection"})
 
-NOT_LOOPBACK = "Open the address hmz web printed, on the machine it runs on."
-NOT_ALLOWED = "This Host header is not allowed by hmz web."
-NOT_ADMITTED = "Open the address hmz web printed to let this browser in."
-NOT_THE_KEY = "That key is not this server's: open the address hmz web printed."
+NOT_LOOPBACK = "Open the address hmz-web printed, on the machine it runs on."
+NOT_ALLOWED = "This Host header is not allowed by hmz-web."
+NOT_ADMITTED = "Open the address hmz-web printed to let this browser in."
+NOT_THE_KEY = "That key is not this server's: open the address hmz-web printed."
 
 #: What only a browser that was let in is given.
 PROTECTED = ("/here", "/rpc", "/dial?route=local", f"/artifacts/one/{'0' * 64}")
