@@ -18,10 +18,12 @@ use crate::seam::reach::ControllerSession;
 use crate::session::lock;
 
 /// How much of what a command wrote may be unread before it is held, and is let go on once half
-/// of that is read. One that is `whole` is held as often as it wrote so much, too: what this end
+/// of that is read.
+const UNREAD: usize = 1 << 20;
+/// How much one that is `whole` writes before it is held, though all of it be read: what this end
 /// has not come to yet waits at the controller, which gives a session up for having too much
 /// there, and none of that is left once a hold is answered.
-const UNREAD: usize = 1 << 20;
+const AT_ONCE: usize = 256 << 10;
 /// How much is kept of one let go of to end, which is not held: the newest.
 const ENDING: usize = 8 << 20;
 
@@ -527,7 +529,7 @@ impl Heard {
         }
         match held {
             true => state.size > UNREAD / 2 || (state.whole && more),
-            false => state.size > UNREAD || (state.whole && state.since > UNREAD),
+            false => state.size > UNREAD || (state.whole && state.since > AT_ONCE),
         }
     }
 

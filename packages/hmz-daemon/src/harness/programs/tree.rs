@@ -93,11 +93,7 @@ impl Tree {
         let Some(root) = root.filter(|root| Some(whom(**root)) == self.root) else {
             return true;
         };
-        // Until it is the program it was made for, it is as its maker is, whose own, if this is a
-        // program of another's itself, is of far more than this.
-        let own = std::env::var(super::MARK).ok();
-        let is_new = |one: &String| Some(one) != own.as_ref() && is_given(one);
-        let Some(value) = said(root.pid).filter(is_new) else {
+        let Some(value) = said(root.pid).filter(|one| is_given(one)) else {
             return false;
         };
         let mut above = HashSet::new();
@@ -105,8 +101,8 @@ impl Tree {
         while let Some(one) = by_pid.get(&at).filter(|one| above.insert(whom(**one))) {
             at = one.ppid;
         }
-        let older = all.iter().filter(|one| one.started < root.started);
-        let mut older = older.filter(|one| !above.contains(&whom(**one)));
+        // Whoever made it among them, whose own is of far more than this.
+        let mut older = all.iter().filter(|one| one.started < root.started);
         let mut marks = lock(marks);
         if marks.iter().any(|one| one.value == value)
             || older.any(|one| said(one.pid).as_ref() == Some(&value))
@@ -137,11 +133,12 @@ impl Tree {
             if self.known.contains(&whom) || self.others.contains(&whom) {
                 continue;
             }
-            if marks(one.pid, &self.mark) || self.is_in_its_group(one.pid) {
+            let marked = marks(one.pid, &self.mark);
+            if marked == Some(true) || self.is_in_its_group(one.pid) {
                 self.known.insert(whom);
             } else if given.as_ref().is_some_and(|given| given.is_held(&one)) {
                 holding.push(one);
-            } else {
+            } else if marked.is_some() {
                 self.others.insert(whom);
             }
         }
@@ -215,7 +212,7 @@ pub(super) fn swept(mark: &str, given: &[Arc<Given>]) -> usize {
     let mut found: HashSet<Whom> = HashSet::new();
     found.extend(
         live.iter()
-            .filter(|one| marks(one.pid, mark))
+            .filter(|one| marks(one.pid, mark) == Some(true))
             .map(|one| whom(*one)),
     );
     for given in given {
@@ -232,19 +229,28 @@ pub(super) fn swept(mark: &str, given: &[Arc<Given>]) -> usize {
     found.len()
 }
 
-/// What the environment a process was started with has for a mark. Only Linux says it.
+/// What the environment a process was started with has for a mark, "" for nothing, or None where that
+/// is not to be told: one that is just becoming another program shows none. Only Linux says it.
+#[cfg(target_os = "linux")]
 fn said(pid: i32) -> Option<String> {
-    if !cfg!(target_os = "linux") {
-        return None;
-    }
-    let held = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
-    let mut held = held.split(|one| *one == 0);
-    let named = |one: &[u8]| {
-        one.strip_prefix(super::MARK.as_bytes())?
-            .strip_prefix(b"=")
-            .map(<[u8]>::to_vec)
+    let held = match std::fs::read(format!("/proc/{pid}/environ")) {
+        Ok(held) if held.is_empty() => return None,
+        Ok(held) => held,
+        // Another user's, which it was started as, or became by a program that makes it so.
+        Err(why) => {
+            let is_theirs = why.kind() == std::io::ErrorKind::PermissionDenied;
+            return is_theirs.then(String::new);
+        }
     };
-    String::from_utf8(held.find_map(named)?).ok()
+    let name = format!("{}=", super::MARK);
+    let mut held = held.split(|one| *one == 0);
+    let value = held.find_map(|one| one.strip_prefix(name.as_bytes()));
+    Some(String::from_utf8_lossy(value.unwrap_or_default()).into_owned())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn said(_: i32) -> Option<String> {
+    Some(String::new())
 }
 
 /// Whether that is what the controller gives: `<token>:<socket>`.
@@ -254,9 +260,9 @@ fn is_given(mark: &str) -> bool {
     parts.is_some_and(|(token, socket)| token.len() == 64 && hex(token) && !socket.is_empty())
 }
 
-/// Whether that begins so.
-fn marks(pid: i32, mark: &str) -> bool {
-    said(pid).is_some_and(|said| said.starts_with(mark))
+/// Whether what it has begins so, or None where that is not to be told.
+fn marks(pid: i32, mark: &str) -> Option<bool> {
+    said(pid).map(|said| said.starts_with(mark))
 }
 
 #[cfg(all(test, target_os = "linux"))]

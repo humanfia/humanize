@@ -169,7 +169,8 @@
    },
    "result": {
     "members": {
-     "protocol": "text"
+     "protocol": "text",
+     "starts": "text"
     }
    }
   },
@@ -354,6 +355,93 @@
    }
   },
   "driver.prepare": {},
+  "home.close": {
+   "params": {
+    "members": {
+     "home": "text"
+    }
+   }
+  },
+  "home.open": {
+   "params": {
+    "members": {
+     "account": {
+      "members": {
+       "args": {
+        "item": "text"
+       },
+       "cli": "text",
+       "directory": "text",
+       "env": {
+        "rest": "text"
+       },
+       "made": "text",
+       "name": "text",
+       "way": "text"
+      }
+     },
+     "reads": {
+      "item": "text"
+     },
+     "rewrites": {
+      "item": "text"
+     },
+     "scoped": {
+      "item": {
+       "item": "text"
+      }
+     },
+     "session_id": "text",
+     "without": {
+      "item": "text"
+     }
+    }
+   },
+   "result": {
+    "members": {
+     "at": "text",
+     "files": {
+      "rest": "text"
+     },
+     "home": "text"
+    }
+   }
+  },
+  "home.write": {
+   "params": {
+    "members": {
+     "copies": {
+      "item": {
+       "members": {
+        "less": {
+         "item": "text"
+        },
+        "path": "text"
+       }
+      }
+     },
+     "files": {
+      "item": {
+       "members": {
+        "path": "text",
+        "text": "text"
+       }
+      }
+     },
+     "home": "text",
+     "makes": {
+      "item": "text"
+     },
+     "own": {
+      "item": {
+       "members": {
+        "path": "text"
+       }
+      }
+     }
+    }
+   }
+  },
   "hook.invoke": {
    "params": {
     "members": {
@@ -448,6 +536,198 @@
     }
    }
   },
+  "process.exited": {
+   "params": {
+    "members": {
+     "process": "text"
+    }
+   }
+  },
+  "process.look": {
+   "params": {
+    "members": {
+     "process": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "tree": {
+      "item": {
+       "members": {}
+      }
+     }
+    }
+   }
+  },
+  "process.output": {
+   "params": {
+    "members": {
+     "data": "bytes",
+     "process": "text",
+     "stream": "text"
+    }
+   }
+  },
+  "process.run": {
+   "params": {
+    "members": {
+     "account": {
+      "members": {
+       "args": {
+        "item": "text"
+       },
+       "cli": "text",
+       "directory": "text",
+       "env": {
+        "rest": "text"
+       },
+       "made": "text",
+       "name": "text",
+       "way": "text"
+      }
+     },
+     "answered": {
+      "item": {
+       "item": "text"
+      }
+     },
+     "argv": {
+      "item": "text"
+     },
+     "cwd": "text",
+     "env": {
+      "rest": "text"
+     },
+     "home": "text",
+     "needs": {
+      "members": {
+       "hosts": {
+        "item": "text"
+       },
+       "read": {
+        "item": "text"
+       },
+       "write": {
+        "item": "text"
+       }
+      }
+     },
+     "session_id": "text",
+     "stdin": "bytes",
+     "unset": {
+      "item": "text"
+     }
+    }
+   },
+   "result": {
+    "members": {
+     "err": "bytes",
+     "out": "bytes"
+    }
+   }
+  },
+  "process.signal": {
+   "params": {
+    "members": {
+     "process": "text",
+     "to": "text"
+    }
+   }
+  },
+  "process.start": {
+   "params": {
+    "members": {
+     "account": {
+      "members": {
+       "args": {
+        "item": "text"
+       },
+       "cli": "text",
+       "directory": "text",
+       "env": {
+        "rest": "text"
+       },
+       "made": "text",
+       "name": "text",
+       "way": "text"
+      }
+     },
+     "answered": {
+      "item": {
+       "item": "text"
+      }
+     },
+     "argv": {
+      "item": "text"
+     },
+     "cwd": "text",
+     "env": {
+      "rest": "text"
+     },
+     "home": "text",
+     "needs": {
+      "members": {
+       "hosts": {
+        "item": "text"
+       },
+       "read": {
+        "item": "text"
+       },
+       "write": {
+        "item": "text"
+       }
+      }
+     },
+     "session_id": "text",
+     "unset": {
+      "item": "text"
+     }
+    }
+   },
+   "result": {
+    "members": {
+     "holder": {
+      "members": {
+       "backend": "text",
+       "kind": "text",
+       "limitations": {
+        "item": {
+         "members": {
+          "code": "text",
+          "where": "text"
+         }
+        }
+       },
+       "there": {
+        "item": "text"
+       }
+      }
+     },
+     "process": "text"
+    }
+   }
+  },
+  "process.stop": {
+   "params": {
+    "members": {
+     "process": "text"
+    }
+   },
+   "result": {
+    "members": {}
+   }
+  },
+  "process.write": {
+   "params": {
+    "members": {
+     "data": "bytes",
+     "process": "text"
+    }
+   },
+   "result": {
+    "members": {}
+   }
+  },
   "rpc.cancel": {
    "params": {
     "members": {
@@ -492,6 +772,23 @@
     "members": {
      "placement": {
       "as": "Placement"
+     },
+     "runs": {
+      "members": {
+       "cwd": "text",
+       "given": "text",
+       "home": "text",
+       "hook": {
+        "item": "text"
+       },
+       "kept": "text",
+       "skills": "text",
+       "tools": {
+        "item": "text"
+       },
+       "unpacked": "text",
+       "where": "text"
+      }
      },
      "session_id": "text"
     }
@@ -593,6 +890,23 @@
      },
      "placement": {
       "as": "Placement"
+     },
+     "runs": {
+      "members": {
+       "cwd": "text",
+       "given": "text",
+       "home": "text",
+       "hook": {
+        "item": "text"
+       },
+       "kept": "text",
+       "skills": "text",
+       "tools": {
+        "item": "text"
+       },
+       "unpacked": "text",
+       "where": "text"
+      }
      },
      "session_id": "text",
      "sessions": "text",
@@ -833,6 +1147,19 @@
      },
      "session_id": "text",
      "turn_id": "text"
+    }
+   }
+  },
+  "work.read": {
+   "params": {
+    "members": {
+     "path": "text",
+     "session_id": "text"
+    }
+   },
+   "result": {
+    "members": {
+     "data": "bytes"
     }
    }
   }
