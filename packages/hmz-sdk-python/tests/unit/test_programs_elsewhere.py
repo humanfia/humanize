@@ -91,8 +91,8 @@ class Far:
         }
         self.front: tuple[str, ...] = ()
         self.shell = "/bin/sh"
-        #: Where it keeps what is in `/run/user`, where no test may write.
-        self.logins = at / "logins"
+        #: Where it keeps what is in `/run/user`, where no test may write, if it has that.
+        self.logins: Path | None = None
         self.asked: list[list[str]] = []
         self.said: list[str] = []
         self.cuts: Callable[[str], bool] = lambda _: False
@@ -143,10 +143,9 @@ class Far:
         self.asked.append(list(argv))
         if self.cuts(argv[5]):
             raise OSError("the connection was reset")
-        there = [
-            one.replace("/bin/sh", self.shell).replace("/run/user/", f"{self.logins}/")
-            for one in argv
-        ]
+        there = [one.replace("/bin/sh", self.shell) for one in argv]
+        if self.logins is not None:
+            there = [one.replace("/run/user/", f"{self.logins}/") for one in there]
         with subprocess.Popen(
             [*self.front, *there],
             stdin=stdin or subprocess.DEVNULL,
@@ -889,6 +888,7 @@ def test_a_shell_without_a_runtime_directory_sees_a_login_s_daemon(
     record: str,
 ) -> None:
     """REQ-SDK-020, REQ-SDK-021: what it keeps in `/run/user/<uid>/hmz` is read."""
+    far.logins = far.home.parent / "logins"
     far.logins.mkdir()
     far.run_dir = far.run_dir.rename(far.logins / "4000000")
     del far.env["XDG_RUNTIME_DIR"]
