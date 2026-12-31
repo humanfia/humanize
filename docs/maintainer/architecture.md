@@ -282,8 +282,10 @@ of it is in place, and the `hmz.toml` of each, by which the daemon knows them al
 none. So a tag must be of the very commit its programs were built from. It hosts drivers in an
 environment of its own under `${XDG_DATA_HOME}/hmz/python/`, with what
 `packages/hmz-drivers/_kit/requirements.lock` names (`REQ-DAEMON-018`). A build of a checkout,
-`0.0.0`, runs the drivers of the checkout its program is in (`REQ-DAEMON-089`), and on the Python that
-`HMZ_PYTHON` names where that has all of the lock file.
+`0.0.0`, fetches none (`REQ-DAEMON-089`): it uses `packages/hmz-drivers/` of the checkout its program
+lies in the `target` of, unless another user than its own and root may write in that checkout, its
+`packages/`, `hmz-drivers/` or `_kit/`, or, where there is none, of the checkout it was built in. It
+runs the drivers on the Python that `HMZ_PYTHON` names where that has all of the lock file.
 
 pip upgrades a release's distributions one by one, what is depended on first, and takes the old
 one's files away as it comes to it. So a distribution that takes a file over from another must

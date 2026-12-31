@@ -88,6 +88,9 @@ class Bench(NamedTuple):
         """Brings what drivers need, the lock file having the hash of an archive of these bytes."""
         lock = self.program.parents[2] / "packages/hmz-drivers/_kit/requirements.lock"
         lock.parent.mkdir(parents=True, exist_ok=True)
+        # Whatever the umask is: a daemon runs no drivers that another user may have put there.
+        for one in lock.parents[:4]:
+            one.chmod(0o755)
         digest = hashlib.sha256(of).hexdigest()
         lock.write_text(f"{NAME}==1.0 \\\n    --hash=sha256:{digest}\n")
         return subprocess.run(

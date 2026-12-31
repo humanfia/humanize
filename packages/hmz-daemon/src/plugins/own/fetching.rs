@@ -7,12 +7,13 @@ use std::time::{Duration, Instant, SystemTime};
 
 use super::tree::{self, WITHOUT};
 use super::{Release, WITHIN};
-use crate::catalog::placing::{Holding, unmoved};
+use crate::catalog::placing::{Holding, keeps_private, unmoved};
 use crate::catalog::{archive, download, git};
+use crate::epic::synced;
 use crate::places::Places;
 
 /// How long a fetch is given, by whatever ways it takes.
-const PATIENCE: Duration = Duration::from_secs(900);
+pub const PATIENCE: Duration = Duration::from_secs(900);
 /// How long of it `git` may take, which leaves the archive some.
 const GIT: Duration = Duration::from_secs(600);
 
@@ -71,13 +72,31 @@ fn checked(release: &Release, tree: &Path) -> Result<(), String> {
     ))
 }
 
-/// Moves a tree to its place by one rename. Where another process was first, its tree is as good.
+/// Moves a tree to its place by one rename, once all of it is on the disk: what is there is taken
+/// for whole from then on. Where another process was first, its tree is as good.
 fn placed(tree: &Path, at: &Path) -> Result<(), String> {
+    keeps_private(tree)?;
+    lasts(tree).map_err(|why| unmoved(&why, tree, at))?;
     // When it was fetched: which release's was the last before this one is told by it.
     let now = fs::File::open(tree).and_then(|one| one.set_modified(SystemTime::now()));
     now.map_err(|why: io::Error| unmoved(&why, tree, at))?;
     match fs::rename(tree, at) {
         Err(why) if !at.is_dir() => Err(unmoved(&why, tree, at)),
-        _ => Ok(()),
+        _ => {
+            let _ = at.parent().map(synced);
+            Ok(())
+        }
     }
+}
+
+/// Has the disk keep a tree: each file of it, and the directories that name them.
+fn lasts(tree: &Path) -> io::Result<()> {
+    for one in fs::read_dir(tree)? {
+        let one = one?;
+        match one.file_type()?.is_dir() {
+            true => lasts(&one.path())?,
+            false => fs::File::open(one.path())?.sync_all()?,
+        }
+    }
+    synced(tree)
 }

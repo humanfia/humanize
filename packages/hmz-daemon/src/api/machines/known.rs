@@ -48,11 +48,10 @@ struct Package {
 
 impl Package {
     async fn of(places: &Places, plugin: &DiscoveredPlugin) -> Result<Self, String> {
-        let (places, plugin) = (places.clone(), plugin.clone());
+        // First, as it brings what is not there. One that cannot be started says so as it is asked.
+        let launch = launch(places, plugin).await;
+        let plugin = plugin.clone();
         let looks = move || {
-            // First, as it brings what is not there. One that cannot be started says so as it is
-            // asked.
-            let launch = launch(&places, &plugin);
             let mut files = files(&plugin.root);
             if let Ok(launch) = launch {
                 let path = std::env::var_os("PATH").unwrap_or_default();

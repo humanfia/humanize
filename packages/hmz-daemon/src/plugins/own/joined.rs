@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use crate::catalog::program::wanted;
@@ -73,6 +73,18 @@ impl<S: Clone + PartialEq + Send, E: Clone + From<String> + Send> Joined<S, E> {
                     self.starts(at.to_owned(), by.clone(), brings);
                 }
             }
+        }
+    }
+
+    /// Waits until nobody brings anything to a place any more: whoever does goes on once it is
+    /// there, with what follows on it.
+    pub fn over(&self, at: &Path) {
+        let mut ways = lock(&self.ways);
+        while matches!(ways.get_or_insert_default().get(at), Some(Way::Under)) {
+            ways = self
+                .moved
+                .wait(ways)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 

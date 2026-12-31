@@ -1777,12 +1777,27 @@ IF Humanize's own drivers cannot be fetched, THEN the daemon SHALL go on serving
 
 ### Requirement: REQ-DAEMON-089 Drivers of a checkout
 
-WHERE the version of the daemon is `0.0.0`, the daemon SHALL use `packages/hmz-drivers/` of the checkout it was built in and fetch no drivers.
+WHERE the version of the daemon is `0.0.0`, the daemon SHALL use `packages/hmz-drivers/` of the checkout its program lies in the `target` of, unless another user than its own and root may write there, or, where there is none, of the checkout it was built in, and fetch no drivers.
 
 #### Scenario: A driver edited in the checkout
 - **GIVEN** a daemon built in a checkout
 - **WHEN** the manifest of a driver there is changed and a client calls `harnessdrivers.get` for it
 - **THEN** the answer has the change, and nothing was asked of `github.com` for it
+
+#### Scenario: A program in the `target` of another checkout
+- **GIVEN** a program built in checkout A that lies in `target/debug/` of checkout B
+- **WHEN** `hmz-daemon fetch` of that program is run, with `HMZ_PYTHON` naming the Python of B's environment
+- **THEN** it writes `packages/hmz-drivers` of B and exits with status `0`
+
+#### Scenario: A program in the `target` of none
+- **GIVEN** a program built in checkout A that lies in a directory outside the `target` of every checkout
+- **WHEN** `hmz-daemon fetch` of that program is run, with `HMZ_PYTHON` naming the Python of A's environment
+- **THEN** it writes `packages/hmz-drivers` of A and exits with status `0`
+
+#### Scenario: A checkout another user may write in
+- **GIVEN** a program built in checkout A that lies in `target/debug/` of checkout B, whose `packages/hmz-drivers` every user may write in
+- **WHEN** `hmz-daemon fetch` of that program is run, with `HMZ_PYTHON` naming the Python of A's environment
+- **THEN** it writes `packages/hmz-drivers` of A and exits with status `0`
 
 ### Requirement: REQ-DAEMON-090 Drivers of earlier releases
 

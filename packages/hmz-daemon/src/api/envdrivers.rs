@@ -13,7 +13,7 @@ use crate::plugins::drivers::Drivers;
 use crate::plugins::finding::{Driver, Found, drivers, project};
 use crate::plugins::installing::{self, Wanted};
 use crate::plugins::site::site;
-use crate::plugins::{Hosting, Kind, Python, python};
+use crate::plugins::{Hosting, Kind, Python, hosted_for, there};
 use crate::rpc::{RpcError, RpcResult};
 
 methods! {
@@ -55,20 +55,48 @@ struct Looked {
     python: Hosting,
 }
 
+/// Whether what is said of a driver is another by the Python it is hosted on.
+fn asks_python(one: &Driver) -> bool {
+    let said = &one.plugin.manifest;
+    said.exec.is_none() && (said.requires_python.is_some() || !said.dependencies.is_empty())
+}
+
 async fn looked(ask: &Ask, kind: Kind, name: Option<&str>) -> Result<Looked, RpcError> {
-    let catalog = catalog(ask)?;
+    let Catalog { places, workspace } = catalog(ask)?;
+    let of = places.clone();
+    let finds = async || {
+        let places = of.clone();
+        offloaded(&ask.cancelled, move || Ok(drivers(&places, kind))).await
+    };
+    let mut found = finds().await.map_err(RpcError::internal)?;
+    // A list of harness drivers loads each of them, and waits for what they are hosted on.
+    let loads = kind == Kind::Harness && name.is_none();
+    let python = if loads || found.of(name).into_iter().any(asks_python) {
+        let python = hosted_for(&ask.cancelled, &places).await;
+        // One that does not run on it is passed over.
+        found = finds().await.map_err(RpcError::internal)?;
+        Hosting::Found(python)
+    } else {
+        Hosting::Brought(places.clone())
+    };
     let name = name.map(str::to_owned);
     let looks = offloaded(&ask.cancelled, move || {
-        let Catalog { places, workspace } = &catalog;
-        // Before the drivers are looked for: one that does not run on it is passed over.
-        let python = Hosting::Found(python(places));
-        Ok(Looked {
-            found: drivers(places, kind),
-            project: project(workspace, kind, name.as_deref()),
-            python,
-        })
+        let there = there(&places);
+        Ok((project(&workspace, kind, name.as_deref()), there))
     });
-    looks.await.map_err(RpcError::internal)
+    let (project, there) = looks.await.map_err(RpcError::internal)?;
+    let python = match (kind, python) {
+        // Nothing is said of an env driver by what it is hosted on, which is not brought for it.
+        (Kind::Env, Hosting::Brought(_)) => {
+            Hosting::Found(there.ok_or_else(|| "it was not looked for".to_owned().into()))
+        }
+        (_, python) => python,
+    };
+    Ok(Looked {
+        found,
+        project,
+        python,
+    })
 }
 
 /// Every driver of a kind, the ones a nearer place hides, and what was skipped.

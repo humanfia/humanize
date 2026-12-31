@@ -110,9 +110,7 @@ impl Process {
         over: Option<watch::Receiver<bool>>,
     ) -> Result<Self, Unstarted> {
         let id = plugin.manifest.id.clone();
-        let (of, places) = (plugin.clone(), places.clone());
-        let launch = tokio::task::spawn_blocking(move || launch(&places, &of)).await;
-        let launch = launch.map_err(|why| why.to_string())??;
+        let launch = launch(places, plugin).await?;
         let mut command = Command::new(&launch.program);
         command
             .args(&launch.args)

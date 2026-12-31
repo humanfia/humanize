@@ -7,7 +7,7 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use uuid::Uuid;
 
@@ -73,14 +73,51 @@ pub fn clears(places: &Places, at: &Path) {
     }
 }
 
-/// Removes a directory nobody holds. It goes from its place whole: nobody finds a part of it there.
+/// What a directory is called that goes, until all in it has gone.
+const GOES: &str = ".gone.";
+
+/// Has a directory go from its place whole, so that nobody finds a part of it there, and removes it.
+/// What is left of it where that fails goes with the next that is swept.
+pub fn goes(at: &Path) -> io::Result<()> {
+    let aside = at.with_file_name(format!("{GOES}{}", Uuid::new_v4().simple()));
+    fs::rename(at, &aside)?;
+    gone(&aside);
+    Ok(())
+}
+
+/// Removes what was moved aside, which another process may do meanwhile.
+fn gone(at: &Path) {
+    match fs::remove_dir_all(at) {
+        Err(why) if why.kind() != io::ErrorKind::NotFound => {
+            logs(format_args!("{} is not removed: {why}", at.display()));
+        }
+        _ => {}
+    }
+}
+
+/// Removes what those that were killed left in a directory: what was to go, and whatever was being
+/// made there `stale` ago.
+pub fn left_in(within: &Path, stale: Duration) {
+    let since = SystemTime::now().checked_sub(stale);
+    for one in fs::read_dir(within).into_iter().flatten().flatten() {
+        let name = one.file_name();
+        let name = name.to_string_lossy();
+        let is_old = || {
+            let made = one.metadata().and_then(|said| said.modified());
+            made.is_ok_and(|made| since.is_some_and(|since| made < since))
+        };
+        if name.starts_with(GOES) || (name.starts_with('.') && is_old()) {
+            gone(&one.path());
+        }
+    }
+}
+
+/// Removes a directory nobody holds.
 fn removes(at: &Path) -> io::Result<bool> {
     let held = File::open(at)?;
     if held.try_lock().is_err() {
         return Ok(false);
     }
-    let aside = at.with_file_name(format!(".gone.{}", Uuid::new_v4().simple()));
-    fs::rename(at, &aside)?;
-    fs::remove_dir_all(&aside)?;
+    goes(at)?;
     Ok(true)
 }

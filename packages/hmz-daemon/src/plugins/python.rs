@@ -14,11 +14,13 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 use super::own::{self, AGAIN, Joined, KIT};
 use crate::catalog::manifest::reason;
 use crate::catalog::placing::{Holding, put};
-use crate::catalog::program::{run, run_whole};
+use crate::catalog::program::{GIVEN_UP, run, run_whole};
 use crate::epic::whole;
 use crate::lifecycle::{apart, logs};
 use crate::places::Places;
@@ -183,6 +185,15 @@ fn on_path(name: &str) -> Option<PathBuf> {
     })
 }
 
+/// A program that is, or runs, a Python for this process itself. The user's own variables have it take
+/// modules from elsewhere before those installed for it, and an empty entry among them has it take
+/// them from the directory it is started in.
+pub fn bare(program: &Path) -> Command {
+    let mut command = Command::new(program);
+    command.env_remove("PYTHONPATH").env_remove("PYTHONHOME");
+    command
+}
+
 /// How a program stands: the file a link leads to, and the link itself, which is made anew with a
 /// virtual environment where the file stays. None where there is none.
 type Stands = [Option<(u64, u64, i64, i64)>; 2];
@@ -195,8 +206,8 @@ fn stands(at: &Path) -> Stands {
 }
 
 static MAKES: Joined<(Base, Stands), Lacking> = Joined::new(AGAIN);
-/// Those found, by where their hosts are found on each.
-static FOUND: Mutex<Option<HashMap<PathBuf, Python>>> = Mutex::new(None);
+/// Those found, by where their hosts are found on each, and how the program of each stood.
+static FOUND: Mutex<Option<HashMap<PathBuf, (Python, Stands)>>> = Mutex::new(None);
 
 /// The directory every environment is kept in.
 fn kept(places: &Places) -> PathBuf {
@@ -224,6 +235,50 @@ pub fn find(places: &Places) -> Result<Python, Lacking> {
             Ok(())
         },
     )
+}
+
+/// The looks that go on, by the data directory each is for.
+static LOOKS: Mutex<Option<HashMap<PathBuf, Looked>>> = Mutex::new(None);
+type Looked = watch::Receiver<Option<Result<Python, Lacking>>>;
+
+/// As [`find`], for one that serves: all who ask while it is looked for wait for one look, on one
+/// thread. Whoever gives up meanwhile ends it for nobody.
+pub async fn hosted(places: &Places) -> Result<Python, Lacking> {
+    /// Has the next who asks look anew, however this one ended.
+    struct Over(PathBuf);
+    impl Drop for Over {
+        fn drop(&mut self) {
+            lock(&LOOKS).get_or_insert_default().remove(&self.0);
+        }
+    }
+    let mut looked = {
+        let mut looks = lock(&LOOKS);
+        let looks = looks.get_or_insert_default();
+        let starts = || {
+            let (says, looked) = watch::channel(None);
+            let places = places.clone();
+            tokio::task::spawn_blocking(move || {
+                let over = Over(places.data.clone());
+                let found = find(&places);
+                drop(over);
+                let _ = says.send(Some(found));
+            });
+            looked
+        };
+        let looked = looks.entry(places.data.clone()).or_insert_with(starts);
+        looked.clone()
+    };
+    let found = looked.wait_for(Option::is_some).await;
+    let found = found.ok().and_then(|found| found.clone());
+    found.unwrap_or_else(|| Err("it was not looked for to the end".to_owned().into()))
+}
+
+/// The same for a call, until that is `cancelled`.
+pub async fn hosted_for(cancelled: &CancellationToken, places: &Places) -> Result<Python, Lacking> {
+    tokio::select! {
+        found = hosted(places) => found,
+        () = cancelled.cancelled() => Err(GIVEN_UP.to_owned().into()),
+    }
 }
 
 /// The one [`find`] answers where it is there already, for who only asks which it is: nothing is
@@ -280,14 +335,17 @@ impl Making {
     /// The Python of it that this process found before.
     fn known(&self) -> Option<Python> {
         let found = lock(&FOUND);
-        let found = found.as_ref()?.get(&self.view)?;
-        found.program.exists().then(|| found.clone())
+        let (found, stood) = found.as_ref()?.get(&self.view)?;
+        let now = stands(&found.program);
+        // Another by now, it may be of another version, whose packages are elsewhere.
+        (now[0].is_some() && now == *stood).then(|| found.clone())
     }
 
     fn keeps(&self, python: Python) {
         let mut found = lock(&FOUND);
         let found = found.get_or_insert_default();
-        found.insert(self.view.clone(), python);
+        let stands = stands(&python.program);
+        found.insert(self.view.clone(), (python, stands));
     }
 
     fn done(&self, base: &Base) -> Result<Python, Lacking> {
@@ -362,7 +420,11 @@ impl Making {
         let says = self.at.join("pyvenv.cfg");
         let says = fs::read_to_string(&says).map_err(|why| whole(&why, &says))?;
         let program = self.at.join("bin/python");
-        let release = self.asks(&program)?.release()?;
+        let said = self.asks(&program)?;
+        let release = said.release()?;
+        if said.0["met"] != true {
+            return Err("it has not all that its lock file names".to_owned());
+        }
         let site = self.at.join(format!("lib/python{release}/site-packages"));
         if !site.is_dir() {
             return Err(format!("it is Python {release} by now"));
@@ -379,7 +441,7 @@ impl Making {
         if !program.is_absolute() {
             return Err("not an absolute path".to_owned());
         }
-        let mut command = Command::new(program);
+        let mut command = bare(program);
         command.args(["-BPc", ASKS]).arg(&self.lock);
         let ran = run(&mut command, ANSWERING).map_err(|why| why.to_string())?;
         if ran.well.is_none() {
@@ -445,7 +507,7 @@ impl Making {
         let until = Instant::now() + MAKING;
         let python = made.join("bin/python");
         let runs = |program: &Path, words: &[&OsStr]| {
-            let mut command = Command::new(program);
+            let mut command = bare(program);
             // Where no settings of a project's are, and no file that a name is taken for.
             command.current_dir(&empty).args(words);
             apart(&mut command);
@@ -540,6 +602,11 @@ fn last(said: &str) -> &str {
     &said[from.unwrap_or(0)..]
 }
 
+/// Removes what those that were killed left of environments.
+pub fn sweeps(places: &Places) {
+    own::left_in(&kept(places), MAKING * 2);
+}
+
 /// Removes every environment that was made from the lock file of none of the drivers in a directory
 /// (REQ-DAEMON-092).
 pub fn clears(places: &Places, drivers: &Path) {
@@ -556,10 +623,7 @@ pub fn clears(places: &Places, drivers: &Path) {
         if left.contains(&made) {
             continue;
         }
-        let gone = format!(".gone.{}", uuid::Uuid::new_v4().simple());
-        let gone = one.with_file_name(gone);
-        let done = fs::rename(&one, &gone).and_then(|()| fs::remove_dir_all(&gone));
-        if let Err(why) = done {
+        if let Err(why) = own::goes(&one) {
             logs(format_args!("{} is not removed: {why}", one.display()));
         }
     }

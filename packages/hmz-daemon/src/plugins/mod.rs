@@ -22,7 +22,7 @@ pub use driven::{Unusable, Wanted, is_unprepared};
 pub use for_flows::{FILLED_IN, fills_in, takes_filled_in};
 pub use process::Process;
 pub use programs::{WORKS, is_our_worker, started};
-pub use python::{Lacking, NAMED, Python, find as python, named, there};
+pub use python::{Lacking, NAMED, Python, bare, find as python, hosted, hosted_for, named, there};
 
 use crate::catalog::manifest::{self, Manifest, ORDERLESS};
 use crate::catalog::scan::children;
@@ -283,9 +283,7 @@ impl Hosting {
                 .to_owned()
                 .into());
         }
-        // On a thread of its own: whoever gives up meanwhile does not wait for it.
-        let found = tokio::task::spawn_blocking(move || python(&places)).await;
-        found.map_err(|why| Lacking::from(why.to_string()))?
+        hosted(&places).await
     }
 }
 
@@ -347,32 +345,39 @@ pub struct Launch {
 /// Brings what the process of a driver is started by, for who gives the driver itself no more than a
 /// while to answer. Or says why it cannot be.
 pub async fn brings(places: &Places, plugin: &DiscoveredPlugin) -> Result<(), String> {
-    let (places, of) = (places.clone(), plugin.clone());
-    let launched = tokio::task::spawn_blocking(move || launch(&places, &of)).await;
-    launched.map_err(|why| why.to_string())?.map(drop)
+    launch(places, plugin).await.map(drop)
 }
 
 /// How a driver's process is started: a format 1 package's own command in its directory, or the
 /// Python host for any other. Humanize's own, that host and its Python are brought first where they
 /// are not there, and refused with why where they cannot be.
-pub fn launch(places: &Places, plugin: &DiscoveredPlugin) -> Result<Launch, String> {
-    if plugin.origin == "builtin" {
-        waited(|| own::brought(places))?;
-    }
-    let Some(exec) = &plugin.manifest.exec else {
-        let python = waited(|| python(places)).map_err(|lacks| lacks.why)?;
+pub async fn launch(places: &Places, plugin: &DiscoveredPlugin) -> Result<Launch, String> {
+    if plugin.manifest.exec.is_none() {
+        // Which is on the environment made for the hosts of Humanize's own, once those are there.
+        let python = hosted(places).await.map_err(|lacks| lacks.why)?;
         // It may have been looked for before there was one to ask.
         finding::runs(&plugin.manifest, || Some(python.version))?;
         return Ok(Launch {
             program: python.program,
-            args: ["-Pm", "hmz.drivers"].map(str::to_owned).into(),
+            // `-E`: it imports nothing from where the user has Python look, which may be the
+            // directory it is started in. What a driver starts has the variables as they are.
+            args: ["-EPm", "hmz.drivers"].map(str::to_owned).into(),
             cwd: None,
         });
-    };
-    let (program, args) = waited(|| started(&plugin.root, &exec.command))?;
-    Ok(Launch {
-        program,
-        args,
-        cwd: Some(plugin.root.clone()),
-    })
+    }
+    let (places, plugin) = (places.clone(), plugin.clone());
+    let looks = tokio::task::spawn_blocking(move || {
+        if plugin.origin == "builtin" {
+            own::brought(&places)?;
+        }
+        let command = plugin.manifest.exec.iter().flat_map(|exec| &exec.command);
+        let command: Vec<_> = command.cloned().collect();
+        let (program, args) = started(&plugin.root, &command)?;
+        Ok(Launch {
+            program,
+            args,
+            cwd: Some(plugin.root),
+        })
+    });
+    looks.await.map_err(|why| why.to_string())?
 }

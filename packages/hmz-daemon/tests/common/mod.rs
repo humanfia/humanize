@@ -40,12 +40,9 @@ pub fn daemon_bin() -> &'static str {
     static AT: OnceLock<String> = OnceLock::new();
     AT.get_or_init(|| {
         let checkout = Path::new(env!("CARGO_TARGET_TMPDIR")).join("checkout");
-        let (bin, kit) = (
-            checkout.join("target/debug"),
-            checkout.join("packages/hmz-drivers/_kit"),
-        );
+        let bin = checkout.join("target/debug");
         std::fs::create_dir_all(&bin).unwrap();
-        std::fs::create_dir_all(&kit).unwrap();
+        pythons::keeps(&checkout);
         for name in ["hmz-daemon", "hmz-connector", "coganchor"] {
             let (from, at) = (Path::new(built()).with_file_name(name), bin.join(name));
             let is_one = |at: &Path| at.metadata().ok().map(|one| (one.dev(), one.ino()));

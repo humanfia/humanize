@@ -27,7 +27,8 @@
 # {harness:env} a variable it sets there. {client:sig} is the signal it asks for by process.signal, and
 # {home:made} what `makes` of its home.write names, a path under {harness:home}.
 # {python:flows} is the Python a flow worker runs on.
-# {checkout} is the checkout a build of version 0.0.0 was made in.
+# {checkout} is, for a build of version 0.0.0, the checkout its program lies in the `target` of or, where there is none,
+# the one it was built in.
 version: 1
 unit: daemon
 

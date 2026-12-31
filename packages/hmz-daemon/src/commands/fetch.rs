@@ -17,6 +17,8 @@ pub fn fetch() -> Result<Told, Refused> {
     plugins::python(&places).map_err(|lacks| Refused::failed(lacks.why))?;
     let brings = async { flow::prepared(&places).await.map_err(Refused::failed) };
     waits(brings)?;
+    // It would be left where it is as this process ends.
+    own::settled(&places);
     Ok(Told {
         text: at.display().to_string(),
         json: Value::Null,

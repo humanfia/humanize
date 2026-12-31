@@ -17,7 +17,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 use crate::places::Places;
-use crate::plugins::python;
+use crate::plugins::{bare, hosted};
 use crate::seam::reach::{Clock, SystemClock};
 use crate::session::lock;
 
@@ -82,7 +82,7 @@ struct Interpreter {
 
 impl Interpreter {
     fn starts(program: &Path) -> std::io::Result<Self> {
-        let mut child = Command::new(program)
+        let mut child = Command::from(bare(program))
             .args(["-BPc", READS])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -137,10 +137,7 @@ impl Reader {
         if read.iter().all(Option::is_some) {
             return Ok(read);
         }
-        let places = self.places.clone();
-        let python = tokio::task::spawn_blocking(move || python(&places)).await;
-        let python = python.map_err(|why| why.to_string())?;
-        let python = python.map_err(|lacks| lacks.why)?;
+        let python = hosted(&self.places).await.map_err(|lacks| lacks.why)?;
         self.read_on(&python.program, said).await
     }
 

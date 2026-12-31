@@ -6,7 +6,7 @@ use std::process::Command;
 
 use serde_json::{Value, json};
 
-use super::daemon_bin;
+use super::{IsolatedEnv, daemon_bin};
 
 /// Puts a program at a place, which a shell runs.
 pub fn script(at: &Path, text: &str) {
@@ -74,13 +74,30 @@ pub fn answer(more: &Value) -> Value {
     said
 }
 
+/// Makes a checkout with none of Humanize's own drivers, which nobody but its user can write in
+/// whatever the umask is: a daemon runs none that another user may have put there.
+pub fn keeps(checkout: &Path) {
+    let kit = checkout.join("packages/hmz-drivers/_kit");
+    std::fs::create_dir_all(&kit).unwrap();
+    for one in kit.ancestors().take(4) {
+        std::fs::set_permissions(one, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
 /// The same command of a daemon that was built in a checkout whose drivers of Humanize's own are
 /// those that are put there: none yet, but what hosts one. Answers where they go too.
 pub fn checked_out(checkout: &Path, command: &Command) -> (Command, PathBuf) {
     let own = checkout.join("packages/hmz-drivers");
-    std::fs::create_dir_all(own.join("_kit")).unwrap();
+    keeps(checkout);
     std::fs::write(own.join("_kit/requirements.lock"), "").unwrap();
     (installed(&checkout.join("target/debug"), command), own)
+}
+
+/// The same with a home's own command, whose drivers are hosted on a Python that has all they need.
+pub fn hosting(env: &IsolatedEnv, python: &Path) -> Command {
+    let (mut command, _) = checked_out(&env.tmp.path().join("checkout"), &env.cmd());
+    command.env("HMZ_PYTHON", python);
+    command
 }
 
 fn interpreter(bin: &Path, flows: &str, path: &[&Path]) {

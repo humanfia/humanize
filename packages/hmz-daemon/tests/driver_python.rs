@@ -9,7 +9,7 @@ use std::process::{Command, Output};
 
 use serde_json::{Value, json};
 
-use common::pythons::{answer, checked_out, script};
+use common::pythons::{answer, checked_out, installed, script};
 use common::{IsolatedEnv, RpcClient, double};
 
 /// A home with one driver of format 0, and a `PATH` that has nothing but the programs of a test.
@@ -59,6 +59,18 @@ impl Home {
         script(&self.at("bin/uv"), &does);
     }
 
+    /// Puts an `uv` on `PATH` that is never done, for as long as this home is there.
+    fn hangs(&self) {
+        let gate = self.at("gate");
+        std::fs::write(&gate, "").unwrap();
+        let hangs = format!(
+            "export PATH='{}'\nwhile [ -e '{}' ]; do sleep 0.1; done",
+            std::env::var("PATH").unwrap(),
+            gate.display()
+        );
+        script(&self.at("bin/uv"), &hangs);
+    }
+
     /// What a program does that makes environments: keeps what it was told, and makes one whose
     /// Python hosts a driver as the double does.
     fn makes(&self, name: &str) -> String {
@@ -77,7 +89,7 @@ print(json.dumps(json.loads(sys.argv[1]) | {"path": path}))"#;
             &format!(
                 "export PATH='{path}'\ncase \"$1\" in\n\
                  -m) echo \"inner $*\" >> '{}' ;;\n\
-                 -Pm) exec python3 '{}' ;;\n\
+                 -EPm) exec python3 '{}' ;;\n\
                  *) exec python3 '{}' '{}' \"$0\" ;;\nesac",
                 log.display(),
                 double("driver").join("driver.py").display(),
@@ -201,6 +213,78 @@ fn req_daemon_018_one_that_lacks_a_package_is_none() {
     assert!(home.kept().is_empty());
 }
 
+/// REQ-DAEMON-018 (Made already): one that is found to lack a package later is made again, and is not
+/// taken for whole by what it says that it is of.
+#[test]
+fn req_daemon_018_one_that_lacks_a_package_by_now_is_made_again() {
+    let home = Home::new();
+    home.uv();
+    assert_eq!(home.drives(home.command())["loads"], true);
+    let python = home.kept()[0].join("bin/python");
+    let lacks = answer(&json!({ "met": false }));
+    script(&python, &format!("echo '{lacks}'"));
+    assert_eq!(home.drives(home.command())["loads"], true);
+    assert_eq!(home.log().len(), 4, "{:?}", home.log());
+}
+
+/// REQ-DAEMON-018: no variable by which the user has Python look for modules elsewhere is told
+/// what makes an environment, or what a daemon asks of one. What a driver starts has it as it is.
+#[test]
+fn req_daemon_018_the_users_modules_are_none_of_the_drivers() {
+    for of in ["bin/uv", "bin/python3"] {
+        let home = Home::new();
+        match of {
+            "bin/uv" => home.uv(),
+            _ => drop(home.python(of, "3.13.2")),
+        }
+        let inner = home.at("inner");
+        let mut command = home.command();
+        command
+            .env("PYTHONPATH", ":/of/the/user")
+            .env("PYTHONHOME", "/x");
+        for at in [home.at(of), inner] {
+            let does = std::fs::read_to_string(&at).unwrap();
+            let sees = format!(
+                "#!/bin/sh\necho \"$1 $PYTHONPATH $PYTHONHOME\" >> '{}'\nunset PYTHONHOME\n",
+                home.at("sees").display()
+            );
+            script(&at, &format!("{sees}{does}"));
+        }
+        assert_eq!(home.drives(command)["loads"], true, "{of}");
+        let sees = std::fs::read_to_string(home.at("sees")).unwrap();
+        let (hosts, others): (Vec<_>, Vec<_>) =
+            sees.lines().partition(|one| one.starts_with("-EPm "));
+        assert!(!hosts.is_empty() && others.len() > 3, "{sees}");
+        assert!(
+            hosts.iter().all(|one| *one == "-EPm :/of/the/user /x"),
+            "{sees}"
+        );
+        assert!(others.iter().all(|one| one.ends_with("  ")), "{sees}");
+    }
+}
+
+/// REQ-DAEMON-018: where the Python that an environment is made on becomes one of another minor
+/// version under a daemon that hosted drivers on it, that daemon makes it again.
+#[test]
+fn req_daemon_018_one_whose_python_is_another_by_now_is_made_again() {
+    let home = Home::new();
+    home.uv();
+    let _daemon = home.env.spawns(home.command());
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let mut get = || client.does("harnessdrivers.get", json!({ "id": "one" }));
+    assert_eq!(get()["loads"], true);
+    let log = home.log();
+    assert_eq!(get()["loads"], true);
+    assert_eq!(home.log(), log);
+    let python = home.kept()[0].join("bin/python");
+    let newer = answer(&json!({ "version": "3.14.0" }));
+    script(&python, &format!("echo '{newer}'"));
+    let said = get();
+    assert_eq!((&said["loads"], &said["error"]), (&json!(true), &json!("")));
+    assert_eq!(home.log().len(), 4, "{:?}", home.log());
+}
+
 /// REQ-DAEMON-088 (A format 1 driver): a program is driven without waiting for any Python, though it
 /// hides a driver of Humanize's own that needs one; and so is what only looks for drivers.
 #[test]
@@ -224,15 +308,7 @@ fn req_daemon_088_a_program_waits_for_no_python() {
         );
         std::fs::write(at.join("hmz.toml"), manifest).unwrap();
     }
-    // It is never done, for as long as this test is there.
-    let gate = home.at("gate");
-    std::fs::write(&gate, "").unwrap();
-    let hangs = format!(
-        "export PATH='{}'\nwhile [ -e '{}' ]; do sleep 0.1; done",
-        std::env::var("PATH").unwrap(),
-        gate.display()
-    );
-    script(&home.at("bin/uv"), &hangs);
+    home.hangs();
     let _daemon = home.env.spawns(command);
     let mut client = RpcClient::connect(&home.env.sock());
     client.hello();
@@ -240,6 +316,88 @@ fn req_daemon_088_a_program_waits_for_no_python() {
     let said = client.does("accounts.list", json!({}));
     assert!(said.is_object(), "{said}");
     assert!(began.elapsed() < std::time::Duration::from_secs(60));
+}
+
+/// REQ-DAEMON-088, REQ-DAEMON-018: what the manifests of env drivers say, and those of a program, is
+/// answered while the Python of drivers is made. Only where a manifest is held to that Python is it
+/// waited for.
+#[test]
+fn req_daemon_088_what_manifests_say_waits_for_no_python() {
+    let home = Home::new();
+    let puts = |kind: &str, id: &str, more: &str| {
+        let at = home
+            .env
+            .data
+            .join("hmz")
+            .join(format!("{kind}drivers/{id}"));
+        std::fs::create_dir_all(&at).unwrap();
+        let manifest = format!("type = \"{kind}-driver\"\nid = \"{id}\"\nname = \"X\"\n{more}",);
+        std::fs::write(at.join("hmz.toml"), manifest).unwrap();
+    };
+    let object = "[driver]\nobject = \"the_driver:Driver\"\n";
+    puts("env", "box", &format!("format = \"0\"\n{object}"));
+    let program = double("driver").join("driver.py");
+    let program = format!(
+        "format = \"1\"\nrequires-python = \">=3.13\"\n[exec]\ncommand = [\"{}\", \"{}\"]\n\
+         [driver]\n",
+        on_this_path("python3").display(),
+        program.display()
+    );
+    puts("harness", "program", &program);
+    home.hangs();
+    let _daemon = home.env.spawns(home.command());
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    let began = std::time::Instant::now();
+    let said = client.does("envdrivers.list", json!({}));
+    assert_eq!(said["env_drivers"][0]["id"], "box");
+    assert_eq!(said["env_drivers"][0]["ready"], true);
+    let said = client.does("envdrivers.get", json!({ "id": "box" }));
+    assert_eq!((&said["site"], &said["ready"]), (&json!(""), &json!(true)));
+    let said = client.does("harnessdrivers.get", json!({ "id": "program" }));
+    assert_eq!((&said["loads"], &said["error"]), (&json!(true), &json!("")));
+    assert!(began.elapsed() < std::time::Duration::from_secs(60));
+
+    // The one that is held to it alone is waited for, and is here once that is made.
+    puts(
+        "env",
+        "held",
+        &format!("format = \"0\"\nrequires-python = \">=4\"\n{object}"),
+    );
+    home.uv();
+    std::fs::remove_file(home.at("gate")).unwrap();
+    let said = client.does("envdrivers.list", json!({}));
+    assert_eq!(said["env_drivers"].as_array().unwrap().len(), 1, "{said}");
+    let why = said["skipped"][0]["why"].as_str().unwrap();
+    assert!(why.contains("runs on Python >=4"), "{why}");
+}
+
+/// REQ-DAEMON-088: however many wait for the Python of drivers, what needs none is answered.
+#[test]
+fn req_daemon_088_many_who_wait_hold_up_nobody_else() {
+    let home = Home::new();
+    home.hangs();
+    let _daemon = home.env.spawns(home.command());
+    let mut client = RpcClient::connect(&home.env.sock());
+    client.hello();
+    // More than there are threads for what waits.
+    for id in 0..600 {
+        let method = "harnessdrivers.get";
+        let asks =
+            json!({"jsonrpc": "2.0", "id": 9000 + id, "method": method, "params": {"id": "one"}});
+        client.send_raw(&asks.to_string());
+    }
+    let mut other = RpcClient::connect(&home.env.sock());
+    other.hello();
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let (done, is_done) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let said = other.does("envdrivers.list", json!({}));
+        let _ = done.send(said["env_drivers"].is_array());
+    });
+    let answered = is_done.recv_timeout(std::time::Duration::from_secs(60));
+    std::fs::remove_file(home.at("gate")).unwrap();
+    assert_eq!(answered, Ok(true));
 }
 
 /// REQ-DAEMON-018 (A machine without uv), REQ-DAEMON-106: the first `python3` on `PATH` makes it
@@ -315,10 +473,12 @@ fn req_daemon_018_two_at_once_have_one() {
     std::fs::write(home.at("bin/uv"), format!("{uv}\nsleep 1\n")).unwrap();
     let runs = std::fs::Permissions::from_mode(0o755);
     std::fs::set_permissions(home.at("bin/uv"), runs).unwrap();
+    // Its program is put there by the first of these.
+    let (serves, fetches) = (home.command(), home.command());
     std::thread::scope(|both| {
-        both.spawn(|| assert_eq!(home.drives(home.command())["loads"], true));
+        both.spawn(|| assert_eq!(home.drives(serves)["loads"], true));
         // A flow's is no part of it: the drivers' is brought first.
-        let own = home.fetches(home.command());
+        let own = home.fetches(fetches);
         let why = String::from_utf8_lossy(&own.stderr);
         assert!(!why.contains("drivers are hosted in"), "{why}");
     });
@@ -390,6 +550,37 @@ fn req_daemon_089_a_driver_edited_in_the_checkout() {
     let asked = std::fs::read_to_string(home.at("git")).unwrap_or_default();
     assert!(!asked.contains("humanfia/humanize "), "{asked}");
     assert!(!home.env.data.join("hmz/drivers").exists());
+}
+
+/// REQ-DAEMON-089 (A program in the `target` of another checkout, A program in the `target` of
+/// none, A checkout another user may write in): a build of a checkout is of the one it lies in the
+/// `target` of, or else of the one it was built in, whichever it lies in otherwise.
+#[test]
+fn req_daemon_089_the_checkout_a_program_is_of() {
+    let home = Home::new();
+    let has = home.at("venv/bin/python3");
+    let said = answer(&json!({ "hmz.flows": "/x" }));
+    script(&has, &format!("echo '{said}'"));
+    let another = home.command();
+    let built_in = Path::new(env!("CARGO_MANIFEST_DIR")).with_file_name("hmz-drivers");
+    let outside = installed(&home.at("elsewhere/bin"), &another);
+    let beside = installed(&home.at("checkout/bin"), &another);
+    let (of_all, theirs) = checked_out(&home.at("of-all"), &another);
+    std::fs::set_permissions(&theirs, std::fs::Permissions::from_mode(0o777)).unwrap();
+    for (mut command, own) in [
+        (another, home.at("checkout/packages/hmz-drivers")),
+        (outside, built_in.clone()),
+        (beside, built_in.clone()),
+        (of_all, built_in),
+    ] {
+        command.env("HMZ_PYTHON", &has);
+        let program = command.get_program().to_owned();
+        let ran = home.fetches(command);
+        let why = String::from_utf8_lossy(&ran.stderr);
+        assert!(ran.status.success(), "{program:?}: {why}");
+        let said = String::from_utf8(ran.stdout).unwrap();
+        assert_eq!(said, format!("{}\n", own.display()), "{program:?}");
+    }
 }
 
 fn on_this_path(name: &str) -> PathBuf {

@@ -12,16 +12,18 @@ mod joined;
 mod tests;
 mod tree;
 
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::{Kind, PluginManifest};
+use super::{Kind, PluginManifest, python};
 use crate::catalog::manifest::{Manifest, loads};
 use crate::catalog::scan::{self, Skipped};
 use crate::lifecycle::logs;
 use crate::places::Places;
 
 use clearing::holds;
+pub use clearing::{goes, left_in};
 pub use joined::Joined;
 
 /// `DIGEST`, the SHA-256 of the drivers in the sources this was built of, and `MANIFESTS`, the name
@@ -82,16 +84,37 @@ pub fn at(places: &Places) -> PathBuf {
     }
 }
 
-/// The drivers of the checkout this was built in: the one its program is in, or else, where that was
-/// put elsewhere, the one it was compiled in.
+/// The drivers of the checkout its program lies in the `target/` of, or else of the one it was built
+/// in (REQ-DAEMON-089).
 fn checkout() -> PathBuf {
     let program = std::env::current_exe().and_then(|one| one.canonicalize());
-    let program = program.unwrap_or_default();
-    let mut above = program.ancestors().skip(1).map(|one| one.join(WITHIN));
-    let found = above.find(|one| one.join(KIT).is_dir());
-    found.unwrap_or_else(|| {
-        let sources = Path::new(env!("CARGO_MANIFEST_DIR"));
-        sources.parent().unwrap_or(sources).join("hmz-drivers")
+    program
+        .ok()
+        .and_then(|one| around(&one))
+        .unwrap_or_else(|| {
+            let sources = Path::new(env!("CARGO_MANIFEST_DIR"));
+            sources.parent().unwrap_or(sources).join("hmz-drivers")
+        })
+}
+
+/// The drivers of the checkout whose own `target/` a program is in, where nobody but this user and
+/// root can have put them there.
+fn around(program: &Path) -> Option<PathBuf> {
+    let within = program.ancestors().skip(1);
+    let mut targets = within.filter(|one| one.file_name().is_some_and(|name| name == "target"));
+    targets.find_map(|one| {
+        let own = one.parent()?.join(WITHIN);
+        let kit = own.join(KIT);
+        let mut parts = kit.ancestors().take(Path::new(WITHIN).iter().count() + 2);
+        parts.all(is_trusted).then_some(own)
+    })
+}
+
+/// Whether a directory is this user's or root's, and nobody else can write in it.
+fn is_trusted(at: &Path) -> bool {
+    let me = nix::unistd::geteuid().as_raw();
+    at.metadata().is_ok_and(|said| {
+        said.is_dir() && [0, me].contains(&said.uid()) && said.mode() & 0o022 == 0
     })
 }
 
@@ -150,18 +173,32 @@ fn brings(release: Release, places: &Places) -> Result<PathBuf, String> {
         fetching::fetched(&release, &places)
             .map_err(|why| format!("Humanize's own drivers of {version} are not there: {why}"))?;
         clearing::clears(&places, &release.at(&places));
+        sweeps(&places);
         Ok(())
     })
 }
 
+/// Waits until what follows on a fetch of this process is done as well, for one that ends after it.
+pub fn settled(places: &Places) {
+    if let Some(release) = Release::own() {
+        FETCHES.over(&release.at(places));
+    }
+}
+
+/// Removes what those that were killed left of drivers, and of the Pythons they are hosted on.
+fn sweeps(places: &Places) {
+    left_in(&kept(places), fetching::PATIENCE);
+    python::sweeps(places);
+}
+
 /// Has this release's fetched where they are not there, while nobody waits for them, and holds them.
 pub fn ahead(places: &Places) {
-    let Some(release) = Release::own() else {
-        return;
-    };
     let places = places.clone();
     std::thread::spawn(move || {
-        if let Err(why) = brings(release, &places) {
+        sweeps(&places);
+        if let Some(release) = Release::own()
+            && let Err(why) = brings(release, &places)
+        {
             logs(format_args!("{why}"));
         }
     });

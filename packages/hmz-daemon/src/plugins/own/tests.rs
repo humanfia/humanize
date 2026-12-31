@@ -80,7 +80,9 @@ impl Home {
     }
 
     fn fetches(&self, release: &Release) -> Result<PathBuf, String> {
-        brings(release.clone(), &self.places)
+        let found = brings(release.clone(), &self.places);
+        FETCHES.over(&release.at(&self.places));
+        found
     }
 
     /// The names of all that is where drivers are kept.
@@ -182,10 +184,34 @@ fn req_daemon_085_the_drivers_are_fetched_from_the_tag() {
     assert_eq!(at, home.places.data.join("drivers/1.2.3"));
     is_whole(&at, "1.2.3");
     assert_eq!(home.kept(), ["1.2.3".to_owned()].into());
+    assert_eq!(at.metadata().unwrap().permissions().mode() & 0o777, 0o700);
 
     // REQ-DAEMON-085 (Fetched already): the repository is asked nothing.
     fs::remove_dir_all(&home.repository.0).unwrap();
     assert_eq!(home.fetches(&release).unwrap(), at);
+}
+
+/// REQ-DAEMON-090, REQ-DAEMON-091: whoever waits has it as soon as it is there, and one that ends
+/// after it can wait for what follows on it.
+#[test]
+fn req_daemon_091_what_follows_on_a_fetch_can_be_waited_for() {
+    static BRINGS: Joined<()> = Joined::new(AGAIN);
+    let root = tempfile::tempdir().unwrap();
+    let (at, follows) = (root.path().join("at"), root.path().join("follows"));
+    let there = || at.is_dir().then_some(());
+    let (made, then) = (at.clone(), follows.clone());
+    let brings = move || {
+        fs::create_dir(made).unwrap();
+        thread::sleep(Duration::from_secs(1));
+        fs::create_dir(then).unwrap();
+        Ok(())
+    };
+    assert_eq!(BRINGS.on(&at, &(), there, brings), Ok(()));
+    assert!(!follows.exists());
+    BRINGS.over(&at);
+    assert!(follows.exists());
+    // Nor is there anything to wait for where nobody brings any.
+    BRINGS.over(&at);
 }
 
 /// REQ-DAEMON-085 (Two at once): processes that fetch at the same time find one that is whole.
@@ -219,6 +245,115 @@ fn req_daemon_085_what_is_half_fetched_is_not_taken() {
     is_whole(&home.fetches(&release).unwrap(), "1.2.3");
     let kept = [".1.2.3.new", "1.2.3"].map(str::to_owned);
     assert_eq!(home.kept(), kept.into());
+}
+
+/// REQ-DAEMON-085 (Killed half way), REQ-DAEMON-092: what was left by one that was killed goes, of
+/// whichever release, once another fetched its own or a daemon starts, for whom nothing is to fetch.
+#[test]
+fn req_daemon_085_what_is_left_goes() {
+    let home = Home::new();
+    let release = home.releases("1.2.3", 9);
+    let left = |within: &str, name: &str, old: u64| {
+        let at = home.places.data.join(within).join(name);
+        fs::create_dir_all(at.join("some")).unwrap();
+        let since = SystemTime::now() - Duration::from_secs(old);
+        fs::File::open(&at).unwrap().set_modified(since).unwrap();
+    };
+    let lay = || {
+        for within in ["drivers", "python"] {
+            left(within, ".gone.0", 1);
+            left(within, ".1.0.0.old", 7200);
+            left(within, ".1.0.0.new", 1);
+        }
+    };
+    let there = |within: &str| {
+        let all = fs::read_dir(home.places.data.join(within)).unwrap();
+        let all = all.map(|one| one.unwrap().file_name().into_string().unwrap());
+        all.collect::<BTreeSet<_>>()
+    };
+    lay();
+    home.fetches(&release).unwrap();
+    let young = ".1.0.0.new".to_owned();
+    let until = Instant::now() + Duration::from_secs(20);
+    // Who waited for the drivers does not wait for what is cleared after them.
+    while there("python").len() > 1 {
+        assert!(Instant::now() < until, "{:?}", there("python"));
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(there("drivers"), [young.clone(), "1.2.3".to_owned()].into());
+
+    lay();
+    ahead(&home.places);
+    while there("python").len() + there("drivers").len() > 3 {
+        assert!(Instant::now() < until, "{:?}", there("drivers"));
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(there("python"), [young].into());
+}
+
+/// REQ-DAEMON-092: drivers that are gone from their place are gone, though not all in them could be
+/// removed, and so is the Python made for them alone.
+#[test]
+fn req_daemon_092_what_cannot_be_removed_whole_is_gone_all_the_same() {
+    let home = Home::new();
+    let made = home.places.data.join("python/x");
+    fs::create_dir_all(&made).unwrap();
+    fs::write(made.join(".hmz-lock"), "of none").unwrap();
+    for version in ["1.0.0", "1.1.0", "1.2.0"] {
+        let release = home.releases(version, 9);
+        fetching::fetched(&release, &home.places).unwrap();
+        thread::sleep(Duration::from_millis(20));
+    }
+    let held = home.places.data.join("drivers/1.0.0/box");
+    fs::set_permissions(&held, fs::Permissions::from_mode(0o500)).unwrap();
+    clearing::clears(&home.places, &home.places.data.join("drivers/1.2.0"));
+    assert!(!home.kept().contains("1.0.0"));
+    assert!(!made.exists());
+    for one in home.kept().iter().filter(|one| one.starts_with(".gone.")) {
+        let at = home.places.data.join("drivers").join(one).join("box");
+        fs::set_permissions(at, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+}
+
+/// REQ-DAEMON-087: what a tag names is held to the bounds of an archive before any of it is written:
+/// a few trees may name more files than a disk has room for, and a small file unpack to a large one.
+#[test]
+fn req_daemon_087_a_tag_of_too_much_is_not_written() {
+    let home = Home::new();
+    let release = home.releases("1.2.3", 9);
+    let git = |all: &[&str]| home.repository.git(all).trim().to_owned();
+    let many = home.repository.0.join("many");
+    fs::create_dir(&many).unwrap();
+    for one in 0..101 {
+        fs::write(many.join(one.to_string()), "").unwrap();
+    }
+    git(&["add", "--all"]);
+    let mut tree = git(&["write-tree", "--prefix=many/"]);
+    for _ in 0..3 {
+        git(&["read-tree", "--empty"]);
+        for one in 0..10 {
+            git(&["read-tree", &format!("--prefix={one}/"), &tree]);
+        }
+        tree = git(&["write-tree"]);
+    }
+    let commit = git(&["commit-tree", "-m", "x", &tree]);
+    git(&["tag", "--force", "v1.2.3", &commit]);
+    let why = home.fetches(&release).unwrap_err();
+    assert!(why.contains("holds more than 100000 files"), "{why}");
+
+    let home = Home::new();
+    let release = home.releases("1.2.3", 9);
+    let within = home.repository.0.join(WITHIN);
+    for one in 0..1100 {
+        fs::write(within.join(format!("box/{one}")), "").unwrap();
+    }
+    let large = fs::File::create(within.join("box/large")).unwrap();
+    large.set_len(4 << 20).unwrap();
+    home.repository.commit();
+    home.repository.git(&["tag", "--force", "v1.2.3"]);
+    let why = home.fetches(&release).unwrap_err();
+    assert!(!why.contains("are not those of the release"), "{why}");
+    assert!(why.contains("could not be fetched"), "{why}");
 }
 
 /// REQ-DAEMON-086: a tag that was moved names other drivers than those released: none is put in
@@ -572,4 +707,40 @@ fn what_this_was_built_with_is_of_the_drivers_in_the_sources() {
         assert!(of(kind).is_subset(&there(kind)), "{:?}", of(kind));
     }
     assert!(of(Kind::Env).contains("local") && of(Kind::Harness).contains("claude"));
+}
+
+/// REQ-DAEMON-089: a program is of the checkout whose own `target/` it is in, and of none that lies
+/// above it otherwise, or that another user may have put there.
+#[test]
+fn req_daemon_089_a_checkout_above_a_program_is_that_of_its_target_alone() {
+    let root = tempfile::tempdir().unwrap();
+    let is_of = |checkout: &str, program: &str| {
+        let checkout = root.path().join(checkout);
+        let kit = checkout.join(WITHIN).join(KIT);
+        fs::create_dir_all(&kit).unwrap();
+        for one in kit.ancestors().take(4) {
+            fs::set_permissions(one, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let found = around(&root.path().join(program));
+        assert!(found.is_none() || found == Some(checkout.join(WITHIN)));
+        found.is_some()
+    };
+    assert!(is_of("a", "a/target/debug/hmz-daemon"));
+    assert!(is_of(
+        "b",
+        "b/target/x86_64-unknown-linux-gnu/debug/hmz-daemon"
+    ));
+    assert!(!is_of("c", "c/target-of-another/debug/hmz-daemon"));
+    assert!(!is_of("d", "d/bin/hmz-daemon"));
+    assert!(!is_of("e", "e/mine/target/debug/hmz-daemon"));
+
+    for part in ["", "packages", WITHIN, "packages/hmz-drivers/_kit"] {
+        assert!(is_of("f", "f/target/debug/hmz-daemon"));
+        for mode in [0o777, 0o1777, 0o775] {
+            let at = root.path().join("f").join(part);
+            fs::set_permissions(at, fs::Permissions::from_mode(mode)).unwrap();
+            let found = around(&root.path().join("f/target/debug/hmz-daemon"));
+            assert_eq!(found, None, "{part} {mode:o}");
+        }
+    }
 }

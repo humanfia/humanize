@@ -582,6 +582,10 @@ fn req_daemon_016_an_installed_driver_is_started_anew() {
 #[test]
 fn the_python_is_asked_without_a_trace() {
     let home = Home::new();
+    // Which nothing but what is of a certain Python has anybody ask.
+    let rest = format!("requires-python = \">=3.13\"\n{OBJECT}");
+    let at = home.data("envdrivers").join("one");
+    package(&at, "env", "one", "0", &rest);
     home.client().call("envdrivers.list", json!({}));
     let asked = std::fs::read_to_string(home.at("asked")).unwrap();
     assert!(asked.lines().all(|one| one == "-BPc unset"), "{asked}");

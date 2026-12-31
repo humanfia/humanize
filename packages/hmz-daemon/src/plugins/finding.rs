@@ -85,6 +85,17 @@ impl Found {
     pub fn behind<'a>(&'a self, one: &'a Driver) -> impl Iterator<Item = &'a Driver> {
         self.shadowed.iter().filter(|each| each.id() == one.id())
     }
+
+    /// Every one there is, or the one a name is answered by and those it hides.
+    pub fn of(&self, name: Option<&str>) -> Vec<&Driver> {
+        let Some(name) = name else {
+            return self.drivers.iter().chain(&self.shadowed).collect();
+        };
+        let found = self.find(name).into_iter();
+        found
+            .flat_map(|one| std::iter::once(one).chain(self.behind(one)))
+            .collect()
+    }
 }
 
 /// Where drivers of a kind given by a path or a URL are installed.
