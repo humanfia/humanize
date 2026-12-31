@@ -39,7 +39,7 @@ from .event import Unrecoverable
 
 if TYPE_CHECKING:
     import subprocess
-    from collections.abc import Callable, Collection
+    from collections.abc import Callable
 
     from .session import SessionBase
 
@@ -90,36 +90,29 @@ def _descendants(proc: subprocess.Popen[str] | None) -> list[psutil.Process]:
     return []
 
 
-def _offspring(proc: Process, *, whole: bool = False) -> frozenset[_ProcKey]:
-    """What a program the owner started has started that still runs, as the owner sees it.
+def _offspring(
+    proc: Process, seen: frozenset[_ProcKey] = frozenset()
+) -> frozenset[_ProcKey]:
+    """What descends from a program the owner started, as the owner sees it, and still runs.
 
     Args:
       proc: The program.
-      whole: Whether the program itself is counted too, for one that has ended: what is left is
-        then none of it.
+      seen: What was seen to before, which is counted though it has lost its parent since. What
+        had by the first look, as one that was detached, is the turn's no more.
 
     Returns:
       Each, or nothing where the owner cannot say, its machine being another.
     """
     try:
-        tree = proc.looks().tree or ()
+        look = proc.looks()
     except OSError:
         return frozenset()
-    pids = {one.pid for one in tree}
-    return frozenset(
-        (one.pid, one.started)
-        for one in tree
-        if whole
-        or (
-            one.pid != proc.pid_here
-            if proc.pid_here is not None
-            else one.parent in pids
-        )
-    )
+    left = {(one.pid, one.started) for one in look.tree or ()}
+    return look.under(proc.pid_here) | (seen & left)
 
 
 def _terminate_offspring(
-    proc: Process, those: Collection[_ProcKey], grace: float
+    proc: Process, those: frozenset[_ProcKey], grace: float
 ) -> None:
     """Asks some of what a program the owner started has started to end, then kills them."""
     if proc.poll() is not None:
@@ -130,7 +123,7 @@ def _terminate_offspring(
     with contextlib.suppress(OSError):
         proc.signals(signal.SIGTERM, pids)
         deadline = time.monotonic() + max(0.0, grace)
-        while left := _offspring(proc) & frozenset(those):
+        while left := _offspring(proc, those) & those:
             if proc.poll() is not None:
                 proc.cleans(max(0.0, deadline - time.monotonic()))
                 return
@@ -394,7 +387,7 @@ class BackgroundWait:
         if isinstance(proc, Process):
             cls._awaits(
                 session,
-                lambda: _offspring(proc) - baseline,
+                lambda seen: _offspring(proc, seen) - baseline,
                 lambda those, grace: _terminate_offspring(proc, those, grace),
                 lambda pids: f"background child process(es) still running ({pids})",
                 limit=limit,
@@ -464,7 +457,9 @@ class BackgroundWait:
     ) -> None:
         """Waits for what a program the owner started has left running, bounded.
 
-        What :meth:`await_process_group` is to a command this process started.
+        What :meth:`await_process_group` is to a command this process started; and of that only
+        what descended from it as it was last seen to run (:attr:`Process.kin`), so that what
+        left it to go on is not waited for.
 
         Raises:
           Unrecoverable: If some of it still runs when the bounded wait deadline expires (after
@@ -472,7 +467,7 @@ class BackgroundWait:
         """
         cls._awaits(
             session,
-            lambda: _offspring(proc, whole=True),
+            lambda _: _offspring(proc, proc.kin) & proc.kin,
             lambda _, grace: proc.cleans(grace),
             lambda pids: f"background process(es) still running ({pids})",
             limit=limit,
@@ -483,7 +478,7 @@ class BackgroundWait:
     def _awaits(
         cls,
         session: SessionBase,
-        left: Callable[[], frozenset[_ProcKey]],
+        left: Callable[[frozenset[_ProcKey]], frozenset[_ProcKey]],
         ends: Callable[[frozenset[_ProcKey], float], None],
         says: Callable[[str], str],
         *,
@@ -494,13 +489,13 @@ class BackgroundWait:
 
         Args:
           session: The session taking the turn.
-          left: What is still there.
+          left: What is still there, given what was at the last asking.
           ends: Ends those, given so many seconds to go by themselves.
           says: What is said of those that were still there in the end, by their numbers.
           limit: Total wait budget in seconds.
           cleanup: How long those still there after it are given.
         """
-        if not (still := left()):
+        if not (still := left(frozenset())):
             return
         wait = cls(session, limit=limit, cleanup=cleanup)
         wait.arm(waiting=True)
@@ -517,7 +512,7 @@ class BackgroundWait:
                     break
                 wait.wait_tick(every)
                 every = min(_LOOKS_MOST, every * 1.5)
-                still = left()
+                still = left(still)
             else:
                 wait.settle(outstanding=False)
         finally:

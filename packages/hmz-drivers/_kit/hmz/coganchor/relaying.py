@@ -3,6 +3,9 @@
 The library starts :mod:`hmz.coganchor.relay` in the harness's place. That connects to a socket of
 this process's, in the directory that `runs.given` names and of this user's alone, and hands over
 its streams: this process has the owner start the program, and copies between the two.
+
+The harness may read that directory, and what it runs is this user's as well, so only a process that
+descends from this one is heard, as the library's does and the owner's programs do not.
 """
 
 from __future__ import annotations
@@ -21,6 +24,8 @@ import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import psutil
+
 from hmz.coganchor import relay
 from hmz.coganchor.launch import Launch
 from hmz.coganchor.owned import Refused, unsessioned
@@ -37,6 +42,19 @@ _LONGEST = 100
 
 #: What a shell exits with for a command it did not find.
 _NOT_FOUND = 127
+
+#: How long a relay is given to say what it is, and how long is waited once none can be taken in.
+_SAYING = 10.0
+_FULL = 0.2
+
+#: Of a Mac, which `socket` does not name: the process at the other end of a connection.
+_SOL_LOCAL, _LOCAL_PEERPID = 0, 2
+
+#: Binds a socket it is handed, by a name alone.
+_BINDS = (
+    "import socket, sys; "
+    "socket.socket(socket.AF_UNIX, socket.SOCK_STREAM, fileno=int(sys.argv[1])).bind(sys.argv[2])"
+)
 
 #: How much is copied at once.
 _PIECE = 1 << 16
@@ -69,20 +87,26 @@ class Relayed(list[str]):
     def _listens(self) -> None:
         with self._listener, self._over:
             while not _waited(self._listener.fileno(), self._over):
-                with contextlib.suppress(OSError):
+                try:
                     heard, _ = self._listener.accept()
-                    threading.Thread(
-                        target=self._relays,
-                        args=(heard,),
-                        name="hmz-relay",
-                        daemon=True,
-                    ).start()
+                except OSError:
+                    # As where this process has as many files open as it may: whoever waits is
+                    # there still, and is not asked for again at once.
+                    _waited(None, self._over, _FULL)
+                    continue
+                threading.Thread(
+                    target=self._relays, args=(heard,), name="hmz-relay", daemon=True
+                ).start()
             with contextlib.suppress(OSError):
                 self._at.unlink()
 
     def _relays(self, heard: socket.socket) -> None:
         with heard, contextlib.suppress(OSError, ValueError, EOFError):
+            if not _is_ours(heard):
+                return
+            heard.settimeout(_SAYING)
             said, (reads, *writes) = _asked(heard)
+            heard.settimeout(None)
             try:
                 process = self._starts(said)
             except OSError as why:
@@ -166,25 +190,53 @@ def relayed(launch: Sequence[str]) -> Relayed:
 def _listening(at: Path) -> socket.socket:
     """A socket that this user alone may connect to."""
     made = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    directory: int | None = None
     try:
-        path = str(at)
-        if len(os.fsencode(path)) > _LONGEST:
-            if not sys.platform.startswith("linux"):
-                raise OSError(f"{path} is too long for a socket")  # noqa: TRY301
-            directory = os.open(at.parent, os.O_RDONLY)
-            path = f"/proc/self/fd/{directory}/{at.name}"
-        made.bind(path)
+        if len(os.fsencode(at)) <= _LONGEST:
+            made.bind(str(at))
+        else:
+            _bound_there(made, at)
         # Before it listens, so nobody else ever could connect.
         at.chmod(0o600)
         made.listen()
     except BaseException:
         made.close()
         raise
-    finally:
-        if directory is not None:
-            os.close(directory)
     return made
+
+
+def _bound_there(made: socket.socket, at: Path) -> None:
+    """Binds a socket at a path longer than an address holds.
+
+    By its name alone, in a process of its own that is in its directory: this one has threads, which
+    a directory is changed under.
+    """
+    try:
+        subprocess.run(
+            [sys.executable, "-ISc", _BINDS, str(made.fileno()), at.name],
+            cwd=at.parent,
+            pass_fds=(made.fileno(),),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=True,
+        )
+    except subprocess.CalledProcessError as why:
+        said = why.stderr.decode(errors="replace").strip().rpartition("\n")[2]
+        raise OSError(f"nothing listens at {at}: {said}") from why
+
+
+def _is_ours(heard: socket.socket) -> bool:
+    """Whether who connected descends from this process."""
+    if sys.platform == "darwin":
+        pid = heard.getsockopt(_SOL_LOCAL, _LOCAL_PEERPID)
+    else:
+        said = heard.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12)
+        pid = struct.unpack("3i", said)[0]
+    # One of a namespace this process does not see into is 0.
+    if pid <= 0:
+        return False
+    with contextlib.suppress(psutil.Error):
+        return os.getpid() in (one.pid for one in psutil.Process(pid).parents())
+    return False
 
 
 def _asked(heard: socket.socket) -> tuple[dict[str, Any], list[int]]:
@@ -223,12 +275,21 @@ def _exactly(heard: socket.socket, size: int) -> bytes:
     return bytes(held)
 
 
-def _waited(source: int, over: socket.socket) -> bool:
-    """Waits until there is something to read, and whether that is that it is over."""
+def _waited(
+    source: int | None, over: socket.socket, within: float | None = None
+) -> bool:
+    """Waits until there is something to read, and whether that is that it is over.
+
+    Args:
+      source: What is read, or None for nothing but that end.
+      over: What says that it is over.
+      within: How many seconds are waited at the most, or None for as long as it takes.
+    """
     with selectors.PollSelector() as either:
-        either.register(source, selectors.EVENT_READ)
+        if source is not None:
+            either.register(source, selectors.EVENT_READ)
         over_too = either.register(over, selectors.EVENT_READ)
-        return any(key == over_too for key, _ in either.select())
+        return any(key == over_too for key, _ in either.select(within))
 
 
 def _feeds(source: int, sink: Any, over: socket.socket) -> None:

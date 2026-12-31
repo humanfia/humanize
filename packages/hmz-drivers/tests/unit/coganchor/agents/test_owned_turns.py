@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import signal
 import subprocess
+import threading
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -158,21 +159,55 @@ def test_what_runs_past_a_cli_that_ended_is_ended_too(here: Here) -> None:
     proc = started(here, "sleep 60 >&- 2>&- & read -r x")
     until(lambda: BackgroundWait.snapshot_children(proc))
     assert proc.stdin is not None
-    proc.stdin.close()
-    proc.wait(20)
+    ending = threading.Timer(0.5, proc.stdin.close)
+    ending.start()
     here.on["process.signal"] = lambda _asked: {
         "error": {"message": "it has ended", "data": {"kind": "NotFound"}}
     }
     with pytest.raises(Unrecoverable, match="still running"):
         BackgroundWait.await_children(
-            session(here)[0], proc, frozenset(), limit=0.1, cleanup=0.2
+            session(here)[0], proc, frozenset(), limit=2, cleanup=0.2
         )
+    assert proc.poll() == 1
     assert not proc.looks().tree
 
 
+def test_what_was_detached_is_not_waited_for(here: Here) -> None:
+    """Though the owner has it still, and says so."""
+    proc = started(
+        here, "echo up; read -r x; (sleep 60 >&- 2>&- &); echo done; read -r y"
+    )
+    assert proc.stdin is not None
+    assert proc.stdout is not None
+    assert proc.stdout.readline() == "up\n"
+    before = BackgroundWait.snapshot_children(proc)
+    proc.stdin.write("\n")
+    proc.stdin.flush()
+    assert proc.stdout.readline() == "done\n"
+    until(lambda: not BackgroundWait.snapshot_children(proc))
+    assert len(proc.looks().tree or ()) == 2
+    BackgroundWait.await_children(session(here)[0], proc, before, limit=0, cleanup=0)
+    assert len(proc.looks().tree or ()) == 2
+    proc.stdin.close()
+    proc.wait(20)
+    BackgroundWait.await_tree(session(here)[0], proc, limit=0, cleanup=0)
+    proc.stops(0)
+
+
+def test_what_is_waited_for_is_so_though_it_loses_its_parent(here: Here) -> None:
+    proc = started(here, "sh -c 'sleep 2 & sleep 0.5; :'; read -r x")
+    until(lambda: len(BackgroundWait.snapshot_children(proc)) >= 2)
+    BackgroundWait.await_children(session(here)[0], proc, frozenset())
+    assert len(proc.looks().tree or ()) == 1
+    proc.stops(0)
+
+
 def test_what_a_command_left_is_ended_past_what_is_allowed(here: Here) -> None:
-    proc = started(here, "sleep 60 >&- 2>&- & exit 0")
-    assert proc.wait(20) == 0
+    proc = started(here, "sleep 60 >&- 2>&- & read -r x")
+    until(lambda: BackgroundWait.snapshot_children(proc))
+    assert proc.stdin is not None
+    proc.stdin.close()
+    proc.wait(20)
     assert proc.looks().tree
     with pytest.raises(Unrecoverable, match="still running"):
         BackgroundWait.await_tree(session(here)[0], proc, limit=0.1, cleanup=0.2)

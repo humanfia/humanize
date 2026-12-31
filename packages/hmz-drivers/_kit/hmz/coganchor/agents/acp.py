@@ -522,7 +522,7 @@ class AcpSession(SessionBase):
         if self._link is not None:
             return self._link
         agent = cast("AcpAgent", self._agent)
-        argv = self._agent.spawned(list(agent.command), self.cwd)
+        argv = self._agent.spawned(list(agent.command), self.cwd, **self._starts())
         anchor = self._agent.anchor
         offered = self._reads_files or self._writes_files or self._terminals
         runs = self._agent.runs
@@ -971,10 +971,7 @@ class AcpSession(SessionBase):
             walled: list[str] = Launch(
                 command,
                 owned=owned.start(
-                    {} if account is None else account.env,
-                    callbacks=False,
-                    # Whatever holds the CLI itself: this is no program of the CLI's sandbox.
-                    native=False,
+                    {} if account is None else account.env, callbacks=False
                 ),
             )
         else:

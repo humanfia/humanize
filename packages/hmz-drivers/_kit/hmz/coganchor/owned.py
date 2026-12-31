@@ -158,7 +158,8 @@ class Permit:
         holds a path decides it.
       cwd: What a path that is not absolute is taken from.
       online: Whether it may reach the network.
-      fenced: Whether it is held to anything at all.
+      fenced: Whether it is held to anything at all, by a fence or by the CLI's own sandbox: which
+        of them, :class:`Runs` says.
     """
 
     rules: tuple[tuple[str, str], ...]
@@ -199,6 +200,20 @@ class Needs:
     write: tuple[str, ...] = ()
     listen: tuple[int, ...] = ()
     hosts: tuple[str, ...] = ()
+
+    @classmethod
+    def of(cls, said: Needs | Mapping[str, Iterable[Any]]) -> Needs:
+        """What a driver says of it, by the names above.
+
+        Raises:
+          TypeError: For another name, or a text where several are said.
+        """
+        if isinstance(said, Needs):
+            return said
+        for name, value in said.items():
+            if isinstance(value, str):
+                raise TypeError(f"`{name}` of what a program needs is a list")
+        return cls(**{name: tuple(value) for name, value in said.items()})
 
     def said(self) -> dict[str, list[Any]]:
         """The members of it that say something, as the call has them."""
@@ -273,6 +288,10 @@ class Running(NamedTuple):
     cpu_ms: int
 
 
+type Key = tuple[int, float]
+"""One process and no other, though its number be given again: that, and when it started."""
+
+
 class Look(NamedTuple):
     """A program, as it was looked at.
 
@@ -286,6 +305,28 @@ class Look(NamedTuple):
     running: bool
     waiting: int
     tree: tuple[Running, ...] | None
+
+    def under(self, pid: int | None) -> frozenset[Key]:
+        """What descends from one of its processes, which what lost its parent no longer does.
+
+        Args:
+          pid: The process, or None for one that is not known, whose own children are not told
+            from it.
+        """
+        tree = self.tree or ()
+        reached = {one.pid for one in tree} if pid is None else {pid}
+        found: set[Key] = set()
+        while (
+            more := {
+                (one.pid, one.started)
+                for one in tree
+                if one.parent in reached and one.pid != pid
+            }
+            - found
+        ):
+            found |= more
+            reached |= {pid for pid, _ in more}
+        return frozenset(found)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -302,7 +343,8 @@ class Start:
       home: The home it is started in.
       needs: What it reaches beyond its session's permission.
       answered: Absolute paths and what each is served from.
-      native: Whether nothing holds it but the CLI's own sandbox.
+      native: Whether nothing holds it but the CLI's own sandbox, which only a driver that has that
+        sandbox hold the session's permission says, and only where `runs.native` is true.
       callbacks: Whether the flow's tools and hooks reach the owner from it.
     """
 
@@ -425,15 +467,17 @@ class Owned:
 
         Args:
           settled: The variables the session's account sets itself.
-          **over: The rest of what a :class:`Start` says.
+          **over: The rest of what a :class:`Start` says, `needs` as :meth:`Needs.of` takes it.
         """
+        if "needs" in over:
+            over["needs"] = Needs.of(over["needs"])
         return Start(
             owner=self.owner,
             session=self.session,
             settled=settled,
             cwd=self.runs.cwd,
             given=self.runs.given or "",
-            **cast("dict[str, Any]", {"native": self.runs.native, **over}),
+            **over,
         )
 
     def houses(self, edits: Edits) -> Housed:
@@ -601,6 +645,7 @@ class Process(Carried):
       session: The session it is of, or "" for one of none.
       pid_here: Its process on this machine, where it runs on this one, for a record to name.
       over: Whether all its output has come.
+      kin: What descended from it as it was last seen to run.
     """
 
     def __init__(
@@ -623,6 +668,7 @@ class Process(Carried):
         self.pid_here = pid
         self._owner = owner
         self.over = False
+        self.kin: frozenset[Key] = frozenset()
         self._ended = threading.Event()
         self._settling = threading.Lock()
         self._stopped = False
@@ -782,7 +828,7 @@ class Process(Carried):
         """
         said = self._owner.asks("process.look", process=self.id)
         tree = said["tree"]
-        return Look(
+        look = Look(
             said["running"],
             said["waiting"],
             None
@@ -792,6 +838,9 @@ class Process(Carried):
                 for one in tree
             ),
         )
+        if look.running:
+            self.kin = look.under(self.pid_here)
+        return look
 
     def forgets(self) -> None:
         """Has it ended by another thread, where whoever says so may be the collector."""
@@ -833,6 +882,8 @@ class Owner:
         #: How many starts are not answered yet, and what came of programs nobody has taken yet:
         #: what one says may come before whoever started it has read that it was started.
         self._starting = 0
+        #: Whether the owner is gone, and nothing more is said of any.
+        self._gone = False
         self._early: dict[str, list[tuple[Callable[[Process], None], Unknown]]] = {}
         #: What is to be closed with each session (:meth:`with_session`).
         self._closing: dict[str, list[Callable[[], None]]] = {}
@@ -904,14 +955,18 @@ class Owner:
             with self._lock:
                 early = self._early.pop(made.id, None)
                 if early is None:
-                    if not made.over:
+                    gone = self._gone
+                    if not made.over and not gone:
                         self._running[made.id] = made
                     if home:
                         self._housed[home] = made
-                    return
+                    break
             # Beside the lock: each may be answered as it is told.
             for does, _ in early:
                 does(made)
+        if gone:
+            made.settles(None, None)
+            made.is_over()
 
     def runs(
         self,
@@ -1015,6 +1070,7 @@ class Owner:
     def lost(self) -> None:
         """Ends every program as nobody knows how, the owner being gone, which stops them all."""
         with self._lock:
+            self._gone = True
             running, self._running = list(self._running.values()), {}
         for one in running:
             one.settles(None, None)

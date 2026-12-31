@@ -1427,11 +1427,12 @@ class AgentBase(ABC):
             (at := os.path.realpath(path)) == root or at.startswith(f"{root}{os.sep}")
         )
 
-    def permits(self, *, write: bool) -> Callable[[str], bool]:
-        """What of this machine its :attr:`permit` lets it read, or write, links followed.
+    def permitted(self) -> Fence | None:
+        """What a CLI the owner starts touches of this machine, or None where nothing holds it.
 
-        For what this process does in the place of a CLI the owner starts here, outside what
-        holds that: judged as :func:`_within` judges a fence, and none of Humanize's stores.
+        Its :attr:`permit` with the directories the owner has for it, and none of Humanize's
+        stores. A CLI of another machine, whose paths its permit has, touches here only what the
+        owner copies from there.
         """
         from dataclasses import replace
 
@@ -1439,18 +1440,33 @@ class AgentBase(ABC):
 
         permit, runs = self.permit, self.runs
         if permit is None or runs is None or not permit.fenced:
-            return lambda _path: True
+            return None
+        here = runs.where == "here"
+        reads = (runs.given, runs.skills) if here else ()
+        writes = (runs.kept, *((runs.home, runs.unpacked) if here else ()))
         fence = Fence.of(
-            rules=permit.rules,
-            online=True,
+            rules=permit.rules if here else (),
+            online=permit.online,
             workdir=runs.cwd,
             home="",
-            read=[one for one in (runs.given, runs.skills) if one],
-            write=[one for one in (runs.home, runs.kept, runs.unpacked) if one],
+            read=[one for one in reads if one],
+            write=[one for one in writes if one],
         )
         if fence.open:
-            return lambda _path: True
-        return _within(replace(fence, deny=(*fence.deny, *stores())), write=write)
+            return None
+        return replace(fence, deny=(*fence.deny, *stores()))
+
+    def permits(self, *, write: bool) -> Callable[[str], bool]:
+        """What of the machine its CLI runs on its :attr:`permit` lets it read, or write.
+
+        For what this process does or answers in the place of a CLI the owner starts, outside
+        what holds that: judged as :func:`_within` judges a fence, links followed; or, on another
+        machine, whose links are not seen from here, by name alone.
+        """
+        permit, runs = self.permit, self.runs
+        if permit is not None and runs is not None and runs.where != "here":
+            return permit.writes if write else permit.reads
+        return _within(self.permitted(), write=write)
 
     def _drawn(self) -> tuple[Fence, bool] | None:
         """:meth:`fenced`, before Humanize's stores are carved out of it.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import errno
 import os
 import random
+import shutil
 import signal
 import subprocess
 import threading
@@ -119,6 +120,19 @@ def test_what_is_done_in_a_clis_place_follows_links_as_its_fence_does(
         held.give(here.at / "link" / "in", here.at / "copied")
 
 
+def test_what_a_cli_of_another_machine_touches_is_judged_by_its_names(
+    here: Here,
+) -> None:
+    held = agent(here)
+    rules = (("/", "read"), ("/srv/work", "write"), ("/srv/work/keep", "read"))
+    held.owned = here.session(rules=rules, where="there", cwd="/srv/work", given=None)
+    writes = held.permits(write=True)
+    assert writes("/srv/work/a.py")
+    assert not writes("/srv/work/keep/a.py")
+    assert not writes("/srv/other")
+    assert held.permits(write=False)("/srv/other")
+
+
 def test_nothing_of_humanizes_own_is_read_in_a_clis_place(here: Here) -> None:
     held = agent(here, (str(here.at / "work"), "write"))
     kept = [one for one in stores() if not one.startswith(str(here.at))]
@@ -131,7 +145,58 @@ def test_nothing_of_humanizes_own_is_read_in_a_clis_place(here: Here) -> None:
     assert (here.at / "copied" / "SKILL.md").read_text() == "x"
 
 
+@pytest.mark.parametrize("where", ["here", "there"])
+def test_no_copy_is_kept_through_a_link_that_a_held_program_may_have_made(
+    here: Here, where: str
+) -> None:
+    kept, outside = here.at / "sessions" / "scripted", here.at / "outside"
+    for one in (kept, outside):
+        one.mkdir(parents=True)
+    made = Scripted(backend="claude")
+    made.owned = here.session(
+        rules=(("/", "read"), (str(here.at / "work"), "write")),
+        kept=str(kept),
+        where=where,
+    )
+    session = made.new(str(here.at / "work"))
+    session.names("told")
+    (kept / "projects" / "-it").mkdir(parents=True)
+    (kept / "projects" / "-it" / "told.jsonl").write_text("{}\n")
+    session.keep(kept / ".kept" / "one")
+    assert list((kept / ".kept" / "one").rglob("*.jsonl"))
+    shutil.rmtree(kept / ".kept")
+    (kept / ".kept").symlink_to(outside)
+    with pytest.raises(PermissionError, match="a link"):
+        session.keep(kept / ".kept" / "two")
+    assert not list(outside.iterdir())
+
+
 # ------------------------------------------------------------------------------ what is said
+
+
+def test_a_program_goes_without_a_fence_only_where_its_driver_says_so(
+    here: Here,
+) -> None:
+    chosen = here.session(native=True)
+    assert "native" not in chosen.start({}).said(["cli"], None, None)
+    assert chosen.start({}, native=True).said(["cli"], None, None)["native"] is True
+
+
+def test_what_a_program_needs_is_a_plain_mapping(here: Here) -> None:
+    def said(needs: Any) -> Any:
+        start = here.session().start({}, needs=needs)
+        return start.said(["cli"], None, None).get("needs")
+
+    assert said({"listen": [8080], "hosts": ("a.example",), "read": []}) == {
+        "listen": [8080],
+        "hosts": ["a.example"],
+    }
+    assert said({}) is None
+    with pytest.raises(TypeError, match="reads"):
+        said({"reads": ["/x"]})
+    # Each letter of which would be a path, `/` among them.
+    with pytest.raises(TypeError, match="read"):
+        said({"read": "/x"})
 
 
 def test_only_what_differs_of_an_environment_is_said(
@@ -513,6 +578,21 @@ def test_a_signal_is_the_programs_and_an_end_is_all_of_its(here: Here) -> None:
     assert [one.get("to") for one in here.of("process.signal")] == [None, "tree"]
     started.terminate()
     assert len(here.of("process.signal")) == 2
+
+
+def test_a_program_whose_start_is_answered_as_its_owner_goes_has_ended() -> None:
+    def asks(method: str, given_up: Any = None, /, **params: Any) -> dict[str, Any]:
+        del method, given_up, params
+        owner.lost()
+        return {"process": "p", "pid": None}
+
+    owner = Owner(asks)
+    made = owner.starts(
+        Start(owner=owner), ["cli"], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+    )
+    assert made.wait(5) == 255
+    assert made.stdout is not None
+    assert made.stdout.read() == b""
 
 
 def test_an_owner_that_is_gone_has_ended_them_all(here: Here) -> None:

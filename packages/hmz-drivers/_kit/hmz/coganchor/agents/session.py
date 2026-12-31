@@ -3121,8 +3121,11 @@ class SessionBase(ABC):
         """What else a process the owner starts for this session is started with.
 
         Returns:
-          What a :class:`~hmz.coganchor.owned.Start` says, by its names: `needs`, `answered` or
-          `native`. Nothing by default, its CLI held as the owner says it is.
+          What a :class:`~hmz.coganchor.owned.Start` says, by its names. `needs`, a mapping of
+          `read`, `write`, `listen` and `hosts`, each a list, is what it reaches beyond the
+          session's permission. `answered` is paths and what each is served from. `native`, true,
+          has no fence put around it, for a CLI whose own sandbox holds that permission: said only
+          where the agent's `runs.native` is true and that sandbox does. Nothing by default.
         """
         return {}
 
@@ -3662,13 +3665,10 @@ class SessionBase(ABC):
             raise RuntimeError(
                 f"{self._agent.backend}: no conversation {seed} under {source}"
             )
-        fence = self._agent.fenced()
+        agent = self._agent
+        fence = agent.fenced() if agent.owned is None else agent.permitted()
         root = os.path.abspath(into)  # noqa: PTH100
-        if self._agent.owned is not None:
-            # Beside what the owner keeps, where nothing its agent runs can have put a link.
-            Path(root).mkdir(parents=True, exist_ok=True)
-            root = os.path.realpath(root)
-        elif fence is None or os.sep in fence.write:
+        if fence is None or os.sep in fence.write:
             # A fence that writes `/` follows every link to reach a path, and refuses one it
             # carves out, as Humanize's own stores are: the copy goes where the links lead, but
             # through one, which any program it holds could have made, only where it writes.

@@ -132,6 +132,14 @@ def unchanged(moment: Mapping[str, Any]) -> dict[str, Any]:
     return {"hook": moment["hook"], **said[moment["hook"]]}
 
 
+#: Has a package be one of Humanize's own.
+OWN = """
+import pathlib
+from hmz.drivers.harnessdriving import served
+served.builtin = lambda: pathlib.Path({root!r})
+"""
+
+
 class Owner:
     """A driver process, and the conversation with it.
 
@@ -159,7 +167,8 @@ class Owner:
           env: Variables of its environment, besides this test's.
           hello: Whether to say hello.
           before: Python it runs first, which shortens a wait that is not to be waited out.
-          starts: Whether its driver is one that has this owner start its CLIs, and says so.
+          starts: Whether its driver is one of Humanize's own that has this owner start its CLIs,
+            and says so.
         """
         import tomllib
 
@@ -187,6 +196,8 @@ class Owner:
         self.reading = threading.Event()
         self.reading.set()
         started = ["-EPm", "hmz.drivers"]
+        if starts:
+            before = f"{OWN.format(root=str(root))}{before}"
         if before:
             runs = "import runpy; runpy.run_module('hmz.drivers', run_name='__main__')"
             started = ["-EPc", f"{before}\n{runs}"]

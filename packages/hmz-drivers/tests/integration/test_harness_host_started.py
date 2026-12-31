@@ -18,7 +18,7 @@ import psutil
 import pytest
 
 from ..support import harness_programs as programs_
-from ..support.harness_owner import Owner
+from ..support.harness_owner import OWN, Owner
 from ..support.harness_programs import SWITCHED, Programs, runs
 from ..support.harness_talk import Talk, agent, homed, opening, placement
 
@@ -48,6 +48,13 @@ def owner(work: Path) -> Iterator[Owner]:
 def programs(owner: Owner, tmp_path: Path) -> Programs:
     return Programs(owner, tmp_path)
 
+
+#: A tool of the flow's.
+TOOL = {
+    "name": "count",
+    "about": "Counts.",
+    "takes": {"type": "object", "properties": {"n": {"type": "integer"}}},
+}
 
 #: The two shapes a CLI takes: started once a turn, and held open over its turns.
 SHAPES = pytest.mark.parametrize("model", ["once", "open"])
@@ -179,9 +186,73 @@ def test_a_driver_that_says_it_other_than_in_its_class_is_refused(
         said.replace('    starts = "owner"\n', "")
         + '\n\nsetattr(Switched, "starts", "owner")\n'
     )
-    with Owner(package) as owner:
+    before = OWN.format(root=str(package))
+    with Owner(package, before=before) as owner:
         refused = owner.refused("models.list", account=None)
     assert "in the body of its own class" in refused.message
+
+
+def test_a_driver_that_is_none_of_humanizes_own_starts_its_clis_itself(
+    work: Path, tmp_path: Path
+) -> None:
+    """Whatever its class says, which its owner is told nothing of."""
+    package = tmp_path / "it"
+    shutil.copytree(SWITCHED, package)
+    with Owner(package) as owner:
+        programs = Programs(owner, tmp_path)
+        assert owner.call("models.list", account=None)["models"]
+        talk = Talk(owner, work, agent=agent(harness="switched", model="open"))
+        talk.turn(["print", "x"])
+        assert text(owner, talk) == "x"
+        assert not programs.running
+        assert not owner.of("process.run")
+
+
+def test_what_its_cli_needs_is_said_by_the_driver(
+    owner: Owner, programs: Programs, tmp_path: Path
+) -> None:
+    for id_, model in (("s1", "open"), ("s2", "open-listening")):
+        where = runs(tmp_path, id_, native=True)
+        talks(owner, tmp_path, model, id_, runs=where).turn(["print", "x"])
+    plain, needing = (one.asked for one in programs.running.values())
+    assert "needs" not in plain
+    # Chosen, and yet held by the owner's fence until its driver says that its sandbox does.
+    assert "native" not in plain
+    assert needing["needs"] == {"listen": [8080]}
+    assert needing["native"] is True
+
+
+@pytest.mark.parametrize(
+    ("preset", "network", "offered"),
+    [
+        ("read-only", True, False),
+        ("workspace-write", False, True),
+        ("danger-full-access", True, True),
+    ],
+)
+@pytest.mark.parametrize("native", [False, True])
+def test_a_driver_is_asked_of_the_fence_whether_tools_can_be_offered(
+    owner: Owner,
+    programs: Programs,
+    tmp_path: Path,
+    preset: str,
+    network: bool,
+    offered: bool,
+    native: bool,
+) -> None:
+    del programs
+    held = preset != "danger-full-access"
+    talk = talks(
+        owner,
+        tmp_path,
+        permission={"preset": preset, "network": network, "granular": []},
+        tools=[TOOL],
+        runs=runs(tmp_path, fenced=held and not native, native=native),
+    )
+    if offered:
+        assert talk.turn(["print", "x"])
+    else:
+        assert "it writes nothing" in talk.start(["print", "x"]).refused().message
 
 
 def test_what_only_the_owner_knows_is_left_to_it(
@@ -382,8 +453,9 @@ def test_what_a_command_leaves_running_is_waited_for(
     del programs
     talk = talks(owner, tmp_path)
     started = time.monotonic()
-    talk.turn(["leave", 3])
-    assert time.monotonic() - started >= 2.5
+    # Seen to run under its CLI, which is looked at every second.
+    talk.turn(["leave", 5], ["sleep", 2.5])
+    assert time.monotonic() - started >= 4.5
     assert not alive(int(text(owner, talk).split()[1]))
 
 

@@ -6,13 +6,14 @@ import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from hmz.harnessdrivers import Listing, Profile
+from hmz.harnessdrivers import Flowing, Listing, Profile
 from hmz.harnessdrivers.engine import (
     AgentBase,
     AgentConfig,
     CommandSessionBase,
     Edits,
     Event,
+    Fence,
     Model,
     SessionBase,
     StreamSessionBase,
@@ -53,6 +54,8 @@ EDITS = Edits(reads=("config.json",), files=_merged, own=(("logs", True),))
 class Once(CommandSessionBase):
     """A conversation that is one run of the CLI a turn."""
 
+    takes_tools: ClassVar[bool] = True
+
     def _edits(self) -> Edits:
         return EDITS
 
@@ -69,6 +72,13 @@ class Once(CommandSessionBase):
 
 class Open(StreamSessionBase):
     """A conversation that is one run of the CLI, held open."""
+
+    takes_tools: ClassVar[bool] = True
+
+    def _starts(self) -> Mapping[str, Any]:
+        if self._agent.config.model != "open-listening":
+            return {}
+        return {"needs": {"listen": [8080]}, "native": True}
 
     def _edits(self) -> Edits:
         return EDITS
@@ -104,6 +114,12 @@ def _models(profile: Profile, run: Callable[..., str]) -> list[Model]:
     return [Model(one, profile.efforts) for one in said]
 
 
+def _unoffered(fence: Fence | None) -> str | None:
+    if fence is not None and not fence.writes:
+        return "it writes nothing"
+    return None
+
+
 class Switched:
     """The harness driver its `hmz.toml` names."""
 
@@ -116,3 +132,7 @@ class Switched:
     def listing(self) -> Listing:
         """The models it runs, which its CLI says."""
         return Listing(read=_models, advisory=("small",))
+
+    def flowing(self) -> Flowing:
+        """What it cannot do for a flow, as a harness says that has to write to be offered tools."""
+        return Flowing(unoffered=_unoffered)

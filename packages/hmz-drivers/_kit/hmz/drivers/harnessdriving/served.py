@@ -213,7 +213,7 @@ class Served:
                 made = loaded(package, prepare=not self.own)
             except (OSError, ValueError) as why:
                 raise self.refusal(why) from why
-            if getattr(made, STARTS, None) == OWNER and not self.starts:
+            if self.own and getattr(made, STARTS, None) == OWNER and not self.starts:
                 # As `driver.hello` was answered, which could not know.
                 raise self.refusal(
                     f"{FILE} could not be read as this process was started, so its owner was "
@@ -256,15 +256,18 @@ class Served:
 
     @property
     def starts(self) -> bool:
-        """Whether its driver's class says that its owner starts its CLIs, read off its source.
+        """Whether it is one of Humanize's own whose class says that its owner starts its CLIs.
 
+        Read off its source, and not read of a package from anywhere else, which starts its own.
         As it was when it was first asked, which is what the owner was told. A package that cannot
         be read says nothing of it: what needs it is refused with why.
         """
         if self._starts is None:
             try:
                 package = self.package()
-                self._starts = says(package.root, package.manifest.driver.object)
+                self._starts = self.own and says(
+                    package.root, package.manifest.driver.object
+                )
             except Fault:
                 self._starts, self._unread = False, True
         return self._starts

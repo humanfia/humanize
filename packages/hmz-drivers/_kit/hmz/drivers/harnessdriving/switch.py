@@ -1,5 +1,9 @@
 """Whether a driver has its owner start its CLIs, which its class says: `starts = "owner"`.
 
+Heeded of Humanize's own drivers alone (:attr:`.served.Served.starts`), while they go over to it
+one by one: in a package from anywhere else it is not read, and that driver starts its CLIs itself.
+It goes once no driver does.
+
 Apart from what that takes (:mod:`.owning`), for the many processes that only say it.
 """
 

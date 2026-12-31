@@ -711,6 +711,39 @@ def test_a_terminal_is_held_to_the_agents_fence_by_the_backend_it_names(
     assert all(sandbox == "bwrap" for _, sandbox in held)
 
 
+@pytest.mark.parametrize("native", [False, True])
+def test_an_agent_goes_without_a_fence_only_where_its_session_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+    spawner: Spawner,
+    acp: _Agent,
+    tmp_path: Path,
+    *,
+    native: bool,
+) -> None:
+    """Whatever was chosen, which says nothing of whether its own sandbox holds it."""
+    del spawner, acp
+    asked: list[Launch] = []
+
+    def starting(argv: list[str], **kwargs: Any) -> Any:
+        assert isinstance(argv, Launch)
+        asked.append(argv)
+        return popen(list(argv), **kwargs)
+
+    monkeypatch.setattr("hmz.coganchor.agents.acp.popen", starting)
+    if native:
+
+        def says(_self: AcpSession) -> dict[str, Any]:
+            return {"native": True}
+
+        monkeypatch.setattr(AcpSession, "_starts", says)
+    agent = _agent()
+    agent.owned = Here(tmp_path).session(native=True)
+    agent.new(tmp_path)("hi")
+    (launch,) = asked
+    assert launch.owned is not None
+    assert launch.owned.native is native
+
+
 @pytest.mark.parametrize("args", [(), ("--profile", "work")])
 def test_a_terminal_is_a_program_of_the_session_where_the_owner_starts_the_agent(
     monkeypatch: pytest.MonkeyPatch,

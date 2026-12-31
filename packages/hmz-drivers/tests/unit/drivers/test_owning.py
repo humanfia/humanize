@@ -22,14 +22,18 @@ PROFILE = Profile(
 
 
 def permit(
-    at: Path, *granular: tuple[str, str], preset: str = "workspace-write", **over: Any
+    at: Path,
+    *granular: tuple[str, str],
+    preset: str = "workspace-write",
+    network: bool = False,
+    **over: Any,
 ) -> Any:
     where: dict[str, Any] = {"fenced": True, **over}
     said = params.Runs.model_validate(runs(at, **where))
     permission = params.Permission.model_validate(
         {
             "preset": preset,
-            "network": False,
+            "network": network,
             "granular": [{"path": path, "access": access} for path, access in granular],
         }
     )
@@ -60,10 +64,30 @@ def test_a_permission_holds_the_paths_of_the_machine_the_cli_runs_on(
 
 
 def test_what_nothing_holds_may_all_be_touched(tmp_path: Path) -> None:
-    free = permit(tmp_path, preset="danger-full-access")
-    assert free.writes("/etc/hosts")
-    unfenced = permit(tmp_path, preset="read-only", fenced=False)
-    assert unfenced.online
+    for native in (False, True):
+        free = permit(
+            tmp_path,
+            preset="danger-full-access",
+            network=True,
+            fenced=False,
+            native=native,
+        )
+        assert free.writes("/etc/hosts")
+        assert free.online
+        assert not free.fenced
+
+
+def test_a_permission_the_clis_own_sandbox_is_to_hold_is_said_as_it_is(
+    tmp_path: Path,
+) -> None:
+    held = permit(tmp_path, preset="read-only", fenced=False, native=True)
+    assert held.fenced
+    assert not held.online
+    assert not held.writes("/etc/hosts")
+    assert not held.writes(tmp_path / "work" / "new")
+    cut = permit(tmp_path, preset="danger-full-access", fenced=False, native=True)
+    assert cut.fenced
+    assert not cut.online
 
 
 @pytest.mark.parametrize(

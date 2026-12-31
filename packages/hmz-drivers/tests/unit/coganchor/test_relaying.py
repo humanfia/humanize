@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -126,16 +128,15 @@ def test_a_program_that_does_not_start_fails_as_in_a_shell(
 
 def test_its_socket_is_this_users_alone_and_gone_with_the_session(here: Here) -> None:
     command = through(here, "true")
-    (socket,) = (here.at / "s1" / "given").iterdir()
-    assert stat.S_IMODE(socket.stat().st_mode) == 0o600
+    (at,) = (here.at / "s1" / "given").iterdir()
+    assert stat.S_IMODE(at.stat().st_mode) == 0o600
     here.owner.leaves("s1")
-    until(lambda: not socket.exists())
+    until(lambda: not at.exists())
     ran = subprocess.run(command, capture_output=True, check=False)
     assert ran.returncode == 126
     assert b"nobody starts this program" in ran.stderr
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="its path is too long elsewhere")
 def test_a_directory_of_any_length_holds_the_socket(here: Here, tmp_path: Path) -> None:
     deep = tmp_path / ("d" * 120)
     deep.mkdir()
@@ -143,6 +144,59 @@ def test_a_directory_of_any_length_holds_the_socket(here: Here, tmp_path: Path) 
         through(here, "echo", "x", given=str(deep)), capture_output=True, check=True
     )
     assert ran.stdout == b"x\n"
+
+
+#: Has a process go on as no child of whoever started it.
+DETACHED = """
+if os.fork():
+    os._exit(0)
+os.setsid()
+time.sleep(0.5)
+"""
+
+
+def connects(command: Relayed, does: str) -> bytes:
+    """What a Python that imports the relay wrote, given the path of its socket."""
+    prelude = "import os, runpy, sys, time\nrelay = runpy.run_path(sys.argv[1])\n"
+    argv = [sys.executable, "-c", prelude + does, *command[2:]]
+    return subprocess.run(argv, stdout=subprocess.PIPE, timeout=60, check=False).stdout
+
+
+@pytest.mark.parametrize("orphan", [False, True])
+def test_only_what_this_process_started_has_a_program_started(
+    here: Here, *, orphan: bool
+) -> None:
+    relays = "sys.exit(relay['main'](['relay', sys.argv[2]]))"
+    said = connects(through(here, "echo", "x"), DETACHED * orphan + relays)
+    assert said == (b"" if orphan else b"x\n")
+    assert len(here.of("process.start")) == (not orphan)
+
+
+def test_one_that_says_nothing_is_let_go_of(
+    here: Here, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("hmz.coganchor.relaying._SAYING", 0.2)
+    says = "print(relay['connected'](sys.argv[2]).recv(1), flush=True)"
+    assert connects(through(here, "true"), says) == b"b''\n"
+    assert not here.of("process.start")
+
+
+def test_what_cannot_be_taken_in_is_not_asked_for_without_a_pause(
+    here: Here, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[float] = []
+    accept = socket.socket.accept
+
+    def full(self: socket.socket) -> Any:
+        asked.append(time.monotonic())
+        if len(asked) < 4:
+            raise OSError(errno.EMFILE, "too many open files")
+        return accept(self)
+
+    monkeypatch.setattr(socket.socket, "accept", full)
+    ran = subprocess.run(through(here, "echo", "x"), capture_output=True, check=True)
+    assert ran.stdout == b"x\n"
+    assert asked[3] - asked[0] >= 0.5
 
 
 def test_a_program_of_another_machine_or_of_ones_own_is_not_relayed(here: Here) -> None:
