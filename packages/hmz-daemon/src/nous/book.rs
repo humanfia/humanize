@@ -12,10 +12,6 @@ use crate::accounts::known::Known;
 
 /// Where the settings hold them, by name.
 const HELD: &str = "nous";
-/// Where versions before nous wrote the chain a failed turn fell back along: read as `then`, and
-/// written as that by the next write.
-const WAS: &str = "fallbacks";
-
 /// Every nous written down, in the order written.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Book {
@@ -79,18 +75,6 @@ impl Book {
             if let Some(row) = row.as_object() {
                 book.holds(known, name, row);
             }
-        }
-        for row in settings[WAS].as_array().into_iter().flatten() {
-            let Some(said) = row.as_object() else {
-                continue;
-            };
-            let mut row = said.clone();
-            let to = row.remove("to").filter(Value::is_array);
-            row.insert("then".into(), to.unwrap_or_default());
-            row.remove("graph");
-            let name = said.get("spec").and_then(Value::as_str).unwrap_or_default();
-            row.remove("spec");
-            book.holds(known, name, &row);
         }
         book
     }
@@ -235,7 +219,6 @@ impl Book {
         let rows: Map<_, _> = rows.chain(away).collect();
         if let Some(settings) = settings.as_object_mut() {
             settings.insert(HELD.to_owned(), Value::Object(rows));
-            settings.shift_remove(WAS);
         }
     }
 

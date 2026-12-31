@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -31,8 +32,11 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.acp import UNSAID, AcpConnection
 from hmz.coganchor.beneath import Resolved
 from hmz.coganchor.fence import Fence
-from hmz.coganchor.launch import popen
+from hmz.coganchor.launch import Launch, popen
+from hmz.coganchor.types import Provider
 from tests.support.coganchor.doubles_u4 import Process, Spawner, fenceable
+
+from ....support.owner_here import Here
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -705,6 +709,81 @@ def test_a_terminal_is_held_to_the_agents_fence_by_the_backend_it_names(
 
     assert (["env", "ls", "-l"], "bwrap") in held
     assert all(sandbox == "bwrap" for _, sandbox in held)
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_an_agent_goes_without_a_fence_only_where_its_session_says_so(
+    monkeypatch: pytest.MonkeyPatch,
+    spawner: Spawner,
+    acp: _Agent,
+    tmp_path: Path,
+    *,
+    native: bool,
+) -> None:
+    """Whatever was chosen, which says nothing of whether its own sandbox holds it."""
+    del spawner, acp
+    asked: list[Launch] = []
+
+    def starting(argv: list[str], **kwargs: Any) -> Any:
+        assert isinstance(argv, Launch)
+        asked.append(argv)
+        return popen(list(argv), **kwargs)
+
+    monkeypatch.setattr("hmz.coganchor.agents.acp.popen", starting)
+    if native:
+
+        def says(_self: AcpSession) -> dict[str, Any]:
+            return {"native": True}
+
+        monkeypatch.setattr(AcpSession, "_starts", says)
+    agent = _agent()
+    agent.owned = Here(tmp_path).session(native=True)
+    agent.new(tmp_path)("hi")
+    (launch,) = asked
+    assert launch.owned is not None
+    assert launch.owned.native is native
+
+
+@pytest.mark.parametrize("args", [(), ("--profile", "work")])
+def test_a_terminal_is_a_program_of_the_session_where_the_owner_starts_the_agent(
+    monkeypatch: pytest.MonkeyPatch,
+    spawner: Spawner,
+    acp: _Agent,
+    tmp_path: Path,
+    args: tuple[str, ...],
+) -> None:
+    """Fenced though the CLI's own sandbox holds the CLI, and as the agent asked for it."""
+    asked: list[Launch] = []
+
+    def starting(argv: list[str], **kwargs: Any) -> Any:
+        if argv[0] in ("env", "/bin/sh"):
+            assert isinstance(argv, Launch)
+            asked.append(argv)
+            raise OSError("not run here")
+        return popen(list(argv), **kwargs)
+
+    monkeypatch.setattr("hmz.coganchor.agents.acp.popen", starting)
+    ls = {
+        "command": "printf",
+        "args": ["%s|", "a b"],
+        "env": [{"name": "X", "value": "1"}],
+    }
+    acp.turns = [_asks("terminal/create", ls)]
+    agent = _agent(terminals=True)
+    agent.owned = Here(tmp_path).session(native=True, fenced=True)
+    account = Provider(cli="mine", name="work", way="env", args=args)
+    monkeypatch.setattr(AcpAgent, "provider", property(lambda _self: account))
+
+    agent.new(tmp_path)("hi")
+
+    (launch,) = asked
+    assert launch.owned is not None
+    assert not launch.owned.native
+    assert not launch.owned.callbacks
+    monkeypatch.undo()
+    # As its owner runs it, which adds the account's arguments to any command.
+    ran = subprocess.run([*launch, *args], capture_output=True, text=True, check=True)
+    assert ran.stdout == "a b|"
 
 
 @pytest.mark.parametrize(

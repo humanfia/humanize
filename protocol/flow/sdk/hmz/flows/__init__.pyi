@@ -1984,7 +1984,9 @@ class RewindableEnvMixin(Protocol):
         another commit is checked out with a matching index. The branch checked out
         moves to it, other non-ignored files not in it are removed, and a merge, cherry-pick
         or revert in progress is abandoned. A rewind git refuses part way leaves
-        `HEAD` where it was. A `ref` empty or starting with `-` is refused.
+        `HEAD` where it was. A `ref` empty or starting with `-` is refused. So is any
+        while a session of another epic or chat has a turn open in the worktree: it names
+        that one, and nothing is changed.
         """
 
     async def snapshots(self) -> list[str]:

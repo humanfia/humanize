@@ -3,9 +3,9 @@
 
 A harness driver's `profile` is a `Profile`: what the CLI is called and answers to, how hard it
 thinks, where its home is and which files under it a session is logged to, and the rest each
-field states (`hmz/src/hmz/harnessdrivers/profile.py` documents every field). `Sign`,
+field states. `Sign`,
 `Hooked`, `Launcher` and `Bundled` are the shapes some of its fields are written in; a `Way`
-is `hmz.model.accounts.Way`, one way an account of the CLI is made.
+is `hmz.harnessdrivers.engine.Way`, one way an account of the CLI is made.
 """
 
 from collections.abc import Mapping

@@ -69,7 +69,8 @@ use crate::seam::reach::{Controller, ControllerSession};
 
 /// The protocol spoken to it: the least that has all that is needed here, so that a controller
 /// an older Humanize left running is used. One before it cannot start the flow of an epic on this
-/// machine, or does not say that all a worker started is gone.
+/// machine, does not say that all a worker started is gone, does not hold what a turn writes, and
+/// keeps no virtual home between two of them.
 pub const PROTOCOL: &str = "2.7.0";
 
 /// The most bytes of a file, or of what is typed at a command, one call carries.

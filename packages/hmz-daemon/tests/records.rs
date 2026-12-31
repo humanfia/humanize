@@ -425,7 +425,7 @@ fn what_was_spent_before_an_epic_that_picked_none_up_is_nothing() {
         (r#""picked_up": "a""#, None),
     ] {
         fs::write(&record, whole.replacen('{', &format!("{{{said}, "), 1)).unwrap();
-        let had = epic::read(&machine.places, epic.path()).unwrap().unwrap();
+        let had = epic::read(epic.path()).unwrap().unwrap();
         assert_eq!(had.spent_before, before, "{said}");
     }
 }
@@ -438,7 +438,7 @@ fn a_search_finds_text_in_any_case() {
         let task = task.to_owned();
         let begins = machine.begins();
         let epic = machine.epic(EpicBegins { task, ..begins }).unwrap();
-        let had = epic::read(&machine.places, epic.path()).unwrap().unwrap();
+        let had = epic::read(epic.path()).unwrap().unwrap();
         for text in ["STRASSE", "stra\u{df}e", "STRA\u{1e9e}E"] {
             assert!(
                 epic::found(&had, "", "", "", text),
@@ -643,7 +643,7 @@ fn what_a_dead_runner_held_is_ended_as_failed() {
     runner.wait().unwrap();
     for one in theirs {
         assert_eq!(epic::liveness(one), Liveness::Stopped);
-        let had = epic::read(&machine.places, one).unwrap().unwrap();
+        let had = epic::read(one).unwrap().unwrap();
         assert_eq!(epic::ending(&had, false), epic::UNFINISHED);
     }
     // Nothing of a runner it was not, nor of what was not written to since that one started.
@@ -653,7 +653,7 @@ fn what_a_dead_runner_held_is_ended_as_failed() {
     settles(pid, started);
     settles(pid, started);
     for one in theirs {
-        let had = epic::read(&machine.places, one).unwrap().unwrap();
+        let had = epic::read(one).unwrap().unwrap();
         assert_eq!((had.how.as_str(), had.error.as_str()), ("failed", ""));
         let log = fs::read_to_string(one.join("host.log")).unwrap();
         assert_eq!(log, "the runner running this died (status 137)\n");
@@ -676,7 +676,7 @@ fn what_cannot_be_read_is_not_taken_as_settled() {
         let workspace = machine.workspace.to_str().unwrap();
         epic::settles(&machine.places, workspace, std::process::id(), 0.0, None)
     };
-    let how = |one: &Path| epic::read(&machine.places, one).unwrap().unwrap().how;
+    let how = |one: &Path| epic::read(one).unwrap().unwrap().how;
     let may = |at: &Path, mode| fs::set_permissions(at, fs::Permissions::from_mode(mode)).unwrap();
     let kept = unread.parent().unwrap();
     // Its record, its lock, itself and the directory of them all.

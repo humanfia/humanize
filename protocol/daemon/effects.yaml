@@ -29,6 +29,7 @@
 # {python:flows} is the Python a flow worker runs on.
 # {checkout} is, for a build of version 0.0.0, the checkout its program lies in the `target` of or, where there is none,
 # the one it was built in.
+# {harness:state} is each directory a harness keeps its state in.
 version: 1
 unit: daemon
 
@@ -38,18 +39,14 @@ filesystem:
     - /etc/passwd  # the home, name and login shell of a user
     - /bin/env  # serve locates the system env utility before querying the login shell
     - /usr/bin/env
-    - ${HOME}/.cache/humanize/{litellm,shadows}/**  # migration planning
+    - ${HOME}/.cache/humanize/{litellm,shadows}/  # whether it is there, to keep it from agents
     - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # the login service, by `service`; on Linux the unit above
-    - ${HOME}/Library/{Application Support,Logs,WebKit,Caches}/ai.humanfia.humanize/
-    - ${HOME}/Library/Application Support/ai.humanfia.humanize/**
     - ${HOME}/Library/Application Support/ai.humanfia.hmz/
     - ${HOME}/Library/Application Support/ai.humanfia.hmz/config.json  # metadata for the fence
     - ${HOME}/Library/{WebKit,Caches}/ai.humanfia.hmz/  # likewise
     - "{sdk:original-tmpdir}/hmz-{uid}/"  # ownership check before excluding the SDK caller's machine store
-    - ${TMPDIR}/hmz-????????/
-    - ${TMPDIR}/humanize-{uid}/nofolder/
     - ${XDG_CONFIG_HOME}/hmz/**
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_STATE_HOME}/hmz/**
@@ -58,8 +55,8 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
-    - ${HUMANIZE_HOME}/**  # read when checking for earlier homes
-    - ${HOME}/.hmz/**
+    - ${HUMANIZE_HOME}/  # whether it is there, to keep it from agents
+    - ${HOME}/.hmz/  # the same
     - "{harness:home}/**"  # each harness's real home: the session logs an epic's directory links to, read for a bundle or a backup; what `reads` of a harness driver's home.open names
     - "{harness:runtime}"  # each harness's program: whether it is there, and where its links lead
     - "{workspace}/**"
@@ -103,7 +100,7 @@ filesystem:
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `service install` and `service uninstall`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # the same
     - ${XDG_DATA_HOME}/hmz/**
-    - ${XDG_STATE_HOME}/hmz/**  # includes the one migration check and its status
+    - ${XDG_STATE_HOME}/hmz/**
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
@@ -136,6 +133,8 @@ filesystem:
     - "{env:path:ancestor}/"  # each directory missing above it, made by mkdir -p
     - "{env:path:parent}/.*.hmz-tmp"  # the temporary beside it
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
+    - "{harness:state}/"  # each directory a harness keeps its state in, made before a fenced turn so that the fence grants it
+    - "{harness:runtime}/"  # an empty store of the harness's program its CLI fills on its first run, made so that the fence keeps it to reading
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `service install` and `service uninstall`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # the same
     - "{settings:backup}/**"  # by git: a backup target that is a repository on this machine
@@ -320,7 +319,7 @@ env:
 
 subprocess:
   exec:
-    - systemctl  # --user show-environment, to locate an earlier default-path service; and by `service`: daemon-reload, enable, disable, restart, show
+    - systemctl  # by `service`, with --user: show-environment, daemon-reload, enable, disable, restart, show
     - launchctl  # by `service`, on macOS: bootstrap, bootout, print-disabled, list
     - hmz-connector  # by `serve`: one for each listener; and `--version`, of one on PATH
     - ${SHELL}  # sh-family: -ilc for serve, -lc on a stdio destination; csh/tcsh: -l with a command on stdin
@@ -336,7 +335,7 @@ subprocess:
     - "{plugin:setup}"  # the [exec].setup of a format 1 package, as it is installed, in the copy that is installed
     - "{env:argv}"  # in a `local` env: what a flow or a person runs there
     - coganchor  # the controller, for every program a harness driver asks for, every other machine, every flow worker and every fence
-    - "{harness:program}"  # `--version` alone, for a bundle's manifest; its driver's host starts it for a turn
+    - "{harness:program}"  # `--version`, for a bundle's manifest
     - "{harness:argv}"  # through the controller: the CLI of a turn, and what else a harness driver asks for
     - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell; and, on a machine a turn runs on, `env pwd -P`, where a directory leads
     - getent  # Linux: `getent passwd <name or uid>`, for a user /etc/passwd does not have

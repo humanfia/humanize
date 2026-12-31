@@ -12,7 +12,6 @@ from unittest import mock
 
 import pytest
 
-import hmz.cli._internal.migration as _hmz_migration
 import hmz.sdk
 from hmz.cli import main, tree
 from hmz.sdk.families.epics import Started
@@ -38,7 +37,6 @@ def _mock_streaming_runtime(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     held.read.side_effect = _read
     held.run.return_value = running
     monkeypatch.setattr(hmz.sdk, "Hmz", mock.Mock(return_value=held), raising=False)
-    monkeypatch.setattr(_hmz_migration, "notice", mock.Mock())
     return held
 
 

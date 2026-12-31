@@ -100,7 +100,7 @@ Hosts, and their runs, go on when the service restarts or you uninstall it, and 
 
 On Linux, if `hmz-daemon serve` is killed outright, its connectors end with it and leave their ports to the next one. **An `hmz-connector` with file capabilities is the exception**, such as one given `setcap cap_net_bind_service=+ep` to listen on a port below 1024, and so is one with a set-user-ID bit. End it yourself with `kill`, or it keeps its port.
 
-**If 0.5.0-beta.1 or earlier installed the service, install it again**, on Linux and macOS. It recorded no `PATH`, so it may not find [`hmz-connector`](install.md#install-the-connector), and then opens no listener. On Linux, run `hmz-daemon service install` without uninstalling first: it writes the service anew and restarts it, and its hosts go on. Uninstalling the older service stops them. On macOS, run `hmz-daemon service uninstall` first.
+**If 0.5.0-beta.1 or earlier installed the service, install it again**, on Linux and macOS. It recorded no `PATH`, so it may not find [`hmz-connector`](install.md#install-the-connector), and then opens no listener. On Linux, run `hmz-daemon service install` without uninstalling first: it writes the service anew and restarts it, and its hosts go on. Stopping the older service with `systemctl` ends them. On macOS, run `hmz-daemon service uninstall` first.
 
 ```sh
 hmz-daemon service uninstall
@@ -114,8 +114,6 @@ Run `hmz-daemon service uninstall` to stop the service and remove its file.
 | Linux | systemd user unit | `$XDG_CONFIG_HOME/systemd/user/hmz-daemon.service`, or `~/.config/systemd/user/hmz-daemon.service` when `XDG_CONFIG_HOME` is unset or not an absolute path |
 
 On Linux, the systemd user manager's `XDG_CONFIG_HOME` determines where the unit file goes. You can see it with `systemctl --user show-environment`. Inside the unit, `hmz-daemon service install` records the locations and the `PATH` from the shell where you ran the command. On macOS it records them in the launch agent.
-
-If an earlier Linux unit was left in `~/.config/systemd/user/` after the manager's configuration directory changed, `hmz migrate` offers to clean it up.
 
 Each command prints the file it wrote or removed: `hmz-daemon service: installed <path>` or `hmz-daemon service: uninstalled <path>`.
 
@@ -153,11 +151,11 @@ A host that holds a run writes its output to `host.log` in that epic's directory
 - If you installed a login service, run `hmz daemon uninstall` with that release. If you already upgraded, `hmz-daemon service uninstall` stops and removes the service where the login manager looks for it now, which is where that release installed it unless the Linux manager's configuration directory has changed since (see above). Killing the daemon alone brings it back. After upgrading, run `hmz-daemon service install`.
 - If you started `hmz daemon serve` in a terminal, press <kbd>ctrl+c</kbd>. If an on-demand daemon is still running, stop it with `kill <pid>`. Releases before 0.4.0 keep its `pid` in `humanize-<uid>/daemon.json` in the system's temporary directory.
 
-The new `hmz` looks for the daemon in a different directory. It can offer to migrate your data and start a separate daemon while that daemon is still running. It cannot pick up those runs, and you won't see the protocol warning below for that daemon.
+The new `hmz` looks for the daemon in a different directory. It leaves the data of such a release where it is, reads none of it, and starts a separate daemon, even while that one is still running. It cannot pick up those runs, and you won't see the protocol warning below for that daemon.
 
 **When upgrading from a 0.4 release**, install the login service again if you use one. Its definition runs `hmz daemon serve`, which this release spells `hmz-daemon serve`: once your runs end, run `hmz-daemon service uninstall`, then `hmz-daemon service install`.
 
-**When upgrading from 0.5**, install the login service again if you use one, with `hmz-daemon service install`. Its definition runs `hmz serve`, which this release passes on to `hmz-daemon serve` and the next one does not. Its hosts and their runs go on, except under a service that 0.5.0-beta.1 or earlier installed: see below.
+**When upgrading from 0.5**, install the login service again if you use one, with `hmz-daemon service install`. Its definition runs `hmz serve`, which this release does not have: until you install it again, the service starts no daemon. Its hosts and their runs go on.
 
 **When upgrading from 0.4.0 or later**, `hmz update` leaves the daemon and its runs alone. If the daemon is running, a successful update prints this message.
 
@@ -170,7 +168,7 @@ Epics running on this machine keep hmz <old> until they end; the daemon (pid <pi
 - An on-demand daemon steps aside once no interface is connected and it holds no Ai-chan conversation.
 - If you run `hmz-daemon serve` in a terminal, press <kbd>ctrl+c</kbd> and run it again. If it was watching a daemon that already ran, stop that one too, with `kill <pid>`. The hosts keep running.
 - If you use the login service, run `hmz-daemon service uninstall` and `hmz-daemon service install`. This restarts `hmz-daemon serve` and the daemon it started. If the service was watching a daemon that already ran, that one goes on: the `pid` in `daemon.json` is the same as before. Stop it with `kill <pid>`, and the service starts the new one. The hosts keep running.
-- If 0.5.0-beta.1 or earlier installed your login service, [install it again](#run-it-at-login). On Linux, do not uninstall it while runs go on: the older service stops its hosts.
+- If 0.5.0-beta.1 or earlier installed your login service, [install it again](#run-it-at-login). On Linux, do not stop it with `systemctl` while runs go on: that ends its hosts.
 
 If the new `hmz` reaches a 0.4.0 daemon, the daemon refuses the newer protocol (error 426). `hmz tui` exits with status 1 and prints this message. Commands declared to exit with status 3 when the daemon cannot be reached, such as `hmz workspace list`, exit with status 3 and print it prefixed with their name; others exit with status 1.
 

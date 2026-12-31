@@ -169,6 +169,8 @@ A snapshot also records edits to files git was told not to look at (`git update-
 
 `snapshot`, `rewind`, and `snapshots` raise `RewindError` when the workdir is not in a git worktree, the snapshot name is not a valid git ref name, or git does not recognize the ref. `rewind` raises it, before it changes anything, where it could not leave an ignored file alone or could not remove a directory, and names which. It also does so for a file that may be yours or left by an earlier rewind that nobody saw end, as when the machine went down: remove the file, or `touch` it (for a symbolic link `touch -h` it, or make it anew) to keep it, and rewind again. Where that machine lost its own list of what to leave alone, the error names the list: copy elsewhere what is yours and in no commit, remove the list, and rewind again. A tracked file to change in a directory you may not write to ends a rewind half way: make the directory writable, and rewind again. An ignored socket or pipe may be replaced where the commit has a file or directory by its name. `rewind` also refuses a ref that is empty or starts with `-`.
 
+While a session of another epic or chat has a turn open in the worktree, `rewind` changes nothing and raises `RewindError`, which names that epic or chat. A turn in a worktree of its own elsewhere does not count, nor does one of an agent of your own epic: end that yourself before you rewind. A turn that another epic or chat is to begin on the same machine meanwhile waits until the rewind is over. `rewind` also raises where Humanize cannot tell who is working there, as when a host does not answer.
+
 You can also rewind to these snapshots manually while the flow runs. See [Snapshots and rewind](../user/snapshots.md).
 
 ## Storage and cleanup

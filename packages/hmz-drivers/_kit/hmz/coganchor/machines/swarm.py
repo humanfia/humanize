@@ -42,7 +42,7 @@ from hmz.coganchor.transport import Endpoint, Target, idling
 
 from . import asking
 from .base import MachineBase, MachineConfig
-from .docker import CPUS, GPUS, MEMORY, Allocation, bound, info, whose
+from .docker import CPUS, GPUS, MEMORY, Allocation, bound, info, only_went, whose
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -313,14 +313,9 @@ def _inspected(
       OSError: If it could not be asked, or said something else it could not do.
     """
     said = asking.run(where.docker(*argv), seconds)
-    trouble = [
-        line
-        for line in said.stderr.splitlines()
-        if line.strip() and "no such" not in line.lower()
-    ]
     try:
-        if said.returncode != 0 and trouble:
-            raise ValueError(trouble)  # noqa: TRY301 -- answered with the parse failure below
+        if said.returncode != 0 and not only_went(said.stderr):
+            raise ValueError  # noqa: TRY301 -- answered with the parse failure below
         return cast("list[dict[str, Any]]", json.loads(said.stdout or "[]"))
     except ValueError as why:
         raise OSError(f"could not ask {where}: {said.stderr.strip()}") from why

@@ -738,7 +738,9 @@ class GitEnvMixin(RewindableEnvMixin, Protocol):
         Raises:
           RewindError: If the workdir is not in a git worktree, git knows no commit by that
             ref, `HEAD` is detached and the snapshot was taken before the first commit, or
-            git would not.
+            git would not; or if a session of another epic or chat, which it names, has a
+            turn open in the worktree, or whether one has is not known: then nothing is
+            changed.
         """
         ...
 

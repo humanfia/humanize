@@ -26,8 +26,7 @@ starts no controller.
 output.
 
 *hmz* runs _COMMAND_ itself; no other package adds one. An unknown command is a
-usage error (exit 2). What earlier releases had, and this one has not, is under
-*Commands that moved*.
+usage error (exit 2).
 
 _COMMAND_ is one of:
 
@@ -97,27 +96,6 @@ warning level and goes on.
   the document is *protocol/cli/schemas/targets.schema.json*; the exit status is
   the highest status any target's outcome has.
 
-## Commands that moved
-
-Named by one of these, *hmz* starts nothing, writes the line that does the same
-now to standard error, and exits 2:
-
-- *hmz web*: *hmz-web*
-- *hmz ctl run*, *status*, *stop*: *hmz-daemon run*, *status*, *stop*
-- *hmz ctl runners*: *hmz remote runners*
-- *hmz service*: *hmz-daemon service*
-- *hmz connector tcp*, *p2p*: *hmz-connector tcp*, *p2p*
-- *hmz connector list*: *hmz doctor*
-
-*hmz connector stdio* and *hmz serve* go on for this minor release alone: clients
-of earlier releases run the first over *ssh* and in WSL, and login services they
-installed run the second. *hmz* says on standard error what to run in its place,
-fetches the programs of its release where they are not there, and becomes
-*hmz-connector stdio* or *hmz-daemon serve* with the same arguments, but for
-*--no-color*, *-q*, *--quiet*, *-v* and *--verbose* of the first, which it drops.
-The exit status is that program's, or 4 where there is none. No help lists the
-two.
-
 # OPTIONS
 
 Global options accepted by *hmz* and its commands (unless a command's page
@@ -168,10 +146,6 @@ explicitly assigns an additional code):
 
 *3*
 	Target unreachable, timed out, or disconnected during a call.
-
-*4*
-	*hmz connector stdio* and *hmz serve* alone: the program of this release that
-	they run is not there and could not be fetched.
 
 *130*
 	Interrupted (*SIGINT*).

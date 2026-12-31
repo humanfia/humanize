@@ -8,7 +8,7 @@ use crate::seam::env::Placement;
 
 /// A directory of another machine, whose harness runs where its driver sees fit. Whatever the
 /// directory, it is one environment there.
-fn afar(workdir: &str) -> Placement {
+pub(super) fn afar(workdir: &str) -> Placement {
     let mut placed = placed(workdir);
     placed.wire.driver = "ssh".into();
     placed.wire.provider = "box".into();
@@ -35,7 +35,7 @@ async fn had_afar(bench: &Bench) -> (Arc<dyn AgentDriver>, Arc<dyn AgentSession>
 }
 
 /// Kills the process of the double between two turns.
-async fn kills(bench: &Bench) {
+pub(super) async fn kills(bench: &Bench) {
     let pid = std::fs::read_to_string(bench.package("double").join("pid")).unwrap();
     let pid = Pid::from_raw(pid.parse().unwrap());
     kill(pid, Signal::SIGKILL).unwrap();

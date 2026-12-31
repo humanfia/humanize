@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.profile import Profile
 
-__all__ = ["NARROWEST", "confined", "fenced", "permitted", "unconfined"]
+__all__ = ["NARROWEST", "confined", "fenced", "permitted", "rules", "unconfined"]
 
 #: The permission no other is narrower than: nothing reached beyond what every program needs,
 #: and the network cut. A driver of Humanize's own, which holds a fence in full or not at all
@@ -108,7 +108,7 @@ def fenced(
     from hmz.coganchor.fence import Fence
 
     return Fence.of(
-        rules=_rules(permission),
+        rules=rules(permission),
         online=permission.network,
         workdir=workdir,
         home=home,
@@ -120,17 +120,17 @@ def confined(permission: Permission, *, home: str) -> bool:
     """Whether every fence a permission comes to holds something, drawn anywhere but at `/`."""
     from hmz.coganchor import fence
 
-    return fence.confined(_rules(permission), online=permission.network, home=home)
+    return fence.confined(rules(permission), online=permission.network, home=home)
 
 
 def unconfined(permission: Permission, *, home: str) -> bool:
     """Whether every fence a permission comes to holds nothing, wherever it is drawn."""
     from hmz.coganchor import fence
 
-    return fence.unconfined(_rules(permission), online=permission.network, home=home)
+    return fence.unconfined(rules(permission), online=permission.network, home=home)
 
 
-def _rules(permission: Permission) -> list[tuple[str, str]]:
+def rules(permission: Permission) -> list[tuple[str, str]]:
     """Every rule of a permission, in order: the last that matches a path decides it."""
     own = ((rule.path, rule.access) for rule in permission.granular)
     return [*_EXPANSIONS[permission.preset], *own]

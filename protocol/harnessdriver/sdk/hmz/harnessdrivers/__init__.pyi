@@ -66,9 +66,9 @@ __all__ = [
     "alike",
 ]
 
-#: `hmz.model.accounts.Model`: one model a CLI runs, at the rungs it takes.
+#: `hmz.harnessdrivers.engine.Model`: one model a CLI runs, at the rungs it takes.
 type _Model = Any
-#: `hmz.model.accounts.Provider`: one account of a CLI's.
+#: The account asked about: its name, way, variables, arguments and directory.
 type _Provider = Any
 #: `hmz.harnessdrivers.engine.Skill`: one skill a CLI would load.
 type _Skill = Any
@@ -177,7 +177,7 @@ class Listing:
     Attributes:
       read: Asks the CLI, as `read(profile, run)`: `run(*argv, **kwargs)` runs a command of
         the CLI's under the account being asked for and answers what it printed. Answers each
-        model as a :class:`~hmz.model.accounts.Model` at the rungs it takes.
+        model as a :class:`~hmz.harnessdrivers.engine.Model` at the rungs it takes.
       advisory: The models offered for a harness that has never been asked, for a CLI whose
         list is written down rather than asked for.
     """
@@ -199,7 +199,7 @@ class Adoption:
         `placed(home, ident, log)`, "" where unknown; None for a log that always says.
       stored: For a harness keeping every session as a row of one database, that database
         under its home and what reads every row of it as `stored[1](harness, database)` into
-        :class:`hmz.runtime.doing.adopting.Found`; None for one keeping logs.
+        one record per session, of its id, directory, title and time; None for one keeping logs.
       carried: Whether a session of it can be carried on in a chat.
       package: The module that says the harness is installed, for one that is a package of
         this Python and no program; "" for a program.

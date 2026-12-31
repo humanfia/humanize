@@ -543,9 +543,6 @@ IDLE, CONNECTING, ASKING, INSTALLING, UP, FAILED = (
     "failed",
 )
 
-#: What an `hmz` that is no `hmz-connector`, and of another release, is said to be.
-_TOO_OLD = "is too old to be reached: it has no daemon command."
-
 #: How long whoever asks for a daemon not yet reached waits for it.
 _WAITING = 30.0
 
@@ -1210,7 +1207,7 @@ class _Remote:
         """Has the programs of this release on the machine of a route, where they may be put there.
 
         Not where the route leads to a daemon and not to its machine, nor from a checkout, which
-        has none. Where there are none of any release, the user has to say so first.
+        has none. Where there are none of any release, nor an `hmz`, the user has to say so first.
 
         Returns:
           Why what is there is not this release's, where it is not; else "".
@@ -1242,9 +1239,6 @@ class _Remote:
         if found.connector == "own":
             return ""
         ours = daemon.version()
-        if found.connector == "earlier" and found.hmz == ours:
-            # The `hmz` of this very release, which brings its programs itself.
-            return ""
         released = ours != "0.0.0"
         held = f"hmz {found.carrier or found.hmz or ''}".rstrip()
         nothing = not found.connector and found.hmz is None
@@ -1262,7 +1256,9 @@ class _Remote:
             self._tells(racing, CONNECTING)
             return ""
         if not found.connector:
-            raise _Failed(f"{held} on {self._where} {_TOO_OLD}")
+            raise _Failed(
+                f"{held} on {self._where} has no hmz-connector, which a connection needs."
+            )
         return f"{held} is there, not replaced with hmz {ours}" if released else ""
 
     def _progress(

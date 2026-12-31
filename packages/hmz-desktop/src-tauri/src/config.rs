@@ -1,8 +1,8 @@
 //! What the person told the app: `config.json` in its data directory.
 //!
-//! One key, `hmz`: the `hmz` or `hmz-connector` to run for Local in place of the one the app finds
-//! or puts there -- on Windows a path in WSL. An empty one, a file that is not there, and a file that is not such an object
-//! are each nothing named; the last two are said in the log.
+//! One key, `hmz`: the `hmz-connector` to run for Local in place of the one the app finds or puts
+//! there -- on Windows a path in WSL. An empty one, a file that is not there, and a file that is
+//! not such an object are each nothing named; the last two are said in the log.
 
 use std::path::{Path, PathBuf};
 

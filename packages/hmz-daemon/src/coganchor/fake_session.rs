@@ -246,6 +246,16 @@ impl FakeSession {
         if let Some(at) = params["home"]["at"].as_str().filter(|_| prefix == "turns") {
             self.enters(at)?;
         }
+        let cog = &params["cog"];
+        if prefix == "turns" && cog["native"] == true && !cog["fence"].is_null() {
+            // The machine it runs on says so once it is up.
+            let backend = if *lock(&self.far.unfenced) {
+                "open"
+            } else {
+                "landlock"
+            };
+            going.tells("fenced", json!({ "backend": backend }));
+        }
         let held = prefix == "flows";
         if held {
             going.tells("fenced", json!({ "backend": "open" }));
@@ -300,6 +310,15 @@ impl FakeSession {
         if held {
             said["pid"] = 1.into();
             said["backend"] = "open".into();
+        }
+        let is_here =
+            cog["target"].is_null() || (cog["native"] != true && cog["harness"].is_null());
+        if prefix == "turns" && is_here && *lock(&self.far.numbering) {
+            said["pid"] = i32::MAX.into();
+        }
+        let is_fenced = !params["fence"].is_null() || is_here && !cog["fence"].is_null();
+        if prefix == "turns" && is_fenced && !*lock(&self.far.unfenced) {
+            said["backend"] = "landlock".into();
         }
         Ok(said)
     }
@@ -463,7 +482,8 @@ impl ControllerSession for FakeSession {
         if let Some(why) = failing.flatten() {
             return Err(why);
         }
-        let answer = self.carries(method, &params);
+        let said = lock(&self.far.saying).get(method).cloned();
+        let answer = said.map_or_else(|| self.carries(method, &params), Ok);
         let kept = lock(&self.far.keeping).get(method).cloned();
         if let Some(kept) = kept {
             kept.acquire().await.expect("never closed").forget();

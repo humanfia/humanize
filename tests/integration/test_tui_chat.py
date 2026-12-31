@@ -18,7 +18,8 @@ import sqlite3
 import sys
 import threading
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -32,8 +33,13 @@ from hmz.tui.chats import Resumes
 from hmz.tui.envs.pages import Envs
 from hmz.tui.flows.menu import Flows
 from hmz.tui.interface import chats as interface_chats
+from hmz.tui.interface import state
+from hmz.tui.interface.prompt import Editor
 from hmz.tui.monitoring.screen import Monitoring
-from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc
+from hmz.tui.pick.agents import Agent, Catalogue, Clis
+from hmz.tui.pick.aichan import AiAsked
+from hmz.tui.pick.calls import LOCAL_DAEMON, _rpc, agents_here
+from hmz.tui.settings import Adjusts
 from tests.support import daemons
 from tests.support.doubles_acp import PLAIN, install_plain, plainly
 from tests.support.doubles_tui import (
@@ -68,6 +74,7 @@ from tests.support.kept import Settings
 from tests.support.records import chats, epics, read
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from textual.pilot import Pilot
@@ -160,6 +167,169 @@ async def test_a_chat_says_it_is_starting_until_it_has_started(
         drawn = await shows(pilot, "heard hello", "◉ Done")
         assert "Starting…" not in drawn
     del workspace
+
+
+@pytest.fixture
+def installed(monkeypatch: pytest.MonkeyPatch) -> Iterator[threading.Event]:
+    """Holds what the daemon says is installed until this is set, as one bringing drivers does."""
+    let_go, asks = threading.Event(), state.agents_here
+
+    def held(seconds: float | None = None) -> Any:
+        let_go.wait()
+        return asks(seconds)
+
+    monkeypatch.setattr(state, "agents_here", held)
+    yield let_go
+    let_go.set()
+
+
+async def test_a_line_entered_before_the_agents_are_known_is_sent_once_they_are(
+    workspace: Path, installed: threading.Event
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        drawn = await shows(pilot, "Reading…")
+        assert "No agent" not in drawn
+
+        await typed(pilot, "hello")
+
+        drawn = await shows(pilot, "❯ hello", "Starting…")
+        assert "Starting…" in status(drawn)
+        assert app.query_one("#editor", Editor).text == "hello"
+
+        installed.set()
+        drawn = await shows(pilot, "heard hello", "◉ Done")
+        assert "No coding agent is installed." not in drawn
+        assert app.query_one("#editor", Editor).text == ""
+    assert heard(workspace) == ["hello"]
+
+
+async def test_a_line_changed_before_the_agents_are_known_is_not_sent(
+    workspace: Path, installed: threading.Event
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await shows(pilot, "Reading…")
+        await typed(pilot, "hello")
+        await shows(pilot, "Starting…")
+        await pilot.press(*" there")
+        drawn = await shows(pilot, "❯ hello there", "Reading…")
+        assert "Starting…" not in drawn
+
+        installed.set()
+        await opened(pilot)
+        await pilot.pause()
+
+        assert app.query_one("#editor", Editor).text == "hello there"
+        await pilot.press("enter")
+        await shows(pilot, "heard hello there", "◉ Done")
+    assert heard(workspace) == ["hello there"]
+
+
+async def test_a_flow_started_before_the_agents_are_known_starts_once_they_are(
+    workspace: Path, installed: threading.Event
+) -> None:
+    own_flow(workspace)
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await shows(pilot, "Reading…")
+        await typed(pilot, f"${OWN} hello")
+        await shows(pilot, f"❯ ${OWN} hello", "Starting…")
+        assert started(workspace) == []
+
+        installed.set()
+        # With no budget here yet, `/flow` opens on it, as it would have at once.
+        await on(pilot, Flows)
+        assert app.query_one("#editor", Editor).text == ""
+
+
+async def test_a_line_waiting_is_sent_once_the_settings_name_an_agent(
+    workspace: Path, installed: threading.Event
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await shows(pilot, "Reading…")
+        await typed(pilot, "hello")
+        await shows(pilot, "Starting…")
+
+        # The settings open whatever the daemon has yet to say, and hold the line back.
+        await pilot.press("f2")
+        await on(pilot, Adjusts)
+        await opens(pilot, "workspace")
+        # The sheet offers the models its CLI had said as it opened.
+        while not (await asyncio.to_thread(agents_here))[0].get("claude"):
+            await pilot.pause(0.05)
+        await opens(pilot, "chat-agent")
+        await on(pilot, Agent)
+        await opens(pilot, "cli")
+        await on(pilot, Clis)
+        await opens(pilot, "claude")
+        await on(pilot, Agent)
+        await opens(pilot, "model")
+        await on(pilot, Catalogue)
+        await opens(pilot, MODEL)
+        await on(pilot, Agent)
+        assert app.query_one("#editor", Editor).text == "hello"
+        await leaves(pilot)
+
+        await shows(pilot, "heard hello", "◉ Done")
+        assert not installed.is_set()
+    assert heard(workspace) == ["hello"]
+
+
+async def test_what_is_typed_on_as_a_line_is_kept_back_is_kept_with_it(
+    workspace: Path, installed: threading.Event
+) -> None:
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await shows(pilot, "Reading…")
+        editor = app.query_one("#editor", Editor)
+        # Both keys and the line before them in one read, the line handled last.
+        editor.text = "more"
+        cast("Any", app)._sent(Editor.Sent("hello"))  # noqa: SLF001 -- as enter does
+        assert editor.text == "hello\nmore"
+
+        installed.set()
+        await opened(pilot)
+        await pilot.pause(1)
+        assert editor.text == "hello\nmore"
+    assert heard(workspace) == []
+
+
+async def test_a_line_waiting_does_not_become_the_task_of_ai_chan(
+    workspace: Path, installed: threading.Event, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del installed
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await shows(pilot, "Reading…")
+        await typed(pilot, "hello")
+        await shows(pilot, "Starting…")
+
+        # A new one picked from `/ai` meanwhile, whose task is the next line typed.
+        new = AiAsked("workspace", str(workspace), "", "", "read-only")
+        monkeypatch.setattr(app, "_ai_new", new)
+        await pilot.pause(1)
+        assert app.query_one("#editor", Editor).text == "hello"
+        assert cast("Any", app)._ai_new is new  # noqa: SLF001
+    assert heard(workspace) == []
+
+
+async def test_the_chat_agent_stays_where_the_daemon_is_not_reached(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    del workspace
+    Settings().chat_agent = Runs(CODEX_RUNS)
+    app = Humanize()
+    async with app.run_test(size=SIZE) as pilot:
+        await shows(pilot, CODEX_RUNS)
+        await until(pilot, lambda: bool(cast("Any", app)._agents), "the agents")  # noqa: SLF001
+        # What each answers for a daemon that is not reached.
+        nothing: tuple[dict[str, Any], dict[str, Any]] = ({}, {})
+        monkeypatch.setattr(state, "agents_here", MagicMock(return_value=nothing))
+        monkeypatch.setattr(app, "_kept_here", dict)
+        await cast("Any", app)._reads_agents().wait()  # noqa: SLF001
+        await shows(pilot, CODEX_RUNS)
 
 
 async def test_a_refused_start_puts_the_status_line_back_at_rest(
