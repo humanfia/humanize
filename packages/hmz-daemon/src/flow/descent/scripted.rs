@@ -44,6 +44,8 @@ struct Table {
     refused: Vec<i32>,
     /// The looks at which nothing can be read.
     unread: std::ops::Range<usize>,
+    /// How long each look takes.
+    takes: Duration,
 }
 
 impl Table {
@@ -65,6 +67,7 @@ impl Table {
             deaf: Vec::new(),
             refused: Vec::new(),
             unread: 0..0,
+            takes: Duration::from_millis(1),
         }
     }
 
@@ -84,7 +87,7 @@ impl Table {
 impl Machine for Table {
     fn processes(&self) -> Option<Vec<Process>> {
         self.looks.set(self.looks.get() + 1);
-        self.rests(Duration::from_millis(1));
+        self.rests(self.takes);
         (self.changes)(self.looks.get(), &mut self.all.borrow_mut());
         let is_read = !self.unread.contains(&self.looks.get());
         is_read.then(|| self.all.borrow().clone())
@@ -215,6 +218,51 @@ fn one_that_never_comes_to_rest_is_killed() {
     }
 }
 
+/// REQ-DAEMON-050: however long each look takes, as on a machine with too much to do, one is killed
+/// only once it was stopped, since what it started after a look would have lost its parent.
+#[test]
+fn none_is_left_where_a_look_takes_longer_than_all_of_it_may() {
+    for seconds in [1, 2, 3, 10] {
+        let mut table = Table::new(|look, all| {
+            let is_going = |one: &Process| one.pid == ROOT && one.state == State::Goes;
+            if all.iter().any(is_going) {
+                all.push(one(20 + i32::try_from(look).unwrap(), ROOT, GROUP));
+            }
+        });
+        table.meanwhile = Box::new(|all| {
+            let is_going = |one: &Process| one.pid == ROOT && one.state == State::Goes;
+            if all.iter().any(is_going) && !all.iter().any(|one| one.pid == 29) {
+                all.push(one(29, ROOT, GROUP));
+            }
+        });
+        table.takes = Duration::from_secs(seconds);
+        table.ends();
+        assert_eq!(table.pids(), [OWN, BESIDE], "{seconds} s");
+    }
+}
+
+/// One that may not be told anything and goes on starting others keeps this no longer than so many
+/// looks take, after which all that was seen is killed.
+#[test]
+fn one_that_starts_others_for_good_is_let_be() {
+    let mut table = Table::new(|look, all| {
+        if look == 1 {
+            all.push(one(21, ROOT, GROUP));
+        }
+        all.push(one(100 + i32::try_from(look).unwrap(), 21, GROUP));
+    });
+    table.refused = vec![21];
+    table.takes = Duration::from_millis(100);
+    table.ends();
+    let looks = table.looks.get();
+    assert!(looks < 200, "{looks}");
+    let left = table.pids();
+    assert!(
+        left.starts_with(&[OWN, BESIDE, 21]) && left.len() <= 4,
+        "{left:?}"
+    );
+}
+
 /// What a parent that ended left is still what was seen of it before.
 #[test]
 fn what_loses_its_parent_once_it_was_seen_is_ended() {
@@ -312,7 +360,11 @@ proptest! {
     /// REQ-DAEMON-050: whatever starts others, and whenever, none of them is left in the group;
     /// and nothing else is told anything.
     #[test]
-    fn none_is_left_whatever_is_started_when(seed: u64, before in 1_usize..30) {
+    fn none_is_left_whatever_is_started_when(
+        seed: u64,
+        before in 1_usize..30,
+        takes in prop_oneof![Just(1_u64), 1_u64..5000],
+    ) {
         let started = Rc::new(Cell::new(1000));
         // One that waits ends that by starting another, at a look or as one is killed.
         let later = (Cell::new(seed), started.clone());
@@ -352,9 +404,11 @@ proptest! {
                     all.push(Process { started: started.get(), ..one(next, at.pid, group) });
                 }
             }
-            goes_on(all, look > 40);
+            // None waits for longer than forty of the shortest looks take.
+            goes_on(all, look > 40 || takes > 40);
         });
         table.meanwhile = Box::new(move |all| meanwhile(all, false));
+        table.takes = Duration::from_millis(takes);
         table.ends();
         let all = table.all.borrow();
         let mut beside = HashSet::from([OWN, BESIDE]);
