@@ -129,7 +129,7 @@ def test_a_copy_is_refused_where_its_harness_cannot_carry_it(
 def test_a_session_of_a_cli_run_there_goes_on_wherever_its_work_is_mirrored_here(
     host: Host, asking: Asking, harness: dict[str, Any]
 ) -> None:
-    """REQ-HRNDRV-009: two environments of one directory there have each its own mirror here."""
+    """Two environments of one directory there have each its own mirror here."""
     del asking
     session = host.opens(SHADOW, harness)
     host.turn(session)
