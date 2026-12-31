@@ -22,9 +22,10 @@ use crate::session::lock;
 use crate::wire::harness::{ErrorKind, HarnessAt, HookKind, Placement, Profile};
 
 /// Says whether a CLI is there, by its name and then by the last part of its path, which are the
-/// two it is looked for by; where the user's home is; and where theirs has the CLI's.
+/// two it is looked for by; where the user's home is; and where theirs has the CLI's, by a variable
+/// whose name is one: nothing but the shell itself is run for it.
 const HAS: &str = r#"command -v -- "$1" >/dev/null 2>&1 || command -v -- "$2" >/dev/null 2>&1 || exit 69
-printf '%s\0' "$HOME"; [ -z "$3" ] || printenv "$3" || :"#;
+printf '%s\0' "$HOME"; [ -z "$3" ] || eval "printf %s \"\${$3-}\"""#;
 /// `EX_UNAVAILABLE`, and not the 127 of a shell, which is also what reaching no machine ends with.
 const NONE: i32 = 69;
 /// How long a machine is given to say it, which may have Humanize put there first.
@@ -403,6 +404,13 @@ impl Machines {
     }
 }
 
+/// Whether a shell takes this for the name of a variable, or for none.
+fn is_plain(name: &str) -> bool {
+    let letter = |one: char| one == '_' || one.is_ascii_alphabetic();
+    !name.starts_with(|one: char| !letter(one))
+        && name.chars().all(|one| letter(one) || one.is_ascii_digit())
+}
+
 /// Whether a machine has the CLI, asked over the road a CLI there is started by.
 async fn has(
     controller: Option<&Arc<dyn Controller>>,
@@ -414,10 +422,14 @@ async fn has(
         let why = format!("{there} could not be asked whether {named} is there: {why}");
         failed(ErrorKind::HarnessUnrecoverable, why)
     };
+    let moves = &asks.profile.home_var;
+    if !is_plain(moves) {
+        return Err(unasked(&format!("{moves:?} is no name of a variable")));
+    }
     let name = asks.program.rsplit('/').next().unwrap_or_default();
     let words = ["/bin/sh", "-c", HAS, "humanize", asks.program, name];
     let mut argv = words.map(str::to_owned).to_vec();
-    argv.push(asks.profile.home_var.clone());
+    argv.push(moves.clone());
     let mut cog = Map::new();
     let options = [
         ("target", json!(far.target)),
@@ -480,6 +492,48 @@ async fn has(
     let (home, moved) = said.split_once('\0').unwrap_or_default();
     Ok(Found {
         home: home.to_owned(),
-        moved: moved.trim_end_matches('\n').to_owned(),
+        moved: moved.to_owned(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    /// REQ-HRNDRV-053: a machine says where the CLI's home is with what every shell has, and runs
+    /// nothing that its user has in that variable.
+    #[test]
+    fn a_machine_says_where_the_home_of_a_cli_is_by_its_shell_alone() {
+        let at = tempfile::tempdir().unwrap();
+        let cli = at.path().join("acme");
+        std::fs::write(&cli, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&cli, PermissionsExt::from_mode(0o755)).unwrap();
+        let odd = "/a b\"$(exit 3)`exit 4`'$HOME";
+        let says = |command: &str, name: &str| {
+            let ran = std::process::Command::new("/bin/sh")
+                .args(["-c", HAS, "humanize", command, command, name])
+                .env_clear()
+                .envs([("HOME", "/home/there"), ("X_HOME", odd)])
+                .env("PATH", at.path())
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&ran.stderr), "", "{name}");
+            let said = String::from_utf8(ran.stdout).unwrap();
+            (ran.status.code(), said)
+        };
+        assert_eq!(says("acme", "X_HOME").1, format!("/home/there\0{odd}"));
+        for none in ["", "Y_HOME"] {
+            assert_eq!(says("acme", none), (Some(0), "/home/there\0".to_owned()));
+        }
+        assert_eq!(says("other", "X_HOME").0, Some(NONE));
+
+        for name in ["", "X_HOME", "_x9"] {
+            assert!(is_plain(name), "{name}");
+        }
+        for name in ["9X", "X-Y", "X}$(id)", "X Y", "X\n", "É"] {
+            assert!(!is_plain(name), "{name}");
+        }
+    }
 }
