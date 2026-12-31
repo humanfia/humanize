@@ -120,10 +120,10 @@ def test_the_app_opens_on_a_new_chat(world: World) -> None:
     reel.save()
 
 
-def test_windows_installs_the_cli_first() -> None:
+def test_windows_gets_the_programs_first() -> None:
     shots.splash(
         "installing",
-        {"updating": False, "step": "hmz", "line": "Resolved 61 packages in 1.02s"},
+        "Unpacking hmz 0.9.2",
         f"{_PAGE}-installing",
         window=None,
     )

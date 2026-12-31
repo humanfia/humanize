@@ -1,12 +1,12 @@
 //! What the person told the app: `config.json` in its data directory.
 //!
-//! One key, `hmz`: the `hmz` to run in place of the one the app finds or installs -- on Windows
-//! a path in WSL. An empty one, a file that is not there, and a file that is not such an object
+//! One key, `hmz`: the `hmz` or `hmz-connector` to run for Local in place of the one the app finds
+//! or puts there -- on Windows a path in WSL. An empty one, a file that is not there, and a file that is not such an object
 //! are each nothing named; the last two are said in the log.
 
 use std::path::{Path, PathBuf};
 
-/// The `hmz` `config.json` names, where it names one.
+/// The program `config.json` names, where it names one.
 pub fn hmz() -> Option<PathBuf> {
     named(&data()?.join("config.json"))
 }
@@ -23,7 +23,7 @@ fn data() -> Option<PathBuf> {
     Some(base?.join(conf["identifier"].as_str()?))
 }
 
-/// The `hmz` the file at `at` names, where it names one.
+/// The program the file at `at` names, where it names one.
 fn named(at: &Path) -> Option<PathBuf> {
     let text = match std::fs::read_to_string(at) {
         Ok(text) => text,

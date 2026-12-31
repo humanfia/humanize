@@ -198,7 +198,7 @@ async fn a_program_that_ends_with_127_there_ran() {
 async fn a_workdir_under_a_home_there_is_anchored_whole() {
     let double = Arc::<Double>::default();
     let over: Arc<dyn Controller> = Arc::new(Over(double.clone()));
-    let machine = "[runtimes.double.h.sandbox]\ntarget = \"ssh://box\"\nmanaged = false\n\
+    let machine = "[machines.double.h.sandbox]\ntarget = \"ssh://box\"\nmanaged = false\n\
                    workdir = \"~/repo\"\n";
     let home = Home::with(machine, Some(over));
     let theirs = home.work().with_file_name("their home");
@@ -251,7 +251,7 @@ async fn a_machine_that_is_not_understood_is_let_go_of() {
 /// other.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_environment_its_machine_holds_falls_back_nowhere() {
-    let two = "[runtimes.double.a]\nfallback = [\"double:b\"]\n[runtimes.double.b]\n";
+    let two = "[machines.double.a]\nfallback = [\"double:b\"]\n[machines.double.b]\n";
     let home = Home::new(two);
     let (tells, told) = std::sync::mpsc::channel();
 
@@ -269,7 +269,7 @@ async fn an_environment_its_machine_holds_falls_back_nowhere() {
 /// What is written in brackets is an address, though a machine was saved under the same words.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_address_in_brackets_is_not_the_machine_saved_under_its_name() {
-    let home = Home::new("[runtimes.double.north]\nzone = \"the saved one's\"\n");
+    let home = Home::new("[machines.double.north]\nzone = \"the saved one's\"\n");
 
     let env = home.envs.open(&home.spec("[north]")).await.unwrap();
     home.envs.open(&home.spec("north")).await.unwrap();

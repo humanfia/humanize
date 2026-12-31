@@ -399,4 +399,4 @@ def test_the_sdk_alone_reaches_a_daemon_over_ssh(host: Host) -> None:
         "standing": "",
         "asked": [],
     }
-    assert "hmz connector stdio" in host.told()[-1][-1]
+    assert host.ran()[-1] == ["connect", version("hmz-sdk")]

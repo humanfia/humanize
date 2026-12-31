@@ -18,7 +18,7 @@ use crate::controller::{Double, Over};
 use crate::home::{Home, LONG, ends, gives_up, is_gone, rewound, soon};
 
 const MACHINES: &str = "
-[runtimes.double.b.sandbox]
+[machines.double.b.sandbox]
 target = \"ssh://box\"
 managed = false
 ";

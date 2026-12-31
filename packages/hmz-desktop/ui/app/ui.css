@@ -153,7 +153,7 @@ pre:empty,
   display: none !important;
 }
 
-/* An install: a bar that only says it is going, the step, and the last line uv said. */
+/* An install or an update: a bar that only says it is going, the step, and a line on it. */
 .progress {
   display: flex;
   flex-direction: column;

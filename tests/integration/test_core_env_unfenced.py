@@ -104,7 +104,7 @@ def opened(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     mark = tmp_path / "opened"
 
     def change(kept: dict[str, object]) -> None:
-        kept.setdefault("runtimes", {})["bare"] = {  # pyright: ignore[reportIndexIssue]
+        kept.setdefault("machines", {})["bare"] = {  # pyright: ignore[reportIndexIssue]
             "none": {"unfenced": True, "opened": str(mark)},
             "back": {"unfenced": True, "opened": str(mark), "fallback": ["bare:maybe"]},
             "maybe": {"opened": str(mark)},

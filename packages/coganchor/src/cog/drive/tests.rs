@@ -144,6 +144,7 @@ impl Remote for Fake {
         let (sender, events) = mpsc::channel();
         Ok(Running {
             events,
+            taken: tokio::sync::watch::channel(u64::MAX).1,
             feed: Arc::new(FakeFeed {
                 index,
                 reply,

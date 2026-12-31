@@ -2283,10 +2283,8 @@ def splash(
     behind it, as `ui.js` reads it:
 
     - `"starting"`, detail None -- the mark, and Starting;
-    - `"installing"`, detail `{"updating": False, "step": "uv" | "python" | "hmz", "line":
-      "<what the installer last said>"}`;
-    - `"waiting"`, detail the version running (`"0.9.2"`) -- an update held back by epics;
-    - `"install-failed"`, detail `{"updating": False, "said": "<why>", "keep": False}`;
+    - `"installing"`, detail how far it is, `"Fetching hmz 0.9.2"`;
+    - `"install-failed"`, detail `{"said": "<why>", "keep": False}`;
     - `"missing"`, detail None.
 
     Args:

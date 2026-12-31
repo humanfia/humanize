@@ -17,11 +17,11 @@ use crate::local::here;
 #[tokio::test(flavor = "multi_thread")]
 async fn whether_a_machine_can_fence_is_said_where_it_is() {
     let double = Arc::<Double>::default();
-    let settings = "[runtimes.double.no]\nunfenced = true\n\
-                    [runtimes.double.no.sandbox]\ntarget = \"ssh://box\"\n\
-                    [runtimes.double.yes]\nunfenced = false\n\
-                    [runtimes.double.yes.sandbox]\ntarget = \"ssh://box\"\n\
-                    [runtimes.double.mute.sandbox]\ntarget = \"ssh://box\"\n";
+    let settings = "[machines.double.no]\nunfenced = true\n\
+                    [machines.double.no.sandbox]\ntarget = \"ssh://box\"\n\
+                    [machines.double.yes]\nunfenced = false\n\
+                    [machines.double.yes.sandbox]\ntarget = \"ssh://box\"\n\
+                    [machines.double.mute.sandbox]\ntarget = \"ssh://box\"\n";
     let home = Home::with(settings, Some(Arc::new(Over(double))));
     for (machine, unfenced) in [("no", Some(true)), ("yes", Some(false)), ("mute", None)] {
         let env = home.envs.open(&home.spec(machine)).await.unwrap();
@@ -46,7 +46,7 @@ async fn a_machine_has_the_gpus_it_lets_be_seen() {
             says.insert("CUDA_VISIBLE_DEVICES", visible.to_owned());
         }
         let over: Arc<dyn Controller> = Arc::new(Over(double));
-        let settings = "[runtimes.double.b.sandbox]\ntarget = \"ssh://box\"\nmanaged = false\n";
+        let settings = "[machines.double.b.sandbox]\ntarget = \"ssh://box\"\nmanaged = false\n";
         let home = Home::with(settings, Some(over));
         let env = home.envs.open(&home.spec("b")).await.unwrap();
         assert_eq!(env.hardware().gpus, gpus, "{visible:?}");
@@ -68,7 +68,7 @@ async fn told(programs: &[(&str, &str)], resources: &str) -> Hardware {
     let double = Arc::<Double>::default();
     *double.path.lock().unwrap() = Some(format!("{}:/usr/bin:/bin", bin.path().display()));
     let over: Arc<dyn Controller> = Arc::new(Over(double));
-    let settings = "[runtimes.double.b.sandbox]\ntarget = \"ssh://box\"\nmanaged = false\n";
+    let settings = "[machines.double.b.sandbox]\ntarget = \"ssh://box\"\nmanaged = false\n";
     let home = Home::with(&format!("{settings}{resources}"), Some(over));
     let env = home.envs.open(&home.spec("b")).await.unwrap();
     let (all, some) = (env.hardware(), env.hardware_but_gpus());
@@ -88,7 +88,7 @@ async fn a_container_has_what_it_was_given_and_the_rest_of_its_host() {
     ];
     let whole = told(&host, "").await;
     assert_eq!((whole.cpus, whole.memory), (64, 137_438_953_472));
-    let limit = "[runtimes.double.b.sandbox.resources]\ncpu_count = 4\n";
+    let limit = "[machines.double.b.sandbox.resources]\ncpu_count = 4\n";
     let limited = told(&host, limit).await;
     assert_eq!((limited.cpus, limited.memory), (4, 137_438_953_472));
 }

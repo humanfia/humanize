@@ -242,6 +242,7 @@ impl FakeSession {
         };
         let mut going = Going::of(params, prefix);
         let mut writes = None;
+        let mut late = None;
         if let Some(at) = params["home"]["at"].as_str().filter(|_| prefix == "turns") {
             self.enters(at)?;
         }
@@ -259,6 +260,10 @@ impl FakeSession {
             Does::Writes(all, code) => {
                 going.deaf = true;
                 writes = Some((all, code));
+            }
+            Does::Late(until, code, stdout) => {
+                going.deaf = true;
+                late = Some((until, code, stdout));
             }
             Does::Ends(code, stdout, stderr) => {
                 going.writes(1, &stdout);
@@ -279,6 +284,16 @@ impl FakeSession {
         }
         if let Some((all, code)) = writes {
             tokio::spawn(writing(self.state.clone(), name.clone(), all, code));
+        }
+        if let Some((until, code, stdout)) = late {
+            let (state, name) = (self.state.clone(), name.clone());
+            tokio::spawn(async move {
+                until.cancelled().await;
+                if let Some(going) = lock(&state).running.get_mut(&name) {
+                    going.writes(1, &stdout);
+                    going.tells("exited", json!({ "exit_code": code }));
+                }
+            });
         }
         let mut said = json!({ "sub": name, "machine_id": "far", "uid": 1000 });
         said[kind] = name.into();

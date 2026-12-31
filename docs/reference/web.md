@@ -210,13 +210,13 @@ Open `GET /dial?route=<route>` as a WebSocket to connect to a remote daemon over
 The server makes the TLS 1.3 connection with the secret's key and passes the daemon's NDJSON lines through. While opening the route, it sends progress as JSON text messages:
 
 ```json
-{"state": "installing", "detail": "Installing hmz on gpu-box"}
+{"state": "installing", "detail": "Fetching hmz 0.6.0"}
 ```
 
 | `state` | Meaning |
 | --- | --- |
 | `connecting` | The route is being opened. |
-| `asking` | The machine of an `ssh` route has no `hmz`. The server waits, with no time limit, for the page's answer. `detail` is `hmz is not installed on <host>.` |
+| `asking` | The machine of an `ssh` route has nothing of Humanize. The server waits, with no time limit, for the page's answer. `detail` is `hmz is not installed on <host>.` |
 | `installing` | Something the route needs is being installed. |
 | `up` | The route is open. From here on the WebSocket carries bytes both ways, as `/rpc` does. |
 | `failed` | The route did not open. The WebSocket closes next. |
@@ -229,7 +229,7 @@ While the state is `asking`, answer with one JSON text message:
 {"install": true}
 ```
 
-`true` installs `hmz` and continues with `installing`. `false` ends the route with `failed` and `hmz is not installed on <host>.`, then close code `1011`. The server keeps no answer: every `/dial` that finds no `hmz` asks again. Before `up`, an `{"install": <boolean>}` message sent while the state is not `asking` is ignored.
+`true` puts [the daemon's programs](../user/install.md#programs) of the server's version there and continues with `installing`. `false` ends the route with `failed` and `hmz is not installed on <host>.`, then close code `1011`. The server keeps no answer: every `/dial` that finds nothing asks again. Where the machine has another release, the programs are put beside it without asking. Before `up`, an `{"install": <boolean>}` message sent while the state is not `asking` is ignored.
 
 | Close code | Reason | When |
 | --- | --- | --- |

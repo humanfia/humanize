@@ -26,6 +26,8 @@ document.createElement = (tag) => {
 }
 
 const NONE = (host) => `hmz is not installed on ${host}.`
+/** What a host is asked about with, where that is not that it has nothing. */
+const details = {}
 const served = daemon()
 /** Every route opened, and what each was answered. */
 const opened = []
@@ -36,7 +38,7 @@ api.providers.splice(0, api.providers.length, {
   async open(route, id, { state, asked }) {
     opened.push(route)
     const host = route.slice('ssh://'.length)
-    state('asking', NONE(host))
+    state('asking', details[host] ?? NONE(host))
     const install = await asked()
     answers.push([host, install])
     if (!install) throw new Error(NONE(host))
@@ -70,6 +72,37 @@ test('a daemon asking is asked about by its name, and Install installs', async (
   await gone()
   assert.deepEqual(answers, [['box.example', true]])
 })
+
+for (const [what, detail, question] of [
+  [
+    'with another release there, it says which, that it stays, and what a no does',
+    'hmz 0.5.1 is there, and not hmz 0.6.0-beta.1.',
+    'hmz 0.5.1 is on old, and not hmz 0.6.0-beta.1. Install hmz 0.6.0-beta.1 beside it? hmz 0.5.1 stays, and "Not now" connects through it.',
+  ],
+  [
+    'with an hmz of the release there that has no programs, it says so, and what a no does',
+    'hmz 0.6.0-beta.1 is there without its programs.',
+    'hmz 0.6.0-beta.1 is on old without its programs. Install them? "Not now" connects through that hmz, which has to fetch them itself.',
+  ],
+  [
+    'with one there that is too old to be reached, it says so, and not that a no connects',
+    'hmz 0.2.0 is there, and is too old to be reached.',
+    'hmz 0.2.0 on old is too old to be reached. Install a newer release beside it? hmz 0.2.0 stays.',
+  ],
+])
+  test(what, async () => {
+    details['old.example'] = detail
+    after(() => delete details['old.example'])
+    await api.daemons.add({ name: 'old', routes: ['ssh://old.example'] })
+    api.client('old')
+    const dialog = await asked('old')
+    assert.equal(dialog.querySelector('p').textContent, question)
+    dialog.querySelector('[data-hmz=install-no]').click()
+    await gone()
+    assert.deepEqual(answers.at(-1), ['old.example', false])
+    await api.daemons.remove('old')
+    api.forget('old')
+  })
 
 test('a yes is kept: reached again, the daemon installs with no dialog', async () => {
   const states = []

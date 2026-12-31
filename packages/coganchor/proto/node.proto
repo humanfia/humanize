@@ -337,11 +337,17 @@ message ExecFenced {
   string backend = 1;
 }
 
+// How many bytes of its standard input the command's pipe took so far.
+message ExecTaken {
+  uint64 count = 1;
+}
+
 message ExecOut {
   oneof msg {
     ExecOutput output = 1;
     ExecExited exited = 2;
     ExecFenced fenced = 3;
+    ExecTaken taken = 4;
   }
 }
 

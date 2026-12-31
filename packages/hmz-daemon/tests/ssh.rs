@@ -68,11 +68,11 @@ impl Lab {
         let program = home.script("coganchor", &runs);
         home.sets(&format!(
             "coganchor = {program:?}\n\
-             [runtimes.ssh.box]\nhost = \"box.example\"\nuser = \"me\"\nport = 2222\n\
-             path = [\"~/tools\"]\n[runtimes.ssh.box.options]\nConnectTimeout = \"5\"\n\
-             [runtimes.ssh.lost]\nhost = \"nowhere\"\n\
-             [runtimes.ssh.moves]\nhost = \"nowhere\"\nfallback = [\"ssh:box\"]\n\
-             [runtimes.double.odd.sandbox]\ntarget = \"ftp://there\"\nmanaged = false\n",
+             [machines.ssh.box]\nhost = \"box.example\"\nuser = \"me\"\nport = 2222\n\
+             path = [\"~/tools\"]\n[machines.ssh.box.options]\nConnectTimeout = \"5\"\n\
+             [machines.ssh.lost]\nhost = \"nowhere\"\n\
+             [machines.ssh.moves]\nhost = \"nowhere\"\nfallback = [\"ssh:box\"]\n\
+             [machines.double.odd.sandbox]\ntarget = \"ftp://there\"\nmanaged = false\n",
         ));
         let double = home.places.data.join("envdrivers/double");
         std::fs::create_dir_all(&double).unwrap();

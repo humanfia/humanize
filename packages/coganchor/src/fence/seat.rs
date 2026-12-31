@@ -33,6 +33,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use crate::fence::Backend;
@@ -99,6 +100,9 @@ pub struct Started {
     /// This process's own copy of what it reads its input from, until it is forked: only while
     /// somebody can read it still does whoever writes to it wait for that.
     input: Mutex<Option<OwnedFd>>,
+    /// How much of its input its pipe took so far, where it runs on another machine: `None`
+    /// until it is started there ([`Started::takes`]).
+    taken: watch::Sender<Option<watch::Receiver<u64>>>,
     /// Cancelled once it has ended.
     over: CancellationToken,
 }
@@ -241,6 +245,27 @@ impl Started {
     /// The program has its own copy of what it reads its input from, or never will.
     fn has_input(&self) {
         drop(self.input.lock().unwrap_or_else(|e| e.into_inner()).take());
+    }
+
+    /// The program runs on another machine, where its pipe took `taken` bytes so far.
+    pub fn takes(&self, taken: watch::Receiver<u64>) {
+        self.taken.send_replace(Some(taken));
+    }
+
+    /// Waits until the pipe of the program, which runs on another machine, took `count` bytes, or
+    /// nothing says so any more.
+    pub async fn took(&self, count: u64) {
+        let mut started = self.taken.subscribe();
+        let Ok(taken) = started
+            .wait_for(Option::is_some)
+            .await
+            .map(|one| one.clone())
+        else {
+            return;
+        };
+        if let Some(mut taken) = taken {
+            let _ = taken.wait_for(|taken| *taken >= count).await;
+        }
     }
 
     /// The program has ended, whatever is still done for its turn.

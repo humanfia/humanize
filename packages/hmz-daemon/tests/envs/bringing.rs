@@ -15,7 +15,7 @@ use crate::home::{Home, OWNER, ends, need};
 /// the same settings before the machine is opened, and the sandbox closed as it was answered.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_is_swept_opened_worked_in_and_closed() {
-    let home = Home::new("[runtimes.double.a]\nzone = \"x\"\nworkdir = \"/w\"\nauto = true\n");
+    let home = Home::new("[machines.double.a]\nzone = \"x\"\nworkdir = \"/w\"\nauto = true\n");
 
     let env = home.envs.open(&home.spec("a")).await.unwrap();
     env.write("sub/file", b"held").await.unwrap();
@@ -70,12 +70,12 @@ async fn a_driver_that_cannot_sweep_is_not_asked_to() {
 }
 
 const TWO: &str = r#"
-[runtimes.double.a]
+[machines.double.a]
 does = "refuse"
 kind = "ResourceUnmet"
 why = "one GPU is asked for, and none is left"
 fallback = ["gone:x", "double:b"]
-[runtimes.double.b]
+[machines.double.b]
 "#;
 
 /// REQ-ENVDRV-011, scenario "Falling back".
@@ -110,8 +110,8 @@ async fn the_machines_tried_are_the_first_ones_in_order() {
         )
     };
     let home = Home::new(&format!(
-        "[runtimes.double.a]\n{}[runtimes.double.b]\n{}[runtimes.double.c]\n{}\
-         [runtimes.double.d]\n[runtimes.double.e]\n",
+        "[machines.double.a]\n{}[machines.double.b]\n{}[machines.double.c]\n{}\
+         [machines.double.d]\n[machines.double.e]\n",
         refuses("\"double:c\", \"double:b\", \"double:e\""),
         refuses("\"double:d\""),
         refuses("\"double:d\""),
@@ -172,14 +172,14 @@ async fn one_that_was_cancelled_moves_nowhere() {
 async fn a_machine_too_small_for_its_role_is_closed_and_moved_off() {
     let home = Home::new(
         r#"
-        [runtimes.double.a]
+        [machines.double.a]
         fallback = ["double:b"]
-        [runtimes.double.a.sandbox.resources]
+        [machines.double.a.sandbox.resources]
         cpu_count = 2
         memory = 1024
         gpu_count = 0
         gpu_memory = 0
-        [runtimes.double.b.sandbox.resources]
+        [machines.double.b.sandbox.resources]
         cpu_count = 4
         memory = 1024
         gpu_count = 0
@@ -213,7 +213,7 @@ async fn a_machine_too_small_for_its_role_is_closed_and_moved_off() {
 /// REQ-ENVDRV-017
 #[tokio::test(flavor = "multi_thread")]
 async fn an_amount_left_out_is_measured_and_one_that_is_zero_is_zero() {
-    let home = Home::new("[runtimes.double.a.sandbox.resources]\ngpu_count = 0\nmemory = 7\n");
+    let home = Home::new("[machines.double.a.sandbox.resources]\ngpu_count = 0\nmemory = 7\n");
 
     let env = home.envs.open(&home.spec("a")).await.unwrap();
     let here = home.envs.local(&home.work()).await.unwrap();
@@ -228,7 +228,7 @@ async fn an_amount_left_out_is_measured_and_one_that_is_zero_is_zero() {
 /// REQ-ENVDRV-012 has it cancelled, by the id it was asked under.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sandbox_answered_after_its_caller_gave_up_is_closed() {
-    let home = Home::new("[runtimes.double.a]\ndoes = \"late\"\n");
+    let home = Home::new("[machines.double.a]\ndoes = \"late\"\n");
     let (envs, spec) = (home.envs.clone(), home.spec("a"));
 
     let asked = tokio::spawn(async move { envs.open(&spec).await.map(|_| ()) });
@@ -251,7 +251,7 @@ async fn a_sandbox_answered_after_its_caller_gave_up_is_closed() {
 /// REQ-ENVDRV-012: one that stops for its cancellation has nothing to close.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_open_that_was_cancelled_is_not_closed() {
-    let home = Home::new("[runtimes.double.a]\ndoes = \"wait\"\n");
+    let home = Home::new("[machines.double.a]\ndoes = \"wait\"\n");
     let (envs, spec) = (home.envs.clone(), home.spec("a"));
 
     let asked = tokio::spawn(async move { envs.open(&spec).await.map(|_| ()) });
@@ -266,7 +266,7 @@ async fn an_open_that_was_cancelled_is_not_closed() {
 /// REQ-ENVDRV-005, scenario "Serving calls while one waits": one process serves every machine.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_machine_is_opened_while_another_waits() {
-    let home = Home::new("[runtimes.double.a]\ndoes = \"wait\"\n[runtimes.double.b]\n");
+    let home = Home::new("[machines.double.a]\ndoes = \"wait\"\n[machines.double.b]\n");
     let (envs, spec) = (home.envs.clone(), home.spec("a"));
 
     let asked = tokio::spawn(async move { envs.open(&spec).await.map(|_| ()) });
@@ -308,7 +308,7 @@ async fn a_driver_that_refuses_its_hello_is_ended() {
 /// A close goes on to its end whoever asked for it is gone.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sandbox_is_closed_though_whoever_closes_it_gives_up() {
-    let home = Home::new("[runtimes.double.a.sandbox.resources]\ncpu_count = 1\n");
+    let home = Home::new("[machines.double.a.sandbox.resources]\ncpu_count = 1\n");
     let held = home.driver("double").join("held");
     std::fs::write(&held, "").unwrap();
     let two = Need {
@@ -335,7 +335,7 @@ async fn a_sandbox_is_closed_though_whoever_closes_it_gives_up() {
 /// process, which says hello of its own.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_driver_that_dies_fails_its_call_and_is_started_for_the_next() {
-    let home = Home::new("[runtimes.double.a]\ndoes = \"die\"\n[runtimes.double.b]\n");
+    let home = Home::new("[machines.double.a]\ndoes = \"die\"\n[machines.double.b]\n");
 
     let why = home.refuses(&home.spec("a")).await;
     assert_eq!(why.kind, "EnvUnavailable");
@@ -388,7 +388,7 @@ async fn closing_ends_the_processes_of_the_drivers() {
 async fn a_home_is_where_the_sandbox_says_it_is() {
     let home = Home::new("");
     let work = home.work();
-    let machine = format!("[runtimes.double.a.sandbox]\nworkdir = {work:?}\n");
+    let machine = format!("[machines.double.a.sandbox]\nworkdir = {work:?}\n");
     std::fs::write(home.places.settings_toml(), machine).unwrap();
     std::fs::create_dir(work.join("sub")).unwrap();
 
@@ -420,7 +420,7 @@ async fn an_address_in_brackets_is_read_by_the_driver() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_that_is_not_there_is_unavailable_and_says_what_to_do() {
-    let home = Home::new("[runtimes.double]\nbad = 3\n");
+    let home = Home::new("[machines.double]\nbad = 3\n");
     let work = home.work();
     let work = work.display();
 
@@ -446,7 +446,7 @@ async fn a_machine_that_is_not_there_is_unavailable_and_says_what_to_do() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_fallen_back_to_that_is_not_there_says_what_to_do() {
     let refuses = "does = \"refuse\"\nkind = \"ResourceUnmet\"\nwhy = \"none is left\"";
-    let saved = format!("[runtimes.double.a]\n{refuses}\nfallback = [\"double:nobody\"]\n");
+    let saved = format!("[machines.double.a]\n{refuses}\nfallback = [\"double:nobody\"]\n");
     let home = Home::new(&saved);
     let settings = home.places.settings_toml();
 
@@ -454,7 +454,7 @@ async fn a_machine_fallen_back_to_that_is_not_there_says_what_to_do() {
 
     let said = format!(
         "double:a cannot hold 'w': none is left; double:nobody cannot hold 'w': no double \
-         runtime is saved as 'nobody': add one as runtimes.double.nobody in {}, or name none for \
+         runtime is saved as 'nobody': add one as machines.double.nobody in {}, or name none for \
          the driver's defaults, as double/<workdir>, or name one not saved as double@[nobody]",
         settings.display()
     );
@@ -534,9 +534,9 @@ fn asked() -> impl Strategy<Value = Asked> {
 #[test]
 fn every_sandbox_is_closed_once_whoever_gave_up_on_it() {
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let machines = "[runtimes.double.wait]\ndoes = \"wait\"\n\
-                    [runtimes.double.late]\ndoes = \"late\"\n\
-                    [runtimes.double.refuse]\ndoes = \"refuse\"\nkind = \"EnvError\"\nwhy = \"no\"\n";
+    let machines = "[machines.double.wait]\ndoes = \"wait\"\n\
+                    [machines.double.late]\ndoes = \"late\"\n\
+                    [machines.double.refuse]\ndoes = \"refuse\"\nkind = \"EnvError\"\nwhy = \"no\"\n";
     let cases = ProptestConfig::with_cases(100);
     proptest!(cases, |(all in prop::collection::vec(asked(), 1..6))| {
         let home = Home::new(machines);

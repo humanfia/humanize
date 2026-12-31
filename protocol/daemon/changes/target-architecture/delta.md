@@ -269,21 +269,6 @@ Texts of descriptions alone.
 +    - "{harness:program}"  # `--version`, for a bundle's manifest
 ````
 
-- `subprocess.exec` (unit 19)
-
-````diff
--    - dirname
-+    - dirname  # the directory of a home a turn moved, on another machine
-````
-
-- `subprocess.exec`, the comment of `find`: replace `what git tells nothing of, for a rewind` at the end of the line by `what git tells nothing of, for a rewind; the files a CLI keeps its session in on another machine` (unit 19)
-
-- `subprocess.exec`, the comment of `head`: replace `# no more of an answer than was asked for` at the end of the line by `# no more of an answer than was asked for; the same of a session's log on another machine` (unit 19)
-
-- `subprocess.exec`, the comment of `tail`: replace `# a part of a file too large to hold` at the end of the line by `# a part of a file too large to hold; the same of a session's log on another machine` (unit 19)
-
-- `subprocess.exec`, the comment of `stat`: replace `and what a rewind that was killed had written` at the end of the line by `and what a rewind that was killed had written; the same of a session's log on another machine` (unit 19)
-
 - `env.read` (unit 30)
 
 ````diff
@@ -626,15 +611,6 @@ WHERE a session's work is on another machine and no `harness_env` was given, the
 - **WHEN** its first turn names the conversation
 - **THEN** the session's `harness` in the record is `local`
 
-### Requirement: REQ-DAEMON-101 Project settings that would act elsewhere (unit 19)
-
-IF the CLI of a session is to run on another machine than its work, and a file of the project sets what the `launchers` of the harness's profile name, THEN the daemon SHALL start nothing and refuse the session, naming each such file and setting.
-
-#### Scenario: A hook in the project's settings
-- **GIVEN** a project on another machine whose settings give the CLI a hook, and that CLI installed on this machine alone
-- **WHEN** a session is opened on it
-- **THEN** it is refused `UnsupportedOperation` naming that file and `hooks`, and the hook ran nowhere
-
 ### Requirement: REQ-DAEMON-102 Account of a CLI set by the daemon (unit 18)
 
 WHEN it starts a program under an account, the daemon SHALL give it the variables of that account, and out of its own environment none of the other variables that the ways in of that harness name.
@@ -662,44 +638,6 @@ WHEN a harness driver calls `home.open`, the daemon SHALL have a home made for t
 - **GIVEN** a driver process with an open home
 - **WHEN** it is killed
 - **THEN** that home is removed, and the real home is as it was
-
-### Requirement: REQ-DAEMON-104 Callbacks of a CLI (unit 19)
-
-WHEN a program that a CLI runs calls a tool, a command or a hook that its session was opened with, the daemon SHALL have that call answered for the session the CLI was started for, and for no other.
-
-#### Scenario: Two sessions at once
-- **GIVEN** two sessions of one driver, each with a tool `note` of its own flow role
-- **WHEN** the CLI of the first calls `note`
-- **THEN** the flow gets the call for the first session, and its answer reaches that CLI
-
-#### Scenario: A CLI that has ended
-- **GIVEN** a program left behind by a CLI whose session was closed
-- **WHEN** it calls a tool
-- **THEN** its connection is closed without an answer, and the flow gets no call
-
-### Requirement: REQ-DAEMON-105 Sessions kept on another machine (unit 19)
-
-WHILE the CLI of a session runs on another machine than this, the daemon SHALL copy the files that CLI keeps the session in to the run's sessions on this machine, through the coganchor controller alone.
-
-#### Scenario: A log of lines
-- **GIVEN** a CLI on another machine that appends lines to its session's log
-- **WHEN** its turn goes on
-- **THEN** the copy here grows by whole lines before the turn ends
-
-#### Scenario: A database
-- **GIVEN** a CLI that keeps its session in a database
-- **WHEN** that CLI ends
-- **THEN** the copy here is that database, copied whole
-
-#### Scenario: A link in the way
-- **GIVEN** a CLI that put a symbolic link in the place of its log or of a directory on the way to it from its home
-- **WHEN** the daemon copies
-- **THEN** nothing is read through that link
-
-#### Scenario: The machine is gone
-- **GIVEN** a machine that cannot be reached any more
-- **WHEN** the daemon copies
-- **THEN** the epic's `host.log` says so once, and no turn fails for it
 
 ### Requirement: REQ-DAEMON-106 Packages that are not the lock file's (unit 17)
 

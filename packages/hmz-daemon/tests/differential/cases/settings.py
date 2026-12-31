@@ -41,12 +41,12 @@ def machines(on: Side) -> None:
     client.call("machines.list")
 
 
-OLD = """\
-[runtimes.ssh.lab]  # the lab
+SAVED = """\
+[machines.ssh.lab]  # the lab
 host = "lab.example"
 fallback = ["ssh:gpu"]
 
-[runtimes.docker.box]
+[machines.docker.box]
 endpoint = "ssh://box"
 
 [machines.ssh.gpu]
@@ -57,8 +57,8 @@ auto = true
 
 @case()
 def runtimes(on: Side) -> None:
-    """Machines under their earlier name, in the file and in the methods."""
-    on.settings(OLD)
+    """Machines by the methods of their earlier name."""
+    on.settings(SAVED)
     client = on.start()
     client.call("runtimes.list")
     client.call("machines.list")

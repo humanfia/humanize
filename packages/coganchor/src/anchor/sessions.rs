@@ -26,7 +26,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -364,6 +364,8 @@ fn start(
     let shared = Arc::new(Shared {
         reaped: Mutex::new(false),
         done: AtomicBool::new(false),
+        fed: AtomicU64::new(0),
+        said: Mutex::new(Some(0)),
         held: Mutex::new(false),
         reporting: Mutex::new(report.is_some()),
         reported: Condvar::new(),
@@ -375,16 +377,27 @@ fn start(
     // window of: a copy of the master, which neither ends the output nor holds it open, since
     // that ends with the last copy of the slave.
     let mut terminal = None;
-    let (input, outputs): (Option<Input>, Vec<(File, Stream)>) = match master {
+    let (input, outputs): (Option<File>, Vec<(File, Stream)>) = match master {
         Some(master) => {
             let writer = master.try_clone().map_err(|e| abandon(&mut child, &e))?;
             terminal = Some(OwnedFd::from(
                 master.try_clone().map_err(|e| abandon(&mut child, &e))?,
             ));
-            (Some(Box::new(writer)), vec![(master, Stream::Stdout)])
+            (Some(writer), vec![(master, Stream::Stdout)])
         }
         None => {
-            let input = child.stdin.take().map(|pipe| Box::new(pipe) as Input);
+            let input = child
+                .stdin
+                .take()
+                .map(|pipe| File::from(OwnedFd::from(pipe)));
+            if let Some(input) = &input {
+                // This end is this process's alone. The command's own is not changed by it.
+                nix::fcntl::fcntl(
+                    input,
+                    nix::fcntl::FcntlArg::F_SETFL(nix::fcntl::OFlag::O_NONBLOCK),
+                )
+                .map_err(|e| abandon(&mut child, &e.into()))?;
+            }
             let mut outputs = Vec::new();
             if let Some(out) = child.stdout.take() {
                 outputs.push((File::from(OwnedFd::from(out)), Stream::Stdout));
@@ -396,11 +409,19 @@ fn start(
         }
     };
 
-    if let Err(error) = thread::Builder::new()
-        .name(format!("stdin-{id}"))
-        .spawn(move || feed_stdin(input, inbox))
     {
-        return Err(abandon(&mut child, &error));
+        let feeding = Feeding {
+            id,
+            pid,
+            outbox: Arc::clone(&outbox),
+            shared: Arc::clone(&shared),
+        };
+        if let Err(error) = thread::Builder::new()
+            .name(format!("stdin-{id}"))
+            .spawn(move || feed_stdin(input, inbox, feeding))
+        {
+            return Err(abandon(&mut child, &error));
+        }
     }
     if let Some(report) = report {
         let (outbox, shared) = (Arc::clone(&outbox), Arc::clone(&shared));
@@ -441,6 +462,8 @@ fn start(
                 }
                 let _ = stdin.send(None);
                 let reply = finish(&mut child, &shared);
+                let mut said = shared.said.lock().unwrap_or_else(|e| e.into_inner());
+                *said = None;
                 let _ = outbox.send(reply.map_or_else(
                     |error| Frame::error(id, &error),
                     |meta| Frame::reply(id, meta, Vec::new()),
@@ -626,12 +649,64 @@ fn close_fds_on_exec(max_fd: libc::c_int) {
 }
 
 /// Writes the client's stdin to the command until the end of it, then closes the pipe (for
-/// a pty, the master's copy this owns).
-fn feed_stdin(input: Option<Input>, inbox: mpsc::Receiver<Option<Vec<u8>>>) {
-    let Some(mut input) = input else { return };
+/// a pty, the master's copy this owns), saying after each piece how much the pipe took so far
+/// ([`Feeding::say`]).
+fn feed_stdin(mut input: Option<File>, inbox: mpsc::Receiver<Option<Vec<u8>>>, feeding: Feeding) {
+    let mut count = 0;
     while let Ok(Some(data)) = inbox.recv() {
-        if input.write_all(&data).is_err() {
-            break;
+        for piece in data.chunks(CHUNK_SIZE) {
+            input = input.and_then(|mut to| feeding.write(&mut to, piece).is_ok().then_some(to));
+            count += piece.len() as u64;
+            feeding.say(count);
+        }
+    }
+}
+
+/// How often the command is looked at while its pipe has no room, in milliseconds.
+const LOOKING: u8 = 200;
+
+/// What the thread writing a command's stdin says, and where.
+struct Feeding {
+    id: u64,
+    pid: libc::pid_t,
+    outbox: Arc<dyn Outbox>,
+    shared: Arc<Shared>,
+}
+
+impl Feeding {
+    /// Writes all of `piece` to `to`. Once the command has ended, though what it started holds
+    /// the pipe still, all the client sent counts as taken, whatever of it waits here for room.
+    fn write(&self, to: &mut File, mut piece: &[u8]) -> io::Result<()> {
+        use nix::poll::{PollFd, PollFlags, poll};
+        use std::os::fd::AsFd as _;
+
+        while !piece.is_empty() {
+            match to.write(piece) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(count) => piece = &piece[count..],
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    let mut room = [PollFd::new(to.as_fd(), PollFlags::POLLOUT)];
+                    if poll(&mut room, LOOKING) == Ok(0) && self.shared.ended(self.pid) {
+                        self.say(self.shared.fed.load(Ordering::SeqCst));
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    /// Says that the pipe took `count` bytes so far, where more than was said before. Once nobody
+    /// reads it any more, what still comes is dropped, and counts as taken: whoever waits for
+    /// that is to wait no longer.
+    fn say(&self, count: u64) {
+        // What its fence was put up with comes before anything else.
+        self.shared.reported();
+        let mut said = self.shared.said.lock().unwrap_or_else(|e| e.into_inner());
+        if said.is_some_and(|said| said < count) {
+            *said = Some(count);
+            let _ = self.outbox.send(Frame::taken(self.id, count));
         }
     }
 }
@@ -661,13 +736,7 @@ fn said_fenced(id: u64, report: File, outbox: &dyn Outbox, shared: &Shared) {
 /// and it waits there; nor before what its fence was put up with is sent.
 fn pump(id: u64, mut file: File, stream: Stream, outbox: &dyn Outbox, shared: &Shared) {
     let mut buffer = vec![0u8; CHUNK_SIZE];
-    let reporting = shared.reporting.lock().unwrap_or_else(|e| e.into_inner());
-    drop(
-        shared
-            .reported
-            .wait_while(reporting, |reporting| *reporting)
-            .unwrap_or_else(|e| e.into_inner()),
-    );
+    shared.reported();
     loop {
         let held = shared.held.lock().unwrap_or_else(|e| e.into_inner());
         drop(
@@ -714,15 +783,17 @@ fn finish(child: &mut Child, shared: &Shared) -> Result<Meta, RemoteError> {
     })
 }
 
-/// Where the client's stdin goes: the pipe, or a copy of the pty master.
-type Input = Box<dyn Write + Send>;
-
 /// What the session's threads share with its sink.
 struct Shared {
     /// Whether the command has been reaped, its number free for another process.
     reaped: Mutex<bool>,
     /// Whether the closing `RSP` (or `ERR`) has been sent.
     done: AtomicBool,
+    /// How many bytes of stdin the client sent.
+    fed: AtomicU64,
+    /// How many of them were said to be taken, `None` once the closing `RSP` is being sent: held
+    /// while either is.
+    said: Mutex<Option<u64>>,
     /// Whether the client holds the command: its output is not read meanwhile.
     held: Mutex<bool>,
     /// Whether what its fence was put up with is still to be said: its output is not read
@@ -732,6 +803,35 @@ struct Shared {
     reported: Condvar,
     /// Told when the client lets go of it.
     let_go: Condvar,
+}
+
+impl Shared {
+    /// Whether the command itself, `pid`, has ended, whatever it started.
+    fn ended(&self, pid: libc::pid_t) -> bool {
+        // Looked at while its number is not yet another's.
+        let reaped = self.reaped.lock().unwrap_or_else(|e| e.into_inner());
+        if *reaped {
+            return true;
+        }
+        let looking = libc::WEXITED | libc::WNOWAIT | libc::WNOHANG;
+        // SAFETY: `info` is a valid siginfo_t to fill in, which stays zeroed while the command
+        // runs.
+        unsafe {
+            let mut info: libc::siginfo_t = std::mem::zeroed();
+            libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, looking) == 0
+                && info.si_pid() != 0
+        }
+    }
+
+    /// Waits until what the command's fence was put up with is said, or is not to be.
+    fn reported(&self) {
+        let reporting = self.reporting.lock().unwrap_or_else(|e| e.into_inner());
+        drop(
+            self.reported
+                .wait_while(reporting, |reporting| *reporting)
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+    }
 }
 
 /// A running command, as the connection sees it.
@@ -746,6 +846,8 @@ struct ExecSink {
 impl Sink for ExecSink {
     fn feed(&mut self, stream: Stream, body: &[u8]) -> Result<(), RemoteError> {
         if stream == Stream::Stdin {
+            let size = body.len() as u64;
+            self.shared.fed.fetch_add(size, Ordering::SeqCst);
             let _ = self.stdin.send(Some(body.to_vec()));
         }
         Ok(())
@@ -858,7 +960,8 @@ mod tests {
     }
 
     /// Paths taken as they are; a fence that runs its own command instead, said as
-    /// `internal fence` says it (`silent`: one that says nothing and exits 126).
+    /// `internal fence` says it (`silent`: one that says nothing and exits 126, `slow` one
+    /// that takes its time).
     struct Here;
 
     impl Place for Here {
@@ -888,9 +991,10 @@ mod tests {
             }
             // `--fenced-fd=3` comes before its `--`, as it does before `internal fence`'s.
             let script = "case $1 in --fenced-fd=3) [ \"$0\" = silent ] && exit 126; \
+                          [ \"$0\" = slow ] && sleep .5; \
                           printf 'landlock\\n' >&3; exec 3>&-; shift;; esac; \
                           [ \"$1\" = -- ] && shift; echo fenced; exec \"$@\"";
-            let name = if said == "silent" { "silent" } else { "fence" };
+            let name = said.as_str().unwrap_or("fence");
             let mut fenced: Vec<OsString> = vec!["sh".into(), "-c".into(), script.into()];
             fenced.extend([name.into(), "--".into()]);
             fenced.extend(argv.iter().cloned());
@@ -1215,6 +1319,38 @@ mod tests {
             );
         }
         said
+    }
+
+    /// `ExecTaken` counts all of the input, a piece that no one reads any more too, and comes
+    /// after what fenced the command and before how it ended.
+    #[test]
+    fn says_what_its_pipe_took_after_what_fenced_it() {
+        let mut meta = sh("cat");
+        meta.insert("fence".into(), Value::from("slow"));
+        let (sink, out) = run(meta);
+        let mut sink = sink.unwrap();
+        for piece in [&b"hello "[..], b"", b"there"] {
+            sink.feed(Stream::Stdin, piece).unwrap();
+        }
+        sink.end(Stream::Stdin).unwrap();
+        let frames = out.closed(WAIT);
+        assert_eq!(fenced(&frames), ["landlock"]);
+        let taken = frames.iter().filter(|f| f.kind == Kind::Taken);
+        assert_eq!(taken.map(Frame::count).collect::<Vec<_>>(), [6, 11]);
+        reply(&frames);
+
+        let (sink, out) = run(sh("exec </dev/null; echo closed; exec sleep 1"));
+        let mut sink = sink.unwrap();
+        let deadline = Instant::now() + WAIT;
+        while output(&out.frames(), Stream::Stdout).is_empty() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(10));
+        }
+        sink.feed(Stream::Stdin, b"nobody reads it").unwrap();
+        let frames = out.closed(WAIT);
+        let taken = frames.iter().filter(|f| f.kind == Kind::Taken);
+        assert_eq!(taken.map(Frame::count).collect::<Vec<_>>(), [15]);
+        reply(&frames);
     }
 
     #[test]

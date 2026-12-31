@@ -9,7 +9,8 @@ none, builds its own, and fetches nothing.
 An archive is hashed whole before any of it is unpacked, in a directory of its own beside the
 place it is for, and is moved there whole: whoever looks finds all of it or none.
 
-It is done for this machine alone, `local`, so far.
+This does so on this machine, `local`. On another, `programs.sh` beside it does, by the same
+rules, and :mod:`hmz.sdk._internal.reach.elsewhere` runs it.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import platform
 import re
 import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -39,6 +41,9 @@ if TYPE_CHECKING:
     import http.client
     import urllib.request
     from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+
+    from hmz.sdk._internal.reach.elsewhere import Machine
+    from hmz.sdk._internal.reach.routes import Route
 
 __all__ = [
     "MANIFEST",
@@ -60,7 +65,7 @@ _RELEASES: Final = "https://github.com/humanfia/humanize/releases/download"
 _CHECKOUT: Final = "0.0.0"
 
 #: The spellings `platform.machine()` gives for the two architectures there are builds for.
-_MACHINES: Final = {
+MACHINES: Final = {
     "x86_64": "x86_64",
     "amd64": "x86_64",
     "aarch64": "aarch64",
@@ -84,10 +89,13 @@ _MEMBERS: Final = (
 _SILENCE: Final = 30.0
 
 #: How long, in seconds, all of an archive may take to come.
-_PATIENCE: Final = 900.0
+PATIENCE: Final = 900.0
 
 #: How long, in seconds, a program here is given to say its version, which it does at once.
 _SAYING: Final = 10.0
+
+#: Where systemd makes the directory that a login has its `XDG_RUNTIME_DIR` name, by its uid.
+_LOGINS: Final = Path("/run/user")
 
 #: How large an archive may be: several times what one is.
 _LARGEST: Final = 512 << 20
@@ -192,16 +200,49 @@ class Programs:
     """The programs of Humanize on one machine. Constructing it reaches nothing."""
 
     def __init__(self, at: str | Channel = "local") -> None:
-        """Takes the machine: `local`, this one, and no other so far.
+        """Takes the machine.
+
+        Args:
+          at: `local`, this one; the `ssh://` or `wsl` route that leads to it; or a channel of
+            the caller's, through which everything on it is done.
 
         Raises:
-          ValueError: If it is another.
+          ValueError: If it is none of these.
         """
-        if at != "local":
-            raise ValueError("programs are put on `local`, this machine, alone")
+        self._at = at
+        if isinstance(at, str):
+            if at != "local":
+                _route(at)
+        elif not callable(getattr(at, "run", None)):
+            msg = f"{at!r} is no machine to put programs on"
+            raise ValueError(msg)  # noqa: TRY004 -- as every other that is none
+
+    def _elsewhere(self) -> Machine | None:
+        """The machine, where it is not this one."""
+        if self._at == "local":
+            return None
+        from hmz.sdk._internal.reach import elsewhere
+
+        if isinstance(self._at, str):
+            return elsewhere.Machine(elsewhere.Commanded(_route(self._at)), self._at)
+        return elsewhere.Machine(self._at, "the machine")
 
     def probe(self) -> Probed:
-        """What is on the machine; nothing there is changed."""
+        """What is on the machine; nothing there is changed.
+
+        Raises:
+          Unreachable: If it cannot be reached, or did not answer in 60 seconds.
+        """
+        if (there := self._elsewhere()) is not None:
+            found = there.probe()
+            return Probed(
+                system=found.system,
+                arch=found.arch,
+                versions=found.versions,
+                ready=daemon_bin.version() in found.versions,
+                earlier=found.hmz or "",
+                daemon=found.daemon,
+            )
         system, arch = _platform()
         versions = tuple(
             one.name for one in _there() if _runnable(one / daemon_bin.BINARY)
@@ -224,7 +265,8 @@ class Programs:
         """Has the programs of this SDK's release there.
 
         Args:
-          source: Who downloads the archive, which is all the same for this machine.
+          source: Who downloads the archive: `fetch`, the machine; `push`, this one, which
+            sends it; or `auto`, the first that can. All are the same for `local`.
           heard: Called on the calling thread with each step.
 
         Returns:
@@ -233,17 +275,19 @@ class Programs:
         Raises:
           Unfetched: If the archive could not be downloaded, or this SDK is of no release.
           Untrusted: If the archive is not the one of this release.
-          Unsupported: If no build is for the machine, or its directory of this release holds
-            the programs of another platform.
-          Unreachable: If 900 seconds passed.
+          Unsupported: If no build is for the machine, it lacks a program this takes, or its
+            directory of this release holds the programs of another platform.
+          Unreachable: If the machine cannot be reached, or 900 seconds passed.
           ProvisionError: If the programs could not be written there.
           ValueError: If `source` is none of the three.
         """
         if source not in ("auto", "fetch", "push"):
             raise ValueError(f"{source!r} is no source: auto, fetch or push")
         tells = heard or _unheard
+        if (there := self._elsewhere()) is not None:
+            return there.provision(source, tells)
         tells(Progress("probing", 0, 0))
-        of = _release()
+        of = release()
         build = "-".join(_platform())
         if build not in of.sha256:
             raise Unsupported(
@@ -255,9 +299,7 @@ class Programs:
             _links(at)
             return Provisioned(of.version, str(at), "there")
         _is_free(at)
-        name = f"{daemon_bin.BINARY}-{of.version}-{build}.tar.gz"
-        url = f"{_RELEASES}/v{of.version}/{name}"
-        _fetches(url, of.sha256[build], at, tells)
+        _fetches(of.url(build), of.sha256[build], at, tells)
         # Looked for before the links move: a login service may name one of them.
         with contextlib.suppress(ProvisionError):
             used = _used(_started, _serviced)
@@ -272,17 +314,21 @@ class Programs:
 
         This SDK's own is kept first, then those put there last. Those that a running daemon or
         flow runner was started from, or that the login service names, are kept too, and are
-        not counted.
+        not counted; so are, on a machine other than this one, those that
+        `~/.local/bin/hmz-daemon` or `~/.local/bin/hmz-connector` there leads to.
 
         Returns:
           The versions removed.
 
         Raises:
           ValueError: If `keep` is under 1.
+          Unreachable: As of `probe`.
           ProvisionError: If some could not be removed, or what is in use cannot be told.
         """
         if keep < 1:
             raise ValueError(f"keep is at least 1, not {keep}")
+        if (there := self._elsewhere()) is not None:
+            return there.remove(keep)
         used = _used(_started, _serviced)
         ours = daemon_bin.version()
         # By when each was put there, and a stable sort leaves it so.
@@ -296,6 +342,22 @@ class Programs:
                 _links(left[0], lost=True)
 
 
+def _route(at: str) -> Route:
+    """The route to a machine that programs are put on.
+
+    Raises:
+      ValueError: If it is none, or one that leads to a daemon and not to its machine.
+    """
+    from hmz.sdk._internal.reach import dialing, routes
+
+    route = routes.Route.parse(at)
+    if route.kind not in ("ssh", "wsl"):
+        raise ValueError(f"{at} leads to a daemon, and not to a machine to put it on")
+    if route.kind == "ssh":
+        dialing.reachable(route)
+    return route
+
+
 def _unheard(_: Progress) -> None:
     """Lets go of a step nobody asked to be told of."""
 
@@ -303,7 +365,7 @@ def _unheard(_: Progress) -> None:
 # What this SDK is of, and what is here
 
 
-class _Release(NamedTuple):
+class Release(NamedTuple):
     """The release this SDK is of."""
 
     version: str
@@ -311,8 +373,13 @@ class _Release(NamedTuple):
     sha256: Mapping[str, str]
     """What its archive for each machine hashes to, by `<os>-<arch>`."""
 
+    def url(self, build: str) -> str:
+        """Where the archive for a machine is."""
+        name = f"{daemon_bin.BINARY}-{self.version}-{build}.tar.gz"
+        return f"{_RELEASES}/v{self.version}/{name}"
 
-def _release() -> _Release:
+
+def release() -> Release:
     """The release this SDK is of.
 
     Raises:
@@ -334,13 +401,13 @@ def _release() -> _Release:
             f"hmz-sdk {ours} states the programs of {said['version']}, and not its own: "
             "install it again"
         )
-    return _Release(ours, said["sha256"])
+    return Release(ours, said["sha256"])
 
 
 def _platform() -> tuple[str, str]:
     """This machine's system and architecture, as the archives are named where one is for it."""
     machine = platform.machine()
-    return platform.system().lower(), _MACHINES.get(machine.lower(), machine)
+    return platform.system().lower(), MACHINES.get(machine.lower(), machine)
 
 
 def _root() -> Path:
@@ -419,7 +486,7 @@ def _earlier() -> str:
     except (OSError, subprocess.SubprocessError):
         return ""
     said = re.findall(r"(?m)^hmz (\S+)$", ran.stdout.decode(errors="replace"))
-    return said[-1] if said and ran.returncode == 0 else ""
+    return daemon_bin.tagged(said[-1]) if said and ran.returncode == 0 else ""
 
 
 def _running() -> Literal["none", "running", "unknown"]:
@@ -471,13 +538,17 @@ def _started() -> Iterator[Path]:
     """
     # The daemon of a shell without XDG_RUNTIME_DIR keeps its own in the temporary directory.
     temporary = Path(tempfile.gettempdir()) / f"hmz-{os.getuid()}"
+    machines = [places.machine_path(), temporary]
     if sys.platform == "linux" and places.machine_path() == temporary:
-        # As of cron, or of `su`: a login's daemon keeps its own where this shell does not know.
-        raise OSError(
-            "XDG_RUNTIME_DIR names no directory of this user's, and a daemon started where it "
-            "does would not be seen"
-        )
-    for machine in dict.fromkeys((places.machine_path(), temporary)):
+        # As of cron, or of `su`: a login's daemon keeps its own where the login has its files.
+        login = _LOGINS / str(os.getuid())
+        if os.environ.get("XDG_RUNTIME_DIR") or not _is_own(login):
+            raise OSError(
+                "XDG_RUNTIME_DIR names no directory of this user's, and a daemon started where "
+                "it does would not be seen"
+            )
+        machines.append(login / "hmz")
+    for machine in dict.fromkeys(machines):
         try:
             if not places.private_directory(machine):
                 # Another user's, or one another user can write: it says nothing of this one's.
@@ -501,6 +572,15 @@ def _started() -> Iterator[Path]:
                 raise ValueError(f"{record} names no process")
             if (one := _started_from(pid)) is not None:
                 yield one
+
+
+def _is_own(at: Path) -> bool:
+    """Whether there is a directory of this user's."""
+    try:
+        found = at.stat()
+    except OSError:
+        return False
+    return stat.S_ISDIR(found.st_mode) and found.st_uid == os.getuid()
 
 
 def _started_from(pid: int) -> Path | None:
@@ -636,7 +716,76 @@ def _fetches(
     Raises:
       ProvisionError: If any of it fails, with nothing of the attempt left.
     """
-    until = time.monotonic() + _PATIENCE
+
+    def puts(archive: IO[bytes], working: Path) -> None:
+        tells(Progress("unpacking", 0, 0))
+        with _writing(at):
+            archive.seek(0)
+            _unpacks(archive, url, working / at.name)
+
+    def places(working: Path) -> None:
+        with _writing(at):
+            _places(working / at.name, at)
+
+    until = time.monotonic() + PATIENCE
+    _brings(url, sha256, at, until, tells, puts, places)
+
+
+def sends(
+    url: str,
+    sha256: str,
+    until: float,
+    tells: Callable[[Progress], None],
+    does: Callable[[IO[bytes]], None],
+) -> None:
+    """Fetches an archive for another machine, checks it, and has it sent there.
+
+    It is beside the programs of this machine meanwhile.
+
+    Args:
+      url: Where it is.
+      sha256: What it hashes to.
+      until: When, on the monotonic clock, it is given up.
+      tells: Told how much of it came.
+      does: Given it, a file of the system's at its beginning, once it was checked.
+
+    Raises:
+      ProvisionError: If any of it fails, with nothing of the attempt left.
+    """
+
+    def gives(archive: IO[bytes], _: Path) -> None:
+        with _writing(_root()):
+            # Of what this holds back too, for another process to read.
+            archive.flush()
+            archive.seek(0)
+        does(archive)
+
+    _brings(url, sha256, _root(), until, tells, gives)
+
+
+def _brings(
+    url: str,
+    sha256: str,
+    at: Path,
+    until: float,
+    tells: Callable[[Progress], None],
+    does: Callable[[IO[bytes], Path], None],
+    then: Callable[[Path], None] = lambda _: None,
+) -> None:
+    """Fetches an archive and checks it, in a directory gone as this ends.
+
+    Args:
+      url: Where it is.
+      sha256: What it hashes to.
+      at: Where what it holds is to go, for whoever is told that it could not be.
+      until: When, on the monotonic clock, it is given up.
+      tells: Told how much of it came.
+      does: Given it, and that directory, once it was checked.
+      then: Given that directory, once the archive is written and closed without fail.
+
+    Raises:
+      ProvisionError: If any of it fails.
+    """
     tells(Progress("fetching", 0, 0))
     with _coming(url, until):
         answer = _opened(url)
@@ -666,12 +815,8 @@ def _fetches(
                         f"{url} is not the archive this hmz-sdk was released with: its "
                         f"SHA-256 is {hashed.hexdigest()}, and not {sha256}"
                     )
-                tells(Progress("unpacking", 0, 0))
-                with _writing(at):
-                    archive.seek(0)
-                    _unpacks(archive, url, working / at.name)
-            with _writing(at):
-                _places(working / at.name, at)
+                does(archive, working)
+            then(working)
 
         _beside(at, takes)
 
@@ -722,7 +867,7 @@ def _coming(url: str, until: float) -> Generator[None]:
     else:
         failed = None
     if time.monotonic() > until:
-        raise Unreachable(f"{url} did not come in {_PATIENCE:.0f} seconds") from failed
+        raise Unreachable(f"{url} did not come in {PATIENCE:.0f} seconds") from failed
     if failed is not None:
         raise Unfetched(_unfetched(url, _told(failed))) from failed
 

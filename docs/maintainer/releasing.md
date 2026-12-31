@@ -84,9 +84,7 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
    the latest when no published stable release is newer.
 7. **publish to PyPI (hmz)** (environment `pypi`): `hmz`, by the same steps as the others. It is
    last because an installed `hmz` fetches its programs from the GitHub release, which is to be there
-   by then. The installed apps are offered the version when the release comes out, a few minutes
-   before that: until this has run, the Windows app cannot install `hmz` of that version in WSL, and
-   it is enough to try again.
+   by then.
 
 The `Release Tag Creation` ruleset blocks creating `v*` tags for everyone except the
 `humanfia-release` GitHub App, and the `Release Tags` ruleset blocks updating or deleting any `v*`
@@ -245,8 +243,9 @@ Unpacked into `${XDG_DATA_HOME}/hmz/programs/X.Y.Z/`, it is what an installed `h
 { "version": "0.6.0-beta.1", "sha256": { "linux-x86_64": "<hex>", "linux-aarch64": "<hex>", "darwin-x86_64": "<hex>", "darwin-aarch64": "<hex>" } }
 ```
 
-What `hmz` holds an archive to so comes from PyPI, and not from where the archive does. A checkout has
-no such file.
+What `hmz` holds an archive to so comes from PyPI, and not from where the archive does. The desktop app
+is built with the same file, once the archives are, and holds them to it wherever it puts them. A
+checkout has no such file.
 
 A Linux program is static, so that one archive runs on every distribution. It is linked with the Zig
 `publish.yml` pins: from 0.16 on, Zig puts an allocator of its own in the place of musl's, which gives

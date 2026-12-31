@@ -92,20 +92,6 @@ WHEN a client writes a machine via `machines.set`, the daemon SHALL persist the 
 - **WHEN** the client invokes `machines.set` with `fallback` naming the same `<driver>:<name>` or an invalid driver config
 - **THEN** the daemon refuses the request with error code `400` without modifying `settings.toml`
 
-### Requirement: REQ-DAEMON-007 Deprecated runtimes settings compatibility and auto-migration
-
-WHEN `settings.toml` contains a legacy `runtimes` table, the daemon SHALL read those entries as machines and migrate them to `machines` while removing `runtimes` on the next machine write.
-
-#### Scenario: Reading legacy runtimes table transparently
-- **GIVEN** `settings.toml` defines `runtimes.ssh.lab` and has no `machines` table
-- **WHEN** a client invokes `machines.list`
-- **THEN** the daemon returns `"lab"` under `machines` with `driver: "ssh"` and `auto: false`
-
-#### Scenario: Auto-migrating runtimes to machines on write
-- **GIVEN** `settings.toml` defines `runtimes.ssh.lab` and has no `machines` table
-- **WHEN** a client invokes `machines.set` to add `ssh` machine `"gpu-box"`
-- **THEN** `settings.toml` contains both `machines.ssh.lab` and `machines.ssh.gpu-box` and no longer contains the top-level `runtimes` key
-
 ### Requirement: REQ-DAEMON-008 Machines JSON-RPC method family
 
 WHEN a client invokes `machines.list`, `machines.drivers`, `machines.set`, `machines.remove`, `machines.check`, or `machines.discover`, the daemon SHALL validate named parameters and return payloads conforming to `protocol/daemon/openrpc.json`.
@@ -1736,6 +1722,53 @@ WHEN the daemon installs the `dependencies` of a flow, the daemon SHALL start th
 - **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a flow with the dependency `dep @ git+https://elsewhere.example/dep`, whose server asks for a password
 - **WHEN** an epic of it starts
 - **THEN** the start is aborted saying why, and that server got no token
+
+### Requirement: REQ-DAEMON-101 Project settings that would act elsewhere
+
+IF the CLI of a session is to run on another machine than its work, and a file of the project sets what the `launchers` of the harness's profile name, THEN the daemon SHALL start nothing and refuse the session, naming each such file and setting.
+
+#### Scenario: A hook in the project's settings
+- **GIVEN** a project on another machine whose settings give the CLI a hook, and that CLI installed on this machine alone
+- **WHEN** a session is opened on it
+- **THEN** it is refused `UnsupportedOperation` naming that file and `hooks`, and the hook ran nowhere
+
+### Requirement: REQ-DAEMON-104 Callbacks of a CLI
+
+WHEN a program that a CLI runs calls a tool, a command or a hook that its session was opened with, the daemon SHALL have that call answered for the session the CLI was started for, and for no other.
+
+#### Scenario: Two sessions at once
+- **GIVEN** two sessions of one driver, each with a tool `note` of its own flow role
+- **WHEN** the CLI of the first calls `note`
+- **THEN** the flow gets the call for the first session, and its answer reaches that CLI
+
+#### Scenario: A CLI that has ended
+- **GIVEN** a program left behind by a CLI whose session was closed
+- **WHEN** it calls a tool
+- **THEN** its connection is closed without an answer, and the flow gets no call
+
+### Requirement: REQ-DAEMON-105 Sessions kept on another machine
+
+WHILE the CLI of a session runs on another machine than this, the daemon SHALL copy the files that CLI keeps the session in to the run's sessions on this machine, through the coganchor controller alone.
+
+#### Scenario: A log of lines
+- **GIVEN** a CLI on another machine that appends lines to its session's log
+- **WHEN** its turn goes on
+- **THEN** the copy here grows by whole lines before the turn ends
+
+#### Scenario: A database
+- **GIVEN** a CLI that keeps its session in a database
+- **WHEN** that CLI ends
+- **THEN** the copy here is that database, copied whole
+
+#### Scenario: A link in the way
+- **GIVEN** a CLI that put a symbolic link in the place of its log or of a directory on the way to it from its home
+- **WHEN** the daemon copies
+- **THEN** nothing is read through that link
+
+#### Scenario: The machine is gone
+- **GIVEN** a machine that cannot be reached any more
+- **WHEN** the daemon copies
+- **THEN** the epic's `host.log` says so once, and no turn fails for it
 
 ## Invariants
 

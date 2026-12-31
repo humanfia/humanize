@@ -33,8 +33,8 @@ needs. It ships no flow of its own.
 Humanize Desktop is the page of `hmz-web` in a window of its own. Download it from the
 [latest release](https://github.com/humanfia/humanize/releases/latest):
 `humanize-<version>-macos-universal.dmg` on macOS, where you install Humanize CLI as below
-too, or `humanize-<version>-windows-x64-setup.exe` on Windows, where the app installs `hmz`
-itself, in WSL 2 (`wsl --install`).
+too, or `humanize-<version>-windows-x64-setup.exe` on Windows, where the app puts the daemon's
+programs in WSL 2 (`wsl --install`) itself, and you install Humanize CLI there as below.
 [Install and update](https://humanfia.ai/humanize/user/install) says how to open it the
 first time.
 

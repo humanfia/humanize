@@ -13,13 +13,13 @@ Humanize Desktop runs the `hmz-web` page in its own window on macOS and Windows.
 
 The app bundles the page from its release. It runs no `hmz-web` server and holds no epics itself.
 
-![Humanize Desktop reaches the Local daemon by running hmz connector stdio, and daemons on other machines over ssh, wsl, tcp or p2p; quitting the app leaves the daemons and their epics running](/diagrams/user-desktop-1.svg)
+![Humanize Desktop reaches the Local daemon by running hmz-connector stdio, and daemons on other machines over ssh, wsl, tcp or p2p; quitting the app leaves the daemons and their epics running](/diagrams/user-desktop-1.svg)
 
-**Local** is this machine's daemon. The app connects to it by running `hmz connector stdio`, which starts the daemon if needed. On macOS, it uses the `hmz` from your login shell. On Windows, it uses the `hmz` installed in the default WSL distribution.
+**Local** is this machine's daemon. The app connects to it by running `hmz-connector stdio`, which starts the daemon if needed. That is one of [the daemon's programs](install.md#programs), which the app puts on your machine itself, in its own version: on a Mac when it first connects, on Windows in the default WSL distribution as it starts. An `hmz` you installed stays as it is, and a daemon that is running goes on.
 
-The app connects to daemons on other machines without `hmz-web` in between: over ssh or wsl directly, and over `tcp` or `p2p` by running `hmz connector stdio --route` with the secret you typed for that daemon. See [Connect to other machines](daemons.md).
+The app connects to daemons on other machines without `hmz-web` in between: over ssh or wsl directly, and over `tcp` or `p2p` by running `hmz-connector stdio --route` with the secret you typed for that daemon. See [Connect to other machines](daemons.md).
 
-When an SSH machine has no `hmz`, the app installs nothing there until you agree. It asks `hmz is not installed on <name>. Install it?`: **Install** installs `hmz` on that machine and connects; **Not now** leaves the machine untouched and the daemon `failed` until you click **Connect** again. A machine that has another release of `hmz` is not asked about.
+When an SSH machine does not have the programs of the app's version, the app installs nothing there until you agree. Where the machine has nothing of Humanize, it asks `hmz is not installed on <name>. Install it?`: **Install** puts the programs there and connects, and **Not now** leaves the machine untouched and the daemon `failed` until you click **Connect** again. Where another release is there, it says which, and asks whether to install this one beside it: that release stays either way, **Not now** connects through it, and the app does not ask about the machine again until you restart it. The same goes for an `hmz` of the app's own version that has not fetched its programs yet: **Install** puts them there, and after **Not now** that `hmz` has to fetch them itself. Of an `hmz` too old to be reached it says that, and **Not now** leaves the daemon `failed`.
 
 On Windows, the app reaches an SSH daemon with the `ssh` inside the default WSL distribution. The **Host** list under **Settings → Daemons → New daemon** comes from WSL's `~/.ssh/config`, and keys, `known_hosts`, and any **Identity file** are WSL paths; the app does not read `%UserProfile%\.ssh`.
 
@@ -110,11 +110,9 @@ On Windows, epics run in WSL. After you quit the app, WSL may shut down an idle 
 
 ## Start the app
 
-The window opens showing `Starting`. On macOS, the page loads right away.
+The window opens showing `Starting`. On macOS, the page loads right away, and the first connection to Local fetches the daemon's programs where they are not there yet.
 
-On Windows, the app checks the default WSL distribution for a matching `hmz` version and installs or updates it if needed. The window shows `Installing Humanize CLI` or `Updating Humanize CLI`, the current step (`Getting uv`, `Getting Python`, `Installing hmz`, `Getting hmz-daemon`), and the latest line of installer output before opening the page.
-
-![The launch window on Windows: Starting, then Installing Humanize CLI with a progress bar through Getting uv, Getting Python and Installing hmz](/shots/user-desktop-install.svg)
+On Windows, the app checks the default WSL distribution for the programs of its own version and puts them there where they are missing. The window shows `Installing Humanize` and how far that is, such as `Fetching hmz 0.6.0`, before opening the page. It installs neither `hmz` nor Python in WSL: see [what flows and drivers need](install.md#flows-need-python).
 
 ## Troubleshooting {#troubleshooting}
 
@@ -125,25 +123,18 @@ Every error screen includes a **Documentation** button that opens this page.
 | Heading | Cause | Fix |
 | --- | --- | --- |
 | `WSL missing` | WSL or a Linux distribution is not installed, or WSL did not start within 60 seconds. | Run `wsl --install` in PowerShell, then click **Retry**. |
-| `Install failed` or `Update failed` | The installation failed, or the programs of `hmz` could not be downloaded. The window shows the last 12 lines of output. | Check your connection and click **Retry**. If the window says uv finds no `hmz` of that version, retry in a few minutes. If a compatible `hmz` is already installed, click **Continue** to use it. |
-| `Update waiting` | Epics are running in an older, incompatible `hmz`. | Wait for the epics to finish so the app can update, or click **Update now** to update immediately (this may stop them). |
-| `Not found` | The app installs no `hmz` (a development build, or its `config.json` names one) and found none to run in WSL. | Install `hmz` in WSL, or set `hmz` in the app's `config.json` to one that exists, then click **Retry**. |
+| `Install failed` | The daemon's programs could not be put in WSL. The window shows why. | Check your connection and click **Retry**. If another release of Humanize is in WSL already, click **Continue** to use it. |
+| `Not found` | A development build installs nothing, and found no `hmz-connector` and no `hmz` to run in WSL. | Install [the daemon's programs](install.md#programs) in WSL, or set `hmz` in the app's `config.json` to one that exists, then click **Retry**. |
 
 ![The launch window saying WSL missing, with the installer's reason and the buttons Retry and Documentation](/shots/user-desktop-wsl-missing.svg)
 
-![The launch window saying Update failed, with what the installer said and the buttons Retry, Continue and Documentation](/shots/user-desktop-update-failed.svg)
-
-![The launch window saying Update waiting, with the buttons Update now and Documentation](/shots/user-desktop-update-waiting.svg)
-
-![The launch window saying Not found, with the buttons Retry and Documentation](/shots/user-desktop-not-found.svg)
-
 ### Local cannot be reached on macOS
 
-On macOS, the app does not install `hmz`. If your login shell cannot find `hmz`, the page opens and shows `hmz is not installed on this machine.` under Local. [Install the CLI](install.md), then quit the app and open it again.
+The app puts the daemon's programs in `~/.local/share/hmz/programs` when it first connects to Local. Where it cannot fetch them, Local is `failed` and says why, such as that GitHub cannot be reached. Check the connection, or [put the programs there yourself](install.md#offline), then click **Connect**.
 
 ### Read the log
 
-Open `Humanize Desktop.log` to see connection events, installer output, and update checks. The log contains no secrets and resets when it exceeds 40,000 bytes.
+Open `Humanize Desktop.log` to see connection events, installs, and update checks. The log contains no secrets and resets when it exceeds 40,000 bytes.
 
 macOS:
 
@@ -157,9 +148,9 @@ Windows (PowerShell):
 notepad "$env:LOCALAPPDATA\ai.humanfia.hmz\logs\Humanize Desktop.log"
 ```
 
-### Use a custom `hmz` binary
+### Use a custom `hmz` binary {#use-a-custom-hmz-binary}
 
-Name a specific `hmz` binary for Local as the key `hmz` of `config.json` in the app's data directory. The app then skips looking for or installing any other `hmz`. On Windows, provide a path inside WSL. Quit the app, write the file, then open the app again.
+Name an `hmz-connector`, or an `hmz`, for Local as the key `hmz` of `config.json` in the app's data directory. The app then runs that one, looks for no other, and installs nothing for Local. On Windows, provide a path inside WSL. Quit the app, write the file, then open the app again.
 
 macOS:
 

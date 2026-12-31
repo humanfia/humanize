@@ -5,7 +5,7 @@ by how it is reached, of one env driver: an ssh host, a docker daemon, a docker 
 Mac's Apple containers, the Slurm cluster this machine submits to, or a machine of any driver
 found as a package. A flow's environment is put on one when an `-e` names it, and moved down
 the runtimes it falls back to where it cannot be held there. One entry per runtime, under
-`runtimes: <driver>: <name>:` in Humanize's settings, beside everything else `/settings` sets:
+`machines.<driver>.<name>` in Humanize's settings, beside everything else `/settings` sets:
 its driver's config, as that driver's `Config` reads it, with Humanize's own `workdir` and
 `fallback` beside it -- the same table for every driver.
 
@@ -317,7 +317,7 @@ def write(runtime: Runtime) -> Runtime:
     entry = runtime.entry()
 
     def change(held: dict[str, Any]) -> None:
-        target = settings.migrate_machines(held)
+        target = _making(held, settings.MACHINES)
         _making(target, runtime.driver)[runtime.name] = entry
 
     settings.changes(change)
@@ -338,8 +338,7 @@ def remove(driver: str, name: str) -> bool:
     found: list[bool] = []
 
     def change(held: dict[str, Any]) -> None:
-        target = settings.migrate_machines(held)
-        kept = target.get(driver)
+        kept = _making(held, settings.MACHINES).get(driver)
         if isinstance(kept, dict):
             found.append(name in kept)
             cast("dict[str, Any]", kept).pop(name, None)

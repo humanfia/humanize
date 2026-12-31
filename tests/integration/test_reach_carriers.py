@@ -151,10 +151,11 @@ def test_ssh_reaches_connect_stdio_spliced_to_the_daemon_there(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unix_echo: Path, shell: str | None
 ) -> None:
     host = doubles_ssh.faked(tmp_path, monkeypatch, shell=shell)
-    # The `hmz` there is `hmz daemon connect --stdio` as `hmz.reach` makes it: its standard
+    # The `hmz-connector` there is `hmz-connector stdio` as `hmz.reach` makes it: its standard
     # streams spliced to the socket of the daemon of that machine once it has said the sync
     # line, after what a shell there printed first.
-    there = host.home / ".local" / "bin" / "hmz"
+    host.installs(None)
+    there = host.home / ".local" / "bin" / "hmz-connector"
     login_check = ""
     if shell == "tcsh":
         (host.home / ".cshrc").write_text(
@@ -164,13 +165,13 @@ def test_ssh_reaches_connect_stdio_spliced_to_the_daemon_there(
             'echo "login banner"\nsetenv LOGIN_READ "$RC_READ"\n'
             'set path = ( "$HOME/login-bin" $path )\n'
         )
-        there.unlink()
-        there = host.home / "login-bin" / "hmz"
+        there = host.home / "login-bin" / "hmz-connector"
         there.parent.mkdir()
         login_check = '[ "$LOGIN_READ" = yes ] || exit 65\n'
     there.write_text(
         f"#!/bin/sh\n"
-        f'[ "$*" = "connector stdio" ] || exit 64\n'
+        f'[ "$*" != --version ] || {{ echo hmz-connector 0.0.1; exit; }}\n'
+        f'[ "$*" = stdio ] || exit 64\n'
         f"{login_check}"
         f"echo 'Welcome to box'\n"
         f"exec {sys.executable} -c "

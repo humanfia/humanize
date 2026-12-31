@@ -1,7 +1,7 @@
 """The daemon of another machine, reached over its routes as `Remotes` reaches it.
 
 Over `ssh`, the other machine is this one under a home of its own, reached by the
-stand-in `ssh` of `doubles_ssh`, whose `hmz daemon connect --stdio` starts that home's daemon
+stand-in `ssh` of `doubles_ssh`, whose `hmz-connector stdio` starts that home's daemon
 as the real one would start the one installed there. Over `tcp`, it is `hmz daemon serve`
 under a home of its own, listening on loopback, reached with a secret made in that home.
 """
@@ -54,7 +54,7 @@ _OTHER = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
 def host(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> Iterator[Host]:
-    """The other machine, written down as `box`, with this version of `hmz`."""
+    """The other machine, written down as `box`, with this version's programs."""
     found = faked(tmp_path, monkeypatch, shell=getattr(request, "param", None))
     written(
         {
@@ -63,7 +63,7 @@ def host(
         }
     )
     yield found
-    # The daemon `hmz daemon connect --stdio` started there, which outlives its client.
+    # The daemon `hmz-connector stdio` started there, which outlives its client.
     pid = where.held(found.tmp / f"hmz-{os.getuid()}").get("pid")
     if isinstance(pid, int):
         with contextlib.suppress(OSError):
@@ -110,7 +110,7 @@ def test_a_daemon_over_ssh_is_reached_and_attached(host: Host) -> None:
         client.call("hosts.stop", {"workspace": str(project)})
         told = host.told()
         assert any("Compression=yes" in one for one in told[-1])
-        assert "hmz connector stdio" in told[-1][-1]
+        assert host.ran()[-1] == ["connect", version("hmz-sdk")]
         pids = host.pids()
     finally:
         remotes.close()
@@ -149,34 +149,110 @@ def test_a_daemon_that_cannot_be_started_there_says_why(host: Host) -> None:
 
 
 @pytest.mark.parametrize("host", [None, "tcsh"], ids=["sh", "tcsh"], indirect=True)
-def test_another_version_there_is_replaced_with_this_one(host: Host) -> None:
+def test_programs_of_another_release_there_are_joined_by_this_one_s(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-SDK-015: beside them, and unasked."""
     host.installs("1.0.0")
-    remotes = Remotes(version="1.2.3")
+    host.releases(monkeypatch, "1.2.3")
+    remotes = Remotes(install=None)
+    seen: set[str] = set()
     try:
         remotes.connect("box")
-        said = _stands(remotes, "box", "up", "failed")
-        assert said["state"] == "up", said
-        assert host.installed().split() == [
-            "tool",
-            "install",
-            "--force",
-            "--python",
-            ">=3.13",
-            "hmz==1.2.3",
-        ]
+        while (said := remotes.state("box"))["state"] not in ("up", "failed"):
+            seen.add(said["state"])
+            time.sleep(0.01)
+        assert (said["state"], said["detail"]) == ("up", "")
+        assert "asking" not in seen
+        assert host.held() == ["1.0.0", "1.2.3"]
+        (fetched,) = host.fetched()
+        assert "/v1.2.3/hmz-daemon-1.2.3-" in fetched
+        assert host.ran()[-1] == ["connect", "1.2.3"]
     finally:
         remotes.close()
 
 
-def test_one_running_epics_there_is_left_alone(host: Host) -> None:
-    host.installs("1.0.0")
-    host.runs_epics()
-    remotes = Remotes(version="1.2.3")
+def test_a_newer_release_there_is_not_taken_back(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-SDK-015: it stays, beside this one's."""
+    host.installs("2.0.0")
+    host.releases(monkeypatch, "1.2.3")
+    remotes = Remotes()
+    try:
+        remotes.connect("box")
+        assert _stands(remotes, "box", "up", "failed")["state"] == "up"
+        assert host.held() == ["1.2.3", "2.0.0"]
+    finally:
+        remotes.close()
+
+
+@pytest.mark.parametrize("host", [None, "tcsh"], ids=["sh", "tcsh"], indirect=True)
+def test_an_hmz_of_an_earlier_release_is_joined_by_the_programs(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-SDK-015."""
+    host.has_hmz("0.5.1")
+    host.releases(monkeypatch, "1.2.3")
+    remotes = Remotes()
     try:
         remotes.connect("box")
         said = _stands(remotes, "box", "up", "failed")
-        assert "hmz 1.0.0 there holds running epics; hmz 1.2.3 waits" in said["detail"]
-        assert not host.installed()
+        assert (said["state"], said["detail"]) == ("up", "")
+        assert host.held() == ["1.2.3"]
+    finally:
+        remotes.close()
+
+
+def test_an_hmz_of_an_earlier_release_carries_where_nothing_is_put_there(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-SDK-013: `hmz connector stdio`, and `standing` names its version."""
+    host.has_hmz("0.5.1")
+    host.releases(monkeypatch, "1.2.3")
+    remotes = Remotes(replace=False)
+    try:
+        remotes.connect("box")
+        said = _stands(remotes, "box", "up", "failed")
+        assert said["state"] == "up", said
+        assert said["detail"] == "hmz 0.5.1 is there, not replaced with hmz 1.2.3"
+        assert (host.held(), host.fetched()) == ([], [])
+    finally:
+        remotes.close()
+
+
+def test_a_daemon_that_runs_there_is_let_be(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-SDK-015: with the programs it was started from, whatever comes beside them."""
+    host.installs("1.0.0")
+    host.runs_epics()
+    host.releases(monkeypatch, "1.2.3")
+    remotes = Remotes()
+    try:
+        remotes.connect("box")
+        assert _stands(remotes, "box", "up", "failed")["state"] == "up"
+        assert host.held() == ["1.0.0", "1.2.3"]
+    finally:
+        remotes.close()
+
+
+def test_an_update_that_fails_leaves_the_earlier_one_to_carry(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-SDK-013: and `standing` says why."""
+    host.installs("1.0.0")
+    host.releases(monkeypatch, "1.2.3")
+    host.cannot_fetch(monkeypatch)
+    remotes = Remotes()
+    try:
+        remotes.connect("box")
+        said = _stands(remotes, "box", "up", "failed")
+        assert said["state"] == "up", said
+        assert said["detail"].startswith(
+            "hmz 1.0.0 is there: hmz 1.2.3 could not be put there: "
+        )
+        assert host.held() == ["1.0.0"]
     finally:
         remotes.close()
 
@@ -187,9 +263,13 @@ MISSING = "hmz is not installed on box."
 QUIET = 3.5
 
 
-def test_none_there_is_not_installed_with_nobody_to_ask(host: Host) -> None:
+def test_none_there_is_not_installed_with_nobody_to_ask(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-SDK-014."""
     host.installs(None)
-    remotes = Remotes(version="1.2.3")
+    host.releases(monkeypatch, "1.2.3")
+    remotes = Remotes()
     try:
         remotes.connect("box")
         said = _stands(remotes, "box", "failed")
@@ -198,7 +278,7 @@ def test_none_there_is_not_installed_with_nobody_to_ask(host: Host) -> None:
         time.sleep(QUIET)
         assert len(host.pids()) == probed
         assert remotes.state("box") == said
-        assert not host.installed()
+        assert (host.held(), host.fetched()) == ([], [])
 
         remotes.connect("box")
         ending = time.monotonic() + PATIENCE
@@ -210,9 +290,12 @@ def test_none_there_is_not_installed_with_nobody_to_ask(host: Host) -> None:
         remotes.close()
 
 
-def test_none_there_is_installed_unasked_where_that_was_said(host: Host) -> None:
+def test_none_there_is_installed_unasked_where_that_was_said(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
     host.installs(None)
-    remotes = Remotes(version="1.2.3", install=True)
+    host.releases(monkeypatch, "1.2.3")
+    remotes = Remotes(install=True)
     seen: set[str] = set()
     try:
         remotes.connect("box")
@@ -221,19 +304,23 @@ def test_none_there_is_installed_unasked_where_that_was_said(host: Host) -> None
             time.sleep(0.01)
         assert said["state"] == "up", said
         assert "asking" not in seen
-        assert host.installed().split()[-1] == "hmz==1.2.3"
+        assert host.held() == ["1.2.3"]
     finally:
         remotes.close()
 
 
-def test_none_there_is_asked_about_and_installed_on_yes(host: Host) -> None:
+def test_none_there_is_asked_about_and_installed_on_yes(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-SDK-014."""
     host.installs(None)
-    remotes = Remotes(version="1.2.3", install=None)
+    host.releases(monkeypatch, "1.2.3")
+    remotes = Remotes(install=None)
     try:
         remotes.connect("box")
         said = _stands(remotes, "box", "asking", "up", "failed")
         assert said == {"state": "asking", "detail": MISSING, "version": ""}
-        assert not host.installed()
+        assert (host.held(), host.fetched()) == ([], [])
         began = time.monotonic()
         with pytest.raises(Unreached, match="hmz is not installed on box") as unreached:
             remotes.client("box")
@@ -244,18 +331,18 @@ def test_none_there_is_asked_about_and_installed_on_yes(host: Host) -> None:
 
         assert remotes.answer("box", True)["state"] != "asking"
         assert _stands(remotes, "box", "up", "failed")["state"] == "up"
-        assert host.installed().split()[-1] == "hmz==1.2.3"
+        assert host.held() == ["1.2.3"]
 
         # None there again: the yes is remembered, and it is installed unasked.
         host.installs(None)
         os.kill(host.pids()[-1], signal.SIGTERM)
         seen: set[str] = set()
         ending = time.monotonic() + PATIENCE
-        while len(host.installed().splitlines()) < 2:
+        while len(host.fetched()) < 2:
             seen.add(remotes.state("box")["state"])
             assert time.monotonic() < ending, (
                 f"timed out waiting for reinstall: state={remotes.state('box')}, "
-                f"seen={seen}, pids={host.pids()}, installed={host.installed()!r}"
+                f"seen={seen}, pids={host.pids()}, fetched={host.fetched()!r}"
             )
             time.sleep(0.01)
         assert "asking" not in seen
@@ -264,9 +351,12 @@ def test_none_there_is_asked_about_and_installed_on_yes(host: Host) -> None:
         remotes.close()
 
 
-def test_a_no_fails_it_until_it_is_connected_again(host: Host) -> None:
+def test_a_no_fails_it_until_it_is_connected_again(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
     host.installs(None)
-    remotes = Remotes(version="1.2.3", install=None)
+    host.releases(monkeypatch, "1.2.3")
+    remotes = Remotes(install=None)
     try:
         remotes.connect("box")
         _stands(remotes, "box", "asking")
@@ -280,7 +370,7 @@ def test_a_no_fails_it_until_it_is_connected_again(host: Host) -> None:
         time.sleep(QUIET)
         assert len(host.pids()) == probed
         assert remotes.state("box") == said
-        assert not host.installed()
+        assert (host.held(), host.fetched()) == ([], [])
 
         # A no is not remembered.
         assert remotes.connect("box")["state"] in ("failed", "connecting", "asking")
@@ -289,9 +379,12 @@ def test_a_no_fails_it_until_it_is_connected_again(host: Host) -> None:
         remotes.close()
 
 
-def test_a_yes_is_not_kept_once_the_routes_it_was_said_of_change(host: Host) -> None:
+def test_a_yes_is_not_kept_once_the_routes_it_was_said_of_change(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
     host.installs(None)
-    remotes = Remotes(version="1.2.3", install=None)
+    host.releases(monkeypatch, "1.2.3")
+    remotes = Remotes(install=None)
     try:
         remotes.connect("box")
         _stands(remotes, "box", "asking")
@@ -304,47 +397,41 @@ def test_a_yes_is_not_kept_once_the_routes_it_was_said_of_change(host: Host) -> 
         written({"name": "box", "routes": ["ssh://other@box.example"]})
         remotes.connect("box")
         assert _stands(remotes, "box", "asking", "failed")["state"] == "asking"
-        assert len(host.installed().splitlines()) == 1
+        assert len(host.fetched()) == 1
         remotes.answer("box", False)
         assert _stands(remotes, "box", "failed")["detail"] == MISSING
-        assert len(host.installed().splitlines()) == 1
+        assert len(host.fetched()) == 1
     finally:
         remotes.close()
 
 
-def test_a_development_build_installs_nothing_unasked(host: Host) -> None:
+def test_a_checkout_has_nothing_to_put_there(host: Host) -> None:
+    """REQ-SDK-015: it is of no release, and says so to whoever asked it to."""
     host.installs(None)
-    remotes = Remotes(version="0.0.0")
-    try:
-        remotes.connect("box")
-        said = _stands(remotes, "box", "failed")
-        assert said["detail"] == MISSING
-        assert not host.installed()
-    finally:
-        remotes.close()
-
-
-def test_a_development_build_installs_the_latest_release(host: Host) -> None:
-    host.installs(None)
-    remotes = Remotes(version="0.0.0", install=True)
+    remotes = Remotes(install=True)
     try:
         remotes.connect("box")
         said = _stands(remotes, "box", "up", "failed")
-        assert said["state"] == "up", said
-        assert host.installed().split()[-1] == "hmz"
-        assert (host.home / ".hmz-version").read_text() == "9.9.9"
+        assert said["state"] == "failed"
+        assert "hmz-sdk is run from its source" in said["detail"]
+        assert (host.held(), host.fetched()) == ([], [])
     finally:
         remotes.close()
 
 
-def test_a_development_build_says_why_none_was_installed(host: Host) -> None:
+def test_programs_that_cannot_be_had_say_why(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
     host.installs(None)
-    host.cannot_install("error: No solution found")
-    remotes = Remotes(version="0.0.0", install=True)
+    host.releases(monkeypatch, "1.2.3")
+    host.cannot_fetch(monkeypatch)
+    remotes = Remotes(install=True)
     try:
         remotes.connect("box")
-        said = _stands(remotes, "box", "failed")
-        assert said["detail"] == "error: No solution found"
+        said = _stands(remotes, "box", "up", "failed")
+        assert said["state"] == "failed"
+        assert "hmz-daemon-1.2.3-" in said["detail"]
+        assert host.held() == []
     finally:
         remotes.close()
 
@@ -352,39 +439,23 @@ def test_a_development_build_says_why_none_was_installed(host: Host) -> None:
 def test_a_release_there_with_no_daemon_command_is_said_to_be_too_old(
     host: Host,
 ) -> None:
-    host.installs("0.2.2")
-    host.predates_daemons()
-    remotes = Remotes(version="0.0.0", install=True)
+    host.has_hmz("0.2.2", connects=False)
+    remotes = Remotes(install=True)
     try:
         remotes.connect("box")
         said = _stands(remotes, "box", "failed")
         assert said["detail"] == (
             "hmz 0.2.2 on box is too old to be reached: it has no daemon command."
         )
-        assert not host.installed()
+        assert (host.held(), host.fetched()) == ([], [])
     finally:
         remotes.close()
 
 
-def test_a_latest_release_with_no_daemon_command_is_removed_again(host: Host) -> None:
-    host.installs(None)
-    host.predates_daemons()
-    remotes = Remotes(version="0.0.0", install=True)
-    try:
-        remotes.connect("box")
-        said = _stands(remotes, "box", "failed")
-        assert said["detail"] == (
-            "The latest release of hmz is too old to be reached: it has no connector command."
-        )
-        assert host.installed().splitlines()[-1] == "tool uninstall hmz"
-        assert not (host.home / ".hmz-version").exists()
-    finally:
-        remotes.close()
-
-
-def test_a_development_build_uses_another_release_there(host: Host) -> None:
+def test_a_checkout_uses_another_release_there(host: Host) -> None:
+    """REQ-SDK-015: nothing is put there, and nobody is asked."""
     host.installs("1.0.0")
-    remotes = Remotes(version="0.0.0", install=None)
+    remotes = Remotes(install=None)
     seen: set[str] = set()
     try:
         remotes.connect("box")
@@ -393,45 +464,31 @@ def test_a_development_build_uses_another_release_there(host: Host) -> None:
             time.sleep(0.01)
         assert said["state"] == "up", said
         assert "asking" not in seen
-        assert not host.installed()
+        assert (host.held(), host.fetched()) == (["1.0.0"], [])
     finally:
         remotes.close()
 
 
-def test_another_release_there_is_replaced_and_never_asked_about(host: Host) -> None:
-    host.installs("1.0.0")
-    remotes = Remotes(version="1.2.3", install=None)
-    seen: set[str] = set()
-    try:
-        remotes.connect("box")
-        while (said := remotes.state("box"))["state"] not in ("up", "failed"):
-            seen.add(said["state"])
-            time.sleep(0.01)
-        assert said["state"] == "up", said
-        assert "asking" not in seen
-        assert host.installed().split()[-1] == "hmz==1.2.3"
-    finally:
-        remotes.close()
-
-
-def test_closing_ends_a_question(host: Host) -> None:
+def test_closing_ends_a_question(host: Host, monkeypatch: pytest.MonkeyPatch) -> None:
     host.installs(None)
-    remotes = Remotes(version="1.2.3", install=None)
+    host.releases(monkeypatch, "1.2.3")
+    remotes = Remotes(install=None)
     remotes.connect("box")
     _stands(remotes, "box", "asking")
     began = time.monotonic()
     remotes.close()
     assert time.monotonic() - began < 5
     assert remotes.state("box")["state"] == "idle"
-    assert not host.installed()
+    assert (host.held(), host.fetched()) == ([], [])
 
 
 def test_the_time_a_question_stands_counts_toward_no_timeout(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     host.installs(None)
+    host.releases(monkeypatch, "1.2.3")
     monkeypatch.setattr("hmz.sdk._internal.reach.OPENING", 8.0)
-    remotes = Remotes(version="1.2.3", install=None)
+    remotes = Remotes(install=None)
     try:
         remotes.connect("box")
         _stands(remotes, "box", "asking")

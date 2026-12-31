@@ -1,19 +1,64 @@
 //! The processes of a program: it, and everything it started, wherever that went since.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
 
+use crate::session::lock;
 use crate::trace::processes::{About, Machine, Running, Table};
 
 /// One of them, which no other process ever is.
 type Whom = (i32, u64);
+
+/// What the controller gave one program to call back by, which all it starts has as well: 256 bits
+/// of chance that nobody else has unless one of these handed it on. So a process is of the program
+/// only where it has all of it, started no earlier than the program, and has nobody else's for a
+/// parent: whose own is gone goes to one that is above the program, or to the first of all. One
+/// that a program of another turn or a user starts with a copy of it has that one for a parent.
+pub(super) struct Given {
+    value: String,
+    since: u64,
+    above: HashSet<Whom>,
+}
+
+/// Those of all programs with callbacks.
+pub(super) type Marks = Arc<Mutex<Vec<Arc<Given>>>>;
+
+impl Given {
+    fn is_held(&self, one: &Running) -> bool {
+        one.started >= self.since && said(one.pid).as_ref() == Some(&self.value)
+    }
+
+    /// Those of `holding`, which all hold it, that are the program's: `ours` are known to be.
+    fn tells(&self, holding: &[Running], all: &[Running], ours: &HashSet<Whom>) -> HashSet<Whom> {
+        let by_pid: HashMap<i32, Whom> = all.iter().map(|one| (one.pid, whom(*one))).collect();
+        let mut told: HashSet<Whom> = HashSet::new();
+        loop {
+            let before = told.len();
+            for one in holding {
+                let parent = by_pid.get(&one.ppid);
+                let left = one.ppid <= 1;
+                let is = |of: &HashSet<Whom>| parent.is_some_and(|parent| of.contains(parent));
+                // The parent may have gone as they were listed: the next look says whose it is.
+                if left || is(&self.above) || is(ours) || is(&told) {
+                    told.insert(whom(*one));
+                }
+            }
+            if told.len() == before {
+                return told;
+            }
+        }
+    }
+}
 
 /// What is known of the processes of one program. Whoever was once told to be of it is until it
 /// ends, whatever becomes of its parent.
 pub(super) struct Tree {
     /// The program's own process, or None where it had gone before it was looked at.
     root: Option<Whom>,
-    /// What the environment of all it starts holds ([`marks`]).
+    /// What the environment of all it starts begins its mark with, where it has no callbacks.
     mark: String,
+    /// What it has where it has some, once that is known.
+    given: Option<Arc<Given>>,
     known: HashSet<Whom>,
     /// Those whose environment does not hold it, which it never will.
     others: HashSet<Whom>,
@@ -27,10 +72,62 @@ impl Tree {
         Self {
             root,
             mark: mark.to_owned(),
+            given: None,
             known: root.into_iter().collect(),
             others: HashSet::new(),
             table,
         }
+    }
+
+    /// Reads what the controller gave the program to call back by, and says whether that is known
+    /// or never will be. The program alone is asked, just as it was started and never again: what
+    /// is in its environment is its own to write over later. One that says what another has, which
+    /// that one had before this was started, is not believed.
+    ///
+    /// The controller says it to nobody else. So of a program that has ended before it could be
+    /// asked, what it left in a group and with a parent of its own is not told.
+    pub fn learns(&mut self, marks: &Marks) -> bool {
+        if self.given.is_some() || cfg!(not(any(target_os = "linux", target_os = "macos"))) {
+            return true;
+        }
+        let all = self.table.running();
+        let by_pid: HashMap<i32, Running> = all.iter().map(|one| (one.pid, *one)).collect();
+        let root = self.root.and_then(|root| by_pid.get(&root.0));
+        let Some(root) = root.filter(|root| Some(whom(**root)) == self.root) else {
+            return true;
+        };
+        let environ = match environ(root.pid) {
+            Ok(environ) => environ,
+            Err(Hidden::Yet) => return false,
+            Err(Hidden::Always) => return true,
+        };
+        let value = value(&environ);
+        if !is_given(&value) {
+            // One that is not the program yet has what whoever starts it has.
+            return self::environ(root.ppid).ok().as_ref() != Some(&environ);
+        }
+        let mut above = HashSet::new();
+        let mut at = root.ppid;
+        while let Some(one) = by_pid.get(&at).filter(|one| above.insert(whom(**one))) {
+            at = one.ppid;
+        }
+        // Whoever made it among them, whose own is of far more than this.
+        let mut older = all.iter().filter(|one| one.started < root.started);
+        let mut marks = lock(marks);
+        if marks.iter().any(|one| one.value == value)
+            || older.any(|one| said(one.pid).as_ref() == Some(&value))
+        {
+            return true;
+        }
+        let given = Arc::new(Given {
+            value,
+            since: root.started,
+            above,
+        });
+        marks.push(given.clone());
+        self.given = Some(given);
+        self.others.clear();
+        true
     }
 
     /// All that runs of it now, those that ended and are not waited for yet left out.
@@ -39,6 +136,8 @@ impl Tree {
         let there: HashSet<Whom> = all.iter().copied().map(whom).collect();
         self.known.retain(|one| there.contains(one));
         self.others.retain(|one| there.contains(one));
+        let given = self.given.clone();
+        let mut holding = Vec::new();
         for one in all.iter().copied() {
             let whom = whom(one);
             if self.known.contains(&whom) || self.others.contains(&whom) {
@@ -47,9 +146,15 @@ impl Tree {
             let marked = marks(one.pid, &self.mark);
             if marked == Some(true) || self.is_in_its_group(one.pid) {
                 self.known.insert(whom);
+            } else if given.as_ref().is_some_and(|given| given.is_held(&one)) {
+                holding.push(one);
             } else if marked.is_some() {
                 self.others.insert(whom);
             }
+        }
+        if let Some(given) = given {
+            let told = given.tells(&holding, &all, &self.known);
+            self.known.extend(told);
         }
         // A child is of whoever its parent is of, and may stand before it here.
         loop {
@@ -92,10 +197,14 @@ impl Tree {
 
     /// Sends one of them a signal, or does nothing where it has ended.
     pub fn sends(&mut self, one: &Running, signal: i32) {
-        if self.table.one(one.pid).map(whom) == Some(whom(*one)) {
-            // SAFETY: a plain system call, of a process just seen to be the one meant.
-            unsafe { libc::kill(one.pid, signal) };
-        }
+        sends(&mut self.table, one, signal);
+    }
+}
+
+fn sends(table: &mut Machine, one: &Running, signal: i32) {
+    if table.one(one.pid).map(whom) == Some(whom(*one)) {
+        // SAFETY: a plain system call, of a process just seen to be the one meant.
+        unsafe { libc::kill(one.pid, signal) };
     }
 }
 
@@ -103,45 +212,62 @@ fn whom(one: Running) -> Whom {
     (one.pid, one.started)
 }
 
-/// Kills every process of this machine that a mark begun so marks, and answers how many there were.
-pub(super) fn swept(mark: &str) -> usize {
+/// Kills every process of this machine whose mark begins with this one, or that has what one of
+/// these programs was given, and answers how many there were.
+pub(super) fn swept(mark: &str, given: &[Arc<Given>]) -> usize {
     let mut table = Machine::default();
-    let all = table
-        .running()
-        .into_iter()
-        .filter(|one| marks(one.pid, mark) == Some(true));
-    let all: Vec<_> = all.collect();
-    let runs = |one: &Running| table.about(one).is_some_and(|about| !about.ended);
-    let all: Vec<_> = all.into_iter().filter(runs).collect();
-    let mut tree = Tree::new(0, mark);
-    all.iter().for_each(|one| tree.sends(one, libc::SIGKILL));
-    all.len()
+    let all = table.running();
+    let runs = |one: &&Running| table.about(one).is_some_and(|about| !about.ended);
+    let live: Vec<Running> = all.iter().filter(runs).copied().collect();
+    let mut found: HashSet<Whom> = HashSet::new();
+    found.extend(
+        live.iter()
+            .filter(|one| marks(one.pid, mark) == Some(true))
+            .map(|one| whom(*one)),
+    );
+    for given in given {
+        let holding: Vec<_> = live
+            .iter()
+            .filter(|one| given.is_held(one))
+            .copied()
+            .collect();
+        found.extend(given.tells(&holding, &all, &HashSet::new()));
+    }
+    for one in live.iter().filter(|one| found.contains(&whom(**one))) {
+        sends(&mut table, one, libc::SIGKILL);
+    }
+    found.len()
 }
 
 /// Whether an environment, as the system says one, holds a mark.
-#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn holds(environ: &[u8], mark: &str) -> bool {
     let mark = format!("{}={mark}", super::MARK);
     let mut held = environ.split(|one| *one == 0);
     held.any(|one| one.starts_with(mark.as_bytes()))
 }
 
-/// Whether the environment a process was started with holds a mark, or None where that is not to be
-/// told: one that is just becoming another program shows none.
+/// Why the environment of a process is not to be told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hidden {
+    /// It shows none now, as one that is just becoming another program does.
+    Yet,
+    /// It is another user's, which it was started as, or became by a program that makes it so.
+    Always,
+}
+
+/// The environment a process was started with.
 #[cfg(target_os = "linux")]
-fn marks(pid: i32, mark: &str) -> Option<bool> {
-    let held = match std::fs::read(format!("/proc/{pid}/environ")) {
-        Ok(held) if held.is_empty() => return None,
-        Ok(held) => held,
-        // Another user's, which it was started as, or became by a program that makes it so.
-        Err(why) => return (why.kind() == std::io::ErrorKind::PermissionDenied).then_some(false),
-    };
-    Some(holds(&held, mark))
+fn environ(pid: i32) -> Result<Vec<u8>, Hidden> {
+    match std::fs::read(format!("/proc/{pid}/environ")) {
+        Ok(held) if !held.is_empty() => Ok(held),
+        Err(why) if why.kind() == std::io::ErrorKind::PermissionDenied => Err(Hidden::Always),
+        _ => Err(Hidden::Yet),
+    }
 }
 
 /// The same on a Mac, which shows none either of a program that comes with the system.
 #[cfg(target_os = "macos")]
-fn marks(pid: i32, mark: &str) -> Option<bool> {
+fn environ(pid: i32) -> Result<Vec<u8>, Hidden> {
     let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size: libc::size_t = 0;
     let mut asks = |into: *mut libc::c_void, size: &mut libc::size_t| {
@@ -152,12 +278,12 @@ fn marks(pid: i32, mark: &str) -> Option<bool> {
         };
         (got == 0).then_some(())
     };
-    asks(std::ptr::null_mut(), &mut size)?;
+    asks(std::ptr::null_mut(), &mut size).ok_or(Hidden::Yet)?;
     let mut held = vec![0_u8; size];
-    asks(held.as_mut_ptr().cast(), &mut size)?;
+    asks(held.as_mut_ptr().cast(), &mut size).ok_or(Hidden::Yet)?;
     held.truncate(size);
-    let environ = after_arguments(&held).filter(|one| !one.is_empty())?;
-    Some(holds(environ, mark))
+    let environ = after_arguments(&held).filter(|one| !one.is_empty());
+    environ.map(<[u8]>::to_vec).ok_or(Hidden::Yet)
 }
 
 /// The environment in what a Mac says a process was started with: how many arguments it has, the
@@ -175,9 +301,42 @@ fn after_arguments(held: &[u8]) -> Option<&[u8]> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn marks(_: i32, _: &str) -> Option<bool> {
-    Some(false)
+fn environ(_: i32) -> Result<Vec<u8>, Hidden> {
+    Err(Hidden::Always)
 }
+
+/// What an environment has for a mark, "" for nothing.
+fn value(environ: &[u8]) -> String {
+    let name = format!("{}=", super::MARK);
+    let mut held = environ.split(|one| *one == 0);
+    let value = held.find_map(|one| one.strip_prefix(name.as_bytes()));
+    String::from_utf8_lossy(value.unwrap_or_default()).into_owned()
+}
+
+/// What a process has for a mark, or None where that is not to be told.
+fn said(pid: i32) -> Option<String> {
+    environ(pid).ok().map(|environ| value(&environ))
+}
+
+/// Whether that is what the controller gives: `<token>:<socket>`.
+fn is_given(mark: &str) -> bool {
+    let parts = mark.split_once(":/");
+    let hex = |token: &str| token.bytes().all(|one| one.is_ascii_hexdigit());
+    parts.is_some_and(|(token, socket)| token.len() == 64 && hex(token) && !socket.is_empty())
+}
+
+/// Whether what it was started with holds a mark, or None where that is not to be told.
+fn marks(pid: i32, mark: &str) -> Option<bool> {
+    match environ(pid) {
+        Ok(environ) => Some(holds(&environ, mark)),
+        Err(Hidden::Yet) => None,
+        // Nor will it ever be.
+        Err(Hidden::Always) => Some(false),
+    }
+}
+
+#[cfg(test)]
+mod live;
 
 #[cfg(test)]
 mod tests {
