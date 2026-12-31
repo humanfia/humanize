@@ -1,4 +1,4 @@
-"""Humanize's own ssh driver, `envdrivers/builtin/ssh/`, with coganchor stood in for."""
+"""Humanize's own ssh driver, `packages/hmz-drivers/ssh/`, with coganchor stood in for."""
 
 from __future__ import annotations
 
