@@ -272,7 +272,11 @@ def test_the_drivers_have_a_lock_file_of_what_uv_lock_has() -> None:
     assert (words[0], words[-2]) == ("uv", "-o")
     assert ROOT / words[-1] == at
     exported = subprocess.run(
-        [UV, *words[1:-2]], cwd=ROOT, capture_output=True, text=True, check=True
+        [UV, "--color", "never", *words[1:-2]],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
     ).stdout
 
     def said(text: list[str]) -> list[str]:

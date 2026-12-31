@@ -107,6 +107,10 @@ const NAMED: [&str; 6] = [
 #[test]
 fn req_daemon_018_an_agent_that_needs_a_python_says_which_were_tried() {
     let mut home = Home::new(SETTINGS);
+    // An account that was saved while there was a Python.
+    let saved = home.env.data.join("hmz/providers/claude/work");
+    std::fs::create_dir_all(&saved).unwrap();
+    std::fs::write(saved.join("provider.json"), r#"{"way": "key"}"#).unwrap();
     let here = json!(home.env.workspace);
     let sub = home.client.does("epic.attach", json!({"workspace": here}))["sub"].clone();
     let starts = tasked(&home.env, &sub, "return");
@@ -138,7 +142,8 @@ fn req_daemon_018_an_agent_that_needs_a_python_says_which_were_tried() {
     away["env"] = json!("ssh@[somewhere]/w");
     home.lacks("chat.start", &away);
     let bare = home.refused("chat.start", &chats("claude")).1;
-    assert!(bare.contains("tried"), "{bare}");
+    // Its name is known all the same, so that this says what it lacks.
+    assert!(bare.contains("missing model"), "{bare}");
     // One that needs no Python is driven all the same, and so is a nous that has another to go to.
     home.client.does("flows.check", with(&checks, "mixed"));
     home.client.does("epic.start", starts);
@@ -255,11 +260,11 @@ fn req_daemon_018_the_drivers_that_need_a_python_are_listed_with_which_were_trie
         };
         let rows: Vec<_> = all.iter().map(row).collect();
         let wanted = [
-            ("apple-container", "builtin", "apple-container"),
-            ("docker", "builtin", "docker"),
+            ("apple-container", "builtin", "Apple container"),
+            ("docker", "builtin", "Docker"),
             ("old", "user", "Mine old"),
-            ("slurm", "builtin", "slurm"),
-            ("ssh", "builtin", "ssh"),
+            ("slurm", "builtin", "Slurm"),
+            ("ssh", "builtin", "SSH"),
             ("swarm", "user", "Mine swarm"),
         ];
         assert_eq!(
