@@ -1,5 +1,4 @@
-"""Black-box acceptance tests for `hmz.sdk.Machines` and `Hmz.machines`.
-"""
+"""Black-box acceptance tests for `hmz.sdk.Machines` and `Hmz.machines`."""
 
 from __future__ import annotations
 
