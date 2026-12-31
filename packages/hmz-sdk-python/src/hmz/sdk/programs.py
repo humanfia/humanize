@@ -21,6 +21,7 @@ import json
 import os
 import platform
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -629,7 +630,8 @@ def _fetches(
         expected = int(size) if size.isascii() and size.isdecimal() else 0
         if expected > _LARGEST:
             raise Unfetched(_unfetched(url, f"it is too large: {expected} bytes"))
-        with _working(at) as working:
+
+        def takes(working: Path) -> None:
             came, hashed = 0, hashlib.sha256()
             with _kept(working / "archive", at) as archive:
                 while piece := _next(answer, url, until):
@@ -655,6 +657,8 @@ def _fetches(
                     _unpacks(archive, url, working / at.name)
             with _writing(at):
                 _places(working / at.name, at)
+
+        _beside(at, takes)
 
 
 @contextlib.contextmanager
@@ -721,22 +725,32 @@ def _writing(at: Path) -> Generator[None]:
         ) from why
 
 
-@contextlib.contextmanager
-def _working(at: Path) -> Generator[Path]:
-    """A directory beside the programs to work in, gone with whatever is left in it.
+def _beside(at: Path, does: Callable[[Path], None]) -> None:
+    """Does something with a directory beside the programs, gone with whatever is left in it.
+
+    A signal may raise at any moment, and end the process before what it interrupted is let go of.
+    So what is to be taken away is known before it is made, and by this function alone: no context
+    manager says so soon enough.
 
     Args:
-      at: Where what is made in it is to go.
+      at: Where what is made in it is to go, for whoever is told that it could not be.
+      does: Given the directory.
     """
-    with _writing(at):
-        # As the daemon would make it, which this may come before: its user's alone.
-        places.data().mkdir(mode=0o700, parents=True, exist_ok=True)
-        at.parent.mkdir(mode=0o755, exist_ok=True)
-        working = tempfile.TemporaryDirectory(
-            prefix=_WORKING, dir=at.parent, ignore_cleanup_errors=True
-        )
-    with working as name:
-        yield Path(name)
+    working = _root() / f"{_WORKING}{secrets.token_hex(8)}"
+    try:
+        with _writing(at):
+            # As the daemon would make it, which this may come before: its user's alone.
+            places.data().mkdir(mode=0o700, parents=True, exist_ok=True)
+            working.parent.mkdir(mode=0o755, exist_ok=True)
+            working.mkdir(mode=0o700)
+        does(working)
+    finally:
+        try:
+            shutil.rmtree(working, ignore_errors=True)
+        except BaseException:
+            # A signal, as it was going: it goes all the same.
+            shutil.rmtree(working, ignore_errors=True)
+            raise
 
 
 def _told(why: Exception) -> str:
@@ -971,8 +985,9 @@ def _replaces(link: Path, leads: Path) -> None:
     The other is made in the programs directory, where a killed one is cleared away: on another
     file system than the link's, the link is away for a moment after all.
     """
-    with tempfile.TemporaryDirectory(prefix=_WORKING, dir=_root()) as working:
-        made = Path(working) / link.name
+
+    def makes(working: Path) -> None:
+        made = working / link.name
         made.symlink_to(leads)
         try:
             os.replace(made, link)  # noqa: PTH105 -- as what a link is moved by
@@ -981,3 +996,5 @@ def _replaces(link: Path, leads: Path) -> None:
                 raise
             link.unlink()
             link.symlink_to(leads)
+
+    _beside(leads.parent, makes)

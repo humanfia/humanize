@@ -388,6 +388,34 @@ def test_a_fetch_that_never_ends_is_given_up(
 # --- whole or not there
 
 
+@pytest.mark.parametrize("call", ["mkdir", "rmdir"])
+def test_an_interrupt_at_any_moment_leaves_nothing(
+    call: str, released: Released, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As the directory it works in is made, and as that is taken away."""
+    real, came = getattr(os, call), 0
+
+    def ends(at: Any, *rest: Any, **named: Any) -> None:
+        nonlocal came
+        first = not came and os.path.basename(os.fsdecode(at)).startswith(  # noqa: PTH119
+            ".new-"
+        )
+        if call == "rmdir" and first:
+            came += 1
+            raise KeyboardInterrupt
+        real(at, *rest, **named)
+        if first:
+            came += 1
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, call, ends)
+    with pytest.raises(KeyboardInterrupt) as raised:
+        Programs().provision()
+    # Not once whatever holds the frames of it has let go: a signal ends a process before that.
+    assert [one for one in released.left() if one.startswith(".")] == []
+    assert raised.value.__traceback__ is not None
+
+
 def test_two_callers_at_once(released: Released, github: GitHub) -> None:
     """REQ-SDK-019."""
     github.halts.clear()
