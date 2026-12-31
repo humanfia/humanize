@@ -1979,8 +1979,10 @@ fn coding_agents_are_told_of_with_their_accounts() {
             json!(format!("install {id}, then reopen Humanize")),
         )
     });
-    // With no Python of Humanize's there is none to install a package into.
-    assert_eq!(said["adding"], Value::Object(Map::from_iter(adding)));
+    let mut adding = Map::from_iter(adding);
+    // What a driver lacks that the daemon installs itself is said as the driver does.
+    adding.insert("half".to_owned(), json!("it"));
+    assert_eq!(said["adding"], Value::Object(adding));
     // One whose driver lacks something could work in swarms as well once it is added.
     assert_eq!(said["swarms"], json!(["whole", "half"]));
     // Whether one may be chosen by nobody is asked of the very workspace.

@@ -12,7 +12,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Value, json};
 
-use common::pythons::script;
+use common::pythons::{hosting, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient, double};
 
 const EPIC: &str = "20260101T000000.000000Z-abcdef";
@@ -90,10 +90,8 @@ impl Home {
 
     /// One whose daemon runs Python on an interpreter.
     fn on(env: IsolatedEnv, python: &Path) -> Self {
-        let mut command = env.cmd();
-        command.env("HMZ_PYTHON", python);
         let home = Self {
-            _daemon: env.spawns(command),
+            _daemon: env.spawns(hosting(&env, python)),
             env,
         };
         home.client().does(
