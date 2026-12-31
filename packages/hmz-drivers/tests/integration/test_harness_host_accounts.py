@@ -214,7 +214,7 @@ def test_nothing_exported_is_read_before_what_an_account_of_omp_s_says(
         monkeypatch.setenv(name, value)
     account = {"cli": "omp", "name": "mine", "way": way, "env": said}
     asks = agent(harness="omp", model="any/model", effort="", account=account)
-    with Owner(BUILTIN / "omp") as owner:
+    with starting(Owner(BUILTIN / "omp"), tmp_path) as owner:
         why = Talk(owner, tmp_path, agent=asks).start(prompt="hello").refused()
 
     calls = [one.env for one in held.calls("omp")]

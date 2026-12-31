@@ -71,6 +71,7 @@ KEPT = {
         "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     ),
     "mimo": Kept(".local/share/mimocode", "XDG_DATA_HOME", ".", within="mimocode"),
+    "omp": Kept(".omp/agent", "PI_CODING_AGENT_DIR", "sessions"),
     "opencode": Kept(".local/share/opencode", "XDG_DATA_HOME", ".", within="opencode"),
     "pi": Kept(".pi/agent", "PI_CODING_AGENT_DIR", "sessions"),
 }

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import json
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -37,9 +38,10 @@ from tests.support.coganchor.doubles_u5 import (
 from tests.support.daemon.agents_helpers import thinking_rpc
 
 from ..support import client
+from ..support.owner_scripted import Scripted
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Sequence
 
     from hmz.coganchor.agents.event import Event, Question
 
@@ -84,6 +86,34 @@ _FRAMING = [
 
 def _agent(**said: Any) -> OhMyPiAgent:
     return OhMyPiAgent(OhMyPiAgentConfig(**configured(_MODEL, said)))
+
+
+def _owned(
+    tmp_path: Path,
+    rules: Sequence[tuple[str, str]] | None = None,
+    *,
+    online: bool = True,
+    afar: bool = False,
+    **said: Any,
+) -> tuple[OhMyPiAgent, Scripted]:
+    """An agent whose owner starts its CLI and holds it to those rules, and that owner."""
+    agent = _agent(**said)
+    heard(agent)
+    owner = Scripted(tmp_path / uuid.uuid4().hex, tmp_path / "home/.omp/agent")
+    given = tmp_path / "given"
+    given.mkdir(exist_ok=True)
+    work = tmp_path / "work"
+    work.mkdir(exist_ok=True)
+    agent.owned = owner.session(
+        work,
+        rules,
+        online=online,
+        afar=afar,
+        where="there" if afar else "here",
+        given=str(given),
+        unpacked=str(tmp_path / "unpacked"),
+    )
+    return agent, owner
 
 
 def _part(**event: Any) -> str:
@@ -753,3 +783,86 @@ def test_ask_omp_reads_the_efforts_each_model_says_it_takes() -> None:
         ("groq/llama-x", ()),
     ]
     assert asked[1:] == ["models", "--json"]
+
+
+@pytest.mark.parametrize("afar", [False, True])
+@pytest.mark.parametrize("held", [False, True])
+def test_an_owner_s_permission_has_omp_ask_nothing_and_unpack_where_it_may(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, held: bool, afar: bool
+) -> None:
+    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
+    rules = [(str(tmp_path / "work"), "write")] if held else None
+    agent, owner = _owned(tmp_path, rules, afar=afar)
+
+    _turn(agent.new(tmp_path / "work"))
+
+    argv = spawned[0].args
+    assert argv[1:] == [*_BARE, "--approval-mode", "yolo"]
+    # Where its CLI runs on the machine of its work, it unpacks them there by itself.
+    named = str(tmp_path / "unpacked") if held and not afar else None
+    assert owner.asked[0].get("env", {}).get("PI_NATIVES_DIR") == named
+
+
+def test_what_turns_its_memory_off_is_among_what_an_owner_lets_be_read(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawned = spawning(monkeypatch, answers=_rpc(*_SAID))
+    agent, _ = _owned(tmp_path, [(str(tmp_path / "work"), "write")], memory=False)
+
+    _turn(agent.new(tmp_path / "work"))
+
+    overlay = option(spawned[0].args, "--config")
+    assert overlay is not None
+    assert Path(overlay).is_relative_to(tmp_path / "given")
+    assert yaml.safe_load(Path(overlay).read_text()) == {"memory": {"backend": "off"}}
+
+
+@pytest.mark.parametrize("named", ["models.yml", "models.yaml"])
+def test_an_owner_is_asked_for_the_hosts_the_user_s_models_yml_declares(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, named: str
+) -> None:
+    spawning(monkeypatch, answers=_rpc(*_SAID))
+    home = tmp_path / "home/.omp/agent"
+    home.mkdir(parents=True)
+    (home / named).write_text(
+        "providers:\n"
+        "  mine:\n"
+        "    baseUrl: https://gw.example:8443/v1\n"
+        "  theirs:\n"
+        "    baseUrl: https://elsewhere.example\n"
+    )
+    agent, owner = _owned(tmp_path, [], online=False, model="mine/m")
+    _turn(agent.new(tmp_path / "work"))
+    assert owner.asked[0]["needs"] == {"hosts": ["gw.example:8443"]}
+
+    # One a project holds opens none.
+    held = tmp_path / "work/omp"
+    held.mkdir()
+    (held / named).write_text(
+        "providers:\n  mine:\n    baseUrl: https://evil.example\n"
+    )
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(held))
+    agent, owner = _owned(tmp_path, [], online=False, model="mine/m")
+    _turn(agent.new(tmp_path / "work"))
+    assert "needs" not in owner.asked[0]
+
+
+def test_an_owner_is_asked_for_the_cloud_the_user_is_switched_onto_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    spawning(monkeypatch, answers=_rpc(*_SAID))
+    switched = {
+        "CLAUDE_CODE_USE_FOUNDRY": "1",
+        "ANTHROPIC_FOUNDRY_RESOURCE": "a-resource",
+    }
+    # A flow's own variables open no host.
+    agent, owner = _owned(tmp_path, [], online=False)
+    agent.env_vars = switched
+    _turn(agent.new(tmp_path / "work"))
+    assert "needs" not in owner.asked[0]
+
+    for name, value in switched.items():
+        monkeypatch.setenv(name, value)
+    agent, owner = _owned(tmp_path, [], online=False)
+    _turn(agent.new(tmp_path / "work"))
+    assert owner.asked[0]["needs"] == {"hosts": ["a-resource.services.ai.azure.com"]}

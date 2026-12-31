@@ -27,6 +27,7 @@ __all__ = [
     "is_here",
     "is_mirrored",
     "is_online",
+    "is_permitted",
     "ported",
     "reach",
     "reads_of_home",
@@ -69,6 +70,14 @@ def is_online(agent: AgentBase) -> bool:
     """Whether what holds its CLI leaves it the network, as nothing at all does."""
     held = agent.config.fence if agent.permit is None else agent.permit
     return held is None or held.online
+
+
+def is_permitted(agent: AgentBase) -> bool:
+    """Whether it has a permission, an open one too: only an agent driven by hand has none.
+
+    What tells a CLI to ask for no approval, which nobody watching a flow's turn would give.
+    """
+    return agent.permit is not None or agent.config.fence is not None
 
 
 def writes(agent: AgentBase) -> bool | None:

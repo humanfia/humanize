@@ -17,6 +17,7 @@ from tests.support.doubles_agents import Standins, standins
 from ..support.harness_owner import BUILTIN, Owner
 from ..support.harness_programs import KEPT, starting
 from ..support.harness_talk import Talk, agent
+from .test_agents_omp import OMP
 from .test_agents_pi import PI
 
 if TYPE_CHECKING:
@@ -45,6 +46,18 @@ def logged(at, id):
 
 """
 
+#: And of omp's, whose conversation is named by what it answers.
+NAMED = r"""
+unnamed = out
+
+
+def out(obj):
+    if obj.get("command") == "get_state":
+        logged("sessions/work/0_{id}.jsonl", obj["data"]["sessionId"])
+    unnamed(obj)
+
+"""
+
 #: By harness, its stand-in and the model it is asked for.
 FAMILY = {
     "pi": (
@@ -55,6 +68,7 @@ FAMILY = {
         "vendor/stand-in",
     ),
     "mimo": ("NAMED = 'mimocode'\n" + DATABASE + OPENCODE, "vendor/stand-in"),
+    "omp": ("HOME = 'PI_CODING_AGENT_DIR'\n" + LOGGED + NAMED + OMP, "vendor/stand-in"),
     "opencode": ("NAMED = 'opencode'\n" + DATABASE + OPENCODE, "vendor/stand-in"),
 }
 
@@ -89,6 +103,11 @@ def talks(owner: Owner, tmp_path: Path, **over: Any) -> Talk:
     return Talk(owner, tmp_path / "work", agent=asked, **over)
 
 
+def prompts(held: Standins) -> list[str]:
+    """What the CLI was told to do, without what omp notes of being asked its session."""
+    return [one for one in held.said() if not one.startswith("get_state ")]
+
+
 def running(pid: int) -> bool:
     try:
         return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
@@ -102,7 +121,7 @@ def test_turn_after_turn_is_one_conversation(
     talk = talks(owner, tmp_path)
     assert talk.turn(prompt="one")["text"] == "one"
     assert talk.turn(prompt="two")["text"] == "two"
-    assert held.said() == ["one", "two"]
+    assert prompts(held) == ["one", "two"]
     assert {one.cwd for one in held.calls()} == {str(tmp_path / "work")}
     assert len({one["conversation"] for one in owner.of("session.record")}) == 1
     # Each turn is billed its own.
@@ -119,7 +138,7 @@ def test_a_cli_that_dies_in_its_turn_fails_that_turn_alone(
     assert why.data["returncode"] == 3
     assert "something broke" in why.message
     assert talk.turn(prompt="two")["text"] == "two"
-    assert held.said() == ["one", "crash", "two"]
+    assert prompts(held) == ["one", "crash", "two"]
     assert len({one["conversation"] for one in owner.of("session.record")}) == 1
 
 
@@ -128,7 +147,7 @@ def test_a_turn_given_up_ends_its_cli_and_the_next_is_taken(
 ) -> None:
     talk = talks(owner, tmp_path)
     going = talk.start(prompt="hang")
-    owner.waits(lambda: "hang" in held.said())
+    owner.waits(lambda: "hang" in prompts(held))
     pid = held.calls()[-1].pid
     assert running(pid)
     going.cancel()
@@ -145,7 +164,7 @@ def test_the_conversation_of_a_lost_driver_goes_on_in_another(
     talk = talks(owner, tmp_path, sessions=str(sessions))
     talk.turn(prompt="one")
     talk.start(prompt="hang")
-    owner.waits(lambda: "hang" in held.said())
+    owner.waits(lambda: "hang" in prompts(held))
     owner.process.kill()
     owner.process.wait()
     owner.lets_go()
@@ -164,4 +183,4 @@ def test_the_conversation_of_a_lost_driver_goes_on_in_another(
         over = {"sessions": str(sessions), "carry_on": kept, "regain": True}
         assert talks(another, tmp_path, **over).turn(prompt="two")["text"] == "two"
         assert {one["conversation"] for one in another.of("session.record")} == {id_}
-    assert held.said() == ["one", "hang", "two"]
+    assert prompts(held) == ["one", "hang", "two"]

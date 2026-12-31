@@ -256,6 +256,7 @@ def test_the_type_of_a_process_is_none() -> None:
     [
         ("claude", {"clouds"}),
         ("mimo", {"clouds", "opencode"}),
+        ("omp", {"clouds", "pi"}),
         ("opencode", {"clouds", "opencode"}),
         ("pi", {"clouds", "pi"}),
         ("grok", {"grokbuild"}),

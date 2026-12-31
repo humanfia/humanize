@@ -516,8 +516,8 @@ class PiSession(StreamSessionBase):
         #: The names of the callbacks the process now up was started with. The extension
         #: lists them once, as pi loads it, so a flow offering others is a pi started again.
         self._telling: tuple[str, ...] = ()
-        #: The directory the extension :meth:`_extension` writes is in, made with the first.
-        self._extending: Path | None = None
+        #: The directory that what :meth:`_lends` copies is in, made with the first.
+        self._lending: Path | None = None
         #: The provider an account on a gateway is declared as for the process about to
         #: start, as :func:`_gateway` names it, or None for an account on none.
         self._declaring: tuple[str, dict[str, Any]] | None = None
@@ -717,27 +717,36 @@ class PiSession(StreamSessionBase):
     def _extension(self) -> Path:
         """The extension registering the flow's callbacks, written for the process to start.
 
-        In a directory of this session's own, taken away with all that is given its CLI
-        (`AgentBase.given`), which the CLI reads and no program of the agent's changes. The
-        bridge's argv is written into it, so that nothing but the file pi is told to load says
-        what to run; and what registers the tools is copied beside, being a file of Humanize's
-        program, which no permission of the agent's is asked to read.
+        The bridge's argv is written into it, so that nothing but the file pi is told to load
+        says what to run.
         """
-        given = Path(self._agent.given())
-        if self._extending is None or self._extending.parent != given:
-            at = given / f"tools-{uuid.uuid4().hex}"
-            at.mkdir(mode=0o700)
-            shutil.copyfile(_TOOLS, at / _TOOLS.name)
-            self._extending = at
-        extension = self._extending / "tools.cjs"
-        extension.write_text(
+        tools = self._lends(_TOOLS)
+        at = tools.with_name("tools.cjs")
+        at.write_text(
             _EXTENSION.format(
-                tools=json.dumps(str(self._extending / _TOOLS.name)),
+                tools=json.dumps(str(tools)),
                 argv=json.dumps(self._agent.toolbox.command()),
             ),
             encoding="utf-8",
         )
-        return extension
+        return at
+
+    def _lends(self, shipped: Path) -> Path:
+        """A copy of a file Humanize ships, for the CLI to load.
+
+        In a directory of this session's own, taken away with all that is given its CLI
+        (`AgentBase.given`), which the CLI reads and no program of the agent's changes: what is
+        shipped is part of Humanize's program, which no permission of the agent's has to let be
+        read.
+        """
+        given = self._agent.given()
+        if self._lending is None or self._lending.parent != given:
+            self._lending = given / f"lent-{uuid.uuid4().hex}"
+            self._lending.mkdir(mode=0o700)
+        at = self._lending / shipped.name
+        if not at.exists():
+            shutil.copyfile(shipped, at)
+        return at
 
     def _merges(self) -> tuple[tuple[str, str], ...]:
         """The provider :meth:`_command` held the turn to, for the home's `models.json`.
