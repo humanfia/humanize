@@ -207,3 +207,21 @@ async fn the_worker_of_an_epic_here_is_started_by_the_controller() {
     assert_eq!(one["env"]["PATH"], json!(std::env::var("PATH").unwrap()));
     assert!(one["env"].get("HMZ_FLOW_CALLBACK").is_none());
 }
+
+/// REQ-DAEMON-014: what one that is stopped printed last is told where it had an end alone, which is
+/// what is cut off of a line whoever starts it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_here_that_is_stopped_is_cut_off_in_a_line_that_had_no_end() {
+    let mut bench = Bench::new(json!({}));
+    let exec = bench.launch.flow.exec.as_mut().unwrap();
+    exec[2] = exec[2].replace("echo \"worker up\"", "printf 'worker up\\nno end'");
+    let ran = bench.runs(|_| async { Ok(json!({"value": 1})) });
+    assert_eq!(ran.await.unwrap(), Outcome::Done(json!(1)));
+    let printed = bench
+        .told
+        .all()
+        .into_iter()
+        .filter(|one| one.0 == "printed");
+    let printed: Vec<String> = printed.map(|one| one.1).collect();
+    assert_eq!(printed, ["worker up"]);
+}

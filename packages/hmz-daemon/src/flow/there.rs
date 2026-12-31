@@ -94,7 +94,7 @@ async fn opens(controller: Arc<dyn Controller>) -> Result<Arc<dyn ControllerSess
 /// Follows a worker there to its end.
 async fn followed(
     mut heard: mpsc::UnboundedReceiver<(String, Value)>,
-    (lost, own): (&'static str, Option<Own>),
+    (lost, own, is_here): (&'static str, Option<Own>, bool),
     talk: Arc<Talk>,
     prints: Prints,
     tells: watch::Sender<bool>,
@@ -102,9 +102,11 @@ async fn followed(
     // Read as what a worker here prints is.
     let (mut printing, from) = tokio::io::duplex(1 << 16);
     let fate = talk.fate();
+    // Of one here, a last line that has no end is told as of any here: where it went by itself.
+    let is_told = move || !is_here || !matches!(*fate.borrow(), Fate::Stopped);
     let printed = tokio::spawn(passes(
         Some(from),
-        move || !matches!(*fate.borrow(), Fate::Stopped),
+        is_told,
         prints,
         mpsc::unbounded_channel().1,
     ));
@@ -238,7 +240,13 @@ impl Worker {
         };
         let (tells, went) = watch::channel(false);
         let heard = there.session.follow(&sub);
-        tokio::spawn(followed(heard, (lost, own), talk.clone(), prints, tells));
+        tokio::spawn(followed(
+            heard,
+            (lost, own, launch.is_some()),
+            talk.clone(),
+            prints,
+            tells,
+        ));
         Ok(Self::there(there, went, talk, clock, (launch, held)))
     }
 }
