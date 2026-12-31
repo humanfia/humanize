@@ -101,8 +101,9 @@ class Launcher:
         anything.
       keys: Dotted key paths such as `hooks` and `mcpServers.*.command`, `*` matching any one
         key of a table or item of a list. A value counts unless it is null, false, an empty
-        string, an empty table or an empty list. Empty for a file whose presence alone
-        counts, and for a directory.
+        string, an empty table or an empty list; an empty table counts too for `formatter`
+        and `lsp`, whose presence alone turns something on. Empty for a file whose presence
+        alone counts, and for a directory.
     """
 
     path: str
