@@ -71,7 +71,6 @@ HANDED = {
 #: each: where nothing in a package calls those, its programs do not read them.
 COPIED = {
     "places": {
-        "HUMANIZE_HOME": ("former_homes", "location_environment"),
         "XDG_CACHE_HOME": ("cache", "location_environment"),
     },
     "unix": {"HUMANIZE_AICHAN_LINK": ("linked",)},
@@ -623,10 +622,6 @@ def test_a_module_that_runs_in_a_program_of_another_package_runs_in_none_of_its_
 
 
 def test_a_function_of_a_copied_module_is_seen_where_it_is_called() -> None:
-    former = COPIED["places"]["HUMANIZE_HOME"]
-    assert _calls("hmz", "places", former) == {
-        "packages/hmz/src/hmz/cli/_internal/migration/__init__.py"
-    }
     assert _calls("hmz-sdk-python", "unix", COPIED["unix"]["HUMANIZE_AICHAN_LINK"]) == {
         "packages/hmz-sdk-python/src/hmz/sdk/client.py"
     }

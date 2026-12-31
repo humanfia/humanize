@@ -28,7 +28,7 @@ An empty value counts as unset.
 | Variable | Values | Default | Effect |
 | --- | --- | --- | --- |
 | `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` | an absolute path | `~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache` | Where Humanize keeps its settings, data, state and cache, each in a `hmz` folder. A relative path counts as unset. See [Files on disk](files.md). |
-| `HUMANIZE_HOME` | a path | unset | Names an earlier home to review with `hmz migrate`. Relative paths use the current directory. See [Files on disk](files.md#moving-from-hmz). |
+| `HUMANIZE_HOME` | a path | unset | Names the home of a release up to 0.3, which agents are kept out of as they are out of `~/.hmz`, and nothing else reads. Relative paths use the current directory. See [Files on disk](files.md#moving-from-hmz). |
 | `HMZ_PYTHON` | an absolute path | unset | The Python the daemon runs Python drivers on, and Python flows on its own machine. Coding agents, terminals and `!` commands have it as you set it. See [Flows and drivers](daemon.md#flows-and-drivers). |
 | `HMZ_PYTHON_FOUND` | an absolute path | unset | Set by Humanize, not by you: the Python drivers run on where `HMZ_PYTHON` is unset. No flow of format `"0"` runs on it. Nothing that runs under the daemon but its own hosts has it. |
 

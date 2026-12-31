@@ -34,6 +34,9 @@ from hmz.runtime.watching.tally import Tally
 
 warnings.filterwarnings("ignore")
 
+# A chat that 0.2 kept as an epic is an epic as any other.
+epics.kind_of = lambda began: "flow"  # noqa: ARG005 -- what it is asked with
+
 HERE = Path(__file__).parent
 T0 = 1_767_225_600.0
 

@@ -9,7 +9,6 @@ mod document;
 pub mod epics;
 pub mod files;
 pub mod machines;
-pub mod migration;
 pub mod running;
 pub mod secrets;
 pub mod settings;

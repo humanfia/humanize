@@ -35,7 +35,6 @@ python -m hmz ...
 |  | `version` | Print version and installed plugin information. |
 |  | `doctor` | Diagnose local installation, sockets, connectors, and controller. |
 |  | `update` | Update hmz to its newest release. |
-|  | `migrate` | Copy data from earlier Humanize releases and report migration status. |
 | Interactive frontends | `tui` | Open the interactive terminal interface. |
 | Domain resources | `run` | Run, follow, and manage flows. |
 |  | `chat` | Start chats with an agent, send messages, and manage them. |
@@ -255,16 +254,6 @@ Two commands go on for this minor release, for clients and login services of ear
 | `hmz serve` | Becomes [`hmz-daemon serve`](#hmz-daemon). |
 
 Each says so in one line on standard error first, fetches the program where it is not there, and exits 4 where it cannot. Then the program has its process, and the exit status is the program's.
-
-## hmz migrate
-
-```text
-hmz migrate
-```
-
-In a terminal, review the earlier paths and their sizes, approve copying, then decide whether to remove the eligible originals. Run the same command after an interruption or to review cleanup later. With input or standard error redirected, or with a nonempty `CI`, the command reports status without asking for consent.
-
-See [Migrating from an earlier release](files.md#moving-from-hmz).
 
 ## hmz update
 
@@ -6352,7 +6341,7 @@ Either listener opens only while the daemon has at least one secret, and needs t
 | Command | What it does |
 | --- | --- |
 | `install` | Installs and starts the service, or on Linux restarts one that runs as an earlier unit had it. Prints `hmz-daemon service: installed <path>`. Exits 1 on any other system. |
-| `uninstall` | Stops and removes the service at the manager's current path. Prints `hmz-daemon service: uninstalled <path>`. Exits 1 if none is installed there. An earlier systemd unit at a different path stays available for cleanup through `hmz migrate`. |
+| `uninstall` | Stops and removes the service at the manager's current path. Prints `hmz-daemon service: uninstalled <path>`. Exits 1 if none is installed there. |
 | `status` | Prints whether the service is installed, active and enabled, its process ID where it runs, and its file. Exits 1 where the service manager does not say. |
 
 The service runs without `--listen`, using only the listeners of the settings. See [Run it at login](../user/daemon.md#run-it-at-login).

@@ -147,31 +147,6 @@ print(json.dumps({"said": said, "ran": ran, "asked": asked}))
 """
 )
 
-#: `hmz migrate` with only the client of hmz, at a terminal whose answers are to copy and not
-#: to clean up: its status, what it said, and what it asked of the other distributions. A
-#: failure is left to reach standard error, which says why.
-MIGRATE = (
-    REFUSING
-    + """
-import io
-
-
-class Terminal(io.StringIO):
-    def isatty(self):
-        return True
-
-
-import contextlib
-
-from hmz.cli import main
-
-sys.stdin, told = Terminal("yes\\nno\\n"), Terminal()
-with contextlib.redirect_stderr(told):
-    status = main(["migrate"])
-print(json.dumps({"status": status, "told": told.getvalue(), "asked": asked}))
-"""
-)
-
 #: No distribution of Humanize but those of `argv[2]` is found by name either.
 ALONE = (
     REFUSING

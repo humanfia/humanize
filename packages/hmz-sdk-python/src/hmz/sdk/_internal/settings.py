@@ -1,21 +1,20 @@
 """Humanize's one settings file: everything `/settings` can set, in `settings.toml`.
 
 One file in Humanize's config directory, keyed by what each part of it is: what each workspace was
-set up to run, the handful of settings that are this machine's, the chains a failed turn falls
-back along (`fallbacks`), the CLIs somebody added by hand (`clis`) and the machines an
-environment may be put on (`machines`). One file rather than one per setting, because a person
-reading what Humanize was told is reading one thing, and a file per part was a directory of
-them to find it in -- and because whoever writes one part has to leave every other part as it
-was, which is one lock and one file to keep it on.
+set up to run, the handful of settings that are this machine's, the CLIs somebody added by hand
+(`clis`) and the machines an environment may be put on (`machines`). One file rather than one per
+setting, because a person reading what Humanize was told is reading one thing, and a file per
+part was a directory of them to find it in -- and because whoever writes one part has to leave
+every other part as it was, which is one lock and one file to keep it on.
 
 Under every layer, because the daemon and its clients share one settings file, which each reads
 and writes for itself under the one lock.
 
 TOML has no null, so a part set to None is a part taken out.
 
-What the file has one fix for -- a key of an added CLI one typo away, an environment spelled the
-way it was before -- is read fixed, and written fixed by the next write of anything: never by a
-read, so that reading the file changes nothing in it (:func:`read`, :func:`changes`).
+What the file has one fix for -- a key of an added CLI one typo away -- is read fixed, and
+written fixed by the next write of anything: never by a read, so that reading the file changes
+nothing in it (:func:`read`, :func:`changes`).
 """
 
 from __future__ import annotations
@@ -29,7 +28,7 @@ import tomllib
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 from hmz.sdk._internal import atomic
-from hmz.sdk._internal.model.machines import SPELLING, named, respelled
+from hmz.sdk._internal.model.machines import SPELLING
 from hmz.sdk._internal.places import config
 
 if TYPE_CHECKING:
@@ -46,7 +45,6 @@ __all__ = [
     "Switched",
     "at",
     "changes",
-    "from_yaml",
     "locked",
     "machines_in",
     "number",
@@ -63,9 +61,6 @@ __all__ = [
 #: without it. A write takes milliseconds, and seconds on a disk busy enough that fsync
 #: queues; this is for a writer that has stopped, not for one that is slow.
 _PATIENCE = 30.0
-
-#: What a key YAML read as a boolean was written as.
-_KEYS = {True: "on", False: "off"}
 
 #: Where the CLIs somebody added themselves are written down. A setting of the machine rather
 #: than of one workspace: a CLI is installed on a machine, and a flow run in the next directory
@@ -84,8 +79,7 @@ CLI_KEYS = ("command", "hosts", "state")
 #: Where the machines are kept, by driver and then by name.
 MACHINES = "machines"
 
-#: Where the file says how it spells an `-e`: :data:`hmz.model.machines.SPELLING`, once it
-#: does.
+#: Where every write says how it spells an `-e`: :data:`hmz.model.machines.SPELLING`.
 SPELLED = "spelling"
 
 #: The layer that decided a switch the file says `true` or `false` of (:class:`Switched`).
@@ -306,12 +300,10 @@ def changes(
 def _fixed(held: dict[str, Any]) -> list[str]:
     """Fixes, in place, what one reading of the file has one fix for, as reads and writes do.
 
-    The table of an added CLI with a key one typo away from one of :data:`CLI_KEYS`, such as
+    That is the table of an added CLI with a key one typo away from one of :data:`CLI_KEYS`, such as
     `host`, or a `hosts` or `state` written as one string, which becomes a list; a command is
     never fixed, and an entry whose command is not a non-empty list is left to be refused
-    where it is read. And every `-e` a workspace kept before the file said how it spells one,
-    with :data:`SPELLED` not :data:`hmz.model.machines.SPELLING`: respelled against the
-    machines this same reading holds. A write marks what it writes (:func:`changes`).
+    where it is read.
 
     Args:
       held: The reading.
@@ -320,25 +312,7 @@ def _fixed(held: dict[str, Any]) -> list[str]:
       What was fixed of the CLIs added, a line each, said where a write writes it.
     """
     clis = held.get(CLIS)
-    fixed = _mended(cast("dict[str, object]", clis)) if isinstance(clis, dict) else []
-    if held.get(SPELLED) != SPELLING:
-        machines = held.get(MACHINES)
-        table = (
-            cast("dict[str, object]", machines) if isinstance(machines, dict) else {}
-        )
-
-        def saved(driver: str, name: str) -> bool:
-            kept = table.get(driver)
-            return isinstance(kept, dict) and named(name) in kept
-
-        for place in _mappings(held.get("workspaces")):
-            for flow in _mappings(place.get("flows")):
-                envs = flow.get("envs")
-                kept = cast("dict[str, object]", envs) if isinstance(envs, dict) else {}
-                for role, spec in kept.items():
-                    if isinstance(spec, str):
-                        kept[role] = respelled(spec, saved)
-    return fixed
+    return _mended(cast("dict[str, object]", clis)) if isinstance(clis, dict) else []
 
 
 def _mended(entries: dict[str, object]) -> list[str]:
@@ -371,64 +345,11 @@ def _mended(entries: dict[str, object]) -> list[str]:
     return fixed
 
 
-def _mappings(said: object) -> list[dict[str, Any]]:
-    """The tables among a table's values, as a reading of the file holds them."""
-    held = cast("dict[str, object]", said) if isinstance(said, dict) else {}
-    return [
-        cast("dict[str, Any]", one) for one in held.values() if isinstance(one, dict)
-    ]
-
-
-def from_yaml(said: str) -> str:
-    """Convert a legacy settings document to TOML for an explicitly approved migration."""
-    import tomlkit
-    import yaml
-    from tomlkit.exceptions import TOMLKitError
-
-    try:
-        held: object = yaml.safe_load(said)
-    except (yaml.YAMLError, RecursionError):
-        raise ValueError("invalid YAML settings") from None
-    if held is None:
-        held = {}
-    if not isinstance(held, dict):
-        raise ValueError("YAML settings must be a mapping")  # noqa: TRY004 -- invalid document
-    try:
-        written = cast("dict[str, Any]", _tomlable(held))
-        _under_machines(written)
-        # In the format a write writes, fixed as TOML holds it -- every key a string, as the
-        # machines are named -- and marked.
-        _fixed(written)
-        written[SPELLED] = SPELLING
-        return tomlkit.dumps(written)
-    except (TOMLKitError, TypeError, ValueError, RecursionError) as why:
-        raise ValueError("YAML settings cannot be represented in TOML") from why
-
-
-def _under_machines(held: dict[str, Any]) -> None:
-    """Moves the machines a legacy document has under `runtimes` to :data:`MACHINES`.
-
-    The settings of now are read for none under `runtimes`. One that is there under
-    :data:`MACHINES` already stays as it is.
-    """
-    earlier, now = held.get("runtimes"), held.get(MACHINES, {})
-    if not isinstance(earlier, dict) or not isinstance(now, dict):
-        return
-    del held["runtimes"]
-    held[MACHINES] = now
-    machines = cast("dict[str, Any]", now)
-    for driver, table in cast("dict[str, Any]", earlier).items():
-        there = machines.setdefault(driver, table)
-        if isinstance(there, dict) and isinstance(table, dict):
-            machines[driver] = {**table, **there}
-
-
 def _tomlable(held: Any) -> Any:
     """`held` with every None taken out and every key a string, as TOML can hold it."""
     if isinstance(held, dict):
         return {
-            # YAML 1.1 read a plain `on` key, a graph's among them, as true.
-            (_KEYS[key] if isinstance(key, bool) else str(key)): _tomlable(value)
+            str(key): _tomlable(value)
             for key, value in cast("dict[Any, Any]", held).items()
             if value is not None
         }

@@ -1609,7 +1609,7 @@ async fn a_flow_is_set_up_and_remembered() {
     assert_eq!(said["remembered"], kept);
     let whole = fs::read_to_string(&at).unwrap();
     assert!(
-        whole.contains("work = \"local/srv\"") && whole.contains("spelling = 2"),
+        whole.contains("work = \"local@/srv\"") && whole.contains("spelling = 2"),
         "{whole}"
     );
     // What a set-up does not name of these is left as it was; the rest is what it says.

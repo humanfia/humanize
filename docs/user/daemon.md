@@ -114,8 +114,6 @@ Run `hmz-daemon service uninstall` to stop the service and remove its file.
 
 On Linux, the systemd user manager's `XDG_CONFIG_HOME` determines where the unit file goes. You can see it with `systemctl --user show-environment`. Inside the unit, `hmz-daemon service install` records the locations and the `PATH` from the shell where you ran the command. On macOS it records them in the launch agent.
 
-If an earlier Linux unit was left in `~/.config/systemd/user/` after the manager's configuration directory changed, `hmz migrate` offers to clean it up.
-
 Each command prints the file it wrote or removed: `hmz-daemon service: installed <path>` or `hmz-daemon service: uninstalled <path>`.
 
 The service does not take `--listen`. It opens the listeners configured in the `listen` setting. See [settings.toml](../reference/settings.md).

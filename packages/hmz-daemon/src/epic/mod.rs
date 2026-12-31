@@ -272,7 +272,7 @@ mod tests {
         );
         assert_eq!(find_chat(&chats, Path::new("/w/a.b"), "../-w-a-b"), None);
         assert_eq!(find_chat(&chats, Path::new("/w/other"), name), None);
-        // One an earlier version kept as an epic is not carried on as a chat.
+        // One kept as an epic is not carried on as a chat.
         let old = at.with_file_name("old");
         std::fs::create_dir(&old).unwrap();
         std::fs::copy(at.join(CHATTED), old.join(JOURNAL)).unwrap();
