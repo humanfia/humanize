@@ -40,6 +40,8 @@ from tests.support.daemon.agents_helpers import (
     codex_servers as _servers,
 )
 
+from ..support import client
+
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
@@ -80,7 +82,7 @@ def _alone(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Driven against stand-in processes alone, every agent on the gateway or the login."""
-    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
     def find(cli: str, name: str) -> Provider | None:
         del cli

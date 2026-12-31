@@ -24,6 +24,8 @@ from hmz.harnessdrivers.builtin.devin.devin_agent import (
 from tests.support import standing
 from tests.support.coganchor.doubles_u5 import configured, heard, line, spawning
 
+from ..support import client
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Mapping
 
@@ -35,7 +37,7 @@ if TYPE_CHECKING:
 def _alone(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    standing.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
+    client.offline(standing.coganchor_stand_in(tmp_path_factory), monkeypatch)
 
 
 @pytest.fixture(autouse=True)
