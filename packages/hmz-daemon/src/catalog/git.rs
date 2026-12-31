@@ -11,10 +11,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
+use super::archive::{MOST_BYTES, MOST_MEMBERS};
 use super::digest::blake2b;
 use super::names::{plain, signed_out};
 use super::placing::{Holding, Turn, keeps_private, put, unmoved};
-use super::program::{run, told, wanted};
+use super::program::{SAYS, run, run_alone, told, wanted};
 use super::source::{host_of, protects_skills};
 use crate::epic::whole;
 use crate::lifecycle::{apart, logs};
@@ -119,8 +120,8 @@ enum By<'a> {
     /// Somebody else, by this URL; and what says that a git is at work in the clone of it.
     Author(&'a str, Option<BorrowedFd<'a>>),
     /// Humanize itself (REQ-DAEMON-085): it is told no more than of an author's that is none of
-    /// GitHub's, as nobody signs in to it.
-    Humanize,
+    /// GitHub's, as nobody signs in to it. No file it writes may have over so many bytes.
+    Humanize(u64),
 }
 
 impl<'a> By<'a> {
@@ -135,7 +136,7 @@ impl<'a> By<'a> {
     /// it holds it.
     fn url(self) -> Option<&'a str> {
         match self {
-            Self::User | Self::Humanize => None,
+            Self::User | Self::Humanize(_) => None,
             Self::Author(url, _) => Some(url),
         }
     }
@@ -187,14 +188,14 @@ impl<'a> By<'a> {
         match self {
             Self::User => names.extend(GITHUB.iter().chain(&ANSWERS).chain(&ASKS)),
             Self::Author(url, _) if signs_github(url) => names.extend(GITHUB),
-            Self::Author(..) | Self::Humanize => {}
+            Self::Author(..) | Self::Humanize(_) => {}
         }
         // Never a prompt for a password nobody is there to type.
         told(&mut command, &names).env("GIT_TERMINAL_PROMPT", "0");
         match self {
             Self::User => command.envs(settings()),
             // A program to ask that the user's settings name answers whatever host asks as well.
-            Self::Author(..) | Self::Humanize => command.args(["-c", "core.askPass="]),
+            Self::Author(..) | Self::Humanize(_) => command.args(["-c", "core.askPass="]),
         };
         command
     }
@@ -324,7 +325,13 @@ fn git(words: &[&OsStr]) -> Result<String, String> {
 fn said(by: By<'_>, patience: Duration, words: &[&OsStr]) -> Result<String, String> {
     let named = words.get(if words[0] == "-C" { 2 } else { 0 });
     let named = named.and_then(|one| one.to_str()).unwrap_or("");
-    let runs = |command: &mut Command| run(command, patience).map_err(|why| unrun(&why));
+    let runs = |command: &mut Command| {
+        let ran = match by {
+            By::Humanize(most) => run_alone(command, patience, most),
+            _ => run(command, patience),
+        };
+        ran.map_err(|why| unrun(&why))
+    };
     let strictly = [("GIT_ALLOW_PROTOCOL", ROADS)];
     let mut ran = runs(by.git().args(OWN).args(words).envs(strictly))?;
     if ran.well == Some(false) && is_mirrored(&ran.err, words) {
@@ -843,7 +850,8 @@ fn cloned(by: By<'_>, url: &str, to: &Path, of: Option<&str>) -> Result<(), Stri
 /// Fetches what a repository of Humanize's own has in one directory at a tag, but for what is
 /// `without` of it, and answers where that is in `made`, which is not there yet. No more is asked of
 /// it than those files, where its host can tell them apart. They are as they were committed, whatever
-/// the user's settings or the repository would have git make of them.
+/// the user's settings or the repository would have git make of them. A commit is held to the bounds
+/// of an archive before any file of it is written, as git reads all the names in it for a part.
 pub fn directory(
     url: &str,
     tag: &str,
@@ -851,7 +859,7 @@ pub fn directory(
     made: &Path,
     until: Instant,
 ) -> Result<PathBuf, String> {
-    let by = By::Humanize;
+    let by = By::Humanize(MOST_BYTES);
     let left = || {
         let left = until.saturating_duration_since(Instant::now());
         match left.is_zero() {
@@ -875,6 +883,14 @@ pub fn directory(
     clones.extend(words(&["--", url]));
     clones.push(made.as_os_str());
     said(by, left()?, &clones)?;
+    let all = words(&["ls-tree", "-r", "-z", "--name-only", "HEAD"]);
+    let all = said(by, left()?, &[&at(made, &[])[..], &all].concat())?;
+    if all.len() > SAYS || all.matches('\0').count() > MOST_MEMBERS {
+        return Err(format!("it holds more than {MOST_MEMBERS} files at {tag}"));
+    }
+    let all = all.split_terminator('\0');
+    let taken = all.filter(|one| Path::new(one).starts_with(within));
+    let by = By::Humanize(MOST_BYTES / taken.count().max(1) as u64);
     let told = |name: &str, text: String| {
         let info = made.join(".git/info");
         let done = fs::create_dir_all(&info).and_then(|()| fs::write(info.join(name), text));

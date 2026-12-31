@@ -20,8 +20,8 @@ use crate::places::Places;
 
 /// The most files one may hold, and the most bytes they may come to: far beyond any package, and
 /// short of what fills a disk.
-const MOST_MEMBERS: usize = 100_000;
-const MOST_BYTES: u64 = 4 << 30;
+pub(super) const MOST_MEMBERS: usize = 100_000;
+pub(super) const MOST_BYTES: u64 = 4 << 30;
 /// The most bytes of its `hmz.toml`, which is read whole.
 const MOST_SAID: u64 = 1 << 20;
 

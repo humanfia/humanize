@@ -72,15 +72,59 @@ pub fn told<'a>(command: &'a mut Command, names: &[&str]) -> &'a mut Command {
 /// Runs a program that reads nothing. One that takes longer than `patience`, or whose call is given
 /// up, is ended with every program it started.
 pub fn run(command: &mut Command, patience: Duration) -> io::Result<Ran> {
-    runs(command, patience, true)
+    runs(command, patience, How::Beside)
 }
 
 /// As [`run`], and ends what it leaves running as well.
 pub fn run_whole(command: &mut Command, patience: Duration) -> io::Result<Ran> {
-    runs(command, patience, false)
+    runs(command, patience, How::Whole)
 }
 
-fn runs(command: &mut Command, patience: Duration, leaves: bool) -> io::Result<Ran> {
+/// As [`run`], for one that brings what nobody has looked at yet: it writes no file of over `most`
+/// bytes, and is ended once it says over [`SAYS`]. In a session of its own, neither it nor what it
+/// starts, as ssh, has a terminal to ask at, and to be stopped at while it is in the background.
+pub fn run_alone(command: &mut Command, patience: Duration, most: u64) -> io::Result<Ran> {
+    runs(command, patience, How::Alone { most })
+}
+
+/// The most that [`run_alone`] reads of what one says.
+pub const SAYS: usize = 16 << 20;
+
+/// How a program is run.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum How {
+    /// What it leaves running goes on.
+    Beside,
+    /// What it leaves running is ended.
+    Whole,
+    /// See [`run_alone`].
+    Alone { most: u64 },
+}
+
+/// Has a program lead a session of its own, whose group it leads as well, and write no file of over
+/// that many bytes.
+fn is_alone(command: &mut Command, most: u64) {
+    let mut room = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: a question of this process, answered into a value of its own.
+    unsafe { libc::getrlimit(libc::RLIMIT_FSIZE, &mut room) };
+    // Nobody may write more than this process may.
+    room.rlim_max = room.rlim_max.min(most);
+    room.rlim_cur = room.rlim_cur.min(room.rlim_max);
+    let leads = move || {
+        // SAFETY: two plain system calls, which may be made between a fork and an exec.
+        match unsafe { libc::setsid() < 0 || libc::setrlimit(libc::RLIMIT_FSIZE, &room) != 0 } {
+            true => Err(io::Error::last_os_error()),
+            false => Ok(()),
+        }
+    };
+    // SAFETY: what is run there allocates nothing and takes no lock.
+    unsafe { command.pre_exec(leads) };
+}
+
+fn runs(command: &mut Command, patience: Duration, how: How) -> io::Result<Ran> {
     let given_up = || io::Error::other(GIVEN_UP);
     let cancelled = cancelled();
     if cancelled.is_cancelled() {
@@ -88,14 +132,27 @@ fn runs(command: &mut Command, patience: Duration, leaves: bool) -> io::Result<R
     }
     #[cfg(target_os = "linux")]
     ends_with_this(command);
+    let says = match how {
+        How::Alone { most } => {
+            is_alone(command, most);
+            SAYS
+        }
+        // It would lead a group already, and nobody who does begins a session.
+        _ => {
+            command.process_group(0);
+            usize::MAX
+        }
+    };
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .process_group(0)
         .spawn()?;
-    let (out, err) = (drained(child.stdout.take()), drained(child.stderr.take()));
-    let well = waited(&mut child, patience, leaves, &cancelled);
+    let (out, err) = (
+        drained(child.stdout.take(), says),
+        drained(child.stderr.take(), says),
+    );
+    let well = waited(&mut child, patience, how != How::Whole, &cancelled);
     if well.is_none() && cancelled.is_cancelled() {
         return Err(given_up());
     }
@@ -136,7 +193,8 @@ struct Drained {
     ended: Receiver<()>,
 }
 
-fn drained(from: Option<impl Read + Send + 'static>) -> Drained {
+/// Reads what a program says up to so many bytes, and then no more: it ends as it goes on.
+fn drained(from: Option<impl Read + Send + 'static>, most: usize) -> Drained {
     let held = Arc::new(Mutex::new(Vec::new()));
     let (ends, ended) = channel::<()>();
     let into = held.clone();
@@ -146,7 +204,13 @@ fn drained(from: Option<impl Read + Send + 'static>) -> Drained {
         let Some(mut from) = from else { return };
         loop {
             match from.read(&mut some) {
-                Ok(count) if count > 0 => lock(&into).extend_from_slice(&some[..count]),
+                Ok(count) if count > 0 => {
+                    let mut held = lock(&into);
+                    held.extend_from_slice(&some[..count]);
+                    if held.len() > most {
+                        return;
+                    }
+                }
                 Err(why) if why.kind() == io::ErrorKind::Interrupted => {}
                 _ => return,
             }
@@ -220,6 +284,29 @@ mod tests {
         let mut command = Command::new("/bin/sh");
         command.args(["-c", "echo said; sleep 60 & sleep 60"]);
         let ran = run(&mut command, Duration::from_millis(200)).unwrap();
+        assert_eq!((ran.well, ran.out.as_str()), (None, "said\n"));
+        assert!(since.elapsed() < Duration::from_secs(30));
+    }
+
+    /// So it has no terminal, whichever its user started this process at.
+    #[test]
+    fn one_alone_leads_a_session_and_is_held_to_what_it_may_write_and_say() {
+        let does = "import os, resource as r; print(os.getsid(0) == os.getpid() == os.getpgid(0), \
+                    r.getrlimit(r.RLIMIT_FSIZE)[0])";
+        let mut command = Command::new("python3");
+        let ran = run_alone(command.args(["-c", does]), Duration::from_secs(60), 4096).unwrap();
+        assert_eq!((ran.well, ran.out.as_str()), (Some(true), "True 4096\n"));
+
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "while :; do echo on and on; done"]);
+        let ran = run_alone(&mut command, Duration::from_secs(100), 4096).unwrap();
+        assert_eq!(ran.well, Some(false));
+        assert!((SAYS..SAYS + (1 << 20)).contains(&ran.out.len()));
+
+        let since = Instant::now();
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "echo said; sleep 60 & sleep 60"]);
+        let ran = run_alone(&mut command, Duration::from_millis(500), 4096).unwrap();
         assert_eq!((ran.well, ran.out.as_str()), (None, "said\n"));
         assert!(since.elapsed() < Duration::from_secs(30));
     }
