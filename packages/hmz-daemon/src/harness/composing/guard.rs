@@ -60,25 +60,26 @@ impl Guard {
     pub fn refuses(&self, what: &str, path: &Path, also: &[PathBuf]) -> Result<(), Fault> {
         let leads = real(path);
         let also = also.iter().map(|one| real(one));
-        let mut own = self.own.iter().cloned().chain(also);
-        if own.any(|one| leads.starts_with(one)) {
-            return Ok(());
-        }
-        let own = entry(&leads);
+        let own = self.own.iter().cloned().chain(also);
+        let own: Vec<_> = own.filter(|one| leads.starts_with(one)).collect();
+        let itself = entry(&leads);
         let is_kept = |kept: &Kept| {
+            // What is the session's in it. One that is in what is the session's stays kept: a
+            // session may work in the user's home.
+            if own.iter().any(|one| one.starts_with(&kept.named[1])) {
+                return false;
+            }
             let mut named = kept.named.iter();
             let is_named = named.any(|kept| {
                 let overlaps = |one: &Path| one.starts_with(kept) || kept.starts_with(one);
                 overlaps(&leads) || overlaps(&normal(path))
             });
             let is_in = || {
-                let itself = kept
-                    .entries
-                    .first()
-                    .filter(|_| entry(&kept.named[1]).is_some());
-                itself.is_some_and(|kept| entries(&leads).any(|one| one == *kept))
+                let first = kept.entries.first();
+                let there = first.filter(|_| entry(&kept.named[1]).is_some());
+                there.is_some_and(|kept| entries(&leads).any(|one| one == *kept))
             };
-            is_named || own.is_some_and(|own| kept.entries.contains(&own)) || is_in()
+            is_named || itself.is_some_and(|one| kept.entries.contains(&one)) || is_in()
         };
         if self.kept.iter().any(is_kept) {
             let why = format!(
@@ -136,5 +137,18 @@ mod tests {
         ] {
             assert!(!refused(&one), "{}", one.display());
         }
+        // Whoever works in the user's home has none of it there either.
+        let guard = Guard::new(&places, vec![root.clone(), accounts.join("work")]);
+        let refused = |path: &Path| guard.refuses("needs.read", path, &[]).is_err();
+        for one in [
+            accounts.join("home"),
+            root.join("secrets"),
+            places.secrets_json(),
+            root.clone(),
+        ] {
+            assert!(refused(&one), "{}", one.display());
+        }
+        assert!(!refused(&accounts.join("work/home/auth.json")));
+        assert!(!refused(&root.join("free")));
     }
 }

@@ -535,7 +535,10 @@ fn a_sign_in_writes_into_the_account() {
     let env = IsolatedEnv::new();
     let coganchor = env.tmp.path().join("coganchor");
     script(&coganchor, "exit 1");
-    settings(&env, &format!("coganchor = {:?}\n", coganchor.display().to_string()));
+    settings(
+        &env,
+        &format!("coganchor = {:?}\n", coganchor.display().to_string()),
+    );
     let ways = json!([{"name": "sign-in", "about": "", "argv": ["one", "login", "{HOW}"],
                        "asks": [{"env": "HOW", "about": "", "fixed": "device"}]}]);
     let creds = json!(["auth.json", "~/.one.json", "config/one/token"]);
@@ -558,12 +561,23 @@ fn a_sign_in_writes_into_the_account() {
     ];
     let mut map: Vec<_> = pairs
         .iter()
-        .map(|(at, under)| (at.display().to_string(), kept.join(under).display().to_string()))
+        .map(|(at, under)| {
+            (
+                at.display().to_string(),
+                kept.join(under).display().to_string(),
+            )
+        })
         .collect();
     map.sort_by_key(|one| std::cmp::Reverse(one.0.len()));
-    let maps = map.iter().flat_map(|(at, to)| ["--map".to_owned(), format!("{at}={to}")]);
+    let maps = map
+        .iter()
+        .flat_map(|(at, to)| ["--map".to_owned(), format!("{at}={to}")]);
     let whole = [
-        vec![coganchor.display().to_string(), "cog".to_owned(), "--plain".to_owned()],
+        vec![
+            coganchor.display().to_string(),
+            "cog".to_owned(),
+            "--plain".to_owned(),
+        ],
         maps.collect(),
         ["--", "one", "login", "device"].map(str::to_owned).to_vec(),
     ];

@@ -160,12 +160,7 @@ impl Composer {
             .harness
             .as_ref()
             .and_then(|one| one.env_vars.clone());
-        let env = environment(
-            own,
-            &profile,
-            account.as_ref(),
-            &placed.unwrap_or_default(),
-        );
+        let env = environment(own, &profile, account.as_ref(), &placed.unwrap_or_default());
 
         let machine = places
             .machine
@@ -217,8 +212,12 @@ impl Composer {
             answers: is_here && answers,
             fenced: !super::fence::holds_nothing(&rules, permission.network) && !native,
             native,
-            tools: ["coganchor", "internal", "tools"].map(str::to_owned).to_vec(),
-            hook: ["coganchor", "internal", "hook"].map(str::to_owned).to_vec(),
+            tools: ["coganchor", "internal", "tools"]
+                .map(str::to_owned)
+                .to_vec(),
+            hook: ["coganchor", "internal", "hook"]
+                .map(str::to_owned)
+                .to_vec(),
         };
 
         let rooms = &lodging.rooms;
@@ -326,9 +325,13 @@ impl Composer {
             return Ok(());
         }
         let named = runtime(&at.driver, &at.provider);
-        let held = self.machines.holds(controller, &named, self.target(), self.permission.network);
+        let held = self
+            .machines
+            .holds(controller, &named, self.target(), self.permission.network);
         held.await.map_err(|why| {
-            let kind = ErrorKind::ALL.into_iter().find(|one| one.as_str() == why.kind);
+            let kind = ErrorKind::ALL
+                .into_iter()
+                .find(|one| one.as_str() == why.kind);
             let kind = kind.copied().unwrap_or(ErrorKind::HarnessSandboxed);
             kind.fault(why.message)
         })
@@ -380,7 +383,12 @@ impl Composer {
 
     /// The fence a program of it is to be held to, or None for none. What it is to write that is
     /// not there is made first, as no fence lets be made what it was not put up around.
-    pub fn draws(&self, own: &Own, wants: &Wants, path: Option<&str>) -> Result<Option<Fence>, Fault> {
+    pub fn draws(
+        &self,
+        own: &Own,
+        wants: &Wants,
+        path: Option<&str>,
+    ) -> Result<Option<Fence>, Fault> {
         let cli = self.cli(path);
         let made = Made {
             own,
@@ -419,7 +427,10 @@ impl Composer {
         };
         let home = self.runs.home.iter().map(PathBuf::from);
         let state: Vec<_> = own.state.iter().cloned().chain(home).collect();
-        for one in state.iter().filter(|one| !is_there(one) && is_directory(one)) {
+        for one in state
+            .iter()
+            .filter(|one| !is_there(one) && is_directory(one))
+        {
             // One that cannot be is not let be written, as it is not there.
             let _ = made(one, written.as_ref());
         }

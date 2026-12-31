@@ -269,13 +269,23 @@ pub(super) fn checked(asked: &HomeOpenParams, profile: &Profile) -> Result<(), F
     }
     for (name, to) in asked.scoped.iter().flatten() {
         within(name)?;
-        let odd = to.contains('\0') || to.split('/').any(|one| one == "..");
-        if name.contains('/') || !Path::new(to).is_absolute() || odd {
-            let why = format!("{name:?} cannot be {to:?} in a home");
-            return Err(wrong(why));
+        if name.contains('/') || !Path::new(to).is_absolute() || to.contains('\0') {
+            return Err(cannot_be(name, to));
         }
     }
     Ok(())
+}
+
+fn cannot_be(name: &str, to: &str) -> Fault {
+    wrong(format!("{name:?} cannot be {to:?} in a home"))
+}
+
+/// Checks that each directory a home is to have is named straight, once it is known to be none
+/// that a session may not have: by whatever name, that is refused as such.
+pub(super) fn straight(asked: &HomeOpenParams) -> Result<(), Fault> {
+    let mut scoped = asked.scoped.iter().flatten();
+    let odd = scoped.find(|(_, to)| to.split('/').any(|one| one == ".."));
+    odd.map_or(Ok(()), |(name, to)| Err(cannot_be(name, to)))
 }
 
 /// Refuses what no home of a session's can have where its CLI runs.
@@ -287,6 +297,7 @@ pub(super) fn checked_for(asked: &HomeOpenParams, profile: &Profile, of: &Of) ->
     for (_, to) in asked.scoped.iter().flatten() {
         of.composer.refuses("scoped", to, &[])?;
     }
+    straight(asked)?;
     if of.composer.place != Place::There {
         return Ok(());
     }
@@ -353,7 +364,9 @@ pub(super) fn read_for(
 ) -> Result<BTreeMap<String, Option<String>>, Fault> {
     let composer = &of.composer;
     let env = composer.env();
-    let moved = env.get(&profile.home_var).is_some_and(|one| !one.is_empty());
+    let moved = env
+        .get(&profile.home_var)
+        .is_some_and(|one| !one.is_empty());
     let outside = profile.outside.iter().flatten();
     let outside: BTreeMap<_, _> = outside.filter(|_| !moved).cloned().collect();
     let home = env.get("HOME").filter(|one| !one.is_empty());
@@ -376,7 +389,11 @@ pub(super) fn read_for(
         };
         // By the name the CLI has for it as well, where the account's own is in its place.
         let found = match reads(sees.as_ref(), &real(&at)) {
-            true => text(&answered(at, profile, composer.account.as_ref()), left, &may)?,
+            true => text(
+                &answered(at, profile, composer.account.as_ref()),
+                left,
+                &may,
+            )?,
             false => None,
         };
         left -= found.as_ref().map_or(0, |held| held.len() as u64);
@@ -802,13 +819,16 @@ impl Home {
         }
         // Those of a session alone: there are none to put in the home of any other.
         let lodges = of.lodges.clone().unwrap_or_default();
-        let lodges = Some(lodges).filter(|_| composer.is_some() && self.asked.lodges != Some(false));
+        let lodges =
+            Some(lodges).filter(|_| composer.is_some() && self.asked.lodges != Some(false));
         let lodges = lodges.unwrap_or_default();
         let skills = composer.filter(|_| !lodges.is_empty());
         let skills: Vec<_> = skills.into_iter().flat_map(|one| one.skills()).collect();
         // Where nothing answers for the paths of a conversation, they are links to where it is kept.
         let keeps = composer.filter(|one| place.is_here() && !one.runs.answers && !bare);
-        let keeps = keeps.and_then(|one| one.runs.kept.as_deref()).unwrap_or_default();
+        let keeps = keeps
+            .and_then(|one| one.runs.kept.as_deref())
+            .unwrap_or_default();
         let mut home = json!({
             "variable": of.home_var,
             "default": of.home_dir,

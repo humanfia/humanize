@@ -202,7 +202,12 @@ impl Programs {
         if let Some(policy) = &held.holding.policy {
             let is_supervised = held.holding.kind == HolderKind::Supervised;
             let session = self.session().await?;
-            let said = able(session, Some(policy.clone()), &composer.sandbox, is_supervised);
+            let said = able(
+                session,
+                Some(policy.clone()),
+                &composer.sandbox,
+                is_supervised,
+            );
             let said = said.await.map_err(super::broken)?;
             if let Some(why) = said["unheld"].as_str() {
                 let name = &composer.profile.name;
@@ -215,7 +220,11 @@ impl Programs {
     }
 
     /// What the driver says that its CLI is made of and keeps, for the one a session runs.
-    pub(super) async fn own(&self, peer: &Peer, composer: &Arc<Composer>) -> Result<Arc<Own>, Fault> {
+    pub(super) async fn own(
+        &self,
+        peer: &Peer,
+        composer: &Arc<Composer>,
+    ) -> Result<Arc<Own>, Fault> {
         let info = self.about(peer).await?;
         let Some(mirror) = &info.mirror else {
             return Ok(Arc::default());
@@ -300,18 +309,16 @@ impl Holding {
                 limitations: left(Side::Here).collect(),
                 ..none
             },
-            HolderKind::Fence => {
-                match turn.running.is_fenced(FENCING).await {
-                    None => return Ok(None),
-                    Some(said) if said == OPEN => none,
-                    Some(said) => Holder {
-                        kind: HolderKind::Fence,
-                        backend: Some(said),
-                        limitations: left(Side::There).collect(),
-                        ..none
-                    },
-                }
-            }
+            HolderKind::Fence => match turn.running.is_fenced(FENCING).await {
+                None => return Ok(None),
+                Some(said) if said == OPEN => none,
+                Some(said) => Holder {
+                    kind: HolderKind::Fence,
+                    backend: Some(said),
+                    limitations: left(Side::There).collect(),
+                    ..none
+                },
+            },
         }))
     }
 }

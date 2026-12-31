@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use crate::wire::Fault;
 use crate::wire::harness::{
-    self, Charge, ErrorKind, Event, HarnessAt, HarnessRan, HookInvokeParams, HookKind,
-    Kept, Nothing, Printed, Profile, SessionCloseParams, SessionMoveParams,
-    SessionMoveResult, SessionOpenParams, SessionRecordParams, ToolInvokeParams, ToolInvokeResult,
-    TurnProcess, TurnResult, TurnStartParams, Verdict, Whither, method,
+    self, Charge, ErrorKind, Event, HarnessAt, HarnessRan, HookInvokeParams, HookKind, Kept,
+    Nothing, Printed, Profile, SessionCloseParams, SessionMoveParams, SessionMoveResult,
+    SessionOpenParams, SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnProcess,
+    TurnResult, TurnStartParams, Verdict, Whither, method,
 };
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
@@ -806,14 +806,14 @@ impl Seat {
         };
         let mut unserved = false;
         let moved = loop {
-            let moved = self.moving(&talk, &live, &mut asked, (&goes, unserved)).await;
+            let moved = self
+                .moving(&talk, &live, &mut asked, (&goes, unserved))
+                .await;
             let composer = lock(&self.state).composer.clone();
             let mut again = composer.iter().filter(|_| !unserved);
             match moved {
                 Ok(moved) => break moved,
-                Err(why)
-                    if again.any(|one| landing::is_unserved(one, &asked.placement, &why)) =>
-                {
+                Err(why) if again.any(|one| landing::is_unserved(one, &asked.placement, &why)) => {
                     unserved = true;
                 }
                 Err(why) => {
@@ -840,7 +840,9 @@ impl Seat {
         if live.driving.starts() {
             let (model, effort) = self.runs_at();
             let opening = &talk.opening;
-            let agent = talk.who.agent(&self.plan, &model, &effort, opening.memory.as_deref())?;
+            let agent = talk
+                .who
+                .agent(&self.plan, &model, &effort, opening.memory.as_deref())?;
             let of = (&agent, &opening.permission);
             let composer = self.lands(talk, of, &asked.placement, how).await?;
             asked.runs = Some(composer.runs.clone());

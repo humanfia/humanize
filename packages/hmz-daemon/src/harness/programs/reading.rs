@@ -152,7 +152,10 @@ impl Programs {
         let creds = profile.creds.iter().flatten();
         let creds: Vec<_> = creds.filter(|one| !one.starts_with("~/")).collect();
         let (target, exports) = match composer.place {
-            Place::Apart => (composer.harness().unwrap_or_default(), [("/workspace", "~")]),
+            Place::Apart => (
+                composer.harness().unwrap_or_default(),
+                [("/workspace", "~")],
+            ),
             _ => (composer.target(), composer.site.exports()),
         };
         let mut files = BTreeMap::new();

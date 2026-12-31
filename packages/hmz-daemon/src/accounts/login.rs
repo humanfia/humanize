@@ -101,7 +101,10 @@ pub fn signing(
             let (named, instead) = (shown(named)?, shown(instead)?);
             if named.contains("=/") {
                 // It would be told from what answers it there.
-                return Err(format!("{} cannot be answered by another path", quoted(&named)));
+                return Err(format!(
+                    "{} cannot be answered by another path",
+                    quoted(&named)
+                ));
             }
             runs.extend(["--map".to_owned(), format!("{named}={instead}")]);
         }

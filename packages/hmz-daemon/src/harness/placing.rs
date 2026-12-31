@@ -471,9 +471,9 @@ async fn has(
         ended => {
             let said = String::from_utf8_lossy(&ran.stderr);
             let last = said.trim().lines().last().map(str::to_owned);
-            return Err(unasked(&last.unwrap_or_else(|| {
-                format!("exit status {}", ended.code())
-            })));
+            return Err(unasked(
+                &last.unwrap_or_else(|| format!("exit status {}", ended.code())),
+            ));
         }
     }
     let said = String::from_utf8_lossy(&ran.stdout).into_owned();

@@ -51,12 +51,15 @@ use crate::wire::fault::code;
 use crate::wire::harness::{
     Account, DriverInfo, ErrorKind, Holder, HomeCloseParams, HomeOpenParams, HomeOpenResult,
     HomeWriteParams, PIECE, ProcessLookParams, ProcessRunParams, ProcessSignalParams,
-    ProcessStartParams, ProcessStartResult, ProcessStopParams, ProcessWriteParams, Reach, Starts, method,
+    ProcessStartParams, ProcessStartResult, ProcessStopParams, ProcessWriteParams, Reach, Starts,
+    method,
 };
 use crate::wire::line::longest;
 use crate::wire::shape::Contract;
 use crate::wire::{Call, Fault, Peer};
 use attending::Attending;
+#[cfg(test)]
+pub(super) use attending::attended;
 use homes::{Home, Use};
 use program::Program;
 use starting::Asked;
@@ -278,7 +281,10 @@ impl Programs {
     fn homes_of(&self, session: &str) -> Vec<std::path::PathBuf> {
         let state = lock(&self.state);
         let homes = state.homes.values().filter(|one| one.is_of(session));
-        homes.filter_map(|one| one.at.clone()).map(Into::into).collect()
+        homes
+            .filter_map(|one| one.at.clone())
+            .map(Into::into)
+            .collect()
     }
 
     pub fn new(
@@ -753,7 +759,10 @@ impl Programs {
                             homes::checked_for(&asked, &profile, of)?;
                             homes::read_for(&asked, &profile, of)?
                         }
-                        None => homes::read(&asked, &profile)?,
+                        None => {
+                            homes::straight(&asked)?;
+                            homes::read(&asked, &profile)?
+                        }
                     };
                     Ok((files, asked))
                 };
@@ -859,7 +868,9 @@ impl Programs {
             match closed {
                 Ok(Ok(())) => {}
                 Ok(Err(why)) => logs(format_args!("a home of a session that is closed: {why}")),
-                Err(_) => logs(format_args!("a home of a session that is closed still closes")),
+                Err(_) => logs(format_args!(
+                    "a home of a session that is closed still closes"
+                )),
             }
         }
     }

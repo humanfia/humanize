@@ -117,7 +117,10 @@ impl Seat {
             unserved,
         };
         let put = match plan.needs_environment() {
-            true => asks.lands(&harnesses.machines, harnesses.controller()).await?,
+            true => {
+                asks.lands(&harnesses.machines, harnesses.controller())
+                    .await?
+            }
             false => placing::Put::nowhere(),
         };
 
@@ -141,7 +144,10 @@ impl Seat {
         let (account, permission) = (agent.account.clone(), permission.clone());
         let skills = given(&talk.opening);
         let kept = kept.map(|one| one.join(&harness));
-        let memory = agent.memory_dir.as_deref().map(|one| Path::new(one).to_owned());
+        let memory = agent
+            .memory_dir
+            .as_deref()
+            .map(|one| Path::new(one).to_owned());
         let answers = harnesses.answers().await;
         let (placement, machines) = (at.clone(), harnesses.machines.clone());
         // It makes the session's own directories, and looks at what is there.
