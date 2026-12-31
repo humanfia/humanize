@@ -5,6 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use coganchor::fence::Fence;
 use serde_json::{Value, json};
 
 #[path = "common/alone.rs"]
@@ -55,7 +56,18 @@ fn work(machine: &Machine) -> PathBuf {
     work
 }
 
-/// The ways a program of this machine is run in, each as the params of `turns.start` beside it.
+/// `way`, with the program run on a target.
+fn native(machine: &Machine, mut way: Value) -> Value {
+    let there = machine.root.join("target");
+    std::fs::create_dir_all(&there).unwrap();
+    way["cog"] = json!({
+        "target": format!("local:{}", there.display()), "workspace": there, "native": true,
+    });
+    way
+}
+
+/// The ways a program is run in -- on this machine, and, `native`, on a target, where the anchor
+/// says what its pipe took (`ExecOut.taken`) -- each as the params of `turns.start` beside it.
 fn ways(machine: &Machine) -> Vec<(&'static str, Value)> {
     let answered = machine.has("answered", "");
     let there = machine.root.join("there");
@@ -71,12 +83,19 @@ fn ways(machine: &Machine) -> Vec<(&'static str, Value)> {
             "beside a cog",
             json!({"cog": {"target": target, "workspace": there}}),
         ),
+        ("native", native(machine, json!({}))),
     ];
     if fences() {
-        ways.push((
-            "fenced",
-            json!({"fence": machine.fence(&[&work(machine)], &[])}),
-        ));
+        let fence = json!({"fence": machine.fence(&[&work(machine)], &[])});
+        ways.push(("fenced", fence));
+        // One on a target is drawn there again, from its rules.
+        let at = work(machine).to_str().unwrap().to_owned();
+        let rules =
+            [("/", "read"), (&at, "write")].map(|(at, how)| (at.to_owned(), how.to_owned()));
+        let fence = Fence::of(&rules, true, &at, &at, "", &[], &[], &[]).unwrap();
+        let policy: Value = serde_json::from_str(&fence.dumps()).unwrap();
+        let fence = json!({"fence": {"policy": policy}});
+        ways.push(("native, fenced", native(machine, fence)));
     }
     ways
 }
@@ -129,13 +148,48 @@ fn what_a_program_does_not_read_is_not_answered_until_it_does() {
 fn what_the_pipe_takes_is_answered_at_once() {
     let machine = Machine::new();
     let mut client = machine.client();
-    let turn = client.turn(&machine, "exec sleep 60", json!({}));
-    for (data, eof) in [("a few words\n", false), ("", false), ("", true)] {
-        let id = types(&mut client, &turn, data, eof);
-        assert!(answers(&mut client, id, SOON), "{data:?} {eof}");
+    for (which, way) in [
+        ("plain", json!({})),
+        ("native", native(&machine, json!({}))),
+    ] {
+        let turn = client.turn(&machine, "exec sleep 60", way);
+        for (data, eof) in [("a few words\n", false), ("", false), ("", true)] {
+            let id = types(&mut client, &turn, data, eof);
+            assert!(answers(&mut client, id, SOON), "{which} {data:?} {eof}");
+        }
+        client.ok("turns.signal", json!({"turn": turn["turn"], "sig": 9}));
+        client.ended(&turn["sub"]);
     }
-    client.ok("turns.signal", json!({"turn": turn["turn"], "sig": 9}));
-    client.ended(&turn["sub"]);
+}
+
+/// So is it of a program whose output waits, nobody taking it.
+#[test]
+fn what_the_pipe_takes_is_answered_while_its_output_is_held() {
+    let machine = Machine::new();
+    let mut client = machine.client();
+    for (which, way) in ways(&machine) {
+        let [go, full] = ["go", "full"].map(|name| work(&machine).join(format!("{name} {which}")));
+        let script = format!(
+            "echo up; {}; head -c {LOTS} /dev/zero | tr '\\0' x; : > '{}'; wc -c",
+            until(&go),
+            full.display()
+        );
+        let turn = client.turn(&machine, &script, way);
+        client.wrote(&turn["sub"], "up\n");
+        client.ok("turns.hold", json!({"turn": turn["turn"], "held": true}));
+        std::fs::write(&go, "").unwrap();
+        // One on a target writes on: what it wrote waits on its way here.
+        if which.starts_with("native") {
+            assert!(waits(SOON, || full.exists()), "{which}");
+        } else {
+            assert!(!waits(A_WHILE, || full.exists()), "{which}");
+        }
+        let id = types(&mut client, &turn, "a few words\n", true);
+        assert!(answers(&mut client, id, SOON), "{which}");
+        client.ok("turns.hold", json!({"turn": turn["turn"], "held": false}));
+        let said = client.ended(&turn["sub"]).text();
+        assert!(said.trim_end().ends_with("12"), "{which}");
+    }
 }
 
 /// The same of a terminal, which holds less than a pipe does.
@@ -165,8 +219,8 @@ fn what_a_terminal_does_not_take_is_not_answered_until_it_does() {
     assert!(std::fs::read_to_string(&got).unwrap() == text);
 }
 
-/// A program that closed its input and goes on is waited for no longer -- but in a bubblewrap
-/// fence, whose own process outside holds that input open: there it is until the program ends.
+/// A program that closed its input and goes on is waited for no longer, in a bubblewrap fence
+/// either, whose own processes hold none of that input (`internal fence --relay --input`).
 #[test]
 fn input_a_program_closed_is_answered() {
     let machine = Machine::new();
@@ -183,17 +237,10 @@ fn input_a_program_closed_is_answered() {
         assert!(!answers(&mut client, waiting, A_WHILE), "{which}");
         std::fs::write(&read, "").unwrap();
         client.wrote(&turn["sub"], "closed\n");
-        let kept = turn["backend"] == "bwrap";
-        if !kept {
-            assert!(answers(&mut client, waiting, SOON), "{which}");
-        }
-        let after = types(&mut client, &turn, &"x".repeat(LOTS), true);
-        if !kept {
-            assert!(answers(&mut client, after, SOON), "{which}");
-        }
-        client.ok("turns.signal", json!({"turn": turn["turn"], "sig": 9}));
         assert!(answers(&mut client, waiting, SOON), "{which}");
+        let after = types(&mut client, &turn, &"x".repeat(LOTS), true);
         assert!(answers(&mut client, after, SOON), "{which}");
+        client.ok("turns.signal", json!({"turn": turn["turn"], "sig": 9}));
         let ended = client.ended(&turn["sub"]);
         assert!(ended.text().ends_with("closed\n"), "{which}: {ended:?}");
     }
@@ -237,6 +284,54 @@ fn input_of_a_program_that_ended_is_answered() {
             nix::sys::signal::Signal::SIGKILL,
         );
     }
+}
+
+/// Nor is one on a target.
+#[test]
+fn input_of_a_native_program_that_ended_is_answered() {
+    let machine = Machine::new();
+    let mut client = machine.client();
+    for signalled in [false, true] {
+        let end = machine.root.join(format!("end {signalled}"));
+        let script = format!("echo up; {}", until(&end));
+        let turn = client.turn(&machine, &script, native(&machine, json!({})));
+        client.wrote(&turn["sub"], "up\n");
+        let waiting = types(&mut client, &turn, &"x".repeat(LOTS), false);
+        let another = types(&mut client, &turn, "", true);
+        assert!(!answers(&mut client, waiting, A_WHILE));
+        assert!(!answers(&mut client, another, Duration::ZERO));
+        if signalled {
+            client.ok("turns.signal", json!({"turn": turn["turn"], "sig": 15}));
+        } else {
+            std::fs::write(&end, "").unwrap();
+        }
+        assert!(answers(&mut client, waiting, SOON), "{signalled}");
+        assert!(answers(&mut client, another, SOON), "{signalled}");
+        client.ended(&turn["sub"]);
+    }
+}
+
+/// Nor is one there that ended while what it started holds its input and its output still, so that
+/// the turn goes on.
+#[test]
+fn input_of_a_native_program_that_ended_is_answered_though_its_turn_goes_on() {
+    let machine = Machine::new();
+    let mut client = machine.client();
+    let end = machine.root.join("end");
+    let script = format!(
+        "exec 3<&0; sleep 60 <&3 & exec 3<&-; echo up; {}",
+        until(&end)
+    );
+    let turn = client.turn(&machine, &script, native(&machine, json!({})));
+    client.wrote(&turn["sub"], "up\n");
+    let waiting = types(&mut client, &turn, &"x".repeat(LOTS), false);
+    let another = types(&mut client, &turn, &"x".repeat(LOTS), true);
+    assert!(!answers(&mut client, waiting, A_WHILE));
+    std::fs::write(&end, "").unwrap();
+    assert!(answers(&mut client, waiting, SOON));
+    assert!(answers(&mut client, another, SOON));
+    client.ok("turns.signal", json!({"turn": turn["turn"], "sig": 9}));
+    client.ended(&turn["sub"]);
 }
 
 /// A turn that is held takes its input, and one that waits for its input is held.

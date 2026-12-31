@@ -44,6 +44,8 @@ pub enum Kind {
     /// What a command's fence was put up with, said before anything of its output
     /// ([`Frame::fenced`]).
     Fenced,
+    /// How much of its standard input a command's pipe took so far ([`Frame::taken`]).
+    Taken,
 }
 
 impl Kind {
@@ -56,6 +58,7 @@ impl Kind {
             Kind::Chunk => "c",
             Kind::End => "z",
             Kind::Fenced => "f",
+            Kind::Taken => "t",
         }
     }
 
@@ -68,6 +71,7 @@ impl Kind {
             "c" => Kind::Chunk,
             "z" => Kind::End,
             "f" => Kind::Fenced,
+            "t" => Kind::Taken,
             _ => return None,
         })
     }
@@ -392,6 +396,23 @@ impl Frame {
             .get("backend")
             .and_then(Value::as_str)
             .unwrap_or("")
+    }
+
+    /// How many bytes of its standard input the pipe of the command of exchange `id` took so far.
+    pub fn taken(id: u64, count: u64) -> Frame {
+        let mut meta = Meta::new();
+        meta.insert("count".into(), Value::from(count));
+        Frame {
+            kind: Kind::Taken,
+            id,
+            meta,
+            body: Vec::new(),
+        }
+    }
+
+    /// The bytes a `TAKEN` frame says were taken, 0 for a frame that says none.
+    pub fn count(&self) -> u64 {
+        self.meta.get("count").and_then(Value::as_u64).unwrap_or(0)
     }
 
     /// The requested operation, or `None` if absent or unknown to this build.

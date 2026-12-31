@@ -48,12 +48,26 @@ use crate::node::queue::{Line, Queue};
 use crate::node::relay;
 
 /// The node protocol.
-pub const PROTOCOL: &str = "3.8.0";
+pub const PROTOCOL: &str = "3.9.0";
+
+/// The node protocol this build says it speaks where it calls a node: the oldest whose nodes
+/// serve it, since a node refuses a client newer than itself. What a later one added, a node says
+/// it has by its own version ([`says_taken`]).
+pub const SPOKEN: &str = "3.8.0";
 
 /// The minor version from which on a controller has what a call hands on answered once it is
 /// taken. One of before hands a turn one call after another, each once the last is answered: to it
 /// each is answered as it is read, for a signal not to wait behind input nobody reads.
 const WAITING: u64 = 8;
+
+/// The minor version from which on a node says how much of its standard input a command's pipe
+/// took (`ExecOut.taken`).
+const TAKING: u64 = 9;
+
+/// Whether a node of `protocol` says that.
+pub fn says_taken(protocol: &str) -> bool {
+    version(protocol).is_some_and(|(_, minor)| minor >= TAKING)
+}
 
 /// The longest line read.
 const MAX_LINE: usize = 32 * 1024 * 1024;

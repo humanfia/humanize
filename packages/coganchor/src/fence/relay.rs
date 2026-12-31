@@ -727,6 +727,17 @@ fn receiving(inward: RawFd) -> io::Result<OwnedFd> {
     Ok(channel)
 }
 
+/// The program's standard input the wrapper handed this process, taken and kept from the program
+/// but as that: a descriptor it holds above the standard streams, or `None` where `input` names
+/// none.
+fn feeding(input: RawFd) -> Option<OwnedFd> {
+    // SAFETY: setting a flag of a descriptor; on one that is not open it fails `EBADF`.
+    let held = input > libc::STDERR_FILENO
+        && unsafe { libc::fcntl(input, libc::F_SETFD, libc::FD_CLOEXEC) } == 0;
+    // SAFETY: an open descriptor handed to this process for this alone, owned from here on.
+    held.then(|| unsafe { OwnedFd::from_raw_fd(input) })
+}
+
 /// Says on `report` why the program is not started, for the wrapper outside to say as whoever
 /// asked for the fence does, and exits as a fence that cannot be put up does.
 fn refused(report: OwnedFd, why: &str) -> i32 {
@@ -755,22 +766,38 @@ fn settled(named: &Path, env: &mut Vec<(OsString, OsString)>) {
     }
 }
 
+/// The descriptors the wrapper outside hands the relay.
+#[derive(Debug, Default)]
+pub struct Handed {
+    /// `--report`: a pipe to say on why the program is not started.
+    pub report: RawFd,
+    /// `--inward`: the relay's end of the [`channel`].
+    pub inward: Option<RawFd>,
+    /// `--ready`: a pipe to say on that the fence is up.
+    pub ready: Option<RawFd>,
+    /// `--seat`: the pipe the program's environment and directory are handed over on.
+    pub seat: Option<RawFd>,
+    /// `--input`: the program's standard input, where it is not the relay's own.
+    pub input: Option<RawFd>,
+}
+
 /// `coganchor internal fence --relay`: reap orphans and forward signals inside the
 /// namespace. Its exit takes every remaining process with it. Where the network is cut,
 /// also carry loopback across the namespace's edge: through `directory` out, and over
 /// `inward`, the relay's end of the [`channel`], in. The program is started with the
 /// environment and in the directory the pipe `seat` hands over, where there is one
-/// ([`settled`]). Where the program cannot be started, say why on `report` ([`refused`]);
-/// once it is set up, just before it starts the program, say so on `ready` with one byte:
-/// the fence is up.
-pub fn main(
-    directory: Option<&str>,
-    report: RawFd,
-    inward: Option<RawFd>,
-    ready: Option<RawFd>,
-    seat: Option<RawFd>,
-    argv: &[OsString],
-) -> i32 {
+/// ([`settled`]), and with `input` as its standard input, where that is handed over, which the
+/// relay then keeps no copy of. Where the program cannot be started, say why on `report`
+/// ([`refused`]); once it is set up, just before it starts the program, say so on `ready` with
+/// one byte: the fence is up.
+pub fn main(directory: Option<&str>, handed: &Handed, argv: &[OsString]) -> i32 {
+    let &Handed {
+        report,
+        inward,
+        ready,
+        seat,
+        input,
+    } = handed;
     let Some(report) = reporting(report) else {
         eprintln!("hmz internal fence: --report {report} is not a pipe this process holds");
         return exit::USAGE;
@@ -782,12 +809,20 @@ pub fn main(
             return exit::USAGE;
         }
     };
+    let input = match input.map(|fd| feeding(fd).ok_or(fd)).transpose() {
+        Ok(input) => input,
+        Err(fd) => {
+            eprintln!("hmz internal fence: --input {fd} is not a descriptor this process holds");
+            return exit::USAGE;
+        }
+    };
     #[cfg(target_os = "linux")]
     {
         let kept: Vec<RawFd> = std::iter::once(report.as_raw_fd())
             .chain(inward)
             .chain(ready.as_ref().map(AsRawFd::as_raw_fd))
             .chain(seat)
+            .chain(input.as_ref().map(AsRawFd::as_raw_fd))
             .collect();
         if let Err(why) = init(&kept) {
             return refused(report, &why);
@@ -817,6 +852,9 @@ pub fn main(
     drop(report);
     let mut program = std::process::Command::new(&argv[0]);
     program.args(&argv[1..]);
+    if let Some(input) = input {
+        program.stdin(input);
+    }
     if let Some(env) = seated {
         // Its whole environment: not this process's, which bubblewrap and this one's own start
         // gave a `PWD` and a `PATH` of theirs.
@@ -840,7 +878,10 @@ pub fn main(
     if let Some(ready) = ready {
         let _ = std::fs::File::from(ready).write_all(b"!");
     }
-    match program.spawn() {
+    let spawned = program.spawn();
+    // Its standard input as this process holds it for it.
+    drop(program);
+    match spawned {
         Ok(child) => {
             let pid = child.id() as libc::pid_t;
             let parting = || part(bridges);

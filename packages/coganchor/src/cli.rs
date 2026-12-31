@@ -405,6 +405,10 @@ pub struct FenceArgs {
     /// inside it, just before it starts the program.
     #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
     pub ready: Option<i32>,
+    /// (--relay) The program's standard input, where it is not this process's: the program's
+    /// alone, which nobody but it holds open.
+    #[arg(long, value_name = "FD", requires = "relay", conflicts_with = "policy")]
+    pub input: Option<i32>,
     /// The pipe the program's environment and directory are handed over on, where they are not
     /// this process's.
     #[arg(long, value_name = "FD")]

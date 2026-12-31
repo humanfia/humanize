@@ -495,6 +495,7 @@ subprocess:
     - "fd://{arg:inward}"  # `internal fence --relay --inward`: each connection to a fence's listen port, handed by the wrapper outside to the relay inside, with the port
     - "fd://{arg:ready}"  # `internal fence --relay --ready`: one byte to the wrapper outside once the relay is set up, closed before the program starts
     - "fd://{arg:seat}"  # `cog --plain --seat` and `internal fence --seat` (`--relay` or `--policy`): the program's working directory and environment, handed by what starts the helper (the controller's `procs.run`, the wrapper outside a bubblewrap fence, the node that starts a flow's worker), the helper (`cog --plain`, bubblewrap) itself started from / with no environment; the `internal fence --policy` a node starts has the node's environment, and starts in the worker's directory
+    - "fd://{arg:input}"  # internal fence --relay --input: the program's standard input, handed by the wrapper outside
     - "fd://{arg:fenced-fd}"  # `internal fence --fenced-fd`: what put the fence up, one line to the anchor or the node that runs it, and to the node a second one where Landlock holds a flow's worker and no mount hides the machine directory from it, closed before the program runs
     - unix://{fence:relay}/out-*.sock  # the relay inside a bubblewrap fence that cuts the network, to the wrapper's socket for the proxy
 
