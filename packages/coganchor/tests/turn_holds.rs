@@ -178,6 +178,65 @@ fn req_coganchor_020_the_end_of_a_held_turn_waits() {
     assert_eq!((said.text().as_str(), said.code()), ("last\n", 3));
 }
 
+/// A client that is slow to read is not one that does not: what its turns write meanwhile waits in
+/// them, more in all than may wait for a client, and none of it is lost, nor its session closed.
+#[test]
+fn turns_that_write_faster_than_their_client_reads_wait() {
+    let machine = Machine::new();
+    let mut client = machine.client();
+    let quiet = client.turn(&machine, "read x; echo \"$x\"", json!({}));
+    let wrote = |nth: usize| machine.root.join(format!("wrote{nth}"));
+    // More than half of what may wait for a client each, as the lines of a session.
+    let turns = [0, 1, 2].map(|nth| {
+        let script = format!(
+            "head -c {} /dev/zero | tr '\\0' {nth}; touch '{}'; exit {nth}",
+            LOTS * 4,
+            wrote(nth).display()
+        );
+        client.turn(&machine, &script, json!({}))
+    });
+    std::thread::sleep(Duration::from_secs(4));
+    assert!((0..3).all(|nth| !wrote(nth).exists()));
+    client.ok(
+        "turns.stdin",
+        json!({"turn": quiet["turn"], "data": b64("said\n")}),
+    );
+    for (nth, turn) in turns.iter().enumerate() {
+        let said = client.ended(&turn["sub"]);
+        assert_eq!((said.code(), said.out.len()), (nth as i64, LOTS * 4));
+        assert!(said.out.iter().all(|one| *one == b'0' + nth as u8));
+    }
+    assert_eq!(client.ended(&quiet["sub"]).text(), "said\n");
+}
+
+/// The end of a turn is told though what its program left behind writes on, and however often the
+/// turn is held and let go meanwhile.
+#[test]
+fn what_a_program_leaves_writing_does_not_keep_its_end() {
+    let machine = Machine::new();
+    let mut client = machine.client();
+    let left = machine.root.join("left");
+    let writes = "[(print(\"y\", flush=True), time.sleep(.01)) for _ in range(6000)]";
+    let script = format!(
+        "{} while ! test -e '{}'; do sleep .02; done; exit 3",
+        apart(&left, true).replace("time.sleep(60)", writes),
+        left.display()
+    );
+    let turn = client.turn(&machine, &script, json!({}));
+    let pid = nix::unistd::Pid::from_raw(pid_in(&left));
+    let ended = |heard: &[Value]| heard.iter().any(|one| one["method"] == "turns.exited");
+    let began = Instant::now();
+    while !ended(&client.heard) && began.elapsed() < Duration::from_secs(30) {
+        for held in [true, false] {
+            client.ok("turns.hold", json!({"turn": turn["turn"], "held": held}));
+            client.hears(Duration::from_millis(200), ended);
+        }
+    }
+    let _ = nix::sys::signal::kill(pid, nix::sys::signal::SIGKILL);
+    assert!(ended(&client.heard), "its end was never told");
+    assert_eq!(client.ended(&turn["sub"]).code(), 3);
+}
+
 /// REQ-COGANCHOR-020, REQ-COGANCHOR-035: a held turn ends with its session as any does, and with
 /// it every process of it, whatever signals it heeds.
 #[test]
