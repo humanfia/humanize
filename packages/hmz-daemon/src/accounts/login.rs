@@ -101,7 +101,7 @@ pub fn signing(
             .to_string_lossy()
             .into_owned();
         let held = dumps(&held, Style::DEFAULT);
-        let runs = ["-Pm", "hmz.coganchor.launch"].map(str::to_owned);
+        let runs = ["-EPm", "hmz.coganchor.launch"].map(str::to_owned);
         [vec![python], runs.into(), vec![held]].concat()
     };
     let mut env = one.env.clone();

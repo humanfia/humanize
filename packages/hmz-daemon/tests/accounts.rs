@@ -553,7 +553,7 @@ fn a_sign_in_writes_into_the_account() {
     let argv: Vec<String> = serde_json::from_value(said["argv"].clone()).unwrap();
     let kept = env.data.join("hmz/python");
     assert!(Path::new(&argv[0]).starts_with(kept), "{argv:?}");
-    assert_eq!(argv[1..3], ["-Pm", "hmz.coganchor.launch"]);
+    assert_eq!(argv[1..3], ["-EPm", "hmz.coganchor.launch"]);
     let held: Value = serde_json::from_str(&argv[3]).unwrap();
     let kept = env.data.join("hmz/providers/one/me");
     let home = env.tmp.path();
