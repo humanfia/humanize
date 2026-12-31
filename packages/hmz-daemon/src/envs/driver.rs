@@ -133,12 +133,20 @@ impl Env {
     }
 
     /// Reaches the machine, learns what it has, and checks the workdir is there. One it cannot
-    /// look at is none it can work in, whatever the machine has against it.
+    /// look at, or into where a driver brought the machine up, is none it can work in, whatever
+    /// the machine has against it.
     pub async fn probe(&self) -> Result<(), Failure> {
         let machine = self.open()?;
         machine.probe().await?;
         let workdir = machine.absolute(&self.workdir).await?;
-        let there = machine.is_dir(&workdir).await;
+        let looks = async {
+            let there = machine.is_dir(&workdir).await?;
+            if there && machine.is_brought_apart() {
+                machine.list(&workdir).await?;
+            }
+            Ok(there)
+        };
+        let there: Result<bool, Failure> = looks.await;
         let there = there.map_err(|why| match why.kind.as_str() {
             kind::CONNECTION => why,
             _ => unavailable(why.message),

@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use hmz_daemon::seam::Failure;
 use hmz_daemon::seam::reach::{Controller, Envs};
+use nix::errno::Errno;
 use proptest::prelude::*;
 use serde_json::Value;
 
-use crate::controller::{Double, Over, gone};
+use crate::controller::{Double, Over, gone, refused};
 use crate::home::{Home, need, soon};
 
 /// `m` is brought up by its driver, and so are `t`, on a node of a swarm, and `f`, which has a
@@ -104,6 +105,54 @@ async fn a_workdir_that_cannot_be_looked_at_is_unavailable() {
     let said = format!("could not look at {}/{at} on m: ", home.work().display());
     assert!(why.message.starts_with(&said), "{why}");
     assert_eq!(home.heard("env.close").len(), 1);
+}
+
+/// A workdir that is there and shut to the machine's user is none to work in, and the machine one
+/// that refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workdir_that_cannot_be_looked_into_is_unavailable() {
+    let (home, double) = machines();
+    let shut = refused(Errno::EACCES, home.work().to_str().unwrap());
+    *double.denies.lock().unwrap() = Some(("fs.listdir", shut));
+
+    let why = home.refuses(&home.spec("m")).await;
+
+    assert_eq!(why.kind, "EnvUnavailable");
+    let said = format!("could not list {} on m: ", home.work().display());
+    assert!(why.message.starts_with(&said), "{why}");
+    assert_eq!(home.heard("env.close").len(), 1);
+    assert!(is_untouched(&double));
+
+    let told = |_, _| ();
+    let (spec, need) = (home.spec("f"), need("worker"));
+    let env = home.envs.open_for(&spec, &need, &told).await.unwrap();
+    assert_eq!(env.provider(), "here");
+    assert_eq!(home.heard("env.close").len(), 2);
+}
+
+/// The road is lost as the workdir is looked into.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_lost_as_its_workdir_is_looked_into_is_out_of_reach() {
+    let (home, double) = machines();
+    let lost = gone("no route to host");
+    *double.denies.lock().unwrap() = Some(("fs.listdir", lost));
+
+    let why = home.refuses(&home.spec("m")).await;
+
+    assert_eq!(why.kind, "EnvConnectionError", "{why}");
+    assert_eq!(home.heard("env.close").len(), 1);
+}
+
+/// One that was there before is looked at, and not into.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_machine_nobody_brought_up_is_not_looked_into() {
+    let (home, double) = machines();
+    let shut = refused(Errno::EACCES, home.work().to_str().unwrap());
+    *double.denies.lock().unwrap() = Some(("fs.listdir", shut));
+
+    home.envs.open(&home.spec("b")).await.unwrap();
+
+    assert!(double.asked("fs.listdir").is_empty());
 }
 
 /// One the driver did not bring up is not its to close.

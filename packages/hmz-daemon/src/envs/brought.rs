@@ -425,6 +425,11 @@ impl Machine for Brought {
         placement
     }
 
+    fn is_brought_apart(&self) -> bool {
+        let up = self.is_up();
+        up.is_some_and(|up| !up.is_here() && up.sandbox.is_managed())
+    }
+
     fn has(&self, tool: &str) -> Option<bool> {
         self.is_up()?.on.has(tool)
     }

@@ -51,6 +51,8 @@ pub struct Double {
     pub is_mac: AtomicBool,
     /// Why no anchor is opened any more, where one is not.
     pub refuses: Mutex<Option<Failure>>,
+    /// A call of `fs.*` that is refused, and as what.
+    pub denies: Mutex<Option<(&'static str, Failure)>>,
     /// How long the calls of a method take: to be done, or for a command that is started there, to
     /// be answered.
     pub late: Mutex<HashMap<&'static str, Duration>>,
@@ -64,7 +66,8 @@ pub fn gone(why: &str) -> Failure {
     }
 }
 
-fn refused(errno: Errno, path: &str) -> Failure {
+/// What a controller answers a call of `fs.*` with, where the machine refuses it.
+pub fn refused(errno: Errno, path: &str) -> Failure {
     let why = errno.desc();
     let failure = Failure::new("Refused", why).with("errno", json!(errno as i32));
     let failure = failure.with("strerror", json!(why));
@@ -283,6 +286,11 @@ impl Session {
             return moved.map_err(|why| self.failed(&why, params["src"].as_str().unwrap()));
         }
         let path = params["path"].as_str().unwrap();
+        if let Some((denied, why)) = &*self.double.denies.lock().unwrap()
+            && *denied == method
+        {
+            return Err(why.clone());
+        }
         let tmp = ["/tmp", "/private/tmp"].contains(&path);
         if tmp && self.double.is_mac.load(Ordering::SeqCst) {
             return Ok(match method {
