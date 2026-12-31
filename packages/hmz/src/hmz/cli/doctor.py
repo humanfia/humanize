@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import stat
@@ -14,7 +13,7 @@ from hmz.sdk import frontend
 
 from .parsing import Parser
 from .tree import DONE, REFUSED, UNREACHED
-from .version import KNOWN_PACKAGES, installed_packages
+from .version import installed_packages
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -29,6 +28,10 @@ _PATIENCE = 40.0
 #: How long it is given to say what its harnesses are: longer than the 60 it gives a harness
 #: driver that does not say, which it answers without once they are over.
 _DESCRIBING = 90.0
+
+
+#: The packages whose versions are compared, as hmz-doctor(1) names them.
+_LOCKSTEP = ("hmz", "hmz-sdk", "hmz-web", "hmz-flowrt")
 
 
 class Check(NamedTuple):
@@ -58,7 +61,7 @@ def _check_packages() -> Check:
     held = {
         name: version
         for name, version in installed_packages().items()
-        if name in KNOWN_PACKAGES
+        if name in _LOCKSTEP
     }
     every = ", ".join(f"{name} {version}" for name, version in held.items())
     if len(set(held.values())) > 1:
@@ -68,18 +71,7 @@ def _check_packages() -> Check:
             f"not all of one version: {every}",
             hint="install hmz again, with the extras you use",
         )
-    optional = {
-        "daemon": frontend.daemon() is not None,
-        "tui": importlib.util.find_spec("hmz.tui") is not None,
-        "web": importlib.util.find_spec("hmz.web") is not None,
-    }
-    present = ", ".join(name for name, ok in optional.items() if ok)
-    return Check(
-        "packages",
-        "ok",
-        f"installed: {present or 'core only'}",
-        every,
-    )
+    return Check("packages", "ok", f"installed: {', '.join(held) or 'none'}", every)
 
 
 def _check_connectors() -> Check:

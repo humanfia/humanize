@@ -37,7 +37,7 @@ export function previewKind(entry) {
 }
 
 /**
- * Builds the authenticated `hmz web` HTTP URL for an artifact.
+ * Builds the authenticated `hmz-web` HTTP URL for an artifact.
  *
  * @param {string} epic
  * @param {string} digest

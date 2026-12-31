@@ -1,6 +1,6 @@
 """The Flows page and the transfer pages of the real interface, against real git on this machine.
 
-A flowverse here is a real one, as `hmz web`'s own test makes one: a repository holding a flow,
+A flowverse here is a real one, as `hmz-web`'s own test makes one: a repository holding a flow,
 tagged twice, and a flowverse -- another repository -- pointing at it. The page adds the index,
 installs out of it, updates and uninstalls, as somebody would with the keys; an epic is
 exported to a file and read back in, and one is downloaded out of a backup target.

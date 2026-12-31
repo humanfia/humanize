@@ -149,7 +149,6 @@ installed() {
   unset XDG_CONFIG_HOME XDG_STATE_HOME XDG_CACHE_HOME
   mkdir -p "$XDG_DATA_HOME" && mkdir -m 700 "$XDG_RUNTIME_DIR"
   [[ "$("$env/bin/hmz" version)" == "hmz $PEP440" ]]
-  "$env/bin/hmz" ctl --help > /dev/null
   "$env/bin/python3" -c 'import hmz.flows, hmz.harnessdrivers, hmz.envdrivers, dateparser'
   programs="$XDG_DATA_HOME/hmz/programs/$VERSION"
   mkdir -p "$programs"
@@ -161,8 +160,8 @@ installed() {
   done
   # What needs the daemon starts it, detached: this one, which says its version.
   "$env/bin/hmz" doctor
-  status="$("$env/bin/hmz" ctl status --json)"
-  "$env/bin/hmz" ctl stop
+  status="$("$programs/hmz-daemon" status --json)"
+  "$programs/hmz-daemon" stop
   jq -e '.running and .version == $ENV.VERSION' <<< "$status"
 }
 

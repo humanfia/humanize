@@ -141,7 +141,7 @@ function brandMark() {
 
 /**
  * @param {HTMLElement} root The sidebar.
- * @param {{here: string}} context Where `hmz web` started, which Local offers first.
+ * @param {{here: string}} context Where `hmz-web` started, which Local offers first.
  * @param {() => {parts: string[], query: URLSearchParams}} where Where the page is.
  */
 /** What an epic is, said by the mark beside `New epic`. */
@@ -291,7 +291,7 @@ export function mountSidebar(root, context, where) {
   let unplace = () => {}
   const watchPlaces = () => {
     unplace()
-    // Where `hmz web` started is a directory of Local's alone.
+    // Where `hmz-web` started is a directory of Local's alone.
     unplace = poll('workspaces.list', given({ here: daemon() === 'local' ? context.here : '' }), 10000, (answer) => {
       if (!answer) return
       places = answer

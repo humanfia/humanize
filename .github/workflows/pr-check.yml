@@ -155,6 +155,10 @@ jobs:
               - packages/hmz-web/src/hmz/web/**
               - packages/hmz-web/tests/unit/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
+              - tests/support/releases.py
+              - tests/support/core/constants.py
+              - tests/support/core/copies.py
+              - tests/support/core/variables.py
             pkg-hmz:
               - *shared
               - packages/hmz/src/hmz/**
@@ -302,6 +306,7 @@ jobs:
               - tests/integration/*_web*.py
               - protocol/daemon/openrpc.json
               - protocol/web/**
+              - tests/support/core/machine.py
               - tests/support/doubles_ssh.py
               - tests/support/doubles_web.py
             js-hmz-web:

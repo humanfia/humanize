@@ -67,6 +67,7 @@ def test_the_commands_are_found_by_walking_the_package() -> None:
         "rm",
         "show",
         "ping",
+        "runners",
     ]
     assert found["help"].local
 

@@ -271,7 +271,7 @@ def test_an_image_or_a_chart_is_a_line_saying_where_to_see_it() -> None:
 def test_without_the_web_page_it_says_how_to_open_one() -> None:
     drawn = _drawn(*asking.blocks([{"kind": "chart", "spec": {}}]))
 
-    assert "open in web page (hmz web)" in drawn
+    assert "open in web page (hmz-web)" in drawn
 
 
 def test_code_and_json_say_how_long_they_are() -> None:

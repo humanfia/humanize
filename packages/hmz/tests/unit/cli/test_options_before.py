@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sys
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -75,7 +74,6 @@ def own(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, list[str]]]:
             for name, (reads, says) in hmz.cli.COMMANDS.items()
         },
     )
-    monkeypatch.setattr(hmz.cli, "discovered_commands", dict)
     monkeypatch.setattr(hmz.cli, "_run", takes("run"))
     return lines
 
@@ -107,8 +105,6 @@ def test_each_means_before_a_command_what_it_means_after(
         return 0, None
 
     monkeypatch.setattr(tree, "_attempt", attempts)
-    # Looked for at each line, and none of these is one: it is most of the time this takes.
-    monkeypatch.setattr(hmz.cli, "discovered_commands", dict)
 
     def said(*argv: str) -> Any:
         given.clear()
@@ -187,23 +183,11 @@ def test_a_workspace_given_in_both_places_is_the_later_one(
 @pytest.mark.parametrize(
     ("line", "command", "words"),
     [
-        (["--json", "ctl", "status"], "ctl", ["status", "--json"]),
-        (
-            ["-t", "a", "ctl", "runners", "-t", "b"],
-            "ctl",
-            ["runners", "-t", "a", "-t", "b"],
-        ),
-        (["--json", "service", "status"], "service", ["status", "--json"]),
-        (["-q", "connector", "tcp", "--x"], "connector", ["tcp", "-q", "--x"]),
         (["--json", "doctor", "-t", "a"], "doctor", ["--json", "-t", "a"]),
-        (["-w", "/a", "web", "-w", "/b"], "web", ["-w", "/a", "-w", "/b"]),
+        (["-w", "/a", "tui", "-w", "/b"], "tui", ["-w", "/a", "-w", "/b"]),
         (["-qv", "update"], "update", ["-q", "-v"]),
         (["-qta", "doctor"], "doctor", ["-q", "-ta"]),
         (["--json", "run", "-f", "x", "do"], "run", ["--json", "-f", "x", "do"]),
-        # Nothing under it is named, so that it says what there is.
-        (["--json", "ctl"], "ctl", []),
-        (["service", "--json"], "service", []),
-        (["-t", "a", "connector", "-q"], "connector", []),
     ],
 )
 def test_a_command_that_reads_its_own_line_reads_them_there(
@@ -281,26 +265,6 @@ def test_an_unknown_command_is_a_line_that_cannot_be_read(
         assert "nosuch" in said.err
 
 
-@pytest.mark.parametrize("group", ["ctl", "connector", "service"])
-def test_a_group_asked_for_its_help_writes_it_with_them_on_either_side(
-    group: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert _ends([group, "--help"]) == 0
-    page = capsys.readouterr()
-    assert page.out.startswith(f"usage: hmz {group} ")
-    for line in (
-        ["-q", group, "-h"],
-        ["--no-color", group, "--help"],
-        [group, "-q", "--help"],
-        ["-v", group, "--json", "-q", "-h"],
-        [group, "-qh"],
-        [group, "-hq"],
-        ["-v", group, "-qhv"],
-    ):
-        assert _ends(line) == 0, line
-        assert capsys.readouterr() == page, line
-
-
 @pytest.mark.parametrize("letters", ["-qh", "-hq", "-hv", "-yh", "-qvh", "-hx"])
 @pytest.mark.parametrize(
     "path",
@@ -328,33 +292,6 @@ def test_help_among_letters_is_help_of_a_group_within_a_group(
     page = capsys.readouterr()
     assert _ends(["outer", "inner", "-qh"]) == 0
     assert capsys.readouterr() == page
-
-
-@pytest.mark.parametrize("package", ["hmz-tui", "hmz-web"])
-def test_a_command_not_installed_is_said_in_a_document_under_json(
-    package: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    name = package.removeprefix("hmz-")
-    monkeypatch.setattr(hmz.cli, "discovered_commands", dict)
-    monkeypatch.setitem(sys.modules, f"hmz.{name}", None)
-    for line in (["--json", name], [name, "--json"], ["-q", name, "--json", "-v"]):
-        assert _ends(line) == 4, line
-        said = capsys.readouterr()
-        assert (json.loads(said.out)["error"]["code"], said.err) == (501, "")
-    assert _ends([name]) == 4
-    said = capsys.readouterr()
-    assert said.out == ""
-    assert f"{package} is not installed" in said.err
-    # Its help needs none of it.
-    for line in (
-        ["--json", name, "--help"],
-        ["--json", name, "-qh"],
-        [name, "--json", "-vh"],
-        ["--json", name, "-hq"],
-        ["--json", name, "-w", "/somewhere", "-qh"],
-    ):
-        assert _ends(line) == 0, line
-        assert capsys.readouterr().out.startswith(f"usage: hmz {name} "), line
 
 
 def test_the_version_is_written_as_they_say(capsys: pytest.CaptureFixture[str]) -> None:

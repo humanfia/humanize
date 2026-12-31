@@ -185,25 +185,6 @@ def _accepted(name: str, monkeypatch: pytest.MonkeyPatch) -> set[str]:
         if "run" in tree.commands():
             found.update(_declared(("run",), tree.commands()["run"]))
         return found
-    if name == "ctl":
-        reads = cli.COMMANDS["ctl"][0]
-        found: set[str] = set()
-        for sub in ("run", "status", "stop", "runners"):
-            found.update(_options(_built(monkeypatch, lambda s=sub: reads([s]))))
-        return found
-    if name == "connector":
-        reads = cli.COMMANDS["connector"][0]
-        found = set(_options(_built(monkeypatch, lambda: reads(["list"]))))
-        from hmz.sdk._internal.reach import connector as connector_bin
-
-        binary = connector_bin.found()
-        if binary is not None:
-            for sub in ("stdio", "tcp", "p2p"):
-                out = subprocess.check_output([str(binary), sub, "--help"], text=True)
-                found.update(re.findall(r"(?<!\S)(-{1,2}[A-Za-z0-9][\w-]*)", out))
-        else:
-            found.add("--route")
-        return found
     if name in cli.COMMANDS:
         reads = cli.COMMANDS[name][0]
         return set(_options(_built(monkeypatch, lambda: reads([]))))

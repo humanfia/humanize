@@ -16,8 +16,8 @@ no controller unless needed to probe reachability of the requested target.
 
 Checks cover:
 
-- Installed *hmz-* packages and optional extras (*tui*, *web*, *sdk*,
-  *connector-stdio*, *connector-tcp*, *connector-p2p*) and their version lockstep.
+- Installed packages of Humanize (*hmz*, *hmz-sdk*, and *hmz-web* and
+  *hmz-flowrt* where they are installed) and their version lockstep.
 - Availability of the *hmz-daemon*, *hmz-connector* and *coganchor* programs of
   this release for the current platform.
 - Storage and runtime directories (*XDG_CONFIG_HOME*, *XDG_DATA_HOME*,

@@ -1,6 +1,6 @@
 ---
 title: Use Humanize from a browser and your phone
-description: Serve the Humanize page with hmz web, open it in a browser and on your phone, turn on notifications, and add a second machine with a named secret.
+description: Serve the Humanize page with hmz-web, open it in a browser and on your phone, turn on notifications, and add a second machine with a named secret.
 ---
 
 # Use Humanize from a browser and your phone
@@ -11,7 +11,7 @@ Serve the Humanize page from your computer, open it in a browser and on your pho
 
 ## What you need
 
-- A computer with `hmz` and its browser page installed (`'hmz[web]'`), and one coding agent signed in. See [Install and update](../user/install.md) and [Finish your first task in the terminal](first-task-terminal.md).
+- A computer with `hmz` and [the browser page](../user/install.md#install-the-browser-page), `hmz-web`, installed, and one coding agent signed in. See [Install and update](../user/install.md) and [Finish your first task in the terminal](first-task-terminal.md).
 - A project directory. This page uses `~/shop`.
 - A phone and a private network to reach your computer. This page uses Tailscale on both.
 - For step 6 only: a second machine with `hmz` installed, called `devbox`.
@@ -22,14 +22,14 @@ Start the web server in your project on a port you choose:
 
 ```sh
 cd ~/shop
-hmz web --port 8420 --no-open
+hmz-web --port 8420 --no-open
 ```
 
-The command prints an address and stays running. Without `--no-open`, `hmz web` opens the address in your default browser. Press <kbd>ctrl+c</kbd> to stop the server; active chats and epics keep running.
+The command prints an address and stays running. Without `--no-open`, `hmz-web` opens the address in your default browser. Press <kbd>ctrl+c</kbd> to stop the server; active chats and epics keep running.
 
-![hmz web prints the address of the page, with its key](/shots/tutorials-browser-and-phone-serve.svg)
+![hmz-web prints the address of the page, with its key](/shots/tutorials-browser-and-phone-serve.svg)
 
-The string after `key=` is a secret token that grants access. Every run of `hmz web` generates a new key.
+The string after `key=` is a secret token that grants access. Every run of `hmz-web` generates a new key.
 
 ## 2. Open it in a browser
 
@@ -41,9 +41,9 @@ The browser stores the key in a cookie and strips it from the address bar.
 
 ## 3. Open the page on your phone
 
-`hmz web` only accepts connections from its own computer. Forward a port on your computer to it, so your phone's traffic arrives as a local connection.
+`hmz-web` only accepts connections from its own computer. Forward a port on your computer to it, so your phone's traffic arrives as a local connection.
 
-![The phone reaches hmz web through a port forwarded on the computer; the computer's browser reaches it directly](/diagrams/tutorials-browser-and-phone-1.svg)
+![The phone reaches hmz-web through a port forwarded on the computer; the computer's browser reaches it directly](/diagrams/tutorials-browser-and-phone-1.svg)
 
 In a second terminal on your computer, forward the port with Tailscale:
 
@@ -51,9 +51,9 @@ In a second terminal on your computer, forward the port with Tailscale:
 tailscale serve --bg --tcp 8420 tcp://localhost:8420
 ```
 
-On your phone, open the address from step 1 with `127.0.0.1` replaced by your computer's Tailscale name or address. For example, if `hmz web` printed `http://127.0.0.1:8420/?key=abc` and your computer is `studio`, open `http://studio:8420/?key=abc`.
+On your phone, open the address from step 1 with `127.0.0.1` replaced by your computer's Tailscale name or address. For example, if `hmz-web` printed `http://127.0.0.1:8420/?key=abc` and your computer is `studio`, open `http://studio:8420/?key=abc`.
 
-Any port forward works if it runs on the same computer as `hmz web` and keeps the address `http://`. Behind an HTTPS proxy, such as `tailscale serve --bg 8420`, Chrome cannot connect to the daemon.
+Any port forward works if it runs on the same computer as `hmz-web` and keeps the address `http://`. Behind an HTTPS proxy, such as `tailscale serve --bg 8420`, Chrome cannot connect to the daemon.
 
 ::: warning
 Anyone who can reach the forwarded port and has the key can run agents on your computer. Keep the port on a private network, and do not share the address.
@@ -100,12 +100,12 @@ listen = ["tcp://0.0.0.0:41817"]
 Keep the daemon serving its listeners: install it as a service, which starts it now and every time you log in:
 
 ```sh
-hmz service install
+hmz-daemon service install
 ```
 
-Or run `hmz serve` in a terminal you leave open, and go on in another. A daemon that another command starts on demand opens no listener.
+Or run `hmz-daemon serve` in a terminal you leave open, and go on in another. A daemon that another command starts on demand opens no listener.
 
-Make a secret for the computer that runs `hmz web`, named for it:
+Make a secret for the computer that runs `hmz-web`, named for it:
 
 ```sh
 hmz secret create studio
@@ -127,11 +127,11 @@ To switch machines, open the sidebar and tap the daemon bar at the bottom. Tap *
 
 ![The daemon bar's menu switches the page from Local to devbox](/shots/tutorials-browser-and-phone-switch.svg)
 
-The computer running `hmz web` connects to `devbox`, not your phone, so `devbox` must be reachable from that computer on port 41817. Each browser stores its own list of daemons. If no port on `devbox` is reachable, add `p2p` to its `listen` list and choose **P2P** instead of **TCP**: it needs only the secret.
+The computer running `hmz-web` connects to `devbox`, not your phone, so `devbox` must be reachable from that computer on port 41817. Each browser stores its own list of daemons. If no port on `devbox` is reachable, add `p2p` to its `listen` list and choose **P2P** instead of **TCP**: it needs only the secret.
 
 ## What you did
 
-- Served the web interface with `hmz web` and signed in with its key.
+- Served the web interface with `hmz-web` and signed in with its key.
 - Reached the page from your phone through a forwarded port.
 - Navigated with the sidebar drawer on a small screen.
 - Allowed system notifications and saw the dot that marks an unread chat.

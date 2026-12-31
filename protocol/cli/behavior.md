@@ -161,15 +161,6 @@ WHEN a command starts this machine's daemon, the Python that the command runs on
 - **WHEN** a command starts the daemon
 - **THEN** that daemon has `HMZ_PYTHON` as the user set it
 
-### Requirement: REQ-CLI-012 Connectors end with hmz serve
-
-WHERE the system is Linux, the connectors that `hmz serve` started SHALL end when that `hmz serve` ends, by whatever cause.
-
-#### Scenario: hmz serve is killed
-- **GIVEN** `hmz serve` with a `tcp` connector listening on a port
-- **WHEN** `hmz serve` is sent `SIGKILL`
-- **THEN** the connector ends, and another `hmz serve` can listen on that port
-
 ### Requirement: REQ-CLI-013 Routes of kind p2p through the connector
 
 WHEN a route of kind `p2p` is dialled, the CLI SHALL leave finding the daemon and the connection to it to `hmz-connector`, and open no connection of its own for it.
@@ -181,7 +172,7 @@ WHEN a route of kind `p2p` is dialled, the CLI SHALL leave finding the daemon an
 
 ### Requirement: REQ-CLI-014 The commands a page names
 
-The commands that `hmz` takes, and the options of each, SHALL be those that the synopses of the pages under `protocol/cli` name.
+The commands that `hmz` takes, and the options of each, SHALL be those that the synopses of the pages under `protocol/cli` name, and the two forwards of REQ-CLI-021.
 
 #### Scenario: A command and an option of a synopsis
 - **GIVEN** the synopses of the pages under `protocol/cli`
@@ -191,17 +182,12 @@ The commands that `hmz` takes, and the options of each, SHALL be those that the 
 #### Scenario: A command in no synopsis
 - **GIVEN** the commands that `hmz help --json` lists
 - **WHEN** each is looked for in the synopses of the pages
-- **THEN** each is found
+- **THEN** each is found, and neither `connector` nor `serve` is among them
 
 #### Scenario: A target given to a command on the registry
 - **GIVEN** a registry without a target named `nosuch`
 - **WHEN** the user runs `hmz remote list -t nosuch`
 - **THEN** it writes what `hmz remote list` writes, and exits with 0
-
-#### Scenario: Another controller named to the web interface
-- **WHEN** the user runs `hmz web -t nosuch`
-- **THEN** it exits with 1, and standard error names `nosuch`
-- **AND** nothing is served
 
 #### Scenario: An epic started without a task
 - **GIVEN** a flow `demo` that is installed
@@ -285,10 +271,80 @@ WHEN the CLI has fetched the programs of a release, the CLI SHALL remove those o
 
 The CLI SHALL dial, start, provision and register daemons through the public members of `hmz.sdk` alone.
 
+#### Scenario: Installed with the SDK alone
+- **GIVEN** a Python environment with `hmz`, `hmz-sdk` and what those need from elsewhere, no other package of Humanize, and a running daemon
+- **WHEN** `hmz run list` is executed
+- **THEN** it lists the epics of the workspace and exits with status `0`
+
 #### Scenario: An SDK that reaches nothing
 - **GIVEN** an `hmz.sdk` whose `Client.local` raises `OSError`, and a running daemon
 - **WHEN** `hmz run list` is executed
 - **THEN** it opens no connection to that daemon and exits with status `3`
+
+### Requirement: REQ-CLI-021 Two commands that older callers use
+
+WHEN invoked as `hmz connector stdio` or `hmz serve`, the CLI SHALL become `hmz-connector stdio` or `hmz-daemon serve` of its version, as the same process and with the same arguments, but for `--no-color`, `-q`, `--quiet`, `-v` and `--verbose` of the first, which it drops.
+
+#### Scenario: A client of an earlier release over ssh
+- **GIVEN** this release's `hmz` on the host of an `ssh` route
+- **WHEN** a client of an earlier release runs `hmz connector stdio` there
+- **THEN** the first line on `stdout` is `{"hmz":"stdio/1"}`, and the session goes on after it
+
+#### Scenario: Options that hmz-connector does not take
+- **GIVEN** the programs of this release, and a running daemon
+- **WHEN** `hmz connector stdio --no-color -q --route unix:` is executed
+- **THEN** `hmz-connector stdio --route unix:` runs, and the first line on `stdout` is `{"hmz":"stdio/1"}`
+
+#### Scenario: A login service of an earlier release
+- **GIVEN** a systemd user unit that runs `hmz serve`
+- **WHEN** systemd starts it
+- **THEN** `hmz-daemon serve` runs under the main process ID of that unit
+
+#### Scenario: No such program
+- **GIVEN** a released `hmz`, no programs, and no way to GitHub
+- **WHEN** `hmz serve` is executed
+- **THEN** it says why on `stderr` and exits with status `4`
+
+### Requirement: REQ-CLI-022 A forward says so
+
+WHEN invoked as `hmz connector stdio` or `hmz serve`, the CLI SHALL write to `stderr`, before that program runs, one line that names the program to run in its place and says that the next minor release has this command no more.
+
+#### Scenario: The line of a forward
+- **GIVEN** the programs of this release
+- **WHEN** `hmz connector stdio` is executed
+- **THEN** the first line on `stderr` names `hmz-connector stdio`, and no byte of it is on `stdout`
+
+### Requirement: REQ-CLI-023 Commands that moved
+
+WHEN invoked with `web`, `ctl`, `service`, or `connector` followed by anything but `stdio`, the CLI SHALL write to `stderr` the command line that does the same now, start nothing, and exit with status `2`.
+
+#### Scenario: The web interface
+- **GIVEN** no `hmz-web` on `PATH`
+- **WHEN** `hmz web --port 8080` is executed
+- **THEN** `stderr` names `hmz-web` and `uv tool install hmz-web`, and the CLI exits with status `2`
+
+#### Scenario: The runners of a controller
+- **WHEN** `hmz ctl runners -t box` is executed
+- **THEN** `stderr` names `hmz remote runners`, and the CLI exits with status `2`
+
+#### Scenario: A program that is not on PATH
+- **GIVEN** the programs of this release, and no `hmz-daemon` on `PATH`
+- **WHEN** `hmz ctl stop` is executed
+- **THEN** `stderr` names `stop` after the absolute path of that `hmz-daemon`, and no daemon is stopped
+
+### Requirement: REQ-CLI-024 Runners of a controller
+
+WHEN `hmz remote runners` is executed, the CLI SHALL write each detached runner that the controller `-t` names holds, and with `--running` only those with an epic, a chat or a command going on.
+
+#### Scenario: One runner of two is at work
+- **GIVEN** a controller `box` with two runners, one of which runs an epic
+- **WHEN** `hmz remote runners -t box --running --json` is executed
+- **THEN** `stdout` holds one JSON document whose `runners` has that one runner alone
+
+#### Scenario: An unreachable controller
+- **GIVEN** a registered target `box` that cannot be reached
+- **WHEN** `hmz remote runners -t box` is executed
+- **THEN** the CLI exits with status `3`
 
 ### Requirement: REQ-CLI-025 Programs by their names
 
@@ -316,13 +372,13 @@ The CLI SHALL never write debug logs or diagnostic warnings to `stdout` for comm
 - **Category:** `boundary`
 - **Verification:** `pbt`
 
-The CLI SHALL exit exclusively with exit status codes documented in the invoked command's man page under `protocol/cli/hmz*.1.scd`.
+The CLI SHALL exit exclusively with exit status codes documented in the invoked command's man page under `protocol/cli/hmz*.1.scd` or, for a command that moved, in `protocol/cli/hmz.1.scd`.
 
 ### Invariant: INV-CLI-003 Deprecation warning stream isolation
 - **Category:** `format`
 - **Verification:** `contract`
 
-The CLI SHALL write deprecation warnings for `hmz runtime` exclusively to `stderr` and never write deprecation text to `stdout`.
+The CLI SHALL write what it says of `hmz runtime`, of a forward and of a command that moved exclusively to `stderr` and never to `stdout`, save the error document of `--json`.
 
 ### Invariant: INV-CLI-004 Unified env spec grammar consistency
 - **Category:** `format`

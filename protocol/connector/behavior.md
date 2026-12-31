@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Provide the unified standalone transport connector (`hmz-connector`) that bridges `stdio` sessions to a local or remote `hmz ctl` daemon and exposes `hmz ctl` over TLS 1.3 External PSK authenticated `tcp` and WebRTC `p2p` transports, forwarding remote streams to `ingress.sock` with the mandatory identity-downgrade preamble.
+Provide the unified standalone transport connector (`hmz-connector`) that bridges `stdio` sessions to a local or remote `hmz-daemon` and exposes `hmz-daemon` over TLS 1.3 External PSK authenticated `tcp` and WebRTC `p2p` transports, forwarding remote streams to `ingress.sock` with the mandatory identity-downgrade preamble.
 
 ## Out of Scope
 

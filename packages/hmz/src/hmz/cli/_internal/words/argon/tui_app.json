@@ -672,9 +672,9 @@
    "text": "The custom view is in the web page at {url}; Enter answers here with the plain form."
   },
   {
-   "wants": "under a question with a custom view: the custom view is in the web page (`hmz web`); Enter answers here with the plain form",
-   "where": "dim line under a question, one sentence; keep `hmz web` in backticks",
-   "text": "The custom view is in the web page (`hmz web`); Enter answers here with the plain form."
+   "wants": "under a question with a custom view: the custom view is in the web page (`hmz-web`); Enter answers here with the plain form",
+   "where": "dim line under a question, one sentence; keep `hmz-web` in backticks",
+   "text": "The custom view is in the web page (`hmz-web`); Enter answers here with the plain form."
   },
   {
    "wants": "on an outworlder's transcript: {role} was shown something",

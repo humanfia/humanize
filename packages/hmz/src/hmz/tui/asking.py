@@ -555,7 +555,7 @@ def _block(
         else ""
     )
     where = (
-        t("see in web page: {url}", url=web) if web else t("open in web page (hmz web)")
+        t("see in web page: {url}", url=web) if web else t("open in web page (hmz-web)")
     )
     return f"{kind or t('block')}{_DOT + about if about else ''}{_DOT}{where}", None, ""
 

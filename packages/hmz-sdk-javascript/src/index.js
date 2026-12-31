@@ -38,10 +38,10 @@
 // A call is refused with an `RpcError` carrying `code` (one of `ERRORS`), `message` and `data`,
 // or rejected with `Dropped` where the session closed before it was answered.
 //
-// Pipe providers: `bridge()` for `hmz web` (`unix:` over `/rpc`, `ssh`, `wsl`, `tcp` and `p2p`
+// Pipe providers: `bridge()` for `hmz-web` (`unix:` over `/rpc`, `ssh`, `wsl`, `tcp` and `p2p`
 // over `/dial`), and `tauri()` for the desktop application's pipes.
 //
-// The daemons the page keeps: `local()`, Local's entry -- `unix:` in `hmz web` and on macOS, and
+// The daemons the page keeps: `local()`, Local's entry -- `unix:` in `hmz-web` and on macOS, and
 // `wsl` on Windows in the desktop application -- and `registry()` -- `list()`, `add(entry)`,
 // `update(name, changes)` and `remove(name)`, an entry its `name`, `routes` and, where it has one,
 // `secret`; `migrated(route)` writes a route an earlier version kept as it is now.

@@ -52,7 +52,6 @@ __all__ = [
     "DONE",
     "INTERRUPTED",
     "LOCALLY",
-    "MISSING",
     "REFUSED",
     "UNREACHED",
     "UNREAD",
@@ -70,7 +69,6 @@ __all__ = [
     "commands",
     "described",
     "helps",
-    "missing_plugin",
     "named",
     "parser",
     "reach",
@@ -86,42 +84,13 @@ DONE: Final = 0
 REFUSED: Final = 1
 UNREAD: Final = 2
 UNREACHED: Final = 3
-MISSING: Final = 4
 INTERRUPTED: Final = 130
 
 #: The code a line that cannot be read is answered with under `--json`: a bad request.
 _BAD: Final = 400
 
-#: The code a missing plugin or extra is answered with under `--json`.
-_NOT_INSTALLED: Final = 501
-
 #: The code a daemon that cannot be reached is answered with, and a call whose session ended.
 _WENT: Final = 503
-
-
-def missing_plugin(
-    command: str,
-    package: str,
-    extra: str | None = None,
-    *,
-    as_json: bool = False,
-) -> int:
-    """Reports a missing optional plugin/extra and returns exit code 4."""
-    install = (
-        f"uv tool install 'hmz[{extra}]'" if extra else f"uv tool install '{package}'"
-    )
-    hint = f"{package} is not installed; install with: {install}"
-    if as_json:
-        print(
-            json.dumps(
-                {"error": {"code": _NOT_INSTALLED, "message": hint}},
-                ensure_ascii=False,
-            )
-        )
-    else:
-        prefix = f"hmz {command}" if command else "hmz"
-        print(f"{prefix}: {hint}", file=sys.stderr)
-    return MISSING
 
 
 class Unread(Exception):  # noqa: N818 -- named for what happened

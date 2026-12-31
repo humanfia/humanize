@@ -1431,7 +1431,7 @@ class _Remote:
 
 
 class Dialing(_Remote):
-    """One route opened for a client of its own, `hmz web`'s `/dial`.
+    """One route opened for a client of its own, `hmz-web`'s `/dial`.
 
     Opened as a remote daemon's route is -- hmz installed over `ssh`, TLS keyed by the secret
     given on an untrusted carrier -- with each state told as it goes; `unix:` starts this

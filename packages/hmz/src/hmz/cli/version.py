@@ -10,9 +10,9 @@ from importlib.metadata import version as pkg_version
 
 from .parsing import Parser
 
-__all__ = ["KNOWN_PACKAGES", "absent", "installed_packages", "version"]
+__all__ = ["KNOWN_PACKAGES", "installed_packages", "version"]
 
-#: Known optional extras and the distributions or importable modules that provide them.
+#: The distributions of Humanize that `hmz version -v` lists.
 KNOWN_PACKAGES: tuple[str, ...] = (
     "hmz",
     "hmz-flowrt",
@@ -20,16 +20,6 @@ KNOWN_PACKAGES: tuple[str, ...] = (
     "hmz-web",
     "hmz-drivers",
 )
-
-
-def absent(missing: ModuleNotFoundError, module: str) -> bool:
-    """Whether a module handed off to is not there to import: it, or a package above it.
-
-    One there whose own import fails is that failure, to be raised as it is.
-    """
-    return missing.name is not None and (
-        missing.name == module or module.startswith(f"{missing.name}.")
-    )
 
 
 def installed_packages() -> dict[str, str]:
@@ -58,7 +48,7 @@ def version(argv: list[str]) -> int:
     parser = Parser(
         prog="hmz version",
         allow_abbrev=False,
-        description="Print version and build information for hmz and installed plugins.",
+        description="Print version and build information for hmz and the packages of Humanize.",
     )
     parser.add_argument(
         "--json", action="store_true", help="print JSON instead of text"

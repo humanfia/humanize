@@ -118,8 +118,6 @@ HANDOFFS: frozenset[tuple[str, str]] = frozenset(
     {
         # Harness driver registry lazily loaded by coganchor when needed.
         ("hmz.coganchor.harnessed", "hmz.drivers.harnessdriving"),
-        # `hmz web`: the command line of `hmz-web`.
-        ("hmz.cli.web", "hmz.web"),
     }
 )
 

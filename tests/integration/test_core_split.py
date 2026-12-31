@@ -16,19 +16,22 @@ import signal
 import subprocess
 import sys
 from importlib.metadata import version
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from hmz.sdk import Client
 from hmz.sdk._internal import where
+from hmz.sdk._internal.reach import daemon as daemon_bin
 from tests.integration.test_core_layering import SPLIT
 from tests.support.core.copies import copies
 from tests.support.doubles_core import install, write_flow
+from tests.support.doubles_daemon import hosting, project
 from tests.support.doubles_ssh import Host, faked, written
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
 #: The distributions a client install provides.
 CLIENTS = ("hmz", "sdk")
@@ -107,8 +110,8 @@ print(json.dumps(said))
 """
 )
 
-#: `hmz` with only the client of hmz: each line's status, and what it said on standard error;
-#: and what it asked of the service manager, which here is one that cannot be reached.
+#: `hmz` with only the client of hmz, and no program of it: each line's status, and what it said
+#: on standard error; and that nothing was asked for or started.
 COMMAND_LINE = (
     REFUSING
     + """
@@ -125,36 +128,22 @@ for finding in json.loads(sys.argv[2]):
 ran = []
 
 
-def manager(step, **_):
+def starts(step, **_):
     ran.append(step)
-    return subprocess.CompletedProcess(step, 1, "", "no service manager here\\n")
+    raise OSError("nothing is started here")
 
 
-subprocess.run = manager
+subprocess.run = subprocess.Popen = starts
 said = {}
-for line in (
-    [],
-    ["tui", "--help"],
-    ["web", "--help"],
-    ["ctl", "--help"],
-    ["ctl", "run", "--help"],
-    ["service", "--help"],
-    ["web", "--no-open"],
-    ["web", "--no-open", "--json"],
-    ["ctl", "run"],
-    ["service", "install"],
-    ["service", "uninstall"],
-):
+for line in json.loads(sys.argv[3]):
     out, err = io.StringIO(), io.StringIO()
-    before = len(asked)
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             status = main(line)
     except SystemExit as ended:
         status = ended.code
-    said[" ".join(line)] = [status, err.getvalue(), asked[before:]]
-said["ran"] = ran
-print(json.dumps(said))
+    said[" ".join(line)] = [status, err.getvalue()]
+print(json.dumps({"said": said, "ran": ran, "asked": asked}))
 """
 )
 
@@ -183,34 +172,57 @@ print(json.dumps({"status": status, "told": told.getvalue(), "asked": asked}))
 """
 )
 
-#: A program with `hmz-sdk` and no other package of Humanize: what `Client.named` reaches of
-#: `argv[2]`, which other package it asked for, by module or by distribution, and what it said.
-_ALONE = (
+#: No distribution of Humanize but those of `argv[2]` is found by name either.
+ALONE = (
     REFUSING
     + """
 import importlib.metadata
 
 found = importlib.metadata.Distribution.from_name.__func__
+there = json.loads(sys.argv[2])
 
 
 def alone(cls, name):
-    if name.startswith("hmz") and name != "hmz-sdk":
+    if name.startswith("hmz") and name not in there:
         asked.append(name)
         raise importlib.metadata.PackageNotFoundError(name)
     return found(cls, name)
 
 
 importlib.metadata.Distribution.from_name = classmethod(alone)
+"""
+)
 
+#: What `Client.named` reaches of `argv[3]`, which other package it asked for, by module or by
+#: distribution, and what it said.
+_REACHES = (
+    ALONE
+    + """
 from hmz.sdk import Client
 
-with Client.named(sys.argv[2]) as client:
+with Client.named(sys.argv[3]) as client:
     print(json.dumps({
         "hosts": client.call("hosts.list"),
         "version": client.version,
         "standing": client.standing,
         "asked": asked,
     }))
+"""
+)
+
+#: `hmz` on the line of `argv[3]`: what it wrote, what it ended with and what it asked for.
+_RUNS = (
+    ALONE
+    + """
+import contextlib
+import io
+
+from hmz.cli import main
+
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    status = main(json.loads(sys.argv[3]))
+print(json.dumps({"status": status, "out": out.getvalue(), "asked": asked}))
 """
 )
 
@@ -283,57 +295,71 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
     assert said["asked_for_an_object"] == []
 
 
-def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
-    if sys.platform == "darwin":
-        service = Path.home() / "Library/LaunchAgents/ai.humanfia.hmz.daemon.plist"
-        asked_the_manager: list[list[str]] = []
-    else:
-        service = Path.home() / ".config/systemd/user/hmz-daemon.service"
-        asked_the_manager = [["systemctl", "--user", "show-environment"]]
-    # Whichever copy the command line looks for the daemon with.
+def test_hmz_with_only_the_client_says_what_to_run_for_what_is_not_there() -> None:
+    """REQ-CLI-021, REQ-CLI-023 and REQ-TUI-001, where no program of hmz's is."""
+    # Whichever copy the command line looks for the programs with.
     finding = [
-        f"hmz.{client}._internal.reach.daemon"
-        for client in copies("reach/daemon", "cli", "sdk", "tui")
+        f"hmz.{client}._internal.reach.{program}"
+        for program in ("daemon", "connector")
+        for client in copies(f"reach/{program}", "cli", "sdk", "tui")
     ]
-    said = _said(COMMAND_LINE, json.dumps(ABSENT), json.dumps(finding))
+    helped = ("", "tui --help", "run --help", "remote runners --help", "help web")
+    moved = {
+        "web --no-open": "hmz-web --no-open",
+        "ctl run": "hmz-daemon run",
+        "service install": "hmz-daemon service install",
+        "connector p2p": "hmz-connector p2p",
+    }
+    forwards = {"serve": "hmz-daemon", "connector stdio": "hmz-connector"}
+    lines = [line.split() for line in (*helped, *moved, *forwards, "tui")]
+    told = _said(
+        COMMAND_LINE, json.dumps(ABSENT), json.dumps(finding), json.dumps(lines)
+    )
+    said = told["said"]
 
-    # Bare `hmz` and each command's `--help` ask for nothing missing.
-    for line in (
-        "",
-        "tui --help",
-        "ctl --help",
-        "ctl run --help",
-        "service --help",
-    ):
-        assert said[line] == [0, "", []]
-    # That of `hmz web` is `hmz-web`'s own, which is looked for to say it.
-    assert said["web --help"] == [0, "", ["hmz.web"]]
-    # Each optional Python extra asks for its own part alone, exits 4, and says what to install.
-    for line, prefix, pkg, extra, asked in (
-        ("web --no-open", "hmz web", "hmz-web", "web", "hmz.web"),
-    ):
-        assert said[line] == [
-            4,
-            f"{prefix}: {pkg} is not installed; install with: uv tool install 'hmz[{extra}]'\n",
-            [asked],
-        ]
-    # With `--json` that is a document on standard output.
-    assert said["web --no-open --json"] == [4, "", ["hmz.web"]]
-    # Standalone Rust `hmz-daemon` commands exit 4 with a binary-missing message when absent.
-    for line in ("ctl run", "service install"):
-        code, stderr, asked_mods = said[line]
-        assert code == 4
-        assert "hmz-daemon" in stderr
-        assert asked_mods == []
-    # No service was written that the daemon is not here to run; removing one asks nothing of
-    # the daemon of hmz, only the service manager where the unit is.
-    assert not service.exists()
-    assert said["service uninstall"] == [
-        1,
-        f"hmz service: no service is installed at {service}\n",
-        [],
-    ]
-    assert said["ran"] == asked_the_manager
+    for line in helped[:-1]:
+        assert said[line] == [0, ""]
+    # What moved is no command to be helped with.
+    assert said["help web"][0] == 2
+    for line, now in moved.items():
+        status, wrote = said[line]
+        assert status == 2, (line, wrote)
+        assert f"run in its place: {now}\n" in wrote
+    # A checkout, as here, has none to fetch.
+    for line, program in forwards.items():
+        status, wrote = said[line]
+        assert status == 4, (line, wrote)
+        assert f"{program} is not installed" in wrote
+    # The terminal interface is a part of `hmz`, whose controller is not here to be started.
+    status, wrote = said["tui"]
+    assert status == 3
+    assert "cannot be reached" in wrote
+    assert told["ran"] == []
+    assert told["asked"] == []
+
+
+@pytest.mark.skipif(daemon_bin.found() is None, reason="needs hmz-daemon built")
+def test_hmz_and_the_sdk_are_all_that_a_running_daemon_is_asked_with(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """REQ-CLI-020 (Installed with the SDK alone)."""
+    project(tmp_path, monkeypatch)
+    absent = sorted(
+        root
+        for part, roots in SPLIT.items()
+        if part not in ("hmz", "sdk")
+        for root in roots
+    )
+    with hosting(), Client.local():
+        said = _said(
+            _RUNS,
+            json.dumps(absent),
+            json.dumps(["hmz", "hmz-sdk"]),
+            json.dumps(["run", "list", "--json"]),
+        )
+    assert said["status"] == 0
+    assert json.loads(said["out"])["total"] == 0
+    assert said["asked"] == []
 
 
 @pytest.fixture
@@ -355,7 +381,10 @@ def test_the_sdk_alone_reaches_a_daemon_over_ssh(host: Host) -> None:
         root for part, roots in SPLIT.items() if part != "sdk" for root in roots
     )
     ran = subprocess.run(
-        [sys.executable, "-c", _ALONE, json.dumps(absent), "box"],
+        [
+            *(sys.executable, "-c", _REACHES),
+            *(json.dumps(absent), json.dumps(["hmz-sdk"]), "box"),
+        ],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,

@@ -551,9 +551,9 @@
    "text": "Runs AI coding agents on your own machines, as chats and as flow runs."
   },
   {
-   "wants": "Run `hmz tui` for the terminal interface or `hmz web` for the browser interface.",
+   "wants": "Run `hmz tui` for the terminal interface or `hmz-web` for the browser interface.",
    "where": "CLI text (packages/hmz/src/hmz/cli/commands/help.py)",
-   "text": "Run `hmz tui` for the terminal interface or `hmz web` for the browser interface."
+   "text": "Run `hmz tui` for the terminal interface or `hmz-web` for the browser interface."
   },
   {
    "wants": "With `--json`, a refusal, a target not reached or a line found wrong once read is one object whose `error` field holds a `code` and a `message`; a command that writes to several targets, given more than one `-t`/`--target`, answers for each in `targets`.",

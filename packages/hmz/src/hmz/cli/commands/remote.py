@@ -1,9 +1,10 @@
 """`hmz remote`: the daemons of other machines this machine keeps, which `--target` names.
 
-The one group of commands that asks no daemon anything to do its work: what it lists and
-writes is the registry of remote daemons, kept on this machine by whoever reaches
-other daemons from it -- this command line, the terminal interface, the SDK -- and not by any
-daemon. `show --connect` reaches the daemon it names over its routes, as `--target` does.
+What most of these list and write is the registry of remote daemons, kept on this machine by
+whoever reaches other daemons from it -- this command line, the terminal interface, the SDK --
+and not by any daemon: they ask none, and `--target` changes nothing for them. `show --connect`
+and `ping` reach the daemon they name over its routes, as `--target` does, and `runners` asks the
+daemon that `--target` names what it holds.
 
 The secret a TCP or p2p route needs is never taken from the line, which a shell writes down:
 `add` asks for it at a terminal, and reads one line of standard input otherwise. Nothing here
@@ -197,6 +198,33 @@ def _ping(call: Call) -> None:
     )
 
 
+def _runners(call: Call) -> None:
+    hosts = call.client.hosts
+    going = {(one.workspace, one.slot): one for one in hosts.running()}
+    held: list[dict[str, Any]] = [
+        {
+            "workspace": one.workspace,
+            "slot": one.slot,
+            "pid": one.pid,
+            "started": one.started,
+            "state": doing.state if doing else "idle",
+            "kind": doing.kind if doing else "",
+            "flow": doing.flow if doing else "",
+            "run": doing.epic if doing else "",
+            "chat": doing.chat if doing else "",
+            "task": doing.task if doing else "",
+            "asking": list(doing.asking) if doing else [],
+        }
+        for one in hosts.list()
+        for doing in [going.get((one.workspace, one.slot))]
+        if doing or not call.running
+    ]
+    shown = ("workspace", "slot", "state", "flow", "task")
+    call.answers(
+        {"runners": held}, table([[str(one[key]) for key in shown] for one in held])
+    )
+
+
 _NAME = Arg(
     ("name",),
     "the name the daemon is kept under: letters, digits, ., _"
@@ -385,6 +413,79 @@ COMMANDS = (
                 see=("remote list", "remote show"),
                 local=False,
                 run=_ping,
+            ),
+            Command(
+                "runners",
+                "list the runners of a daemon, which hold its epics and chats",
+                args=(
+                    Arg(
+                        ("--running",),
+                        "list only the runners with an epic, a chat or a command going on",
+                    ),
+                ),
+                examples=(
+                    Example(
+                        "hmz remote runners",
+                        "list the runners of this machine's daemon",
+                    ),
+                    Example(
+                        "hmz remote runners -t gpu --running",
+                        "list what is going on at the daemon `gpu`",
+                    ),
+                ),
+                prints="One line per runner: its workspace, slot, state, flow and task.",
+                output=(
+                    Field("runners", "list", "each runner of the daemon"),
+                    Field(
+                        "runners[].workspace",
+                        "string",
+                        "the workspace the runner serves, a directory of the daemon's "
+                        "machine",
+                    ),
+                    Field(
+                        "runners[].slot",
+                        "string",
+                        "which runner of the workspace it is; empty for the "
+                        "workspace's own",
+                    ),
+                    Field("runners[].pid", "integer", "its process ID"),
+                    Field("runners[].started", "string", "when it started"),
+                    Field(
+                        "runners[].state",
+                        "string",
+                        "what it is doing, or `idle` where nothing is going on",
+                    ),
+                    Field(
+                        "runners[].kind",
+                        "string",
+                        "the kind of what is going on; empty where nothing is",
+                    ),
+                    Field(
+                        "runners[].flow",
+                        "string",
+                        "the flow of the epic going on; empty where there is none",
+                    ),
+                    Field(
+                        "runners[].run",
+                        "string",
+                        "the epic going on; empty where there is none",
+                    ),
+                    Field(
+                        "runners[].chat",
+                        "string",
+                        "the chat going on; empty where there is none",
+                    ),
+                    Field("runners[].task", "string", "what it was asked to do"),
+                    Field(
+                        "runners[].asking",
+                        "list",
+                        "the questions that wait for an answer",
+                    ),
+                ),
+                see=("remote list", "run status"),
+                local=False,
+                methods=("hosts.list", "hosts.running"),
+                run=_runners,
             ),
         ),
     ),

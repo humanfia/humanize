@@ -53,7 +53,6 @@ def commands(monkeypatch: pytest.MonkeyPatch) -> None:
     declared = {"env": ENV, "greet": GREET, "help": asked}
     monkeypatch.setattr(tree, "commands", lambda: declared)
     monkeypatch.setattr(hmz.cli, "COMMANDS", {"old": (_old, "an old command")})
-    monkeypatch.setattr(hmz.cli, "discovered_commands", dict)
 
 
 TOP = """\
@@ -61,7 +60,7 @@ Usage: hmz [OPTIONS] [COMMAND] [ARGS...]
        hmz -V | --version
 
 Runs AI coding agents on your own machines, as chats and as flow runs.
-Run `hmz tui` for the terminal interface or `hmz web` for the browser interface.
+Run `hmz tui` for the terminal interface or `hmz-web` for the browser interface.
 
 Meta and launcher:
   help   show the help of hmz or of one command

@@ -60,15 +60,6 @@ Issues = "https://github.com/humanfia/humanize/issues"
 # By way of a module of its own, which can say what is missing of the others.
 hmz = "hmz.__main__:main"
 
-[project.entry-points."hmz.commands"]
-version = "hmz.cli.version:version"
-doctor = "hmz.cli.doctor:doctor"
-update = "hmz.cli.update:update"
-serve = "hmz.cli.serve:serve"
-service = "hmz.cli.service:service"
-connector = "hmz.cli.connector:connector"
-tui = "hmz.cli.tui:tui"
-
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"

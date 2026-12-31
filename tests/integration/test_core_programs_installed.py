@@ -142,8 +142,16 @@ class Installed(NamedTuple):
     programs: Path
 
     def ran(self, *argv: str) -> subprocess.CompletedProcess[str]:
+        """What `hmz` says of a line."""
+        return self._runs(self.env / "bin/hmz", *argv)
+
+    def daemon(self, *argv: str) -> subprocess.CompletedProcess[str]:
+        """What the `hmz-daemon` of the archive says of one."""
+        return self._runs(self.programs / "hmz-daemon", *argv)
+
+    def _runs(self, program: Path, *argv: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [str(self.env / "bin/hmz"), *argv],
+            [str(program), *argv],
             # As a login shell of a uv tool has it: nothing of the environment on `PATH`.
             env={**os.environ, "PATH": "/usr/bin:/bin"},
             stdin=subprocess.DEVNULL,
@@ -154,7 +162,7 @@ class Installed(NamedTuple):
         )
 
     def status(self) -> dict[str, Any]:
-        return json.loads(self.ran("ctl", "status", "--json").stdout)
+        return json.loads(self.daemon("status", "--json").stdout)
 
 
 @pytest.fixture
@@ -169,7 +177,7 @@ def installed(environment: Path, archive: Path) -> Iterator[Installed]:
     try:
         yield there
     finally:
-        there.ran("ctl", "stop")
+        there.daemon("stop")
 
 
 def test_the_archive_holds_the_daemon_the_connector_and_every_coganchor(
@@ -192,16 +200,16 @@ def test_the_wheels_bring_no_program(environment: Path) -> None:
         one for one in environment.rglob("*") if one.name in programs and one.is_file()
     ]
     assert found == []
-    # Where it was, `hmz ctl` was a command of `hmz-daemon`'s; now it is one of `hmz` itself.
+    # And without one `hmz` says what it takes.
     asked = subprocess.run(
-        [str(environment / "bin/hmz"), "ctl", "--help"],
+        [str(environment / "bin/hmz"), "--help"],
         capture_output=True,
         text=True,
         timeout=60,
         check=False,
     )
     assert (asked.returncode, asked.stderr) == (0, "")
-    assert "hmz ctl" in asked.stdout
+    assert "remote" in asked.stdout
 
 
 def test_hmz_starts_the_daemon_of_the_archive_unpacked(installed: Installed) -> None:
@@ -221,18 +229,21 @@ def test_hmz_starts_the_daemon_of_the_archive_unpacked(installed: Installed) -> 
         running = Path(f"/proc/{status['pid']}/exe").resolve()
         assert running == (installed.programs / "hmz-daemon").resolve()
 
-    assert installed.ran("ctl", "stop").returncode == 0
+    assert installed.daemon("stop").returncode == 0
     until = time.monotonic() + 10
     while installed.status()["running"] and time.monotonic() < until:
         time.sleep(0.05)
-    assert installed.ran("ctl", "status").returncode == 3
+    assert installed.daemon("status").returncode == 3
 
 
 def test_each_program_of_the_archive_finds_the_other(installed: Installed) -> None:
     # REQ-CON-009, REQ-SDK-011: with no Python and no `hmz` of this version on `PATH`
-    listed = json.loads(installed.ran("connector", "list", "--json").stdout)
     connector = installed.programs / "hmz-connector"
-    assert {one["binary"] for one in listed["connectors"]} == {str(connector)}
+    doctor = json.loads(installed.ran("doctor", "--json").stdout)
+    (found,) = (one for one in doctor["checks"] if one["name"] == "connectors")
+    assert (found["status"], str(connector) in found["summary"]) == ("ok", True), found
+    # Which asked a daemon it started how it is.
+    installed.daemon("stop")
 
     assert not installed.status()["running"]
     with subprocess.Popen(

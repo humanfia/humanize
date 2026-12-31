@@ -9,7 +9,7 @@
 <text x="40" y="89" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="14" fill="#e8f0f2">Humanize Desktop</text>
 <path d="M224 84L294 148" stroke="#9aa9b0" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
 <rect x="24" y="112" width="200" height="40" rx="8" fill="#3b1f2c" stroke="#ff94c2" stroke-width="1.5"/>
-<text x="40" y="137" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#e8f0f2">hmz web</text>
+<text x="40" y="137" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#e8f0f2">hmz-web</text>
 <path d="M224 132L294 168" stroke="#9aa9b0" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
 <rect x="24" y="160" width="200" height="40" rx="8" fill="#3b1f2c" stroke="#ff94c2" stroke-width="1.5"/>
 <text x="40" y="185" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14" fill="#e8f0f2">hmz</text>

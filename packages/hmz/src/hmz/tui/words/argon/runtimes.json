@@ -1024,6 +1024,91 @@
    "wants": "whether the machine answered",
    "where": "CLI help or error text",
    "text": "whether the machine answered"
+  },
+  {
+   "wants": "list the runners of a daemon, which hold its epics and chats",
+   "where": "CLI help or error text",
+   "text": "list the runners of a daemon, which hold its epics and chats"
+  },
+  {
+   "wants": "One line per runner: its workspace, slot, state, flow and task.",
+   "where": "CLI help or error text",
+   "text": "One line per runner: its workspace, slot, state, flow and task."
+  },
+  {
+   "wants": "list only the runners with an epic, a chat or a command going on",
+   "where": "CLI help or error text",
+   "text": "list only the runners with an epic, a chat or a command going on"
+  },
+  {
+   "wants": "list the runners of this machine's daemon",
+   "where": "CLI help or error text",
+   "text": "list the runners of this machine's daemon"
+  },
+  {
+   "wants": "list what is going on at the daemon `gpu`",
+   "where": "CLI help or error text",
+   "text": "list what is going on at the daemon `gpu`"
+  },
+  {
+   "wants": "each runner of the daemon",
+   "where": "CLI help or error text",
+   "text": "each runner of the daemon"
+  },
+  {
+   "wants": "the workspace the runner serves, a directory of the daemon's machine",
+   "where": "CLI help or error text",
+   "text": "the workspace the runner serves, a directory of the daemon's machine"
+  },
+  {
+   "wants": "which runner of the workspace it is; empty for the workspace's own",
+   "where": "CLI help or error text",
+   "text": "which runner of the workspace it is; empty for the workspace's own"
+  },
+  {
+   "wants": "its process ID",
+   "where": "CLI help or error text",
+   "text": "its process ID"
+  },
+  {
+   "wants": "when it started",
+   "where": "CLI help or error text",
+   "text": "when it started"
+  },
+  {
+   "wants": "what it is doing, or `idle` where nothing is going on",
+   "where": "CLI help or error text",
+   "text": "what it is doing, or `idle` where nothing is going on"
+  },
+  {
+   "wants": "the kind of what is going on; empty where nothing is",
+   "where": "CLI help or error text",
+   "text": "the kind of what is going on; empty where nothing is"
+  },
+  {
+   "wants": "the flow of the epic going on; empty where there is none",
+   "where": "CLI help or error text",
+   "text": "the flow of the epic going on; empty where there is none"
+  },
+  {
+   "wants": "the epic going on; empty where there is none",
+   "where": "CLI help or error text",
+   "text": "the epic going on; empty where there is none"
+  },
+  {
+   "wants": "the chat going on; empty where there is none",
+   "where": "CLI help or error text",
+   "text": "the chat going on; empty where there is none"
+  },
+  {
+   "wants": "what it was asked to do",
+   "where": "CLI help or error text",
+   "text": "what it was asked to do"
+  },
+  {
+   "wants": "the questions that wait for an answer",
+   "where": "CLI help or error text",
+   "text": "the questions that wait for an answer"
   }
  ]
 }

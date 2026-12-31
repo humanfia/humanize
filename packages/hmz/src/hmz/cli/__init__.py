@@ -4,17 +4,17 @@
     hmz run -f ralph_loop -a agent=claude/MODEL:high -p budget.cost=5 "$(cat TASK.md)"
     hmz chat start -a claude/MODEL:high "what does this repository do?"
 
-A few commands anybody types -- running a flow, serving the web interface, and moving Humanize
-itself to its newest release -- and everything else Humanize keeps is walked at the prompt, or
-asked of the daemon by a declared command (`hmz.cli.commands`): a listing with a noun in it for
-every store would be a second interface to learn, and the one with the sheets in it is the
-interface.
+A few commands anybody types -- running a flow, opening the terminal interface, and moving
+Humanize itself to its newest release -- and everything else Humanize keeps is walked at the
+prompt, or asked of the daemon by a declared command (`hmz.cli.commands`): a listing with a noun
+in it for every store would be a second interface to learn, and the one with the sheets in it is
+the interface.
 
 A command imports what it needs when it is the one asked for, and no earlier: `hmz run` must
 not pay for the terminal interface it is not opening.
 
 A command whose line takes a parser of its own has a module of its own here, so that reaching
-one of them costs nothing for the others -- which is what `web.py` and `update.py` are.
+one of them costs nothing for the others -- which is what `tui.py` and `update.py` are.
 `run` has none:
 the line it takes is the SDK's to read (:func:`hmz.sdk.frontend.read_line`), since `Hmz.exec`
 takes the same line.
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
     from .output import Out
 
-__all__ = ["COMMANDS", "OPTIONAL_COMMANDS", "main", "many", "opens", "summaries"]
+__all__ = ["COMMANDS", "main", "many", "opens", "summaries"]
 
 #: How long a second interrupt waits for the daemon to say it forced the epic.
 _FORCING = 5.0
@@ -470,20 +470,6 @@ def _ending(running: Run, ended: list[int], out: Out) -> Generator[None]:
         forced.set()
 
 
-def _web(argv: list[str]) -> int:
-    """Serves this directory's runs to a browser on this machine, until interrupted.
-
-    Args:
-      argv: What followed the command name.
-
-    Returns:
-      Zero once it has been interrupted; one where it could not be served.
-    """
-    from .web import web
-
-    return web(argv)
-
-
 def _version(argv: list[str]) -> int:
     from .version import version
 
@@ -508,34 +494,10 @@ def _migrate(argv: list[str]) -> int:
     return migrate(argv)
 
 
-def _serve(argv: list[str]) -> int:
-    from .serve import serve
-
-    return serve(argv)
-
-
-def _service(argv: list[str]) -> int:
-    from .service import service
-
-    return service(argv)
-
-
 def _tui_cmd(argv: list[str]) -> int:
     from .tui import tui
 
     return tui(argv)
-
-
-def _ctl(argv: list[str]) -> int:
-    from .ctl import ctl
-
-    return ctl(argv)
-
-
-def _connector(argv: list[str]) -> int:
-    from .connector import connector
-
-    return connector(argv)
 
 
 def _run_dispatch(argv: list[str], before: Sequence[str] = ()) -> int:
@@ -555,13 +517,6 @@ def _run_dispatch(argv: list[str], before: Sequence[str] = ()) -> int:
     if argv and argv[0] in subcommands:
         return tree.runs(["run", *argv], before)
     return _run([*before, *argv])
-
-
-def discovered_commands() -> dict[str, Any]:
-    """Top-level commands registered via the `hmz.commands` entry-point group."""
-    import importlib.metadata
-
-    return {ep.name: ep for ep in importlib.metadata.entry_points(group="hmz.commands")}
 
 
 def _line(*, plain: bool = False) -> ArgumentParser:
@@ -590,8 +545,6 @@ def summaries() -> dict[str, str]:
     found = {name: summary for name, (_, summary) in COMMANDS.items()}
     for name, command in tree.commands().items():
         found.setdefault(name, t(command.summary))
-    for name in discovered_commands():
-        found.setdefault(name, "plugin command")
     return found
 
 
@@ -706,12 +659,6 @@ def opens(
     return app.return_code or 0
 
 
-#: Known optional top-level commands mapped to (package, extra) for exit-4 install hints.
-OPTIONAL_COMMANDS: dict[str, tuple[str, str]] = {
-    "tui": ("hmz-tui", "tui"),
-    "web": ("hmz-web", "web"),
-}
-
 #: Commands that read their own line.
 COMMANDS = {
     "version": (_version, "print version and installed plugin information"),
@@ -724,33 +671,9 @@ COMMANDS = {
         _migrate,
         "copy data from earlier Humanize releases and report migration status",
     ),
-    "serve": (
-        _serve,
-        "run the local controller and configured connectors in the foreground",
-    ),
-    "service": (_service, "install, uninstall, or inspect the OS login service"),
     "tui": (_tui_cmd, "open the interactive terminal interface"),
-    "web": (_web, "serve the browser web interface on loopback"),
-    "ctl": (_ctl, "run or inspect the local Unix-socket controller and runners"),
-    "connector": (_connector, "run or list transport connectors (stdio, tcp, p2p)"),
     "run": (_run_dispatch, "run, follow, and manage flows"),
 }
-
-
-def _overview() -> int:
-    """Prints concise help and installed plugin overview for bare `hmz`."""
-    from hmz.sdk.frontend import connector
-
-    from .commands.help import top
-
-    print(top(colour=None), end="")
-    # Each registers its command, which says that it is there without a look for its modules.
-    there = discovered_commands()
-    extras = [extra for name, (_, extra) in OPTIONAL_COMMANDS.items() if name in there]
-    print(f"\nInstalled extras: {', '.join(extras) or 'none'}")
-    if connector() is not None:
-        print("Installed connectors: p2p, stdio, tcp")
-    return 0
 
 
 def _until_interrupted(command: Callable[[list[str]], int], argv: list[str]) -> int:
@@ -761,39 +684,6 @@ def _until_interrupted(command: Callable[[list[str]], int], argv: list[str]) -> 
         return int(command(argv))
     except KeyboardInterrupt:
         return INTERRUPTED
-
-
-#: The commands reading their own line whose first word names one under them.
-_GROUPS = ("ctl", "service", "connector")
-
-
-def _placed(head: str, before: list[str], rest: list[str]) -> list[str]:
-    """The line of a command that reads its own, with what was given before the command in it.
-
-    Before all of its own options, so that the later of two is the one given after it, and
-    after the word that names one under it.
-    """
-    from .parsing import HELP, leading
-
-    if head not in _GROUPS:
-        return [*before, *rest]
-    with contextlib.suppress(ValueError):
-        left = leading(rest)[1]
-        if not left or left[0] in HELP:
-            # Named with nothing under it, it says what there is, whatever else is asked.
-            return left[:1]
-    under = 0 if rest[0].startswith("-") else 1
-    return [*rest[:under], *before, *rest[under:]]
-
-
-def _installed(package: str) -> bool:
-    """Whether the package of an optional command is here, which is not imported to tell."""
-    import importlib.util
-
-    try:
-        return importlib.util.find_spec(package.replace("-", ".")) is not None
-    except ModuleNotFoundError:
-        return False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -813,14 +703,17 @@ def main(argv: list[str] | None = None) -> int:
 
     arguments = sys.argv[1:] if argv is None else argv
     plain = output.plainly(arguments)
-    from .parsing import HELP, asks_help, leading, parted
+    from .parsing import HELP, leading, parted
 
     try:
         before, words = leading(arguments)
     except ValueError as why:
         _line(plain=plain).error(str(why))
     if not words:
-        return _overview()
+        from .commands.help import top
+
+        print(top(colour=None), end="")
+        return 0
     head, rest = words[0], parted(words[1:])
     if head in ("--version", "-V") and not rest:
         return _version(before)
@@ -831,27 +724,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if head.startswith("-"):
         _line(plain=plain).error(f"unrecognized arguments: {' '.join(words)}")
-    said = [*before, *(rest[: rest.index("--")] if "--" in rest else rest)]
-    as_json = "--json" in said
-    from . import tree
+    from . import moved, tree
 
-    if as_json and head in OPTIONAL_COMMANDS and not any(map(asks_help, said)):
-        # Said before its line is read: no optional command takes `--json`.
-        package, extra = OPTIONAL_COMMANDS[head]
-        if not _installed(package):
-            return tree.missing_plugin(head, package, extra, as_json=True)
-
-    # 1. Entry-point commands registered under `hmz.commands`.
-    ep = discovered_commands().get(head)
-    if ep is not None:
-        try:
-            handler = ep.load()
-        except ModuleNotFoundError:
-            if head in OPTIONAL_COMMANDS:
-                package, extra = OPTIONAL_COMMANDS[head]
-                return tree.missing_plugin(head, package, extra, as_json=as_json)
-            raise
-        return _until_interrupted(handler, _placed(head, before, rest))
+    # 1. What earlier releases had under a name this one has not.
+    if head in moved.MOVED:
+        return _until_interrupted(lambda line: moved.reads(head, before, line), rest)
 
     # 2. Built-in commands that read their own line.
     if head in COMMANDS:
@@ -859,7 +736,8 @@ def main(argv: list[str] | None = None) -> int:
         if head == "run":
             # One under it is told apart from what was given before the command.
             return _until_interrupted(lambda line: _run_dispatch(line, before), rest)
-        return _until_interrupted(command, _placed(head, before, rest))
+        # Before all of its own options, so that the later of two is the one given after it.
+        return _until_interrupted(command, [*before, *rest])
 
     # 3. Declared domain resource commands (`hmz.cli.commands`).
     if head in tree.commands():

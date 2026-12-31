@@ -272,13 +272,14 @@ def test_bash_completes_commands_options_and_choices_from_the_script() -> None:
         "rm",
         "show",
         "ping",
+        "runners",
     ]
     assert _completed(script, "hmz", "runtime", "discover", "--s") == ["--source"]
     # The value of an option is not a command: what follows it is still under `import`.
     assert _completed(
         script, "hmz", "runtime", "import", "ssh", "--source", "cfg", "--u"
     ) == ["--update"]
-    assert _completed(script, "hmz", "help", "remote", "r") == ["rm"]
+    assert _completed(script, "hmz", "help", "remote", "r") == ["rm", "runners"]
     assert _completed(script, "hmz", "help", "completions", "") == [
         "bash",
         "zsh",
@@ -288,7 +289,7 @@ def test_bash_completes_commands_options_and_choices_from_the_script() -> None:
     assert sorted(_completed(script, "hmz", "")) == sorted(cli.summaries())
     assert _completed(script, "hmz", "--v") == ["--verbose", "--version"]
     # An option may stand before the command, and the value of one is no command either.
-    assert _completed(script, "hmz", "--json", "-t", "ctl", "remot") == ["remote"]
+    assert _completed(script, "hmz", "--json", "-t", "tui", "remot") == ["remote"]
     assert _completed(script, "hmz", "--json", "remote", "sh") == ["show"]
 
 

@@ -13,6 +13,7 @@ import hmz.sdk._internal.reach.daemons as _hmz_reach_daemons
 import hmz.sdk._internal.reach.routes as _hmz_reach_routes
 from hmz.cli import main, tree
 from hmz.cli._internal.words import t
+from hmz.sdk import Refused
 
 SECRET = "abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567"
 GPU: dict[str, Any] = {"name": "gpu", "routes": ["ssh://gpu-box"], "secret": True}
@@ -265,6 +266,86 @@ def test_a_daemon_shown_connected_is_reached_as_the_daemon_option_reaches_it(
         "hmz remote show: the daemon cannot be reached: gpu is not reached yet.\n"
     )
     del registry
+
+
+@pytest.fixture
+def asked(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
+    """What reaches a daemon, which holds two runners, one of them with an epic."""
+    client = mock.MagicMock()
+    client.__enter__.return_value = client
+    client.hosts.list.return_value = [
+        mock.Mock(workspace="/w", slot="", pid=7, started="2026-12-30T10:00:00Z"),
+        mock.Mock(
+            workspace="/v", slot="chat:ab", pid=8, started="2026-12-30T11:00:00Z"
+        ),
+    ]
+    going = mock.Mock(workspace="/w", slot="", state="running", kind="epic")
+    going.configure_mock(
+        flow="goal", epic="e1", chat="", task="mend it", asking=["e1:q"]
+    )
+    client.hosts.running.return_value = [going]
+    reach = mock.Mock(return_value=client)
+    monkeypatch.setattr(tree, "reach", reach)
+    return reach
+
+
+def test_the_runners_of_the_daemon_asked_are_listed(
+    asked: mock.Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """REQ-CLI-024, hmz-remote(1)."""
+    assert main(["remote", "runners"]) == 0
+    asked.assert_called_once_with("")
+    assert [one.split() for one in capsys.readouterr().out.splitlines()] == [
+        ["/w", "running", "goal", "mend", "it"],
+        ["/v", "chat:ab", "idle"],
+    ]
+
+    assert main(["remote", "runners", "-t", "gpu", "--running", "--json"]) == 0
+    asked.assert_called_with("gpu")
+    assert json.loads(capsys.readouterr().out) == {
+        "runners": [
+            {
+                "workspace": "/w",
+                "slot": "",
+                "pid": 7,
+                "started": "2026-12-30T10:00:00Z",
+                "state": "running",
+                "kind": "epic",
+                "flow": "goal",
+                "run": "e1",
+                "chat": "",
+                "task": "mend it",
+                "asking": ["e1:q"],
+            }
+        ]
+    }
+
+
+@pytest.mark.parametrize(
+    ("fault", "status", "code"),
+    [
+        (Refused("not for you", code=403), 1, 403),
+        (Refused("the daemon went away", code=503), 3, 503),
+        (TimeoutError("no answer"), 3, 504),
+        (ConnectionResetError("gone"), 3, 503),
+    ],
+)
+def test_runners_that_are_not_listed_are_said_to_be_so(
+    fault: Exception,
+    status: int,
+    code: int,
+    asked: mock.Mock,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """REQ-CLI-024 (An unreachable controller), and hmz(1) of the error document."""
+    asked.return_value.hosts.list.side_effect = fault
+    asked.return_value.wait.return_value = code == 503
+    assert main(["remote", "runners", "-t", "box", "--json"]) == status
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert (error["code"], str(fault) in error["message"]) == (code, True)
+    asked.side_effect = ConnectionError("no way there")
+    assert main(["remote", "runners", "-t", "box"]) == 3
+    assert "no way there" in capsys.readouterr().err
 
 
 def test_no_text_of_its_help_is_longer_than_thirty_words() -> None:

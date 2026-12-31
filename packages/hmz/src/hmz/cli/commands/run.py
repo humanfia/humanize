@@ -578,7 +578,7 @@ _HOST: Final = (
     WORKSPACE,
     Arg(
         ("--slot",),
-        "the slot of the host that holds the epic, as `hmz ctl runners` prints it, "
+        "the slot of the host that holds the epic, as `hmz remote runners` prints it, "
         "or the workspace's own host",
         metavar="SLOT",
         default="",

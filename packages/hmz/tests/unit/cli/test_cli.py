@@ -44,12 +44,7 @@ def test_the_commands_are_these() -> None:
         "doctor",
         "update",
         "migrate",
-        "serve",
-        "service",
         "tui",
-        "web",
-        "ctl",
-        "connector",
         "run",
     ]
     for run, summary in COMMANDS.values():
@@ -337,35 +332,6 @@ def test_a_daemon_is_reached_by_what_the_sdk_offers_and_no_other_way(
             listening.accept()
     reaches.assert_called_once()
     assert "nothing is reached" in capsys.readouterr().err
-
-
-def test_an_interface_not_installed_is_said_before_anything_else_is_asked(
-    attach: mock.Mock,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    monkeypatch.setitem(sys.modules, "hmz.tui", None)
-
-    assert main(["tui"]) == 4
-    assert capsys.readouterr().err == (
-        "hmz tui: hmz-tui is not installed; install with: uv tool install 'hmz[tui]'\n"
-    )
-    attach.assert_not_called()
-
-
-def test_web_where_the_page_is_not_installed_says_what_to_install(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setitem(sys.modules, "hmz.web", None)
-
-    assert main(["web", "--no-open"]) == 4
-    assert capsys.readouterr().err == (
-        "hmz web: hmz-web is not installed; install with: uv tool install 'hmz[web]'\n"
-    )
-    # The line's own help needs none of it.
-    with pytest.raises(SystemExit) as ended:
-        main(["web", "--help"])
-    assert ended.value.code == 0
 
 
 def test_a_clock_is_up_while_the_runs_are_reached_and_down_before_the_interface(

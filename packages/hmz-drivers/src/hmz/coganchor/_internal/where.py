@@ -94,8 +94,8 @@ LOG = "daemon.log"
 #: there is no such thing as one left behind by a machine that was turned off.
 LOCK = "daemon.lock"
 
-#: The systemd user unit that keeps the daemon running at login, as `hmz service install` writes
-#: it.
+#: The systemd user unit that keeps the daemon running at login, as `hmz-daemon service install`
+#: writes it.
 UNIT = "hmz-daemon.service"
 
 #: What the daemon's directory is called, inside it: made at random by whichever process asks

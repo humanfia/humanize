@@ -38,7 +38,6 @@ def commands(monkeypatch: pytest.MonkeyPatch) -> None:
     declared = {"greet": GREET, "help": helping.COMMANDS[0]}
     monkeypatch.setattr(tree, "commands", lambda: declared)
     monkeypatch.setattr(hmz.cli, "COMMANDS", {"old": (hmz.cli.main, "an old command")})
-    monkeypatch.setattr(hmz.cli, "discovered_commands", dict)
 
 
 def test_the_shells_are_these_and_no_other_has_a_script() -> None:

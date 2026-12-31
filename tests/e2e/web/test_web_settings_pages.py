@@ -1,4 +1,4 @@
-"""`hmz web`'s Daemons, Notifications, Usage and Accounts settings pages, driven in a browser.
+"""`hmz-web`'s Daemons, Notifications, Usage and Accounts settings pages, driven in a browser.
 
 The page is the real one, served in the test's own process. The daemons and the notification
 settings are this browser's own, kept in its IndexedDB, and read back from there; what the page

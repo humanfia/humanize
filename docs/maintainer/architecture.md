@@ -21,7 +21,7 @@ have the rest.
 | `packages/hmz-drivers/` | What a Python driver imports, `hmz.envdrivers` and `hmz.harnessdrivers`; every driver Humanize ships; the process that runs one, apart from the daemon, `python -Pm hmz.drivers`; and `hmz.coganchor`, which drivers are written with and which starts the program `coganchor` and speaks to it |
 | `packages/hmz-connector/` | The program `hmz-connector` (`stdio`, `tcp`, `p2p`), which carries clients to the daemon from outside its machine |
 | `packages/coganchor/` | The program `coganchor` (`controller`, `node`, `cog`, `anchor`), which `hmz-daemon` reaches over `coganchor.sock` |
-| `packages/hmz-web/` | The web interface, the program `hmz-web` (`command.py`), which `hmz web` runs too: Python HTTP/WS bridge (`site.py`, `bridge.py`), its static frontend in `packages/hmz-web/src/hmz/web/static/` (also embedded by the desktop app), its JS tests in `packages/hmz-web/tests/`, and its third-party bundle build in `packages/hmz-web/vendor/` |
+| `packages/hmz-web/` | The web interface, the program `hmz-web` (`command.py`): Python HTTP/WS bridge (`site.py`, `bridge.py`), its static frontend in `packages/hmz-web/src/hmz/web/static/` (also embedded by the desktop app), its JS tests in `packages/hmz-web/tests/`, and its third-party bundle build in `packages/hmz-web/vendor/` |
 | `packages/hmz-sdk-javascript/` | The standalone JavaScript/TypeScript RPC client, on npm as [`@humanfia/hmz-sdk`](releasing.md#npm) and nowhere else, with unit tests in `packages/hmz-sdk-javascript/tests/`. The web page carries a copy of it |
 | `packages/hmz-desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on `packages/hmz-web/src/hmz/web/static/` beside the splash of `packages/hmz-desktop/ui/app`, and the pipes (`packages/hmz-desktop/src-tauri/`) that reach daemons by spawning `hmz connector stdio` |
 | `tests/` | The single root test directory ([where a test goes](tests.md)): `tests/support/` holds shared test infrastructure (`suite.py`, `daemons.py`, `homes.py`, `cogs.py`, `standing.py`, `held.py`, `unit.py`, `integration.py`, `flows/`, doubles); `tests/integration/` holds cross-package integration tests and workspace-level governance tests; `tests/e2e/` holds end-to-end tests (real agents on real tasks, Playwright web tests in `tests/e2e/web/`, docs picture scenes in `tests/e2e/docs/`, example drivers in `tests/e2e/envdrivers/` and `tests/e2e/harnessdrivers/`), some of which run in `full-check.yml` ([which](tests.md)) and none on a pull request. Single-package unit and integration tests live inside each `packages/<pkg>/tests/`, with the doubles that only they use |
@@ -240,7 +240,13 @@ installing it installs `hmz-sdk` and what the daemon's flows and drivers run on,
 worker and a driver's process both speak, `hmz-drivers` ships its own copy of: `wire_shapes.py`
 writes it, and `tests/integration/test_core_wire_shapes.py` holds it to the original. They hold
 `hmz.coganchor`, which is in `hmz-drivers`, apart from the rest of it: it imports nothing else of
-`hmz`. A command whose package is not installed exits `4` and says what to install.
+`hmz`.
+
+A command of `hmz` is one that `packages/hmz/src/hmz/cli` has: `COMMANDS` of `cli/__init__.py` holds
+those that read their own line, and `cli/commands/` those that are declared. No other package adds
+one. What 0.5 had and is a program's now is in `cli/moved.py`: most say the line to run in their
+place, and `hmz connector stdio` and `hmz serve`, which clients and login services of 0.5 run,
+become that program for one minor release more (`REQ-CLI-021`, `REQ-CLI-023`).
 
 | Distribution | Package directory | Ships |
 | --- | --- | --- |
@@ -266,15 +272,19 @@ pip upgrades a release's distributions one by one, what is depended on first, an
 one's files away as it comes to it. So a distribution that takes a file over from another must
 depend on it, or the file is put there and then taken away with its old owner:
 `tests/integration/test_core_upgrade.py`. No order helps who comes from 0.4.5, which was one
-distribution; there `hmz.__main__`, in `hmz` itself, says what puts the files back.
+distribution: `hmz` is upgraded last and puts the command line there, but takes `hmz.sdk` away
+after `hmz-sdk` has put it there. `hmz.__main__`, in `hmz` itself, says what puts the files back,
+wherever a command fails for want of one.
 
-A distribution that nothing depends on any more pip leaves where it is, as it does the `hmz-daemon`
-of 0.5.0-beta.1, which had the drivers that `hmz-drivers` has now. That loses nothing. Uninstalling
-it later does: it takes those files along, and `hmz-drivers` is to be installed again.
+A distribution that nothing depends on any more pip and uv leave where it is, as they do the
+`hmz-cli` and `hmz-tui` of 0.5.0-beta.1, whose files `hmz` has now, and its `hmz-daemon`, which had
+the drivers that `hmz-drivers` has now. That loses nothing. Uninstalling one later does: it takes
+those files along, and `hmz` or `hmz-drivers` is to be installed again, which `hmz` says where the
+command line is what is gone.
 
 The daemon listens on Unix sockets alone. TCP and P2P listeners are processes of `hmz-connector`
 that terminate TLS 1.3 themselves against `secrets.json`, carry each client to `ingress.sock`
-after a line that says whose secret it holds, and survive a restart of the daemon. `hmz serve`
+after a line that says whose secret it holds, and survive a restart of the daemon. `hmz-daemon serve`
 and the login service run the daemon together with the configured connectors.
 
 ## Where a change goes

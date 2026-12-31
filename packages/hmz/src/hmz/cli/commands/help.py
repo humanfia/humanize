@@ -37,10 +37,9 @@ USAGE: Final = ("hmz [OPTIONS] [COMMAND] [ARGS...]", "hmz -V | --version")
 GROUPS: Final = (
     (
         "Meta and launcher",
-        ("help", "version", "doctor", "update", "migrate", "serve", "service"),
+        ("help", "version", "doctor", "update", "migrate"),
     ),
-    ("Interactive frontends", ("tui", "web")),
-    ("Control plane and connectors", ("ctl", "connector")),
+    ("Interactive frontends", ("tui",)),
     (
         "Domain resources",
         (
@@ -96,13 +95,13 @@ def _about() -> list[str]:
     return [
         t("Runs AI coding agents on your own machines, as chats and as flow runs."),
         t(
-            "Run `hmz tui` for the terminal interface or `hmz web` for the browser interface."
+            "Run `hmz tui` for the terminal interface or `hmz-web` for the browser interface."
         ),
     ]
 
 
 def reading(prefix: str = "") -> str:
-    """The commands that read their own line, as a list in words: `` `run`, `web` and `update` ``.
+    """The commands that read their own line, as a list in words: `` `run`, `tui` and `update` ``.
 
     Args:
       prefix: What goes before each name, such as `hmz `.
@@ -271,9 +270,6 @@ def _reads(name: str) -> Callable[[list[str]], int] | None:
         return declared[name].passes
     if name in cli.COMMANDS:
         return cli.COMMANDS[name][0]
-    ep = cli.discovered_commands().get(name)
-    if ep is not None:
-        return ep.load()
     return None
 
 

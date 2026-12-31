@@ -223,9 +223,9 @@
    "text": "see in web page: {url}"
   },
   {
-   "wants": "a picture or chart the terminal cannot draw can be seen by opening the web page, which `hmz web` opens",
-   "where": "end of a quiet summary line, lower case, no full stop; write the command as (hmz web)",
-   "text": "open in web page (hmz web)"
+   "wants": "a picture or chart the terminal cannot draw can be seen by opening the web page, which `hmz-web` opens",
+   "where": "end of a quiet summary line, lower case, no full stop; write the command as (hmz-web)",
+   "text": "open in web page (hmz-web)"
   },
   {
    "wants": "what was typed, \"{typed}\", answers none of the fields of the form; pick a choice or write in a field below",

@@ -180,7 +180,7 @@ def test_a_checkout_has_no_programs_to_fetch(
     error = _said(capsys)["error"]
     assert error["code"] == 0
     assert "source" in error["message"]
-    assert main(["ctl", "run"]) == 4
+    assert main(["serve"]) == 4
     assert not (tmp_path / "data").exists()
 
 
@@ -614,12 +614,11 @@ STARTS = [
     (["run", "-f", "demo", "-a", "a=claude/M:low", "-p", "budget.cost=1", "it"], 3),
     (["run", "list"], 3),
     (["tui"], 3),
-    (["web", "--no-open", "--port", "0"], 3),
     (["update"], 3),
-    (["ctl", "run"], 4),
+    (["remote", "runners"], 3),
     (["serve"], 4),
-    (["service", "install"], 4),
-    (["service", "install", "--json"], 4),
+    (["serve", "--json"], 4),
+    (["connector", "stdio"], 4),
 ]
 
 
@@ -691,70 +690,62 @@ def test_a_command_fetches_the_daemon_before_it_starts_one(
     assert released.left() == [VERSION]
 
 
-def test_connector_stdio_fetches_the_daemon_it_bridges_to(
-    released: Released,
-    github: GitHub,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+@pytest.mark.parametrize(
+    ("argv", "program"),
+    [(["serve"], "hmz-daemon"), (["connector", "stdio"], "hmz-connector")],
+)
+def test_a_forward_becomes_what_it_fetched(
+    argv: list[str], program: str, released: Released, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hmz.sdk._internal.reach import connector as connector_bin
-
-    monkeypatch.setattr(connector_bin, "found", lambda: tmp_path / "hmz-connector")
-    github.status = 404
-    assert main(["connector", "stdio"]) == 1
-    said = capsys.readouterr()
-    assert said.out == ""
-    assert released.url in said.err
-    github.status = 200
-    starts = mock.Mock(side_effect=OSError("no further than this"))
-    monkeypatch.setattr("hmz.sdk._internal.reach.local.start", starts)
-    assert main(["connector", "stdio"]) == 1
+    """REQ-CLI-021, of a release whose programs are still to come."""
+    ran = mock.Mock()
+    monkeypatch.setattr(os, "execve", ran)
+    assert main(argv) == 0
+    at = str(released.at / program)
+    assert ran.call_args.args[:2] == (at, [at, argv[-1]])
     assert released.left() == [VERSION]
 
 
-def test_ctl_run_runs_what_it_fetched(
-    released: Released, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("status", [200, 404])
+def test_a_forward_to_a_connector_of_the_users_own_has_a_daemon_to_start(
+    status: int,
+    tmp_path: Path,
+    released: Released,
+    github: GitHub,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """It starts this machine's, which it says itself where there is none to be had."""
+    own = tmp_path / "own" / "hmz-connector"
+    own.parent.mkdir()
+    own.write_text("#!/bin/sh\n")
+    own.chmod(0o755)
+    settings = tmp_path / "config" / "hmz" / "settings.toml"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(f'connector = "{own}"\n')
+    github.status = status
     ran = mock.Mock()
     monkeypatch.setattr(os, "execve", ran)
-    assert main(["ctl", "run"]) == 0
-    assert ran.call_args.args[:2] == (
-        str(released.at / "hmz-daemon"),
-        [str(released.at / "hmz-daemon"), "run"],
-    )
-
-
-def test_service_install_has_the_daemon_there_first(
-    released: Released, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from hmz.cli import service
-
-    there: list[list[str]] = []
-
-    def manage(**_: object) -> int:
-        there.append(released.left())
-        return 0
-
-    monkeypatch.setattr(service, "_manage", manage)
-    assert main(["service", "install"]) == 0
-    assert there == [[VERSION]]
+    assert main(["connector", "stdio", "--route", "ssh://far"]) == 0
+    assert released.left() == []
+    assert main(["connector", "stdio", "-q", "--route", "unix:"]) == 0
+    assert released.left() == ([VERSION] if status == 200 else [])
+    assert ran.call_args.args[:2] == (str(own), [str(own), "stdio", "--route", "unix:"])
 
 
 @pytest.mark.parametrize(
     "argv",
     [
-        ["ctl", "status"],
+        ["ctl", "run"],
         ["ctl", "stop"],
         ["ctl", "runners"],
-        ["service", "uninstall"],
-        ["service", "status"],
+        ["service", "install"],
+        ["connector", "tcp"],
+        ["web", "--no-open"],
         ["doctor"],
         ["version"],
         ["run", "--help"],
         ["run", "-f", "demo", "--nonsense", "do it"],
         ["workspace", "list", "--help"],
-        ["ctl", "run", "--help"],
         ["update", "--programs", "--help"],
     ],
     ids=" ".join,
@@ -804,17 +795,16 @@ def test_nothing_is_fetched_where_a_daemon_takes_nobody_yet(
 
 
 @pytest.mark.usefixtures("released")
-@pytest.mark.parametrize("kind", ["stdio", "tcp", "p2p"])
 @pytest.mark.parametrize("asked", ["-h", "--help"])
-def test_the_help_of_a_connector_is_not_waited_for(
-    asked: str, kind: str, github: GitHub, capsys: pytest.CaptureFixture[str]
+def test_the_help_of_connector_stdio_is_not_waited_for(
+    asked: str, github: GitHub, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """hmz-connector(1). A client asks a machine so whether its `hmz` has the command."""
-    assert main(["connector", kind, asked]) == 0
+    """A client of an earlier release asks a machine so whether its `hmz` has the command."""
+    assert main(["connector", "stdio", asked]) == 0
     said = capsys.readouterr()
-    assert said.out.startswith(f"usage: hmz connector {kind}")
-    assert ("--route" in said.out) == (kind == "stdio")
-    assert (said.err, github.asked) == ("", [])
+    assert "--route" in said.out
+    assert "hmz-connector stdio" in said.err
+    assert github.asked == []
 
 
 @pytest.mark.parametrize(

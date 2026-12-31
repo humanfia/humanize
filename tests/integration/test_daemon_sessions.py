@@ -24,6 +24,7 @@ import pytest
 from hmz.sdk._internal import where
 from hmz.sdk._internal.places import data
 from hmz.sdk._internal.reach import SocketPipe, dial
+from hmz.sdk._internal.reach import daemon as daemon_bin
 from hmz.sdk._internal.reach.local import running, start
 from hmz.sdk._internal.rpc import PROTOCOL, Closed, Code, Peer, RpcError, hello
 from hmz.sdk._internal.trust import psk
@@ -83,11 +84,15 @@ def opens(port: int) -> bool:
 
 @contextlib.contextmanager
 def served(under: Path) -> Generator[subprocess.Popen[str]]:
-    """`hmz daemon serve` (foreground Unix-only controller), until stopped by `SIGTERM`."""
-    argv = [sys.executable, "-m", "hmz", "ctl", "run"]
+    """`hmz-daemon run`, until stopped by `SIGTERM`."""
     serving = subprocess.Popen(
-        argv,
-        env={**os.environ, "SHELL": login_shell(under / "login")},
+        [str(daemon_bin.found()), "run"],
+        env={
+            **os.environ,
+            "SHELL": login_shell(under / "login"),
+            # As a client that starts one gives it.
+            "HMZ_PYTHON_FOUND": sys.executable,
+        },
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,

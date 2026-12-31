@@ -71,26 +71,24 @@ UNTYPED = {
         "filled in; from a shell, `hmz accounts add` makes the account, and `hmz accounts "
         "list --json` says where it can be copied"
     ),
-    "hosts.list": (
-        "listed by `hmz ctl runners`, the controller management CLI outside `hmz.cli.tree`"
-    ),
     "runtimes.list": "deprecated compatibility alias for `machines.list`",
     "runtimes.set": "deprecated compatibility alias for `machines.set`",
     "runtimes.remove": "deprecated compatibility alias for `machines.remove`",
     "runtimes.drivers": "deprecated compatibility alias for `machines.drivers`",
     "runtimes.discover": "deprecated compatibility alias for `machines.discover`",
     "runtimes.check": "deprecated compatibility alias for `machines.check`",
-    "hosts.running": (
-        "queried by `hmz ctl runners`, the controller management CLI outside `hmz.cli.tree`"
-    ),
     "hosts.open": (
-        "invoked by `hmz ctl runners`, the controller management CLI outside `hmz.cli.tree`"
+        "starts the runner of a workspace that nobody is attached to yet, for the SDK and for a "
+        "frontend about to attach; from a shell, `hmz chat start` and `hmz run start` start the "
+        "one they need"
     ),
     "hosts.stop": (
-        "invoked by `hmz ctl runners`, the controller management CLI outside `hmz.cli.tree`"
+        "closes a runner with all that it holds, from the terminal interface's list; from a "
+        "shell, `hmz run stop` and `hmz chat stop` end what it holds, one by one"
     ),
     "hosts.detach": (
-        "invoked by `hmz ctl runners`, the controller management CLI outside `hmz.cli.tree`"
+        "lets every frontend attached to a runner go, from the terminal interface's list; a "
+        "command that ends stays attached to none"
     ),
     "nous.check": (
         "checks a nous on the terminal interface's form before `/settings` is saved; from a "

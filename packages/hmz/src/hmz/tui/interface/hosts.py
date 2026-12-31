@@ -1581,7 +1581,7 @@ class _Hosts(_Prompt):
     def _web_page(self) -> str:
         """Where the web page shows the epic or the chat going, or "" where that is not known.
 
-        Only for this machine's own runs, and only where `hmz web` has listened here: a page
+        Only for this machine's own runs, and only where `hmz-web` has listened here: a page
         on another machine is reached from that machine.
         """
         named = self._chat_now or self._epic_now
@@ -1593,7 +1593,7 @@ class _Hosts(_Prompt):
 
         from hmz.sdk.frontend import directories
 
-        # `<state>/web-port`, as the last `hmz web` here wrote it.
+        # `<state>/web-port`, as the last `hmz-web` here wrote it.
         try:
             said = (
                 (directories().state / "web-port").read_text(encoding="ascii").strip()
@@ -1647,7 +1647,7 @@ class _Hosts(_Prompt):
                 )
                 if web
                 else t(
-                    "The custom view is in the web page (`hmz web`); Enter answers "
+                    "The custom view is in the web page (`hmz-web`); Enter answers "
                     "here with the plain form."
                 )
             )

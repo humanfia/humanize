@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 #: The packages, with the units whose manifests they are held to.
 PACKAGES = {
     "coganchor": ("coganchor",),
-    "hmz": ("cli", "tui", "web"),
+    "hmz": ("cli", "tui"),
     "hmz-connector": ("connector",),
     "hmz-daemon": ("daemon",),
     "hmz-desktop": ("desktop",),
@@ -618,8 +618,7 @@ def test_a_module_that_runs_in_a_program_of_another_package_runs_in_none_of_its_
 def test_a_function_of_a_copied_module_is_seen_where_it_is_called() -> None:
     former = COPIED["places"]["HUMANIZE_HOME"]
     assert _calls("hmz", "places", former) == {
-        "packages/hmz/src/hmz/cli/_internal/migration/__init__.py",
-        "packages/hmz/src/hmz/cli/service.py",
+        "packages/hmz/src/hmz/cli/_internal/migration/__init__.py"
     }
     assert _calls("hmz-sdk-python", "unix", COPIED["unix"]["HUMANIZE_AICHAN_LINK"]) == {
         "packages/hmz-sdk-python/src/hmz/sdk/client.py"

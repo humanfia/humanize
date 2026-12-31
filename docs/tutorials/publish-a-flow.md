@@ -144,7 +144,7 @@ Your flow is now published. See [Publish and version a flow](../builder/publishi
 
 ## 4. Add the flowverse and install the flow
 
-Open Humanize Desktop or the `hmz web` page:
+Open Humanize Desktop or the `hmz-web` page:
 
 1. Click **Flows** in the sidebar, then select the **Flowverses** tab.
 2. Click **+** (**Add flowverse**).

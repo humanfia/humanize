@@ -21,6 +21,7 @@ from textual import on
 from textual.binding import Binding
 from textual.screen import ModalScreen
 from textual.widgets import Static, TextArea
+from textual.widgets.text_area import LanguageDoesNotExist
 
 from hmz.tui.closing import Closes
 from hmz.tui.pick.accounts import handed_over
@@ -222,7 +223,11 @@ class Editing(ModalScreen[str | None], Closes[str | None]):
         self._saved = text
         language = language_of(self._path, sorted(area.available_languages))
         area.load_text(text)
-        area.language = language
+        try:
+            area.language = language
+        except LanguageDoesNotExist:
+            # A parser is here without its grammars, which are those of `hmz[tui]`.
+            area.language = None
         area.read_only = False
         self._loaded = True
         self._state = ""

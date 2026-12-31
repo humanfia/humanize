@@ -24,8 +24,8 @@ __all__ = [
     "unit_path",
 ]
 
-#: The systemd user unit that keeps the daemon running at login, as `hmz service install` writes
-#: it.
+#: The systemd user unit that keeps the daemon running at login, as `hmz-daemon service install`
+#: writes it.
 UNIT = "hmz-daemon.service"
 
 #: The directory 0.2 made for an epic or a chat of no folder, straight in the system's

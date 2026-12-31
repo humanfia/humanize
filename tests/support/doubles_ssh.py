@@ -127,8 +127,6 @@ if [ "$1" = "update" ]; then
   [ -f "$HOME/.update-fails" ] || {{ echo "Fetching hmz-daemon" >&2; exit 0; }}
   cat "$HOME/.update-fails" >&2; exit 1
 fi
-# What its interface says on stderr is also kept, a stack dumped on SIGABRT among it.
-if [ "$1" = "web" ]; then exec {python} -X faulthandler -m hmz "$@" 2>>"$HOME/web.err"; fi
 exec {python} -m hmz "$@"
 """
 

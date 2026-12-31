@@ -52,7 +52,7 @@ test('REQ-SDKJS-002, INV-SDKJS-002: the writes are the methods of the daemon tha
 })
 
 /**
- * A program of the package, over the desktop application's pipes and over `hmz web`'s, told the
+ * A program of the package, over the desktop application's pipes and over `hmz-web`'s, told the
  * commands and the addresses it asked for and each environment variable it read.
  */
 const PROGRAM = `
