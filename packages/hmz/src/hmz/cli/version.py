@@ -16,9 +16,7 @@ __all__ = ["KNOWN_PACKAGES", "absent", "installed_packages", "version"]
 KNOWN_PACKAGES: tuple[str, ...] = (
     "hmz",
     "hmz-flowrt",
-    "hmz-cli",
     "hmz-sdk",
-    "hmz-tui",
     "hmz-web",
     "hmz-drivers",
 )

@@ -576,7 +576,7 @@ jobs:
         include:
           - packages: hmz-flowrt hmz-sdk
             after: ""
-          - packages: hmz-cli hmz-drivers hmz-tui hmz-web
+          - packages: hmz-drivers hmz-web
             after: hmz-flowrt hmz-sdk
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -713,7 +713,7 @@ jobs:
       matrix:
         include:
           - packages: hmz
-            after: hmz-flowrt hmz-sdk hmz-tui hmz-web hmz-cli hmz-drivers
+            after: hmz-flowrt hmz-sdk hmz-web hmz-drivers
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:

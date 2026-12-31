@@ -1,7 +1,7 @@
 """The CLI reference says of the declared commands what the commands say of themselves.
 
 The part of `docs/reference/cli.md` between its markers is written by
-`packages/hmz-cli/scripts/cli_reference.py` from the declarations, and is held here to be what that
+`packages/hmz/scripts/cli_reference.py` from the declarations, and is held here to be what that
 writes now: a command added or changed without the page is a page that says something untrue.
 """
 
@@ -65,7 +65,7 @@ _OPTION = re.compile(r"`(--[a-z][a-z-]*)(?: [A-Z][A-Z.]*)?`")
 
 
 def _script() -> ModuleType:
-    at = ROOT / "packages/hmz-cli/scripts/cli_reference.py"
+    at = ROOT / "packages/hmz/scripts/cli_reference.py"
     spec = importlib.util.spec_from_file_location("cli_reference", at)
     assert spec is not None
     assert spec.loader is not None
@@ -79,12 +79,12 @@ def test_the_reference_is_what_the_declarations_write_now() -> None:
 
     assert script.PAGE.read_text(encoding="utf-8") == script.written(), (
         "docs/reference/cli.md is stale: "
-        "run `uv run python packages/hmz-cli/scripts/cli_reference.py`"
+        "run `uv run python packages/hmz/scripts/cli_reference.py`"
     )
     assert script.main(["--check"]) == 0
     # Whoever reads the page is told of the script where it is.
     for begin, _ in (script.LISTED, script.DECLARED):
-        assert "written by packages/hmz-cli/scripts/cli_reference.py from" in begin
+        assert "written by packages/hmz/scripts/cli_reference.py from" in begin
 
 
 def test_every_command_is_listed_and_every_declared_one_has_a_section() -> None:

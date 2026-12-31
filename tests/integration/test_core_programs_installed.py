@@ -126,7 +126,7 @@ def environment(tmp_path_factory: pytest.TempPathFactory) -> Path:
     runs(
         *("pip", "install", "--python", str(env), "--no-index"),
         *("--find-links", str(dist), "--no-deps"),
-        *("hmz", "hmz-cli", "hmz-sdk", "hmz-drivers", "hmz-flowrt"),
+        *("hmz", "hmz-sdk", "hmz-drivers", "hmz-flowrt"),
     )
     # What they need of others is this interpreter's: only Humanize's own is under test.
     (packages,) = env.glob("lib/python*/site-packages")

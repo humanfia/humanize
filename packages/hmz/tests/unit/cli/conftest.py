@@ -27,7 +27,7 @@ def colourless(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(scope="session")
 def conforms() -> Callable[[Any, str], None]:
     """Holds a document to a schema of `protocol/cli/schemas`, named as its file is."""
-    schemas = Path(__file__).resolve().parents[4] / "protocol" / "cli" / "schemas"
+    schemas = Path(__file__).resolve().parents[5] / "protocol" / "cli" / "schemas"
     none: Registry[Any] = Registry()
     registry = none.with_resources(
         (schema["$id"], Resource.from_contents(schema))

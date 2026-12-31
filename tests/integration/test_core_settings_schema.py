@@ -92,7 +92,7 @@ UNWRITTEN = {
         "test_ssh_reaches_connect_stdio_spliced_to_the_daemon_there",
     ),
     "connector": (
-        "packages/hmz-cli/tests/unit/test_meta_and_control.py",
+        "packages/hmz/tests/unit/cli/test_meta_and_control.py",
         "test_the_setting_connector_names_the_program_before_the_path_does",
     ),
     "coganchor": (

@@ -42,7 +42,7 @@ def test_version_is_what_its_page_says(
     every = [
         named("hmz", "1.2.3"),
         named("hmz-sdk", "1.2.3"),
-        named("hmz-cli", "1.2.3"),
+        named("hmz-flowrt", "1.2.3"),
         named("hmz-of-somebody", "7"),
         named("coganchor", "8"),
     ]
@@ -74,7 +74,7 @@ def test_version_is_what_its_page_says(
         first, *rest = capsys.readouterr().out.splitlines()
         assert first == "hmz 1.2.3"
         assert [one.split() for one in rest] == [
-            ["hmz-cli", "1.2.3"],
+            ["hmz-flowrt", "1.2.3"],
             ["hmz-sdk", "1.2.3"],
             ["Python", platform.python_version()],
             ["platform", *here.split()],
@@ -85,7 +85,7 @@ def test_version_is_what_its_page_says(
         "version": "1.2.3",
         "python": platform.python_version(),
         "platform": here,
-        "packages": {"hmz-cli": "1.2.3", "hmz-of-somebody": "7", "hmz-sdk": "1.2.3"},
+        "packages": {"hmz-flowrt": "1.2.3", "hmz-of-somebody": "7", "hmz-sdk": "1.2.3"},
     }
 
 
@@ -379,7 +379,7 @@ def test_doctor_finds_the_coganchor_that_agents_are_run_with(
 
     def said_of(name: str) -> str:
         # Every package of a release is of its version, and the SDK's says which programs.
-        return version if name in ("hmz-cli", "hmz-sdk") else installed(name)
+        return version if name == "hmz-sdk" else installed(name)
 
     monkeypatch.setattr(importlib.metadata, "version", said_of)
     monkeypatch.setattr(platform, "system", lambda: "Linux")
@@ -518,11 +518,11 @@ def test_doctor_says_that_a_controller_refused_to_answer_of_its_harnesses(
 def test_doctor_fails_packages_of_more_than_one_version(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    held = {"hmz": "1.0.0", "hmz-tui": "0.9.0", "hmz-of-somebody": "7"}
+    held = {"hmz": "1.0.0", "hmz-web": "0.9.0", "hmz-of-somebody": "7"}
     monkeypatch.setattr("hmz.cli.doctor.installed_packages", lambda: held)
     packages = _checks(capsys, status=1)["packages"]
     assert packages["status"] == "fail"
-    assert "hmz-tui 0.9.0" in packages["summary"]
+    assert "hmz-web 0.9.0" in packages["summary"]
     assert "somebody" not in packages["summary"]
 
 
@@ -562,7 +562,7 @@ def test_doctor_verbose_has_full_paths_and_versions(
         assert str(tmp_path / kind / "hmz") in said["storage"]["summary"]
     assert str(tmp_path / "run/hmz/daemon.sock") in said["sockets"]["summary"]
     assert (
-        f"hmz-cli {importlib.metadata.version('hmz-cli')}"
+        f"hmz-sdk {importlib.metadata.version('hmz-sdk')}"
         in (said["packages"]["summary"])
     )
 

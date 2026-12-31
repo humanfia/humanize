@@ -18,7 +18,7 @@ from hmz.tui.views import chips
 
 #: hmz's own harness drivers, a directory apiece.
 _BUILTIN = (
-    Path(__file__).resolve().parents[4]
+    Path(__file__).resolve().parents[5]
     / "packages"
     / "hmz-drivers"
     / "src"

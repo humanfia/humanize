@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 #: The distributions a client install provides.
-CLIENTS = ("cli", "sdk")
+CLIENTS = ("hmz", "sdk")
 
 #: Every layer of the distributions a program with only the client of hmz has none of.
 ABSENT = sorted(
@@ -139,9 +139,7 @@ for line in (
     ["ctl", "--help"],
     ["ctl", "run", "--help"],
     ["service", "--help"],
-    ["tui"],
     ["web", "--no-open"],
-    ["--json", "tui"],
     ["web", "--no-open", "--json"],
     ["ctl", "run"],
     ["service", "install"],
@@ -295,7 +293,7 @@ def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
     # Whichever copy the command line looks for the daemon with.
     finding = [
         f"hmz.{client}._internal.reach.daemon"
-        for client in copies("reach/daemon", *CLIENTS)
+        for client in copies("reach/daemon", "cli", "sdk", "tui")
     ]
     said = _said(COMMAND_LINE, json.dumps(ABSENT), json.dumps(finding))
 
@@ -312,7 +310,6 @@ def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
     assert said["web --help"] == [0, "", ["hmz.web"]]
     # Each optional Python extra asks for its own part alone, exits 4, and says what to install.
     for line, prefix, pkg, extra, asked in (
-        ("tui", "hmz tui", "hmz-tui", "tui", "hmz.tui"),
         ("web --no-open", "hmz web", "hmz-web", "web", "hmz.web"),
     ):
         assert said[line] == [
@@ -321,7 +318,6 @@ def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
             [asked],
         ]
     # With `--json` that is a document on standard output.
-    assert said["--json tui"] == [4, "", ["hmz.tui"]]
     assert said["web --no-open --json"] == [4, "", ["hmz.web"]]
     # Standalone Rust `hmz-daemon` commands exit 4 with a binary-missing message when absent.
     for line in ("ctl run", "service install"):

@@ -27,7 +27,7 @@ python -m hmz ...
 | `hmz COMMAND --help` | Prints the help of one command. |
 | `hmz help --json` | Prints every command as one JSON document. See [hmz help](#hmz-help). |
 
-<!-- command list: written by packages/hmz-cli/scripts/cli_reference.py from the commands there are; do not edit by hand -->
+<!-- command list: written by packages/hmz/scripts/cli_reference.py from the commands there are; do not edit by hand -->
 
 | About | Command | What it does |
 | --- | --- | --- |
@@ -430,9 +430,9 @@ no code of its own. A command that writes to several daemons, given more than on
 answers for each in `targets` instead. A line the parser refuses is a usage error on standard
 error, under `--json` too.
 
-The sections from here to `coganchor` are written from the declarations by `packages/hmz-cli/scripts/cli_reference.py`.
+The sections from here to `coganchor` are written from the declarations by `packages/hmz/scripts/cli_reference.py`.
 
-<!-- declared commands: written by packages/hmz-cli/scripts/cli_reference.py from packages/hmz-cli/src/hmz/cli/commands; do not edit by hand -->
+<!-- declared commands: written by packages/hmz/scripts/cli_reference.py from packages/hmz/src/hmz/cli/commands; do not edit by hand -->
 
 ## hmz account
 

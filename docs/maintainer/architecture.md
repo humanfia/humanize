@@ -15,7 +15,7 @@ have the rest.
 | Path | Holds |
 | --- | --- |
 | `protocol/` | The contract: every interface Humanize offers, each in the standard spec of its kind, and every effect each unit has on the outside, in `effects.yaml`; nothing about how it is built. Code follows it; a file of `protocol/` changes only when a maintainer asked for it |
-| `packages/` | All 12 packages, flat under `packages/`. Python, sharing the PEP 420 namespace `hmz`: `hmz`, `hmz-cli`, `hmz-tui`, `hmz-web`, `hmz-sdk-python` (PyPI `hmz-sdk`), `hmz-flowrt` and `hmz-drivers`. Rust: `coganchor`, `hmz-daemon` and `hmz-connector`. And `hmz-sdk-javascript` (`@humanfia/hmz-sdk`) and `hmz-desktop` |
+| `packages/` | All 10 packages, flat under `packages/`. Python, sharing the PEP 420 namespace `hmz`: `hmz`, `hmz-web`, `hmz-sdk-python` (PyPI `hmz-sdk`), `hmz-flowrt` and `hmz-drivers`. Rust: `coganchor`, `hmz-daemon` and `hmz-connector`. And `hmz-sdk-javascript` (`@humanfia/hmz-sdk`) and `hmz-desktop` |
 | `packages/hmz-daemon/` | The daemon and its runner, as the one program `hmz-daemon` (`run`, `daemon`, `runner`). It serves every method of `protocol/daemon/openrpc.json`, which it embeds as it is built, on Unix sockets alone, and runs each flow and driver in a process of its own. The lines it speaks with its clients, its runners, flows and drivers are in `src/wire/`: JSON-RPC over NDJSON, and the messages of `protocol/{flow,envdriver,harnessdriver}`. A release has it on GitHub alone |
 | `packages/hmz-flowrt/` | What a Python flow imports, `hmz.flows`, and the worker that runs one, `python -m hmz.flows.worker` |
 | `packages/hmz-drivers/` | What a Python driver imports, `hmz.envdrivers` and `hmz.harnessdrivers`; every driver Humanize ships; the process that runs one, apart from the daemon, `python -Pm hmz.drivers`; and `hmz.coganchor`, which drivers are written with and which starts the program `coganchor` and speaks to it |
@@ -27,9 +27,9 @@ have the rest.
 | `tests/` | The single root test directory ([where a test goes](tests.md)): `tests/support/` holds shared test infrastructure (`suite.py`, `daemons.py`, `homes.py`, `cogs.py`, `standing.py`, `held.py`, `unit.py`, `integration.py`, `flows/`, doubles); `tests/integration/` holds cross-package integration tests and workspace-level governance tests; `tests/e2e/` holds end-to-end tests (real agents on real tasks, Playwright web tests in `tests/e2e/web/`, docs picture scenes in `tests/e2e/docs/`, example drivers in `tests/e2e/envdrivers/` and `tests/e2e/harnessdrivers/`), some of which run in `full-check.yml` ([which](tests.md)) and none on a pull request. Single-package unit and integration tests live inside each `packages/<pkg>/tests/`, with the doubles that only they use |
 | `Cargo.toml` | The Cargo workspace of `packages/coganchor`, `packages/hmz-connector`, `packages/hmz-daemon` and `packages/hmz-desktop/src-tauri`: one `Cargo.lock`, one `target/`, and the profiles each is released with |
 | `docs/` | The documentation site. pnpm installs what it, `packages/hmz-web/` and `packages/hmz-desktop/` need, each from a `pnpm-lock.yaml` of its own; the `package.json` of each names the pnpm, the same in all three |
-| `packages/*/scripts/` | What is run by hand or by a release for the package it is in, which does not ship it: `cli_reference.py` of `hmz-cli`, the CLI reference's writer; `wire_shapes.py` of `hmz-flowrt`, which writes what stands where in a contract's messages into the Python that speaks it, and the codec of `hmz.flows` into `hmz-drivers`; and those that build the installers of `hmz-desktop` |
+| `packages/*/scripts/` | What is run by hand or by a release for the package it is in, which does not ship it: `cli_reference.py` of `hmz`, the CLI reference's writer; `wire_shapes.py` of `hmz-flowrt`, which writes what stands where in a contract's messages into the Python that speaks it, and the codec of `hmz.flows` into `hmz-drivers`; and those that build the installers of `hmz-desktop` |
 | `.github/scripts/` | What CI and a release run, and `protocol_versions.py`, protocol version sync, whose protocols are of no one package |
-| `pyproject.toml`, `uv.lock` | The uv workspace of the 7 PyPI packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree. Its `addopts` load `tests/support/suite.py`, and so `tests/support/{daemons,homes,unit,integration}.py` and `packages/hmz-drivers/tests/support/client.py`, for `packages/*/tests/` and `tests/` |
+| `pyproject.toml`, `uv.lock` | The uv workspace of the 5 PyPI packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree. Its `addopts` load `tests/support/suite.py`, and so `tests/support/{daemons,homes,unit,integration}.py` and `packages/hmz-drivers/tests/support/client.py`, for `packages/*/tests/` and `tests/` |
 
 Humanize ships no flow. Every flow lives in a repository of its own, listed in
 [humanfia/flowverse](https://github.com/humanfia/flowverse); the stand-ins the integration
@@ -184,7 +184,7 @@ edit `ALLOWED` and this table together.
 | `harnessdrivers` | the harness driver API: the interface a driver implements, and `harnessdrivers.engine`, what a driver is written with and the session readers a trace is made of | `coganchor`, `drivers._internal`, `drivers.tracing` |
 | `harnessdrivers.builtin` | hmz's own harness drivers, each a package under `harnessdrivers/builtin/<module>/` found and loaded as any other is: `acp`, `agy`, `claude`, `codex`, `cursor_agent`, `devin`, `dsh`, `grok`, `kimi`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | `coganchor.types`, `harnessdrivers` |
 | `sdk` | the Python SDK: a client of a daemon over JSON-RPC | nothing |
-| `cli` | every command, each parsing its line and handing it on | `sdk` |
+| `cli` | every command, each parsing its line and handing it on | `sdk`, `tui` |
 | `tui` | the terminal interface (`hmz tui`) | `sdk` |
 | `web` | the page server (`hmz-web`): serves `src/hmz/web/static/` (`site.py`) and bridges `/rpc` and `/dial` to daemons (`bridge.py`) | `sdk` |
 
@@ -227,15 +227,16 @@ this.
 
 ### The split
 
-Humanize ships as seven PyPI packages, the programs `hmz-daemon`, `coganchor` and
+Humanize ships as five PyPI packages, the programs `hmz-daemon`, `coganchor` and
 `hmz-connector`, `@humanfia/hmz-sdk` and Humanize Desktop. Each goes out by one channel: the
 Python packages by PyPI, the JavaScript SDK by npm, and the programs and the desktop app by the
-GitHub release. No wheel carries a program. Installing `hmz` installs `hmz-cli` and what the daemon's flows and drivers
-run on, `hmz-drivers` and `hmz-flowrt`. Its extras are `tui`, `web`, `dsh`, `kimi`, `litellm` and
-`all`; `dsh`, `kimi` and `litellm` are what the driver of that harness needs, declared by
+GitHub release. No wheel carries a program. `hmz` is the command line and the terminal interface, and
+installing it installs `hmz-sdk` and what the daemon's flows and drivers run on, `hmz-drivers` and
+`hmz-flowrt`. Its extras are `tui`, `web`, `dsh`, `kimi`, `litellm` and
+`all`; `tui` is the grammars that the interface highlights files with; `dsh`, `kimi` and `litellm` are what the driver of that harness needs, declared by
 `hmz-drivers` and handed on by `hmz`. `SPLIT` and `DEPENDS` in
 `tests/integration/test_core_layering.py` hold which distribution may import which:
-`hmz-cli`, `hmz-tui` and `hmz-web` import `hmz-sdk`, and no other imports any. What a flow
+`hmz` and `hmz-web` import `hmz-sdk`, and no other imports any. What a flow
 worker and a driver's process both speak, `hmz-drivers` ships its own copy of: `wire_shapes.py`
 writes it, and `tests/integration/test_core_wire_shapes.py` holds it to the original. They hold
 `hmz.coganchor`, which is in `hmz-drivers`, apart from the rest of it: it imports nothing else of
@@ -243,9 +244,7 @@ writes it, and `tests/integration/test_core_wire_shapes.py` holds it to the orig
 
 | Distribution | Package directory | Ships |
 | --- | --- | --- |
-| `hmz` | `packages/hmz/` | the `hmz` command, and what the default install and the extras depend on |
-| `hmz-cli` | `packages/hmz-cli/` | `cli` |
-| `hmz-tui` | `packages/hmz-tui/` | `tui` |
+| `hmz` | `packages/hmz/` | the `hmz` command: `cli` and `tui`; and what the default install and the extras depend on |
 | `hmz-web` | `packages/hmz-web/` | `web` and the page |
 | `hmz-sdk` | `packages/hmz-sdk-python/` | `sdk` |
 | `hmz-flowrt` | `packages/hmz-flowrt/` | `flows` |
@@ -298,10 +297,10 @@ and the login service run the daemon together with the configured connectors.
 | one kind of machine an environment is on | its env driver, `packages/hmz-drivers/src/hmz/envdrivers/builtin/<driver>/` |
 | the process a Python driver runs in | `packages/hmz-drivers/src/hmz/drivers/` |
 | what runs beside the agent or on its target: the controller, mirrors, the supervisor, the fence, the anchor, the links between nodes | the crate `packages/coganchor/` |
-| a slash command, a key, a menu of the terminal interface | `packages/hmz-tui/` |
+| a slash command, a key, a menu of the terminal interface | `packages/hmz/src/hmz/tui/` |
 | a view of the web page, or what its server answers | `packages/hmz-web/` |
 | a carrier between a client and a daemon | `packages/hmz-connector/`, and `_internal/reach/` of `sdk` |
-| a command | `packages/hmz-cli/` |
+| a command | `packages/hmz/src/hmz/cli/` |
 | the desktop app's window, pipes, installer or updater | `packages/hmz-desktop/src-tauri/` |
 
 ## Adding a backend
@@ -372,12 +371,12 @@ package under `packages/hmz-drivers/src/hmz/envdrivers/builtin/<module>/`, found
 
 ## Adding a command
 
-1. A module under `packages/hmz-cli/src/hmz/cli/` if it takes a parser of its own, and a thin
+1. A module under `packages/hmz/src/hmz/cli/` if it takes a parser of its own, and a thin
    wrapper in `cli/__init__.py` (or a `hmz.commands` entry point in an optional package).
 2. An entry in `COMMANDS` there.
 3. Its output through `cli/output.py` where it has a `--json`.
 4. A terse help: every flag's help, summary, description and epilog is thirty words or fewer.
-   A unit test in `packages/hmz-cli/tests/unit/` fails on anything longer.
+   A unit test in `packages/hmz/tests/unit/cli/` fails on anything longer.
 
 ## The web page
 

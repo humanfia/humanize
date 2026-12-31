@@ -8,9 +8,9 @@ what each is about, as `hmz --help` lists them. Everything outside the markers -
 that read their own line, the conventions -- stays as somebody wrote it.
 
     # Rewrite the part between the markers.
-    uv run python packages/hmz-cli/scripts/cli_reference.py
+    uv run python packages/hmz/scripts/cli_reference.py
     # Exit 1 where it is stale.
-    uv run python packages/hmz-cli/scripts/cli_reference.py --check
+    uv run python packages/hmz/scripts/cli_reference.py --check
 
 `tests/integration/test_core_cli_reference.py` holds the page to what this writes.
 """
@@ -31,15 +31,15 @@ PAGE = ROOT / "docs/reference/cli.md"
 #: Each part written here: the comment it begins after, and the one it ends before.
 LISTED = (
     (
-        "<!-- command list: written by packages/hmz-cli/scripts/cli_reference.py from "
+        "<!-- command list: written by packages/hmz/scripts/cli_reference.py from "
         "the commands there are; do not edit by hand -->"
     ),
     "<!-- command list: end -->",
 )
 DECLARED = (
     (
-        "<!-- declared commands: written by packages/hmz-cli/scripts/cli_reference.py "
-        "from packages/hmz-cli/src/hmz/cli/commands; do not edit by hand -->"
+        "<!-- declared commands: written by packages/hmz/scripts/cli_reference.py "
+        "from packages/hmz/src/hmz/cli/commands; do not edit by hand -->"
     ),
     "<!-- declared commands: end -->",
 )
@@ -204,7 +204,7 @@ def main(argv: list[str]) -> int:
     if "--check" in argv:
         print(
             f"{PAGE.relative_to(ROOT)} is stale: "
-            "run `uv run python packages/hmz-cli/scripts/cli_reference.py`",
+            "run `uv run python packages/hmz/scripts/cli_reference.py`",
             file=sys.stderr,
         )
         return 1

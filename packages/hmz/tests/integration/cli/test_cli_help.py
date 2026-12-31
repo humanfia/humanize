@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
     from hmz.cli.tree import Command
 
-ROOT = Path(__file__).resolve().parents[4]
+ROOT = Path(__file__).resolve().parents[5]
 
 #: The most words a summary, an argument, an example, a field or a status may be said in,
 #: and the most a command's own account of itself and of what it prints may run to: help has

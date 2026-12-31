@@ -49,8 +49,8 @@ PROGRAMS = {
         "coganchor",
     ),
     ROOT / "packages" / "hmz-connector" / "src": ("connector",),
-    ROOT / "packages" / "hmz-cli" / "src" / "hmz": ("cli", "daemon", "connector"),
-    ROOT / "packages" / "hmz-tui" / "src" / "hmz": (
+    ROOT / "packages" / "hmz" / "src" / "hmz" / "cli": ("cli", "daemon", "connector"),
+    ROOT / "packages" / "hmz" / "src" / "hmz" / "tui": (
         "tui",
         "web",
         "daemon",
