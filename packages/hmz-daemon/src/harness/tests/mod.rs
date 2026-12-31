@@ -2,15 +2,20 @@
 
 mod agents;
 mod books;
-mod callbacks;
+pub(super) mod callbacks;
+mod carved;
+mod composed;
 mod efforts;
 mod given_up;
+mod held;
 mod limits;
 mod lost;
 mod metering;
 mod orders;
-mod programs;
+mod placed;
+pub(super) mod programs;
 mod regained;
+mod serving;
 mod sessions;
 mod stated;
 mod tailing;
@@ -358,6 +363,14 @@ impl Bench {
             watch: self.heard.clone(),
             record: self.record.clone(),
         }
+    }
+
+    /// What the driver the bench has of the double is told of a session of it by.
+    async fn route(&self, session: &str) -> Arc<dyn super::process::Route> {
+        let harnesses = self.harnesses();
+        let found = harnesses.finds("double", Wanted::Known).await.unwrap();
+        let driving = harnesses.driving(&found.unwrap().0).await.unwrap();
+        driving.route(session).unwrap()
     }
 
     /// A session of `double/m:high`.

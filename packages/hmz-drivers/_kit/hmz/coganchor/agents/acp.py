@@ -54,6 +54,7 @@ import contextlib
 import errno
 import json
 import os
+import shlex
 import signal
 import stat
 import subprocess
@@ -64,7 +65,7 @@ from typing import IO, TYPE_CHECKING, Any, ClassVar, cast
 
 from hmz.coganchor._internal.model.accounts import AUTO
 from hmz.coganchor.beneath import Resolved
-from hmz.coganchor.launch import popen
+from hmz.coganchor.launch import Launch, popen
 
 from . import stderr
 from .background import BackgroundWait
@@ -75,7 +76,7 @@ from .session import _ended
 from .watchdog import Watchdog
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
     from io import BufferedReader
 
     from pydantic import BaseModel
@@ -167,6 +168,11 @@ class _Stopped(Exception):  # noqa: N818 -- not an error of ours: the agent went
 
 class _UntakenError(ValueError):
     """What the agent said at the handshake it does not take, and no other try would change."""
+
+
+def _settings(named: Mapping[str, str]) -> list[str]:
+    """Variables as `env` takes them, ahead of a command."""
+    return [f"{one}={value}" for one, value in named.items() if one and "=" not in one]
 
 
 def _counted(said: object) -> int | None:
@@ -516,9 +522,19 @@ class AcpSession(SessionBase):
         if self._link is not None:
             return self._link
         agent = cast("AcpAgent", self._agent)
-        argv = self._agent.spawned(list(agent.command), self.cwd)
+        argv = self._agent.spawned(list(agent.command), self.cwd, **self._starts())
         anchor = self._agent.anchor
         offered = self._reads_files or self._writes_files or self._terminals
+        runs = self._agent.runs
+        if offered and runs is not None and runs.where != "here":
+            raise Failed(
+                1,
+                argv,
+                "",
+                "this agent's CLI runs on another machine, whose files and commands are that "
+                "machine's; reads_files, writes_files and terminals offer it this one, and "
+                "must be off for a turn that lands there",
+            )
         if offered and anchor is not None and anchor.native:
             # The CLI is the target's own, so a file this client read and a command it ran
             # would be this machine's -- which is not where the work lands. Refused where the
@@ -942,7 +958,24 @@ class AcpSession(SessionBase):
             if isinstance(one, dict):
                 held = cast("dict[str, Any]", one)
                 asked[str(held.get("name") or "")] = str(held.get("value") or "")
-        walled = self._walled(argv, asked)
+        owned = self._agent.owned
+        if owned is not None:
+            # A program of the session, which its owner holds as it does the agent.
+            account = self._agent.provider
+            command = ["env", *_settings(asked), *argv]
+            if account is not None and account.args:
+                # Its owner puts those after any command of the session's, and they are the CLI's
+                # alone: here they are what the shell calls `$1` and on, which nothing reads.
+                said = shlex.join(command)
+                command = ["/bin/sh", "-c", f"exec {said}", "humanize"]
+            walled: list[str] = Launch(
+                command,
+                owned=owned.start(
+                    {} if account is None else account.env, callbacks=False
+                ),
+            )
+        else:
+            walled = self._walled(argv, asked)
         if walled == argv:
             environ |= asked
         # Nothing and nothing at all are the same answer: a client holding none of what a
@@ -994,6 +1027,8 @@ class AcpSession(SessionBase):
         Returns:
           Whether it is out of reach, which is never for an agent held to no fence.
         """
+        if self._agent.permit is not None:
+            return not self._agent.permits(write=write)(os.fspath(path))
         fence = self._agent.fenced()
         if fence is None or fence.open:
             return False
@@ -1026,12 +1061,9 @@ class AcpSession(SessionBase):
         from hmz.coganchor import statepaths
         from hmz.coganchor.fence import inside
 
-        setting = [
-            f"{one}={value}" for one, value in named.items() if one and "=" not in one
-        ]
         read = statepaths.programs(argv[0], rest)
         return inside(
-            ["env", *setting, *argv],
+            ["env", *_settings(named), *argv],
             rest.granting(read=read),
             sandbox=self._agent.config.fence_backend,
         )

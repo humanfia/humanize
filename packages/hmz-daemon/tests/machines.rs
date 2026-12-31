@@ -440,10 +440,10 @@ fn req_daemon_009_the_deprecated_methods_are_of_the_same_machines() {
     assert_eq!(names(&gone, "runtimes"), ["ssh:legacy-box"]);
 }
 
-/// settings.schema.json (`spelling`): an environment kept before a machine had its name is of the
-/// host it then named, and is written so by the very write that saves the machine.
+/// settings.schema.json (`spelling`): a write that saves a machine leaves the environments there
+/// are as they stand, in a file that does not say how they are written too.
 #[test]
-fn an_environment_is_respelled_by_the_machines_there_were() {
+fn an_environment_stays_as_it_is_as_a_machine_is_saved() {
     let hand = "\
 [machines.ssh.lab]
 host = \"h\"
@@ -458,7 +458,7 @@ far = \"ssh@lab/x\"
     let kept = lab.kept();
     assert!(kept.contains("[machines.ssh.gpu]"), "{kept}");
     assert!(
-        kept.contains("box = \"ssh@[gpu]/x\"\nfar = \"ssh@lab/x\""),
+        kept.contains("box = \"ssh@gpu/x\"\nfar = \"ssh@lab/x\""),
         "{kept}"
     );
 }

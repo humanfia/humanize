@@ -12,7 +12,7 @@ hmz-daemon - standalone Unix-socket JSON-RPC 2.0 control plane and per-host runn
 
 *hmz-daemon* *stop* [*--json*]
 
-*hmz-daemon* *serve* [*--listen* _SPEC_]... [*--no-color*] [*-q* | *-v*]
+*hmz-daemon* *serve* [*--listen* _SPEC_]... [*-q*]
 
 *hmz-daemon* *service* (*install* | *uninstall* | *status*) [*--json*]
 
@@ -197,9 +197,6 @@ of this release and what the flow's _dependencies_ name. On this machine, an
 	listener of the settings is skipped, or that a daemon is started in place of
 	one that ended.
 
-*--no-color*, *-v*, *--verbose*
-	*serve*: taken for the services of earlier releases; without effect.
-
 *-V*, *--version*
 	Print the *hmz-daemon* version and protocol version and exit 0.
 
@@ -241,7 +238,8 @@ of this release and what the flow's _dependencies_ name. On this machine, an
 	directory _MDIR_.
 
 *HUMANIZE_HOME*
-	An earlier home, looked in only for what is still to be migrated.
+	The home of a release before 0.4: kept from agents as *~/.hmz* is, and read
+	for nothing.
 
 *TMPDIR*, *TEMP*, *TMP*
 	Fallback directory for _MDIR_ (_TMPDIR_/hmz-_UID_) when *XDG_RUNTIME_DIR*
@@ -279,8 +277,8 @@ _MDIR_/daemon.sock, _MDIR_/ingress.sock, _MDIR_/ai-\*.sock
 	Mode-0600 Unix-domain stream sockets served by *hmz-daemon*.
 
 _MDIR_/coganchor.sock
-	The *coganchor controller* every other machine, every fence and every flow
-	worker is reached through; started where none runs.
+	The *coganchor controller* every other machine, every fence, every flow worker
+	and every coding agent is reached through; started where none runs.
 
 _MDIR_/daemon.json, _MDIR_/daemon.lock
 	Presence record (pid, protocol) and startup exclusion lock.

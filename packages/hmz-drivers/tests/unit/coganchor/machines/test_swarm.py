@@ -277,6 +277,20 @@ def test_a_swarm_that_could_not_be_asked_what_it_runs_is_an_error(runs: Runs) ->
         services()
 
 
+@pytest.mark.parametrize(
+    ("status", "err"),
+    [(1, "dial unix /d.sock: connect: no such file or directory"), (137, "")],
+)
+def test_a_swarm_that_does_not_say_what_its_services_hold_is_an_error(
+    runs: Runs, status: int, err: str
+) -> None:
+    runs.on("service", "ls", out="s1")
+    runs.on("service", "inspect", status=status, err=err)
+
+    with pytest.raises(OSError, match="could not ask local"):
+        services()
+
+
 # ------------------------------------------------------------------------------- start
 
 

@@ -293,19 +293,20 @@ fn a_nous_is_checked_without_writing_it() {
     assert_eq!(home.settings(), was);
 }
 
-/// `nous.list`: an entry that is no nous is ignored, an effort is the harness's own word, and a
-/// chain an older Humanize wrote is read as the `then` it now is.
+/// `nous.list`: an entry that is no nous is ignored, and an effort is the harness's own word.
+/// settings.schema.json names no `fallbacks`, which 0.3 wrote: it is not read, and a write of the
+/// nous leaves it in the file as it stands.
 #[test]
 fn what_cannot_be_read_is_ignored() {
-    let home = Home::new(
+    let old = "[[fallbacks]]\nspec = \"two/x\"   # of old\ntries = 2\nto = [\"one/m\"]\n";
+    let home = Home::new(&format!(
         "[nous.\"nope/m\"]\ntries = 1\n[nous.round]\ngraph = \"round\"\n[nous.\"one/m:high\"]\n\
-         tries = 1\npolicy = \"nope\"\n[[fallbacks]]\nspec = \"two/x\"\ntries = 2\nto = [\"one/m\"]\n",
-    );
+         tries = 1\npolicy = \"nope\"\n{old}"
+    ));
     let mut client = home.client();
     let listed = client.does("nous.list", json!({}));
-    assert_eq!(names(&listed), ["one/m:high", "two/x"]);
+    assert_eq!(names(&listed), ["one/m:high"]);
     assert_eq!(named(&listed, "one/m:high")["policy"], "exponential-jitter");
-    assert_eq!(named(&listed, "two/x")["then"]["nodes"][0]["use"], "one/m");
     assert_eq!(listed["default"], "exponential-jitter");
     assert_eq!(listed["faults"], json!(FAULTS));
     let said = |of: &str| -> Vec<String> {
@@ -332,8 +333,9 @@ fn what_cannot_be_read_is_ignored() {
     ];
     assert_eq!(said("strategies"), strategies);
     client.does("nous.set", json!({"name": "a", "graph": "one/m"}));
-    assert!(!home.settings().contains("fallbacks"));
-    assert!(!home.settings().contains("round"));
+    let kept = home.settings();
+    assert!(kept.contains(old), "{kept}");
+    assert!(!kept.contains("round"), "{kept}");
 }
 
 /// What names a harness that is not here is not listed, and is there again with its driver.

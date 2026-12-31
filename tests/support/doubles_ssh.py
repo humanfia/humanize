@@ -129,10 +129,12 @@ if [ "$1" = --version ]; then echo "{name} {version}"; exit; fi
 exec {real} "$@"
 """
 
-#: An `hmz` there, whose `connector` is what every release up to 0.5 had.
+#: An `hmz` there, whose `connector` is what every release up to 0.5 had, and which writes down
+#: what it is asked.
 _HMZ = """#!/bin/sh
+echo "$*" >> "$HOME/hmz.log"
 if [ "$1" = --version ]; then echo "hmz {version}"; exit; fi
-if [ "$1" != connector ] || [ {old} = yes ]; then
+if [ "$1" != connector ]; then
   echo "hmz: error: argument COMMAND: invalid choice: '$1'" >&2; exit 2
 fi
 if [ "$3" = --help ]; then exit; fi
@@ -187,18 +189,11 @@ class Host:
                 at.write_text(says)
                 at.chmod(0o755)
 
-    def has_hmz(self, version: str, *, connects: bool = True) -> None:
-        """Has it hold an `hmz` of an earlier release and no programs.
-
-        Args:
-          version: Which.
-          connects: Whether it knows `hmz connector stdio`.
-        """
+    def has_hmz(self, version: str) -> None:
+        """Has it hold an `hmz` of this version and no programs."""
         self.installs(None)
         at = self._bin("hmz")
-        old = "no" if connects else "yes"
-        real = connector_bin.found()
-        at.write_text(_HMZ.format(version=version, old=old, real=real))
+        at.write_text(_HMZ.format(version=version, real=connector_bin.found()))
         at.chmod(0o755)
 
     def cannot_connect(self, why: str) -> None:
@@ -236,6 +231,11 @@ class Host:
         """The address of each archive it was told to download."""
         held = self.home / "fetched.log"
         return held.read_text().splitlines() if held.exists() else []
+
+    def asked_of_hmz(self) -> set[str]:
+        """What that `hmz` was run with, each once."""
+        held = self.home / "hmz.log"
+        return set(held.read_text().splitlines()) if held.exists() else set()
 
     def _bin(self, name: str) -> Path:
         return self.home / ".local" / "bin" / name

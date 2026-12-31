@@ -77,9 +77,9 @@ class Found(NamedTuple):
     versions: tuple[str, ...]
     whole: Literal["", "yes", "broken"]
     """Whether all the programs of this release are there; `broken` where they do not run."""
-    connector: Literal["", "own", "other", "earlier"]
-    """What carries a session there: an `hmz-connector` of this version, one of another, the
-    `hmz` of an earlier release, or nothing."""
+    connector: Literal["", "own", "other"]
+    """What carries a session there: an `hmz-connector` of this version, one of another, or
+    nothing."""
     carrier: str
     """The version of that `hmz-connector`."""
     hmz: str | None
@@ -215,8 +215,8 @@ class Machine:
             at=last("programs"),
             versions=tuple(held.get("has", ())),
             whole=cast('Literal["", "yes", "broken"]', last("whole")),
-            connector=cast('Literal["", "own", "other", "earlier"]', kind),
-            carrier=(carrier.split() or ["", ""])[-1] if kind != "earlier" else "",
+            connector=cast('Literal["", "own", "other"]', kind),
+            carrier=(carrier.split() or [""])[-1],
             hmz=daemon.tagged(last("hmz")) if "hmz" in held else None,
             daemon=cast('Literal["none", "running", "unknown"]', last("daemon")),
             tools=frozenset(held.get("tool", ())),

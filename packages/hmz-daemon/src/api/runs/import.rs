@@ -61,7 +61,6 @@ fn brings(app: &DaemonApp, archive: &Path) -> RpcResult {
         }
     })?;
     let recorded = app.part::<Recorded>();
-    // A chat an earlier version kept as an epic is a chat here.
     let chat = at.starts_with(app.places.chats_dir());
     let runs = if chat {
         &recorded.chats

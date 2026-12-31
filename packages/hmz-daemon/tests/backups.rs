@@ -220,8 +220,8 @@ fn puts(home: &Home, kept: &Path, puts: impl FnOnce(&Path)) {
     git(&at, &["push", "--quiet", "origin", "HEAD:main"]);
 }
 
-/// REQ-DAEMON-037: a chat a target holds is listed as one, of no flow, one an earlier version
-/// kept as an epic too; and it is pulled among the chats.
+/// REQ-DAEMON-037: a chat a target holds is listed as one, of no flow, and is pulled among the
+/// chats; one that 0.2 kept as an epic is an epic, there and here.
 #[test]
 fn a_chat_is_pulled_among_the_chats() {
     let home = Home::new();
@@ -255,8 +255,13 @@ fn a_chat_is_pulled_among_the_chats() {
     let there = held();
     for (at, name) in [TWO, ONE].iter().enumerate() {
         let (one, key) = (&there[at], format!("box/-w/{name}"));
-        assert_eq!((&one["key"], &one["flow"]), (&json!(key), &json!("")));
-        assert_eq!((&one["chat"], &one["here"]), (&json!(true), &json!(false)));
+        let is_chat = *name == ONE;
+        let flow = if is_chat { "" } else { "chat" };
+        assert_eq!((&one["key"], &one["flow"]), (&json!(key), &json!(flow)));
+        assert_eq!(
+            (&one["chat"], &one["here"]),
+            (&json!(is_chat), &json!(false))
+        );
         assert_eq!(one["task"], "what is here?");
     }
     let chats = home
@@ -265,18 +270,22 @@ fn a_chat_is_pulled_among_the_chats() {
         .join("hmz/chats")
         .join(written::flat(&workspace));
     let mut client = home.client();
-    for name in [ONE, TWO] {
+    let epics = home.kept(&workspace);
+    for (name, at, record, other) in [
+        (ONE, &chats, "chat.jsonl", &epics),
+        (TWO, &epics, "epic.jsonl", &chats),
+    ] {
         let asked = json!({"target": "own", "key": format!("box/-w/{name}")});
         let said = client.does("backups.pull", asked.clone());
         assert_eq!(said, json!({"name": name}));
-        let record = written::lines(&chats.join(name).join("chat.jsonl"));
+        let record = written::lines(&at.join(name).join(record));
         let last = record.last().unwrap();
         assert_eq!(last["event"], "imported");
         assert!(
             last["from"].as_str().unwrap().starts_with("box/-w/"),
             "{last}"
         );
-        assert!(!home.kept(&workspace).join(name).exists(), "{name}");
+        assert!(!other.join(name).exists(), "{name}");
         assert_eq!(client.call("backups.pull", asked)["error"]["code"], 400);
     }
     let there = client.does("backups.epics", json!({"target": "own"}));

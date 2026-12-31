@@ -501,7 +501,7 @@ where
 }
 
 /// Runs what carries a route, and answers its status where that is one of this connector's own:
-/// what ends otherwise -- 255 is `ssh` that did not connect, 127 a far shell with no `hmz` --
+/// what ends otherwise -- 255 is `ssh` that did not connect, 127 a far shell with no such program --
 /// has not reached the daemon.
 async fn run_child_proxy(mut cmd: Command) -> anyhow::Result<i32> {
     let mut child = cmd

@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 use super::bench::{Bench, Said, Wire, env, spec as spec_of};
 use super::calls::begins;
+use crate::desk::Working;
 use crate::seam::env::Hardware;
 use crate::session::lock;
 
@@ -92,6 +93,53 @@ async fn an_environment_does_what_it_was_granted() {
                 "{method}"
             );
         }
+        Ok(json!({"value": null}))
+    });
+    ran.await.unwrap();
+}
+
+/// A rewind is refused naming who else has a turn open in that tree, nothing having
+/// been done; and where nobody has, others begin no turn before it is over.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_flow_rewinds_where_others_work() {
+    let bench = Bench::new(json!({"envs": [env("one", &["GitEnvMixin"], json!({}))]}));
+    let spec = bench.launch.spec.clone();
+    let (told, envs) = (bench.told.clone(), bench.envs.clone());
+    let ran = bench.runs(|wire: Wire| async move {
+        let call = wire.begins(&spec).await?;
+        let one = &call["envs"]["one"]["env"];
+        let rewinds = || wire.call("env.rewind", json!({"env": one, "ref": "refs/here"}));
+        rewinds().await?;
+        let at = told.all();
+        let at = at
+            .into_iter()
+            .rev()
+            .find(|one| one.0 == "rewinds")
+            .unwrap()
+            .1;
+        let there = |workdir: &str| {
+            vec![Working {
+                of: "the chat c-1".to_owned(),
+                role: "chat".to_owned(),
+                workdir: workdir.to_owned(),
+            }]
+        };
+        *lock(&told.others) = there(&at);
+        let why = rewinds().await.unwrap_err();
+        assert_eq!(why.kind(), "RewindError");
+        assert!(
+            why.message.starts_with("the chat c-1 is working in "),
+            "{why}"
+        );
+        assert_eq!(count(&envs.log(), "rewound"), 1);
+
+        *lock(&told.others) = there("/");
+        let (waits, mut over) = tokio::sync::oneshot::channel::<()>();
+        *lock(&told.waits) = Some(Box::new(waits));
+        assert!(over.try_recv().is_err());
+        rewinds().await?;
+        assert!(over.await.is_err(), "it is let go of");
+        assert_eq!(count(&envs.log(), "rewound"), 2);
         Ok(json!({"value": null}))
     });
     ran.await.unwrap();

@@ -1,10 +1,11 @@
 //! What a harness says of an agent before any session of it is opened.
 
 use crate::wire::harness::{
-    Account, Agent, AgentCheckParams, AgentCheckResult, Permission, Strictness, method,
+    Account, Agent, AgentCheckParams, AgentCheckResult, Permission, Strictness,
 };
 
 use super::Harnesses;
+use super::plan::Plan;
 use crate::plugins::Wanted;
 use crate::seam::Failure;
 
@@ -36,14 +37,23 @@ impl Harnesses {
             let why = format!("There is no harness driver {}.", asked.harness);
             Failure::new("HarnessNotInstalled", why)
         })?;
-        let agent = Agent {
-            name: asked.name,
+        let plan = Plan {
+            plugin,
             harness,
             command,
+            provider: String::new(),
+            account: asked.account,
             model: asked.model,
             effort: asked.effort,
+        };
+        let agent = Agent {
+            name: asked.name,
+            harness: plan.harness.clone(),
+            command: plan.command.clone(),
+            model: plan.model.clone(),
+            effort: plan.effort.clone(),
             service_tier: None,
-            account: asked.account,
+            account: plan.account.clone(),
             goals: None,
             memory: None,
             memory_dir: None,
@@ -51,16 +61,14 @@ impl Harnesses {
             strictness: asked.strictness,
             offered: None,
         };
-        let driving = self.driving(&plugin).await?;
         let params = AgentCheckParams {
             agent,
             permission: asked.permission,
             dirs: asked.dirs,
             elsewhere: asked.elsewhere,
             fenceless: asked.fenceless,
-            // What its owner starts is held by that, which the driver knows nothing of.
-            probe: asked.probe && !driving.starts(),
+            probe: asked.probe,
         };
-        driving.call(method::AGENT_CHECK, &params).await
+        self.checks(&plan, params).await
     }
 }

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import io
 import signal
 import subprocess
 from pathlib import Path
@@ -12,7 +13,7 @@ from hmz.coganchor.providers import lent
 from hmz.coganchor.types import Model, Provider
 from hmz.drivers._internal.wire import Fault
 
-from .faults import told, unrecoverable
+from .faults import raised, told, unrecoverable
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -71,6 +72,7 @@ def models(
       Fault: That the harness is not installed or could not say.
     """
     from hmz.coganchor import models as catalogue
+    from hmz.coganchor.owned import Refused
 
     try:
         found = catalogue.listed(profile, account, kept=kept, runs=runner(cancelled))
@@ -80,6 +82,8 @@ def models(
         raise unrecoverable(
             f"{profile.name} did not say what it runs within {why.timeout:.0f}s"
         ) from why
+    except Refused as why:
+        raise raised(why, profile.name) from why
     except (OSError, ValueError) as why:
         raise unrecoverable(str(why)) from why
     if found is None:
@@ -94,7 +98,7 @@ def runner(
     cancelled: Cancelled,
 ) -> Callable[..., subprocess.CompletedProcess[Any]]:
     """What runs a command as :func:`hmz.coganchor.launch.run` does, ended once given up."""
-    from hmz.coganchor.launch import popen
+    from hmz.coganchor.launch import Launch, popen
 
     def run(
         argv: Sequence[str],
@@ -109,6 +113,22 @@ def runner(
         del capture_output, text, check  # Always so, as the one asking says.
         if cancelled:
             raise Fault.cancelled()
+        if (start := Launch.of(argv).owned) is not None:
+            ran = start.owner.runs(
+                start,
+                argv,
+                input=input.encode(),
+                env=env,
+                timeout=timeout,
+                given_up=cancelled,
+            )
+            out, err = (
+                io.TextIOWrapper(
+                    io.BytesIO(said), encoding="utf-8", errors="replace"
+                ).read()
+                for said in (ran.stdout, ran.stderr)
+            )
+            return subprocess.CompletedProcess(list(argv), ran.returncode, out, err)
         with popen(
             argv,
             stdin=subprocess.PIPE,

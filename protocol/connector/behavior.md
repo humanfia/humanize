@@ -179,7 +179,7 @@ WHERE `HOME` is unset, WHEN `hmz-connector` looks for its configuration or data 
 
 ### Requirement: REQ-CON-011 The far side of an ssh or wsl route
 
-WHEN given an `ssh` or `wsl` route, `hmz-connector stdio` SHALL run there the first there is of: the `hmz-connector` of its own version in `${XDG_DATA_HOME}/hmz/programs/<version>/`, the first of its own version on `PATH`, the one of the newest release in `${XDG_DATA_HOME}/hmz/programs/`, the first `hmz-connector` on `PATH`, and `hmz connector`, each with `stdio`, and both variables as the user's login shell there has them.
+WHEN given an `ssh` or `wsl` route, `hmz-connector stdio` SHALL run there the first there is of: the `hmz-connector` of its own version in `${XDG_DATA_HOME}/hmz/programs/<version>/`, the first of its own version on `PATH`, the one of the newest release in `${XDG_DATA_HOME}/hmz/programs/`, and the first `hmz-connector` on `PATH`, with `stdio`, and both variables as the user's login shell there has them.
 
 #### Scenario: A host with programs alone
 - **GIVEN** a host with the programs of the connector's version in that directory, and nothing of Humanize on `PATH`
@@ -201,13 +201,8 @@ WHEN given an `ssh` or `wsl` route, `hmz-connector stdio` SHALL run there the fi
 - **WHEN** `hmz-connector stdio --route ssh://<host>` is started
 - **THEN** the `hmz-connector` of the newer of the two runs there, and the daemon of that host answers
 
-#### Scenario: A host of an earlier release
-- **GIVEN** a host with an earlier `hmz` on `PATH` and no `hmz-connector`
-- **WHEN** `hmz-connector stdio --route ssh://<host>` is started
-- **THEN** the daemon of that host answers
-
 #### Scenario: A host with none
-- **GIVEN** a host with nothing of Humanize
+- **GIVEN** a host with nothing of Humanize, or with an `hmz` alone
 - **WHEN** `hmz-connector stdio --route ssh://<host>` is started
 - **THEN** it says so on `stderr`, writes nothing to `stdout`, installs nothing there, and exits with status `1`
 

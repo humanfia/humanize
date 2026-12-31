@@ -148,6 +148,12 @@ pub(super) fn found(home: &Path, placement: &Placement, sessions: &Path) -> Path
 }
 
 impl Harnesses {
+    /// Whether what a program of this machine opens can be answered from elsewhere, asked of it.
+    pub(super) async fn answers(&self) -> bool {
+        self.supervising.asks().await;
+        self.supervising.is_able()
+    }
+
     /// Whether the conversations of a session are to be kept with those of its run, where its CLI
     /// can be had to.
     fn keeps(&self, sessions: &Path) -> bool {

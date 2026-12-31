@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+import time
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -10,12 +12,14 @@ from textual.app import App
 from textual.screen import Screen
 
 from hmz.tui import humanfia
+from hmz.tui.closing import Unawaited
 from hmz.tui.dropdown import Dropdown, Value
 from hmz.tui.envs.editor import Editing
 from hmz.tui.envs.reach import Desk, Reach
 from hmz.tui.envs.sheets import Diff
 from hmz.tui.exomyth.screen import Exomyth
 from hmz.tui.flows import shelf
+from hmz.tui.pick.calls import apart, to_the_end
 from hmz.tui.pick.questions import Installs
 from hmz.tui.pick.runs import ran_of
 from hmz.tui.views import chips, transfers
@@ -163,3 +167,42 @@ async def test_a_page_answered_twice_closes_alone_with_the_first_answer(
         await _until(pilot, lambda: bool(answers))
         assert pilot.app.screen is under
         assert answers == ["the answer"]
+
+
+def test_a_loop_ends_with_what_was_begun_done_and_what_never_ends_left() -> None:
+    never, written = threading.Event(), list[str]()
+
+    def writes() -> None:
+        time.sleep(0.2)
+        written.append("done")
+
+    async def asks() -> None:
+        asyncio.get_running_loop().set_default_executor(Unawaited())
+        assert await asyncio.to_thread(lambda: "answered") == "answered"
+        with pytest.raises(LookupError, match="refused"):
+            await asyncio.to_thread(_refuses)
+        both = [
+            asyncio.create_task(asyncio.to_thread(one)) for one in (writes, never.wait)
+        ]
+        await asyncio.sleep(0.05)
+        for one in both:
+            one.cancel()
+
+    began = time.monotonic()
+    try:
+        asyncio.run(asks())
+        assert time.monotonic() - began < 10
+        assert written == ["done"]
+    finally:
+        never.set()
+
+
+def _refuses() -> None:
+    raise LookupError("refused")
+
+
+@pytest.mark.parametrize(("asks", "left"), [(apart, True), (to_the_end, False)])
+async def test_a_program_leaves_what_may_go_unanswered_and_ends_after_what_it_writes(
+    asks: Callable[..., Any], left: bool
+) -> None:
+    assert await asks(lambda: threading.current_thread().daemon) is left

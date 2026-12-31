@@ -519,10 +519,11 @@ UNITS = {
             *_own("harness-driver"),
             f"{_DRIVERS}/harnessdrivers/**/*.py",
             f"{_DRIVERS}/drivers/harnessdriving/**/*.py",
+            f"{_COGANCHOR}/agents/acp.py",
             f"{_COGANCHOR}/tailing.py",
             f"{_COGANCHOR}/transport.py",
         ),
-        {"env pwd": "env"},
+        {"env pwd": "env", "{said}": "env"},
         # What a container or a job does, which an env driver starts.
         anothers=("idling",),
     ),

@@ -1,13 +1,11 @@
-//! What an older Humanize, or a slip of the hand, left in the settings that there is one fix for.
+//! What a slip of the hand left in the settings that there is one fix for.
 
 use crate::wire::pyjson::quoted;
 use serde_json::{Map, Value, json};
 
-use crate::store::machines::{DRIVERS, is_name};
-
 /// Where the file says how it spells an environment.
 pub const SPELLED: &str = "spelling";
-/// Since an `@` is written before a saved machine alone. What says no such number was kept before.
+/// Since an `@` is written before a saved machine alone.
 pub const SPELLING: u64 = 2;
 
 /// The keys the table of an added CLI may have.
@@ -25,9 +23,6 @@ pub fn fix(held: &mut Map<String, Value>) -> Vec<String> {
         if let Some(entry) = entry.as_object_mut() {
             mend(name, entry, &mut done);
         }
-    }
-    if held.get(SPELLED) != Some(&json!(SPELLING)) {
-        respell(held);
     }
     done
 }
@@ -56,54 +51,6 @@ fn mend(name: &str, entry: &mut Map<String, Value>, done: &mut Vec<String>) {
             done.push(format!("clis.{name}.{key}: {} made a list", quoted(&said)));
             *one = json!([said]);
         }
-    }
-}
-
-/// Respells every environment a workspace kept before the file said how it spells one.
-fn respell(held: &mut Map<String, Value>) {
-    let machines = held.get("machines").cloned().unwrap_or_default();
-    let saved = |driver: &str, name: &str| is_name(name) && machines[driver].get(name).is_some();
-    let workspaces = held.get_mut("workspaces").and_then(Value::as_object_mut);
-    for (_, workspace) in workspaces.into_iter().flatten() {
-        let flows = workspace.get_mut("flows").and_then(Value::as_object_mut);
-        for (_, flow) in flows.into_iter().flatten() {
-            let envs = flow.get_mut("envs").and_then(Value::as_object_mut);
-            for (_, spec) in envs.into_iter().flatten() {
-                if let Some(said) = spec.as_str() {
-                    *spec = json!(respelled(said, &saved));
-                }
-            }
-        }
-    }
-}
-
-/// An `-e` kept from before an `@` was a saved machine's alone, as `-e` spells it now.
-///
-/// `ssh@gpu/x` is the machine `gpu` where one is saved, and otherwise the host ssh was handed,
-/// `ssh@[gpu]/x`; `docker@local/x` and its like are the driver's own default, `docker/x`, unless a
-/// machine is saved as `local`; and `local@/x` is `local/x`.
-pub fn respelled(spec: &str, saved: &dyn Fn(&str, &str) -> bool) -> String {
-    let said = spec.trim();
-    let Some((driver, rest)) = said.split_once('@').filter(|(one, _)| !one.contains('/')) else {
-        return spec.to_owned();
-    };
-    let driver = driver.trim();
-    let (machine, at) = match rest.find('/') {
-        Some(slash) => rest.split_at(slash),
-        None => (rest, ""),
-    };
-    let machine = machine.trim();
-    if driver == "local" && machine.is_empty() && !at.is_empty() {
-        return format!("{driver}{at}");
-    }
-    let old = DRIVERS.contains(&driver) && !machine.is_empty() && !machine.starts_with('[');
-    if !old || saved(driver, machine) {
-        return spec.to_owned();
-    }
-    match (driver, machine) {
-        ("ssh", _) => format!("{driver}@[{machine}]{at}"),
-        (_, "local") => format!("{driver}{at}"),
-        _ => spec.to_owned(),
     }
 }
 

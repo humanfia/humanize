@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.controller import Turn
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.holding import Holding
+    from hmz.coganchor.owned import Start
 
 __all__ = [
     "Carried",
@@ -66,6 +67,9 @@ class Launch(list[str]):
       holding: What holds its process to its agent's fence, as the agent decided it and its
         turn says it went up (:mod:`hmz.coganchor.holding`); None for a launch no agent
         built. Not `held`, which says whether the controller runs it.
+      owned: What the owner of this process starts it with, which has it start its programs
+        (:mod:`hmz.coganchor.owned`); None for a launch this process starts, itself or through
+        the controller. Nothing else is said of one the owner starts: it knows the rest.
     """
 
     cog: dict[str, Any] | None
@@ -73,6 +77,7 @@ class Launch(list[str]):
     fence: dict[str, Any] | None
     callbacks: dict[str, Any] | None
     holding: Holding | None
+    owned: Start | None
 
     def __init__(
         self,
@@ -83,6 +88,7 @@ class Launch(list[str]):
         fence: Mapping[str, Any] | None = None,
         callbacks: Mapping[str, Any] | None = None,
         holding: Holding | None = None,
+        owned: Start | None = None,
     ) -> None:
         super().__init__(argv)
         self.cog = dict(cog) if cog is not None else None
@@ -90,6 +96,7 @@ class Launch(list[str]):
         self.fence = dict(fence) if fence is not None else None
         self.callbacks = dict(callbacks) if callbacks is not None else None
         self.holding = holding
+        self.owned = owned
 
     @classmethod
     def of(cls, argv: Iterable[str]) -> Launch:
@@ -129,6 +136,7 @@ class Launch(list[str]):
             fence=wrap,
             callbacks=self.callbacks,
             holding=self.holding,
+            owned=self.owned,
         )
 
     def calling(self, callbacks: Mapping[str, Any] | None) -> Launch:
@@ -140,6 +148,7 @@ class Launch(list[str]):
             fence=self.fence,
             callbacks=callbacks,
             holding=self.holding,
+            owned=self.owned,
         )
 
     def spec(self) -> dict[str, Any]:
@@ -176,6 +185,10 @@ def spawnable(argv: Sequence[str]) -> list[str]:
       its holding made and reads (:meth:`~hmz.coganchor.holding.Holding.reporting`).
     """
     launch = Launch.of(argv)
+    if _owned(launch) is not None:
+        raise ValueError(
+            "its owner starts this program: give what spawns it `relayed` in its place"
+        )
     if not launch.held:
         return list(launch)
     spec = launch.spec()
@@ -231,9 +244,22 @@ def popen(
 
     Raises:
       OSError: Where it could not be started, as `Popen` raises it: the controller's refusal
-        too (:func:`_refused`).
+        too (:func:`_refused`), and the owner's.
     """
     launch = Launch.of(argv)
+    if (start := _owned(launch)) is not None:
+        return start.owner.starts(
+            start,
+            launch,
+            env=env,
+            cwd=cwd,
+            stdin=stdin,
+            stdout=stdout,
+            stderr=stderr,
+            encoding=encoding,
+            errors=errors,
+            lines=bufsize == 1,
+        )
     if not launch.held:
         from hmz.coganchor.machines.asking import ends_with_us
 
@@ -266,6 +292,21 @@ def popen(
         errors=errors,
         lines=bufsize == 1,
     )
+
+
+def _owned(launch: Launch) -> Start | None:
+    """What the owner of this process starts a launch with, or None where it starts none."""
+    if launch.owned is not None:
+        return launch.owned
+    from hmz.coganchor.owned import unsessioned
+
+    start = unsessioned()
+    if start is not None and launch.held:
+        raise ValueError(
+            "a program that the owner starts for no session is held to nothing, and this one "
+            "is to be held"
+        )
+    return start
 
 
 def _kept_by_a_thread(
@@ -309,8 +350,8 @@ def run(
 ) -> subprocess.CompletedProcess[Any]:
     """Runs a launch to its end, as `subprocess.run` runs a command.
 
-    A held launch is the controller's `procs.run`, whose streams are always captured; one that
-    is not is `subprocess.run` itself.
+    A held launch is the controller's `procs.run`, and one the owner starts its `process.run`,
+    whose streams are always captured; any other is `subprocess.run` itself.
 
     Returns:
       What it exited with, and what it wrote.
@@ -321,7 +362,8 @@ def run(
       subprocess.CalledProcessError: Where `check` is set and it exits other than 0.
     """
     launch = Launch.of(argv)
-    if not launch.held:
+    start = _owned(launch)
+    if start is None and not launch.held:
         return subprocess.run(
             list(launch),
             input=input,
@@ -337,7 +379,12 @@ def run(
         )
     texted = bool(text or encoding or errors)
     fed = input.encode(encoding or "utf-8") if isinstance(input, str) else input
-    if launch.cog is not None or launch.callbacks is not None:
+    if start is not None:
+        said = start.owner.runs(
+            start, launch, input=fed, env=env, cwd=cwd, timeout=timeout
+        )
+        out, err, code = said.stdout, said.stderr, said.returncode
+    elif launch.cog is not None or launch.callbacks is not None:
         # Anchored, or calling back: a turn like any other, as only a turn has either.
         started = popen(
             launch,
@@ -369,6 +416,11 @@ def run(
     if texted:
         out = out.decode(encoding or "utf-8", errors or "strict")
         err = err.decode(encoding or "utf-8", errors or "strict")
+        if start is not None:
+            # As `subprocess.run` reads text.
+            out, err = (
+                one.replace("\r\n", "\n").replace("\r", "\n") for one in (out, err)
+            )
     ran = subprocess.CompletedProcess(list(launch), code, out, err)
     if check:
         ran.check_returncode()
@@ -470,7 +522,7 @@ def signalled(proc: subprocess.Popen[Any], sig: int) -> None:
     if isinstance(proc, Carried):
         # A controller that has gone has taken its turns with it.
         with contextlib.suppress(OSError):
-            proc.send_signal(sig)
+            proc.signals(sig)
         return
     os.killpg(proc.pid, sig)
 
@@ -483,7 +535,7 @@ _DRAINING = 5.0
 
 #: The pid a turn whose process is not this machine's to name is said to have: one no system
 #: hands out, so that whatever asks the system about it hears there is no such process.
-_NOWHERE = 2**31 - 1
+NOWHERE = 2**31 - 1
 
 
 class Carried(subprocess.Popen[Any]):
@@ -506,11 +558,30 @@ class Carried(subprocess.Popen[Any]):
         errors: str | None = None,
         lines: bool = False,
     ) -> None:
-        # Not `Popen.__init__`, which would start a process: what is set here is what the rest
-        # of `Popen` reads.
+        # Not `Popen.__init__`, which would start a process.
         self._turn = turn
+        self._dressed(args, turn.pid or NOWHERE, encoding=encoding, errors=errors)
+        self.stdin = self._texted(turn.stdin, writing=True, lines=lines)
+        if stdin != subprocess.PIPE:
+            # Nothing to say to it: its standard input ends as it starts, as `/dev/null` would.
+            with contextlib.suppress(OSError, ValueError):
+                turn.stdin.close()
+            self.stdin = None
+        if merged and turn.stderr is not None and turn.stdout is not None:
+            # One stream of both, in the order they were said, as `stderr=STDOUT` is.
+            self.stdout = self._texted(
+                cast("IO[bytes]", io.BufferedReader(_Merged(turn.stdout, turn.stderr)))
+            )
+        else:
+            self.stdout = self._texted(turn.stdout)
+        self.stderr = None if merged else self._texted(turn.stderr)
+
+    def _dressed(
+        self, args: list[str], pid: int, *, encoding: str | None, errors: str | None
+    ) -> None:
+        """Sets what the rest of `Popen` reads, which has started nothing."""
         self.args = args
-        self.pid = turn.pid or _NOWHERE
+        self.pid = pid
         self.returncode = None
         self._child_created = False
         self.text_mode = encoding is not None or errors is not None
@@ -522,36 +593,24 @@ class Carried(subprocess.Popen[Any]):
         self._communication_started = False
         self.universal_newlines = self.text_mode
 
-        def texted(stream: IO[bytes] | None, *, writing: bool = False) -> Any:
-            if stream is None or not self.text_mode:
-                return stream
-            return io.TextIOWrapper(
-                cast("Any", stream),
-                encoding=encoding or "utf-8",
-                errors=errors or "strict",
-                line_buffering=lines and writing,
-                write_through=writing,
-            )
-
-        self.stdin = texted(turn.stdin, writing=True)
-        if stdin != subprocess.PIPE:
-            # Nothing to say to it: its standard input ends as it starts, as `/dev/null` would.
-            with contextlib.suppress(OSError, ValueError):
-                turn.stdin.close()
-            self.stdin = None
-        if merged and turn.stderr is not None and turn.stdout is not None:
-            # One stream of both, in the order they were said, as `stderr=STDOUT` is.
-            self.stdout = texted(
-                cast("IO[bytes]", io.BufferedReader(_Merged(turn.stdout, turn.stderr)))
-            )
-        else:
-            self.stdout = texted(turn.stdout)
-        self.stderr = None if merged else texted(turn.stderr)
+    def _texted(
+        self, stream: Any, *, writing: bool = False, lines: bool = False
+    ) -> Any:
+        """One of its streams, as text where it was asked for in text."""
+        if stream is None or not self.text_mode:
+            return stream
+        return io.TextIOWrapper(
+            stream,
+            encoding=self.encoding or "utf-8",
+            errors=self.errors or "strict",
+            line_buffering=lines and writing,
+            write_through=writing,
+        )
 
     @property
     def local(self) -> bool:
         """Whether its process is one this machine can name, and so ask the system about."""
-        return self.pid != _NOWHERE
+        return self.pid != NOWHERE
 
     def poll(self) -> int | None:
         if self.returncode is None:
@@ -573,6 +632,10 @@ class Carried(subprocess.Popen[Any]):
 
     def kill(self) -> None:
         self.send_signal(signal.SIGKILL)
+
+    def signals(self, sig: int) -> None:
+        """Signals it and everything it started."""
+        self.send_signal(sig)
 
     def communicate(
         self,

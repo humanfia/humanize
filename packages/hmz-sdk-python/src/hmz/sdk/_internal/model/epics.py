@@ -64,8 +64,7 @@ class Liveness(enum.StrEnum):
     UNKNOWN = "unknown"
 
 
-#: The kind of every chat's record, and of the epic an earlier Humanize wrote for a chat, which
-#: `hmz migrate` copies among the chats.
+#: The kind of every chat's record.
 CHAT = "chat"
 
 #: What a bundle is called, which says which run it is of rather than when it was written: a
@@ -221,9 +220,7 @@ class Ran(NamedTuple):
         under in settings.
       backed: How its last backup to each target went, by target: `at`, `ok`, `error` --
         "" where it went -- and `why` it was backed up.
-      kind: :data:`FLOW`, or :data:`CHAT` for a chat's record, and for the record of an epic
-        an earlier Humanize wrote for a chat -- one that says so, or one of the flow `chat` --
-        wherever it is.
+      kind: :data:`FLOW`, or :data:`CHAT` for a chat's record.
       prefer: A chat's own preference, as it was last set, or
         "" where it goes by the person's.
       permission: A chat's permission, as it was last set, or ""
