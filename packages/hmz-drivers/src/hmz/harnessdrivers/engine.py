@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from hmz.coganchor import backends, litellm_params, models, prices, providers
+    from hmz.coganchor.agents import ReflectiveCommand, ReflectiveTool
     from hmz.coganchor.agents._inputs import snapshot
     from hmz.coganchor.agents.acp import (
         _ALWAYS as ACP_ALWAYS,  # pyright: ignore[reportPrivateUsage] -- grok's ACP mode
@@ -151,7 +152,6 @@ if TYPE_CHECKING:
     from hmz.coganchor.statepaths import programs
     from hmz.drivers._internal import settings
     from hmz.drivers._internal.model.budget import Counting, Strictness
-    from hmz.drivers._internal.model.reflective import ReflectiveCommand, ReflectiveTool
     from hmz.drivers.tracing.readers import _wire as wire
     from hmz.drivers.tracing.session import (
         Action,
@@ -331,8 +331,8 @@ _WRITTEN = {
     "OUTCOMES": "hmz.coganchor.agents.config",
     "Occasion": "hmz.coganchor.agents.hooks",
     "Question": "hmz.coganchor.agents.event",
-    "ReflectiveCommand": "hmz.drivers._internal.model.reflective",
-    "ReflectiveTool": "hmz.drivers._internal.model.reflective",
+    "ReflectiveCommand": "hmz.coganchor.agents",
+    "ReflectiveTool": "hmz.coganchor.agents",
     # Not offered: a driver written for an earlier release may import it by name.
     "ReflectiveToolProtocol": "hmz.coganchor.types",
     "SERVICE_TIERS": "hmz.coganchor.agents.config",

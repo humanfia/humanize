@@ -261,10 +261,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 Texts of descriptions alone.
 
-- `envdrivers.install` and `harnessdrivers.install`, `description`: replace `` Dependencies are installed by `uv pip install --target` for the daemon's Python `` by `` Dependencies are installed by `uv pip install --target`, or by `pip install --target` where there is no `uv`, for the daemon's Python `` (unit 5)
-
-- `envdrivers.install` and `harnessdrivers.install`, `description`, what is 400: replace `uv not on PATH, or a fetch or install that fails` by `or a fetch or install that fails` (unit 5)
-
 - `envdrivers.list`, `description`: replace `` `builtin` (shipped in hmz) `` by `` `builtin` (Humanize's own, drivers/<version>/ of the data directory, or packages/hmz-drivers/ of a checkout; a harness driver there is passed over unsaid) `` (unit 17)
 
 - `harnessdrivers.list`, `description`: replace `` `builtin` (shipped in hmz, every harness of hmz's own) `` by `` `builtin` (Humanize's own, drivers/<version>/ of the data directory, or packages/hmz-drivers/ of a checkout; an env driver there is passed over unsaid) `` (unit 17)

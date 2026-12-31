@@ -1,8 +1,7 @@
-"""Reflective tool types, re-exported from `hmz.flows` and `hmz.coganchor.types`."""
+"""What a tool of a flow's own is to a harness, re-exported from `hmz.coganchor.types`."""
 
 from __future__ import annotations
 
 from hmz.coganchor.types import ReflectiveToolProtocol
-from hmz.flows import ReflectiveCommand, ReflectiveTool
 
-__all__ = ["ReflectiveCommand", "ReflectiveTool", "ReflectiveToolProtocol"]
+__all__ = ["ReflectiveToolProtocol"]

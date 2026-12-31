@@ -330,7 +330,7 @@ raises `Refused`.
 | --- | --- | --- |
 | `all()` | list of `EnvDriverRecord` | The driver each id is answered by, by id. |
 | `find(id)` | `EnvDriverRecord` or `None` | The driver `id` is answered by. |
-| `install(source, version="")` | `EnvDriverRecord` | Installs `@<verse>/<id>` out of a fetched flowverse at `version` (`""` for the default), or a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no env driver there, a `version` with a source that is no flowverse's, a `requires-python` excluding the daemon's Python, `uv` missing, or a failed fetch or install, and (409) while an epic runs. |
+| `install(source, version="")` | `EnvDriverRecord` | Installs `@<verse>/<id>` out of a fetched flowverse at `version` (`""` for the default), or a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no env driver there, a `version` with a source that is no flowverse's, a `requires-python` excluding the daemon's Python, `uv` and `pip` both missing, or a failed fetch or install, and (409) while an epic runs. |
 | `remove(id)` | `bool` | Removes the nearest installed copy of `id`, or `@<verse>/<id>`'s. Raises `Refused` for a project source, a driver without an install record, or an active epic (409). |
 
 An `EnvDriverRecord` has `id`, `name`, `description`, `origin` (`user`, `flowverse` or
@@ -354,7 +354,7 @@ reached; what the daemon refuses raises `Refused`.
 | --- | --- | --- |
 | `all()` | list of `HarnessDriverPackage` | The package each id is answered by, by id. |
 | `find(id)` | `HarnessDriverPackage` or `None` | The driver `id`, its id or an alias, is answered by. |
-| `install(source)` | `HarnessDriverPackage` | Installs a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no harness driver there, `@<verse>/<id>`, a `requires-python` excluding the daemon's Python, `uv` missing, or a failed fetch or install, and (409) while an epic runs. |
+| `install(source)` | `HarnessDriverPackage` | Installs a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no harness driver there, `@<verse>/<id>`, a `requires-python` excluding the daemon's Python, `uv` and `pip` both missing, or a failed fetch or install, and (409) while an epic runs. |
 | `remove(id)` | `bool` | Removes the user's installed copy of `id`. Raises `Refused` for a project source, a driver without an install record, or an active epic (409). |
 
 A `HarnessDriverPackage` has `id`, `name` (the product it drives), `description`, `origin`

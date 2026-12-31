@@ -27,7 +27,7 @@ have the rest.
 | `tests/` | The single root test directory ([where a test goes](tests.md)): `tests/support/` holds shared test infrastructure (`suite.py`, `daemons.py`, `homes.py`, `cogs.py`, `standing.py`, `held.py`, `unit.py`, `integration.py`, `flows/`, doubles); `tests/integration/` holds cross-package integration tests and workspace-level governance tests; `tests/e2e/` holds end-to-end tests (real agents on real tasks, Playwright web tests in `tests/e2e/web/`, docs picture scenes in `tests/e2e/docs/`, example drivers in `tests/e2e/envdrivers/` and `tests/e2e/harnessdrivers/`), some of which run in `full-check.yml` ([which](tests.md)) and none on a pull request. Single-package unit and integration tests live inside each `packages/<pkg>/tests/`, with the doubles that only they use |
 | `Cargo.toml` | The Cargo workspace of `packages/coganchor`, `packages/hmz-connector`, `packages/hmz-daemon` and `packages/hmz-desktop/src-tauri`: one `Cargo.lock`, one `target/`, and the profiles each is released with |
 | `docs/` | The documentation site. pnpm installs what it, `packages/hmz-web/` and `packages/hmz-desktop/` need, each from a `pnpm-lock.yaml` of its own; the `package.json` of each names the pnpm, the same in all three |
-| `packages/*/scripts/` | What is run by hand or by a release for the package it is in, which does not ship it: `cli_reference.py` of `hmz-cli`, the CLI reference's writer; `wire_shapes.py` of `hmz-flowrt`, which writes what stands where in a contract's messages into the Python that speaks it; and those that build the installers of `hmz-desktop` |
+| `packages/*/scripts/` | What is run by hand or by a release for the package it is in, which does not ship it: `cli_reference.py` of `hmz-cli`, the CLI reference's writer; `wire_shapes.py` of `hmz-flowrt`, which writes what stands where in a contract's messages into the Python that speaks it, and the codec of `hmz.flows` into `hmz-drivers`; and those that build the installers of `hmz-desktop` |
 | `.github/scripts/` | What CI and a release run, and `protocol_versions.py`, protocol version sync, whose protocols are of no one package |
 | `pyproject.toml`, `uv.lock` | The uv workspace of the 7 PyPI packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree. Its `addopts` load `tests/support/suite.py`, and so `tests/support/{daemons,homes,unit,integration}.py` and `packages/hmz-drivers/tests/support/client.py`, for `packages/*/tests/` and `tests/` |
 
@@ -176,10 +176,10 @@ edit `ALLOWED` and this table together.
 | --- | --- | --- |
 | `flows` | the flow API: the types, mixins, hooks and errors a flow imports, and the worker that runs a flow in a process of its own | nothing |
 | `coganchor` | what a harness driver drives its CLI with: agents, accounts, machines, starting and calling the `coganchor` controller; the harness driver interface, and the seam its registry registers with (`coganchor.harnessed`) | nothing |
-| `drivers` | the process a Python driver runs in: finding a driver by its `hmz.toml`, loading it, and answering `protocol/envdriver` or `protocol/harnessdriver` with it | `coganchor`, `envdrivers`, `flows` |
-| `drivers._internal` | the process's helpers: places, settings, and its end of the conversation with the daemon | `coganchor.types`, `flows` |
-| `envdrivers` | the env driver API: the interface a driver implements, sharing a runtime's machines between runs, and the bridge an `exec://` target runs commands through | `drivers._internal`, `flows` |
-| `envdrivers.builtin` | hmz's own env drivers, each a package under `envdrivers/builtin/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `coganchor`, `drivers._internal`, `envdrivers`, `flows` |
+| `drivers` | the process a Python driver runs in: finding a driver by its `hmz.toml`, loading it, and answering `protocol/envdriver` or `protocol/harnessdriver` with it | `coganchor`, `envdrivers` |
+| `drivers._internal` | the process's helpers: places, settings, and its end of the conversation with the daemon | `coganchor.types` |
+| `envdrivers` | the env driver API: the interface a driver implements, sharing a runtime's machines between runs, and the bridge an `exec://` target runs commands through | `drivers._internal` |
+| `envdrivers.builtin` | hmz's own env drivers, each a package under `envdrivers/builtin/<module>/` found and run as any other is: `apple_container`, `docker`, `local`, `slurm`, `ssh`, `swarm` | `coganchor`, `drivers._internal`, `envdrivers` |
 | `harnessdrivers.profile` | what is true of one coding agent CLI: `Profile` and the shapes of its fields | `coganchor`, `drivers._internal` |
 | `harnessdrivers` | the harness driver API: the interface a driver implements, and `harnessdrivers.engine`, what a driver is written with and the session readers a trace is made of | `coganchor`, `drivers._internal`, `drivers.tracing` |
 | `harnessdrivers.builtin` | hmz's own harness drivers, each a package under `harnessdrivers/builtin/<module>/` found and loaded as any other is: `acp`, `agy`, `claude`, `codex`, `cursor_agent`, `devin`, `dsh`, `grok`, `kimi`, `litellm`, `mcode`, `mimo`, `omp`, `opencode`, `pi`, `qwen` | `drivers._internal`, `harnessdrivers` |
@@ -200,6 +200,8 @@ own copy. The test also holds that:
   there when it is imported. The first ask before anything imported it imports it by name,
   `DEFAULT` in `coganchor/harnessed.py`.
 - **Importing `hmz.flows` loads nothing else of Humanize.**
+- **Nothing `hmz-drivers` ships imports `hmz.flows`**: the process of a driver runs on a Python that
+  need not have it.
 - **A layer's front door loads no other layer.**
 - **Every top-level package is in the table**, and every layer ships in one distribution; under
   no layer is `hmz/__main__.py`, which imports the command line alone.
@@ -232,7 +234,9 @@ run on, `hmz-drivers` and `hmz-flowrt`. Its extras are `tui`, `web`, `dsh`, `kim
 `all`; `dsh`, `kimi` and `litellm` are what the driver of that harness needs, declared by
 `hmz-drivers` and handed on by `hmz`. `SPLIT` and `DEPENDS` in
 `tests/integration/test_core_layering.py` hold which distribution may import which:
-`hmz-drivers` imports `hmz-flowrt`, `hmz-cli` imports `hmz-sdk`, and no other imports any. They hold
+`hmz-cli` imports `hmz-sdk`, and no other imports any. What a flow worker and a driver's process
+both speak, `hmz-drivers` ships its own copy of: `wire_shapes.py` writes it, and
+`tests/integration/test_core_wire_shapes.py` holds it to the original. They hold
 `hmz.coganchor`, which is in `hmz-drivers`, apart from the rest of it: it imports nothing else of
 `hmz`. A command whose package is not installed exits `4` and says what to install.
 
@@ -314,8 +318,9 @@ found as `builtin`:
    models it runs, `CanReadTraces` to read its logs into a trace, `CanTally` to count what a
    run spends as it goes, `CanAdopt`, `CanMirror`, `CanHarnessFlows`, `CanInstall`,
    `CanAccount`, `CanListSkills`. It imports `hmz.harnessdrivers`, `hmz.harnessdrivers.engine`
-   and `hmz.drivers._internal`, and nothing else of hmz's. What it needs installed is
-   hmz's extra of its id: `hmz-drivers[<id>]`, which `hmz[<id>]` hands on.
+   and `hmz.drivers._internal`, and nothing else of hmz's. The Python packages it needs
+   are its `dependencies`, imported only as they are needed, and the same in the extra of its id:
+   `hmz-drivers[<id>]`, which `hmz[<id>]` hands on.
 2. **Offer it to flows.** A constant of `HarnessKind` in `flows/_internal/kinds.py`, and a protocol
    carrying exactly the mixins its `agent-mixins` names and a row of `HARNESS_AGENTS`, in
    `flows/agents.py`; export the protocol from `flows/__init__.py` and state both in

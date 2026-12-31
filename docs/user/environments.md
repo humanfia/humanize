@@ -169,7 +169,7 @@ hmz driver env install @team/sandbox
 ```
 
 The first installs one from its repository, the second one your team's flowverse lists. It
-installs the Python packages the driver needs with `uv`. Then save a runtime for it, if it
+installs the Python packages the driver needs with `uv`, or with `pip` without it. Then save a runtime for it, if it
 needs one, as `[machines.<id>.<name>]` in your [settings file](settings.md) with the keys
 its documentation names, and name it on `-e` like any other:
 `-e box=sandbox@small/~/work`. An installed driver takes precedence over a built-in of the

@@ -260,12 +260,13 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   started in a session of its own is not. Its top-level module is imported from its own directory, and that directory and the site its
   `dependencies` are installed into (with `uv pip install --target`, under
   `~/.cache/hmz/harnessdrivers/<id>/`) go last on the module path, after hmz's own: nothing a
-  driver ships hides a module hmz imports. hmz's own drivers, modules of hmz named whole, put
-  nothing on it. `uv` must be on the daemon's `PATH`.
+  driver ships hides a module hmz imports. Where the daemon's `PATH` has no `uv`, the `pip` of
+  the daemon's Python installs them.
   `hmz driver harness install` prepares dependencies. The first turn of an active driver
-  installs any missing dependencies. Listing alone never installs them. A driver of hmz's own has no site: its `dependencies` are the extra of hmz named
-  after it -- DeepSeek Harness's are `hmz[dsh]` -- installed with hmz, and what is missing of
-  them is said where the harness is offered, with the line that adds them.
+  installs any missing dependencies. Listing alone never installs them. A driver of hmz's own
+  gets its `dependencies` the same way, but where the daemon's Python has them already, as the
+  extra of hmz named after it installs them (DeepSeek Harness's is `hmz[dsh]`). Until then what
+  is missing is said where the harness is offered, with a line that adds it.
 - A driver that loaded is kept for as long as its process runs. Edit it, or install it again,
   and a run or a chat under way goes on with the driver as it was.
 - A driver that will not load -- a module that will not import, an object that is no driver,
@@ -493,9 +494,8 @@ hmz's own drivers live in
 one directory per harness. `acp` is the protocol itself, the harness every CLI added by hand
 is driven as: its agent is the engine's `AcpAgent`, whose pieces (`ACP_*`, `acp_bridged`) are
 what a driver of a CLI speaking the protocol under its own name builds on, as Grok Build's
-(`grok/`) does. One needing packages of this Python, as `dsh` and `litellm` do, takes them from
-hmz's extra of its id (`hmz[dsh]`, `hmz[litellm]`), installed with hmz, rather than from a
-cache of its own. Every harness hmz ships is a driver here, and nothing outside its directory
+(`grok/`) does. One needing Python packages, as `dsh`, `kimi` and `litellm` do, names them in
+its `dependencies` as any driver does, and imports them only as it needs them. Every harness hmz ships is a driver here, and nothing outside its directory
 names it: its profile, its agent and config, and each capability are the driver's.
 
 The flow API's names for them -- `HarnessKind.CLAUDE` and the rest, and the protocols

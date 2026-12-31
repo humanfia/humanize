@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import pydantic
 import pytest
 
-import hmz.flows
 from hmz.envdrivers import (
     NEEDS,
     CanDiscover,
@@ -96,11 +97,46 @@ class _Everything(_Driver):
         return 0
 
 
-def test_the_errors_are_the_flow_apis_own() -> None:
-    assert EnvError is hmz.flows.EnvError
-    assert EnvUnavailable is hmz.flows.EnvUnavailable
-    assert EnvConnectionError is hmz.flows.EnvConnectionError
-    assert ResourceUnmet is hmz.flows.ResourceUnmet
+_ALONE = """
+import importlib.abc
+import sys
+
+class Refuses(importlib.abc.MetaPathFinder):
+    def find_spec(self, name, path=None, target=None):
+        if name.startswith("hmz.") and name.split(".")[1] != "envdrivers":
+            raise ModuleNotFoundError(name)
+        return None
+
+sys.meta_path.insert(0, Refuses())
+import hmz.envdrivers
+import hmz.envdrivers.sharing
+
+every = [one for one in sys.modules if one.startswith("hmz.")]
+assert all(one.split(".")[1] == "envdrivers" for one in every), every
+for name in ("EnvError", "EnvUnavailable", "EnvConnectionError", "ResourceUnmet"):
+    assert getattr(hmz.envdrivers, name).__module__ == "hmz.envdrivers", name
+"""
+
+
+def test_a_driver_imports_nothing_else_of_humanizes() -> None:
+    """REQ-ENVDRV-026."""
+    ran = subprocess.run(
+        [sys.executable, "-c", _ALONE],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+    assert ran.returncode == 0, ran.stderr
+
+
+def test_the_errors_are_told_apart_as_a_flows_are() -> None:
+    """REQ-ENVDRV-026."""
+    assert issubclass(EnvUnavailable, EnvError)
+    assert issubclass(EnvConnectionError, EnvError)
+    assert issubclass(EnvConnectionError, ConnectionError)
+    assert not issubclass(ResourceUnmet, EnvError)
 
 
 def test_a_class_with_the_three_methods_is_a_driver() -> None:

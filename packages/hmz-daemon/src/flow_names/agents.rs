@@ -138,8 +138,8 @@ fn starts_none(ours: &PluginManifest) -> bool {
 }
 
 /// Those that may be on this machine, as far as is known with no driver started. A driver of
-/// Humanize's own that starts no program has dependencies, or works in no environment; what
-/// another starts only it says.
+/// Humanize's own that starts no program has dependencies, as one that does may, or works in no
+/// environment; what another starts only it says.
 /// Whoever added a CLI by hand has the driver it is spoken to by asked too.
 fn perhaps_here(known: &Known) -> Known {
     let adds = known

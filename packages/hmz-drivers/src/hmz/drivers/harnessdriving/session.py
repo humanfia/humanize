@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from hmz.flows.wire import Fault
+from hmz.drivers._internal.wire import Fault
 
 from . import landing
 from .channel import Channel
@@ -29,7 +29,6 @@ if TYPE_CHECKING:
     from hmz.coganchor.prices import Listing
     from hmz.coganchor.types import Billing, Counting
     from hmz.drivers._internal.peer import Cancelled, Peer
-    from hmz.flows import Permission
 
     from . import params
     from .asking import Machines
@@ -67,7 +66,7 @@ class Session:
         machines: Machines,
         *,
         placement: Placement,
-        permission: Permission,
+        permission: params.Permission,
         prices: Listing,
         asked: params.SessionOpen,
         origin: Origin | None,

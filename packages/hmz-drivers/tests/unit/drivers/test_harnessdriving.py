@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import os
 import sys
+import tomllib
+from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+import hmz.harnessdrivers.builtin
 from hmz.coganchor import harnessed
 from hmz.drivers import harnessdriving
 from hmz.drivers._internal.places import cache, data
@@ -31,13 +34,13 @@ from hmz.drivers.manifest import (
     ManifestError,
     Ref,
     loads,
+    read,
 )
 
 from .doubles_u10 import settle
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 #: A driver module: what `object` names, made with no arguments.
 _MODULE = """
@@ -290,6 +293,18 @@ def test_a_driver_edited_after_it_loaded_is_driven_as_it_was_until_a_restart(
         f"the harness driver toy ({at.absolute()}) changed after it was loaded: it is "
         "driven as it was until Humanize is restarted"
     ) == 1
+
+
+@pytest.mark.parametrize("id_", ["dsh", "kimi", "litellm"])
+def test_what_one_of_humanizes_own_depends_on_is_what_the_extra_of_its_id_brings(
+    id_: str,
+) -> None:
+    """REQ-HRNDRV-008: so that where the extra is, nothing is installed for it."""
+    project = Path(__file__).parents[3] / "pyproject.toml"
+    extras = tomllib.loads(project.read_text())["project"]["optional-dependencies"]
+    said = read(Path(hmz.harnessdrivers.builtin.__file__).parent / id_)
+    assert isinstance(said, HarnessDriver)
+    assert list(said.dependencies) == extras[id_]
 
 
 def test_a_builtin_driver_is_never_loaded_again(

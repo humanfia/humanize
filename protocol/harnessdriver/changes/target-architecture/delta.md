@@ -17,14 +17,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ### `protocol/harnessdriver/openrpc.json`
 
-- `driver.prepare`, `description` (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  - where `uv` is missing or cannot install them
-  + where neither `uv` nor `pip` of the host's Python can install them
-  ```
-
 - `info.version` (unit 14)
 
   ```diff
@@ -526,53 +518,6 @@ The new calls are of the message `Call`; no message is added.
 ## Outbound Effects Diff
 
 ### `protocol/harnessdriver/effects.yaml`
-
-- The comment at the head of the file, `{uv:index}`: replace `uv's own configuration (uv.toml, UV_INDEX_URL) names` by `uv's or pip's own configuration (uv.toml, pip.conf, UV_INDEX_URL, PIP_INDEX_URL) names` (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-- `filesystem.read`, insert after `${XDG_CONFIG_HOME}/uv/uv.toml` (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  + - ${XDG_CONFIG_HOME}/pip/pip.conf  # by `pip`, the same where there is no `uv`
-  + - ${HOME}/.pip/pip.conf  # the same
-  + - ${HOME}/Library/Application Support/pip/pip.conf  # the same, on a Mac
-  + - /etc/pip.conf  # the same
-  ```
-
-- `network.outbound`, in the comment of `https://{uv:index}`: replace `` by `uv` `` by `` by `uv` or `pip` `` (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-- `env.read`, insert after `UV_INDEX_URL` (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  + # dynamic env var pattern: PIP_{option} # by `pip`: an option of its own configuration
-  ```
-
-- `filesystem.write`, in the comment of `${XDG_CACHE_HOME}/hmz/harnessdrivers/**`: replace `` by `uv` `` by `` by `uv` or `pip` `` (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-- `filesystem.create`, in the comment of `${XDG_CACHE_HOME}/hmz/harnessdrivers/**`: replace `` by `uv` `` by `` by `uv` or `pip` `` (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-- `network.outbound`, in the comment of `https://pypi.org:443/simple/**`: replace `` by `uv` `` by `` by `uv` or `pip` `` (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-- `network.outbound`, in the comment of `https://files.pythonhosted.org:443/**`: replace `` by `uv` `` by `` by `uv` or `pip` `` (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-- `network.outbound`, in the comment of `git+https://{driver:dependency}`: replace `` by `uv` `` by `` by `uv` or `pip` `` (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-- `env.write`, in the comment of `GIT_ASKPASS`: replace `` the git that `uv` starts `` by `` the git that `uv` or `pip` starts `` (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-- `env.write`, in the comment of `GIT_CONFIG_COUNT`: replace `` the git that `uv` starts `` by `` the git that `uv` or `pip` starts `` (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-- `subprocess.ipc`, in the comment of `signal://SIGKILL`: replace `the uv that driver.prepare started` by `the installer that driver.prepare started` (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-- `subprocess.exec`, in the comment of `{python}`: replace `which the SDK starts in place of the runtime and which has the controller start it` by `` which the SDK starts in place of the runtime and which has the controller start it; and `-m pip install --no-cache-dir --target`, for a driver's dependencies, where there is no `uv` `` (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-- `filesystem.tmpdir`, its comment (unit 5)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  - removed with the agent
-  + removed with the agent; and `pip`, installing a driver's dependencies
-  ```
 
 - The comment at the head of the file (unit 17)
 

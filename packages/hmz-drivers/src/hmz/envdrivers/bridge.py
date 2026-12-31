@@ -37,9 +37,8 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from hmz.drivers._internal.compiled import keeps_none_of, keeps_own
-from hmz.flows import EnvError
 
-from . import CanExec
+from . import CanExec, EnvError
 from ._loaded import loaded, put_last
 
 if TYPE_CHECKING:

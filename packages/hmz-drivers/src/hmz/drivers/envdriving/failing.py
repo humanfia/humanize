@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from hmz.flows import (
+from hmz.drivers._internal.wire import CONFLICT, Fault
+from hmz.envdrivers import (
     EnvConnectionError,
     EnvError,
     EnvUnavailable,
     ResourceUnmet,
 )
-from hmz.flows.wire import CONFLICT, Fault
 
 __all__ = ["failed", "fault", "worded"]
 

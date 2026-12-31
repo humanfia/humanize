@@ -78,7 +78,7 @@ Every harness is a harness driver: each below is one of Humanize's own, a packag
 | `litellm` | LiteLLM |  | `LiteLLMAgent` | `pip install 'litellm>=1.105'` |
 | any name | A CLI added over ACP | | `AcpAgent` | Added by its command. See [Gateways, LiteLLM and custom CLIs](../user/gateways.md). |
 
-Install the matching Humanize extra for `dsh` (`hmz[dsh]`), `kimi` (`hmz[kimi]`), and `litellm` (`hmz[litellm]`). `litellm` is a bare model rather than a coding agent: it runs a chat completion per turn with no shell or files. A flow's `mcp`-mode reflective tools are its only tools: the model calls them as functions, Humanize runs each in the flow and sends back the answers, and the turn ends on the first completion that calls none.
+`dsh`, `kimi` and `litellm` need Python packages, which Humanize installs with `uv` or `pip` the first time an agent of theirs is driven. To have them beforehand, install the matching Humanize extra: `hmz[dsh]`, `hmz[kimi]` or `hmz[litellm]`. `litellm` is a bare model rather than a coding agent: it runs a chat completion per turn with no shell or files. A flow's `mcp`-mode reflective tools are its only tools: the model calls them as functions, Humanize runs each in the flow and sends back the answers, and the turn ends on the first completion that calls none.
 
 ## Capabilities
 

@@ -35,8 +35,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote
 
-from hmz.flows import ResourceUnmet
-
+from . import ResourceUnmet
 from ._owner import owner
 
 if TYPE_CHECKING:
