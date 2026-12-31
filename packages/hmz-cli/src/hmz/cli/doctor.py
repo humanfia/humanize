@@ -10,6 +10,8 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple, cast
 
+from hmz.sdk import frontend
+
 from .parsing import Parser
 from .tree import DONE, REFUSED, UNREACHED
 from .version import KNOWN_PACKAGES, installed_packages
@@ -17,7 +19,7 @@ from .version import KNOWN_PACKAGES, installed_packages
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from hmz.sdk.client import Client
+    from hmz.sdk import Client
 
 __all__ = ["doctor"]
 
@@ -53,8 +55,6 @@ class Check(NamedTuple):
 
 
 def _check_packages() -> Check:
-    from hmz.cli._internal.reach import daemon as daemon_bin
-
     held = {
         name: version
         for name, version in installed_packages().items()
@@ -69,7 +69,7 @@ def _check_packages() -> Check:
             hint="install hmz again, with the extras you use",
         )
     optional = {
-        "daemon": daemon_bin.found() is not None,
+        "daemon": frontend.daemon() is not None,
         "tui": importlib.util.find_spec("hmz.tui") is not None,
         "web": importlib.util.find_spec("hmz.web") is not None,
     }
@@ -83,9 +83,7 @@ def _check_packages() -> Check:
 
 
 def _check_connectors() -> Check:
-    from hmz.cli._internal.reach import connector as connector_bin
-
-    if (binary := connector_bin.found()) is not None:
+    if (binary := frontend.connector()) is not None:
         return Check(
             "connectors", "ok", f"hmz-connector found at {binary} (stdio, tcp, p2p)"
         )
@@ -103,24 +101,16 @@ def _unmakable(at: Path) -> str:
 
 def _check_storage() -> Check:
     """Which of the directories Humanize keeps its files in can be used, and which are not there."""
-    from hmz.cli._internal import places
-
     # Not what the first four would be made in, nor anything in the cache directory:
     # `effects.yaml` does not let this command look at them.
-    kept = {
-        "config": places.config(),
-        "data": places.data(),
-        "state": places.state(),
-        "cache": places.cache(),
-        "machine": places.machine_path(),
-    }
+    kept = frontend.directories()._asdict()
     failed: list[str] = []
     usable: list[str] = []
     absent: list[str] = []
     open_to_others: list[str] = []
     for kind, at in kept.items():
         try:
-            private = kind != "machine" or places.private_directory(at)
+            private = kind != "machine" or frontend.private_directory(at)
             mode = at.stat().st_mode
         except FileNotFoundError:
             if at.is_symlink():
@@ -162,15 +152,14 @@ def _check_storage() -> Check:
 
 
 def _check_settings() -> Check:
-    from hmz.cli._internal import settings
-    from hmz.cli._internal.reach.daemons import Daemons
+    from hmz.sdk import Hmz
 
-    at = settings.where()
-    if (held := settings.reading()) is None:
+    at = frontend.settings_file()
+    if (held := frontend.read_settings()) is None:
         return Check("settings", "fail", f"{at} cannot be read as TOML")
     there: object = held.get("daemons") or []
     count = len(cast("list[object]", there)) if isinstance(there, list) else 1
-    if lost := count - len(Daemons().all()):
+    if lost := count - len(Hmz().daemons.all()):
         return Check(
             "settings", "warn", f"{lost} of the {count} remotes in {at} cannot be read"
         )
@@ -178,14 +167,12 @@ def _check_settings() -> Check:
 
 
 def _check_sockets() -> Check:
-    from hmz.cli._internal import places, where
-
-    at = places.machine_path()
     # The controller's alone: `effects.yaml` lets this command look at no other.
-    socket = at / where.SOCKET
+    socket = frontend.controller(dial=False).socket
+    at = socket.parent
     private, there = True, False
     try:
-        private = places.private_directory(at)
+        private = frontend.private_directory(at)
         if private:
             socket.stat()  # `exists` may say no of what cannot be looked at
             there = True
@@ -206,27 +193,25 @@ def _check_sockets() -> Check:
 
 def _check_daemon() -> Check:
     """Whether there is an `hmz-daemon` to start; one not fetched yet is fetched as it is needed."""
-    from hmz.cli._internal.reach import daemon as daemon_bin
-
     from . import programs
 
-    if (binary := daemon_bin.found()) is not None:
+    if (binary := frontend.daemon()) is not None:
         return Check("daemon", "ok", f"hmz-daemon found at {binary}")
     if (of := programs.release()) is None:
         return Check(
-            "daemon", "warn", "no hmz-daemon is built here", hint=daemon_bin.hint()
+            "daemon", "warn", "no hmz-daemon is built here", hint=frontend.daemon_hint()
         )
     return Check(
         "daemon",
         "warn",
         f"the hmz-daemon of {of.version} is not here yet",
-        f"looked for in {daemon_bin.programs()}",
+        f"looked for in {frontend.programs()}",
         "the first command that needs it fetches it, as `hmz update --programs` does",
     )
 
 
 def _check_coganchor() -> Check:
-    from hmz.cli._internal.reach import coganchor
+    from hmz.cli._internal import coganchor
 
     if (binary := coganchor.found()) is not None:
         return Check("coganchor", "ok", f"found at {binary}")
@@ -304,11 +289,9 @@ _ASKED: dict[str, Callable[[Client], Check]] = {
 
 def _is_unfetched() -> bool:
     """Whether this is a release whose `hmz-daemon` nothing has needed yet: no fault of it."""
-    from hmz.cli._internal.reach import daemon as daemon_bin
-
     from . import programs
 
-    return programs.release() is not None and daemon_bin.found() is None
+    return programs.release() is not None and frontend.daemon() is None
 
 
 def _check_controller(target: str) -> list[Check]:
@@ -317,8 +300,7 @@ def _check_controller(target: str) -> list[Check]:
     Returns:
       The check of the controller itself, then those of what it reports.
     """
-    from hmz.sdk import Refused
-    from hmz.sdk.client import Client
+    from hmz.sdk import Client, Refused
 
     def unasked(why: str, status: str = "fail") -> list[Check]:
         return [

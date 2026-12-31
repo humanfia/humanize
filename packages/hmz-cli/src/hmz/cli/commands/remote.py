@@ -21,8 +21,8 @@ from hmz.cli.tree import Arg, Command, Example, Field, table
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from hmz.cli._internal.reach.daemons import Daemons
     from hmz.cli.tree import Call
+    from hmz.sdk import Hmz
 
 __all__ = ["COMMANDS"]
 
@@ -30,10 +30,10 @@ __all__ = ["COMMANDS"]
 _LOCAL: Mapping[str, Any] = {"name": "local", "routes": ["unix:"]}
 
 
-def _registry() -> Daemons:
-    from hmz.cli._internal.reach.daemons import Daemons
+def _hmz() -> Hmz:
+    from hmz.sdk import Hmz
 
-    return Daemons()
+    return Hmz()
 
 
 def _said(one: Mapping[str, Any]) -> dict[str, Any]:
@@ -61,7 +61,7 @@ def _kept(name: str) -> dict[str, Any]:
     """
     from hmz.sdk import Refused
 
-    found = _LOCAL if name == _LOCAL["name"] else _registry().find(name)
+    found = _LOCAL if name == _LOCAL["name"] else _hmz().daemons.find(name)
     if found is None:
         raise Refused(t("There is no daemon {name}.", name=name), code=404)
     return _said(found)
@@ -71,12 +71,12 @@ def _free(name: str) -> None:
     """Refuses a name a daemon is kept under already, before its secret is asked for."""
     from hmz.sdk import Refused
 
-    if name == _LOCAL["name"] or _registry().find(name) is not None:
+    if name == _LOCAL["name"] or _hmz().daemons.find(name) is not None:
         raise Refused(t("There is already a daemon {name}.", name=name), code=409)
 
 
 def _list(call: Call) -> None:
-    daemons = [_said(_LOCAL), *(_said(one) for one in _registry().all())]
+    daemons = [_said(_LOCAL), *(_said(one) for one in _hmz().daemons.all())]
     call.answers({"daemons": daemons}, table([_row(one) for one in daemons]))
 
 
@@ -90,8 +90,7 @@ def _secret(name: str, routes: list[str]) -> str:
       hmz.sdk.Refused: If a route is not one, or an untrusted one is given no secret, or
         what is given is not one.
     """
-    from hmz.cli._internal.reach import Route
-    from hmz.sdk import Refused
+    from hmz.sdk import Refused, Route
 
     try:
         untrusted = [one for one in routes if not Route.parse(one).trusted]
@@ -113,7 +112,7 @@ def _secret(name: str, routes: list[str]) -> str:
             ),
             code=400,
         )
-    from hmz.cli._internal.reach.daemons import secret
+    from hmz.sdk.frontend import secret
 
     try:
         return secret(said.strip())
@@ -133,7 +132,7 @@ def _add(call: Call) -> None:
     if secret := _secret(call.name, routes):
         fields["secret"] = secret
     try:
-        written = _registry().write(call.name, fields, replace=call.replace)
+        written = _hmz().daemons.write(call.name, fields, replace=call.replace)
     except FileExistsError as why:
         # Refused where it is written, under the lock: two adding one name keep the first.
         raise Refused(
@@ -151,7 +150,7 @@ def _remove(call: Call) -> None:
 
     _kept(call.name)
     try:
-        _registry().remove(call.name)
+        _hmz().daemons.remove(call.name)
     except LookupError as why:
         raise Refused(
             t("There is no daemon {name}.", name=call.name), code=404

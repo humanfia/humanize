@@ -19,8 +19,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hmz.cli._internal import atomic, where
-from hmz.cli._internal.places import cache, config, data, former_homes, state
+from hmz.cli._internal import where
+from hmz.cli._internal.places import former_homes
+from hmz.sdk.frontend import directories, write_whole
 
 from .files import children, closed, directory, inspect_tree, lines, names, remove
 
@@ -198,7 +199,7 @@ def _save(at: Path, record: Record) -> None:
     saved = record.model_dump(exclude_defaults=True)
     saved.update(version=record.version, phase=record.phase)
     text = json.dumps(saved, default=os.fspath)
-    atomic.writes(at / _RECORD, text + "\n", mode=0o600)
+    write_whole(at / _RECORD, text + "\n", mode=0o600)
     with directory(at) as fd:
         os.fsync(fd)
 
@@ -268,9 +269,7 @@ def _homes() -> tuple[Path, ...]:
 
 
 def _unit_items() -> Iterator[Item]:
-    from .systemd import earlier_unit
-
-    unit = earlier_unit()
+    unit = where.earlier_unit()
     if unit is None:
         return
     if unit.is_symlink() or not unit.is_file():
@@ -303,7 +302,7 @@ def _desk_items(home: Path) -> Iterator[Item]:
 
 
 def _read_run(run: int, *, chats: bool) -> tuple[Action, Path | None]:
-    from hmz.cli._internal.model.epics import CHATTED, JOURNAL, began_record, chat_began
+    from .records import CHAT, CHATTED, JOURNAL, began_record, kind_of
 
     primary = CHATTED if chats else JOURNAL
     try:
@@ -323,7 +322,7 @@ def _read_run(run: int, *, chats: bool) -> tuple[Action, Path | None]:
         return Action.KEEP, None
     working = Path(str(began.get("workspace") or ""))
     return (
-        Action.CHAT if chats or chat_began(began) else Action.RUN,
+        Action.CHAT if chats or kind_of(began) == CHAT else Action.RUN,
         working if working.is_absolute() else None,
     )
 
@@ -466,8 +465,8 @@ def _legacy_present(path: Path) -> bool:
 
 def _candidates() -> Iterator[Item]:
     home = Path.home().resolve()
-    configured, stored, kept = config().resolve(), data().resolve(), state().resolve()
-    current = (configured, stored, kept, cache().resolve())
+    current = tuple(one.resolve() for one in directories()[:4])
+    configured, stored, kept, _ = current
     yield Item(
         source=configured / _SETTINGS,
         target=configured / "settings.toml",
@@ -512,10 +511,10 @@ def _skip(one: Item, reason: Reason) -> None:
 
 
 def _settings(source: Path) -> str:
-    from hmz.cli._internal.settings import from_yaml
+    from hmz.sdk.frontend import settings_from_yaml
 
     with lines(source) as reading:
-        return from_yaml("".join(reading))
+        return settings_from_yaml("".join(reading))
 
 
 def _target_reason(one: Item, claimed: set[Path]) -> Reason | None:
@@ -570,13 +569,15 @@ def _stage(one: Item, transaction: str) -> Path:
 
 def _transform(action: Action, image: Path, retained: tuple[Path, ...]) -> None:
     if action is Action.SETTINGS:
-        atomic.writes(image, _settings(image), mode=0o600)
+        write_whole(image, _settings(image), mode=0o600)
     elif action in (Action.CHAT, Action.RUN):
-        from hmz.cli._internal.model.epics import (
+        from .records import (
             CHATTED,
             JOURNAL,
             MIGRATED,
+            appended,
             began_record,
+            synced,
         )
 
         main = image / JOURNAL
@@ -611,13 +612,11 @@ def _transform(action: Action, image: Path, retained: tuple[Path, ...]) -> None:
             if not mode & stat.S_IWUSR:
                 main.chmod(mode | stat.S_IWUSR)
             try:
-                # As every line of a record is appended: a last line a killed run left
-                # half-written is cut off, as nothing but this writes the copy.
-                atomic.appended(main, {"event": MIGRATED}, cut=True)
+                appended(main, {"event": MIGRATED})
             finally:
                 if not mode & stat.S_IWUSR:
                     main.chmod(mode)
-            atomic.synced(main)
+            synced(main)
         with directory(image) as fd:
             os.fsync(fd)
 
@@ -671,10 +670,11 @@ def _publish_settings(one: Item, stage: Path, into: Path) -> None:
       SettingsHeldError: Where one goes on holding it, which may be about to do that yet: the
         original could be deleted by then, and what was converted would be nowhere.
     """
-    from hmz.cli._internal.settings import locked
+    from hmz.sdk.frontend import settings_locked as locked
 
-    with locked(into) as alone:
-        if not alone:
+    with locked(into) as had:
+        # None where there is no lock to be had here, which stops no other writer either.
+        if had is False:
             raise SettingsHeldError(f"another program is still writing {str(into)!r}")
         _publish_one(one, stage, into)
 
@@ -800,8 +800,6 @@ def _lost(one: Item) -> list[str] | None:
 
     None where nothing of them is left there, or what is there cannot be read as settings.
     """
-    from hmz.cli._internal.settings import SPELLED, migrate_machines
-
     if one.target is None:
         return None
     try:
@@ -813,8 +811,8 @@ def _lost(one: Item) -> list[str] | None:
         return None
     for settings in (held, wanted):
         # A write leaves the machines under one name, and marks how the file is spelled.
-        migrate_machines(settings)
-        settings.pop(SPELLED, None)
+        _under_machines(settings)
+        settings.pop("spelling", None)
     had = [*_paths(wanted)]
     there = {path[:end] for path in _paths(held) for end in range(1, len(path) + 1)}
     lost = [path for path in had if path not in there]
@@ -825,6 +823,29 @@ def _lost(one: Item) -> list[str] | None:
         for path in lost
     )
     return [*dict.fromkeys(".".join(name) for name in names)]
+
+
+def _under_machines(settings: dict[str, Any]) -> None:
+    """Moves each machine that settings name under `runtimes` to `machines`, unless it is there."""
+    legacy = settings.pop("runtimes", None)
+    if not isinstance(settings.get("machines"), dict):
+        settings["machines"] = {}
+    machines = cast("dict[str, Any]", settings["machines"])
+    for driver, table in _tables(legacy):
+        if not isinstance(machines.get(driver), dict):
+            machines[driver] = {}
+        for name, entry in _tables(table):
+            machines[driver].setdefault(name, entry)
+
+
+def _tables(value: object) -> list[tuple[str, dict[str, Any]]]:
+    """The tables that a table holds, each by its key."""
+    held = cast("dict[str, object]", value) if isinstance(value, dict) else {}
+    return [
+        (key, cast("dict[str, Any]", one))
+        for key, one in held.items()
+        if isinstance(one, dict)
+    ]
 
 
 def _paths(settings: dict[str, Any]) -> Iterator[tuple[str, ...]]:
@@ -1093,7 +1114,7 @@ def _refuse_running() -> None:
     Raises:
       SettingsAwaitedError: Where it may yet put settings in place.
     """
-    record = _record(state())
+    record = _record(directories().state)
     settings = _awaited(record) or (_convertible() if _is_undecided(record) else None)
     if settings is not None:
         raise SettingsAwaitedError(
@@ -1109,12 +1130,12 @@ def refuse_awaited() -> None:
       SettingsAwaitedError: Where a migration that is running or was interrupted has some.
       OSError: Where the record or its lock cannot be had.
     """
-    record = _record(state())
+    record = _record(directories().state)
     if (settings := _awaited(record)) is not None:
         raise SettingsAwaitedError(_STILL.format(str(settings)))
     if not _is_undecided(record) or _convertible() is None:
         return
-    at = _receipt_dir(state(), lambda _: None, explicit=False)
+    at = _receipt_dir(directories().state, lambda _: None, explicit=False)
     if at is None:
         return
     try:
@@ -1142,7 +1163,7 @@ def _awaited(record: Record | None) -> Path | None:
 
 def _convertible() -> Path | None:
     """Earlier settings that a migration would put where there are none yet."""
-    configured = config().resolve()
+    configured = directories().config.resolve()
     if os.path.lexists(configured / "settings.toml"):
         return None
     for home in (configured, *_homes()):
@@ -1192,13 +1213,13 @@ def migrate(
     """
     homes = former_homes()
     if not explicit:
-        kept = _record(state())
+        kept = _record(directories().state)
         if not _offers(kept, homes) and (
             not _is_undecided(kept) or _convertible() is None
         ):
             return
         # Settings are to be converted, if not by this one: another may be doing so just now.
-    at = _receipt_dir(state(), say, explicit=explicit)
+    at = _receipt_dir(directories().state, say, explicit=explicit)
     if at is None:
         return
     with contextlib.ExitStack() as held:
@@ -1264,7 +1285,7 @@ def notice(say: Callable[[str], None], *, status: bool = False) -> None:
     Without `status`, a notice says what went wrong, if anything, and nothing of the lock.
     """
     try:
-        at = state()
+        at = directories().state
         homes = former_homes()
         # A notice nobody asked for leaves the lock alone where there is nothing to check;
         # status is read only under it, which a migration under way holds.
