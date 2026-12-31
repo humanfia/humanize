@@ -47,6 +47,7 @@ use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::reach::{Controller, ControllerSession};
 use crate::session::lock;
+use crate::trace::own::hosts;
 use crate::wire::blob::{Blobs, names};
 use crate::wire::fault::code;
 use crate::wire::harness::{
@@ -712,7 +713,10 @@ impl Programs {
         let tasks = self.tasks.clone();
         let marks = attending.answered.is_some().then(|| self.marks.clone());
         let tree = pid.map(|pid| Tree::new(pid, &mark));
-        let program = Arc::new(Program::new((id, of), running, tree, tasks, attending));
+        // Whoever started it is of no run: it is of this one's by its session.
+        let hosted = pid.filter(|_| is_here && of.is_some()).and_then(hosts);
+        let program = Program::new((id, of), running, (tree, hosted), tasks, attending);
+        let program = Arc::new(program);
         if let Some(home) = home {
             home.goes_to(&program);
         }

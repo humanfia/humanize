@@ -91,7 +91,12 @@ async fn req_daemon_099_req_hrndrv_052_a_skill_replaced_by_a_link_grants_nothing
     symlink("../more", one.at(skill)).unwrap();
     one.starts(json!({})).await.unwrap();
 
-    for led in ["data/hmz/providers/x/other", "home/.ssh", "outside", "data/hmz"] {
+    for led in [
+        "data/hmz/providers/x/other",
+        "home/.ssh",
+        "outside",
+        "data/hmz",
+    ] {
         let one = opens();
         fs::create_dir_all(one.at("outside")).unwrap();
         fs::remove_dir(one.at(skill)).unwrap();
@@ -127,7 +132,10 @@ async fn req_daemon_099_req_hrndrv_052_a_skill_replaced_by_a_link_grants_nothing
 /// REQ-DAEMON-099: what Humanize itself fetched or installed is still read, though it keeps that.
 #[tokio::test]
 async fn req_daemon_099_a_skill_of_a_fetched_repository_is_read() {
-    for at in ["run/hmz/skills/one/skills/note", "data/hmz/flows/x/skills/note"] {
+    for at in [
+        "run/hmz/skills/one/skills/note",
+        "data/hmz/flows/x/skills/note",
+    ] {
         let one = One::of(written(), |world, opened| {
             fs::create_dir_all(world.at(at)).unwrap();
             opened.skills = vec![GivenSkill {
@@ -152,10 +160,18 @@ async fn req_hrndrv_051_nothing_is_started_here_for_work_elsewhere_that_needs_no
         for method in ["process.start", "process.run"] {
             let asked = json!({"session_id": "s", "argv": ["sh"], "callbacks": false});
             let refused = one.pair.asks(method, asked).await;
-            assert_eq!(refused.map(drop).unwrap_err(), "HarnessSandboxed", "{permission}");
+            assert_eq!(
+                refused.map(drop).unwrap_err(),
+                "HarnessSandboxed",
+                "{permission}"
+            );
         }
         let refused = one.pair.asks("home.open", json!({"session_id": "s"})).await;
-        assert_eq!(refused.map(drop).unwrap_err(), "HarnessSandboxed", "{permission}");
+        assert_eq!(
+            refused.map(drop).unwrap_err(),
+            "HarnessSandboxed",
+            "{permission}"
+        );
         assert_eq!(turns(&one.pair.far).len(), 0);
     }
     let one = One::of(free(), |_, opened| {
@@ -178,7 +194,11 @@ async fn req_hrndrv_063_nothing_of_a_process_is_read_for_a_cli() {
         one.pair.asks("work.read", asked).await
     };
     for path in ["linked", "/proc/self/environ", "/proc/1/../self/status"] {
-        assert_eq!(reads(path).await.map(drop).unwrap_err(), "HarnessSandboxed", "{path}");
+        assert_eq!(
+            reads(path).await.map(drop).unwrap_err(),
+            "HarnessSandboxed",
+            "{path}"
+        );
     }
     let asked = json!({"session_id": "s", "reads": ["linked"]});
     let home = one.pair.asks("home.open", asked).await.unwrap();
@@ -246,7 +266,12 @@ async fn req_daemon_102_a_home_elsewhere_shows_the_sign_in_of_its_account() {
             fs::write(format!("{own}/home/credentials/a.json"), "ours").unwrap();
             opened.account = Some(account(json!({"name": "own", "directory": own})));
         });
-        let reads = ["credentials/a.json", "credentials/b.json", "auth.json", "credentialsx"];
+        let reads = [
+            "credentials/a.json",
+            "credentials/b.json",
+            "auth.json",
+            "credentialsx",
+        ];
         let asked = json!({"session_id": "s", "reads": reads});
         let home = one.pair.asks("home.open", asked).await.unwrap();
         let said = json!({
@@ -297,3 +322,12 @@ async fn req_hrndrv_051_a_permission_whose_last_word_is_everything_holds_nothing
     assert_eq!(turn["cog"]["fence"], Value::Null);
 }
 
+/// REQ-DAEMON-098: what is not installed is said by its name.
+#[tokio::test]
+async fn req_daemon_098_a_program_that_is_not_there_is_named() {
+    let one = One::over(World::new(acme()), acme(), written(), echoes, |_, _| {});
+    let asked = json!({"session_id": "s", "argv": ["no-such-program"]});
+    let (kind, why) = one.pair.refuses("process.start", asked).await;
+    assert_eq!(kind, "HarnessNotInstalled");
+    assert!(why.contains("no-such-program"), "{why}");
+}

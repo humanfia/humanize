@@ -17,6 +17,7 @@ use crate::coganchor::running::{Running, Status, Stream};
 use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::session::lock;
+use crate::trace::own::Hosted;
 use crate::wire::harness::{
     ErrorKind, Looked, OUTPUT, ProcessExitedParams, ProcessLookResult, ProcessOutputParams,
     ProcessRunResult, ProcessStopResult, ProcessWriteResult, Reach, Written, method,
@@ -57,6 +58,8 @@ pub(super) struct Program {
     pub running: Arc<Running>,
     /// Its processes, or None where they are not of this machine.
     tree: Option<Arc<Mutex<Tree>>>,
+    /// Counts it among what the run started, until it has ended.
+    hosted: Mutex<Option<Hosted>>,
     types: mpsc::UnboundedSender<Typed>,
     /// When what is left of it is killed, once it is being stopped.
     due: watch::Sender<Option<Instant>>,
@@ -74,7 +77,7 @@ impl Program {
     pub fn new(
         (id, of): (String, Option<Of>),
         running: Running,
-        tree: Option<Tree>,
+        (tree, hosted): (Option<Tree>, Option<Hosted>),
         tasks: Tasks,
         attending: Attending,
     ) -> Self {
@@ -87,6 +90,7 @@ impl Program {
             of,
             running,
             tree: tree.map(|tree| Arc::new(Mutex::new(tree))),
+            hosted: Mutex::new(hosted),
             types,
             due: watch::Sender::new(None),
             stopped: watch::Sender::new(None),
@@ -99,6 +103,7 @@ impl Program {
 
     /// Answers nothing of it more, and has copied all there is, as it has ended.
     async fn lets_go(&self) {
+        drop(lock(&self.hosted).take());
         self.attending.ends().await;
         self.attended.send_replace(true);
     }
