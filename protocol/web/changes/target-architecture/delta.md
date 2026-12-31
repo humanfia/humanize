@@ -15,82 +15,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ### `protocol/web/hmz-web.1.scd`
 
-#### ADDED, from the page of `hmz web` (unit 9)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: "Before anything else, it sets its core size limit as *hmz*(1) does." -->
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: exit status 4 is removed ("The *hmz-web* package is not installed."): it cannot be -->
-
-A copy of `protocol/cli/hmz-web.1.scd`, which stays until unit 16 takes `hmz web` away, with these changes.
-
-```diff
-@@
- # SYNOPSIS
-
--*hmz web* [*--host* _ADDR_] [*--port* _PORT_] [*--origin* _ORIGIN_]
-+*hmz-web* [*--host* _ADDR_] [*--port* _PORT_] [*--origin* _ORIGIN_]
- \[*--allow-host* _HOST_] [*--no-open*] [*--attached*] [*-w* _DIR_]
- \[*-t* *local*] [*--no-color*] [*-q* | *-v*]
-@@
- # DESCRIPTION
-
--*hmz web* serves the web interface of *hmz* from its own HTTP/WebSocket bridge
-+*hmz-web* serves the web interface of *hmz* from its own HTTP/WebSocket bridge
- process until stopped, offering *-w*/*--workspace* (the current directory by
- default) first for a new epic. It reaches this machine's controller, starting
-@@
- other machines are added in the page.
-
--*hmz web* is provided by the *hmz-web* package (installed via the *web* extra).
--Where *hmz-web* is not installed, *hmz web* writes an actionable install hint
--(such as *uv tool install 'hmz[web]'*) to standard error and exits 4 before
--contacting any controller.
-+*hmz-web* is a program of its own, installed from the package of that name (such
-+as with *uv tool install hmz-web*), and needs no *hmz*.
-+
-+Before anything else, it sets its core size limit as *hmz*(1) does.
-
- By default (when *--host* is omitted), it listens on *127.0.0.1* and, where
-@@
- Whenever *--host* names a non-loopback address, or *--allow-host* or *--origin*
--is given, *hmz web* writes a prominent security warning to standard error
-+is given, *hmz-web* writes a prominent security warning to standard error
- stating that exposing the server beyond loopback or behind a reverse proxy is
- at the operator's own risk and that securing access is the operator's
-@@
- *--port* _PORT_
- 	The port to listen on, 0 to 65535; 0 is any free port. Default: the port
--	the last *hmz web* listened on, or any free port where that one cannot
-+	the last *hmz-web* listened on, or any free port where that one cannot
- 	be bound.
-@@
- *--no-color*, *-q*, *--quiet*, *-v*, *--verbose*
--	As every command takes them (see *hmz*(1)).
-+	As the commands of *hmz* take them (see *hmz*(1)).
-
- *-h*, *--help*
-@@
- 	This machine's controller could not be reached or started.
-
--*4*
--	The *hmz-web* package is not installed.
--
- *130*
- 	Interrupted.
-@@
- _STATE_/web-port
--	The port the last *hmz web* listened on.
-+	The port the last *hmz-web* listened on.
-
- _MDIR_/web-_PORT_.html
-@@
--hmz web --port 8080 --origin https://hmz.example.com --no-open
-+hmz-web --port 8080 --origin https://hmz.example.com --no-open
-@@
--hmz web --host 0.0.0.0 --port 8080 --allow-host hmz.example.com --no-open
-+hmz-web --host 0.0.0.0 --port 8080 --allow-host hmz.example.com --no-open
-```
-
 #### The programs of its release (unit 16)
 
 ```diff
@@ -118,75 +42,7 @@ A copy of `protocol/cli/hmz-web.1.scd`, which stays until unit 16 takes `hmz web
  # EXAMPLES
 ```
 
-### `protocol/web/behavior.md`
-
-#### Purpose (unit 9)
-
-```diff
- ## Purpose
-
--Serve the `hmz web` local HTTP and WebSocket interface specified in `protocol/web/openapi.yaml`, enforcing loopback origin checks, optional `Host` allowlists, per-start session key authentication, and strict Content-Security-Policy headers.
-+Serve the `hmz-web` local HTTP and WebSocket interface specified in `protocol/web/openapi.yaml`, enforcing loopback origin checks, optional `Host` allowlists, per-start session key authentication, and strict Content-Security-Policy headers.
-
- ## Out of Scope
-```
-
 ### `protocol/web/openapi.yaml`
-
-#### The name of the program (unit 9)
-<!-- beyond the plan; approved with pull request 1827 -->
-
-The refusals that are served change with it. `.github/scripts/protocol_versions.py` finds the version by the title, so it changes in the same commit.
-
-```diff
-@@
- openapi: 3.1.0
- info:
--  title: hmz web
-+  title: hmz-web
-   version: 4.16.0
--  summary: The HTTP server `hmz web` runs for its page.
-+  summary: The HTTP server `hmz-web` runs for its page.
-   description: |
-     By default the server listens on `127.0.0.1` and, where the machine has IPv6, on `::1`, on
-@@
-     Every request is checked in this order, the first failed check answering its refusal:
-     1. when bound to loopback (the default, or a loopback `--host`), a connection not from a
--       loopback address: 403 `Open the address hmz web printed, on the machine it runs on.`;
-+       loopback address: 403 `Open the address hmz-web printed, on the machine it runs on.`;
-     2. when `--allow-host` is given, a `Host` header that does not match an allowed host: 403
--       `This Host header is not allowed by hmz web.`;
-+       `This Host header is not allowed by hmz-web.`;
-     3. `GET /?key=`: 303 or 403, as that operation states;
-     4. `/here`, `/rpc`, `/dial`, and `/artifacts/{name}/{digest}` alone: security scheme `admission`, 401 or 403;
-@@
-             application/json; charset=utf-8:
-               schema: { $ref: "#/components/schemas/Refusal" }
--              example: { error: "That key is not this server's: open the address hmz web printed." }
-+              example: { error: "That key is not this server's: open the address hmz-web printed." }
-         default: { $ref: "#/components/responses/Refused" }
-   /here:
-@@
-       description: |
-         The cookie `GET /?key=` sets, `<port>` the server's port; without it, 401
--        `Open the address hmz web printed to let this browser in.` The request MUST also come from
-+        `Open the address hmz-web printed to let this browser in.` The request MUST also come from
-         the page, else 403 `Use this server's own page to make this request.`: it carries
-         `Sec-Fetch-Site: same-origin`; or, without `Sec-Fetch-Site`, no `Origin`, or an `Origin`
--        that is the origin given to `hmz web --origin`, or whose scheme is `http` or `https` and
--        whose host and port match an entry of `hmz web --allow-host` or those of `Host`, an absent
-+        that is the origin given to `hmz-web --origin`, or whose scheme is `http` or `https` and
-+        whose host and port match an entry of `hmz-web --allow-host` or those of `Host`, an absent
-         port being the scheme's default. No other header is read for the origin or the host.
-   parameters:
-@@
-         application/json; charset=utf-8:
-           schema: { $ref: "#/components/schemas/Refusal" }
--          example: { error: Open the address hmz web printed to let this browser in. }
-+          example: { error: Open the address hmz-web printed to let this browser in. }
-     NotFromThePage:
-       description: Not made by the server's own page.
-```
 
 #### What `/dial` runs and installs (unit 22)
 
@@ -212,17 +68,6 @@ The refusals that are served change with it. `.github/scripts/protocol_versions.
 ## Outbound Effects Diff
 
 ### `protocol/web/effects.yaml`
-
-#### Header: the name of the program (unit 9)
-
-```diff
- # ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
- # {source:name} is a value known only at run time: {settings:<key>} a key of settings.toml,
--# {route:...} a route the page dials, {arg:...} what `hmz web` is given.
-+# {route:...} a route the page dials, {arg:...} what `hmz-web` is given.
- # Dialling a route: {route:tmp} each temporary directory the host of an ssh route may name
- # (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp). A p2p route is dialled by
-```
 
 #### Header: `{proxy:url}`, `{tls:ca}` and `{pid}` (unit 16)
 <!-- beyond the plan; approved with pull request 1827 -->
@@ -443,27 +288,6 @@ The refusals that are served change with it. `.github/scripts/protocol_versions.
 
 ## ADDED Requirements
 
-### Requirement: REQ-WEB-008 This machine's controller alone (unit 9)
-
-IF `-t` names another controller than `local`, THEN `hmz-web` SHALL name it on `stderr`, serve nothing, and exit with status `1`.
-
-#### Scenario: Another controller named
-- **WHEN** the user runs `hmz-web -t nosuch`
-- **THEN** it exits with status `1`, and `stderr` names `nosuch`
-- **AND** nothing is served
-
-### Requirement: REQ-WEB-009 The options its page names (unit 9)
-
-The options that `hmz-web` takes SHALL be those that the synopsis of `protocol/web/hmz-web.1.scd` names, and `-h` and `--help`.
-
-#### Scenario: An option of the synopsis
-- **WHEN** `hmz-web` is given each option its synopsis names
-- **THEN** none is refused as an unrecognized argument
-
-#### Scenario: Any other option
-- **WHEN** `hmz-web --unknown-flag` is executed
-- **THEN** it writes a usage diagnostic to `stderr`, serves nothing, and exits with status `2`
-
 ### Requirement: REQ-WEB-010 Programs of its release (unit 16)
 
 WHEN a released `hmz-web` is to start this machine's daemon and finds no `hmz-daemon` of its version, `hmz-web` SHALL fetch the archive for this machine from that version's GitHub release into `${XDG_DATA_HOME}/hmz/programs/<version>/`.
@@ -478,73 +302,9 @@ WHEN a released `hmz-web` is to start this machine's daemon and finds no `hmz-da
 - **WHEN** `hmz-web --no-open` is executed
 - **THEN** nothing is served, and it exits with status `3`
 
-### Requirement: REQ-WEB-011 Daemons through the SDK alone (unit 9)
-
-The `hmz-web` program SHALL dial, start and provision daemons through the public members of `hmz.sdk` alone.
-
-#### Scenario: Installed with the SDK alone
-- **GIVEN** a Python environment with `hmz-web`, `hmz-sdk` and what those need from elsewhere, no other package of Humanize, and a running daemon
-- **WHEN** the page opens `/rpc`
-- **THEN** the daemon answers over it
-
-## MODIFIED Requirements
-
-### Requirement: REQ-WEB-001 Loopback client restriction (unit 9)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: the scenarios; the sentence is the live one -->
-
-WHILE bound to a loopback address (`127.0.0.1` or `::1`), the web server SHALL reject any request originating from a non-loopback client IP with HTTP status `403`.
-
-#### Scenario: Non-loopback client rejected
-- **GIVEN** `hmz-web` is bound to loopback addresses
-- **WHEN** a request arrives from a non-loopback client address
-- **THEN** the server responds with HTTP `403` and the refusal message declared in `protocol/web/openapi.yaml`
-
-### Requirement: REQ-WEB-002 Allowed Host header enforcement (unit 9)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: the scenarios; the sentence is the live one -->
-
-WHERE `--allow-host` is configured, the web server SHALL reject any HTTP request whose `Host` header does not match an allowed host with HTTP status `403`.
-
-#### Scenario: Disallowed Host header
-- **GIVEN** `hmz-web` was started with `--allow-host example.internal`
-- **WHEN** a request arrives with `Host: evil.invalid`
-- **THEN** the server responds with HTTP `403` before checking session cookies or routes
-
-### Requirement: REQ-WEB-003 Per-start cryptographic session key (unit 9)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: `hmz web` becomes `hmz-web` in the live sentence and its scenarios -->
-
-WHEN `hmz-web` starts, the web server SHALL generate a fresh 32-byte random URL-safe base64 key and require that key via query bootstrap or authenticated session cookie before granting access to protected endpoints.
-
-#### Scenario: Missing key on protected endpoint
-- **GIVEN** a running `hmz-web` server
-- **WHEN** a client requests a protected route or WebSocket without a valid key or session cookie
-- **THEN** the server denies access with the unauthorized status declared in `protocol/web/openapi.yaml`
-
-### Requirement: REQ-WEB-006 Routes of kind p2p through the connector (unit 9)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: `hmz web` becomes `hmz-web` in the live sentence and its scenarios -->
-
-WHEN a route of kind `p2p` is dialled, `hmz-web` SHALL leave finding the daemon and the connection to it to `hmz-connector`, and open no connection of its own for it.
-
-#### Scenario: What the program itself connects to
-- **GIVEN** a daemon that is reached by `p2p` alone
-- **WHEN** the page opens that daemon
-- **THEN** the daemon answers, and every connection that leads off this machine is one of `hmz-connector`'s
-
 ## REMOVED Requirements
 
 ### Requirement: REQ-WEB-005 Python of a daemon it starts (unit 30)
 
 - **Reason:** The daemon keeps a Python environment of its own for drivers and for flows (REQ-DAEMON-018, REQ-DAEMON-017).
 - **Migration:** Nobody has to name a Python. A flow that needs a package names it in `dependencies` of its `hmz.toml`; `HMZ_PYTHON` names a Python of the user's.
-
-## ADDED Invariants
-
-### Invariant: INV-WEB-005 Exit code contract compliance (unit 9)
-
-- **Category:** `boundary`
-- **Verification:** `contract`
-
-The `hmz-web` program SHALL terminate exclusively with exit status codes documented in `protocol/web/hmz-web.1.scd`.

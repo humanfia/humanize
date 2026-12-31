@@ -33,14 +33,13 @@ from websockets.http11 import Request
 from websockets.protocol import State
 from websockets.server import ServerProtocol
 
-from hmz.web._internal.rpc.lines import LONGEST
+from hmz.sdk.frontend import LONGEST
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
     from http.server import BaseHTTPRequestHandler
 
-    from hmz.web._internal.reach.daemons import Dialing
-    from hmz.web._internal.rpc import Pipe
+    from hmz.sdk.frontend import Carrier, Pipe
 
 __all__ = ["Dials", "WebSocket", "dials", "rpc"]
 
@@ -181,10 +180,10 @@ class Dials:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._open: set[Dialing] = set()
+        self._open: set[Carrier] = set()
         self._closed = False
 
-    def holds(self, dialing: Dialing) -> bool:
+    def holds(self, dialing: Carrier) -> bool:
         """Holds one more, unless the server is closing: then it is closed and False said."""
         with self._lock:
             if not self._closed:
@@ -193,7 +192,7 @@ class Dials:
         dialing.close()
         return False
 
-    def lets_go(self, dialing: Dialing) -> None:
+    def lets_go(self, dialing: Carrier) -> None:
         """Holds one no more, once it is closed."""
         with self._lock:
             self._open.discard(dialing)
@@ -303,10 +302,16 @@ def rpc(socket_: WebSocket) -> None:
 
     The daemon is started where none runs.
     """
-    from hmz.web._internal.reach import dial, local
+    from hmz.sdk import Client
+    from hmz.sdk.frontend import carrier, controller
 
+    daemon = carrier("unix:")
     try:
-        pipe = dial("unix:", start=local.start)
+        if not controller().running:
+            # The carrier would go on starting one that cannot start until its patience is
+            # spent: the page is told at once instead, and asks again itself.
+            Client.local(name="hmz-web", kind="web").close()
+        pipe, _ = daemon.opens()
     except (OSError, ValueError) as why:
         socket_.close(_FAILED, f"The daemon cannot be reached: {why}")
         return
@@ -316,6 +321,7 @@ def rpc(socket_: WebSocket) -> None:
     finally:
         with contextlib.suppress(OSError):
             pipe.close()
+        daemon.close()
         socket_.close(_DONE)
 
 
@@ -325,8 +331,8 @@ def dials(socket_: WebSocket, route: str, held: Dials) -> None:
     An untrusted route is opened with the secret the page's first message names,
     `{"secret": "…"}`; the page is told how opening it goes until it is open.
     """
-    from hmz.web._internal.reach import Route
-    from hmz.web._internal.reach.daemons import Dialing
+    from hmz.sdk import Route
+    from hmz.sdk.frontend import carrier
 
     try:
         parsed = Route.parse(route)
@@ -347,7 +353,7 @@ def dials(socket_: WebSocket, route: str, held: Dials) -> None:
     def told(state: str, detail: str) -> None:
         socket_.text(json.dumps({"state": state, "detail": detail}))
 
-    dialing = Dialing(parsed, secret, told)
+    dialing = carrier(parsed, secret, told)
     if not held.holds(dialing):
         socket_.close(_DONE)
         return
@@ -356,9 +362,9 @@ def dials(socket_: WebSocket, route: str, held: Dials) -> None:
     def opens() -> None:
         try:
             pipe, note = dialing.opens()
-        except Exception as why:  # noqa: BLE001 -- whatever it was is what the page is told
+        except (OSError, ValueError) as why:
+            # The page was told of it as it was of every state before.
             said = str(why) or type(why).__name__
-            told("failed", said)
             # A secret the daemon refused is the page's to change.
             refused = said == f"{parsed} did not accept this secret."
             socket_.close(_POLICY if refused else _FAILED, said)

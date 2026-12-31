@@ -148,11 +148,11 @@ with browser.session("/dial?route=p2p", secret) as session:
 
     def address() -> str | None:
         said = log.read_text() if log.exists() else ""
-        _, found, rest = said.partition("hmz web: ")
+        _, found, rest = said.partition("hmz-web: ")
         return rest.split()[0] if found and "\n" in rest else None
 
     with Watch(made.second, made.asked) as watch:
-        served = [sys.executable, "-m", "hmz", "web", "--no-open", "--port", "0"]
+        served = [sys.executable, "-m", "hmz.web", "--no-open", "--port", "0"]
         made.runs(made.second, *served)
         at = until(address, "the address it is served at")
         made.second.env["PYTHONPATH"] += os.pathsep + str(ROOT)

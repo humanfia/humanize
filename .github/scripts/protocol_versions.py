@@ -105,7 +105,7 @@ PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
             ),
             Stated(
                 "protocol/web/openapi.yaml",
-                _around("title: hmz web\n  version: ", "\n"),
+                _around("title: hmz-web\n  version: ", "\n"),
             ),
             Stated(
                 "packages/hmz-sdk-javascript/src/client.js",
