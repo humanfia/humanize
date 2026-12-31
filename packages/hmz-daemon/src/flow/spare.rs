@@ -155,7 +155,10 @@ impl Workers {
             let Some(launch) = lock(&me.ahead.wanted).take() else {
                 return;
             };
-            if let Err(why) = me.readies(launch, &places, clock).await {
+            // One given up as all of them end is nothing that anybody could mend.
+            if let Err(why) = me.readies(launch, &places, clock).await
+                && !me.is_over()
+            {
                 logs(format_args!("no flow worker was started ahead: {why}"));
             }
         });

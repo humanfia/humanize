@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::flows::{hears, leaves, tasked, waits};
-use common::pythons::{installed, script, started_as};
+use common::pythons::{installed_alone, script, started_as};
 use common::{IsolatedEnv, RpcClient};
 use hmz_daemon::coganchor::program::platform;
 use serde_json::{Value, json};
@@ -404,7 +404,7 @@ fn a_daemon_runs_the_coganchor_beside_it_wherever_a_link_to_it_is() {
         let env = IsolatedEnv::new();
         let at = |name: &str| env.tmp.path().join(name);
         shelves(&at("kept/bin"), "of its release");
-        let daemon = installed(&at("kept"), &env.cmd());
+        let daemon = installed_alone(&at("kept"), &env.cmd());
         symlink(at("kept"), at("programs")).unwrap();
         symlink(at("kept/hmz-daemon"), at("hmz-daemon")).unwrap();
         let why = reached_with(&env, started_as(&at(started), &daemon));
@@ -426,7 +426,7 @@ fn a_daemon_runs_no_coganchor_of_a_python_package() {
     });
     let python = env.tmp.path().join("python3");
     script(&python, &format!("echo '{answer}'"));
-    let mut daemon = installed(&env.tmp.path().join("alone"), &env.cmd());
+    let mut daemon = installed_alone(&env.tmp.path().join("alone"), &env.cmd());
     daemon.env("HMZ_PYTHON", &python);
     let why = reached_with(&env, daemon);
     assert!(

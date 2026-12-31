@@ -131,6 +131,8 @@ def test_a_daemon_served_with_no_terminal_hands_its_hosts_the_login_shells_envir
     bare = {
         "PATH": daemons.path("/usr/bin", "/bin"),
         "SHELL": shell,
+        # No index has the package of a checkout, of which the Python of a flow would be made.
+        "HMZ_PYTHON": sys.executable,
         **{
             name: value
             for name, value in os.environ.items()

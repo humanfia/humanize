@@ -14,7 +14,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use super::failing::failure;
-use super::talk::{Dispatch, Speaker, Talk};
+use super::talk::{Dispatch, Fate, Speaker, Talk};
 use super::worker::{DRAINING, Launch, Prints, STARTING, Worker, ended, passes};
 use crate::going::Held;
 use crate::lifecycle::logs;
@@ -101,9 +101,10 @@ async fn followed(
 ) {
     // Read as what a worker here prints is.
     let (mut printing, from) = tokio::io::duplex(1 << 16);
+    let fate = talk.fate();
     let printed = tokio::spawn(passes(
         Some(from),
-        || true,
+        move || !matches!(*fate.borrow(), Fate::Stopped),
         prints,
         mpsc::unbounded_channel().1,
     ));
