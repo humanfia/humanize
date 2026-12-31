@@ -152,6 +152,34 @@ RuntimeError: "#;
     assert!(request.contains(&auth));
 }
 
+/// The process of a driver runs what a release fetched, or what a checkout has: that is Humanize's own,
+/// what hosts drivers and each of them alike, and a driver of the user's is not.
+#[tokio::test]
+async fn a_crash_of_a_driver_names_the_files_of_humanizes_own() {
+    for own in [
+        "/home/eve/.local/share/hmz/drivers/1.2.3",
+        "/home/eve/humanize/packages/hmz-drivers",
+    ] {
+        let on = On::new().await;
+        let traceback = format!(
+            "  File \"{own}/_kit/hmz/drivers/_internal/peer.py\", line 1, in answers\n  \
+             File \"{own}/claude/claude_driver/driver.py\", line 2, in opens\n  \
+             File \"/home/eve/.local/share/hmz/harnessdrivers/mine/mine_driver/x.py\", line 3, in y\n"
+        );
+        on.reports
+            .crash(&Crash::from(&failed("no", &traceback)), &[]);
+        let sent = on.sent().await;
+        let frames = &sent[0][2]["exception"]["values"][0]["stacktrace"]["frames"];
+        let named = frames.as_array().unwrap().iter();
+        let named: Vec<_> = named.map(|one| one["filename"].as_str().unwrap()).collect();
+        let files = [
+            "hmz/drivers/_internal/peer.py",
+            "claude/claude_driver/driver.py",
+        ];
+        assert_eq!(named, [files[0], files[1], "<not Humanize>"], "{own}");
+    }
+}
+
 #[tokio::test]
 async fn a_crash_is_sent_once_for_its_kind_and_place() {
     let on = On::new().await;
