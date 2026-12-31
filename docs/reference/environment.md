@@ -13,8 +13,8 @@ Set run-related variables in the daemon's environment. The daemon starts flows a
 
 | Process | Environment it has |
 | --- | --- |
-| `hmz tui`, `hmz run`, `hmz chat`, `hmz web` | The shell you ran it from. |
-| The daemon | The environment of the first `hmz` that started it. With no terminal, `hmz serve` reads your login shell's environment, keeping the caller's `HUMANIZE_HOME` and XDG home and runtime directories, including unset variables. The installed service records those locations, and its `PATH`, at installation. |
+| `hmz tui`, `hmz run`, `hmz chat`, `hmz-web` | The shell you ran it from. |
+| The daemon | The environment of the first `hmz` that started it. With no terminal, `hmz-daemon serve` reads your login shell's environment, keeping the caller's `HUMANIZE_HOME` and XDG home and runtime directories, including unset variables. The installed service records those locations, and its `PATH`, at installation. |
 | A run and its harnesses | The daemon's, with the changes listed under [Set by Humanize](#set-by-humanize). |
 | Humanize Desktop | Your login shell's (`$SHELL -ilc`), not the one the app was opened with. |
 | A harness on another machine | That machine's, with yours laid over it. See [What crosses to another machine](#what-crosses-to-another-machine). |
@@ -69,7 +69,7 @@ The app reads no `HUMANIZE_HMZ`: the `hmz` it runs in place of the one it finds 
 | `LC_ALL`, `LC_MESSAGES`, `LANG` | a locale | The language of the terminal interface where [its settings](settings.md) name none: the first of the three that is set. |
 | `TMUX`, `TERM_PROGRAM`, `LC_TERMINAL` | | In iTerm2 outside tmux (`TERM_PROGRAM` is `iTerm.app` or `LC_TERMINAL` is `iTerm2`, and `TMUX` is empty), `hmz` sets `TEXTUAL_DISABLE_KITTY_KEY=1` unless you set it, so input method text reaches the prompt. |
 | `VISUAL`, `EDITOR` | a command | The editor the terminal interface uses to edit a file of an environment. `VISUAL` takes precedence. Default `vi`. |
-| `DISPLAY`, `WAYLAND_DISPLAY` | | On Linux, `hmz web` opens a browser only when one of these is set. Otherwise it prints the address. |
+| `DISPLAY`, `WAYLAND_DISPLAY` | | On Linux, `hmz-web` opens a browser only when one of these is set. Otherwise it prints the address. |
 
 ## System
 

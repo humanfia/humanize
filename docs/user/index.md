@@ -16,7 +16,7 @@ Humanize is infrastructure: it schedules the nous a flow asks for, gives each ag
 - [Install and update](install.md): install, update and uninstall the app or CLI.
 - [Concepts](concepts.md): learn core terms like flow, epic, chat and nous.
 - [Humanize Desktop](desktop.md): use the desktop window, menus, tray and notifications.
-- [The browser page](web.md): open the web interface with `hmz web` and navigate it.
+- [The browser page](web.md): open the web interface with `hmz-web` and navigate it.
 - [The terminal interface](terminal.md): use the prompt, slash commands, views and keys of `hmz`.
 - [The command line](command-line.md): run flows and chats from scripts with `hmz run` and `hmz chat`.
 - [Security](security.md): control agent actions, store credentials and manage the secrets other machines reach your daemon with.

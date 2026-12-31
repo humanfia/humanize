@@ -641,7 +641,7 @@ class TestThePrograms:
             {SDK: {PROGRAMS: _states(PACKED, version=PEP440)}},
             {
                 SDK: {PROGRAMS: _states(PACKED)},
-                f"hmz_cli-{PEP440}-py3-none-any.whl": {PROGRAMS: _states(PACKED)},
+                f"hmz-{PEP440}-py3-none-any.whl": {PROGRAMS: _states(PACKED)},
             },
             *(
                 {SDK: {PROGRAMS: _states(PACKED)}, package: {program: "a program"}}

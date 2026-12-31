@@ -19,11 +19,9 @@ if TYPE_CHECKING:
 #: What Humanize is installed as.
 PACKAGES = (
     "hmz",
-    "hmz-cli",
     "hmz-drivers",
     "hmz-flowrt",
     "hmz-sdk",
-    "hmz-tui",
     "hmz-web",
 )
 

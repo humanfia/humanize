@@ -25,13 +25,24 @@ classifiers = [
 ]
 dependencies = [
     "hmz-drivers",
-    "hmz-cli",
     # Beside the drivers, which import nothing of it: a daemon runs both on one Python.
     "hmz-flowrt",
+    "hmz-sdk",
+    "packaging>=26.2",
+    "pydantic>=2.13.5",
+    "pyfiglet>=1.0",
+    "pyte>=0.8.2",
+    "pyyaml>=6.0.3",
+    "rich>=15",
+    "semver>=3.0.4",
+    # Without `syntax`: some grammars of it have no wheel for musl on ARM64, where installing them
+    # would need a C compiler. The extra `tui` below brings them.
+    "textual>=8.2.8",
 ]
 
 [project.optional-dependencies]
-tui = ["hmz-tui"]
+# The highlighting of the text an environment's editor shows, and nothing else of the interface.
+tui = ["textual[syntax]>=8.2.8"]
 web = ["hmz-web"]
 dsh = ["hmz-drivers[dsh]"]
 kimi = ["hmz-drivers[kimi]"]
@@ -46,7 +57,7 @@ Source = "https://github.com/humanfia/humanize"
 Issues = "https://github.com/humanfia/humanize/issues"
 
 [project.scripts]
-# By way of `hmz` itself, which can say what is missing of the others.
+# By way of a module of its own, which can say what is missing of the others.
 hmz = "hmz.__main__:main"
 
 [build-system]

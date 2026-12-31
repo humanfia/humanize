@@ -1,4 +1,4 @@
-"""`hmz web`'s page on one daemon at a time: the daemon is the first part of every address.
+"""`hmz-web`'s page on one daemon at a time: the daemon is the first part of every address.
 
 `#/@<name>/<view>` is a view of that daemon, and an address naming none is of Local. Whatever
 the page asks of the daemon it is on goes over that daemon's own session, every link it draws
@@ -119,7 +119,7 @@ def test_another_daemon_is_switched_to_and_back(project: Path, engine: str) -> N
     wire = Wire()
     with served() as site, opened(site, engine=engine, routed=wire.routes) as page:
         kept(page, _OTHER)
-        # A workspace `other` knows of its own, as `hmz web` started there would offer it.
+        # A workspace `other` knows of its own, as `hmz-web` started there would offer it.
         page.evaluate(
             """async (at) => (await import('/api.js')).call(
                 'workspaces.add', { workspace: at }, { on: 'other' })""",

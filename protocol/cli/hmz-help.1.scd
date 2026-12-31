@@ -20,17 +20,14 @@ A meta command (see *hmz*(1)) that asks no controller and starts none; it takes
 no *-t*/*--target* and never exits 3.
 
 *hmz help* writes the help of *hmz*, as bare *hmz* and *hmz --help* do: its
-usage, what it is, every command with its summary under its group, the status
-of installed plugins/extras, global options, and exit statuses. The groups, in
-order, are:
+usage, what it is, every command with its summary under its group,
+global options, and exit statuses. The groups, in order, are:
 
-- *Meta and launcher*: *help*, *version*, *doctor*, *update*, *serve*, *service*
-- *Interactive frontends*: *tui*, *web*
-- *Control plane and connectors*: *ctl*, *connector*
+- *Meta and launcher*: *help*, *version*, *doctor*, *update*
+- *Interactive frontends*: *tui*
 - *Domain resources*: *run*, *chat*, *workspace*, *env*, *notice*, *ai*, *flow*,
   *driver*, *skill*, *backup*, *config*, *runtime*, *account*, *agent*,
   *secret*, *remote*
-- *Other commands*: any additional command registered via *hmz.commands*
 
 A group with no commands is omitted.
 
@@ -43,7 +40,7 @@ command under it in order, separated by a blank line, a line of hyphens, and a
 blank line.
 
 *hmz help completions* _SHELL_ writes a completion script for _SHELL_ (*bash*,
-*zsh* or *fish*), built from the currently registered commands. It completes
+*zsh* or *fish*), built from the commands of *hmz*. It completes
 command names, subcommands, options and their closed sets of values, and never
 invokes *hmz* during completion. Any other _SHELL_, none, or extra arguments
 are a usage error.
@@ -84,9 +81,6 @@ environment rules disable escapes.
 
 *2*
 	Usage error: invalid arguments, unknown command, or unsupported shell.
-
-*4*
-	The requested optional command's plugin is not installed.
 
 *130*
 	Interrupted.

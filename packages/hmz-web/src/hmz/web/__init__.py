@@ -39,25 +39,18 @@ __all__ = [
 ]
 
 
-def run(
-    argv: Sequence[str],
-    *,
-    prog: str = "hmz-web",
-    brings: Callable[[bool], object] | None = None,
-) -> int:
+def run(argv: Sequence[str]) -> int:
     """Runs the command line of `hmz-web`, as :func:`hmz.web.command.run` says.
 
     Args:
       argv: What followed the name of the program.
-      prog: What it was run as.
-      brings: What has the program of this machine's controller there before one is started.
 
     Returns:
       What it ends with.
     """
     from .command import run as runs
 
-    return runs(argv, prog=prog, brings=brings)
+    return runs(argv)
 
 
 #: The page a browser is opened on, which goes on to the address: the key is in a file only

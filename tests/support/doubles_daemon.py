@@ -19,6 +19,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from hmz.sdk._internal import where
+from hmz.sdk._internal.reach import daemon as daemon_bin
 from hmz.sdk._internal.reach import local
 from hmz.sdk._internal.rpc import PROTOCOL, Peer, hello
 from hmz.sdk._internal.rpc.pipe import SocketPipe
@@ -276,14 +277,16 @@ def serve_tcp(
     """Start a headless loopback daemon with a stand-in login shell under `under`."""
     return subprocess.Popen(
         [
-            sys.executable,
-            "-m",
-            "hmz",
+            str(daemon_bin.found()),
             "serve",
             "--listen",
             "tcp://127.0.0.1:0",
         ],
-        env={**env, "SHELL": login_shell(under / "login")},
+        env={
+            "HMZ_PYTHON_FOUND": sys.executable,
+            **env,
+            "SHELL": login_shell(under / "login"),
+        },
         stdout=subprocess.PIPE,
         stderr=stderr,
         text=True,

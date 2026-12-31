@@ -125,7 +125,7 @@ def pytest_collection_modifyitems(items):
     ("started", "given"),
     [
         (".", "tests/integration/test_core_ci_limited.py"),
-        ("packages/hmz-cli", "tests/unit"),
+        ("packages/hmz", "tests/unit"),
     ],
 )
 def test_a_pytest_and_its_workers_are_kept_off_the_runtime_directory(

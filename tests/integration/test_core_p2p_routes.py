@@ -53,11 +53,12 @@ def between(tmp_path: Path) -> Iterator[tuple[Between, str]]:
         there.mkdir()
         made.first.hmz("workspace", "add", str(there))
         secret = json.loads(made.first.hmz("secret", "create", "one", "--json"))
-        # The one that a command starts goes once nobody needs it: `hmz serve` starts its own.
-        made.first.hmz("ctl", "stop")
-        served = [sys.executable, "-m", "hmz", "serve", "--listen", "p2p"]
+        # The one that a command starts goes once nobody needs it: `serve` starts its own.
+        daemon = str(daemon_bin.found())
+        made.first.runs(daemon, "stop")
+        served = [daemon, "serve", "--listen", "p2p"]
         made.runs(made.first, *served)
-        until(lambda: made.recorded(made.first), "the daemon of `hmz serve`")
+        until(lambda: made.recorded(made.first), "the daemon of `serve`")
         made.second.hmz("remote", "add", "far", "p2p", given=secret["secret"] + "\n")
         yield made, str(there)
     finally:
@@ -108,7 +109,7 @@ def test_the_terminal_interface_leaves_a_p2p_route_to_the_connector(
     fcntl.ioctl(there, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
 
     def attached() -> bool | None:
-        said = made.first.hmz("ctl", "runners", "--json")
+        said = made.first.hmz("remote", "runners", "--json")
         return True if workspace in said else None
 
     def reads() -> None:

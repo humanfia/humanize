@@ -2,7 +2,7 @@
 
 Each unit's `protocol/<unit>/effects.yaml` lists the environment variables that unit reads and sets,
 and the destinations it connects to. Read here against the sources of each program hmz ships --
-`hmz` (the daemon, the command line, the terminal interface, `hmz web`, the flow API, the
+`hmz` (the daemon, the command line, the terminal interface, `hmz-web`, the flow API, the
 SDK and the env driver API), `coganchor` and the desktop application: a `HUMANIZE_*`, `HMZ_*`
 or `COGANCHOR_*` name a program's code spells is one its units' `env` lists, and one an `env`
 lists is one some code spells; a host an `http://` or `https://` literal of the code names is
@@ -49,8 +49,8 @@ PROGRAMS = {
         "coganchor",
     ),
     ROOT / "packages" / "hmz-connector" / "src": ("connector",),
-    ROOT / "packages" / "hmz-cli" / "src" / "hmz": ("cli", "daemon", "connector"),
-    ROOT / "packages" / "hmz-tui" / "src" / "hmz": (
+    ROOT / "packages" / "hmz" / "src" / "hmz" / "cli": ("cli", "daemon", "connector"),
+    ROOT / "packages" / "hmz" / "src" / "hmz" / "tui": (
         "tui",
         "web",
         "daemon",

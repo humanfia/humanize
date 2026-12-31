@@ -1,5 +1,5 @@
 // The workspaces of this machine, as the page offers them: every one an epic ran in, set up or
-// opened here, the one `hmz web` was started in first. Picking one is picking where an epic
+// opened here, the one `hmz-web` was started in first. Picking one is picking where an epic
 // runs, whose flows are on offer, and whose settings are read. A directory can go while the
 // page is open: the daemon looks on every `workspaces.list` (`there`), and nothing here offers,
 // or opens on, one that went.
@@ -20,7 +20,7 @@ const FRESH = 5000
 // Another daemon's workspaces are others.
 onDaemon(() => (known = null))
 
-/** Where `hmz web` started, as `here` offers it first: a workspace of Local's, none elsewhere. */
+/** Where `hmz-web` started, as `here` offers it first: a workspace of Local's, none elsewhere. */
 export async function mine() {
   const here = daemon() === 'local' ? await started() : ''
   return here ? { here } : {}
@@ -49,7 +49,7 @@ export function missing(path, answer) {
 }
 
 /**
- * The workspace an answer of `workspaces.list` offers first: where `hmz web` started, on Local,
+ * The workspace an answer of `workspaces.list` offers first: where `hmz-web` started, on Local,
  * while that directory is there; else the first listed that is there -- one going, then the one
  * worked in last; else the user's home, `~` as the daemon expands it. Never one that is gone.
  */
@@ -153,7 +153,7 @@ export function nameOf(path) {
  * `hosted`, it has no button of its own: the folders are rows of another's menu, a chip that
  * names more than the folder (chips/environment.js), which `bind`s itself to them.
  *
- * @param {string | null} chosen The workspace chosen to begin with, "" for where `hmz web`
+ * @param {string | null} chosen The workspace chosen to begin with, "" for where `hmz-web`
  *   started, or null for no workspace.
  * @param {(path: string | null) => void} changed Told the workspace picked, null for none.
  * @param {{ none?: boolean, plain?: boolean, hosted?: boolean, went?: (gone: boolean) => void }} [offers]
@@ -197,7 +197,7 @@ export function workspacePicker(chosen, changed, { none = false, plain = false, 
   /** The folder chosen as it is said: its name, and what is said where it is pointed at. */
   const now = () => ({
     path,
-    // Not read yet, where it is opened on wherever `hmz web` started: said as the button says it until then.
+    // Not read yet, where it is opened on wherever `hmz-web` started: said as the button says it until then.
     name: path === null ? NONE : path === '' ? '…' : lost ? t('{name} (missing)', { name: nameOf(path) }) : nameOf(path),
     tip: path === null ? NOWHERE : lost ? t('This folder is no longer on this machine: {path}', { path }) : path,
     lost,

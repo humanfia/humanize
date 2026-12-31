@@ -238,7 +238,7 @@ Your output will vary and may take one to three rounds. Pass `-p rounds=5` to al
 
 ## 8. Read the run in the app
 
-Open Humanize Desktop or run `hmz web`, then select the recorded epic under your project in the sidebar. The graph shows both roles and the handovers between them.
+Open Humanize Desktop or run `hmz-web`, then select the recorded epic under your project in the sidebar. The graph shows both roles and the handovers between them.
 
 ![Humanize Desktop on the finished epic: the actor with one session of two turns, the reviewer with two sessions, and arrows counting the handovers between them](/shots/tutorials-review-loop-epic.svg)
 

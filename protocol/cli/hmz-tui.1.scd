@@ -15,11 +15,6 @@ process, attached to the workspace *-w*/*--workspace* (the current directory by
 default) on the controller *-t*/*--target* (*local* by default, starting the
 local controller where none runs). It starts no epic on its own.
 
-*hmz tui* is provided by the *hmz-tui* package (installed via the *tui* extra).
-Where *hmz-tui* is not installed, *hmz tui* writes an actionable install hint
-(such as *uv tool install 'hmz[tui]'*) to standard error and exits 4 before
-contacting any controller.
-
 # OPTIONS
 
 *-t*, *--target* _NAME_
@@ -51,10 +46,8 @@ contacting any controller.
 	Usage error.
 
 *3*
-	The target controller could not be reached or started.
-
-*4*
-	The *hmz-tui* package is not installed.
+	The target controller could not be reached or started, as where there is no
+	*hmz-daemon* of this release and it could not be fetched.
 
 *130*
 	Interrupted.

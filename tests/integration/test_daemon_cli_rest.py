@@ -1,4 +1,4 @@
-"""Three forms of `hmz`, asked of a real daemon: two of `--target`, and an epic without a task."""
+"""Two forms of `hmz`, asked of a real daemon: a target of the registry, and no task."""
 
 from __future__ import annotations
 
@@ -41,18 +41,6 @@ def test_a_target_given_to_a_command_on_the_registry_changes_nothing(
     listed = _json(capsys, "remote", "list")
     assert "box" in json.dumps(listed)
     assert _json(capsys, "remote", "list", "-t", "nosuch") == listed
-
-
-@pytest.mark.usefixtures("workspace")
-def test_another_controller_named_to_the_web_interface_is_refused(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """REQ-CLI-014: `hmz web -t` serves this machine's controller alone."""
-    served: list[object] = []
-    monkeypatch.setattr("hmz.web.serve", lambda **_: served.append(None))  # pyright: ignore[reportUnknownLambdaType, reportUnknownArgumentType]
-    assert cli.main(["web", "--no-open", "-t", "nosuch"]) == 1
-    assert "nosuch" in capsys.readouterr().err
-    assert not served
 
 
 @pytest.mark.usefixtures("workspace")
