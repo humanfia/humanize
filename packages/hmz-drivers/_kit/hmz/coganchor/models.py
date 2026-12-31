@@ -304,6 +304,8 @@ def _asking(
     Raises:
       ValueError: If that backend has no account of that name.
     """
+    from hmz.coganchor.owned import unsessioned
+
     held = providers.find(profile.name, provider) if provider else None
     if provider and held is None:
         raise ValueError(f"{profile.name} has no account called {provider}")
@@ -320,10 +322,15 @@ def _asking(
         # machine's PATH does not name is still a backend to ask.
         command = profile.name
         argv = [elsewhere(command) or command, *args]
+        if (start := unsessioned(held)) is not None:
+            # By name, for whoever starts it here to find, under the account it is told of.
+            argv = launch.Launch([command, *args], owned=start)
+        elif held is not None:
+            argv = providers.command(held, argv)
         # Under the provider's own credential paths, which is the whole of what makes the
         # answer that account's rather than this machine's.
         done = (runs or launch.run)(
-            providers.command(held, argv) if held is not None else argv,
+            argv,
             input=said,
             capture_output=True,
             text=True,

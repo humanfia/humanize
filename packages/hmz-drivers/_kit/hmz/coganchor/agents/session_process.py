@@ -23,9 +23,10 @@ from typing import (
 )
 
 from hmz.coganchor.launch import Carried, feeds, popen
+from hmz.coganchor.owned import Housed, Process
 
 from . import stderr
-from .background import BackgroundWait
+from .background import _CUT_TEARDOWN_SECONDS, BackgroundWait
 from .event import BetweenTurns, Event, Failed, Usage, say
 from .metering import statement, states_cost
 from .session import SessionBase, _ended
@@ -142,13 +143,22 @@ def _let_go(
 
 
 @contextlib.contextmanager
-def _dropped(home: Home | None) -> Generator[None]:
+def _dropped(home: Home | Housed | None) -> Generator[None]:
     """Drops a process's virtual home once what it is held around is over, whichever way."""
     try:
         yield
     finally:
         if home is not None:
+            _drops(home)
+
+
+def _drops(home: Home | Housed) -> None:
+    """Drops a virtual home, one its owner will not close being the owner's to see to."""
+    if isinstance(home, Housed):
+        with contextlib.suppress(OSError):
             home.drop()
+    else:
+        home.drop()
 
 
 def _reaped(proc: subprocess.Popen[str]) -> None:
@@ -162,6 +172,11 @@ def _reaped(proc: subprocess.Popen[str]) -> None:
     Args:
       proc: The process to end, which may already have ended.
     """
+    if isinstance(proc, Process):
+        # Called by the collector, on any thread at all: the one that reads what the owner says
+        # may be it, and is then not to wait for an answer.
+        proc.forgets()
+        return
     with contextlib.suppress(OSError):
         proc.kill()
     with contextlib.suppress(OSError):
@@ -395,6 +410,13 @@ class CommandSessionBase(SessionBase):
                             and not self._agent.stopped
                         ):
                             BackgroundWait.await_process_group(self, pgid)
+                        if (
+                            status == 0
+                            and isinstance(proc, Process)
+                            and not self._cutting()
+                            and not self._agent.stopped
+                        ):
+                            BackgroundWait.await_tree(self, proc)
                 finally:
                     # However the turn is leaving, the reader having let go of it included:
                     # nothing of it is left running, and there is nothing left to cut off.
@@ -402,6 +424,8 @@ class CommandSessionBase(SessionBase):
                     _let_go(proc, pumps | fed, gone)
                     if pgid:
                         BackgroundWait.cleanup_process_group(pgid)
+                    if isinstance(proc, Process):
+                        proc.cleans(_CUT_TEARDOWN_SECONDS)
 
             stdout = "".join(out)
             if status != 0:
@@ -491,6 +515,8 @@ class StreamSessionBase(SessionBase):
         #: others is started again.
         self._unhoming: weakref.finalize[..., Any] | None = None
         self._housed: Home | None = None
+        #: The same, for one that the owner built.
+        self._lodging: Housed | None = None
         self._lodged: tuple[str, ...] | None = None
         #: Who is reading the process's complaints, so a failed turn can wait for the last.
         self._draining: threading.Thread | None = None
@@ -640,7 +666,7 @@ class StreamSessionBase(SessionBase):
                     complained = "".join(self._complaints)
                     self._shut()
                     raise Failed(status or 1, argv, said, complained)
-            if self._agent.anchor is not None:
+            if self._agent.works_afar:
                 # An anchored turn has to be over when it says it is: coganchor pushes what the
                 # agent wrote when the session ends, so a process held open past the turn would
                 # leave that turn's work still on this machine. The cost is that an anchored
@@ -766,6 +792,9 @@ class StreamSessionBase(SessionBase):
         with contextlib.suppress(OSError, ValueError):
             if proc.stdout is not None:
                 proc.stdout.close()
+        lodging, self._lodging = self._lodging, None
+        if lodging is not None:
+            _drops(lodging)
         if self._unhoming is not None:
             self._unhoming()
         self._housed = None
@@ -846,6 +875,10 @@ class StreamSessionBase(SessionBase):
         """
         if self._proc is not None and self._proc.poll() is None:
             return self._proc
+        if self._lodging is not None:
+            # One that ended by itself: what it wrote is the user's only once its home is closed,
+            # and the next is built from that.
+            _drops(self._lodging)
         where = self._workspace()
         # Which account this is being started as, read before the environment is built out of
         # it rather than after the process is up: a fallback landing in between would name the
@@ -876,15 +909,22 @@ class StreamSessionBase(SessionBase):
             )
         except BaseException:
             if home is not None:
-                home.drop()
+                _drops(home)
             raise
         # The session's turns run in it from here: what holds it holds the session.
         self._runs_in(argv)
         # Dropped with the process: as the session lets go of it, or as it is collected.
         if self._unhoming is not None:
             self._unhoming()
-        self._unhoming = None if home is None else weakref.finalize(self, home.drop)
-        self._housed = home
+        self._unhoming = (
+            None
+            if home is None
+            else weakref.finalize(
+                self, home.forgets if isinstance(home, Housed) else home.drop
+            )
+        )
+        owned = isinstance(home, Housed)
+        self._housed, self._lodging = (None, home) if owned else (home, None)
         self._lodged = (
             None if home is None else tuple(one.name for one in self._carrying())
         )
