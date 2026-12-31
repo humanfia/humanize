@@ -15,6 +15,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use nix::fcntl::AT_FDCWD;
+use nix::sys::stat::{FchmodatFlags, Mode, fchmodat};
 use tokio::runtime::Handle;
 
 use super::Rooms;
@@ -117,12 +119,21 @@ fn left(under: &Path, named: &str) -> Vec<Own> {
             continue;
         };
         let changed = seen.modified();
-        let is_old = changed.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > NEW));
-        if !is_old || seen.uid() != user {
+        // A CLI may have dated its own in a time to come.
+        let is_old = changed.is_ok_and(|at| at.elapsed().map_or(true, |age| age > NEW));
+        if !is_old || seen.uid() != user || !seen.is_dir() {
             continue;
         }
         let at = one.path();
-        if let Ok(Some(held)) = locked(&at) {
+        let held = locked(&at).or_else(|why| {
+            if why.kind() != io::ErrorKind::PermissionDenied {
+                return Err(why);
+            }
+            // Or have shut it to all.
+            fchmodat(AT_FDCWD, &at, Mode::S_IRWXU, FchmodatFlags::NoFollowSymlink)?;
+            locked(&at)
+        });
+        if let Ok(Some(held)) = held {
             found.push(Own { at, held });
         }
     }
@@ -280,16 +291,47 @@ mod tests {
             File::open(&one).unwrap().set_modified(old).unwrap();
             one
         };
+        let none = |at: &Path| {
+            let none = std::os::unix::fs::PermissionsExt::from_mode(0o0);
+            std::fs::set_permissions(at, none).unwrap();
+        };
         // Whose maker is gone, as is its lock; and one of a driver's engine, which locks none.
         let (ours, theirs) = (named(SCRATCH), named(NAMED));
+        // One that is shut itself, and one of a time to come.
+        let (closed, ahead) = (named(SCRATCH), named(SCRATCH));
+        let later = std::time::SystemTime::now() + NEW * 60;
+        File::open(&ahead).unwrap().set_modified(later).unwrap();
+        none(&closed);
+        // One that a session has is never taken, whatever its CLI made of it.
+        std::fs::create_dir(machine.path().join("other")).unwrap();
+        let living = Lodging::new(&machine.path().join("other"), &[]).unwrap();
+        let used = living.rooms.scratch.clone();
+        File::open(&used).unwrap().set_modified(later).unwrap();
+        none(&used);
+        // Nor is what is no directory made anything else.
+        let link = temporary.join(format!(
+            "{SCRATCH}{}",
+            &uuid::Uuid::new_v4().simple().to_string()[..LONG]
+        ));
+        let kept = machine.path().join("kept");
+        std::fs::create_dir(&kept).unwrap();
+        none(&kept);
+        symlink(&kept, &link).unwrap();
         let next = Lodging::new(machine.path(), &[]).unwrap();
         for _ in 0..500 {
-            if !ours.exists() {
+            if ![&ours, &closed, &ahead].iter().any(|one| one.exists()) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        assert!(!ours.exists() && theirs.exists());
+        for one in [&ours, &closed, &ahead] {
+            assert!(!one.exists(), "{}", one.display());
+        }
+        assert!(theirs.exists() && used.exists());
+        assert_eq!(kept.metadata().unwrap().mode() & 0o777, 0);
+        std::fs::remove_file(&link).unwrap();
+        living.leaves().await;
+        assert!(!used.exists());
         drop((
             next,
             Own {
