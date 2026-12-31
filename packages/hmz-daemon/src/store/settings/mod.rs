@@ -219,56 +219,34 @@ impl Alone {
     }
 }
 
-/// The machines a reading saves, by driver and name, under `machines` or, where that has none of
-/// the name, the earlier `runtimes`. Each has its `name`, and an `auto` that is true only where
-/// the file says `true` (`INV-DAEMON-004`).
+/// The machines a reading saves under `machines`, by driver and name. Each has its `name`, and an
+/// `auto` that is true only where the file says `true` (`INV-DAEMON-004`).
 pub fn effective_machines(held: &Value) -> BTreeMap<String, BTreeMap<String, Value>> {
-    let mut merged: BTreeMap<String, BTreeMap<String, Value>> = BTreeMap::new();
-    for section in ["runtimes", "machines"] {
-        for (driver, table) in held[section].as_object().into_iter().flatten() {
-            let Some(table) = table.as_object() else {
+    let mut found: BTreeMap<String, BTreeMap<String, Value>> = BTreeMap::new();
+    for (driver, table) in held["machines"].as_object().into_iter().flatten() {
+        let Some(table) = table.as_object() else {
+            continue;
+        };
+        let by_name = found.entry(driver.clone()).or_default();
+        for (name, entry) in table {
+            let Some(mut entry) = entry.as_object().cloned() else {
                 continue;
             };
-            let by_name = merged.entry(driver.clone()).or_default();
-            for (name, entry) in table {
-                let Some(mut entry) = entry.as_object().cloned() else {
-                    continue;
-                };
-                let auto = entry.get("auto") == Some(&Value::Bool(true));
-                entry.insert("name".into(), json!(name));
-                entry.insert("auto".into(), json!(auto));
-                by_name.insert(name.clone(), Value::Object(entry));
-            }
+            let auto = entry.get("auto") == Some(&Value::Bool(true));
+            entry.insert("name".into(), json!(name));
+            entry.insert("auto".into(), json!(auto));
+            by_name.insert(name.clone(), Value::Object(entry));
         }
     }
-    merged
+    found
 }
 
-/// Moves the earlier `runtimes` into `machines`, whose own entries stay, and answers the table.
-pub fn migrate_runtimes_to_machines(held: &mut Value) -> &mut Map<String, Value> {
+/// The table `machines` of a reading, to be changed.
+pub fn machines_mut(held: &mut Value) -> &mut Map<String, Value> {
     if !held.is_object() {
         *held = json!({});
     }
-    let root = held.as_object_mut().expect("made one");
-    let earlier = root.shift_remove("runtimes");
-    let machines = table(root, "machines");
-    for (driver, entries) in earlier
-        .as_ref()
-        .and_then(Value::as_object)
-        .into_iter()
-        .flatten()
-    {
-        let Some(entries) = entries.as_object() else {
-            continue;
-        };
-        let kept = table(machines, driver);
-        for (name, entry) in entries {
-            if entry.is_object() && !kept.contains_key(name) {
-                kept.insert(name.clone(), entry.clone());
-            }
-        }
-    }
-    machines
+    table(held.as_object_mut().expect("made one"), "machines")
 }
 
 /// The table under a key, made where there is none.

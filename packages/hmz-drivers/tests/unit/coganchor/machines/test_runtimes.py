@@ -92,7 +92,7 @@ def test_writing_replaces_what_was_there() -> None:
 
 
 def test_writing_keeps_every_other_setting() -> None:
-    settings.changes(lambda held: held.update(theme="dark", runtimes="junk"))
+    settings.changes(lambda held: held.update(theme="dark", machines="junk"))
 
     write(new(DOCKER, "box"))
 
@@ -129,7 +129,7 @@ def test_an_entry_written_before_reads_unchanged_whatever_its_driver() -> None:
         },
         "toy": {"t": {"key": "value"}},
     }
-    settings.changes(lambda held: held.update(runtimes=entries))
+    settings.changes(lambda held: held.update(machines=entries))
 
     gpu, box, toy = find(SSH, "gpu"), find(DOCKER, "box"), find("toy", "t")
 
@@ -143,7 +143,7 @@ def test_an_entry_written_before_reads_unchanged_whatever_its_driver() -> None:
     )
     assert toy is not None
     assert toy.settings() == {"key": "value", "name": "t"}
-    assert written()["runtimes"] == entries
+    assert written()["machines"] == entries
 
 
 @pytest.mark.parametrize(
@@ -161,7 +161,7 @@ def test_where_a_harness_ran_as_an_earlier_release_wrote_it_is_read_past(
 ) -> None:
     settings.changes(
         lambda held: held.update(
-            runtimes={"ssh": {"gpu": {"host": "h", "workdir": "/w", **before}}}
+            machines={"ssh": {"gpu": {"host": "h", "workdir": "/w", **before}}}
         )
     )
 
@@ -176,10 +176,40 @@ def test_where_a_harness_ran_as_an_earlier_release_wrote_it_is_read_past(
     }
 
 
+def test_the_table_of_earlier_releases_names_none_and_stays_as_it_is() -> None:
+    """settings.schema.json: a key it does not name is kept, and `runtimes` is one."""
+    earlier = """\
+[runtimes.ssh.lab]  # the lab
+host   = "lab.example"
+harness = "local"
+
+[runtimes.docker]
+box = { endpoint = "ssh:lab" } # there
+
+"""
+    at = settings.where()
+    at.parent.mkdir(parents=True, exist_ok=True)
+    at.write_text(f'{earlier}[machines.ssh.gpu]\nhost = "g"\n')
+
+    assert [one.name for one in runtimes()] == ["gpu"]
+    assert find(SSH, "lab") is None
+    assert not saved(DOCKER, "box")
+    assert not remove(SSH, "lab")
+    with pytest.raises(ValueError, match="ssh host 'lab' not found"):
+        daemon_of("ssh:lab")
+
+    add(ssh("lab", host="new"))
+    assert earlier in at.read_text()
+    assert find(SSH, "lab") == ssh("lab", host="new")
+    assert remove(SSH, "lab")
+    assert earlier in at.read_text()
+    assert find(SSH, "lab") is None
+
+
 def test_an_entry_that_does_not_read_is_saved_but_not_a_runtime() -> None:
     settings.changes(
         lambda held: held.update(
-            runtimes={
+            machines={
                 "ssh": {
                     "broken": {"workdir": "relative"},
                     "-bad": {"host": "h"},
@@ -395,7 +425,7 @@ def test_any_driver_found_is_imported_under_the_name_it_gave() -> None:
 
 def test_an_import_never_writes_over_one_that_says_not_how_it_was_made() -> None:
     settings.changes(
-        lambda held: held.update(runtimes={"ssh": {"a": {"host": "by-hand"}}})
+        lambda held: held.update(machines={"ssh": {"a": {"host": "by-hand"}}})
     )
 
     assert imports(SSH, offered("a"), update=True) == []
@@ -409,7 +439,7 @@ def test_one_found_under_no_name_at_all_is_passed_over() -> None:
 def test_a_daemon_on_an_ssh_host_ssh_would_read_as_a_flag_is_refused() -> None:
     settings.changes(
         lambda held: held.update(
-            runtimes={
+            machines={
                 "ssh": {
                     "bad": {"host": "-oProxyCommand=x"},
                     "opt": {"host": "h", "options": {"-o": "x"}},

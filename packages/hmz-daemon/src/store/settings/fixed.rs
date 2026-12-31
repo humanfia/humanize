@@ -61,14 +61,8 @@ fn mend(name: &str, entry: &mut Map<String, Value>, done: &mut Vec<String>) {
 
 /// Respells every environment a workspace kept before the file said how it spells one.
 fn respell(held: &mut Map<String, Value>) {
-    let tables: Vec<Value> = ["machines", "runtimes"]
-        .iter()
-        .filter_map(|one| held.get(*one).cloned())
-        .collect();
-    let saved = |driver: &str, name: &str| {
-        let mut tables = tables.iter();
-        is_name(name) && tables.any(|one| one[driver].get(name).is_some())
-    };
+    let machines = held.get("machines").cloned().unwrap_or_default();
+    let saved = |driver: &str, name: &str| is_name(name) && machines[driver].get(name).is_some();
     let workspaces = held.get_mut("workspaces").and_then(Value::as_object_mut);
     for (_, workspace) in workspaces.into_iter().flatten() {
         let flows = workspace.get_mut("flows").and_then(Value::as_object_mut);

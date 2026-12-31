@@ -67,8 +67,8 @@ fn only_what_a_change_empties_may_go() {
     }
 }
 
-/// REQ-DAEMON-007: what is fixed is said, a line each; and only a file that says it is spelled as
-/// one is now is taken to be, whatever else it says there.
+/// settings.schema.json (`clis`, `spelling`): what is fixed is said, a line each; and only a file
+/// that says it is spelled as one is now is taken to be, whatever else it says there.
 #[test]
 fn a_file_of_any_other_spelling_is_fixed() {
     let at = tempfile::tempdir().unwrap();

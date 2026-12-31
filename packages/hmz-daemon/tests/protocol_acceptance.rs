@@ -147,15 +147,15 @@ fn find_entry<'a>(arr: &'a Value, driver: &str, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("entry {driver}:{name} not found in {arr}"))
 }
 
-/// REQ-DAEMON-006, REQ-DAEMON-007, REQ-DAEMON-008, REQ-DAEMON-009, INV-DAEMON-004:
-/// Machines settings storage, `auto` false where it is left out, legacy runtimes migration & alias forwarding.
+/// REQ-DAEMON-006, REQ-DAEMON-008, REQ-DAEMON-009, INV-DAEMON-004:
+/// Machines settings storage, `auto` false where it is left out & alias forwarding.
 #[test]
-fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
+fn req_daemon_006_008_009_and_inv_daemon_004_machines_and_runtimes() {
     let env = IsolatedEnv::new();
     std::fs::create_dir_all(env.config.join("hmz")).unwrap();
     std::fs::write(
         env.settings_toml(),
-        "[runtimes.ssh.lab]\nhost = \"lab.example\"\n",
+        "[machines.ssh.lab]\nhost = \"lab.example\"\n",
     )
     .unwrap();
     env.env_driver("ssh");
@@ -164,7 +164,7 @@ fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
     let mut client = RpcClient::connect(&env.sock());
     assert!(client.hello().get("result").is_some());
 
-    // REQ-DAEMON-007: transparently read legacy runtimes
+    // INV-DAEMON-004: one saved without auto is answered with false
     let list = client.call("machines.list", json!({}));
     assert!(list.get("result").is_some(), "machines.list failed: {list}");
     let lab = find_entry(&list["result"]["machines"], "ssh", "lab");
@@ -185,13 +185,6 @@ fn req_daemon_006_to_009_and_inv_daemon_004_machines_and_runtimes() {
         let entry = find_entry(&res["result"]["machines"], "ssh", &mname);
         assert_eq!(entry["auto"].as_bool(), Some(false));
     }
-
-    // Legacy runtimes table auto-migrated away after write
-    let toml_text = std::fs::read_to_string(env.settings_toml()).unwrap();
-    assert!(
-        !toml_text.contains("[runtimes"),
-        "legacy runtimes key remained in settings.toml"
-    );
 
     // REQ-DAEMON-008: removing missing machine -> 404
     let rm = client.call(

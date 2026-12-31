@@ -21,20 +21,20 @@ use crate::home::{Home, ends, reads, says, soon};
 /// The machine `b` is there whoever opens it, and so are `c`, which is another, and `s`, whose
 /// directories are this machine's. `m` is brought up by its driver.
 const MACHINES: &str = r#"
-[runtimes.double.b.sandbox]
+[machines.double.b.sandbox]
 target = "ssh://box"
 managed = false
-[runtimes.double.c.sandbox]
+[machines.double.c.sandbox]
 target = "ssh://crate"
 managed = false
-[runtimes.double.s.sandbox]
+[machines.double.s.sandbox]
 target = "ssh://box"
 managed = false
 mirrored = true
-[runtimes.double.m.sandbox]
+[machines.double.m.sandbox]
 target = "ssh://box"
 path = ["/opt/bin"]
-[runtimes.double.e.sandbox]
+[machines.double.e.sandbox]
 target = "exec"
 "#;
 
@@ -550,8 +550,8 @@ async fn a_machine_lent_without_its_gpus_has_none() {
     let path = format!("{}:/usr/bin:/bin", bin.path().display());
     *double.path.lock().unwrap() = Some(path);
     let over: Arc<dyn Controller> = Arc::new(Over(double));
-    let none = "[runtimes.double.n.sandbox]\ntarget = \"ssh://box\"\nmanaged = false\n\
-                [runtimes.double.n.sandbox.resources]\ngpu_count = 0\n";
+    let none = "[machines.double.n.sandbox]\ntarget = \"ssh://box\"\nmanaged = false\n\
+                [machines.double.n.sandbox.resources]\ngpu_count = 0\n";
     let home = Home::with(&format!("{MACHINES}{none}"), Some(over));
 
     let all = home.envs.open(&home.spec("b")).await.unwrap();

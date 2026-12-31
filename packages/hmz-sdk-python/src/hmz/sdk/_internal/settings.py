@@ -3,7 +3,7 @@
 One file in Humanize's config directory, keyed by what each part of it is: what each workspace was
 set up to run, the handful of settings that are this machine's, the chains a failed turn falls
 back along (`fallbacks`), the CLIs somebody added by hand (`clis`) and the machines an
-environment may be put on (`runtimes`). One file rather than one per setting, because a person
+environment may be put on (`machines`). One file rather than one per setting, because a person
 reading what Humanize was told is reading one thing, and a file per part was a directory of
 them to find it in -- and because whoever writes one part has to leave every other part as it
 was, which is one lock and one file to keep it on.
@@ -41,7 +41,6 @@ __all__ = [
     "CLI_KEYS",
     "DEFAULT",
     "MACHINES",
-    "RUNTIMES",
     "SETTINGS",
     "SPELLED",
     "Switched",
@@ -84,9 +83,6 @@ CLI_KEYS = ("command", "hosts", "state")
 
 #: Where the machines are kept, by driver and then by name.
 MACHINES = "machines"
-
-#: Deprecated compatibility alias for :data:`MACHINES`.
-RUNTIMES = "runtimes"
 
 #: Where the file says how it spells an `-e`: :data:`hmz.model.machines.SPELLING`, once it
 #: does.
@@ -138,31 +134,26 @@ def read() -> dict[str, Any]:
 def machines_in(
     held: Mapping[str, Any] | None = None,
 ) -> dict[str, dict[str, dict[str, Any]]]:
-    """Saved machines by driver and name, reading `machines` with fallback to `runtimes`.
+    """The machines saved under `machines`, by driver and name.
 
-    An entry under `machines.<driver>.<name>` takes precedence over a legacy entry under
-    `runtimes.<driver>.<name>`. Each entry's `auto` field is normalized to `True` only when
-    explicitly boolean `True`, and `False` otherwise.
+    Each entry's `auto` field is normalized to `True` only when explicitly boolean `True`, and
+    `False` otherwise.
     """
-    source_doc = read() if held is None else held
-    merged: dict[str, dict[str, dict[str, Any]]] = {}
-    for section_key in (RUNTIMES, MACHINES):
-        section = source_doc.get(section_key)
-        if not isinstance(section, dict):
+    saved = (read() if held is None else held).get(MACHINES)
+    found: dict[str, dict[str, dict[str, Any]]] = {}
+    if not isinstance(saved, dict):
+        return found
+    for driver, table in cast("dict[Any, Any]", saved).items():
+        if not isinstance(table, dict):
             continue
-        for driver, table in cast("dict[Any, Any]", section).items():
-            if not isinstance(table, dict):
+        by_name = found.setdefault(str(driver), {})
+        for name, entry in cast("dict[Any, Any]", table).items():
+            if not isinstance(entry, dict):
                 continue
-            by_name = merged.setdefault(str(driver), {})
-            for name, entry in cast("dict[Any, Any]", table).items():
-                if not isinstance(entry, dict):
-                    continue
-                normalized = {
-                    str(k): v for k, v in cast("dict[Any, Any]", entry).items()
-                }
-                normalized["auto"] = normalized.get("auto") is True
-                by_name[str(name)] = normalized
-    return merged
+            normalized = {str(k): v for k, v in cast("dict[Any, Any]", entry).items()}
+            normalized["auto"] = normalized.get("auto") is True
+            by_name[str(name)] = normalized
+    return found
 
 
 class Switched(NamedTuple):
@@ -320,7 +311,7 @@ def _fixed(held: dict[str, Any]) -> list[str]:
     never fixed, and an entry whose command is not a non-empty list is left to be refused
     where it is read. And every `-e` a workspace kept before the file said how it spells one,
     with :data:`SPELLED` not :data:`hmz.model.machines.SPELLING`: respelled against the
-    runtimes this same reading holds. A write marks what it writes (:func:`changes`).
+    machines this same reading holds. A write marks what it writes (:func:`changes`).
 
     Args:
       held: The reading.
@@ -331,20 +322,12 @@ def _fixed(held: dict[str, Any]) -> list[str]:
     clis = held.get(CLIS)
     fixed = _mended(cast("dict[str, object]", clis)) if isinstance(clis, dict) else []
     if held.get(SPELLED) != SPELLING:
-        table_machines = held.get(MACHINES)
-        table_runtimes = held.get(RUNTIMES)
-        tables = [
-            cast("dict[str, object]", one)
-            for one in (table_machines, table_runtimes)
-            if isinstance(one, dict)
-        ]
+        machines = held.get(MACHINES)
+        table = cast("dict[str, object]", machines) if isinstance(machines, dict) else {}
 
         def saved(driver: str, name: str) -> bool:
-            called = named(name)
-            return any(
-                isinstance(kept := table.get(driver), dict) and called in kept
-                for table in tables
-            )
+            kept = table.get(driver)
+            return isinstance(kept, dict) and named(name) in kept
 
         for place in _mappings(held.get("workspaces")):
             for flow in _mappings(place.get("flows")):
@@ -410,13 +393,32 @@ def from_yaml(said: str) -> str:
         raise ValueError("YAML settings must be a mapping")  # noqa: TRY004 -- invalid document
     try:
         written = cast("dict[str, Any]", _tomlable(held))
+        _under_machines(written)
         # In the format a write writes, fixed as TOML holds it -- every key a string, as the
-        # runtimes are named -- and marked.
+        # machines are named -- and marked.
         _fixed(written)
         written[SPELLED] = SPELLING
         return tomlkit.dumps(written)
     except (TOMLKitError, TypeError, ValueError, RecursionError) as why:
         raise ValueError("YAML settings cannot be represented in TOML") from why
+
+
+def _under_machines(held: dict[str, Any]) -> None:
+    """Moves the machines a legacy document has under `runtimes` to :data:`MACHINES`.
+
+    The settings of now are read for none under `runtimes`. One that is there under
+    :data:`MACHINES` already stays as it is.
+    """
+    earlier, now = held.get("runtimes"), held.get(MACHINES, {})
+    if not isinstance(earlier, dict) or not isinstance(now, dict):
+        return
+    del held["runtimes"]
+    held[MACHINES] = now
+    machines = cast("dict[str, Any]", now)
+    for driver, table in cast("dict[str, Any]", earlier).items():
+        there = machines.setdefault(driver, table)
+        if isinstance(there, dict) and isinstance(table, dict):
+            machines[driver] = {**table, **there}
 
 
 def _tomlable(held: Any) -> Any:
