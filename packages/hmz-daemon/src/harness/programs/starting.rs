@@ -32,10 +32,12 @@ pub(super) struct Asked {
     pub home: Option<String>,
     pub answered: Vec<(String, String)>,
     pub callbacks: Option<bool>,
+    /// Whether it may be the CLI of its session, as one that is run to its end is not.
+    pub is_cli: bool,
 }
 
 macro_rules! asked {
-    ($($params:ident)*) => {$(
+    ($($params:ident $is_cli:literal)*) => {$(
         impl From<$params> for Asked {
             fn from(said: $params) -> Self {
                 Self {
@@ -48,13 +50,14 @@ macro_rules! asked {
                     home: said.home,
                     answered: said.answered.unwrap_or_default(),
                     callbacks: said.callbacks,
+                    is_cli: $is_cli,
                 }
             }
         }
     )*};
 }
 
-asked! { ProcessStartParams ProcessRunParams }
+asked! { ProcessStartParams true ProcessRunParams false }
 
 fn wrong(why: impl Into<String>) -> Fault {
     ErrorKind::InvalidParams.fault(why)

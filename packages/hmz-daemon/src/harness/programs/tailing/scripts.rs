@@ -59,7 +59,8 @@ exit 0
 );
 
 /// Of each file named, by its path, which file it is, and from the first offset to the second: a
-/// line `+` and those bytes, or a line `-` where it is not that file any more or not so long.
+/// line `+` and those bytes, or a line `-` where it is not that file any more or not so long. A
+/// BSD's `head` takes no count of 0.
 pub const READ: &str = concat!(
     home!(),
     r#"
@@ -67,7 +68,7 @@ while [ $# -ge 4 ]; do
   (
     into "$1" && {
       same && [ "$i" = "$2" ] && [ "$s" -ge "$4" ] && echo + &&
-        tail -c "+$(($3 + 1))" | head -c "$(($4 - $3))"
+        { [ "$3" -eq "$4" ] || tail -c "+$(($3 + 1))" | head -c "$(($4 - $3))"; }
     } < "$n"
   ) 2>/dev/null || echo -
   shift 4

@@ -117,7 +117,27 @@ fn what_the_controller_does_not_give_tells_nothing() {
         let marks = Marks::default();
         let ran = Ran::new(odd, ":");
         let mut tree = Tree::new(ran.pid(), "own");
-        assert!(!tree.learns(&marks), "{odd}");
-        assert_eq!(lock(&marks).len(), 0);
+        tree.learns(&marks);
+        assert_eq!(lock(&marks).len(), 0, "{odd}");
+    }
+}
+
+/// One whose environment is not to be read, as a program behind another that began with none, is
+/// not waited for longer than it could be on its way to being the program.
+#[tokio::test]
+async fn one_that_shows_no_environment_is_not_waited_for() {
+    let mut bare = Command::new("/bin/sleep");
+    let mut bare = bare.arg("60").env_clear().spawn().unwrap();
+    let mut own = Command::new("/bin/sleep");
+    let mut own = own.arg("60").env_clear().env("A", "b").spawn().unwrap();
+    for (one, within) in [(&bare, 1500), (&own, 300)] {
+        let tree = Arc::new(Mutex::new(Tree::new(one.id() as i32, "none")));
+        let since = Instant::now();
+        super::super::program::learns(&tree, Marks::default()).await;
+        assert!(since.elapsed() < Duration::from_millis(within), "{within}");
+    }
+    for one in [&mut bare, &mut own] {
+        one.kill().unwrap();
+        one.wait().unwrap();
     }
 }

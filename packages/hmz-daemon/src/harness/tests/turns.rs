@@ -454,6 +454,37 @@ async fn req_hrndrv_014_a_turn_is_interrupted() {
     assert_eq!(all.last().unwrap().0, "closed");
 }
 
+/// REQ-HRNDRV-060: what a program of its CLI calls back is of a turn from its start on, and that is
+/// over for it as soon as it is given up, before the driver says that it has stopped.
+#[tokio::test]
+async fn req_hrndrv_060_a_turn_that_is_given_up_is_over_for_what_it_calls_back() {
+    let bench = Bench::new();
+    let session = bench.session().await;
+    let stuck = does(json!([{"say": "at it"}, {"stuck": 1}]));
+    let taken = bench.takes(&session, asks(&stuck), "text").await;
+    let harnesses = bench.harnesses();
+    let (plugin, ..) = harnesses
+        .finds("double", Wanted::Known)
+        .await
+        .unwrap()
+        .unwrap();
+    let driving = harnesses.driving(&plugin).await.unwrap();
+    let asked = &bench.asked("double", "turn.start")[0];
+    let text = |name: &str| asked[name].as_str().unwrap().to_owned();
+    let route = driving.route(&text("session_id")).unwrap();
+    let turning = route.turning(&text("session_id")).unwrap();
+    assert_eq!(turning.turn_id, text("turn_id"));
+    assert!(!turning.over.is_cancelled());
+    assert!(route.turning("another").is_none());
+
+    session.interrupt();
+    waited("the turn being over", || turning.over.is_cancelled()).await;
+    assert!(!taken.is_finished());
+    // It is in flight until its driver answers, or is given up itself.
+    assert!(route.turning(&text("session_id")).is_some());
+    taken.abort();
+}
+
 /// Who holds back what a turn is told besides its prompt until it is let go.
 #[derive(Default)]
 struct Holds {

@@ -36,9 +36,9 @@ pub(super) const GRACE: Duration = Duration::from_secs(5);
 const AGAIN: Duration = Duration::from_millis(20);
 /// How long what was killed is waited for before that is said to have failed.
 const KILLED: Duration = Duration::from_secs(20);
-/// How many times a program that was just started is asked for what tells its processes: a Mac never
-/// says it of a program that comes with the system.
-const LEARNING: usize = if cfg!(target_os = "macos") { 10 } else { 100 };
+/// How long a program that was just started is asked for what tells its processes: a Mac never says
+/// it of a program that comes with the system.
+const LEARNING: Duration = Duration::from_millis(if cfg!(target_os = "macos") { 200 } else { 500 });
 
 /// What is typed at a program: some bytes, whether its input then ends, and whom to answer.
 type Typed = (Vec<u8>, bool, Option<Call>);
@@ -63,7 +63,7 @@ pub(super) struct Program {
     /// Whether its end was told and taken: it is known from then on only to be asked about.
     told: AtomicBool,
     tasks: Tasks,
-    attending: Attending,
+    attending: Arc<Attending>,
 }
 
 impl Program {
@@ -87,19 +87,15 @@ impl Program {
             stopped: watch::Sender::new(None),
             told: AtomicBool::new(false),
             tasks,
-            attending,
+            attending: Arc::new(attending),
         }
     }
 
     /// Has what tells its processes be known, which only the program itself says, just as it was
     /// started: it may say anything later.
     pub async fn learns(&self, marks: Marks) {
-        for _ in 0..LEARNING {
-            let marks = marks.clone();
-            if self.looks(move |tree| tree.learns(&marks)).await != Some(false) {
-                return;
-            }
-            tokio::time::sleep(AGAIN).await;
+        if let Some(tree) = &self.tree {
+            learns(tree, marks).await;
         }
     }
 
@@ -140,7 +136,11 @@ impl Program {
         }
         let _all = budget.acquire_many(UNACKNOWLEDGED as u32).await;
         let (code, signal) = ended(self.running.wait().await);
-        self.attending.ends().await;
+        // What is not here by then still comes.
+        tokio::select! {
+            () = self.attending.ends(&self.tasks) => {}
+            () = self.attending.given_up() => {}
+        }
         let exited = ProcessExitedParams {
             process: self.id.clone(),
             code,
@@ -173,6 +173,7 @@ impl Program {
                 None => std::future::pending().await,
             }
         };
+        tokio::pin!(over, given_up);
         let timed_out = tokio::select! {
             fits = reads() => {
                 if !fits {
@@ -182,8 +183,8 @@ impl Program {
                 }
                 false
             }
-            () = over => true,
-            () = given_up => {
+            () = &mut over => true,
+            () = &mut given_up => {
                 self.stops(GRACE).await?;
                 return Err(Fault::cancelled());
             }
@@ -198,7 +199,16 @@ impl Program {
             }
         }
         let (code, signal) = ended(self.running.wait().await);
-        self.attending.ends().await;
+        // It may have been the CLI, whose log its driver reads next. One whose time is over, or whom
+        // nobody waits for, does not wait for that either, and it comes all the same.
+        self.attending.ending(&self.tasks);
+        if !timed_out {
+            tokio::select! {
+                () = self.attending.ends(&self.tasks) => {}
+                () = &mut over => {}
+                () = &mut given_up => return Err(Fault::cancelled()),
+            }
+        }
         let [out, err] = said.map(|one| STANDARD.encode(one));
         Ok(ProcessRunResult {
             code,
@@ -246,14 +256,11 @@ impl Program {
         Ok(())
     }
 
-    /// Asks something of its processes, which reads files of the system's.
     async fn looks<T: Send + 'static>(
         &self,
         asks: impl FnOnce(&mut Tree) -> T + Send + 'static,
     ) -> Option<T> {
-        let tree = self.tree.clone()?;
-        let looks = tokio::task::spawn_blocking(move || asks(&mut lock(&tree)));
-        looks.await.ok()
+        looks(self.tree.as_ref()?, asks).await
     }
 
     pub async fn looked(&self) -> ProcessLookResult {
@@ -267,8 +274,7 @@ impl Program {
             });
             of.collect()
         });
-        let answered = self.attending.answered.as_ref();
-        let waiting = answered.and_then(|one| one.waiting().try_into().ok());
+        let waiting = self.attending.waiting().try_into();
         ProcessLookResult {
             running: self.running.status().is_none(),
             waiting: waiting.unwrap_or_default(),
@@ -294,9 +300,9 @@ impl Program {
             // Whether or not whoever asked still waits.
             self.tasks.runs(async move {
                 let how = me.ends().await;
+                // Its driver may be gone, and nobody else see to that; or start the next at once.
+                me.attending.ending(&me.tasks);
                 me.stopped.send_replace(Some(how));
-                // Its driver may be gone, and nobody else see to that.
-                me.attending.ends().await;
             });
         }
         let mut stopped = self.stopped.subscribe();
@@ -381,6 +387,30 @@ impl Program {
         ended
             .await
             .map_err(|_| "its end was not told of".to_owned())
+    }
+}
+
+/// Asks something of the processes of a program, which reads files of the system's.
+async fn looks<T: Send + 'static>(
+    tree: &Arc<Mutex<Tree>>,
+    asks: impl FnOnce(&mut Tree) -> T + Send + 'static,
+) -> Option<T> {
+    let tree = tree.clone();
+    let looks = tokio::task::spawn_blocking(move || asks(&mut lock(&tree)));
+    looks.await.ok()
+}
+
+/// Asks a program that was just started for what tells its processes, for as long as it may be on
+/// its way to being that program.
+pub(super) async fn learns(tree: &Arc<Mutex<Tree>>, marks: Marks) {
+    let until = Instant::now() + LEARNING;
+    loop {
+        let marks = marks.clone();
+        let learns = looks(tree, move |tree| tree.learns(&marks)).await;
+        if learns != Some(false) || Instant::now() > until {
+            return;
+        }
+        tokio::time::sleep(AGAIN).await;
     }
 }
 

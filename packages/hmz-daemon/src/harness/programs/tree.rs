@@ -96,9 +96,16 @@ impl Tree {
         let Some(root) = root.filter(|root| Some(whom(**root)) == self.root) else {
             return true;
         };
-        let Some(value) = said(root.pid).filter(|one| is_given(one)) else {
-            return false;
+        let environ = match environ(root.pid) {
+            Ok(environ) => environ,
+            Err(Hidden::Yet) => return false,
+            Err(Hidden::Always) => return true,
         };
+        let value = value(&environ);
+        if !is_given(&value) {
+            // One that is not the program yet has what whoever starts it has.
+            return self::environ(root.ppid).ok().as_ref() != Some(&environ);
+        }
         let mut above = HashSet::new();
         let mut at = root.ppid;
         while let Some(one) = by_pid.get(&at).filter(|one| above.insert(whom(**one))) {
@@ -239,20 +246,28 @@ fn holds(environ: &[u8], mark: &str) -> bool {
     held.any(|one| one.starts_with(mark.as_bytes()))
 }
 
-/// The environment a process was started with, empty for another user's, or None where that is not
-/// to be told: one that is just becoming another program shows none.
+/// Why the environment of a process is not to be told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hidden {
+    /// It shows none now, as one that is just becoming another program does.
+    Yet,
+    /// It is another user's, which it was started as, or became by a program that makes it so.
+    Always,
+}
+
+/// The environment a process was started with.
 #[cfg(target_os = "linux")]
-fn environ(pid: i32) -> Option<Vec<u8>> {
+fn environ(pid: i32) -> Result<Vec<u8>, Hidden> {
     match std::fs::read(format!("/proc/{pid}/environ")) {
-        Ok(held) => (!held.is_empty()).then_some(held),
-        // Another user's, which it was started as, or became by a program that makes it so.
-        Err(why) => (why.kind() == std::io::ErrorKind::PermissionDenied).then(Vec::new),
+        Ok(held) if !held.is_empty() => Ok(held),
+        Err(why) if why.kind() == std::io::ErrorKind::PermissionDenied => Err(Hidden::Always),
+        _ => Err(Hidden::Yet),
     }
 }
 
 /// The same on a Mac, which shows none either of a program that comes with the system.
 #[cfg(target_os = "macos")]
-fn environ(pid: i32) -> Option<Vec<u8>> {
+fn environ(pid: i32) -> Result<Vec<u8>, Hidden> {
     let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size: libc::size_t = 0;
     let mut asks = |into: *mut libc::c_void, size: &mut libc::size_t| {
@@ -263,12 +278,12 @@ fn environ(pid: i32) -> Option<Vec<u8>> {
         };
         (got == 0).then_some(())
     };
-    asks(std::ptr::null_mut(), &mut size)?;
+    asks(std::ptr::null_mut(), &mut size).ok_or(Hidden::Yet)?;
     let mut held = vec![0_u8; size];
-    asks(held.as_mut_ptr().cast(), &mut size)?;
+    asks(held.as_mut_ptr().cast(), &mut size).ok_or(Hidden::Yet)?;
     held.truncate(size);
-    let environ = after_arguments(&held).filter(|one| !one.is_empty())?;
-    Some(environ.to_vec())
+    let environ = after_arguments(&held).filter(|one| !one.is_empty());
+    environ.map(<[u8]>::to_vec).ok_or(Hidden::Yet)
 }
 
 /// The environment in what a Mac says a process was started with: how many arguments it has, the
@@ -286,17 +301,21 @@ fn after_arguments(held: &[u8]) -> Option<&[u8]> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn environ(_: i32) -> Option<Vec<u8>> {
-    Some(Vec::new())
+fn environ(_: i32) -> Result<Vec<u8>, Hidden> {
+    Err(Hidden::Always)
 }
 
-/// What it has for a mark, "" for nothing, or None where that is not to be told.
-fn said(pid: i32) -> Option<String> {
-    let held = environ(pid)?;
+/// What an environment has for a mark, "" for nothing.
+fn value(environ: &[u8]) -> String {
     let name = format!("{}=", super::MARK);
-    let mut held = held.split(|one| *one == 0);
+    let mut held = environ.split(|one| *one == 0);
     let value = held.find_map(|one| one.strip_prefix(name.as_bytes()));
-    Some(String::from_utf8_lossy(value.unwrap_or_default()).into_owned())
+    String::from_utf8_lossy(value.unwrap_or_default()).into_owned()
+}
+
+/// What a process has for a mark, or None where that is not to be told.
+fn said(pid: i32) -> Option<String> {
+    environ(pid).ok().map(|environ| value(&environ))
 }
 
 /// Whether that is what the controller gives: `<token>:<socket>`.
@@ -308,7 +327,12 @@ fn is_given(mark: &str) -> bool {
 
 /// Whether what it was started with holds a mark, or None where that is not to be told.
 fn marks(pid: i32, mark: &str) -> Option<bool> {
-    environ(pid).map(|held| holds(&held, mark))
+    match environ(pid) {
+        Ok(environ) => Some(holds(&environ, mark)),
+        Err(Hidden::Yet) => None,
+        // Nor will it ever be.
+        Err(Hidden::Always) => Some(false),
+    }
 }
 
 #[cfg(test)]

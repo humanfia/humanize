@@ -42,7 +42,7 @@ impl Side {
     }
 
     /// Has a turn be in flight, and answers what gives it up.
-    fn turns(&self, id: &str) -> CancellationToken {
+    pub fn turns(&self, id: &str) -> CancellationToken {
         let over = CancellationToken::new();
         *lock(&self.turning) = Some(Turning {
             turn_id: id.to_owned(),
@@ -304,18 +304,45 @@ async fn a_hook_that_cannot_be_read_lets_nothing_through() {
     let (_, to) = started(&pair, "one").await;
     let other = json!({"hook_event_name": "Stop"}).to_string();
     assert_eq!(says(&pair, &to, "hook", &other).await.unwrap(), json!({}));
-    let text = json!({
-        "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": "rm -rf build",
-    });
     let unnamed = json!({"hook_event_name": "PreToolUse", "tool_input": {}});
     let no_moment = json!({"tool_name": ["Bash"], "tool_input": {}});
-    let odd = [text, unnamed, no_moment].map(|one| one.to_string());
+    let odd = [unnamed, no_moment].map(|one| one.to_string());
     let odd = odd.iter().map(String::as_str);
     for line in odd.chain(["{", "[]", "", "nothing"]) {
         let said = says(&pair, &to, "hook", line).await.unwrap();
         assert!(denied(&said).is_some(), "{line}: {said}");
     }
     assert_eq!(side.asked(), Vec::<Value>::new());
+}
+
+/// REQ-HRNDRV-059: a tool may take something other than a table, which the hook is asked about all
+/// the same, and told of.
+#[tokio::test]
+async fn req_hrndrv_059_a_hook_is_asked_whatever_its_tool_takes() {
+    let side = Arc::new(Side::in_turn());
+    let pair = pair(json!({}), &[("one", &side)], echoes);
+    let (_, to) = started(&pair, "one").await;
+    for (tool, input) in [
+        ("Read", json!("a line")),
+        ("Read", json!([1, {"a": 2}])),
+        ("Read", json!(false)),
+        ("Bash", json!("rm -rf build")),
+        ("Read", json!(null)),
+    ] {
+        let asked = json!({
+            "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": input,
+        });
+        let said = says(&pair, &to, "hook", &asked.to_string()).await.unwrap();
+        assert_eq!(denied(&said).is_some(), tool == "Bash", "{said}");
+    }
+    let want = [
+        json!(["Read", {"about": "a line"}]),
+        json!(["Read", {"about": [1, {"a": 2}]}]),
+        json!(["Read", {"about": false}]),
+        json!(["Bash", {"about": "rm -rf build"}]),
+        json!(["Read", {}]),
+    ];
+    assert_eq!(side.asked(), want);
 }
 
 /// REQ-HRNDRV-059: what is called between two turns is a call of none, and refused.

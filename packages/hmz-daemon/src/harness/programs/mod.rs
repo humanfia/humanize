@@ -56,6 +56,8 @@ use attending::Attending;
 use homes::{Home, Use};
 use program::Program;
 use starting::Asked;
+#[cfg(test)]
+pub(super) use tailing::SAYS;
 use tree::Tree;
 
 /// The variable every program is told by, and all it starts: what a command under it reaches its
@@ -544,7 +546,7 @@ impl Programs {
         home: Option<Use>,
     ) -> Result<Composed, Fault> {
         let session = asked.session_id.clone();
-        let calls = asked.callbacks != Some(false);
+        let has = (asked.callbacks != Some(false), asked.is_cli);
         let id = name();
         let mark = format!("{}{id}:/dev/null", self.mark);
         let marked = mark.clone();
@@ -556,7 +558,7 @@ impl Programs {
         self.session().await?;
         let attending = match (session, attended) {
             (Some(session), Some(profile)) => {
-                self.attends(&session, calls, &profile, &mut taking).await?
+                self.attends(&session, has, &profile, &mut taking).await?
             }
             _ => Attending::default(),
         };
@@ -602,7 +604,10 @@ impl Programs {
             return Err(ErrorKind::HarnessUnrecoverable.fault(why));
         }
         let tasks = self.tasks.clone();
-        let marks = attending.answered.is_some().then(|| self.marks.clone());
+        // Bubblewrap is what is seen of one it holds, and all of that runs under it to the end: it
+        // has processes of its own numbers.
+        let is_told = attending.answers() && turn.backend != "bwrap";
+        let marks = is_told.then(|| self.marks.clone());
         let tree = pid.map(|pid| Tree::new(pid, &mark));
         let program = Arc::new(Program::new(id, running, tree, tasks, attending));
         if let Some(home) = home {
