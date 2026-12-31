@@ -1209,8 +1209,9 @@ class Uv:
         # Of the Python of a test, which may have none.
         (python / "pip.py").touch()
         return {
-            "env": {**self.env, "PYTHONPATH": str(python)},
-            "before": f"import sys; sys.executable = {str(python / 'python')!r}",
+            "env": self.env,
+            "before": f"import sys; sys.path.insert(0, {str(python)!r}); "
+            f"sys.executable = {str(python / 'python')!r}",
         }
 
     def runs(self) -> list[list[Any]]:
@@ -1328,8 +1329,8 @@ def test_where_there_is_uv_no_pip_mends_what_it_fails_at(toy: Toy, uv: Uv) -> No
     at = uv.bin.parent / "python"
     at.mkdir()
     (at / "pip.py").write_text("raise SystemExit('asked')\n")
-    env = {**uv.env, "PYTHONPATH": str(at), "UV_FAILS": "1"}
-    with toy.owner(env=env) as owner:
+    before = f"import sys; sys.path.insert(0, {str(at)!r})"
+    with toy.owner(env={**uv.env, "UV_FAILS": "1"}, before=before) as owner:
         said = owner.refused("driver.prepare").message
     assert said == "uv could not install what toy depends on: error: no such package"
 
