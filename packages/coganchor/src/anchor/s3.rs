@@ -28,8 +28,8 @@ use std::time::{Duration, UNIX_EPOCH};
 use bytes::Bytes;
 use futures_util::StreamExt;
 use nix::errno::Errno;
-use nix::fcntl::{AtFlags, openat};
-use nix::sys::stat::{FchmodatFlags, Mode, fchmodat, fstatat};
+use nix::fcntl::{AtFlags, OFlag, openat};
+use nix::sys::stat::{FchmodatFlags, Mode, fchmodat, fstat, fstatat};
 use nix::unistd::{UnlinkatFlags, unlinkat};
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use s3s::dto::*;
@@ -319,7 +319,7 @@ fn asked_mtime(meta: Option<&Metadata>) -> S3Result<Option<i64>> {
 }
 
 /// The file a [`Last::Referent`] walk reached (a link followed inside its export), else
-/// `NoSuchKey`.
+/// `NoSuchKey`. Opened where it may be: a server that has it is then asked anew which it is.
 fn file_info(at: Result<Reached, RemoteError>) -> S3Result<Stat> {
     let at = at.map_err(refusal)?;
     let info = fstatat(&at.dir, at.name.as_os_str(), AtFlags::AT_SYMLINK_NOFOLLOW)
@@ -328,7 +328,13 @@ fn file_info(at: Result<Reached, RemoteError>) -> S3Result<Stat> {
     if info.is_dir() {
         return Err(failed(Errno::EISDIR, &at.real));
     }
-    Ok(info)
+    if !info.is_file() {
+        return Ok(info);
+    }
+    let flags = OFlag::O_RDONLY | OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK | OFlag::O_CLOEXEC;
+    let opened = openat(&at.dir, at.name.as_os_str(), flags, Mode::empty());
+    let now = opened.ok().and_then(|fd| fstat(&fd).ok()).map(Stat);
+    Ok(now.filter(Stat::is_file).unwrap_or(info))
 }
 
 /// Writes `body` to a fresh temporary beside `landing`, of what lands there with `mode`, the file

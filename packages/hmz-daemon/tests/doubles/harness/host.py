@@ -58,6 +58,8 @@ class Session:
     runs: tuple[bool, str] = (False, "")
     origin: Origin | None = None
     carries: dict[str, Any] | None = None
+    #: Where its owner starts its CLI, where that does.
+    given: dict[str, Any] | None = None
 
     @property
     def regains(self) -> bool:
@@ -165,13 +167,19 @@ class Host:
         try:
             match method, session:
                 case "session.open", Session():
+                    session.given = params.get("runs")
                     self._opens(params, session)
                     yield
                     self._opened(params["session_id"], session)
                 case "session.move", Session():
-                    placement = params["placement"]
-                    runs, origin = self._moves(session, placement)
-                    yield
+                    placement, had = params["placement"], session.given
+                    session.given = params.get("runs")
+                    try:
+                        runs, origin = self._moves(session, placement)
+                        yield
+                    except RefusedError:
+                        session.given = had
+                        raise
                     if origin is not None or not self._stays(session, placement):
                         session.conversation = Conversation()
                         session.origin = origin
@@ -315,6 +323,10 @@ class Host:
         self, session: Session, to: dict[str, Any], was: tuple[bool, str] | None
     ) -> tuple[bool, str]:
         """Where its harness runs in a placement, where that may be: as it did, once it has."""
+        if (given := session.given) is not None:
+            # Its owner starts its CLI, and has seen to all else.
+            where = given["where"]
+            return where == "there", "apart" if where == "apart" else ""
         kind, on = _asks(to)
         if not self.works:
             if kind != "auto":

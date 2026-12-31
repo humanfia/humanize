@@ -343,7 +343,7 @@ async fn a_machine_is_reached_by_a_command() {
 async fn a_fence_holds_a_command_there() {
     let home = Home::real();
     let (session, anchor, real) = opened(&home, "work").await;
-    let held = able(&session, None, "auto").await.unwrap();
+    let held = able(&session, None, "auto", false).await.unwrap();
     assert_eq!((&held["fs"], &held["net"]), (&json!(true), &json!(true)));
     std::fs::write(format!("{real}/note"), "kept").unwrap();
     let fence = Fence {
