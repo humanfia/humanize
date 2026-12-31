@@ -489,12 +489,23 @@
 }
 
 .ch-ref {
+  display: flex;
   flex: 1 1 auto;
   color: var(--ink-2);
   font: var(--text-sm) var(--mono);
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ch-ref-line,
+.ch-ref-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ch-ref-name {
+  flex: none;
+  max-width: 100%;
 }
 
 .ch-diff {

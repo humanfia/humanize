@@ -44,6 +44,9 @@ struct Seen {
     objects: HashMap<(String, String), (Vec<u8>, String)>,
     uploads: HashMap<String, Vec<(i32, Vec<u8>)>>,
     parts: usize,
+    /// Whether it is a node of protocol 3.8.0, which refuses a newer client, and says nothing of
+    /// what a command's pipe took.
+    older: bool,
 }
 
 #[derive(Clone, Default)]
@@ -61,9 +64,20 @@ impl pb::node_server::Node for Fake {
         &self,
         request: Request<pb::HelloRequest>,
     ) -> Result<Response<pb::HelloReply>, Status> {
+        let theirs = request.into_inner().protocol;
+        let protocol = if self.0.lock().unwrap().older {
+            if !["3.7.0", "3.8.0"].contains(&theirs.as_str()) {
+                return Err(Status::failed_precondition(format!(
+                    "the target speaks protocol 3.8.0, this Humanize speaks {theirs}"
+                )));
+            }
+            "3.8.0"
+        } else {
+            coganchor::node::control::PROTOCOL
+        };
         Ok(Response::new(pb::HelloReply {
             version: "coganchor 0.0.0".into(),
-            protocol: request.into_inner().protocol,
+            protocol: protocol.into(),
             hostname: "far".into(),
             platform: "linux".into(),
             pid: 7,
@@ -237,14 +251,21 @@ impl pb::exec_server::Exec for Fake {
         if start.argv[0] == b"/no/such" {
             return Err(os_error(libc::ENOENT, "/no/such"));
         }
+        let older = self.0.lock().unwrap().older;
         let (tx, rx) = tokio::sync::mpsc::channel(16);
         tokio::spawn(async move {
+            let mut count = 0;
             let said: Vec<String> = start.argv.iter().map(|word| text(word)).collect();
             let _ = tx.send(output(2, said.join(" ").into_bytes())).await;
             while let Ok(Some(said)) = input.message().await {
                 let ending = match said.msg {
                     Some(pb::exec_in::Msg::Stdin(stdin)) => {
                         if !stdin.data.is_empty() {
+                            count += stdin.data.len() as u64;
+                            if !older {
+                                let taken = pb::exec_out::Msg::Taken(pb::ExecTaken { count });
+                                let _ = tx.send(Ok(pb::ExecOut { msg: Some(taken) })).await;
+                            }
                             let _ = tx.send(output(1, stdin.data.to_ascii_uppercase())).await;
                         }
                         stdin.eof.then_some(pb::exec_exited::How::ExitCode(0))
@@ -661,6 +682,42 @@ fn a_command_takes_stdin_and_ends() {
     assert_eq!(out, b"ABCDEF");
     assert_eq!(err, b"cat -");
     assert_eq!(done, Some(meta! {"exit_code" => 0}));
+}
+
+/// `ExecTaken`: what the command's pipe took so far, heard whether or not its output is.
+#[test]
+fn what_the_commands_pipe_took_is_heard() {
+    let (client, _) = fake();
+    client.start().unwrap();
+    let command = exec(&client, &["up"]);
+    assert_eq!(*command.taken.borrow(), 0);
+    command.send(Stream::Stdin, b"one").unwrap();
+    command.send(Stream::Stdin, b"three").unwrap();
+    let mut taken = command.taken.clone();
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap()
+        .block_on(taken.wait_for(|count| *count == 8))
+        .unwrap();
+    command.end(Stream::Stdin).unwrap();
+    assert_eq!(drain(&command.events).0, b"ONETHREE");
+}
+
+/// A node of 3.8.0, which has no `ExecTaken`, serves this client still: what it is sent counts as
+/// taken.
+#[test]
+fn an_older_node_that_never_says_what_was_taken_is_served_by() {
+    let (client, node) = fake();
+    node.0.lock().unwrap().older = true;
+    client.start().unwrap();
+    assert_eq!(client.info()["protocol"], "3.8.0");
+    let command = exec(&client, &["up"]);
+    assert_eq!(*command.taken.borrow(), u64::MAX);
+    command.send(Stream::Stdin, b"words").unwrap();
+    command.end(Stream::Stdin).unwrap();
+    let (out, _, result, _) = drain(&command.events);
+    assert_eq!(out, b"WORDS");
+    assert_eq!(result, Some(meta! {"exit_code" => 0}));
 }
 
 #[test]

@@ -1,13 +1,14 @@
 //! Pipes the app opens for the page: one carrier to one daemon per
-//! pipe, opened as its route says -- always the standard input and output of an `hmz connector
+//! pipe, opened as its route says -- always the standard input and output of an `hmz-connector
 //! stdio`, here, in WSL or over `ssh`, which for `tcp` and `p2p` is handed the
 //! daemon's secret first and holds the TLS itself -- and its bytes carried both ways unchanged
 //! and in order. The page opens, writes and closes one with `pipe_open`, `pipe_send` and
 //! `pipe_close`, answers what one asks with `pipe_answer`, and is told how it stands and what
 //! it carries by the events `pipe_state`, `pipe_data` and `pipe_closed`.
 
+pub mod place;
 mod route;
-mod stdio;
+pub mod stdio;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -21,8 +22,11 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::mpsc;
 
 use crate::lock;
+use crate::programs::{self, Machine, Release};
+use crate::shell_env::Env;
+use place::Place;
 use route::Route;
-use stdio::{Kids, Said};
+use stdio::{Kids, Reached, Said};
 
 /// A carrier: bytes both ways.
 pub trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
@@ -65,15 +69,12 @@ pub type Tell = Arc<dyn Fn(Event) + Send + Sync>;
 /// What opening a pipe needs of the app.
 #[derive(Clone, Default)]
 pub struct Context {
-    /// The app's version as PyPI has hmz's, None for a development build.
-    pub hmz: Option<String>,
-    /// The login shell's environment `unix`, `tcp` and `p2p` are run in, where an `hmz` is
-    /// found in it.
-    #[cfg(unix)]
-    pub local: Option<crate::shell_env::Env>,
-    /// The `hmz` in WSL `wsl`, `tcp` and `p2p` run, as the app chose it.
-    #[cfg(windows)]
-    pub wsl: Option<String>,
+    /// The app's version.
+    pub version: String,
+    /// Its release, None for a development build, and where the user goes on with what is there.
+    pub release: Option<Release>,
+    /// The login shell's environment.
+    pub env: Env,
 }
 
 /// An open pipe, as the page reaches it.
@@ -196,50 +197,6 @@ pub fn close_all() {
     pipes.take();
 }
 
-/// The PEP 440 version of the app's SemVer one, as PyPI has the same release: `0.5.0-rc.1` is
-/// `0.5.0rc1`. None for a development build's `0.0.0`, and for what is no release.
-pub fn pep440(semver: &str) -> Option<String> {
-    let semver = semver.split('+').next().unwrap_or_default();
-    let (release, pre) = match semver.split_once('-') {
-        Some((release, pre)) => (release, Some(pre)),
-        None => (semver, None),
-    };
-    let numbers: Vec<u64> = release
-        .split('.')
-        .map(|n| n.parse().ok())
-        .collect::<Option<_>>()?;
-    if numbers.len() != 3 || numbers == [0, 0, 0] {
-        return None;
-    }
-    let mut version = format!("{}.{}.{}", numbers[0], numbers[1], numbers[2]);
-    if let Some(pre) = pre {
-        let n = pre.trim_start_matches(|c: char| !c.is_ascii_digit());
-        let kind = match pre[..pre.len() - n.len()].trim_end_matches('.') {
-            "alpha" | "a" => "a",
-            "beta" | "b" => "b",
-            "rc" | "c" => "rc",
-            _ => return None,
-        };
-        let n: u64 = if n.is_empty() { 0 } else { n.parse().ok()? };
-        version.push_str(&format!("{kind}{n}"));
-    }
-    Some(version)
-}
-
-/// What to do about uv finding no hmz of `version`, where that is what it said: the app's update
-/// is out some minutes before the `hmz` of the same release is on PyPI.
-pub fn unpublished(version: &str, said: &str) -> Option<String> {
-    // uv may break its lines anywhere between two words.
-    let said: Vec<&str> = said.split_whitespace().collect();
-    said.join(" ")
-        .contains("there is no version of hmz")
-        .then(|| {
-            format!(
-                "uv finds no hmz {version}, which may not be on PyPI yet. Try again in a few minutes."
-            )
-        })
-}
-
 /// One pipe's carrier, from opening to closing.
 struct Carried {
     pipe: String,
@@ -351,8 +308,9 @@ impl Carried {
         }
     }
 
-    /// Opens the carrier: `hmz connector stdio`, told the route where it is `tcp`, `p2p`
-    /// or a socket of its own, and handed `secret` first.
+    /// Opens the carrier: `hmz-connector stdio`, told the route where it is `tcp`, `p2p`
+    /// or a socket of its own, and handed `secret` first. The programs of the app's release are
+    /// put where it runs first, where they are not there.
     async fn opened(
         &self,
         route: Route,
@@ -361,105 +319,105 @@ impl Carried {
         kids: &Arc<Kids>,
         said: &Said,
     ) -> Result<Stream, String> {
-        let secret = secret.as_deref();
-        match &route {
+        let routed = match route {
+            Route::Unix(Some(_)) | Route::Tcp(..) | Route::P2p => Some(self.route.clone()),
+            _ => None,
+        };
+        let (place, host) = match &route {
+            Route::Ssh(ssh) => (Place::Ssh(ssh.clone()), ssh.host.clone()),
             #[cfg(unix)]
             Route::Unix(_) | Route::Tcp(..) | Route::P2p => {
-                let env = context
-                    .local
-                    .as_ref()
-                    .ok_or("hmz is not installed on this machine.")?;
-                let routed = (route != Route::Unix(None)).then_some(self.route.as_str());
-                let mut command = stdio::local(env, crate::config::hmz().as_deref(), routed);
-                let kid = kids.spawn(&mut command)?;
-                stdio::carried(&kid, said, false, secret)
+                (Place::Here(context.env.clone()), "this machine".to_owned())
             }
             #[cfg(windows)]
-            Route::Wsl(distro) => {
-                // Local's `hmz`, as the app chose it, in the default distribution alone.
-                let hmz = context.wsl.as_deref().filter(|_| distro.is_none());
-                let kid = kids.spawn(&mut stdio::wsl(distro.as_deref(), hmz, None))?;
-                stdio::carried(&kid, said, true, None)
+            Route::Wsl(Some(distro)) => {
+                (Place::Wsl(Some(distro.clone())), format!("{distro} in WSL"))
             }
             #[cfg(windows)]
-            Route::Tcp(..) | Route::P2p => {
-                let hmz = context.wsl.as_deref();
-                let kid = kids.spawn(&mut stdio::wsl(None, hmz, Some(self.route.as_str())))?;
-                stdio::carried(&kid, said, true, secret)
+            Route::Wsl(None) | Route::Tcp(..) | Route::P2p => (Place::Wsl(None), "WSL".to_owned()),
+            _ => return Err(format!("{} cannot be reached from here.", self.route)),
+        };
+        let far = matches!(route, Route::Ssh(_));
+        // Local's program, as `config.json` names it.
+        let named = match route {
+            #[cfg(windows)]
+            Route::Wsl(Some(_)) => None,
+            _ if far => None,
+            _ => crate::config::hmz(),
+        };
+        let (kids, tell, pipe, name) = (
+            kids.clone(),
+            self.tell.clone(),
+            self.pipe.clone(),
+            self.route.clone(),
+        );
+        let on = place.clone();
+        // Asking has no deadline: it ends on the page's answer, or with the pipe.
+        let kid = tokio::task::spawn_blocking(move || {
+            if let Some(program) = named {
+                return stdio::named(&kids, &program, &context.env, routed.as_deref());
             }
-            Route::Ssh(ssh) => {
-                let (ssh, kids_, tell, pipe, name) = (
-                    ssh.clone(),
-                    kids.clone(),
-                    self.tell.clone(),
-                    self.pipe.clone(),
-                    self.route.clone(),
-                );
-                let hmz = context.hmz.clone();
-                // Asking has no deadline: it ends on the page's answer, or with the pipe.
-                let kid = tokio::task::spawn_blocking(move || {
-                    let answered = Mutex::new(None);
-                    let say = |state: &'static str, detail: &str| {
-                        // Held asking before the page is told, whose answer may come at once.
-                        if state == "asking" {
-                            *lock(&answered) = Some(asking(&pipe));
-                        }
-                        tell(Event::State {
-                            pipe: pipe.clone(),
-                            state,
-                            detail: detail.to_owned(),
-                        });
-                    };
-                    let asked = || {
-                        let answered = lock(&answered).take();
-                        answered.is_some_and(|answered| answered.recv().unwrap_or(false))
-                    };
-                    stdio::reach_ssh(&kids_, &ssh, &name, hmz.as_deref(), &say, &asked)
-                })
-                .await
-                .map_err(|why| why.to_string())??;
-                stdio::carried(&kid, said, false, None)
+            let answered = Mutex::new(None);
+            let say = |state: &'static str, detail: &str| {
+                // Held asking before the page is told, whose answer may come at once.
+                if state == "asking" {
+                    *lock(&answered) = Some(asking(&pipe));
+                }
+                tell(Event::State {
+                    pipe: pipe.clone(),
+                    state,
+                    detail: detail.to_owned(),
+                });
+            };
+            let asked = || {
+                let answered = lock(&answered).take();
+                answered.is_some_and(|answered| answered.recv().unwrap_or(false))
+            };
+            if far {
+                say("connecting", &format!("ssh {host}"));
             }
-            _ => Err(format!("{} cannot be reached from here.", self.route)),
-        }
+            Reached {
+                machine: Machine {
+                    kids: &kids,
+                    place: &on,
+                    name: if far { &name } else { &host },
+                },
+                host: &host,
+                version: &context.version,
+                release: context.release.as_ref(),
+                fetches: &|url, until, told| {
+                    programs::fetched(&context.env, url, until, &|| kids.ended(), told)
+                },
+                say: &say,
+                asked: if far { Some(&asked) } else { None },
+            }
+            .opened(routed.as_deref())
+        })
+        .await
+        .map_err(|why| why.to_string())??;
+        stdio::carried(&kid, said, Some(place), secret.as_deref())
     }
 }
 
-/// What a pipe command needs of the app: its version, and, for `unix`, `tcp` and `p2p`, the
-/// login shell's environment where an `hmz` is found in it, or on Windows the `hmz` the app
-/// chose in WSL.
+/// What a pipe command needs of the app: its version and release, and the login shell's
+/// environment.
 async fn context(app: &AppHandle, route: &str) -> Context {
     let version = app.package_info().version.to_string();
-    #[cfg(unix)]
-    let local = if matches!(
-        Route::parse(route),
-        Ok(Route::Unix(_) | Route::Tcp(..) | Route::P2p)
-    ) {
-        let app = app.clone();
-        tokio::task::spawn_blocking(move || {
-            let env = app
-                .state::<crate::Shell>()
-                .env
-                .get_or_init(crate::shell_env::login)
-                .clone();
-            crate::hmz::find(&env, crate::config::hmz().as_deref()).map(|_| env)
-        })
-        .await
-        .ok()
-        .flatten()
-    } else {
-        None
-    };
-    #[cfg(windows)]
-    let _ = route;
-    #[cfg(windows)]
-    let wsl = lock(&app.state::<crate::Shell>().hmz).clone();
+    let mut release = Release::of(&version);
+    // Where installing it failed, and the user went on with what is there.
+    let kept = &app.state::<crate::Shell>().kept;
+    if kept.load(Ordering::SeqCst) && !matches!(Route::parse(route), Ok(Route::Ssh(_))) {
+        release = None;
+    }
+    let app = app.clone();
+    let env = tokio::task::spawn_blocking(move || {
+        let shell = app.state::<crate::Shell>();
+        shell.env.get_or_init(crate::shell_env::login).clone()
+    });
     Context {
-        hmz: pep440(&version),
-        #[cfg(unix)]
-        local,
-        #[cfg(windows)]
-        wsl,
+        version,
+        release,
+        env: env.await.unwrap_or_default(),
     }
 }
 

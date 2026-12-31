@@ -194,7 +194,7 @@ Give the script a [route](../reference/daemon.md#routes) and it reaches another 
 does not change: `hmz-connector stdio --route` opens the route, and your lines go
 through it. The workspace is a folder on that daemon's machine, so pass it too.
 
-Over SSH, the route is trusted and needs nothing more. `hmz` must be installed on the host:
+Over SSH, the route is trusted and needs nothing more. The host needs [the daemon's programs](../user/install.md#programs), or an `hmz`:
 
 ```sh
 node client.mjs ssh://alex@studio /home/alex/shop

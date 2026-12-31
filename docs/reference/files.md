@@ -183,9 +183,9 @@ An epic or a chat started without a folder works in `<state>/nofolder/<random>/`
 | Path | Holds | Removed |
 | --- | --- | --- |
 | `envs/<name>-<digest>/` | Everything derived from one working directory. | Never |
-| `…/clones/<id>-<digest>/` | A temporary copy a flow asked for. | When the flow destroys it or the call that made it ends. Kept while a resumable epic has not ended. |
-| `…/clones/<id>-<digest>.lock` | A lock the process holding the copy keeps. | With the copy |
-| `…/scratch/<id>-<digest>/` | A scratch directory a flow asked for. | As a temporary copy |
+| `…/clones/<id>-<epic>-<digest>/` | A temporary copy a flow asked for. | When the flow destroys it or the call that made it ends. That of a resumable flow is kept past the end of its epic, for the one that resumes it, until a flow destroys it. |
+| `…/clones/<id>-<epic>-<digest>.lock` | A lock the process holding the copy keeps. | With the copy |
+| `…/scratch/<id>-<epic>-<digest>/` | A scratch directory a flow asked for. | As a temporary copy |
 | `…/worktrees/<ref>-<hex8>/` | A `git` worktree a flow added without naming a directory. `<ref>` is the reference checked out, or `head`. | Never |
 | `envs/mirrors/<unit>/<digest>/` | The local mirror of the working directory of an environment in a container, a swarm service or a Slurm job. `<unit>` is its name. | With the container, service or job |
 
@@ -346,7 +346,7 @@ Aside from files created by agents and flows, Humanize writes only these entries
 | Path | Holds |
 | --- | --- |
 | `<workspace>/.hmz/flows/**/hmz.toml` | Flows of the flowverse `local`, and refs to flowverses. Humanize writes here only when you copy a flow into the workspace. It never removes anything here. When this project directory is also an earlier Humanize home, copies go to the user flows instead. |
-| `refs/hmz/snapshots/<name>` in the repository | One snapshot of an environment: a commit by `humanize <humanize@localhost>`. The default `<name>` is `YYYYMMDDTHHMMSS.ffffffZ-<hex4>`. Never removed. |
+| `refs/hmz/snapshots/<epic>/<name>` in the repository | One snapshot of an environment: a commit by `humanize <humanize@localhost>`. `<epic>` is the first epic of the line that took it. The default `<name>` is `YYYYMMDDTHHMMSS.ffffffZ-<hex4>`. Never removed. |
 | `<index>.hmz-snapshot.<pid>*` beside the repository's index | A temporary index and lists of names while a snapshot is taken. |
 | `<index>.hmz-rewind.<6 characters>*` beside the repository's index | Temporary indexes and lists of names while an environment is rewound. A rewind that was killed leaves them, and the next one removes them. The one ending in `.kept` names the files that a rewind which ended half way was to leave alone, and the git tree it was writing. Later rewinds leave those files alone too, and write or remove what it wrote as if git did not ignore it, but not a file somebody has put there since. Where nobody saw that rewind end, as when the machine went down, a file it may have written can also be somebody's: the next rewind then changes nothing and names the file, until you remove it or `touch` it (for a symbolic link `touch -h` it, or make it anew). A name in double quotes is written as `git status` writes it. A list that was itself cut short, as where the power went before all of it was on the disk, stops every rewind until you remove it: first copy elsewhere what is yours there and in no commit. The first to finish removes the list. The one ending in `.moving` names the git locks a rewind has while it moves the branch, for the next to remove where a rewind was killed at that. |
 | `<index>.lock` beside the repository's index | `hmz-rewind <pid> <6 characters> <host> <pid namespace>`, while an environment is rewound, so that no other git changes the index meanwhile. Humanize removes one that a killed rewind left as it gives that rewind up, or else as the next rewind begins. One whose host or namespace is another is removed once it is an hour old. |

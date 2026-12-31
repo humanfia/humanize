@@ -12,7 +12,8 @@
 #   release-build.sh installed          `hmz` installs from dist/, and runs the daemon of daemons/ unpacked
 #                                       where the programs of VERSION go, in a home of its own
 #   release-build.sh web-wheel          that wheel has the page, and no other has it
-#   release-build.sh macos-app          from packages/hmz-desktop: the disk image and the update of TAG
+#   release-build.sh macos-app          from packages/hmz-desktop: the disk image and the update of TAG,
+#                                       whose app knows the archives of `hmz-daemon` by what `hmz-sdk` states
 #   release-build.sh windows-app        from there too: the installer and the update of TAG
 #   release-build.sh files              dist/ and release/ hold what VERSION is, and nothing else; lists them
 #                                       by sha256, with the Windows update in `latest.json`
@@ -177,6 +178,17 @@ web_wheel() {
   done
 }
 
+# The app of $1 is built with what `hmz-sdk` states of that release's programs, or it would put none
+# anywhere, as one built from a checkout does.
+stated_for_the_app() {
+  local at="../hmz-sdk-python/src/$stated"
+  if [[ ! -f "$at" ]] || ! jq -e --arg v "$1" --argjson n "${#platforms[@]}" \
+    '.version == $v and (.sha256 | length) == $n' "$at" > /dev/null; then
+    echo "::error::$at does not state the programs of $1, which the app is built with."
+    exit 1
+  fi
+}
+
 # Signed and notarized where the SECRET_APPLE_* are given.
 macos_app() {
   # Only the ones set: the bundler reads an empty one as one given.
@@ -188,6 +200,7 @@ macos_app() {
     unset "$secret"
   done
   version="${TAG#v}"
+  stated_for_the_app "$version"
   # The update only where its key is held: the bundler refuses to make it unsigned.
   updater="$([[ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]] && echo true || echo false)"
   config="$(jq -nc --arg v "$version" --arg b "${version%%-*}" --argjson u "$updater" \
@@ -252,6 +265,7 @@ windows_app() {
     unset "$secret"
   done
   version="${TAG#v}"
+  stated_for_the_app "$version"
   # The update only where its key is held: the bundler refuses to make it unsigned.
   updater="$([[ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]] && echo true || echo false)"
   # A file, not an argument: pnpm on Windows can lose an argument's quotes.

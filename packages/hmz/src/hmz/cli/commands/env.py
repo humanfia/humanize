@@ -1495,11 +1495,14 @@ _GIT = Command(
             ),
             examples=(
                 Example(
-                    "hmz env git rewind refs/hmz/snapshots/3",
+                    "hmz env git rewind "
+                    "refs/hmz/snapshots/20260314T091500.120Z-a1b2c3/before",
                     "rewind to a snapshot after asking",
                 ),
                 Example(
-                    "hmz env git rewind refs/hmz/snapshots/3 --yes --json",
+                    "hmz env git rewind "
+                    "refs/hmz/snapshots/20260314T091500.120Z-a1b2c3/before "
+                    "--yes --json",
                     "rewind without asking, and answer as JSON",
                 ),
             ),

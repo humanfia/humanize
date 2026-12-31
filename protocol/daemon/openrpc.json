@@ -4017,7 +4017,7 @@
     {
       "name": "env.git.snapshots",
       "summary": "The snapshots of an environment.",
-      "description": "The refs refs/hmz/snapshots/<name>, oldest first.",
+      "description": "Every ref below refs/hmz/snapshots/, whichever epic took it, oldest first. A flow's are refs/hmz/snapshots/<first epic of the line>/<name>.",
       "paramStructure": "by-name",
       "params": [
         {

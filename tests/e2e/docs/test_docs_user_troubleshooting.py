@@ -86,21 +86,18 @@ def test_the_launch_window_says_each_startup_error() -> None:
     states = (
         (
             "install-failed",
-            {
-                "updating": False,
-                "said": "WSL missing: no distribution is installed",
-                "keep": False,
-            },
+            {"said": "WSL missing: no distribution is installed", "keep": False},
         ),
         (
             "install-failed",
             {
-                "updating": False,
-                "said": "error: failed to fetch https://example.invalid/hmz: timed out",
+                "said": (
+                    "https://github.com/humanfia/humanize/releases/download/v0.9.2/"
+                    "hmz-daemon-0.9.2-linux-x86_64.tar.gz could not be fetched: timed out"
+                ),
                 "keep": False,
             },
         ),
-        ("waiting", "0.4.2"),
     )
     for at, (state, detail) in enumerate(states):
         frame = shots._draw(_sheet(state, detail), reel._defs)  # pyright: ignore[reportPrivateUsage]

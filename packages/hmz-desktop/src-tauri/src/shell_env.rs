@@ -1,7 +1,7 @@
-//! The environment `hmz` is run in: the one a login shell gives this account. An app opened from
-//! the Finder is handed launchd's bare `PATH`, which misses the
-//! directories a shell profile adds -- where `hmz` is, and node, nvm or volta, and the coding
-//! agents the daemon goes on to run. On Windows, where hmz lives in WSL, it is the one a login
+//! The environment `hmz-connector` is run in: the one a login shell gives this account. An app
+//! opened from the Finder is handed launchd's bare `PATH`, which misses the
+//! directories a shell profile adds -- where node, nvm or volta are, and the coding
+//! agents the daemon goes on to run. On Windows, where Humanize lives in WSL, it is the one a login
 //! shell gives this account there.
 
 use std::collections::HashMap;
@@ -30,7 +30,7 @@ const MARK: &str = "__HMZ_ENV__";
 const OWN: [&str; 4] = ["PWD", "OLDPWD", "SHLVL", "_"];
 
 /// The login shell's environment, or this process's where it does not answer in time, with
-/// the directories `hmz` is installed to put after `PATH`. On Windows, WSL's own stands in for
+/// the directories programs are installed to put after `PATH`. On Windows, WSL's own stands in for
 /// this process's.
 pub fn login() -> Env {
     let mut env = captured().unwrap_or_else(|| {
@@ -41,12 +41,7 @@ pub fn login() -> Env {
         env.remove(OsStr::new(own));
     }
     let home = home(&env);
-    let path = with_fallbacks(
-        env.get(OsStr::new("PATH")).map(OsString::as_os_str),
-        &home,
-        env.get(OsStr::new("UV_TOOL_BIN_DIR"))
-            .map(OsString::as_os_str),
-    );
+    let path = with_fallbacks(env.get(OsStr::new("PATH")).map(OsString::as_os_str), &home);
     env.insert("PATH".into(), path);
     env
 }
@@ -157,22 +152,21 @@ fn os(bytes: &[u8]) -> OsString {
     String::from_utf8_lossy(bytes).into_owned().into()
 }
 
-/// `PATH`, then where `uv tool install` and Homebrew put programs, for whichever of them it
+/// `PATH`, then where a user's own programs are and Homebrew's, for whichever of them it
 /// does not already name.
 #[cfg(unix)]
-fn with_fallbacks(path: Option<&OsStr>, home: &Path, uv_tool_bin_dir: Option<&OsStr>) -> OsString {
+fn with_fallbacks(path: Option<&OsStr>, home: &Path) -> OsString {
     let mut dirs: Vec<PathBuf> = path
         .map(|p| std::env::split_paths(p).collect())
         .unwrap_or_default();
     let fallbacks = [
-        Some(home.join(".local/bin")),
-        uv_tool_bin_dir.filter(|d| !d.is_empty()).map(PathBuf::from),
-        Some("/opt/homebrew/bin".into()),
-        Some("/usr/local/bin".into()),
-        Some("/usr/bin".into()),
-        Some("/bin".into()),
+        home.join(".local/bin"),
+        "/opt/homebrew/bin".into(),
+        "/usr/local/bin".into(),
+        "/usr/bin".into(),
+        "/bin".into(),
     ];
-    for dir in fallbacks.into_iter().flatten() {
+    for dir in fallbacks {
         if !dirs.contains(&dir) {
             dirs.push(dir);
         }
@@ -181,10 +175,10 @@ fn with_fallbacks(path: Option<&OsStr>, home: &Path, uv_tool_bin_dir: Option<&Os
     std::env::join_paths(dirs).unwrap_or_else(|_| path.unwrap_or_default().to_owned())
 }
 
-/// WSL's `PATH`, then where `uv tool install` and Debian put programs, for whichever of them it
+/// WSL's `PATH`, then where a user's own programs are and Debian's, for whichever of them it
 /// does not already name: Linux paths, joined as Linux joins them.
 #[cfg(windows)]
-fn with_fallbacks(path: Option<&OsStr>, home: &Path, uv_tool_bin_dir: Option<&OsStr>) -> OsString {
+fn with_fallbacks(path: Option<&OsStr>, home: &Path) -> OsString {
     let path = path.map(OsStr::to_string_lossy).unwrap_or_default();
     let mut dirs: Vec<String> = path
         .split(':')
@@ -192,18 +186,15 @@ fn with_fallbacks(path: Option<&OsStr>, home: &Path, uv_tool_bin_dir: Option<&Os
         .map(Into::into)
         .collect();
     let fallbacks = [
-        Some(format!(
+        format!(
             "{}/.local/bin",
             home.to_string_lossy().trim_end_matches('/')
-        )),
-        uv_tool_bin_dir
-            .filter(|d| !d.is_empty())
-            .map(|d| d.to_string_lossy().into_owned()),
-        Some("/usr/local/bin".into()),
-        Some("/usr/bin".into()),
-        Some("/bin".into()),
+        ),
+        "/usr/local/bin".into(),
+        "/usr/bin".into(),
+        "/bin".into(),
     ];
-    for dir in fallbacks.into_iter().flatten() {
+    for dir in fallbacks {
         if !dirs.contains(&dir) {
             dirs.push(dir);
         }

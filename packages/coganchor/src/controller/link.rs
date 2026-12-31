@@ -182,7 +182,7 @@ impl Node {
         let hello = node
             .call(
                 "node.hello",
-                json!({"protocol": crate::node::control::PROTOCOL}),
+                json!({"protocol": crate::node::control::SPOKEN}),
             )
             .await;
         match hello {

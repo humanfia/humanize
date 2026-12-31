@@ -12,7 +12,7 @@ hmz-desktop - desktop application shell for Humanize
 
 Humanize Desktop (*hmz-desktop*) is the native macOS and Windows desktop shell
 that hosts the *hmz-web* frontend and bridges daemon sessions by spawning
-*hmz connector stdio* (locally, over SSH, or inside WSL). Visual layout,
+*hmz-connector stdio* (locally, over SSH, or inside WSL). Visual layout,
 window chrome, menus, and copy are inside the black box and are not part of
 the external protocol.
 
@@ -37,9 +37,9 @@ _ARCHIVE.hmzepic_
 
 # ENVIRONMENT
 
-*SHELL*, *HOME*, *PATH*, *UV_TOOL_BIN_DIR*
-	Used on macOS to query the user's login environment and locate *hmz*
-	and *uv*.
+*SHELL*, *HOME*, *PATH*, *XDG_DATA_HOME*
+	Used on macOS to query the user's login environment, which
+	*hmz-connector* is found and run in.
 
 *APPDATA*, *LOCALAPPDATA*, *PROGRAMDATA*, *TMPDIR*, *TEMP*
 	Locate application data, logs, assets, and temporary update files.

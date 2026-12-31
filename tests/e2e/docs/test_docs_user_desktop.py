@@ -75,27 +75,12 @@ def test_notifications_are_shown_by_the_system(world: World) -> None:
         shots.web(page, "user-desktop-notifications", window="desktop")
 
 
-def test_the_cli_is_installed_in_wsl_as_a_reel() -> None:
+def test_the_programs_are_put_in_wsl_as_a_reel() -> None:
     reel = shots.Reel("user-desktop-install")
     steps = (
         ("starting", None, 1.2),
-        ("installing", {"updating": False, "step": "uv", "line": ""}, 1.2),
-        (
-            "installing",
-            {"updating": False, "step": "python", "line": "Downloading cpython-3.12"},
-            1.4,
-        ),
-        (
-            "installing",
-            {"updating": False, "step": "hmz", "line": "Resolved 61 packages"},
-            1.2,
-        ),
-        (
-            "installing",
-            {"updating": False, "step": "hmz", "line": "Installed 61 packages"},
-            1.2,
-        ),
-        ("installing", {"updating": False, "step": "programs", "line": ""}, 2.2),
+        ("installing", "Fetching hmz 0.9.2", 1.4),
+        ("installing", "Unpacking hmz 0.9.2", 1.2),
     )
     for state, detail, hold in steps:
         frame = shots._draw(_sheet(state, detail), reel._defs)  # pyright: ignore[reportPrivateUsage]
@@ -106,24 +91,18 @@ def test_the_cli_is_installed_in_wsl_as_a_reel() -> None:
 def test_each_startup_error_says_what_to_do() -> None:
     _splash(
         "install-failed",
-        {
-            "updating": False,
-            "said": "WSL missing: no Linux distribution is installed",
-            "keep": False,
-        },
+        {"said": "WSL missing: no Linux distribution is installed", "keep": False},
         "user-desktop-wsl-missing",
     )
     _splash(
         "install-failed",
         {
-            "updating": True,
             "said": (
-                "error: Failed to fetch: `https://pypi.org/simple/hmz/`\n"
-                "  Caused by: operation timed out"
+                "https://github.com/humanfia/humanize/releases/download/v0.9.2/"
+                "hmz-daemon-0.9.2-linux-x86_64.tar.gz could not be fetched: timed out"
             ),
             "keep": True,
         },
-        "user-desktop-update-failed",
+        "user-desktop-install-failed",
     )
-    _splash("waiting", "0.4.2", "user-desktop-update-waiting")
     _splash("missing", None, "user-desktop-not-found")

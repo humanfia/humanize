@@ -376,7 +376,7 @@ class Carrier:
             raise ConnectionError(said) from why
 
     def answer(self, install: bool) -> None:  # noqa: FBT001 -- as `Remotes.answer` takes it
-        """Answers the state `asking`, whether to install `hmz` there; nothing in any other."""
+        """Answers the state `asking`, whether to put the programs there; nothing in any other."""
         self._dialing.answer(install)
 
     def close(self) -> None:

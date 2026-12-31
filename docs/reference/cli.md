@@ -58,7 +58,7 @@ python -m hmz ...
 
 `hmz help completions bash`, `zsh` or `fish` prints a completion script for that shell; see [hmz help](#hmz-help). No option has an environment-variable equivalent; the setting [`releases`](settings.md) changes where `hmz update` looks.
 
-`tui`, `run`, `update` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. The first of them on a machine fetches `hmz-daemon` before that, as [`hmz update --programs`](#hmz-update) does, and ends as where the daemon cannot be reached if it cannot be fetched. `migrate` and `help` do not start one, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--target <name>` for another machine's daemon.
+`tui`, `run`, `update` and every [declared command](#declared-commands) that asks this machine's daemon start the daemon if none runs. The first of them on a machine fetches `hmz-daemon` before that, as [`hmz update --programs`](#hmz-update) does, and ends as where the daemon cannot be reached if it cannot be fetched. `help` does not start one, nor does `skill` where it asks no daemon (see [Declared commands](#declared-commands)), and neither does a command given `--target <name>` for another machine's daemon.
 
 When the terminal interface closes, it waits up to 15 seconds for queued backups.
 
@@ -302,7 +302,7 @@ Running daemons continue on the old release until restarted. See [Install and up
 
 ## Declared commands {#declared-commands}
 
-Every command but `version`, `doctor`, `run`, `tui`, `migrate` and `update` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skill` are clients of the daemon; a command that asks no daemon to do anything takes no `--target`, exits 1 when it refuses, and never exits 3. `hmz skill add`, `list` and `rm` ask this machine's daemon, starting it where none runs, only where each harness keeps its skills, and not at all where the line gives `--dir` and no `--for`; they write the skill themselves.
+Every command but `version`, `doctor`, `run`, `tui` and `update` is written as one declaration. Every such command prints the same kind of help and takes the same options. All but `hmz help` and `hmz skill` are clients of the daemon; a command that asks no daemon to do anything takes no `--target`, exits 1 when it refuses, and never exits 3. `hmz skill add`, `list` and `rm` ask this machine's daemon, starting it where none runs, only where each harness keeps its skills, and not at all where the line gives `--dir` and no `--for`; they write the skill themselves.
 
 | Option | What it does |
 | --- | --- |
@@ -3612,8 +3612,8 @@ hmz env git rewind REF [options]
 
 | Example | What it does |
 | --- | --- |
-| `hmz env git rewind refs/hmz/snapshots/3` | Rewind to a snapshot after asking. |
-| `hmz env git rewind refs/hmz/snapshots/3 --yes --json` | Rewind without asking, and answer as JSON. |
+| `hmz env git rewind refs/hmz/snapshots/20260314T091500.120Z-a1b2c3/before` | Rewind to a snapshot after asking. |
+| `hmz env git rewind refs/hmz/snapshots/20260314T091500.120Z-a1b2c3/before --yes --json` | Rewind without asking, and answer as JSON. |
 
 Prints the question on standard error, and then that the environment was rewound.
 
@@ -6362,7 +6362,7 @@ hmz-connector p2p
 | `tcp` | Listens on `ADDR:PORT` under TLS 1.3 with a key from one of the daemon's secrets. |
 | `p2p` | Answers p2p connections in the rooms of every secret of the daemon. |
 
-`ROUTE` is one of `unix:[PATH]`, `tcp://HOST:PORT`, `ssh://…`, `wsl[:DISTRO]` or `p2p`. Humanize Desktop and `ssh` and `wsl` routes run `hmz connector stdio` on the machine they reach, which becomes this.
+`ROUTE` is one of `unix:[PATH]`, `tcp://HOST:PORT`, `ssh://…`, `wsl[:DISTRO]` or `p2p`. Humanize Desktop and `ssh` and `wsl` routes run this on [the machine they reach](daemon.md#over-ssh-and-wsl).
 
 ## coganchor
 
@@ -6426,6 +6426,7 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | `--report` | `fence` | `FD` | With `--relay`, a pipe the relay writes why it starts nothing to, for the wrapper outside to say, closed before the program starts. Not with `--policy`. |
 | `--inward` | `fence` | `FD` | With `--relay`, a socket the wrapper outside hands the relay each connection to a port the program listens on over, naming the port; the relay passes it on to that port inside the network namespace. Kept from the program. Not with `--policy`. |
 | `--ready` | `fence` | `FD` | With `--relay`, a pipe the relay writes one byte to once it is set up inside the fence, just before it starts the program: for the wrapper outside, the fence is up. Closed before the program starts. Not with `--policy`. |
+| `--input` | `fence` | `FD` | With `--relay`, the program's standard input, handed by the wrapper outside where it is no terminal: no process of the fence but the program holds it, so that whoever writes to it hears once the program closed it. Not with `--policy`. |
 | `--seat` | `fence` | `FD` | A pipe the program's environment and working directory are handed over on. With `--relay`, by the wrapper outside, `bwrap` itself starting from `/` with no environment; the relay starts the program with them, in that directory as bubblewrap would have gone to it. With `--policy`, by the node that starts a flow's worker: what puts the fence up takes only the `PATH` for itself, and finds what the fence keeps out by its own environment and the worker's. Kept from the program. |
 | `--fenced-fd` | `fence` | `FD` | With `--policy`, a descriptor to say what put the fence up on, as one line, once the fence is up: `landlock`, `bwrap` or `seatbelt` (on a Mac, once `sandbox-exec` has started), or `open` where the fence holds nothing; nothing where no fence could be put up. A second line, `unhidden`, follows where Landlock holds a flow's worker and no mount hides the machine directory from it, so that it can connect to a socket there whose path it knows. Closed then, and never the program's. Not with `--relay`. |
 | `--sandbox` | `fence` | `auto`, `landlock` or `bwrap` | The Linux sandbox backend. |

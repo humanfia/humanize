@@ -244,7 +244,7 @@ impl RemoteClient {
         let timeout = self.timeout;
         let (edge, hello) = handle.block_on(async move {
             let request = pb::HelloRequest {
-                protocol: crate::node::control::PROTOCOL.to_owned(),
+                protocol: crate::node::control::SPOKEN.to_owned(),
             };
             let hello = tokio::time::timeout(timeout, edge.node().hello(request))
                 .await
@@ -382,17 +382,25 @@ impl RemoteClient {
                 msg: Some(pb::exec_in::Msg::Start(start)),
             })
             .map_err(|_| closed())?;
+        // A node that never says what a command's pipe took is not waited for to: all it is sent
+        // counts as taken.
+        let says = self
+            .info()
+            .get("protocol")
+            .and_then(Value::as_str)
+            .is_some_and(crate::node::control::says_taken);
+        let (count, taken) = watch::channel(if says { 0 } else { u64::MAX });
         let (events, received) = mpsc::channel();
         let mut client = linked.edge.exec();
         let mut events = Ending(Some(events));
         live.handle.spawn(async move {
             let outcome = match client.run(ReceiverStream::new(queued)).await {
-                Ok(answer) => exec_events(answer.into_inner(), events.sender()).await,
+                Ok(answer) => exec_events(answer.into_inner(), events.sender(), &count).await,
                 Err(status) => Err(status_error(&status)),
             };
             events.done(outcome);
         });
-        Ok(self.exchange(Outlet::Exec(input), received))
+        Ok(self.exchange(Outlet::Exec(input), received, taken))
     }
 
     /// Opens a TCP tunnel out of the anchor's machine.
@@ -418,13 +426,20 @@ impl RemoteClient {
             };
             events.done(outcome);
         });
-        Ok(self.exchange(Outlet::Tunnel(Mutex::new(Some(input))), received))
+        let outlet = Outlet::Tunnel(Mutex::new(Some(input)));
+        Ok(self.exchange(outlet, received, watch::channel(u64::MAX).1))
     }
 
-    fn exchange(&self, outlet: Outlet, events: Receiver<Event>) -> Exchange {
+    fn exchange(
+        &self,
+        outlet: Outlet,
+        events: Receiver<Event>,
+        taken: watch::Receiver<u64>,
+    ) -> Exchange {
         Exchange {
             id: self.ids.fetch_add(1, Ordering::SeqCst),
             events,
+            taken,
             outlet,
         }
     }
@@ -494,6 +509,9 @@ pub struct Exchange {
     pub id: u64,
     /// What arrives on it, ending with `Event::Done`.
     pub events: Receiver<Event>,
+    /// How many bytes of a command's standard input its pipe took so far, heard however long its
+    /// events wait; the most there can be where nothing says it. Closed once the command is over.
+    pub taken: watch::Receiver<u64>,
     outlet: Outlet,
 }
 
@@ -568,10 +586,12 @@ impl Exchange {
     }
 }
 
-/// Hands a command's output on as events; its outcome is how it exited.
+/// Hands a command's output on as events, and what its pipe took as `count`; its outcome is how
+/// it exited.
 async fn exec_events(
     mut output: tonic::Streaming<pb::ExecOut>,
     events: &mpsc::Sender<Event>,
+    count: &watch::Sender<u64>,
 ) -> Result<Meta, RemoteError> {
     let mut exited = None;
     while let Some(said) = output.message().await.map_err(|s| status_error(&s))? {
@@ -585,6 +605,13 @@ async fn exec_events(
             }
             Some(pb::exec_out::Msg::Fenced(said)) => {
                 let _ = events.send(Event::Fenced(said.backend));
+            }
+            Some(pb::exec_out::Msg::Taken(said)) => {
+                count.send_if_modified(|count| {
+                    let more = said.count > *count;
+                    *count = said.count.max(*count);
+                    more
+                });
             }
             Some(pb::exec_out::Msg::Exited(how)) => {
                 exited = Some(match how.how {
@@ -929,7 +956,7 @@ fn exec_start(meta: &Meta) -> Result<pb::ExecStart, RemoteError> {
 /// time the server gives it. Answers how many files were copied.
 pub async fn pull_state(edge: &Edge, into: &[std::path::PathBuf]) -> Result<u64, RemoteError> {
     let request = pb::HelloRequest {
-        protocol: crate::node::control::PROTOCOL.to_owned(),
+        protocol: crate::node::control::SPOKEN.to_owned(),
     };
     let hello = edge
         .node()

@@ -34,12 +34,14 @@ serde_json = "1"
 shared_child = "1"
 tokio = { version = "1", features = ["io-util", "macros", "rt", "sync", "time"] }
 url = "2"
-# Downloads -- on Windows uv, and the releases updates check -- fetched over rustls, trusting
-# what the system trusts.
+# Downloads -- the programs of a release, for a machine that cannot fetch them, and the releases
+# updates check -- fetched over rustls, trusting what the system trusts.
 ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier"] }
 # Pipes to daemons carry the page's bytes in base64; their TLS, where a route needs it, is
-# `hmz connector stdio`'s.
+# `hmz-connector stdio`'s.
 base64 = "0.23"
+# Whether an archive is the one its release was built with.
+sha2 = "0.11"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The update's alerts: CFUserNotification, which never holds up a quit as a sheet would.
@@ -51,10 +53,6 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "bitflags", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"] }
 
 [target.'cfg(windows)'.dependencies]
-# Installing hmz in WSL: uv's release checked and unpacked.
-flate2 = "1"
-sha2 = "0.11"
-tar = { version = "0.4", default-features = false }
 # Notifications the page asks for: toasts, told of a click.
 tauri-winrt-notification = "0.8"
 # The update's alerts: a task dialog, closed as the app quits.

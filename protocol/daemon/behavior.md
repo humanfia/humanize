@@ -1770,6 +1770,47 @@ WHILE the CLI of a session runs on another machine than this, the daemon SHALL c
 - **WHEN** the daemon copies
 - **THEN** the epic's `host.log` says so once, and no turn fails for it
 
+### Requirement: REQ-DAEMON-134 Snapshots of a line
+
+WHEN a flow snapshots an environment under a name, the daemon SHALL keep it as `refs/hmz/snapshots/<first epic of the line>/<name>`, so that no epic of another line replaces it.
+
+#### Scenario: One name in two epics
+- **GIVEN** a git repository in which an epic took the snapshot `before`
+- **WHEN** another epic, resumed from none, snapshots the same directory as `before`
+- **THEN** `env.snapshot` answers `refs/hmz/snapshots/<that other epic>/before`
+- **AND** the ref the first epic was answered leads to the commit it led to
+
+#### Scenario: A line of three epics
+- **GIVEN** an epic that took the snapshot `before`, one resumed from it, and a third resumed from that
+- **WHEN** the third snapshots the same directory as `before`
+- **THEN** `env.snapshot` answers the ref the first epic was answered, which leads to the new commit
+
+#### Scenario: Snapshots of others and of the earlier form
+- **GIVEN** a repository with a snapshot of another epic, and one kept as `refs/hmz/snapshots/<name>`
+- **WHEN** a flow calls `env.snapshots`, or a client `env.git.snapshots`
+- **THEN** both refs are answered
+- **AND** a rewind to either puts the working tree back as that snapshot has it
+
+#### Scenario: The epic's name taken by a snapshot of the earlier form
+- **GIVEN** a snapshot kept as `refs/hmz/snapshots/<first epic of the line>`, where git keeps no ref below that name
+- **WHEN** a flow of that line calls `env.snapshot`
+- **THEN** it fails with `RewindError` naming that ref, and the snapshot kept there is unchanged
+
+### Requirement: REQ-DAEMON-135 Copies of a line
+
+The daemon SHALL give an epic only those temporary copies and scratch directories that epics of its own line made, and remove no other line's.
+
+#### Scenario: One id in two epics at once
+- **GIVEN** an epic that holds the temporary copy `try` of a directory
+- **WHEN** another epic, resumed from none, derives the temporary copy `try` of the same directory, and ends
+- **THEN** it was given a copy of its own, and the first epic's copy is as it was
+
+#### Scenario: An epic that is resumed
+- **GIVEN** an epic of a resumable flow that ended with the temporary copy `try` and the scratch directory `notes`
+- **AND** a later epic of the same directory, resumed from none, that made and removed both ids
+- **WHEN** the first epic is resumed and derives both ids
+- **THEN** it is given what the first epic left in them
+
 ## Invariants
 
 ### Invariant: INV-DAEMON-001 Default-deny outbound effects

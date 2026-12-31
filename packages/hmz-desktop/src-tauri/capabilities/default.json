@@ -7,7 +7,6 @@
     "allow-status",
     "allow-retry",
     "allow-keep",
-    "allow-update-now",
     "allow-notify",
     "allow-file-read",
     "allow-pipe-open",

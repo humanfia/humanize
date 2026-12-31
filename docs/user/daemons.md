@@ -13,16 +13,16 @@ Every machine running Humanize has its own [daemon](daemon.md). Add another mach
 
 | Way | The other machine needs | Use it when |
 | --- | --- | --- |
-| SSH | [`hmz-connector`](install.md#install-the-connector). Your `ssh` keys must already work. | You can `ssh` to it. |
-| WSL | [`hmz-connector`](install.md#install-the-connector). | The daemon runs in a WSL distribution on this Windows machine. |
+| SSH | [The daemon's programs](install.md#programs), which Humanize puts there. Your `ssh` keys must already work. | You can `ssh` to it. |
+| WSL | The same. | The daemon runs in a WSL distribution on this Windows machine. |
 | TCP | A `tcp://` listener and a named secret. | You can reach a port on it, such as [over Tailscale](#over-tailscale). |
 | P2P | A `p2p` listener and a named secret. | Neither machine can reach a port on the other, and there is no SSH. |
 
 Over SSH and WSL, Humanize starts the remote daemon itself and needs no secret: whoever can log in there can already run `hmz`. TCP and P2P carry TLS 1.3 keyed by a secret you make on the other machine and type into this one.
 
-Over SSH, if the remote machine has no `hmz`, a dialog asks `hmz is not installed on <name>. Install it?`: click **Install** to install it, or **Not now** to leave the machine `failed` until you click **Connect** again. After you click **Install** for a machine, Humanize does not ask about it again until you reload the page or change the machine's routes. If the remote `hmz` is a different version, Humanize replaces it without asking, but never while its daemon has running epics. `hmz doctor -t NAME` replaces nothing, and says which version is there. Humanize never asks for a password.
+Over SSH, if the remote machine has nothing of Humanize, a dialog asks `hmz is not installed on <name>. Install it?`: click **Install** to put [the daemon's programs](install.md#programs) there, or **Not now** to leave the machine `failed` until you click **Connect** again. After you click **Install** for a machine, Humanize does not ask about it again until you reload the page or change the machine's routes. If the machine has another version of Humanize, the programs of this one are put beside it without asking, except by Humanize Desktop, [which asks](desktop.md#what-the-app-adds). Nothing is taken away from a daemon that is running there: it goes on with the programs it was started from. `hmz doctor -t NAME` puts nothing there, and says which version is there. Humanize never asks for a password.
 
-Installing `hmz` there also fetches [the daemon's programs](install.md#programs), so that machine needs to reach both PyPI and GitHub. Where it cannot reach GitHub, [put the programs there yourself](install.md#offline), then click **Connect**.
+The programs go into `~/.local/share/hmz/programs/<version>/` there, or below the `XDG_DATA_HOME` of your login shell on that machine. It downloads them from GitHub itself. Where it cannot, your machine downloads them and sends them over the connection. Either way they are checked against the SHA-256 this Humanize was released with before anything is unpacked. The machine needs `tar`, `gzip` and no Python. [Flows and the drivers of coding agents do need one](install.md#flows-need-python): install the CLI there to run chats and epics on it.
 
 ## Make a secret
 
@@ -110,8 +110,8 @@ Each row displays **Name**, **Kind**, **Address** (the routes), and **State**. C
 | --- | --- |
 | `idle` | Not requested yet. |
 | `connecting` | Trying routes. |
-| `asking` | The SSH machine has no `hmz`, and the dialog is waiting for **Install** or **Not now**. |
-| `installing` | Installing `hmz` over SSH. |
+| `asking` | The SSH machine has nothing of Humanize, or, in the app, not its version, and the dialog is waiting for **Install** or **Not now**. |
+| `installing` | Putting the daemon's programs there over SSH. |
 | `up` | Connected. |
 | `failed` | Connection failed. Displays the reason. |
 
@@ -174,7 +174,7 @@ hmz remote add server tcp://server.example:41817 p2p
 hmz machine list --target devbox
 ```
 
-A secret is never taken on the command line, where other users of the machine could read it. Add `--target NAME`, or `-t NAME`, to a command that asks a daemon, such as `hmz machine`, to ask that machine's daemon instead of the local one. The command connects over the machine's routes. It does not install `hmz` on a machine that has none: if `hmz` is missing on an SSH machine, connect to it once from the app or the terminal interface first. See the [CLI reference](../reference/cli.md#hmz-remote).
+A secret is never taken on the command line, where other users of the machine could read it. Add `--target NAME`, or `-t NAME`, to a command that asks a daemon, such as `hmz machine`, to ask that machine's daemon instead of the local one. The command connects over the machine's routes. It puts nothing on a machine that has nothing of Humanize: connect to such an SSH machine once from the app or the terminal interface first. See the [CLI reference](../reference/cli.md#hmz-remote).
 
 The commands that write settings take `--target` more than once, which is **Batch apply** from the command line: `hmz config set …`, `hmz config forget`, `hmz agent set`, `hmz machine add` and `hmz machine import` write the same thing to each machine named, in order, and keep going past one that refuses or cannot be reached. Each machine gets a line saying `Saved.` or why it failed; with `--json`, one `targets` list holds an entry per machine. The command exits with 3 if any machine could not be reached, else 2 if the line could not be read, else 1 if any refused.
 

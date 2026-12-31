@@ -160,7 +160,7 @@ def _verdict(kind: HookKind, result: Any) -> dict[str, Any]:
 
 
 def _tool(opened: Opened, name: str, mode: str) -> ReflectiveTool:
-    for one in opened.agent.given:
+    for one in opened.agent.tools:
         if one.name == name and one.mode == mode:
             return one
     raise _missing(f"{opened.agent.role} is given no {mode} tool {name!r}")

@@ -150,7 +150,7 @@ A host that holds a run writes its output to `host.log` in that epic's directory
 - If you installed a login service, run `hmz daemon uninstall` with that release. If you already upgraded, `hmz-daemon service uninstall` stops and removes the service where the login manager looks for it now, which is where that release installed it unless the Linux manager's configuration directory has changed since (see above). Killing the daemon alone brings it back. After upgrading, run `hmz-daemon service install`.
 - If you started `hmz daemon serve` in a terminal, press <kbd>ctrl+c</kbd>. If an on-demand daemon is still running, stop it with `kill <pid>`. Releases before 0.4.0 keep its `pid` in `humanize-<uid>/daemon.json` in the system's temporary directory.
 
-The new `hmz` looks for the daemon in a different directory. It can offer to migrate your data and start a separate daemon while that daemon is still running. It cannot pick up those runs, and you won't see the protocol warning below for that daemon.
+The new `hmz` looks for the daemon in a different directory. It leaves the data of such a release where it is, reads none of it, and starts a separate daemon, even while that one is still running. It cannot pick up those runs, and you won't see the protocol warning below for that daemon.
 
 **When upgrading from a 0.4 release**, install the login service again if you use one. Its definition runs `hmz daemon serve`, which this release spells `hmz-daemon serve`: once your runs end, run `hmz-daemon service uninstall`, then `hmz-daemon service install`.
 

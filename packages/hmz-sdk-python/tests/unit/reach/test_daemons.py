@@ -25,7 +25,6 @@ from hmz.sdk._internal.reach.daemons import (
     Remotes,
     Unreached,
     carried,
-    said,
     secret,
     secured,
 )
@@ -274,7 +273,7 @@ def test_what_0_3_wrote_is_read_without_its_id_and_the_routes_there_are_no_longe
 
 
 def test_local_stands_up_and_nothing_else_is_reached_unasked() -> None:
-    remotes = Remotes(version="1.2.3")
+    remotes = Remotes()
     try:
         assert remotes.state(LOCAL)["state"] == UP
         assert remotes.state("gpu") == {"state": "idle", "detail": "", "version": ""}
@@ -283,7 +282,7 @@ def test_local_stands_up_and_nothing_else_is_reached_unasked() -> None:
 
 
 def test_an_answer_to_a_daemon_nobody_asked_about_does_nothing() -> None:
-    remotes = Remotes(version="1.2.3")
+    remotes = Remotes()
     try:
         idle = {"state": "idle", "detail": "", "version": ""}
         assert remotes.answer("nobody", True) == idle
@@ -313,19 +312,6 @@ def test_what_is_done_where_no_hmz_is_found_is_said_as_remotes_are_made(
         (None, {"install": False, "replace": True, "kind": "sdk"}),
         (None, {"install": False, "replace": False, "kind": "tui"}),
     ]
-
-
-def test_a_probe_is_read_by_what_each_line_says() -> None:
-    assert said(
-        [
-            "Warning: Permanently added 'box' to the list of known hosts.",
-            "hmz: 0.5.0rc1",
-            "daemon: running",
-            "something: else",
-        ]
-    ) == {"hmz": "0.5.0rc1", "daemon": "running"}
-    assert said(["hmz: ", "daemon: none"]) == {"hmz": "", "daemon": "none"}
-    assert said([]) == {}
 
 
 def test_a_secret_typed_is_written_as_it_is_shown_and_one_that_is_none_refused() -> (
@@ -417,7 +403,7 @@ def test_a_daemon_is_reached_and_its_client_called(
         "runs.get": Closed("gone"),
         "hosts.list": Unsent("gone"),
     }
-    remotes = Remotes(version="1.2.3")
+    remotes = Remotes()
     try:
         client = remotes.client("box")
         assert remotes.state("box") == {"state": UP, "detail": "", "version": "9.9.9"}
@@ -552,7 +538,7 @@ def test_an_untrusted_route_is_opened_in_tls_keyed_by_the_daemon_s_secret(
 
     held["ice_servers"] = [{"urls": "turn:t.example", "username": "u"}, "junk"]
     Daemons().write("lab", {"routes": ["p2p"], "secret": _SECRET})
-    remotes = Remotes(version="1.2.3")
+    remotes = Remotes()
     try:
         remotes.client("lab")
     finally:
@@ -568,7 +554,7 @@ def test_an_untrusted_route_without_a_secret_is_refused_before_it_opens(
     reached: list[str], trust: SimpleNamespace
 ) -> None:
     Daemons().write("lab", {"routes": ["tcp://lab:41817"]})
-    remotes = Remotes(version="1.2.3")
+    remotes = Remotes()
     try:
         with pytest.raises(
             Unreached,
@@ -605,7 +591,6 @@ def test_a_route_dialed_for_a_page_is_secured_and_its_states_told(
         Route.parse("tcp://lab:41817"),
         _SECRET,
         lambda state, detail: told.append((state, detail)),
-        version="1.2.3",
     )
     pipe: Any
     pipe, note = dialing.opens()
@@ -636,7 +621,7 @@ def test_a_daemon_not_reached_fails_saying_why_and_waits_longer_each_time(
     Daemons().write(
         "box", {"routes": ["tcp://box:1", "tcp://box:2"], "secret": _SECRET}
     )
-    remotes = Remotes(version="1.2.3")
+    remotes = Remotes()
     try:
         remotes.connect("box")
         ending = time.monotonic() + 5
@@ -668,7 +653,7 @@ def test_a_daemon_connected_to_and_asked_for_at_once_is_reached_once(
 
     monkeypatch.setattr(settings, "read", reads)
     Daemons().write("box", {"routes": ["unix:/run/box.sock"]})
-    remotes = Remotes(version="1.2.3")
+    remotes = Remotes()
     try:
         # Being reached from the first, whatever has been done of it.
         assert remotes.connect("box")["state"] == "connecting"
@@ -696,7 +681,7 @@ def test_a_daemon_that_failed_and_is_connected_to_again_is_connecting(
 
     monkeypatch.setattr(_hmz_reach, "dial", refused)
     Daemons().write("box", {"routes": ["unix:/run/box.sock"]})
-    remotes = Remotes(version="1.2.3")
+    remotes = Remotes()
     try:
         remotes.connect("box")
         _stands(remotes, "box", FAILED)
@@ -715,7 +700,7 @@ def _untold(state: str, detail: str) -> None:
 def test_a_route_let_go_of_before_it_opens_starts_nothing(reached: list[str]) -> None:
     from hmz.sdk._internal.reach import Route
 
-    dialing = Dialing(Route.parse("unix:"), "", _untold, version="1.2.3")
+    dialing = Dialing(Route.parse("unix:"), "", _untold)
     dialing.close()
     with pytest.raises(Exception, match=r"Closed\."):
         dialing.opens()
@@ -742,7 +727,7 @@ def test_a_dialed_route_waits_for_a_daemon_that_is_going(
 
     monkeypatch.setattr(local, "start", start)
     monkeypatch.setattr(_hmz_reach, "dial", dial)
-    dialing = Dialing(Route.parse("unix:"), "", _untold, version="1.2.3")
+    dialing = Dialing(Route.parse("unix:"), "", _untold)
     dialing.opens()
     dialing.close()
     assert len(tried) == 3
