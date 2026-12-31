@@ -2,6 +2,8 @@
 //! sign-ins by who named the repository, and those it is not started for at all.
 
 mod common;
+#[path = "repositories/depends.rs"]
+mod depends;
 #[path = "repositories/mirrors.rs"]
 mod mirrors;
 #[path = "repositories/others.rs"]

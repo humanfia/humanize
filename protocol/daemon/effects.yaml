@@ -22,6 +22,7 @@
 # protocol/harnessdriver/effects.yaml and protocol/flow/effects.yaml. What reaches another
 # machine goes through coganchor (protocol/coganchor/effects.yaml). A workspace's
 # .hmz/{envdrivers,harnessdrivers}/ is read for its manifests only; installing copies the source.
+# {flow:dependency} is what an entry of a flow's `dependencies` names by a URL.
 version: 1
 unit: daemon
 
@@ -178,6 +179,8 @@ network:
     - https://files.pythonhosted.org:443/**  # the same
     - https://github.com:443/astral-sh/python-build-standalone/releases/download/**  # by `uv venv --python`, where the machine of a remote flow worker lacks that Python
     - "https://{uv:index}"  # by `uv`: an index its own configuration names
+    - "git+https://{flow:dependency}"  # by `uv` or `pip`: what a flow's `dependencies` name by a URL
+    - "https://{flow:dependency}"
     - "git+https://{settings:backup}"  # each backup target
     - "git+ssh://{settings:backup}"  # the same, where its url is an ssh one
     - "https://{git:lfs}"  # by git-lfs, for a backup, and for a file it keeps there that a rewind, a discard or a flow's worktree writes

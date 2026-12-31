@@ -114,6 +114,7 @@ impl Epics {
             self.places.clone(),
             self.flows.clone(),
             launch.workspace.clone(),
+            &launch.flow,
         );
         let epic = Epic::new(launch, loaded, self.parts.clone(), installed, outworlder);
         Ok(Flowing::new(

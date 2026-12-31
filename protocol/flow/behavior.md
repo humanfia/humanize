@@ -205,12 +205,22 @@ IF a `hmz.toml` with `type = "flow"` fails validation against `protocol/flow/sch
 - **WHEN** the manifest is validated
 - **THEN** it is accepted
 
+#### Scenario: Dependencies
+- **GIVEN** a valid manifest with `dependencies = ["httpx>=0.28", "dep @ git+https://example.com/dep@v1"]`
+- **WHEN** the manifest is validated
+- **THEN** it is accepted
+
+#### Scenario: Dependency that is no requirement
+- **GIVEN** a manifest whose `dependencies` hold `--index-url=https://example.com`, `./dep`, `dep @ file:///srv/dep` or `dep @ https://example.com/${HOME}/dep.whl`
+- **WHEN** the manifest is validated
+- **THEN** it is rejected and no worker process is started
+
 ### Requirement: REQ-FLOW-013 Flow worker process and its one channel
 
 WHEN the daemon describes or runs a flow, it SHALL do so through a flow worker process that speaks `protocol/flow/openrpc.json` only over the socket named by `HMZ_FLOW_CALLBACK`: hmz's Python worker for `format = "0"`, `[exec].command` for `format = "1"`.
 
 #### Scenario: Format 0 flow
-- **GIVEN** an installed format 0 flow that worked with hmz at 3c92922b0
+- **GIVEN** an installed format 0 flow that worked with hmz at 3c92922b0 and imports, beyond the standard library, only `hmz.flows` and what its `dependencies` name
 - **WHEN** an epic of it starts
 - **THEN** `python -Pm hmz.flows.worker` is started, takes `flow.run`, and no module of the flow is imported by the daemon
 
@@ -732,6 +742,39 @@ WHEN a flow reads `cpu_count`, `memory`, `gpu_count` or `gpu_memory` of an envir
 - **GIVEN** a machine without `nvidia-smi` that does not say how many CPUs or how much memory it has
 - **WHEN** the flow reads the four amounts of an environment on it
 - **THEN** it reads 1, 0, 0 and 0
+
+### Requirement: REQ-FLOW-038 Dependencies of a flow
+
+WHEN hmz's Python worker is started for a flow in an environment the daemon made, the worker SHALL be able to import what each entry of the manifest's `dependencies` installs.
+
+#### Scenario: A flow that lists what it imports
+- **GIVEN** a format 0 flow with `dependencies = ["httpx>=0.28"]` whose module imports `httpx`
+- **WHEN** a worker takes `flow.describe` or `flow.run` for it
+- **THEN** the module is imported and the call is answered
+
+#### Scenario: A flow that lists the SDK
+- **GIVEN** a flow with `dependencies = ["hmz-sdk"]` that raises `hmz.sdk.Refused`
+- **WHEN** `flow.run` is answered
+- **THEN** it is answered as REQ-FLOW-034 says
+
+#### Scenario: A flow that does not list what it imports
+- **GIVEN** a flow without `dependencies` whose module imports `hmz.sdk`
+- **WHEN** a worker takes `flow.describe`
+- **THEN** it answers an error of kind `FlowDefinitionError` whose message names `hmz.sdk`
+
+### Requirement: REQ-FLOW-039 Dependencies of a loaded flow
+
+IF a flow loads another whose `dependencies` hold an entry that the manifest of the flow its worker was started for does not hold, character for character, THEN the daemon SHALL answer `flow.resolve` with an error of kind `FlowDefinitionError` that names that entry.
+
+#### Scenario: A caller that lists it too
+- **GIVEN** a flow and one it loads, both with `dependencies = ["httpx>=0.28"]`
+- **WHEN** the first calls the second
+- **THEN** the second runs in the worker of the first
+
+#### Scenario: A caller that does not
+- **GIVEN** a flow without `dependencies` that loads one with `dependencies = ["httpx>=0.28"]`
+- **WHEN** `load` is called
+- **THEN** `FlowDefinitionError` is raised, naming `httpx>=0.28` and saying to list it in the caller's `hmz.toml`, and no module of the loaded flow is imported
 
 ## Invariants
 

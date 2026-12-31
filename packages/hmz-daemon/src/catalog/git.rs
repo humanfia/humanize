@@ -202,21 +202,70 @@ impl<'a> By<'a> {
         let Self::Author(url, _) = self else {
             return String::new();
         };
-        let github: &[&str] = if signs_github(url) { &[] } else { &GITHUB };
-        let names = [&ANSWERS, github, &[SETTINGS, PARAMETERS]].concat();
-        let names = names.into_iter();
-        let names: Vec<_> = names
-            .filter(|one| std::env::var_os(one).is_some_and(|said| !said.is_empty()))
+        withheld(signs_github(url))
+    }
+}
+
+/// The same, where all the repositories are GitHub's, or are not.
+fn withheld(are_githubs: bool) -> String {
+    let github: &[&str] = if are_githubs { &[] } else { &GITHUB };
+    let names = [&ANSWERS, github, &[SETTINGS, PARAMETERS]].concat();
+    let names = names.into_iter();
+    let names: Vec<_> = names
+        .filter(|one| std::env::var_os(one).is_some_and(|said| !said.is_empty()))
+        .collect();
+    let shown = match names.split_last() {
+        None => return String::new(),
+        Some((last, [])) => (*last).to_owned(),
+        Some((last, all)) => format!("{} and {last}", all.join(", ")),
+    };
+    format!(
+        "; as somebody else than you named it, git was not given {shown}: a sign-in for it takes a \
+         credential helper set up for its host"
+    )
+}
+
+/// What a program that starts a git of its own is told (REQ-DAEMON-053), for the repositories
+/// somebody else than the user named by `git+` URLs.
+pub struct Fetching {
+    repositories: usize,
+    are_githubs: bool,
+}
+
+impl Fetching {
+    pub fn of<'a>(urls: impl IntoIterator<Item = &'a str>) -> Self {
+        let urls = urls.into_iter().filter_map(|one| one.strip_prefix("git+"));
+        // `uv` reads a backslash as a `/`, which ends the host.
+        let are: Vec<bool> = urls
+            .map(|one| signs_github(one) && !one.contains('\\'))
             .collect();
-        let shown = match names.split_last() {
-            None => return String::new(),
-            Some((last, [])) => (*last).to_owned(),
-            Some((last, all)) => format!("{} and {last}", all.join(", ")),
-        };
+        Self {
+            repositories: are.len(),
+            are_githubs: !are.is_empty() && are.iter().all(|one| *one),
+        }
+    }
+
+    /// The lines of a shell script that leave its environment as such a program is to have it:
+    /// one process fetches them all, so a token of GitHub's is left where all are GitHub's alone.
+    pub fn script(&self) -> String {
+        let github: &[&str] = if self.are_githubs { &[] } else { &GITHUB };
+        let names = [&ANSWERS, &ASKS[..], github, &[SETTINGS, PARAMETERS]].concat();
+        let [key, value] = SETTING;
         format!(
-            "; as somebody else than you named it, git was not given {shown}: a sign-in for it \
-             takes a credential helper set up for its host"
+            "for one in $(env | sed -n 's/^\\({key}[0-9]*\\)=.*/\\1/p; s/^\\({value}[0-9]*\\)=.*/\\1/p')\n\
+             do unset \"$one\"; done\n\
+             unset {}\n\
+             export GIT_TERMINAL_PROMPT=0 {SETTINGS}=1 {key}0=core.askPass {value}0=\n",
+            names.join(" ")
         )
+    }
+
+    /// What to add to why one could not be fetched here, by what was left out for it.
+    pub fn withheld(&self) -> String {
+        if self.repositories == 0 {
+            return String::new();
+        }
+        withheld(self.are_githubs)
     }
 }
 
@@ -996,6 +1045,55 @@ pub mod tests {
             ("http://github.com/a/b", false),
         ] {
             assert_eq!(signs_github(url), is_so, "{url}");
+        }
+    }
+
+    /// REQ-DAEMON-095: one process fetches all that a flow depends on.
+    #[test]
+    fn a_fetcher_is_told_githubs_tokens_where_all_are_githubs() {
+        for (urls, is_told) in [
+            (&["git+https://github.com/a/b@v1"][..], true),
+            (
+                &["git+https://github.com/a/b", "https://elsewhere.test/c.whl"],
+                true,
+            ),
+            (
+                &["git+https://github.com/a/b", "git+https://elsewhere.test/c"],
+                false,
+            ),
+            (&["git+https://github.com\\@elsewhere.test/c"], false),
+            (&["https://github.com/a/b.whl"], false),
+            (&[], false),
+        ] {
+            let script = Fetching::of(urls.iter().copied()).script() + "env";
+            let mut command = Command::new("/bin/sh");
+            command.args(["-euc", &script]);
+            for name in [&GITHUB[..], &ANSWERS, &ASKS].concat() {
+                command.env(name, "told");
+            }
+            let set = [
+                (SETTINGS, "2"),
+                (PARAMETERS, "'a.b'='c'"),
+                ("GIT_CONFIG_KEY_1", "http.extraheader"),
+                ("GIT_CONFIG_VALUE_1", "X: token"),
+            ];
+            let said = command.envs(set).output().unwrap();
+            let said = String::from_utf8(said.stdout).unwrap();
+            let mut said: Vec<&str> = said
+                .lines()
+                .filter(|one| one.starts_with("GIT_CONFIG_") || one.ends_with("=told"))
+                .collect();
+            said.sort_unstable();
+            let github = ["GH_TOKEN=told", "GITHUB_TOKEN=told"];
+            let settings = [
+                "GIT_CONFIG_COUNT=1",
+                "GIT_CONFIG_KEY_0=core.askPass",
+                "GIT_CONFIG_VALUE_0=",
+            ];
+            let github = if is_told { &github[..] } else { &[] };
+            let mut all = [github, &settings].concat();
+            all.sort_unstable();
+            assert_eq!(said, all, "{urls:?}");
         }
     }
 

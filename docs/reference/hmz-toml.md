@@ -71,6 +71,7 @@ description = "The task again and again, a fresh session every round."
 | `name` | string | format `"0"` | What the flow is shown as. |
 | `description` | string | no | One line about the flow. Default `""`. |
 | `url` | string | no | Where the flow is published: a [git or archive URL](#urls), not a path. |
+| `dependencies` | array of strings | no | [PEP 508](https://peps.python.org/pep-0508/) requirements: what a flow of format `"0"` imports beyond the standard library, `hmz.flows` and what `hmz-flowrt` depends on, `hmz-sdk` for `hmz.sdk` among them. A URL in one is `https://` or `git+https://`, and holds no `$`. Checked in format `"1"` too, and not installed for it. Default `[]`. See [Use other Python packages](../builder/flow.md#use-other-python-packages). |
 | `exec` | table | format `"1"` | [The program that runs it](#the-two-formats). |
 | `entries` | table | format `"0"` | The entry points, at least one, each a table `[entries.<key>]`. |
 

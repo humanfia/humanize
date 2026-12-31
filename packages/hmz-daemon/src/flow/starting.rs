@@ -67,7 +67,15 @@ impl Flowing {
             let own = own.map(|one| Path::new(one.workdir()));
             let at = own.unwrap_or(&epic.launch.workspace);
             let places = (&epic.installed.places, clock);
-            let worker = Worker::here(flow, Some(at), places, with, prints, workers).await?;
+            // What its flow depends on may be installed first, which a stop waits for no more than
+            // it does for that of another machine.
+            let worker = tokio::select! {
+                biased;
+                worker = Worker::here(flow, Some(at), places, with, prints, workers) => worker?,
+                () = epic.stopping.cancelled() => {
+                    return Err(failure(ErrorKind::FlowCancelled, "The run was told to stop."));
+                }
+            };
             return Ok((worker, here()));
         };
         let controller = self.controller.clone().ok_or_else(|| {

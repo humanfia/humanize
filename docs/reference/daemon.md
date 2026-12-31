@@ -171,7 +171,7 @@ Python flows and drivers need a Python that has `hmz-flowrt` and `hmz-drivers`, 
 
 Coding agents, terminals and `!` commands are told of a Python only where you set `HMZ_PYTHON`.
 
-Where there is none, the daemon starts all the same, and refuses only what needs a Python flow or driver, naming the interpreters it tried. A flow whose environment is another machine runs there in a virtual environment the daemon keeps under `~/.cache/hmz/flow-workers/`, so that machine needs Python too.
+Where there is none, the daemon starts all the same, and refuses only what needs a Python flow or driver, naming the interpreters it tried. A flow whose environment is another machine runs there in a virtual environment the daemon keeps under `~/.cache/hmz/flow-workers/`, so that machine needs Python too. A flow that lists [`dependencies`](hmz-toml.md#flow) runs in such an environment on this machine as well, unless you set `HMZ_PYTHON`.
 
 ## Versions
 

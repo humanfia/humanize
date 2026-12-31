@@ -330,7 +330,7 @@
     {
       "name": "flow.resolve",
       "summary": "Find the flow a ref names, for `load`.",
-      "description": "Answers a directory on the worker's machine, holding the flow's files as this epic first found them; the daemon has put them there, fetched and unpacked. A ref is answered alike for the whole epic. The worker imports it. :KEY and a flow defined beside its caller need no call. A git+ ref, which load does not fetch, is asked for when the flow is first called or a property of it first read; any other ref in load itself.",
+      "description": "Answers a directory on the worker's machine, holding the flow's files as this epic first found them; the daemon has put them there, fetched and unpacked. A ref is answered alike for the whole epic. The worker imports it. :KEY and a flow defined beside its caller need no call. A git+ ref, which load does not fetch, is asked for when the flow is first called or a property of it first read; any other ref in load itself. A flow whose dependencies the flow of this worker does not list is refused as FlowDefinitionError (REQ-FLOW-039).",
       "paramStructure": "by-name",
       "params": [
         {
