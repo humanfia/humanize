@@ -13,7 +13,7 @@ topics="$(find tests/integration -maxdepth 1 -type f -name 'test_*_*.py' \
 # Of Ubuntu alone: what Linux runs is not run again on macOS and Windows.
 jq -n --argjson runtimes "$matrix" --argjson py_pkgs "$py_pkgs" --argjson topics "$topics" '
   [$runtimes[] | select(.id | startswith("ubuntu")) | .tasks[]] as $tasks
-  | ([$tasks[] | select(startswith("hmz-"))] | unique) as $pkgs
+  | ([$tasks[] | select(contains("/") | not)] | unique) as $pkgs
   | ([$tasks[] | select(startswith("integration/")) | ltrimstr("integration/")] | unique) as $covered
   | [
       (($py_pkgs - $pkgs) | select(. != []) | "Ubuntu runtimes missing packages: \(join(", "))"),
