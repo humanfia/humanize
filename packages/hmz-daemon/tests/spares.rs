@@ -356,7 +356,7 @@ fn req_daemon_014_a_flow_that_hangs_holds_no_other_call_up() {
     let hangs = home.is_started(1);
     let began = Instant::now();
     for _ in 0..3 {
-        assert_eq!(home.gets("other")["name"], "other");
+        assert_eq!(home.gets("other")["name"], "@local/other");
         home.client.does("hosts.list", json!({}));
     }
     assert!(began.elapsed() < Duration::from_secs(20));

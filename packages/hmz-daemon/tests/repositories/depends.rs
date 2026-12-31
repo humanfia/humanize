@@ -225,10 +225,10 @@ fn req_daemon_014_a_flow_is_asked_where_it_runs() {
         "import os, pathlib, sys, tiny\npathlib.Path({mark:?}).write_text(\
          '\\n'.join([sys.prefix, os.environ['HMZ_FLOW_CALLBACK']]))"
     );
-    let flow = home.at("workspace/asked");
+    let flow = home.at("workspace/.hmz/flows/asked");
     uses(&flow, &["tiny>=1"], &above, "pass");
     let (_daemon, mut client) = home.starts();
-    let asked = json!({ "name": flow, "workspace": home.env.workspace });
+    let asked = json!({ "name": "@local/asked", "workspace": home.env.workspace });
     client.does("flows.get", asked);
     let all = made(&home);
     let [first] = &all[..] else {
