@@ -2,6 +2,7 @@
 //! driver asked of it, and what that comes to for the controller, which builds it.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -17,7 +18,7 @@ use crate::accounts::profile::{credentials, directory};
 use crate::coganchor::homes::Home as Kept;
 use crate::harness::composing::Place;
 use crate::harness::composing::paths::{entries, made, opened, real};
-use crate::harness::composing::session::{level, reads};
+use crate::harness::composing::session::{level, reads, reads_opened};
 use crate::session::lock;
 use crate::wire::Fault;
 use crate::wire::harness::{
@@ -232,11 +233,11 @@ fn answered(at: PathBuf, profile: &Profile, account: Option<&Account>) -> PathBu
 
 /// What a file holds, or None where there is none, it is no text or cannot be read, or is not to
 /// be, by where it leads. One longer than `most` is refused.
-fn text(at: &Path, most: u64, may: &dyn Fn(&Path) -> bool) -> Result<Option<String>, Fault> {
+fn text(at: &Path, most: u64, may: &dyn Fn(&File, &Path) -> bool) -> Result<Option<String>, Fault> {
     let Ok(Some((file, leads))) = opened(at) else {
         return Ok(None);
     };
-    if !may(&leads) || !file.metadata().is_ok_and(|one| one.is_file()) {
+    if !may(&file, &leads) || !file.metadata().is_ok_and(|one| one.is_file()) {
         return Ok(None);
     }
     let mut held = Vec::new();
@@ -349,7 +350,7 @@ pub(super) fn read(
             _ => real.join(name),
         };
         let at = answered(at, profile, account);
-        let held = text(&at, left, &|_| true)?;
+        let held = text(&at, left, &|_, _| true)?;
         left -= held.as_ref().map_or(0, |held| held.len() as u64);
         files.insert(name.clone(), held);
     }
@@ -374,9 +375,9 @@ pub(super) fn read_for(
     let home = home.map(PathBuf::from).or_else(crate::places::home);
     let own = PathBuf::from(composer.runs.home.as_deref().unwrap_or("/"));
     let sees = composer.sees(&of.own)?;
-    let may = |leads: &Path| {
+    let may = |file: &File, leads: &Path| {
         let is_own = composer.refuses("reads", &leads.to_string_lossy(), &[]);
-        is_own.is_ok() && reads(sees.as_ref(), leads)
+        is_own.is_ok() && reads_opened(sees.as_ref(), file, leads)
     };
     let mut files = BTreeMap::new();
     let mut left = READ;

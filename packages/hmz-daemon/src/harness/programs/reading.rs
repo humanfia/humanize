@@ -18,7 +18,7 @@ use crate::coganchor::running::Status;
 use crate::envs::paths;
 use crate::harness::composing::Place;
 use crate::harness::composing::paths::{opened, real};
-use crate::harness::composing::session::reads;
+use crate::harness::composing::session::{reads, reads_opened};
 use crate::seam::Failure;
 use crate::wire::harness::{Access, ErrorKind, HomeOpenParams, Profile, WorkReadParams};
 use crate::wire::{Fault, Peer};
@@ -304,7 +304,7 @@ fn reads_here(of: &Of, at: &str) -> Result<Found, Fault> {
         return Ok(Found::Nothing);
     };
     // As it leads by now.
-    if !reads(sees.as_ref(), &leads) {
+    if !reads_opened(sees.as_ref(), &file, &leads) {
         return Ok(Found::Denied);
     }
     composer.refuses("path", &leads.to_string_lossy(), &[])?;

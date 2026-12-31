@@ -164,3 +164,24 @@ async fn req_hrndrv_051_nothing_is_started_here_for_work_elsewhere_that_needs_no
     one.starts(json!({})).await.unwrap();
 }
 
+/// REQ-HRNDRV-063, REQ-HRNDRV-056: what the CLI may have left a link to in what the system says of
+/// each process is not read for it: the environment of the daemon, or of another session's CLI.
+#[tokio::test]
+async fn req_hrndrv_063_nothing_of_a_process_is_read_for_a_cli() {
+    let one = One::of(written(), |world, _| {
+        for at in ["work/linked", "home/.x/linked"] {
+            symlink("/proc/self/environ", world.at(at)).unwrap();
+        }
+    });
+    let reads = async |path: &str| {
+        let asked = json!({"session_id": "s", "path": path});
+        one.pair.asks("work.read", asked).await
+    };
+    for path in ["linked", "/proc/self/environ", "/proc/1/../self/status"] {
+        assert_eq!(reads(path).await.unwrap_err(), "HarnessSandboxed", "{path}");
+    }
+    let asked = json!({"session_id": "s", "reads": ["linked"]});
+    let home = one.pair.asks("home.open", asked).await.unwrap();
+    assert_eq!(home["files"], json!({"linked": null}));
+}
+

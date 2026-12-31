@@ -196,6 +196,20 @@ pub fn made(path: &Path, written: Option<&HashSet<Entry>>) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether a file is of those that the system says of its processes. One whose filesystem cannot be
+/// told is taken for one.
+#[cfg(target_os = "linux")]
+pub fn is_of_processes(file: &File) -> bool {
+    use nix::sys::statfs::{PROC_SUPER_MAGIC, fstatfs};
+
+    fstatfs(file).map_or(true, |one| one.filesystem_type() == PROC_SUPER_MAGIC)
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn is_of_processes(_: &File) -> bool {
+    false
+}
+
 /// Opens a file to be read, without waiting for one that has no end, and says where it leads: the
 /// two are of one thing, whatever is put in its place meanwhile. None for nothing there.
 pub fn opened(path: &Path) -> io::Result<Option<(File, PathBuf)>> {

@@ -1,6 +1,7 @@
 //! What one session's programs and homes are composed by, for as long as it is placed so.
 
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -10,7 +11,7 @@ use super::account::{environment, projects};
 use super::fence::{Fence, Machine, rules};
 use super::guard::Guard;
 use super::install::{Installed, Own, found};
-use super::paths::{entries, is_there, made, reached, real};
+use super::paths::{entries, is_of_processes, is_there, made, reached, real};
 use super::rooms::Lodging;
 use super::wrapping::{Beside, Wrapped};
 use super::{Environment, Held, Made, Place};
@@ -26,6 +27,9 @@ use crate::wire::Fault;
 use crate::wire::harness::{
     Access, Account, ErrorKind, GivenSkill, Needs, Permission, Placement, Profile, Runs, Whither,
 };
+
+/// Where the system says what each of its processes is.
+const PROCESSES: &str = "/proc";
 
 /// What a name ends with that is a file's, which is not to be made as a directory.
 const FILES: [&str; 20] = [
@@ -657,9 +661,16 @@ pub fn level(fence: Option<&Fence>, at: &Path) -> Access {
     at.to_str().map_or(Access::None, |at| led.level(at))
 }
 
-/// Whether a fence lets a path be read, as [`level`] says.
+/// Whether a fence lets a path be read, as [`level`] says: and nothing of what the system says of
+/// its processes, which it grants for a program to read of its own, and which by the same path is
+/// another's to whoever reads for it.
 pub fn reads(fence: Option<&Fence>, at: &Path) -> bool {
-    level(fence, at) != Access::None
+    fence.is_none() || !at.starts_with(PROCESSES) && level(fence, at) != Access::None
+}
+
+/// The same of a file that was opened, which is of that wherever it is mounted.
+pub fn reads_opened(fence: Option<&Fence>, file: &File, at: &Path) -> bool {
+    reads(fence, at) && (fence.is_none() || !is_of_processes(file))
 }
 
 #[cfg(test)]
