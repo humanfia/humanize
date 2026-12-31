@@ -1157,8 +1157,8 @@ async def main(task, *, agents, envs, params, ctx):
 ";
 
 /// REQ-DAEMON-072: how many interpreters it takes to check a flow and to start it, again and again:
-/// one to say what it is, once in a process, one that waits, and one for each check or start. Those
-/// of the drivers, which last, are not counted.
+/// one to say what it is, once in the daemon and once in the runner, one that waits in each, and one
+/// for each check or start. Those of the drivers, which last, are not counted.
 #[test]
 fn req_daemon_072_each_check_and_each_start_costs_one_interpreter() {
     let env = IsolatedEnv::new();
@@ -1166,7 +1166,7 @@ fn req_daemon_072_each_check_and_each_start_costs_one_interpreter() {
     let own = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
     let notes = "case \"$1\" in -Pm) what=$2 ;; *) what=asks ;; esac";
     let text = format!(
-        "{notes}\necho \"$PPID $what\" >> '{}'\nexec '{own}' \"$@\"",
+        "{notes}\necho \"$what\" >> '{}'\nexec '{own}' \"$@\"",
         log.display()
     );
     script(&python, &text);
@@ -1178,34 +1178,27 @@ fn req_daemon_072_each_check_and_each_start_costs_one_interpreter() {
     std::fs::write(flow.join("__init__.py"), RETURNS).unwrap();
     let mut command = env.cmd();
     command.env("HMZ_PYTHON", &python);
-    let daemon = env.spawns(command);
+    let _daemon = env.spawns(command);
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
-    let at = json!({"workspace": env.workspace});
-    let sub = client.does("epic.attach", at)["sub"].clone();
 
-    let started = |of_daemon: bool| {
-        let whose = format!("{} ", daemon.0.id());
+    let started = || {
         let mut all = lines(&log);
-        all.retain(|one| one.starts_with(&whose) == of_daemon && !one.ends_with(" hmz.drivers"));
-        let mut all: Vec<_> = all
-            .iter()
-            .map(|one| one.split_once(' ').unwrap().1.to_owned())
-            .collect();
+        all.retain(|one| one != "hmz.drivers");
         all.sort_unstable();
         all
     };
-    let costs = |of_daemon: bool, count: usize| {
-        let mut expected = vec!["asks"];
-        expected.extend(vec!["hmz.flows.worker"; count + 1]);
+    let costs = |processes: usize, workers: usize| {
+        let mut expected = vec!["asks"; processes];
+        expected.extend(vec!["hmz.flows.worker"; workers]);
         let until = Instant::now() + Duration::from_secs(60);
-        while started(of_daemon).len() < expected.len() {
-            assert!(Instant::now() < until, "{:?}", started(of_daemon));
+        while started().len() < expected.len() {
+            assert!(Instant::now() < until, "{:?}", started());
             std::thread::sleep(Duration::from_millis(20));
         }
         // One more would be there soon.
         std::thread::sleep(Duration::from_millis(300));
-        assert_eq!(started(of_daemon), expected);
+        assert_eq!(started(), expected);
     };
     for count in 1..=3 {
         let asked = json!({
@@ -1213,8 +1206,11 @@ fn req_daemon_072_each_check_and_each_start_costs_one_interpreter() {
             "budget": {"duration": 60},
         });
         client.does("flows.check", asked);
-        costs(true, count);
+        costs(1, count + 1);
     }
+    let at = json!({"workspace": env.workspace});
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    // Nor does a start cost the daemon any.
     for count in 1..=3 {
         let start = json!({
             "sub": sub, "flow": "./returns", "task": "it", "agents": {},
@@ -1226,10 +1222,8 @@ fn req_daemon_072_each_check_and_each_start_costs_one_interpreter() {
             (&ended["how"], &ended["result"]),
             (&json!("done"), &json!("it"))
         );
-        costs(false, count);
+        costs(2, 4 + count + 1);
     }
-    // Nor did a start cost the daemon any.
-    costs(true, 3);
     leaves(&env, &mut client);
 }
 

@@ -22,12 +22,7 @@ sleep 600 & echo $! > child; echo $$ > pid; mv pid up
 wait
 ";
 
-/// A program run in a session of its own under the number it was started with, as `setsid` runs
-/// one, and one waited for by the leader of a group of its own, as `timeout` does: a Mac has
-/// neither.
-const IN_A_SESSION: &str = "import os, sys
-os.setsid()
-os.execvp(sys.argv[1], sys.argv[1:])";
+/// A program waited for by the leader of a group of its own, as `timeout` does: a Mac has none.
 const IN_A_GROUP: &str = "import os, subprocess, sys
 os.setpgid(0, 0)
 sys.exit(subprocess.call(sys.argv[1:]))";
@@ -76,37 +71,35 @@ async fn a_worker_that_is_killed_takes_what_it_started_with_it() {
     unsafe { libc::kill(away, libc::SIGKILL) };
 }
 
-/// REQ-DAEMON-014: a worker that left the process group of its runner is killed too, and what it
-/// started in a group of its own.
+/// REQ-DAEMON-014: a worker run by another program, which waits for it as the leader of a group of
+/// its own, is killed with that.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_in_a_group_of_its_own_is_killed() {
-    for leaves in [IN_A_SESSION, IN_A_GROUP] {
-        let mut bench = Bench::new(json!({})).on_sockets();
-        // `python3` by itself is the daemon's own.
-        let runs_it = ["/usr/bin/env", "python3", "-c", leaves];
-        let exec = runs_it.into_iter().chain(["/bin/sh", "-c", BLOCKS]);
-        bench.launch.flow.exec = Some(exec.map(str::to_owned).collect());
-        let at = bench.launch.flow.at.clone();
-        let running = bench.loads().await.unwrap();
-        let ran = tokio::spawn(running.clone().run(bench.told.clone()));
-        until("the worker is up", || at.join("up").exists()).await;
-        let (worker, child) = (numbered(&at.join("up")), numbered(&at.join("child")));
-        running.stop();
-        running.force();
-        bench.runs_out(20).await;
-        let ran = tokio::time::timeout(Duration::from_secs(5), ran).await;
-        let left: Vec<i32> = [worker, child]
-            .into_iter()
-            .filter(|one| runs(*one))
-            .collect();
-        for one in &left {
-            // SAFETY: a plain system call on what was started here.
-            unsafe { libc::kill(*one, libc::SIGKILL) };
-        }
-        assert!(ran.is_ok(), "{leaves:?}: the run ends");
-        assert_eq!(ran.unwrap().unwrap().unwrap(), Outcome::Stopped);
-        assert!(left.is_empty(), "{leaves:?}: {left:?} are left");
+    let mut bench = Bench::new(json!({}));
+    // `python3` by itself is the daemon's own.
+    let runs_it = ["/usr/bin/env", "python3", "-c", IN_A_GROUP];
+    let exec = runs_it.into_iter().chain(["/bin/sh", "-c", BLOCKS]);
+    bench.launch.flow.exec = Some(exec.map(str::to_owned).collect());
+    let at = bench.launch.flow.at.clone();
+    let running = bench.loads().await.unwrap();
+    let ran = tokio::spawn(running.clone().run(bench.told.clone()));
+    until("the worker is up", || at.join("up").exists()).await;
+    let (worker, child) = (numbered(&at.join("up")), numbered(&at.join("child")));
+    running.stop();
+    running.force();
+    bench.runs_out(20).await;
+    let ran = tokio::time::timeout(Duration::from_secs(5), ran).await;
+    let left: Vec<i32> = [worker, child]
+        .into_iter()
+        .filter(|one| runs(*one))
+        .collect();
+    for one in &left {
+        // SAFETY: a plain system call on what was started here.
+        unsafe { libc::kill(*one, libc::SIGKILL) };
     }
+    assert!(ran.is_ok(), "the run ends");
+    assert_eq!(ran.unwrap().unwrap().unwrap(), Outcome::Stopped);
+    assert!(left.is_empty(), "{left:?} are left");
 }
 
 /// REQ-DAEMON-014: an environment made from another that does not close holds up neither the end

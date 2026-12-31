@@ -2,6 +2,7 @@
 //! (REQ-DAEMON-093): the one the user names, as it is, or one that an environment is made on.
 
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use super::python::{self, Python};
 
@@ -40,12 +41,19 @@ pub enum Named {
     Lacks(Base),
 }
 
+/// The one the user names once it said that it has `hmz-flowrt`, which stays so for as long as this
+/// process runs. One that lacks it may be given it, and is asked again.
+static HAS: OnceLock<FlowPython> = OnceLock::new();
+
 /// The one the user names for flows, or None where they name none: refused where it runs no Python.
 /// It is started to ask.
 pub fn named() -> Result<Option<Named>, String> {
     let Some(program) = python::named() else {
         return Ok(None);
     };
+    if let Some(python) = HAS.get() {
+        return Ok(Some(Named::Has(python.clone())));
+    }
     // The drivers' is this one or none, and is kept once it is found.
     if let Ok(python) = python::find() {
         return Ok(Some(Named::Has(python.into())));
@@ -55,11 +63,14 @@ pub fn named() -> Result<Option<Named>, String> {
         format!("{} names {at}, which is no Python: {why}", python::NAMED)
     })?;
     Ok(Some(match said.flows() {
-        Ok(flows) => Named::Has(FlowPython {
-            path: said.path(),
-            program,
-            flows,
-        }),
+        Ok(flows) => {
+            let python = FlowPython {
+                path: said.path(),
+                program,
+                flows,
+            };
+            Named::Has(HAS.get_or_init(|| python).clone())
+        }
         Err(_) => {
             let version = said.version()?;
             let version = version.split('.').take(2).collect::<Vec<_>>().join(".");

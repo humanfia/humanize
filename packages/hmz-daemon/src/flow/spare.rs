@@ -20,7 +20,6 @@ use super::worker::{Launch, Worker};
 use super::workers::Workers;
 use crate::going::Going;
 use crate::lifecycle::logs;
-use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::reach::Clock;
 use crate::session::lock;
@@ -142,21 +141,16 @@ impl Workers {
 
     /// Has a worker be started ahead for a launch, in place of any that waits for another, and
     /// waits for none of it. That none could be is no error to anybody.
-    pub(super) fn starts_ahead(
-        self: &Arc<Self>,
-        launch: Launch,
-        places: &Places,
-        clock: Arc<dyn Clock>,
-    ) {
+    pub(super) fn starts_ahead(self: &Arc<Self>, launch: Launch, clock: Arc<dyn Clock>) {
         *lock(&self.ahead.wanted) = Some(launch);
-        let (me, places) = (self.clone(), places.clone());
+        let me = self.clone();
         tokio::spawn(async move {
             let _starting = me.ahead.starting.lock().await;
             let Some(launch) = lock(&me.ahead.wanted).take() else {
                 return;
             };
             // One given up as all of them end is nothing that anybody could mend.
-            if let Err(why) = me.readies(launch, &places, clock).await
+            if let Err(why) = me.readies(launch, clock).await
                 && !me.is_over()
             {
                 logs(format_args!("no flow worker was started ahead: {why}"));
@@ -167,7 +161,6 @@ impl Workers {
     async fn readies(
         self: &Arc<Self>,
         launch: Launch,
-        places: &Places,
         clock: Arc<dyn Clock>,
     ) -> Result<(), Failure> {
         // Before it is started: what changes as it starts is another thing already.
@@ -196,7 +189,7 @@ impl Workers {
         let prints = printed.clone();
         let worker = Worker::starts(
             ("the next flow", &launch),
-            (places, clock.clone()),
+            clock.clone(),
             (talk.clone(), hands.clone()),
             Arc::new(move |line: &str| prints.prints(line)),
             (self, held),

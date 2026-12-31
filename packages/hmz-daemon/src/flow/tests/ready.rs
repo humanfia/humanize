@@ -35,7 +35,7 @@ async fn asked_as_it_prints(bench: &Bench, printed: &Arc<Printed>) -> Arc<Ready>
         ..declaring(bench)
     };
     let ((said, params), ready) = declaring
-        .stays(&bench.launch.flow, Map::new(), (printed, true))
+        .stays(&bench.launch.flow, Map::new(), printed)
         .await
         .unwrap();
     assert_eq!(
@@ -353,7 +353,7 @@ async fn what_a_worker_printed_as_it_went_in_the_middle_of_a_line_is_there_to_be
     "printf 'one\\nneeds CUDA 12'; exit 3".clone_into(&mut exec[2]);
     let printed = Arc::default();
     let declaring = declaring(&bench);
-    let asked = declaring.stays(&bench.launch.flow, Map::new(), (&printed, true));
+    let asked = declaring.stays(&bench.launch.flow, Map::new(), &printed);
     assert!(asked.await.is_err());
     assert_eq!(printed.takes(), ["one", "needs CUDA 12"]);
 }

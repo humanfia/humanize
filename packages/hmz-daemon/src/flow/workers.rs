@@ -1,61 +1,61 @@
 //! The flow workers this process started, so that none of them is left as it goes.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use crate::wire::flow::ErrorKind;
+use tokio::sync::OnceCell;
 use tokio_util::sync::{CancellationToken, WaitForCancellationFutureOwned};
 
 use super::failing::failure;
 use super::spare::{After, Ahead};
+use super::there::opens;
+use super::worker::{Launch, launch};
 use crate::api::{DaemonApp, Part};
+use crate::coganchor::CogAnchorClient;
 use crate::going::{Going, Held};
+use crate::places::Places;
 use crate::seam::Failure;
+use crate::seam::flow::Found;
 use crate::seam::reach::Controller;
 
-/// Whose the sockets of the daemon's own workers are, which no runner's are named by.
-pub const DAEMON: &str = "daemon";
-
 /// The workers that are not gone yet: asked what a flow declares, kept for an epic, or running one.
-#[derive(Default)]
 pub struct Workers {
     there: Going,
     over: CancellationToken,
-    /// What the sockets of those started here are named by, so that those of a daemon that was killed
-    /// are known for its own.
-    pub whose: String,
-    /// What starts them, of the runner of epics: those of the daemon, which runs none, are started
-    /// here.
-    pub(super) controller: Option<Arc<dyn Controller>>,
+    /// What starts them.
+    pub(super) controller: Arc<dyn Controller>,
+    /// Set once that was seen to run, or not to.
+    is_up: Arc<OnceCell<()>>,
     /// Those started before anybody asked anything of one, which are none of `there`.
     pub(super) ahead: Ahead,
 }
 
 impl Part for Workers {
-    fn new(_app: &DaemonApp) -> Self {
-        Self::of(DAEMON).ahead_after(After::Questions)
+    fn new(app: &DaemonApp) -> Self {
+        let controller = Arc::new(CogAnchorClient::new(app.places.clone()));
+        Self::through(controller).ahead_after(After::Questions)
     }
 }
 
 impl Workers {
-    pub fn of(whose: &str) -> Self {
-        Self {
-            whose: whose.to_owned(),
-            ..Self::default()
-        }
-    }
-
-    /// Those of a runner, which the coganchor controller starts.
+    /// Those that a coganchor controller starts.
     pub fn through(controller: Arc<dyn Controller>) -> Self {
         Self {
-            controller: Some(controller),
-            ..Self::default()
+            there: Going::default(),
+            over: CancellationToken::new(),
+            controller,
+            is_up: Arc::default(),
+            ahead: Ahead::default(),
         }
     }
 
-    /// Whether epics are run in them.
-    pub(super) fn run_epics(&self) -> bool {
-        self.controller.is_some()
+    /// Those of a test that starts none.
+    #[cfg(test)]
+    pub fn none() -> Arc<Self> {
+        use crate::coganchor::fake::{Does, FakeController};
+        Arc::new(Self::through(FakeController::new(|_| Does::ends(1, ""))))
     }
 
     /// The same, which start the next one ahead after something.
@@ -80,6 +80,38 @@ impl Workers {
 
     pub(super) fn is_over(&self) -> bool {
         self.over.is_cancelled()
+    }
+
+    /// What a flow is run by here. The first time the controller is brought up meanwhile: finding
+    /// the Python of a flow starts one, which takes as long.
+    pub(super) async fn launches(
+        &self,
+        flow: &Found,
+        workspace: Option<&Path>,
+        places: &Places,
+    ) -> Result<Launch, Failure> {
+        if !self.is_up.initialized() {
+            tokio::spawn(self.comes_up());
+        }
+        tokio::select! {
+            biased;
+            () = self.over() => Err(over()),
+            launch = launch(flow, workspace, places) => launch,
+        }
+    }
+
+    /// Waits until the controller was seen to run, once. Why it does not is said to whoever starts
+    /// a worker by it then.
+    pub(super) fn comes_up(&self) -> impl Future<Output = ()> + Send + 'static {
+        let (is_up, controller) = (self.is_up.clone(), self.controller.clone());
+        async move {
+            let opens = async {
+                if let Ok(session) = opens(controller).await {
+                    session.close();
+                }
+            };
+            is_up.get_or_init(|| opens).await;
+        }
     }
 
     /// For how long each has been gone, or None while one is there. One that was started ahead and
