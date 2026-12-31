@@ -88,7 +88,7 @@ impl Env {
 
     async fn derived(&self, workdir: String, workspace: Option<String>) -> Arc<dyn EnvDriver> {
         // It is there all the same where the machine went just now, and is looked at again as it
-        // is next asked for. Until then its mirror is apart, where it can do no harm.
+        // is next derived. Until then it is mirrored as one that cannot be told from here.
         let _ = self.settles(&workdir).await;
         let machine = self.machine.clone();
         Self::make(machine, workdir, workspace, &self.asked, Some(true))

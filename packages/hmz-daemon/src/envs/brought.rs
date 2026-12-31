@@ -406,7 +406,9 @@ impl Machine for Brought {
         if let Some(anchor) = &mut placement.wire.anchor {
             let is_apart = |workspace: &String| {
                 let mirrored = lock(&self.mirrored).get(workspace).copied();
-                is_apart(sandbox) || matches!(mirrored, None | Some(Mirrored::Apart))
+                let is_apart = is_apart(sandbox) || mirrored == Some(Mirrored::Apart);
+                // One that could not be looked at may be this machine's own, and hold the mirrors.
+                is_apart || mirrored.is_none() && !paths::is_under(&self.mirrors, workspace)
             };
             if let Some(workspace) = &anchor.workspace
                 && is_apart(workspace)

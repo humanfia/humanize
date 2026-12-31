@@ -86,6 +86,21 @@ async fn a_directory_holding_what_humanize_keeps_is_not_mirrored_within_itself()
     assert_eq!(anchor.shadow, None);
 }
 
+/// Nor where it could not be looked at.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_directory_holding_what_humanize_keeps_is_not_mirrored_within_itself_unseen() {
+    let (home, double) = machines();
+    let whole = home.work().parent().unwrap().to_path_buf();
+    let above = whole.parent().unwrap().display();
+    let env = home.envs.open(&format!("double@b{above}")).await.unwrap();
+    *double.sh.lock().unwrap() = Some("/no/such/shell".into());
+
+    let name = whole.file_name().unwrap().to_str().unwrap();
+    let sub = env.subdir(name).await.unwrap();
+
+    assert_eq!(sub.placement().wire.anchor.unwrap().shadow, None);
+}
+
 /// A machine that could not be asked said nothing: it is asked again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_directory_that_could_not_be_looked_at_is_looked_at_again() {
