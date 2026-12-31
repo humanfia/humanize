@@ -125,7 +125,7 @@ impl Driver {
             started: "20260101000000000000".into(),
             run: None,
         };
-        let drivers = Drivers::of(owner, None).reaching(Arc::new(home.client().keeping()));
+        let drivers = Drivers::of(owner, None).reaching(Arc::new(home.client()));
         let using = drivers.using(&plugin).await.unwrap();
         let told = Arc::<Mutex<Told>>::default();
         let hears = Hears {
@@ -860,10 +860,10 @@ async fn a_directory_that_is_to_be_there_is_made_for_the_user() {
     driver.ends().await;
 }
 
-/// What names a session is refused, with nothing started: nothing here holds a program to the
-/// permission of one yet.
+/// What names a session that is not there is refused, with nothing started: nothing says what a
+/// program of it is held to.
 #[tokio::test(flavor = "multi_thread")]
-async fn nothing_is_started_for_a_session() {
+async fn nothing_is_started_for_a_session_there_is_not() {
     let driver = Driver::new().await;
     let ran = driver.root.join("ran");
     for (method, params) in [
@@ -875,10 +875,7 @@ async fn nothing_is_started_for_a_session() {
         let mut params = params;
         params["session_id"] = "s".into();
         let refused = driver.asks(method, params).await.unwrap_err();
-        assert!(
-            refused.starts_with("UnsupportedOperation"),
-            "{method} {refused}"
-        );
+        assert!(refused.starts_with("NotFound"), "{method} {refused}");
     }
     assert!(!ran.exists());
     assert_eq!(driver.home.pid(), None, "a controller was started");

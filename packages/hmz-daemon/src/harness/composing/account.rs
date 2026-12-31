@@ -115,3 +115,42 @@ pub fn projects(profile: &Profile, account: &Account) -> Result<Vec<(String, Str
     held.map(|(one, at)| Ok((moves(one).to_owned(), text(&at)?)))
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// REQ-DAEMON-102: out of this process's own environment an account leaves none of the other
+    /// variables its harness is signed in by; no account leaves all of them.
+    #[test]
+    fn req_daemon_102_an_account_has_its_own_variables_alone() {
+        let profile = json!({
+            "name": "x", "aliases": ["x"], "home_var": "X_HOME", "home_dir": ".x", "logs": [],
+            "efforts": [], "ambient": ["X_AMBIENT"],
+            "ways": [
+                {"name": "key", "about": "", "asks": [{"env": "X_KEY", "about": ""}]},
+                {"name": "token", "about": "", "asks": [{"env": "X_TOKEN", "about": ""}]},
+            ],
+        });
+        let profile: Profile = serde_json::from_value(profile).unwrap();
+        let own = [
+            ("X_KEY", "a"),
+            ("X_TOKEN", "b"),
+            ("X_AMBIENT", "c"),
+            ("PATH", "d"),
+        ];
+        let own = own.map(|(name, value)| (name.to_owned(), value.to_owned()));
+        let own: Environment = own.into_iter().collect();
+        let account = json!({"name": "a", "cli": "x", "env": {"X_TOKEN": "t"}});
+        let account: Account = serde_json::from_value(account).unwrap();
+        let env = environment(own.clone(), &profile, Some(&account), &BTreeMap::new());
+        let env: Vec<_> = env.iter().map(|(one, value)| (&**one, &**value)).collect();
+        assert_eq!(env, [("PATH", "d"), ("X_TOKEN", "t")]);
+        assert_eq!(
+            environment(own.clone(), &profile, None, &BTreeMap::new()),
+            own
+        );
+    }
+}

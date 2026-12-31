@@ -26,7 +26,8 @@
   - `fail`, a kind, with its `why` and the `data` it is said with;
   - `owner`, a method of the owner's that starts something, with its `params`: what it answers, or
     the kind and the words it is refused with, is said as text. The session is this one where none
-    is said, and `$home`, `$at` and what `runs` says, as `$given`, stand for what was answered;
+    is said, and `$home`, `$at` and what `runs` says, as `$given`, stand for what was answered.
+    What holds the last program so started is said to hold what is named next;
   - `exits`, for the program that was started last to end, and what it wrote to be said;
   - `die`; and `answer`, with `cut`, `model` and `effort`.
 
@@ -230,12 +231,14 @@ def owned(session_id: str, method: str, params: dict) -> dict:
     asked[number] = queue.Queue()
     given = filled(params, {**runs, **known})
     tell({"id": number, "method": method, "params": given})
-    answer = asked.pop(number).get()
+    answer = asked[number].get()
+    del asked[number]
     if why := answer.get("error"):
         return {"refused": why["data"]["kind"], "why": why["message"]}
     known |= {
         name: one for name, one in answer["result"].items() if isinstance(one, str)
     }
+    session["holder"] = answer["result"].get("holder") or session.get("holder")
     return answer["result"]
 
 
@@ -567,7 +570,8 @@ def serve(number: object, method: str, params: dict) -> dict:
             if params["agent"]["model"] == "gone":
                 raise RefusedError("HarnessUnrecoverable", "There is no model gone.")
             preset = params["permission"]["preset"]
-            asks = preset == "read-only" and not params["probe"]
+            starts = Path(__file__).with_name("starts").exists()
+            asks = preset == "read-only" and not params["probe"] and not starts
             unheld = "It was not asked." if asks else ""
             refuses = preset == "read-only"
             held = {"holder": "refused" if refuses else "native"}
@@ -609,7 +613,7 @@ def serve(number: object, method: str, params: dict) -> dict:
 def names(session_id: str, conversation: str) -> None:
     """Says what the conversation of a session is called, and keeps it."""
     session = sessions[session_id]
-    holder = {"kind": "none", "limitations": []}
+    holder = session.get("holder") or {"kind": "none", "limitations": []}
     named = {"conversation": conversation, "holder": holder}
     if session.get("ran"):
         named["harness"] = session["ran"]

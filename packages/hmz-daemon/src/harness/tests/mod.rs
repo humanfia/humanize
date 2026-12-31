@@ -2,14 +2,16 @@
 
 mod agents;
 mod books;
-mod callbacks;
+pub(super) mod callbacks;
 mod composed;
 mod efforts;
 mod given_up;
+mod held;
 mod limits;
 mod lost;
 mod metering;
 mod orders;
+mod placed;
 mod programs;
 mod regained;
 mod sessions;

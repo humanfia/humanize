@@ -1,0 +1,556 @@
+//! What a program of a session is held to, signed in as and started in, as the controller is asked
+//! for it: over a composer of the test's own and a double of the controller.
+
+use std::os::unix::fs::symlink;
+
+use proptest::prelude::*;
+use serde_json::Value;
+
+use super::callbacks::{Side, pair, started};
+use super::composed::{World, elsewhere, free};
+use super::programs::Pair;
+use super::*;
+use crate::coganchor::fake::{Asks, Does, FakeController};
+use crate::harness::composing::Place;
+use crate::harness::composing::session::Opened;
+
+fn echoes(_: &Asks) -> Does {
+    Does::Echoes
+}
+
+fn written() -> Value {
+    json!({"preset": "workspace-write", "network": true})
+}
+
+/// What the harness is: signed in by a file, a key or a token.
+fn acme() -> Value {
+    json!({
+        "creds": ["auth.json"], "rewrites": ["config.toml"], "sessions": ["sessions/*"],
+        "ways": [
+            {"name": "key", "about": "", "asks": [{"env": "X_KEY", "about": ""}]},
+            {"name": "token", "about": "", "asks": [{"env": "X_TOKEN", "about": ""}]},
+        ],
+    })
+}
+
+/// A session `s` of a driver, held to a permission.
+struct One {
+    pair: Pair,
+    side: Arc<Side>,
+}
+
+impl One {
+    fn of(permission: Value, changes: impl FnOnce(&World, &mut Opened)) -> Self {
+        let world = World::new(acme());
+        let composer = world.composes(permission, |opened| changes(&world, opened));
+        let side = Arc::new(Side::in_turn());
+        assert!(side.composer.set((world, composer)).is_ok());
+        let pair = pair(acme(), &[("s", &side)], echoes);
+        Self { pair, side }
+    }
+
+    fn at(&self, name: &str) -> String {
+        self.side.composer.get().unwrap().0.at(name)
+    }
+
+    /// Has a program be started, asked for so beside, and says what the controller was asked.
+    async fn starts(&self, also: Value) -> Result<Value, String> {
+        let mut asked = json!({"session_id": "s", "argv": ["sh"], "callbacks": false});
+        asked
+            .as_object_mut()
+            .unwrap()
+            .extend(also.as_object().unwrap().clone());
+        self.pair.asks("process.start", asked).await?;
+        Ok(turns(&self.pair.far).pop().unwrap())
+    }
+}
+
+/// Every program the controller was asked to start.
+fn turns(far: &FakeController) -> Vec<Value> {
+    let calls = far.calls().into_iter();
+    let turns = calls.filter(|one| one.0 == "turns.start");
+    turns.map(|one| one.1).collect()
+}
+
+fn listed(of: &Value, name: &str) -> Vec<String> {
+    let all = of[name].as_array().into_iter().flatten();
+    all.map(|one| one.as_str().unwrap().to_owned()).collect()
+}
+
+/// The policy of a fence, wherever the controller is told it.
+fn policy(turn: &Value) -> Value {
+    match turn["cog"]["fence"].as_str() {
+        Some(said) => serde_json::from_str(said).unwrap(),
+        None => turn["fence"]["policy"].clone(),
+    }
+}
+
+/// REQ-DAEMON-099, REQ-HRNDRV-050: a program may write in the workspace, and not in the user's
+/// home outside its CLI's own state, but where `needs` of its call says.
+#[tokio::test]
+async fn req_daemon_099_req_hrndrv_050_a_program_is_held_to_the_permission_of_its_session() {
+    let one = One::of(written(), |_, _| {});
+    let turn = one.starts(json!({})).await.unwrap();
+    let writes = listed(&policy(&turn), "write");
+    let is_in = |at: &str| writes.iter().any(|one| Path::new(at).starts_with(one));
+    assert!(is_in(&one.at("work/a")));
+    for kept in ["home/a", "home", "beside", "data/hmz/providers/x"] {
+        assert!(!is_in(&one.at(kept)), "{kept}: {writes:?}");
+    }
+
+    std::fs::create_dir(one.at("needed")).unwrap();
+    let needs = json!({"needs": {"write": [one.at("needed")]}});
+    let more = one.starts(needs).await.unwrap();
+    let mut wider = listed(&policy(&more), "write");
+    wider.retain(|one| !writes.contains(one));
+    assert_eq!(wider, [one.at("needed")]);
+    // And that alone.
+    let mut all = policy(&more);
+    all["write"] = policy(&turn)["write"].clone();
+    let mut least = policy(&turn);
+    for one in [&mut all, &mut least] {
+        for own in ["drawn", "requested"] {
+            one.as_object_mut().unwrap().remove(own);
+        }
+    }
+    assert_eq!(all, least);
+}
+
+/// REQ-HRNDRV-050: the CLI's own sandbox holds a program only where that was chosen.
+#[tokio::test]
+async fn req_hrndrv_050_a_sandbox_of_the_clis_own_holds_only_where_it_was_chosen() {
+    let one = One::of(written(), |_, _| {});
+    let refused = one.starts(json!({"native": true})).await;
+    assert_eq!(refused.unwrap_err(), "HarnessSandboxed");
+    assert_eq!(turns(&one.pair.far).len(), 0);
+
+    let chosen = json!({"sandbox": {"native": ["x"]}});
+    let native = One::of(written(), |_, opened| {
+        opened.settings = Box::leak(Box::new(chosen));
+    });
+    let asked = json!({"session_id": "s", "argv": ["sh"], "native": true});
+    let said = native.pair.asks("process.start", asked).await.unwrap();
+    assert_eq!(said["holder"]["kind"], "native");
+    // One that does not say it is held as any is.
+    let asked = json!({"session_id": "s", "argv": ["sh"]});
+    let said = native.pair.asks("process.start", asked).await.unwrap();
+    assert_eq!(said["holder"]["kind"], "fence");
+}
+
+/// REQ-HRNDRV-051, REQ-DAEMON-099: where nothing can hold a program, none is started: for this
+/// machine, for a CLI here whose work is on another, and for one that runs there.
+#[tokio::test]
+async fn req_hrndrv_051_nothing_is_started_that_cannot_be_held() {
+    let none = json!({"fs": false, "net": false, "unheld": "no Landlock here", "why": "x"});
+    for place in [Place::Here, Place::Mirror] {
+        let one = One::of(written(), |world, opened| {
+            if place == Place::Mirror {
+                elsewhere(opened, "ssh://box", place);
+                let mirror = world.at("mirror");
+                std::fs::create_dir(&mirror).unwrap();
+                opened.put.far.shadow = Some(mirror);
+            }
+        });
+        one.pair.far.says("fence.able", none.clone());
+        for method in ["process.start", "process.run"] {
+            let asked = json!({"session_id": "s", "argv": ["sh"]});
+            let refused = one.pair.asks(method, asked).await;
+            assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{place:?}");
+        }
+        assert_eq!(turns(&one.pair.far).len(), 0, "{place:?}");
+    }
+
+    let there = One::of(written(), |_, opened| {
+        elsewhere(opened, "ssh://box", Place::There);
+    });
+    let checked = json!({
+        "hostname": "far", "platform": "linux", "pid": 1, "machine_id": "far", "uid": 1000,
+        "exports": [], "fence": {"fs": false, "net": false},
+    });
+    there.pair.far.says("targets.check", checked);
+    let refused = there.starts(json!({})).await;
+    assert_eq!(refused.unwrap_err(), "HarnessSandboxed");
+    assert_eq!(turns(&there.pair.far).len(), 0);
+}
+
+/// REQ-HRNDRV-051: one that was started with nothing around it after all is killed.
+#[tokio::test]
+async fn req_hrndrv_051_what_turns_out_to_be_held_by_nothing_is_killed() {
+    let one = One::of(written(), |_, _| {});
+    one.pair.far.unfences();
+    let refused = one.starts(json!({})).await;
+    assert_eq!(refused.unwrap_err(), "HarnessSandboxed");
+    let calls = one.pair.far.calls();
+    let killed = calls.iter().filter(|one| one.0 == "turns.signal");
+    assert!(killed.into_iter().any(|one| one.1["sig"] == 9), "{calls:?}");
+}
+
+/// What Humanize keeps, and what a session may have beside it.
+fn paths() -> [(&'static str, bool); 14] {
+    [
+        ("data/hmz/providers/x/other", false),
+        ("data/hmz/providers/x", false),
+        ("data/hmz/secrets.json", false),
+        ("data/hmz", false),
+        ("config/hmz/settings.toml", false),
+        ("state/hmz/epics", false),
+        ("to-secrets", false),
+        ("work/to-accounts/other/home/auth.json", false),
+        ("work/../data/hmz/secrets.json", false),
+        ("", false),
+        ("work/sub", true),
+        ("free", true),
+        ("free/none/yet", true),
+        ("data/hmz/providers/x/own/home", true),
+    ]
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    /// REQ-HRNDRV-052: nothing a driver names has a session reach what Humanize keeps, by any name
+    /// and beside anything else, and nothing is started where it would.
+    #[test]
+    fn req_hrndrv_052_no_call_reaches_what_humanize_keeps(
+        named in proptest::collection::vec((0_usize..14, 0_u8..5), 1..4),
+    ) {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+        runtime.unwrap().block_on(async move {
+            let one = One::of(written(), |world, opened| {
+                for one in ["free", "work/sub", "config/hmz", "state/hmz"] {
+                    std::fs::create_dir_all(world.at(one)).unwrap();
+                }
+                for one in ["own", "other"] {
+                    let at = world.at(&format!("data/hmz/providers/x/{one}/home"));
+                    std::fs::create_dir_all(at).unwrap();
+                }
+                std::fs::write(world.places.secrets_json(), "{}").unwrap();
+                symlink(world.places.secrets_json(), world.at("to-secrets")).unwrap();
+                let accounts = world.at("data/hmz/providers/x");
+                symlink(&accounts, world.at("work/to-accounts")).unwrap();
+                opened.account = Some(account(json!({
+                    "name": "own", "directory": format!("{accounts}/own"),
+                })));
+            });
+            let mut asked = json!({"needs": {"read": [], "write": []}, "answered": []});
+            let mut scoped = Vec::new();
+            let mut is_free = [true; 2];
+            for (which, how) in named {
+                let (path, may) = paths()[which];
+                let at = one.at(path);
+                let at = at.trim_end_matches('/').to_owned();
+                let free = one.at("free");
+                is_free[usize::from(how == 4)] &= may;
+                match how {
+                    0 => asked["needs"]["read"].as_array_mut().unwrap().push(at.into()),
+                    1 => asked["needs"]["write"].as_array_mut().unwrap().push(at.into()),
+                    2 => asked["answered"].as_array_mut().unwrap().push(json!([free, at])),
+                    3 => asked["answered"].as_array_mut().unwrap().push(json!([at, free])),
+                    _ => scoped.push((format!("n{which}"), at)),
+                }
+            }
+            let said = one.starts(asked.clone()).await;
+            let started = turns(&one.pair.far).len();
+            if is_free[0] {
+                prop_assert!(said.is_ok(), "{said:?} of {asked}");
+            } else {
+                prop_assert_eq!(said.unwrap_err(), "HarnessSandboxed", "{}", asked);
+                prop_assert_eq!(started, 0);
+            }
+            let opens = json!({"session_id": "s", "scoped": scoped});
+            let said = one.pair.asks("home.open", opens).await;
+            if is_free[1] {
+                prop_assert!(said.is_ok(), "{said:?} of {scoped:?}");
+            } else {
+                prop_assert_eq!(said.unwrap_err(), "HarnessSandboxed", "{:?}", scoped);
+            }
+            Ok(())
+        })?;
+    }
+}
+
+/// REQ-HRNDRV-052: neither does a session that works in the user's own home, where all of that is.
+#[tokio::test]
+async fn req_hrndrv_052_a_workspace_that_holds_what_humanize_keeps_gives_none_of_it() {
+    let one = One::of(written(), |world, opened| {
+        opened.placement.workdir = world.at("");
+        std::fs::write(world.places.secrets_json(), "{}").unwrap();
+    });
+    let sock = format!("{}/daemon.sock", one.at("run/hmz"));
+    for named in [one.at("data/hmz/secrets.json"), one.at("data"), sock] {
+        for of in ["read", "write"] {
+            let refused = one.starts(json!({"needs": {of: [named.clone()]}})).await;
+            assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{named}");
+        }
+    }
+    assert_eq!(turns(&one.pair.far).len(), 0);
+}
+
+fn account(also: Value) -> Account {
+    let mut said = json!({"name": "a", "cli": "x"});
+    let also = also.as_object().unwrap().clone();
+    said.as_object_mut().unwrap().extend(also);
+    serde_json::from_value(said).unwrap()
+}
+
+/// REQ-DAEMON-102: a program has the variables and the files of its session's account; with no
+/// account, what is there. No token of the daemon's is among them, nor may the call say another
+/// account.
+#[tokio::test]
+async fn req_daemon_102_a_program_is_signed_in_as_its_session_is() {
+    let keyed = json!({"X_KEY": "theirs", "OTHER": "kept"});
+    let own = |opened: &mut Opened| {
+        let vars = opened.placement.harness.as_mut().unwrap();
+        let vars = vars.env_vars.as_mut().unwrap();
+        for (name, value) in keyed.as_object().unwrap() {
+            vars.insert(name.clone(), value.as_str().map(str::to_owned));
+        }
+    };
+    let none = One::of(written(), |_, opened| own(opened));
+    let turn = none.starts(json!({})).await.unwrap();
+    assert_eq!(turn["env"]["X_KEY"], "theirs");
+    assert_eq!(turn["cred"], Value::Null);
+    let theirs = json!({"account": {"name": "b", "cli": "x"}});
+    assert_eq!(none.starts(theirs).await.unwrap_err(), "InvalidParams");
+
+    let one = One::of(written(), |world, opened| {
+        let at = world.at("data/hmz/providers/x/a");
+        std::fs::create_dir_all(format!("{at}/home")).unwrap();
+        std::fs::write(format!("{at}/home/auth.json"), "{}").unwrap();
+        let said = json!({"env": {"X_TOKEN": "ours"}, "directory": at});
+        opened.account = Some(account(said));
+    });
+    let turn = one.starts(json!({"env": {"MORE": "1"}})).await.unwrap();
+    assert_eq!(turn["env"]["X_TOKEN"], "ours");
+    assert_eq!(turn["env"]["MORE"], "1");
+    for never in ["HMZ_FLOW_CALLBACK", "HMZ_PYTHON_FOUND"] {
+        assert_eq!(turn["env"][never], Value::Null, "{never}");
+    }
+    let at = one.at("data/hmz/providers/x/a/home/auth.json");
+    let maps = turn["cred"]["map"].as_array().unwrap();
+    assert!(maps.iter().any(|one| one[1] == json!(at)), "{maps:?}");
+}
+
+/// REQ-DAEMON-103, REQ-HRNDRV-053: two sessions of a harness have a home each, which holds what
+/// was written for its own CLI and nothing of the other's, and neither is told of the other's.
+#[tokio::test]
+async fn req_daemon_103_req_hrndrv_053_two_sessions_at_once_have_a_home_each() {
+    let (one, two) = (Arc::new(Side::in_turn()), Arc::new(Side::in_turn()));
+    let pair = pair(json!({}), &[("one", &one), ("two", &two)], echoes);
+    let mut homes = Vec::new();
+    for id in ["one", "two"] {
+        let opened = pair.asks("home.open", json!({"session_id": id})).await;
+        let opened = opened.unwrap();
+        let text = format!("of {id}");
+        let files = json!({"home": opened["home"], "files": [{"path": "c.toml", "text": text}]});
+        pair.asks("home.write", files).await.unwrap();
+        homes.push(opened);
+    }
+    assert_ne!(homes[0]["at"], homes[1]["at"]);
+    let other = json!({"session_id": "one", "argv": ["sh"], "home": homes[1]["home"]});
+    let refused = pair.asks("process.start", other).await;
+    assert_eq!(refused.unwrap_err(), "NotFound");
+    for (id, home) in ["one", "two"].iter().zip(&homes) {
+        let asked = json!({"session_id": id, "argv": ["sh"], "home": home["home"]});
+        pair.asks("process.start", asked).await.unwrap();
+        let turn = turns(&pair.far).pop().unwrap();
+        assert_eq!(turn["home"]["at"], home["at"]);
+        let held = base64::Engine::encode(
+            &base64::engine::general_purpose::STANDARD,
+            format!("of {id}"),
+        );
+        assert_eq!(turn["home"]["files"], json!([["c.toml", held]]));
+    }
+    // None of it was written to the CLI's real home.
+    let real = one.composer.get().unwrap().0.at("home/.x/c.toml");
+    assert!(!Path::new(&real).exists());
+}
+
+/// REQ-HRNDRV-056: what a permission keeps from being read is answered null, and is in no copy.
+#[tokio::test]
+async fn req_hrndrv_056_a_home_shows_nothing_that_may_not_be_read() {
+    let kept = |world: &World| {
+        std::fs::write(world.at("home/.x/config.toml"), "secret").unwrap();
+        std::fs::write(world.at("home/.x/open.toml"), "open").unwrap();
+        std::fs::create_dir(world.at("home/.x/all")).unwrap();
+        symlink("../config.toml", world.at("home/.x/all/linked")).unwrap();
+        symlink("config.toml", world.at("home/.x/named.toml")).unwrap();
+    };
+    let world = World::new(acme());
+    let denied = world.at("home/.x/config.toml");
+    kept(&world);
+    let permission = json!({
+        "preset": "workspace-write", "network": true,
+        "granular": [{"path": denied, "access": "none"}],
+    });
+    let composer = world.composes(permission, |_| {});
+    let side = Arc::new(Side::in_turn());
+    assert!(side.composer.set((world, composer)).is_ok());
+    let one = One {
+        pair: pair(acme(), &[("s", &side)], echoes),
+        side,
+    };
+    let reads = [
+        "config.toml",
+        "named.toml",
+        "all/linked",
+        "open.toml",
+        "none.toml",
+    ];
+    let asked = json!({"session_id": "s", "reads": reads});
+    let home = one.pair.asks("home.open", asked).await.unwrap();
+    let files = &home["files"];
+    for never in ["config.toml", "named.toml", "all/linked", "none.toml"] {
+        assert!(files.as_object().unwrap().contains_key(never), "{never}");
+        assert_eq!(files[never], Value::Null, "{never}");
+    }
+    assert_eq!(files["open.toml"], "open");
+
+    let copies = json!([{"path": "named.toml"}, {"path": "all"}, {"path": "open.toml"}]);
+    let asked = json!({"home": home["home"], "copies": copies});
+    one.pair.asks("home.write", asked).await.unwrap();
+    let turn = one.starts(json!({"home": home["home"]})).await.unwrap();
+    // The controller copies nothing that this fence does not let be read.
+    assert!(listed(&policy(&turn), "deny").contains(&one.at("home/.x/config.toml")));
+    assert_eq!(turn["home"]["at"], home["at"]);
+}
+
+/// REQ-HRNDRV-062: closing a session ends its programs and takes its homes away, and those of
+/// another go on; the end of the driver's process does it for all.
+#[tokio::test]
+async fn req_hrndrv_062_nothing_is_left_of_a_session() {
+    let (one, two) = (Arc::new(Side::in_turn()), Arc::new(Side::in_turn()));
+    let pair = pair(json!({}), &[("one", &one), ("two", &two)], echoes);
+    let mut had = Vec::new();
+    for id in ["one", "two"] {
+        let home = pair
+            .asks("home.open", json!({"session_id": id}))
+            .await
+            .unwrap();
+        let asked = json!({"session_id": id, "argv": ["sh"], "home": home["home"]});
+        let program = pair.asks("process.start", asked).await.unwrap();
+        had.push((program["process"].clone(), home["home"].clone()));
+    }
+    let alone = pair.asks("home.open", json!({"session_id": "one"})).await;
+    alone.unwrap();
+
+    pair.owning.programs.leaves("one").await;
+    assert_eq!(pair.far.called("homes.close"), 2);
+    let looks = |id: &Value| pair.asks("process.look", json!({"process": id}));
+    assert_eq!(looks(&had[0].0).await.unwrap_err(), "NotFound");
+    looks(&had[1].0).await.unwrap();
+    for method in ["process.start", "home.open"] {
+        let mut asked = json!({"session_id": "one"});
+        if method == "process.start" {
+            asked["argv"] = json!(["sh"]);
+        }
+        let refused = pair.asks(method, asked).await;
+        assert_eq!(refused.unwrap_err(), "NotFound", "{method}");
+    }
+
+    pair.goes().await;
+    assert_eq!(pair.far.called("homes.close"), 3);
+}
+
+/// REQ-HRNDRV-062: one that starts while its session is closed is not left either.
+#[tokio::test]
+async fn req_hrndrv_062_what_starts_as_its_session_closes_is_ended() {
+    let one = One::of(written(), |_, _| {});
+    let kept = one.pair.far.keeps("turns.start");
+    let asked = json!({"session_id": "s", "argv": ["sh"]});
+    let starts = one.pair.asks("process.start", asked);
+    let closes = async {
+        waited("the program", || one.pair.far.called("turns.start") == 1).await;
+        one.pair.owning.programs.leaves("s").await;
+        kept.add_permits(1);
+    };
+    let (said, ()) = tokio::join!(starts, closes);
+    assert_eq!(said.unwrap_err(), "Cancelled");
+    waited("its end", || one.pair.far.called("turns.signal") > 0).await;
+}
+
+/// REQ-HRNDRV-063: a file of the work is read as the CLI may read it, null where there is none.
+#[tokio::test]
+async fn req_hrndrv_063_a_file_of_the_work_is_read_as_its_cli_may() {
+    let world = World::new(acme());
+    std::fs::write(world.at("work/a.json"), "here").unwrap();
+    std::fs::write(world.at("work/.env"), "secret").unwrap();
+    symlink(".env", world.at("work/linked")).unwrap();
+    let permission = json!({
+        "preset": "workspace-write", "network": true,
+        "granular": [{"path": "./.env", "access": "none"}],
+    });
+    let composer = world.composes(permission, |_| {});
+    let side = Arc::new(Side::in_turn());
+    assert!(side.composer.set((world, composer)).is_ok());
+    let pair = pair(acme(), &[("s", &side)], echoes);
+    let reads = |path: &str| pair.asks("work.read", json!({"session_id": "s", "path": path}));
+    let bytes = |said: Value| {
+        use base64::Engine;
+        let said = said["data"].as_str().unwrap().to_owned();
+        base64::engine::general_purpose::STANDARD
+            .decode(said)
+            .unwrap()
+    };
+    assert_eq!(bytes(reads("a.json").await.unwrap()), b"here");
+    assert_eq!(reads("none").await.unwrap()["data"], Value::Null);
+    for never in [".env", "linked", "../work/.env"] {
+        assert_eq!(
+            reads(never).await.unwrap_err(),
+            "HarnessSandboxed",
+            "{never}"
+        );
+    }
+}
+
+/// REQ-HRNDRV-063: one of a project elsewhere is what that machine holds, and is refused where
+/// that is out of reach.
+#[tokio::test]
+async fn req_hrndrv_063_a_file_of_work_elsewhere_is_read_there() {
+    let side = Arc::new(Side::in_turn());
+    let world = World::new(acme());
+    let composer = world.composes(free(), |opened| {
+        elsewhere(opened, "ssh://box", Place::There);
+    });
+    assert!(side.composer.set((world, composer)).is_ok());
+    let pair = pair(acme(), &[("s", &side)], |asks| match asks.method.as_str() {
+        "exec.start" => Does::ends(0, "there"),
+        _ => Does::Echoes,
+    });
+    let asked = json!({"session_id": "s", "path": ".claude/settings.json"});
+    let said = pair.asks("work.read", asked.clone()).await.unwrap();
+    assert_eq!(said["data"], "dGhlcmU=");
+
+    for method in ["anchors.open", "exec.start", "targets.check"] {
+        let why = || Failure {
+            code: Some(crate::wire::fault::code::UNAVAILABLE),
+            ..Failure::new("ConnectionLost", "no route to it")
+        };
+        (0..8).for_each(|_| pair.far.fails(method, why()));
+    }
+    let refused = pair.asks("work.read", asked).await;
+    assert_eq!(refused.unwrap_err(), "HarnessDropped");
+}
+
+/// REQ-DAEMON-098: a program that is not there is said not to be installed, and what one names no
+/// session for runs on this machine.
+#[tokio::test]
+async fn req_daemon_098_a_program_is_started_where_its_session_is_placed() {
+    let one = One::of(written(), |_, _| {});
+    let turn = one.starts(json!({})).await.unwrap();
+    assert_eq!(turn["cwd"], one.at("work"));
+    assert_eq!(turn["cog"], Value::Null);
+    let missing = json!({"argv": ["no-such-program"]});
+    assert_eq!(
+        one.starts(missing).await.unwrap_err(),
+        "HarnessNotInstalled"
+    );
+
+    let there = One::of(free(), |_, opened| {
+        elsewhere(opened, "ssh://box", Place::There);
+    });
+    let turn = there.starts(json!({})).await.unwrap();
+    assert_eq!(turn["cog"]["target"], "ssh://box");
+    assert_eq!(turn["cog"]["native"], true);
+    let _ = started(&there.pair, "s").await;
+}

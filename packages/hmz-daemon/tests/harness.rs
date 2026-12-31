@@ -198,10 +198,10 @@ fn req_hrndrv_047_a_driver_of_before_is_sent_nothing_new() {
     }
 }
 
-/// Nothing holds the CLI of a driver that says `starts` to a session's permission yet: its session
-/// is not opened, rather than its CLI started with nothing around it.
+/// REQ-HRNDRV-065: a driver that says `starts` is not asked what this machine could put up, which
+/// is its owner's to say, and its session is told where its CLI is started and what holds it.
 #[test]
-fn a_session_of_a_driver_whose_owner_starts_its_cli_is_not_opened() {
+fn req_hrndrv_065_a_driver_whose_owner_starts_its_cli_is_not_asked_what_holds_it() {
     let home = home();
     let at = home.0.data.join("hmz/harnessdrivers/double");
     std::fs::write(at.join("starts"), "").unwrap();
@@ -212,10 +212,9 @@ fn a_session_of_a_driver_whose_owner_starts_its_cli_is_not_opened() {
     let heard = std::fs::read_to_string(at.join("heard.jsonl")).unwrap_or_default();
     let asked = heard.matches("\"agent.check\"").count();
     let mut chat = Chat::started(home, "echo hello");
-    let ended = chat.until("end of the chat", |one| one["type"] == "ended");
-    assert_eq!(ended["error"], "UnsupportedOperation", "{ended}");
-    assert!(chat.heard("session.open").is_empty());
-    // Nor is it asked what this machine could put up, which is not its to say.
+    assert_eq!(chat.hears("result"), "hello");
+    let opened = chat.heard("session.open").pop().unwrap();
+    assert_eq!(opened["runs"]["where"], "here", "{opened}");
     let mut checked = chat.heard("agent.check");
     let since = checked.split_off(asked);
     assert!(!since.is_empty());
