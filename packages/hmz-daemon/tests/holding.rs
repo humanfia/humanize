@@ -760,18 +760,18 @@ fn req_daemon_100_a_cli_runs_where_the_machine_of_the_work_has_it() {
         if is_there {
             // Where a machine is asked first for what is no program of its system.
             pythons::script(&far.join(".local/bin/double"), "exec /bin/sh -c \"$1\"");
-            let on_path = format!(
-                "exec env PATH={}:$PATH \"$@\"",
-                far.join(".local/bin").display()
-            );
-            pythons::script(&far.join("run-in"), &on_path);
         }
+        // What is temporary there is any program's to write: it is not that machine's whole home.
+        fs::create_dir(far.join("t")).unwrap();
+        let runs_in = format!(
+            "exec env PATH={}:$PATH TMPDIR={} \"$@\"",
+            far.join(".local/bin").display(),
+            far.join("t").display()
+        );
+        pythons::script(&far.join("run-in"), &runs_in);
         let work = PathBuf::from(lab.far.dir("project"));
         fs::write(work.join("note"), "there").unwrap();
-        let mut argv = vec![command.to_str().unwrap().to_owned()];
-        if is_there {
-            argv.push(far.join("run-in").to_str().unwrap().to_owned());
-        }
+        let argv = [command, far.join("run-in")].map(|one| one.to_str().unwrap().to_owned());
         let target = target::exec("box", &argv, false);
         let settings = fs::read_to_string(lab.env.settings_toml()).unwrap();
         let box_said = format!(
@@ -793,7 +793,8 @@ fn req_daemon_100_a_cli_runs_where_the_machine_of_the_work_has_it() {
         fs::create_dir(&outside).unwrap();
         let does = format!("echo x > {}/a", outside.display());
         let ran = chat.runs(&does, json!({"callbacks": false}));
-        assert!(!ran.is_done() && !outside.join("a").exists(), "{ran:?}");
+        assert!(!outside.join("a").exists(), "there: {is_there}, {ran:?}");
+        assert!(!ran.is_done(), "there: {is_there}, {ran:?}");
         drop(chat);
         let recorded = lab.recorded();
         let ran = if is_there { "env" } else { "local" };
