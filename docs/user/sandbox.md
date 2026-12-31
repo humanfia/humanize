@@ -177,6 +177,8 @@ a project's `env` when it sets anything, since it can change the CLI's own envir
 
 In `.claude/settings.json` and `.claude/settings.local.json`, any hook handler counts, including command, HTTP, MCP tool, prompt and agent handlers. An HTTP hook, for example, sends a request from the CLI's machine. For Grok and Devin, which also read hooks from these files, any hook handler counts too. Events with no handlers are allowed.
 
+For OpenCode and MiMo Code, custom tools, a `shell`, and the package a provider names (`npm`, or `package` in OpenCode 2) count too, even a package that the CLI bundles, such as `@ai-sdk/openai-compatible`. So does turning on `formatter` or `lsp`: the CLI keeps its own formatters and language servers on its machine, and they load code from the project.
+
 Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`. Run the CLI on the machine with the work or remove those entries from the project.
 
 ## Good to know
