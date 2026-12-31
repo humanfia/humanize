@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
     from pathlib import Path
 
+    from hmz.coganchor.owned import Owner
     from hmz.drivers.harnessdriving.cutting import Origin
     from hmz.drivers.harnessdriving.session import Session
 
@@ -90,7 +91,11 @@ class Peer:
 
 
 class Host:
-    """One package served in this process, with sessions opened on it."""
+    """One package served in this process, with sessions opened on it.
+
+    Attributes:
+      owner: Who starts its CLIs, where its driver has its owner do that; None as it does itself.
+    """
 
     def __init__(self, root: Path, id_: str = "scripted") -> None:
         # The manifest says which object it is, which only a driver of another format reads here.
@@ -98,6 +103,7 @@ class Host:
         self.served.registers()
         self.machines = Machines()
         self.peer = Peer()
+        self.owner: Owner | None = None
         self.n = 0
 
     def opens(
@@ -122,6 +128,7 @@ class Host:
             self.machines,
             Cancelled() if cancelled is None else cancelled,
             forked,
+            self.owner,
         )
 
     def turn(

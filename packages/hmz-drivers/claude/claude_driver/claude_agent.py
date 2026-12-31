@@ -25,6 +25,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+from hmz.harnessdrivers._shared.placed import is_here, refuses_gate
 from hmz.harnessdrivers.engine import (
     DRAIN_SECONDS,
     EVERYWHERE,
@@ -34,7 +35,6 @@ from hmz.harnessdrivers.engine import (
     AgentConfig,
     Event,
     Failed,
-    Gate,
     Moment,
     NativeCommand,
     Unrecoverable,
@@ -55,8 +55,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pydantic import BaseModel
-
-    from hmz.harnessdrivers.engine import Fence
 
 
 #: Noninteractive orchestration tools that can move work beyond the ordinary turn HMZ owns.
@@ -369,7 +367,7 @@ class ClaudeCodeSession(Reading):
     #: for; whether a given agent asks is `ClaudeCodeAgentConfig.partial_messages`, on unless
     #: a flow says otherwise. A fact about driving this CLI rather than one about the CLI
     #: itself -- it is this driver that asks for the fragments and :meth:`_streaming` that
-    #: reads them -- which is why it is declared here rather than in `hmz.coganchor.backends`.
+    #: reads them -- which is why it is declared here rather than in its profile.
     narrates: ClassVar[bool] = True
 
     #: Claude keeps a conversation under the directory it was held in, and `--resume` looks
@@ -507,10 +505,7 @@ class ClaudeCodeSession(Reading):
         """
         import glob
 
-        from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
-
-        anchor = self._agent.anchor
-        if anchor is not None and (anchor.native or elsewhere(anchor)):
+        if not is_here(self._agent):
             return None
         kept = self._agent.kept()
         if kept is None:
@@ -531,8 +526,6 @@ class ClaudeCodeSession(Reading):
     def _spelled(self, where: str) -> tuple[str, ...]:
         """The directory Claude is run in for work in `where`, as either spelling of it."""
         at = os.path.abspath(where)  # noqa: PTH100
-        if (anchor := self._agent.anchor) is not None:
-            at = self._mirrored(anchor, at)
         return tuple(dict.fromkeys((at, os.path.realpath(at))))
 
     def _command(self) -> list[str]:
@@ -744,8 +737,8 @@ class ClaudeCodeSession(Reading):
         Claude has announced the tool and is about to run it: a flow refusing one would be
         describing what already happened. Claude's own table is the one place it stops and
         waits to be told, so that is where Humanize puts the moment -- pointed at
-        `coganchor internal hook`, which the turn's cog carries back to the hooks hung on this
-        agent.
+        the command the owner of the session has for it (`runs.hook`), which reaches the hooks
+        hung on this agent.
 
         Said only where something is actually hung on that moment. A table is a program Claude
         starts and then waits for before every tool it runs, one call after another -- so a
@@ -756,9 +749,9 @@ class ClaudeCodeSession(Reading):
         read off that turn's own stream instead, watching the tool rather than gating it,
         which is what `Hooks.gated` says and what every backend without a table does anyway.
 
-        A turn anchored to another machine is refused one: run in a mirror of that machine
-        (:meth:`Gate.tabled`), or by that machine's own Claude, which runs under the settings of
-        the account there, which nothing here reads.
+        A turn whose work is on another machine is refused one: run in a mirror of that machine
+        (:func:`~hmz.harnessdrivers._shared.placed.refuses_gate`), or by that machine's own
+        Claude, which runs under the settings of the account there, which nothing here reads.
 
         Returns:
           The settings, as the mapping the flag takes.
@@ -804,7 +797,7 @@ class ClaudeCodeSession(Reading):
         if self._gating:
             # Refused before the table or the stream is chosen: a turn run in a mirror holds
             # neither.
-            Gate.tabled(self._agent.anchor)
+            refuses_gate(self._agent)
         # Seconds, which is the unit Claude Code reads this number in. Nothing at all for a
         # gate that could not be served, which is a turn whose `PreToolUse` is read off the
         # stream again rather than one pointed at a socket nothing is listening on.
@@ -821,7 +814,7 @@ class ClaudeCodeSession(Reading):
         ):
             # Only where Claude runs here: the flag below answers over the settings of the
             # account Claude runs as, and those of one on another machine go unread.
-            if self._agent.anchor is not None:
+            if not is_here(self._agent):
                 raise Unserved(_ANCHORED)
             # Read off the account's own file, the one its virtual home is given a copy of,
             # before anything starts.
@@ -951,7 +944,7 @@ class ClaudeCodeSession(Reading):
         charged before, or the whole of the conversation so far would be counted a second
         time. One that opens a conversation starts from nothing, a reset known. Where what it
         restores cannot be read, where it starts from is not known, and neither is what its
-        totals then add (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`).
+        totals then add (:meth:`~hmz.harnessdrivers.engine.Attempt.inexact`).
         """
         # A process started again behind a command built for the one before it -- that one
         # ended as the try was being made -- was not classified for itself: it goes on under
@@ -1285,14 +1278,14 @@ class ClaudeCodeSession(Reading):
         """Whether a process is up on this agent's account and home, the next turn's or not.
 
         Returns:
-          False where none is, for an anchored session, whose process ends with each turn,
+          False where none is, for work on another machine, whose process ends with each turn,
           and where the one up was started under another account or in another home.
         """
         proc = self._proc
         return (
             proc is not None
             and proc.poll() is None
-            and self._agent.anchor is None
+            and not self._agent.works_afar
             and not self.elsewhere()
             and not self._relodged()
         )
@@ -1542,10 +1535,7 @@ class ClaudeCodeSession(Reading):
         import filecmp
         import glob
 
-        from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
-
-        anchor = self._agent.anchor
-        if anchor is not None and (anchor.native or elsewhere(anchor)):
+        if not is_here(self._agent):
             raise NotImplementedError(
                 "claude cannot carry a conversation into another directory on another machine"
             )
@@ -1607,7 +1597,23 @@ class ClaudeCodeSession(Reading):
 
 
 class ClaudeCodeAgent(AgentBase):
-    """Claude Code, driven over its streaming JSON protocol so a turn can be talked to."""
+    """Claude Code, driven over its streaming JSON protocol so a turn can be talked to.
+
+    Held from outside alone, on every machine: `native` is asked of no owner. Claude Code has a
+    sandbox of its own -- `sandbox` in its settings -- and it does not hold what a permission
+    has to. It is put around the commands the Bash tool runs and nothing else: Claude's own
+    process, the MCP servers it starts, and the hooks and status line a user's settings name all
+    run outside it, reaching every path and host the user can. Its file tools are held by
+    permission rules instead, which are a check in the process a tool runs in and not a wall.
+
+    Nor can it be turned on beneath a fence for good measure: on Linux it is bubblewrap, which
+    builds its view of the filesystem by mounting, and a process Landlock holds may not mount.
+
+    What Claude is told is the web tools taken away where the permission cuts the network (see
+    :data:`_WEB_TOOLS`), which the wall cannot do for it, and its file-writing tools where that
+    writes nothing (see :data:`_WRITING_TOOLS`), so that it does not reach for what the wall
+    would refuse.
+    """
 
     service_tiers = ("default", "fast")
 
@@ -1678,37 +1684,6 @@ class ClaudeCodeAgent(AgentBase):
                 return False
             self._declining.add(account)
             return True
-
-    def natively(self, fence: Fence) -> Fence:
-        """None of it: Claude is fenced from outside, on every machine.
-
-        Claude Code has a sandbox of its own -- `sandbox` in its settings, with paths to read
-        and write and domains to reach, and `failIfUnavailable` to refuse to start without it
-        -- and it does not hold what a fence has to. It is put around the commands the Bash
-        tool runs and nothing else: Claude's own process, the MCP servers it starts, and the
-        hooks and status line a user's settings name all run outside it, reaching every path
-        and host the user can. Its file tools are held by permission rules instead, which are
-        a check in the process a tool runs in and not a wall. A fence is the CLI and
-        everything it starts, so the sandbox enforces no part of one.
-
-        Nor can it be turned on beneath the fence from outside for good measure. On Linux it
-        is bubblewrap, which builds its view of the filesystem by mounting, and a process
-        Landlock holds may not mount. Nor can it start at all on a host that gives no
-        unprivileged process a user namespace, or that lacks the `socat` it relays the
-        network through -- which a 2.1.284 told `failIfUnavailable` answers by not starting.
-
-        What Claude is told is the web tools taken away where the fence cuts the network (see
-        :data:`_WEB_TOOLS`), which the wall cannot do for it, and its file-writing tools where
-        the fence writes nothing (see :data:`_WRITING_TOOLS`), so that it does not reach for
-        what the wall would refuse.
-
-        Args:
-          fence: The fence this agent is held to.
-
-        Returns:
-          `fence`, unchanged.
-        """
-        return fence
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> ClaudeCodeSession:
         """Opens a new Claude Code session, in the directory it is given or in this one."""

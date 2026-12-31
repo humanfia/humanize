@@ -1286,7 +1286,7 @@ def test_a_session_in_a_directory_made_later_is_decided_under_a_home_that_is_roo
     before = harnessed.register(None)
     try:
         served = Served(
-            Plugin(id="claude", root=BUILTIN / "claude", format="0", object="x:y")
+            Plugin(id="kimi", root=BUILTIN / "kimi", format="0", object="x:y")
         )
         served.registers()
 
@@ -1294,8 +1294,8 @@ def test_a_session_in_a_directory_made_later_is_decided_under_a_home_that_is_roo
             asked = {
                 "agent": {
                     **opening("/")["agent"],
-                    "harness": "claude",
-                    "model": "claude-haiku-4-5",
+                    "harness": "kimi",
+                    "model": "k2",
                 },
                 "permission": FENCED,
                 "dirs": list(dirs),

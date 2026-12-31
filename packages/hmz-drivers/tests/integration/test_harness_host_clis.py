@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -12,6 +13,7 @@ import pytest
 from tests.support import doubles_agents, doubles_core
 
 from ..support.harness_owner import BUILTIN, ROOT, Owner
+from ..support.harness_programs import TOOLS, runs, standing_alone, starting
 from ..support.harness_talk import Talk, agent, homed, opening, placement
 
 if TYPE_CHECKING:
@@ -31,9 +33,17 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def owner(work: Path) -> Iterator[Owner]:
+def owner(work: Path, tmp_path: Path) -> Iterator[Owner]:
     del work
-    with Owner(BUILTIN / "claude") as one:
+    with starting(Owner(BUILTIN / "claude"), tmp_path) as one:
+        yield one
+
+
+@pytest.fixture
+def itself(work: Path, tmp_path: Path) -> Iterator[Owner]:
+    """One whose driver starts Claude Code itself."""
+    del work
+    with Owner(standing_alone("claude", tmp_path)) as one:
         yield one
 
 
@@ -149,7 +159,7 @@ def test_a_new_turn_not_said_yet_is_said_as_it_is_tried_again(
         "turn.crossed = reads\n"
     )
     prompt = f"run: {json.dumps([['/bin/sh', '-c', _dies(tmp_path, once)]])}"
-    with Owner(BUILTIN / "claude", before=before) as owner:
+    with starting(Owner(BUILTIN / "claude", before=before), tmp_path) as owner:
         talk = Talk(owner, work, agent=claude())
         assert talk.start(prompt=prompt).refused().kind == "HarnessKilled"
         if fails == "before it is asked":
@@ -210,7 +220,7 @@ def test_a_new_turn_claude_has_worked_on_is_not_said_again(
 
 @pytest.mark.parametrize("preset", ["danger-full-access", "workspace-write"])
 def test_the_process_of_a_cli_the_controller_started_is_told(
-    owner: Owner,
+    itself: Owner,
     work: Path,
     tmp_path: Path,
     request: pytest.FixtureRequest,
@@ -221,7 +231,7 @@ def test_the_process_of_a_cli_the_controller_started_is_told(
         # Held to nothing, it is started by the controller only to be supervised, which keeps its
         # sessions in the run: where nothing can supervise it, it is the driver's own.
         request.getfixturevalue("supervised")
-    sessions = tmp_path / "sessions"
+    owner, sessions = itself, tmp_path / "sessions"
     sessions.mkdir()
     grant = {"preset": preset, "network": True}
     talk = Talk(owner, work, agent=claude(), sessions=str(sessions), permission=grant)
@@ -248,19 +258,22 @@ def test_the_process_of_a_cli_the_controller_started_is_told(
         assert owner.of("turn.process", turn_id=turn) == [told]
 
 
+@pytest.mark.parametrize("starts", ["owner", "itself"])
 def test_the_process_of_a_cli_its_driver_started_is_not_told(
-    owner: Owner, work: Path
+    work: Path, request: pytest.FixtureRequest, starts: str
 ) -> None:
-    """REQ-HRNDRV-032."""
+    """REQ-HRNDRV-032: nor is one its owner started, who knows it."""
+    owner: Owner = request.getfixturevalue(starts)
     talk = Talk(owner, work, agent=claude())
     assert talk.turn(prompt="one")["text"] == "did: one"
     assert owner.of("turn.process") == []
 
 
 def test_a_session_moved_to_other_variables_is_fenced_for_them(
-    owner: Owner, work: Path
+    itself: Owner, work: Path
 ) -> None:
     """REQ-HRNDRV-008, REQ-HRNDRV-025."""
+    owner = itself
 
     def there(name: str) -> dict[str, Any]:
         said = {"ANTHROPIC_BASE_URL": f"https://{name}.example"}
@@ -295,7 +308,26 @@ def test_a_first_turn_interrupted_is_gone_on_with(
 
 
 def test_a_tool_of_the_flow_s_is_called_by_claude(owner: Owner, work: Path) -> None:
+    """REQ-HRNDRV-016: of the server its owner names, which asks that owner itself."""
+    serves = [sys.executable, "-c", TOOLS, "count"]
+    takes = {"type": "object", "properties": {"n": {"type": "integer"}}}
+    talk = Talk(
+        owner,
+        work,
+        agent=claude(),
+        tools=[{"name": "count", "about": "Counts.", "takes": takes}],
+        runs=runs(work.parent, cwd=str(work), tools=serves),
+    )
+    landed = talk.turn(prompt='tool: count {"n": 4}')
+    assert landed["text"] == 'tools: count; said: {"n": 4}'
+    assert not owner.of("tool.invoke")
+
+
+def test_tools_and_commands_are_called_through_a_driver_that_starts_its_cli_itself(
+    itself: Owner, work: Path
+) -> None:
     """REQ-HRNDRV-016."""
+    owner = itself
     owner.on["tool.invoke"] = lambda params: {
         "text": "n=" + str(params["call"]["arguments"]["n"]),
         "failed": False,
@@ -324,7 +356,7 @@ def test_a_conversation_kept_is_carried_on_in_a_later_run(
 ) -> None:
     """REQ-HRNDRV-017, REQ-HRNDRV-022."""
     run = tmp_path / "run"
-    with Owner(BUILTIN / "claude") as owner:
+    with starting(Owner(BUILTIN / "claude"), tmp_path) as owner:
         talk = Talk(owner, work, agent=claude(), sessions=str(run))
         kept_early = owner.refused("session.keep", session_id="s1", sessions=str(run))
         assert kept_early.kind == "SessionError"
@@ -332,7 +364,7 @@ def test_a_conversation_kept_is_carried_on_in_a_later_run(
         kept = owner.call("session.keep", session_id="s1", sessions=str(run))
         assert kept["harness"] == "claude"
         assert talk.turn(prompt="two")["text"] == "did: two"
-    with Owner(BUILTIN / "claude") as owner:
+    with starting(Owner(BUILTIN / "claude"), tmp_path) as owner:
         later = Talk(owner, work, agent=claude(), carry_on=kept)
         assert later.turn(prompt="three")["text"] == "did: three"
         (named,) = {one["conversation"] for one in owner.of("session.record")}
@@ -360,9 +392,9 @@ def test_a_variable_changed_reaches_the_cli_the_next_turn_starts(
     assert first["session"] == again["session"]
 
 
-def test_the_end_of_input_leaves_no_cli_running(work: Path) -> None:
-    """REQ-HRNDRV-022."""
-    owner = Owner(BUILTIN / "claude")
+def test_the_end_of_input_leaves_no_cli_running(itself: Owner, work: Path) -> None:
+    """REQ-HRNDRV-022: of those the driver started; its owner's are its owner's to end."""
+    owner = itself
     talk = Talk(owner, work, agent=claude())
     talk.start(prompt='run: [["/bin/sleep", "60"]]')
     host = psutil.Process(owner.process.pid)
@@ -495,7 +527,7 @@ def test_a_request_its_model_refuses_is_told_of_by_the_answer_alone(
         monkeypatch.setenv("OPENAI_API_KEY", "sk-stand-in")
         monkeypatch.setenv("DEEPSEEK_BASE_URL", endpoint.url)
         monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-stand-in")
-        with Owner(BUILTIN / harness) as owner:
+        with starting(Owner(BUILTIN / harness), tmp_path) as owner:
             asked = agent(harness=harness, model=model, effort=effort)
             talk = Talk(owner, work, agent=asked)
             why = talk.start(prompt="unfinished").refused()

@@ -34,7 +34,7 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
     monkeypatch.setattr(fence, "enforceable", none)
     monkeypatch.setattr(fence, "landlocked", none)
-    return homed(tmp_path, monkeypatch, "claude", "qwen")
+    return homed(tmp_path, monkeypatch, "kimi", "qwen")
 
 
 def asks(
@@ -64,26 +64,26 @@ def asks(
 
 def test_a_grant_held_nowhere_here_is_said_to_be_so_only_where_it_matters() -> None:
     """REQ-HRNDRV-020."""
-    said = asks("claude", CLOSED)
+    said = asks("kimi", CLOSED)
     assert "cannot be held to its permission on this machine" in said["unheld"]
     assert said["prediction"] == {"holder": "start", "why": ""}
     # Nothing asks it to be held, or it was not to be found out.
-    assert asks("claude", allowed())["unheld"] == ""
-    assert asks("claude", CLOSED, probe=False)["unheld"] == ""
+    assert asks("kimi", allowed())["unheld"] == ""
+    assert asks("kimi", CLOSED, probe=False)["unheld"] == ""
     # In one of the directories it may work in, its fence holds nothing.
-    assert asks("claude", OPEN, dirs=("/w/desk", "/"))["unheld"] == ""
+    assert asks("kimi", OPEN, dirs=("/w/desk", "/"))["unheld"] == ""
 
 
 def test_a_grant_that_may_be_held_on_another_machine_waits_to_be_placed() -> None:
     """REQ-HRNDRV-020."""
-    said = asks("claude", CLOSED, elsewhere=True)
+    said = asks("kimi", CLOSED, elsewhere=True)
     assert said == {
         **said,
         "unheld": "",
         "prediction": {"holder": "placement", "why": ""},
     }
 
-    nowhere = asks("claude", CLOSED, elsewhere=True, fenceless=True)
+    nowhere = asks("kimi", CLOSED, elsewhere=True, fenceless=True)
     here, elsewhere = nowhere["unheld"].split("; ", 1)[0], nowhere["unheld"]
     assert "on this machine" in here
     assert "every runtime it may be put on says its machines cannot fence" in elsewhere
@@ -117,14 +117,14 @@ def test_a_harness_that_starts_no_program_holds_a_grant_by_itself() -> None:
     """REQ-HRNDRV-020."""
     said = asks("litellm", CLOSED)
     assert (said["unheld"], said["prediction"]["holder"]) == ("", "native")
-    assert asks("claude", CLOSED)["prediction"]["holder"] == "start"
+    assert asks("kimi", CLOSED)["prediction"]["holder"] == "start"
 
 
 def test_a_grant_whose_fence_may_hold_nothing_somewhere_is_said_nothing_of() -> None:
     """REQ-HRNDRV-020: it is found out where a session works."""
     rules = [{"path": "/", "access": "write"}, {"path": ".", "access": "read"}]
-    assert asks("claude", {**OPEN, "granular": rules})["unheld"] == ""
-    held = asks("claude", {**OPEN, "granular": rules[1:]})["unheld"]
+    assert asks("kimi", {**OPEN, "granular": rules})["unheld"] == ""
+    held = asks("kimi", {**OPEN, "granular": rules[1:]})["unheld"]
     assert "cannot be held to its permission on this machine" in held
 
 
@@ -147,7 +147,7 @@ def test_an_agent_no_fence_can_be_drawn_for_is_predicted_nothing_of(
         raise ValueError("no such scope")
 
     monkeypatch.setattr(fence.Fence, "of", refuses)
-    said = asks("claude", CLOSED)
+    said = asks("kimi", CLOSED)
     assert (said["unheld"], said["prediction"]) == ("", None)
     assert said["counting"]
 
@@ -161,4 +161,4 @@ def test_a_narrower_grant_that_would_hold_says_nothing_of_a_wider_one(
         return net
 
     monkeypatch.setattr(fence, "enforceable", nets)
-    assert asks("claude", OPEN)["unheld"] == ""
+    assert asks("kimi", OPEN)["unheld"] == ""

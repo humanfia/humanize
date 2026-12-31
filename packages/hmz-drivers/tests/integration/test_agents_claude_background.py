@@ -21,6 +21,7 @@ from tests.support.doubles_agents import Standins, standins
 from tests.support.homes import setting
 
 from ..support.harness_owner import BUILTIN, Owner
+from ..support.harness_programs import starting
 from ..support.harness_talk import Talk, agent
 
 if TYPE_CHECKING:
@@ -1138,7 +1139,7 @@ def flow(
         said = WAITS.format(
             wait=wait, asked=str(asked), done=str(done), driver=str(driver)
         )
-        return Owner(driver, before=said)
+        return starting(Owner(driver, before=said), tmp_path)
 
     return starts
 

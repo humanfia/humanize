@@ -1,5 +1,6 @@
 //! The hosts a CLI reaches though its session has no network: its model and its sign-in, wherever
-//! its account has them.
+//! its account has them. Those of a cloud, which no address says, its driver names as it starts it
+//! (`needs.hosts` of `process.start`).
 
 use std::collections::BTreeMap;
 
@@ -14,71 +15,6 @@ const SEARCHES: [&str; 4] = [
     "STENCIL_SEARCH_URL",
     "STENCIL_SPOTLIGHT_URL",
 ];
-
-/// A cloud a CLI is switched onto by a variable.
-struct Cloud {
-    switch: &'static str,
-    /// The variable its hosts are named by, and what that is where nothing says it.
-    named: Option<(&'static str, &'static str)>,
-    /// With that in place of `{}`.
-    hosts: &'static [&'static str],
-    /// The variable that says it is somewhere else.
-    moved: &'static str,
-}
-
-const CLOUDS: [Cloud; 6] = [
-    Cloud {
-        switch: "CLAUDE_CODE_USE_BEDROCK",
-        named: Some(("AWS_REGION", "us-east-1")),
-        hosts: &[
-            "bedrock-runtime.{}.amazonaws.com",
-            "bedrock.{}.amazonaws.com",
-            "sts.{}.amazonaws.com",
-        ],
-        moved: "ANTHROPIC_BEDROCK_BASE_URL",
-    },
-    Cloud {
-        switch: "CLAUDE_CODE_USE_VERTEX",
-        named: Some(("CLOUD_ML_REGION", "us-east5")),
-        hosts: &[
-            "{}-aiplatform.googleapis.com",
-            "aiplatform.googleapis.com",
-            "oauth2.googleapis.com",
-        ],
-        moved: "ANTHROPIC_VERTEX_BASE_URL",
-    },
-    Cloud {
-        switch: "CLAUDE_CODE_USE_FOUNDRY",
-        named: Some(("ANTHROPIC_FOUNDRY_RESOURCE", "")),
-        hosts: &["{}.services.ai.azure.com"],
-        moved: "ANTHROPIC_FOUNDRY_BASE_URL",
-    },
-    Cloud {
-        switch: "CLAUDE_CODE_USE_MANTLE",
-        named: Some(("AWS_REGION", "us-east-1")),
-        hosts: &["bedrock-mantle.{}.api.aws", "sts.{}.amazonaws.com"],
-        moved: "ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
-    },
-    Cloud {
-        switch: "CLAUDE_CODE_USE_ANTHROPIC_AWS",
-        named: Some(("AWS_REGION", "us-east-1")),
-        hosts: &["aws-external-anthropic.{}.api.aws", "sts.{}.amazonaws.com"],
-        moved: "ANTHROPIC_AWS_BASE_URL",
-    },
-    Cloud {
-        switch: "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
-        named: None,
-        hosts: &["claude.googleapis.com", "oauth2.googleapis.com"],
-        moved: "ANTHROPIC_GOOGLE_CLOUD_BASE_URL",
-    },
-];
-
-/// Whether something is one label of a host's name: anything else would name a host of its own.
-fn is_label(said: &str) -> bool {
-    let odd = |one: char| !one.is_ascii_alphanumeric() && one != '-';
-    let is_edged = said.starts_with('-') || said.ends_with('-');
-    (1..=63).contains(&said.len()) && !said.contains(odd) && !is_edged
-}
 
 /// The host a variable names, as an address or by itself, with the port where it names one.
 fn place(said: &str) -> Option<String> {
@@ -118,24 +54,8 @@ pub fn reached(profile: &Profile, env: &BTreeMap<String, String>) -> Vec<String>
         .map(String::as_str)
         .filter(|name| ROUTES.iter().any(|end| name.ends_with(end)) && !SEARCHES.contains(name));
     let routes = profile.endpoint.as_deref().into_iter().chain(routes);
-    let mut pointed: Vec<String> = routes.map(|name| said(name).to_owned()).collect();
-    for cloud in CLOUDS {
-        let is_known = ambient.iter().any(|one| one == cloud.switch);
-        if !is_known || said(cloud.switch).is_empty() {
-            continue;
-        }
-        pointed.push(said(cloud.moved).to_owned());
-        let named = cloud.named.map(|(name, otherwise)| match said(name) {
-            "" => otherwise,
-            named => named,
-        });
-        if named.is_none_or(is_label) {
-            let hosts = cloud.hosts.iter();
-            pointed.extend(hosts.map(|one| one.replace("{}", named.unwrap_or_default())));
-        }
-    }
     let mut hosts = profile.hosts.clone().unwrap_or_default();
-    for one in pointed.iter().filter_map(|one| place(one)) {
+    for one in routes.filter_map(|name| place(said(name))) {
         if !hosts.contains(&one) {
             hosts.push(one);
         }
@@ -166,24 +86,5 @@ mod tests {
         ] {
             assert_eq!(place(said).as_deref(), host, "{said:?}");
         }
-    }
-
-    #[test]
-    fn a_region_names_no_host_of_its_own() {
-        let profile = Profile {
-            ambient: Some(vec!["CLAUDE_CODE_USE_BEDROCK".to_owned()]),
-            ..Profile::default()
-        };
-        let reached = |region: &str| {
-            let said = [("CLAUDE_CODE_USE_BEDROCK", "1"), ("AWS_REGION", region)];
-            let env = said.map(|(name, value)| (name.to_owned(), value.to_owned()));
-            super::reached(&profile, &env.into())
-        };
-        assert_eq!(
-            reached("eu-west-1")[0],
-            "bedrock-runtime.eu-west-1.amazonaws.com"
-        );
-        assert_eq!(reached("").len(), 3);
-        assert!(reached("evil.test/").is_empty());
     }
 }

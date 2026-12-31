@@ -148,7 +148,7 @@ _NO_KEY = "none"
 _ANTHROPIC = "api.anthropic.com"
 
 #: The clouds that price their regions themselves, as `apiProvider` names them, each with what
-#: it is called and where its premium is priced (:mod:`hmz.coganchor.prices`).
+#: it is called and where its premium is priced (:mod:`~hmz.harnessdrivers.engine.prices`).
 _CLOUDS = {
     "bedrock": ("Amazon Bedrock", prices.CLOUD_REGIONAL),
     "mantle": ("Amazon Bedrock Mantle", prices.CLOUD_REGIONAL),
@@ -383,9 +383,9 @@ class Billed:
 
     Attributes:
       basis: How it is billed.
-      place: Where its requests are priced as served from (:mod:`hmz.coganchor.prices`): the
-        US-only rate where it asks for it or its geography cannot be read, a cloud's premium,
-        or "" for the standard rate.
+      place: Where its requests are priced as served from
+        (:mod:`~hmz.harnessdrivers.engine.prices`): the US-only rate where it asks for it or its
+        geography cannot be read, a cloud's premium, or "" for the standard rate.
       why: What keeps it from exact, or why it is unresolved, as a turn refused for it says.
       confirmed: Whether its `system/init` was read into it: only then is a subscription's
         spending API-equivalent.

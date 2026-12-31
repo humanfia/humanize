@@ -1,0 +1,181 @@
+"""An owner whose programs are the scripted ones a test has in place of `subprocess.Popen`.
+
+What a driver's owner starts is asked of :class:`~tests.support.coganchor.doubles_u4.Spawner`, so
+a test of a driver whose class says `starts = "owner"` reads the command, the environment and the
+directory of each as it does of one the driver starts itself.
+"""
+
+from __future__ import annotations
+
+import base64
+import errno
+import shutil
+import subprocess
+from typing import TYPE_CHECKING, Any, cast
+
+from hmz.coganchor.owned import Owned, Owner, Permit, Refused, Runs
+
+if TYPE_CHECKING:
+    import os
+    from collections.abc import Callable, Mapping, Sequence
+    from pathlib import Path
+
+    from hmz.coganchor.owned import Start
+
+#: Whether a home, a program or a file was asked for of a session that is no longer open.
+_NOTHING: dict[str, Any] = {}
+
+
+class Scripted:
+    """One, of this machine.
+
+    Attributes:
+      asked: What each program was asked for with, as `process.start` and `process.run` have it.
+      files: What `work.read` answers, by the path it is asked: the bytes, or why it is refused.
+      homes: Each home open, by what the owner calls it.
+      user: The user's own home of the CLI, whose files a home is given a copy of.
+    """
+
+    def __init__(self, at: Path, user: Path | None = None) -> None:
+        self.at, self.user = at, user
+        self.asked: list[dict[str, Any]] = []
+        self.files: dict[str, bytes | str] = {}
+        self.homes: dict[str, Path] = {}
+        self._made = 0
+
+    def session(
+        self,
+        cwd: str | os.PathLike[str],
+        rules: Sequence[tuple[str, str]] | None = None,
+        *,
+        online: bool = True,
+        afar: bool = False,
+        **over: Any,
+    ) -> Owned:
+        """A session of this owner's.
+
+        Args:
+          cwd: Where its CLI works.
+          rules: What it is held to, or None for nothing.
+          online: Whether it may reach the network.
+          afar: Whether its work is on another machine.
+          **over: What `runs` says besides, `where` first of all.
+        """
+        fenced = rules is not None or not online
+        said: dict[str, Any] = {
+            "where": "here",
+            "cwd": str(cwd),
+            "home": None if self.user is None else str(self.user),
+            "kept": None if self.user is None else str(self.user),
+            "given": None,
+            "unpacked": None,
+            "skills": None,
+            "answers": False,
+            "fenced": fenced,
+            "native": False,
+            "tools": ("tools", "--stdio"),
+            "hook": ("hook", "--stdio"),
+            **over,
+        }
+        permit = Permit(
+            rules=tuple(rules or ()), cwd=str(cwd), online=online, fenced=fenced
+        )
+        return Owned(
+            owner=cast("Owner", self),
+            session="s1",
+            runs=Runs(**said),
+            permit=permit,
+            afar=afar,
+        )
+
+    def asks(
+        self, method: str, given_up: Any = None, /, **params: Any
+    ) -> dict[str, Any]:
+        """Answers what the engine asks besides programs."""
+        del given_up
+        if method == "home.open":
+            return self._opens(params)
+        if method == "work.read":
+            said = self.files.get(params["path"])
+            if isinstance(said, str):
+                raise Refused(errno.EACCES, said)
+            data = None if said is None else base64.b64encode(said).decode()
+            return {"data": data}
+        return _NOTHING
+
+    def _opens(self, asked: Mapping[str, Any]) -> dict[str, Any]:
+        self._made += 1
+        id_ = f"h{self._made}"
+        at = self.homes[id_] = self.at / "homes" / id_
+        at.mkdir(parents=True)
+        held = (
+            [one for one in self.user.iterdir() if one.is_file()]
+            if self.user is not None and self.user.is_dir()
+            else []
+        )
+        for one in held:
+            shutil.copy(one, at)
+        texts = {one.name: one.read_text(encoding="utf-8") for one in held}
+        files = {name: texts.get(name) for name in asked.get("reads", ())}
+        return {"home": id_, "at": str(at), "files": files}
+
+    # ------------------------------------------------------------------- programs
+
+    def starts(
+        self,
+        start: Start,
+        argv: Sequence[str],
+        *,
+        env: Mapping[str, str] | None = None,
+        cwd: str | os.PathLike[str] | None = None,
+        lines: bool = False,
+        **streams: Any,
+    ) -> Any:
+        """Has one started, held open."""
+        del lines
+        self.asked.append(start.said(argv, env, cwd))
+        return subprocess.Popen(list(argv), env=env, cwd=cwd or start.cwd, **streams)
+
+    def runs(
+        self,
+        start: Start,
+        argv: Sequence[str],
+        *,
+        input: bytes | None = None,  # noqa: A002 -- as `Owner.runs` names it
+        env: Mapping[str, str] | None = None,
+        cwd: str | os.PathLike[str] | None = None,
+        timeout: float | None = None,
+        given_up: Any = None,
+    ) -> subprocess.CompletedProcess[bytes]:
+        """Has one run to its end."""
+        del input, given_up
+        made = self.starts(
+            start,
+            argv,
+            env=env,
+            cwd=cwd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        out, err = made.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(
+            list(argv), made.returncode, out.encode(), err.encode()
+        )
+
+    def running(self, session: str) -> list[Any]:
+        """None that the engine is to look for: a test's have no processes of their own."""
+        del session
+        return []
+
+    def closes(self, home: str) -> None:
+        """Forgets a home and removes it."""
+        shutil.rmtree(self.homes.pop(home))
+
+    def later(self, what: Any) -> None:
+        """Nothing: a test keeps no home past its own directory."""
+
+    def leaves(self, session: str) -> None:
+        """Nothing: a session of a test ends with it."""
+
+    def with_session(self, session: str, closes: Callable[[], None]) -> None:
+        """Nothing is told that a session ended."""

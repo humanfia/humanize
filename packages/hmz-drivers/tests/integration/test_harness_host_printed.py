@@ -23,6 +23,7 @@ import pytest
 from tests.support import doubles_agents, doubles_core
 
 from ..support.harness_owner import BUILTIN, SCRIPTED, Owner
+from ..support.harness_programs import standing_alone, starting
 from ..support.harness_talk import Talk, agent, homed
 
 if TYPE_CHECKING:
@@ -56,9 +57,20 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def owner(work: Path) -> Iterator[Owner]:
+def owner(work: Path, tmp_path: Path) -> Iterator[Owner]:
     del work
-    with Owner(BUILTIN / "claude") as one:
+    with starting(Owner(BUILTIN / "claude"), tmp_path) as one:
+        yield one
+
+
+@pytest.fixture
+def itself(work: Path, tmp_path: Path) -> Iterator[Owner]:
+    """One whose driver starts Claude Code itself.
+
+    Its CLI writes to the driver, whatever the owner reads: one its owner starts writes to that.
+    """
+    del work
+    with Owner(standing_alone("claude", tmp_path)) as one:
         yield one
 
 
@@ -234,7 +246,7 @@ def test_a_driver_that_tells_none_is_answered_the_same(
         assert owner.of("turn.printed") == []
 
 
-def test_what_the_driver_logs_itself_is_not_told(work: Path) -> None:
+def test_what_the_driver_logs_itself_is_not_told(work: Path, tmp_path: Path) -> None:
     """REQ-HRNDRV-034."""
     logs = (
         "import sys\n"
@@ -245,7 +257,7 @@ def test_what_the_driver_logs_itself_is_not_told(work: Path) -> None:
         "    return taken(self, asked)\n"
         "turn.Turn.taken = noted\n"
     )
-    with Owner(BUILTIN / "claude", before=logs) as owner:
+    with starting(Owner(BUILTIN / "claude", before=logs), tmp_path) as owner:
         cli = Cli(owner, work)
         cli.turn(b"said by the CLI\n")
         assert b"noted by the driver" in owner.log
@@ -324,7 +336,7 @@ def test_a_cli_of_any_shape_is_told(
     work = tmp_path / "project"
     work.mkdir()
     asked = {"harness": harness, "model": "as configured", "effort": "", **asked}
-    with Owner(BUILTIN / harness) as owner:
+    with starting(Owner(BUILTIN / harness), tmp_path) as owner:
         going = Talk(owner, work, agent=agent(**asked)).start(prompt="hello")
         owner.waits(lambda: owner.of("turn.printed"))
         going.result()
@@ -346,7 +358,7 @@ if sys.stdin.readline():
     work = tmp_path / "project"
     work.mkdir()
     asked = agent(harness=harness, model="as configured", effort="")
-    with Owner(BUILTIN / harness) as owner:
+    with starting(Owner(BUILTIN / harness), tmp_path) as owner:
         why = Talk(owner, work, agent=asked).start(prompt="hello").refused()
         assert "it is not signed in" in str(why)
         said = owner.of("turn.printed")
@@ -359,8 +371,9 @@ if sys.stdin.readline():
 # ------------------------------------------------------------------ before a turn's answer
 
 
-def test_lines_that_wait_are_told_before_the_answer(owner: Owner, work: Path) -> None:
+def test_lines_that_wait_are_told_before_the_answer(itself: Owner, work: Path) -> None:
     """REQ-HRNDRV-035."""
+    owner = itself
     cli = Cli(owner, work)
     going = cli.begins()
     cli.stops_the_owner()
@@ -529,9 +542,10 @@ def test_a_line_as_long_as_the_bound_is_whole(owner: Owner, work: Path) -> None:
     ids=["lines", "characters"],
 )
 def test_the_oldest_of_too_many_lines_that_wait_are_left_out(
-    owner: Owner, work: Path, line: str, count: int, kept: int
+    itself: Owner, work: Path, line: str, count: int, kept: int
 ) -> None:
     """REQ-HRNDRV-038."""
+    owner = itself
     cli = Cli(owner, work)
     going = cli.begins()
     cli.stops_the_owner()
@@ -554,8 +568,9 @@ def _within(does: Callable[[], object], seconds: float) -> None:
     assert not doing.is_alive(), "it is kept waiting"
 
 
-def test_a_cli_is_never_kept_waiting(owner: Owner, work: Path) -> None:
+def test_a_cli_is_never_kept_waiting(itself: Owner, work: Path) -> None:
     """REQ-HRNDRV-039."""
+    owner = itself
     cli = Cli(owner, work)
     going = cli.begins()
     cli.stops_the_owner()
@@ -585,9 +600,10 @@ def test_a_session_that_closes_has_told_all_its_cli_wrote(
 
 
 def test_an_owner_that_goes_leaves_no_driver_for_its_last_lines(
-    owner: Owner, work: Path
+    itself: Owner, work: Path
 ) -> None:
     """REQ-HRNDRV-039: with lines that wait, and one the CLI left that may write more."""
+    owner = itself
     cli = Cli(owner, work)
     lasts = "sleep 600 2>/proc/$PPID/fd/2 >/dev/null </dev/null & echo $! > left"
     cli.runs(lasts)

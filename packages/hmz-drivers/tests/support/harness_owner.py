@@ -35,6 +35,8 @@ DOCUMENT = json.loads(
 LONGEST = 16_777_216
 #: The packages of Humanize's own harness drivers, and of its env drivers.
 BUILTIN = ROOT / "packages" / "hmz-drivers"
+#: Those of them whose owner starts their CLIs, which `driver.hello` says, by their directories.
+OWNED = frozenset({"claude"})
 #: A harness that does what its prompt says, step by step.
 SCRIPTED = ROOT / "tests" / "support" / "harnessdrivers" / "scripted"
 
@@ -149,6 +151,8 @@ class Owner:
       on: What answers each method it calls, given its params: a dict, or a Fault-like dict
         under `error`.
       wrong: What of all it sent the document does not allow.
+      adds: What an owner that starts CLIs says besides in what it calls, given that.
+      lets_go: Ends the CLIs such an owner started, once their driver is gone.
     """
 
     def __init__(
@@ -167,8 +171,8 @@ class Owner:
           env: Variables of its environment, besides this test's.
           hello: Whether to say hello.
           before: Python it runs first, which shortens a wait that is not to be waited out.
-          starts: Whether its driver is one of Humanize's own that has this owner start its CLIs,
-            and says so.
+          starts: Whether to have it served as one of Humanize's own whose owner starts its CLIs;
+            one that is (:data:`OWNED`) needs no word of it.
         """
         import tomllib
 
@@ -181,6 +185,10 @@ class Owner:
         }
         self.heard: list[tuple[str, Any]] = []
         self.wrong: list[str] = []
+        self.adds: Callable[[str, dict[str, Any]], dict[str, Any]] = lambda _, said: (
+            said
+        )
+        self.lets_go: Callable[[], None] = lambda: None
         self.on: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "hook.invoke": lambda params: unchanged(params["moment"]),
             "session.record": lambda _params: {},
@@ -212,7 +220,8 @@ class Owner:
         for reads in (self._reads, self._logs):
             threading.Thread(target=reads, daemon=True).start()
         if hello:
-            said = {"starts": "owner"} if starts else {}
+            own = root.parent == BUILTIN and root.name in OWNED
+            said = {"starts": "owner"} if starts or own else {}
             assert self.hello() == {"protocol": "1", **said}
 
     def __enter__(self) -> Self:
@@ -236,6 +245,8 @@ class Owner:
             self.process.kill()
             self.process.wait()
             return -1
+        finally:
+            self.lets_go()
 
     def goes(self) -> None:
         """Ends its input and reads no more of it, as an owner that ends does."""
@@ -262,6 +273,7 @@ class Owner:
 
     def start(self, method: str, /, **params: Any) -> Pending:
         """Sends a call, which the document allows."""
+        params = self.adds(method, params)
         errors = list(PARAMS[method].iter_errors(params))
         assert not errors, errors[0].message
         return self.raw(method, params)
