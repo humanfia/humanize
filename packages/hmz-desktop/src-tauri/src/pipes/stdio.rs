@@ -4,7 +4,6 @@
 //! stops every child.
 
 use std::cell::RefCell;
-use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -242,8 +241,7 @@ fn connected(
     kids.spawn(piped(&mut place.command(&argv)))
 }
 
-/// Starts the program `config.json` names, an `hmz-connector` or an `hmz` that runs one, in the
-/// login environment.
+/// Starts the program `config.json` names, an `hmz-connector`, in the login environment.
 pub fn named(
     kids: &Kids,
     program: &Path,
@@ -251,9 +249,6 @@ pub fn named(
     route: Option<&str>,
 ) -> Result<Arc<Child>, String> {
     let mut command = crate::hmz::command(program, env);
-    if program.file_name() != Some(OsStr::new("hmz-connector")) {
-        command.arg("connector");
-    }
     command.arg("stdio");
     if let Some(route) = route {
         command.args(["--route", route]);
@@ -317,14 +312,8 @@ impl Reached<'_> {
                     log::warn!("{why}");
                     let there = found.named();
                     let ours = &release.version;
-                    let kept = if self.lacks_its_programs(&found) {
-                        format!(
-                            "{there} is there without its programs, which could not be put there: \
-                             {why}"
-                        )
-                    } else {
-                        format!("{there} is there: hmz {ours} could not be put there: {why}")
-                    };
+                    let kept =
+                        format!("{there} is there: hmz {ours} could not be put there: {why}");
                     (self.say)("connecting", &kept);
                 }
             }
@@ -332,7 +321,7 @@ impl Reached<'_> {
             return Err(match found.version {
                 None => self.missing(),
                 Some(_) => format!(
-                    "{} on {} is too old to be reached: it has no daemon command.",
+                    "{} on {} has no hmz-connector, which a connection needs.",
                     found.named(),
                     self.host
                 ),
@@ -356,12 +345,10 @@ impl Reached<'_> {
         }
         let ours = &self.version;
         let there = found.named();
-        let why = if self.lacks_its_programs(found) {
-            format!("{there} is there without its programs.")
-        } else if goes_on {
+        let why = if goes_on {
             format!("{there} is there, and not hmz {ours}.")
         } else if found.version.is_some() {
-            format!("{there} is there, and is too old to be reached.")
+            format!("{there} is there, and has no hmz-connector.")
         } else {
             self.missing()
         };
@@ -373,12 +360,6 @@ impl Reached<'_> {
             lock(&DECLINED).push(name.to_owned());
         }
         yes
-    }
-
-    /// Whether what is there is the `hmz` of the app's own release alone: it can carry a pipe only
-    /// once it has fetched the programs itself.
-    fn lacks_its_programs(&self, found: &Found) -> bool {
-        found.carrier == Carrier::Other && found.version.as_deref() == Some(self.version)
     }
 
     fn missing(&self) -> String {

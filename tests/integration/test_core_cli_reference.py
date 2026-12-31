@@ -45,13 +45,10 @@ _SAID = re.compile(r"""\"[^"]*"|'[^']*'""")
 #: What a page says of an earlier release, by that release's own names, and what it quotes of
 #: the messages of `hmz` that are no command.
 _NOT_NOW = {
-    "docs/maintainer/architecture.md": {"serve"},
-    "docs/reference/cli.md": {"connector", "ctl", "serve", "service", "web"},
     "docs/reference/environment.md": {"internal"},
     "docs/reference/daemon.md": {"psk"},
-    "docs/user/command-line.md": {"connector", "serve"},
     "docs/user/daemon.md": {"daemon", "serve"},
-    "docs/user/install.md": {"connector", "ctl", "service", "web"},
+    "docs/user/install.md": {"connector", "ctl", "serve", "service", "web"},
     "docs/user/troubleshooting.md": {"internal"},
 }
 _QUOTED = {"is", "could"}
@@ -144,9 +141,7 @@ def _unknown(said: str) -> Iterator[str]:
         if name in _QUOTED:
             continue
         if name not in there:
-            # What clients run on the machines they reach, and hmz(1) has for them.
-            if (name, *rest[:1]) != ("connector", "stdio"):
-                yield f"hmz {name}"
+            yield f"hmz {name}"
             continue
         path, here = [name], declared.get(name)
         # `run` takes a flow's line as well, whose task may be any word.
@@ -177,7 +172,7 @@ def _unknown(said: str) -> Iterator[str]:
         ("```sh\nuv run hmz epic list\n```", ["hmz epic"]),
         ("`hmz ctl run`", ["hmz ctl"]),
         ("`hmz service install --now`", ["hmz service"]),
-        ("`hmz connector tcp`, `hmz connector stdio --route x`", ["hmz connector"]),
+        ("`hmz connector stdio --route x`", ["hmz connector"]),
         ("`hmz remote bogus`", ["hmz remote bogus"]),
         ("`hmz run quit --bogus`", ["hmz run quit --bogus"]),
         ("```sh\nhmz run start x \\\n  --bogus\n```", ["hmz run start --bogus"]),

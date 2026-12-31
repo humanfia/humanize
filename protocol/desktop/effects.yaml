@@ -39,10 +39,8 @@ filesystem:
     - "ssh:${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # the same
     - wsl:${XDG_RUNTIME_DIR}/hmz/daemon.json
     - wsl:${TMPDIR}/hmz-{uid}/daemon.json
-    - wsl:${TMPDIR}/humanize-{uid}/daemon.json
     - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, through `ssh`
     - ssh:${TMPDIR}/hmz-{uid}/daemon.json
-    - ssh:${TMPDIR}/humanize-{uid}/daemon.json
   write:
     - ${HOME}/Library/Application Support/ai.humanfia.hmz/.window-state.json
     - ${APPDATA}\ai.humanfia.hmz\.window-state.json
@@ -127,7 +125,7 @@ subprocess:
     - gzip  # the install: started by tar
     - head  # the probe
     - hmz-daemon  # the probe and the install: `--version`, whether the one there runs on that machine
-    - hmz  # the probe: whether an earlier release alone is there; the carrier: `hmz connector stdio` of such a release
+    - hmz  # the probe: whether an earlier release alone is there
     - id  # the probe: who the user is there
     - ls  # the probe, and removing the programs of earlier releases
     - mkdir  # the install: the programs directory

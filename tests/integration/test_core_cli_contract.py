@@ -21,7 +21,6 @@ from jsonschema import Draft202012Validator
 from referencing import Registry, Resource
 
 from hmz.cli import main
-from hmz.sdk._internal.reach import connector as connector_bin
 from hmz.sdk._internal.reach import daemon as daemon_bin
 from hmz.sdk._internal.rpc import PROTOCOL
 from hmz.sdk.client import Client
@@ -54,13 +53,14 @@ OWN: dict[str, list[list[str]]] = {
     "tui": [["-t", "gone"]],
 }
 
-#: What was a command of `hmz`, and is now another line's: none of them starts anything.
-MOVED = [
+#: What was a command of `hmz`, of which it knows nothing.
+GONE = [
     *(["web"], ["web", "--port", "8080"], ["ctl"], ["ctl", "run"], ["ctl", "status"]),
     *(["ctl", "stop"], ["ctl", "runners", "-t", "gone"], ["service"]),
     *(["service", "install"], ["service", "status"], ["service", "uninstall"]),
     *(["connector"], ["connector", "list"], ["connector", "tcp", "127.0.0.1:1"]),
-    ["connector", "p2p"],
+    *(["connector", "p2p"], ["connector", "stdio"], ["serve"]),
+    *(["connector", "stdio", "--route", "unix:"], ["serve", "--listen", "p2p"]),
 ]
 
 
@@ -214,11 +214,6 @@ def test_what_json_asks_for_is_one_document_as_its_schema_states(
         said = runs(line, "--json")
         assert isinstance(json.loads(said.out), dict), (line, said)
         assert (said.out.count("\n"), said.err) == (1, ""), (line, said)
-    for line in MOVED:
-        said = runs(*line, "--json")
-        conforms(json.loads(said.out), "error")
-        assert (said.out.count("\n"), said.err) == (1, ""), (line, said)
-        assert (said.status, json.loads(said.out)["error"]["code"]) == (2, 400), said
 
     # A write to several is a document of each, and ends as the worst of them.
     said = runs("config", "set", "details", "on", "-t", "gone", "-t", "lost", "--json")
@@ -261,7 +256,6 @@ def _at_a_terminal(*argv: str, **given: str) -> str:
         ["run", "--help"],
         ["run"],
         ["nosuch"],
-        ["web", "--port", "8080"],
         ["chat", "list", "-x"],
     ],
     ids=" ".join,
@@ -336,10 +330,10 @@ def test_every_line_ends_as_its_page_says_it_may(
     assert {0, 1, 2, 3} <= ended
 
 
-def test_a_command_that_moved_says_so_on_standard_error_and_starts_nothing(
+def test_a_command_of_an_earlier_release_is_unknown(
     runs: Runs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-CLI-023, INV-CLI-002 and INV-CLI-003: 100 lines, of options and values drawn."""
+    """REQ-CLI-002, REQ-CLI-014 and INV-CLI-002: 100 lines, of options and values drawn."""
 
     def starts(*_: object, **__: object) -> None:
         raise AssertionError
@@ -348,92 +342,17 @@ def test_a_command_that_moved_says_so_on_standard_error_and_starts_nothing(
     monkeypatch.setattr("os.execve", starts)
     draw = random.Random(20261590)  # noqa: S311 -- the same lines each time
     more = ["-q", "-v", "--no-color", "--help", "-t", "gone", "-w", "x", "--", "nosuch"]
-    lines = [*MOVED]
+    lines = [*GONE]
     while len(lines) < 100:
         drawn = draw.sample(more, draw.randrange(4))
-        lines.append([*draw.choice(MOVED), *drawn])
-    assert 2 in _documented()
+        lines.append([*draw.choice(GONE), *drawn])
+    assert 4 not in _documented()
     for line in lines:
         said = runs(*line)
         assert (said.status, said.out) == (2, ""), (line, said)
-        first, *_ = said.err.splitlines()
-        assert first.startswith(f"hmz {line[0]}"), (line, said)
-        assert re.search(r": (\S*/)?(hmz|hmz-web|hmz-daemon|hmz-connector)( |$)", first)
-
-
-@pytest.mark.skipif(connector_bin.found() is None, reason="needs hmz-connector built")
-@pytest.mark.parametrize(
-    "line",
-    [
-        ["connector", "stdio"],
-        ["connector", "stdio", "--route", "unix:"],
-        ["connector", "stdio", "--no-color", "-q", "--route", "unix:"],
-    ],
-    ids=" ".join,
-)
-def test_the_connector_of_earlier_clients_is_passed_on(
-    machine: Machine, line: list[str]
-) -> None:
-    """REQ-CLI-021, REQ-CLI-022 and INV-CLI-003: a client of an earlier release over ssh."""
-    machine.controls()
-    machine.daemon()
-    bridge = subprocess.Popen(
-        [sys.executable, "-m", "hmz", *line],
-        env=machine.env,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        start_new_session=True,
-    )
-    machine.started.append(bridge)
-    assert bridge.stdin is not None
-    assert bridge.stdout is not None
-    assert bridge.stderr is not None
-
-    assert bridge.stdout.readline() == b'{"hmz":"stdio/1"}\n'
-    told = bridge.stderr.readline().decode()
-    assert "`hmz-connector stdio`" in told
-    assert "next minor release" in told
-    # The session goes on after it.
-    hello = {
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "session.hello",
-        "params": {"protocol": PROTOCOL, "client": {"name": "old", "kind": "cli"}},
-    }
-    bridge.stdin.write(json.dumps(hello).encode() + b"\n")
-    bridge.stdin.flush()
-    answered = json.loads(bridge.stdout.readline())
-    assert answered["id"] == 1
-    assert "result" in answered, answered
-
-
-@pytest.mark.skipif(daemon_bin.found() is None, reason="needs hmz-daemon built")
-def test_the_login_service_of_an_earlier_release_is_passed_on(
-    machine: Machine, tmp_path: Path
-) -> None:
-    """REQ-CLI-021 and REQ-CLI-022: `hmz-daemon serve` has the process that `hmz serve` had."""
-    wrote = tmp_path / "stderr"
-    with wrote.open("wb") as err:
-        served = subprocess.Popen(
-            [sys.executable, "-m", "hmz", "serve"],
-            env=machine.env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=err,
-            start_new_session=True,
-        )
-    machine.started.append(served)
-
-    # It keeps a controller going, from the process whose ID a login service holds.
-    machine.daemon()
-    assert served.poll() is None
-    named = ["ps", "-o", "args=", "-p", str(served.pid)]
-    runs = subprocess.run(named, capture_output=True, text=True, check=True).stdout
-    assert runs.split() == [str(daemon_bin.found()), "serve"]
-    first = wrote.read_text().splitlines()[0]
-    assert "`hmz-daemon serve`" in first
-    assert "next minor release" in first
+        # As of any other word, but for the word.
+        unknown = runs("nosuch", *line[1:])
+        assert said.err == unknown.err.replace("nosuch", line[0], 1), (line, said)
 
 
 def test_a_terminal_interface_whose_controller_is_not_reached_ends_with_3(

@@ -169,8 +169,8 @@ env:
 subprocess:
   exec:
     - "{python}"  # `hmz update`
-    - hmz-daemon  # the local controller, on demand; and what `hmz serve` becomes
-    - hmz-connector  # a `p2p` route; `--version`; what `hmz connector stdio` becomes; and on the host of an ssh route or in a WSL distribution: the probe, and the carrier
+    - hmz-daemon  # the local controller, on demand
+    - hmz-connector  # a `p2p` route; `--version`; and on the host of an ssh route or in a WSL distribution: the probe, and the carrier
     - ssh
     - wsl.exe
     - launchctl  # `hmz doctor`
@@ -187,7 +187,7 @@ subprocess:
     - getconf  # the probe: a Mac's own temporary directory; the carrier: the standard search path, for csh and tcsh
     - gzip  # the install: started by tar
     - head  # the probe
-    - hmz  # the probe: whether an earlier release alone is there; the carrier: `hmz connector stdio` of such a release
+    - hmz  # the probe: whether an earlier release alone is there
     - id  # the probe: who the user is there
     - ls  # the probe, and removing the programs of earlier releases
     - mkdir  # the install: the programs directory

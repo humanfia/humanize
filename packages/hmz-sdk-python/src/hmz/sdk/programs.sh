@@ -3,8 +3,8 @@
 # run this one text, as `/bin/sh -c 'eval "$1"' sh TEXT MODE ARGUMENT...`, one of:
 #
 #   connect VERSION [ROUTE [TOKEN]]
-#                               becomes the `hmz-connector` there, or the `hmz` of an earlier release;
-#                               with a TOKEN runs it, and says `TOKEN end` on standard error after it
+#                               becomes the `hmz-connector` there; with a TOKEN runs it, and says
+#                               `TOKEN end` on standard error after it
 #   probe TOKEN VERSION         says what is there, and changes nothing
 #   fetch TOKEN VERSION URL     downloads an archive, and unpacks nothing of it
 #   send TOKEN VERSION          the same, of the archive on standard input
@@ -177,13 +177,8 @@ if [ "$mode" = connect ]; then
   route=$4 token=$5
   set -- stdio
   [ -z "$route" ] || set -- stdio --route "$route"
-  # The one minor release after the first without it, this goes: an `hmz` of 0.5 and before.
-  if [ -z "$carrier" ] && command -v hmz >/dev/null 2>&1; then
-    carrier=hmz
-    set -- connector "$@"
-  fi
   if [ -z "$carrier" ]; then
-    echo "hmz is not installed on this machine: it has neither hmz-connector nor hmz." >&2
+    echo "hmz-connector is not installed on this machine." >&2
     code=1
   else
     [ -n "$token" ] || exec "$carrier" "$@"
@@ -269,18 +264,15 @@ names() {
 lives() { kill -0 "$1" 2>/dev/null || ps -p "$1" >/dev/null 2>&1; }
 
 #@ probe
-# Of 0.3 too, whose directory was called otherwise.
 runs_there() {
-  for under in "$1" "${1%/hmz-"$uid"}/humanize-$uid"; do
-    record=$under/daemon.json
-    [ "$daemon" != running ] && ours "$under" && [ -f "$record" ] || continue
-    names "$record" 2>/dev/null
-    if [ -z "$pid" ]; then
-      daemon=unknown
-    elif lives "$pid"; then
-      daemon=running
-    fi
-  done
+  record=$1/daemon.json
+  [ "$daemon" != running ] && ours "$1" && [ -f "$record" ] || return 0
+  names "$record" 2>/dev/null
+  if [ -z "$pid" ]; then
+    daemon=unknown
+  elif lives "$pid"; then
+    daemon=running
+  fi
 }
 
 #@ place remove
@@ -536,9 +528,6 @@ case $mode in
     [ -z "$kind" ] || say connector "$kind" "$("$carrier" --version 2>/dev/null </dev/null | head -n 1)"
     if command -v hmz >/dev/null 2>&1; then
       say hmz "$(hmz --version 2>/dev/null </dev/null | sed -n 's/^hmz //p' | tail -n 1)"
-      if [ -z "$kind" ] && hmz connector stdio --help >/dev/null 2>&1 </dev/null; then
-        say connector earlier
-      fi
     fi
     daemon=none
     machines runs_there

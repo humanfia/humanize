@@ -150,11 +150,11 @@ export function explainDaemonFailure({ name = '', routes = [], detail = '' } = {
     )
   }
 
-  if (text.includes('too old to be reached') || text.includes('no daemon command')) {
+  if (text.includes('has no hmz-connector')) {
     return make(
-      'hmz-too-old',
-      t('The hmz version on the remote machine is too old for remote daemon connections.'),
-      t('Update hmz on the remote machine to match this build, then click Connect.'),
+      'connector-missing',
+      t('The remote machine has hmz, but not the daemon’s programs, which a connection needs.'),
+      t('Click Connect and choose Install if asked, or put the daemon’s programs on that machine by hand and connect again.'),
       TROUBLESHOOTING_ANCHORS.ssh,
     )
   }

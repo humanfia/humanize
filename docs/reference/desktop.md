@@ -61,7 +61,7 @@ The data directory is `~/Library/Application Support/ai.humanfia.hmz/` on macOS 
 | Entry | Holds |
 | --- | --- |
 | `.window-state.json` | The window's size, position and whether it is maximized |
-| `config.json` | Yours to write; the app never writes it. See [The `hmz` to run](#the-hmz-to-run) |
+| `config.json` | Yours to write; the app never writes it. See [The `hmz-connector` to run](#the-hmz-connector-to-run) |
 
 If you delete the data directory while the app is closed, your window placement and `config.json` are lost. The daemons the page keeps, and their secrets, are in the web view's stores, not here.
 
@@ -82,15 +82,15 @@ The app empties the log when it exceeds 40,000 bytes. The log records installs, 
 
 Downloads never overwrite existing files. If a name is taken, the app appends ` (1)`, ` (2)` and so on before the extension.
 
-### The `hmz` to run
+### The `hmz-connector` to run {#the-hmz-connector-to-run}
 
-To make the app run a particular `hmz-connector`, or an `hmz` that has one, for Local, write `config.json` in the data directory:
+To make the app run a particular `hmz-connector` for Local, write `config.json` in the data directory:
 
 ```json
-{"hmz": "/home/you/src/humanize/.venv/bin/hmz"}
+{"hmz": "/home/you/src/humanize/target/release/hmz-connector"}
 ```
 
-The app then runs that program, looks for no other, and installs nothing for Local. A file named `hmz-connector` is run with `stdio`, any other with `connector stdio`. On Windows, give a path inside WSL. An empty value, a missing file, or a file that is not such an object names none, and the app runs the `hmz-connector` it finds or puts there; a file that cannot be read or is not JSON is also noted in the log. The app never writes this file.
+The app then runs that program with `stdio`, looks for no other, and installs nothing for Local. On Windows, give a path inside WSL. An empty value, a missing file, or a file that is not such an object names none, and the app runs the `hmz-connector` it finds or puts there; a file that cannot be read or is not JSON is also noted in the log. The app never writes this file.
 
 ### Files of release 0.3
 
@@ -157,7 +157,7 @@ At launch, the app queries your login shell (or the WSL login shell on Windows) 
 | `XDG_DATA_HOME` | Where the daemon's programs are: `hmz/programs/` in it, else in `~/.local/share` |
 | `HTTPS_PROXY`, `https_proxy`, `ALL_PROXY`, `all_proxy` | The proxy for downloading the daemon's programs. Where the app downloads them itself, the first one set is used |
 
-The app reads no `HUMANIZE_HMZ`: name the `hmz` to run in `config.json` instead (see [The `hmz` to run](#the-hmz-to-run)). For variables read by `hmz` itself, see [Environment variables](environment.md).
+The app reads no `HUMANIZE_HMZ`: name the `hmz-connector` to run in `config.json` instead (see [The `hmz-connector` to run](#the-hmz-connector-to-run)). For variables read by `hmz` itself, see [Environment variables](environment.md).
 
 ## Building from source
 
@@ -213,14 +213,13 @@ A connection that fails or ends gives its reason as a sentence. The most common 
 | --- | --- |
 | `<route> cannot be reached from here.` | The app opens no such route on this platform |
 | `<route> needs the secret of the daemon it reaches.` | A `tcp` or `p2p` route was opened without a secret |
-| `hmz is not installed on this machine.` | macOS: a development build found no `hmz-connector` and no `hmz` for `unix:`, `tcp` or `p2p` |
+| `hmz is not installed on this machine.` | macOS: a development build found no `hmz-connector` for `unix:`, `tcp` or `p2p` |
 | `hmz is not installed on <host>.` | An `ssh` route found nothing of Humanize on the host. It is the detail of `asking`, and the reason the connection fails when the answer is no |
 | `hmz <version> is there, and not hmz <version>.` | An `ssh` route found another release on the host. It is the detail of `asking`: a no connects through that release |
-| `hmz <version> is there without its programs.` | An `ssh` route found the `hmz` of the app's own version on the host, and none of the programs it needs. It is the detail of `asking`: a no connects through that `hmz`, which has to fetch them itself |
-| `hmz <version> is there, and is too old to be reached.` | An `ssh` route found an `hmz` with no `hmz connector stdio` on the host. It is the detail of `asking`: after a no the connection fails with the reason below |
+| `hmz <version> is there, and has no hmz-connector.` | An `ssh` route found an `hmz` on the host, and none of the programs that a connection needs. It is the detail of `asking`: after a no the connection fails with `hmz <version> on <host> has no hmz-connector, which a connection needs.` |
 | `<url> could not be fetched: <why>` | The programs could be downloaded neither by that machine nor by the app |
 | `<url> is not the archive this app was released with: …` | The archive that came has another SHA-256 than the release's. Nothing of it was unpacked |
-| `hmz <version> on <host> is too old to be reached: it has no daemon command.` | The `hmz` on the host has no `hmz connector stdio`, and nothing newer was put there |
+| `hmz <version> on <host> has no hmz-connector, which a connection needs.` | The host has an `hmz` and none of the programs, and none were put there |
 | `<route> did not open within 30 seconds.` | The connection or its TLS took too long |
 | `hmz: the daemon cannot be reached: the other end did not accept this secret` | The daemon has no such secret: it was mistyped, rotated or revoked. Ask for a new one with `hmz secret create` |
 | `hmz: the daemon cannot be reached: <why>` | The connection, or its TLS, failed for another reason |

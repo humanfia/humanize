@@ -270,41 +270,23 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
     assert said["asked_for_an_object"] == []
 
 
-def test_hmz_with_only_the_client_says_what_to_run_for_what_is_not_there() -> None:
-    """REQ-CLI-021, REQ-CLI-023 and REQ-TUI-001, where no program of hmz's is."""
+def test_hmz_with_only_the_client_answers_what_needs_no_program() -> None:
+    """REQ-CLI-001 and REQ-TUI-001, where no program of hmz's is."""
     # Whichever copy the command line looks for the programs with.
     finding = [
         f"hmz.{client}._internal.reach.{program}"
         for program in ("daemon", "connector")
         for client in copies(f"reach/{program}", "cli", "sdk", "tui")
     ]
-    helped = ("", "tui --help", "run --help", "remote runners --help", "help web")
-    moved = {
-        "web --no-open": "hmz-web --no-open",
-        "ctl run": "hmz-daemon run",
-        "service install": "hmz-daemon service install",
-        "connector p2p": "hmz-connector p2p",
-    }
-    forwards = {"serve": "hmz-daemon", "connector stdio": "hmz-connector"}
-    lines = [line.split() for line in (*helped, *moved, *forwards, "tui")]
+    helped = ("", "tui --help", "run --help", "remote runners --help")
+    lines = [line.split() for line in (*helped, "tui")]
     told = _said(
         COMMAND_LINE, json.dumps(ABSENT), json.dumps(finding), json.dumps(lines)
     )
     said = told["said"]
 
-    for line in helped[:-1]:
+    for line in helped:
         assert said[line] == [0, ""]
-    # What moved is no command to be helped with.
-    assert said["help web"][0] == 2
-    for line, now in moved.items():
-        status, wrote = said[line]
-        assert status == 2, (line, wrote)
-        assert f"run in its place: {now}\n" in wrote
-    # A checkout, as here, has none to fetch.
-    for line, program in forwards.items():
-        status, wrote = said[line]
-        assert status == 4, (line, wrote)
-        assert f"{program} is not installed" in wrote
     # The terminal interface is a part of `hmz`, whose controller is not here to be started.
     status, wrote = said["tui"]
     assert status == 3

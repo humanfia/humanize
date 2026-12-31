@@ -50,7 +50,6 @@ filesystem:
     - "${HOME}/.local/bin/{hmz-daemon,hmz-connector}"  # whether each is a link to the programs of a release, or something of the user's
     - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe: whether a daemon runs there
     - ssh:{route:tmp}/hmz-{uid}/daemon.json
-    - ssh:{route:tmp}/humanize-{uid}/daemon.json
     - ssh:${XDG_DATA_HOME}/hmz/programs/**  # on the host of an ssh route or in a WSL distribution: which programs are there
     - ssh:/proc/{pid}/exe  # there: which programs the daemon or a runner that runs was started from
     - ssh:${XDG_RUNTIME_DIR}/hmz/hosts/*.json  # there: which runners run
@@ -201,7 +200,7 @@ subprocess:
     - getconf  # the probe: a Mac's own temporary directory; the carrier: the standard search path, for csh and tcsh
     - gzip  # the install: started by tar
     - head  # the probe
-    - hmz  # the probe: whether an earlier release alone is there; the carrier: `hmz connector stdio` of such a release
+    - hmz  # the probe: whether an earlier release alone is there
     - id  # the probe: who the user is there
     - ls  # the probe, and removing the programs of earlier releases
     - mkdir  # the install: the programs directory

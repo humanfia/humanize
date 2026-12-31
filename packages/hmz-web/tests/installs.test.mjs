@@ -80,14 +80,9 @@ for (const [what, detail, question] of [
     'hmz 0.5.1 is on old, and not hmz 0.6.0-beta.1. Install hmz 0.6.0-beta.1 beside it? hmz 0.5.1 stays, and "Not now" connects through it.',
   ],
   [
-    'with an hmz of the release there that has no programs, it says so, and what a no does',
-    'hmz 0.6.0-beta.1 is there without its programs.',
-    'hmz 0.6.0-beta.1 is on old without its programs. Install them? "Not now" connects through that hmz, which has to fetch them itself.',
-  ],
-  [
-    'with one there that is too old to be reached, it says so, and not that a no connects',
-    'hmz 0.2.0 is there, and is too old to be reached.',
-    'hmz 0.2.0 on old is too old to be reached. Install a newer release beside it? hmz 0.2.0 stays.',
+    'with an hmz alone there, it says what is missing, and not that a no connects',
+    'hmz 0.5.1 is there, and has no hmz-connector.',
+    'hmz 0.5.1 is on old, and has no hmz-connector, which a connection needs. Install the daemon’s programs beside it? hmz 0.5.1 stays.',
   ],
 ])
   test(what, async () => {

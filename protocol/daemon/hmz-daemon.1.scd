@@ -12,7 +12,7 @@ hmz-daemon - standalone Unix-socket JSON-RPC 2.0 control plane and per-host runn
 
 *hmz-daemon* *stop* [*--json*]
 
-*hmz-daemon* *serve* [*--listen* _SPEC_]... [*--no-color*] [*-q* | *-v*]
+*hmz-daemon* *serve* [*--listen* _SPEC_]... [*-q*]
 
 *hmz-daemon* *service* (*install* | *uninstall* | *status*) [*--json*]
 
@@ -196,9 +196,6 @@ of this release and what the flow's _dependencies_ name. On this machine, an
 	*serve*: do not say on standard error that a connector is started again, that a
 	listener of the settings is skipped, or that a daemon is started in place of
 	one that ended.
-
-*--no-color*, *-v*, *--verbose*
-	*serve*: taken for the services of earlier releases; without effect.
 
 *-V*, *--version*
 	Print the *hmz-daemon* version and protocol version and exit 0.
