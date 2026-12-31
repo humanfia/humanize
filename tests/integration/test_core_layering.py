@@ -61,18 +61,14 @@ ALLOWED: dict[str, set[str]] = {
         "hmz.drivers.tracing",
     },
     # Humanize's own harness drivers, each found and loaded as any other is: the interface
-    # and the engine, and the drivers' internal helpers.
-    "hmz.harnessdrivers.builtin": {"hmz.drivers._internal", "hmz.harnessdrivers"},
+    # and the engine, what several of them share there, and coganchor's public types.
+    "hmz.harnessdrivers.builtin": {"hmz.coganchor.types", "hmz.harnessdrivers"},
     # What an env driver imports: the interface with its errors, and the drivers' internal
     # helpers.
     "hmz.envdrivers": {"hmz.drivers._internal"},
     # Humanize's own env drivers, each a package found and run as any other is: the
     # interface, and coganchor's machines, targets and roads each reaches its machines through.
-    "hmz.envdrivers.builtin": {
-        "hmz.coganchor",
-        "hmz.drivers._internal",
-        "hmz.envdrivers",
-    },
+    "hmz.envdrivers.builtin": {"hmz.coganchor", "hmz.envdrivers"},
     # The process drivers run in: finding, loading and calling them.
     "hmz.drivers": {"hmz.coganchor", "hmz.envdrivers"},
     "hmz.drivers._internal": {"hmz.coganchor.types"},

@@ -1,4 +1,4 @@
-"""`hmz.harnessdrivers.builtin.kimi.kimi_agent`: turns put to the app server `kimi web` holds."""
+"""`builtin.kimi.kimi_driver.kimi_agent`: turns put to the app server `kimi web` holds."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from hmz.coganchor.agents.tools import Toolbox
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Model
 from hmz.drivers._internal.steering import NotOpenError
-from hmz.harnessdrivers.builtin.kimi.kimi_agent import (
+from hmz.harnessdrivers.builtin.kimi.kimi_driver.kimi_agent import (
     LOG_LEVELS,
     READABLE,
     KimiCodeCLIAgent,

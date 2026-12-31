@@ -5,7 +5,7 @@ name = "Apple container"
 description = "A Linux container of its own per environment, on this Mac's Apple container"
 
 [driver]
-object = "hmz.envdrivers.builtin.apple_container:AppleContainerDriver"
+object = "hmz.envdrivers.builtin.apple_container.apple_container_driver:AppleContainerDriver"
 # A container is given whole CPUs and memory, and started from an image; there is no GPU to
 # hand one.
 env-mixins = ["cpu", "memory", "image"]

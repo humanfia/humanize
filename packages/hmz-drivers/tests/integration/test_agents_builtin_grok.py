@@ -1,4 +1,4 @@
-"""`hmz.harnessdrivers.builtin.grok.agent`: Grok Build over ACP held open, or a `--single` run."""
+"""`builtin.grok.grok_driver.agent`: Grok Build over ACP held open, or a `--single` run."""
 
 from __future__ import annotations
 
@@ -20,8 +20,8 @@ from hmz.coganchor.agents.hooks import Moment
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Provider
-from hmz.harnessdrivers.builtin.grok import requirements
-from hmz.harnessdrivers.builtin.grok.agent import (
+from hmz.harnessdrivers.builtin.grok.grok_driver import requirements
+from hmz.harnessdrivers.builtin.grok.grok_driver.agent import (
     GrokBuildAgent,
     GrokBuildAgentConfig,
     GrokBuildSession,

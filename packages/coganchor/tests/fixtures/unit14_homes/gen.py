@@ -1,7 +1,7 @@
 """Writes `expected.json`: what Python's virtual homes make of each case in `cases.json`.
 
 Run from the repository's root as
-`uv run python coganchor/tests/fixtures/unit14_homes/gen.py`.
+`uv run python packages/coganchor/tests/fixtures/unit14_homes/gen.py`.
 `tests/unit14_differential.rs` does the same with the Rust port and compares, so a home built
 and dropped by either side is the same tree: the same files, the same bytes, the same links.
 
@@ -13,6 +13,7 @@ are said with `{root}`, `{at}` and `{home}` in place of the root, the home and i
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import sqlite3
@@ -24,6 +25,17 @@ from typing import Any
 from hmz.coganchor.homes import Virtual, build
 
 HERE = Path(__file__).resolve().parent
+
+#: What makes the mergers the cases name, each as it is imported.
+for driver in (
+    "builtin.agy.agy_driver.agy_agent",
+    "builtin.codex.codex_driver.agent",
+    "builtin.grok.grok_driver.agent",
+    "builtin.mcode.mcode_driver.mcode_agent",
+    "_shared.pi.agent",
+    "builtin.qwen.qwen_driver.qwen_agent",
+):
+    importlib.import_module(f"hmz.harnessdrivers.{driver}")
 
 #: The time a file is given where its case says none: one before, one after the session.
 BEFORE = 1_600_000_000

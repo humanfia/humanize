@@ -11,27 +11,33 @@ import pytest
 from hmz.coganchor import homes
 from hmz.coganchor.agents import Unserved
 from hmz.coganchor.fence import Fence
-from hmz.harnessdrivers.builtin.agy.agy_agent import (
+from hmz.harnessdrivers.builtin.agy.agy_driver.agy_agent import (
     AntigravityCLIAgent,
     AntigravityCLIAgentConfig,
 )
-from hmz.harnessdrivers.builtin.claude.claude_agent import (
+from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
-from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
-from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
-from hmz.harnessdrivers.builtin.grok.agent import GrokBuildAgent, GrokBuildAgentConfig
-from hmz.harnessdrivers.builtin.mcode.mcode_agent import (
+from hmz.harnessdrivers.builtin.codex.codex_driver.agent import CodexAgent
+from hmz.harnessdrivers.builtin.codex.codex_driver.config import CodexAgentConfig
+from hmz.harnessdrivers.builtin.grok.grok_driver.agent import (
+    GrokBuildAgent,
+    GrokBuildAgentConfig,
+)
+from hmz.harnessdrivers.builtin.mcode.mcode_driver.mcode_agent import (
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
 )
-from hmz.harnessdrivers.builtin.mimo.mimo_agent import (
+from hmz.harnessdrivers.builtin.mimo.mimo_driver.mimo_agent import (
     MimoCodeAgent,
     MimoCodeAgentConfig,
 )
-from hmz.harnessdrivers.builtin.omp.agent import OhMyPiAgent, OhMyPiAgentConfig
-from hmz.harnessdrivers.builtin.qwen.qwen_agent import (
+from hmz.harnessdrivers.builtin.omp.omp_driver.agent import (
+    OhMyPiAgent,
+    OhMyPiAgentConfig,
+)
+from hmz.harnessdrivers.builtin.qwen.qwen_driver.qwen_agent import (
     QwenCodeAgent,
     QwenCodeAgentConfig,
 )

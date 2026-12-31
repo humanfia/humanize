@@ -9,7 +9,7 @@ from concurrent.futures import Future
 from typing import TYPE_CHECKING
 
 from hmz.drivers._internal.peer import Cancelled
-from hmz.envdrivers._threads import to_its_end
+from hmz.envdrivers._shared.threads import to_its_end
 
 from .sites import prepared
 

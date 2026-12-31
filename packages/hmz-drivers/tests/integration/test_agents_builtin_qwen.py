@@ -1,4 +1,4 @@
-"""`hmz.harnessdrivers.builtin.qwen.qwen_agent`: one Qwen Code process, spoken to in stream-json."""
+"""`builtin.qwen.qwen_driver.qwen_agent`: one Qwen Code process, spoken to in stream-json."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from hmz.coganchor.fence import Fence
 from hmz.coganchor.homes import build
 from hmz.coganchor.machines import AnchoredConfig
 from hmz.coganchor.opened import Opened
-from hmz.harnessdrivers.builtin.qwen.qwen_agent import (
+from hmz.harnessdrivers.builtin.qwen.qwen_driver.qwen_agent import (
     QwenCodeAgent,
     QwenCodeAgentConfig,
     QwenCodeSession,

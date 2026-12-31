@@ -77,10 +77,10 @@ COPIED = {
 
 #: What a key that its source does not tell may be, all of it: each is judged by its name.
 TOLD = {
-    "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/dsh/skilling.py": {
+    "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/dsh/dsh_driver/skilling.py": {
         "<key>": ("DSH_HOME", "DSH_AGENTS_HOME", "DSH_BUNDLED_SKILL_DIR"),
     },
-    "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/opencode/opencode_agent.py": {
+    "packages/hmz-drivers/src/hmz/harnessdrivers/_shared/opencode/opencode_agent.py": {
         "<named>": ("OPENCODE_CONFIG_CONTENT", "MIMOCODE_CONFIG_CONTENT"),
         "<type(self).configures>": (
             "OPENCODE_CONFIG_CONTENT",
@@ -108,10 +108,10 @@ KNOWN = {
     "packages/hmz-cli/src/hmz/cli/commands/account.py": {
         "<held>": "the variable `--env` names: `{arg:var}` of protocol/cli/effects.yaml",
     },
-    "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/grok/agent.py": {
+    "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/grok/grok_driver/agent.py": {
         "XAI_API_KEY": "an account's own: `{account:variables}` of protocol/harnessdriver",
     },
-    "packages/hmz-drivers/src/hmz/harnessdrivers/builtin/opencode/opencode_agent.py": {
+    "packages/hmz-drivers/src/hmz/harnessdrivers/_shared/opencode/opencode_agent.py": {
         "<m[1]>": "what the configuration names: `{opencode:env}` of protocol/harnessdriver",
     },
     "packages/coganchor/src/anchor/sessions.rs": dict.fromkeys(

@@ -34,7 +34,7 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.allowance import MILLION, Allowance, Ledger
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.budget import Billing, Counting
-from hmz.harnessdrivers.builtin.claude.claude_agent import (
+from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
@@ -47,7 +47,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from hmz.coganchor.agents import Usage
-    from hmz.harnessdrivers.builtin.claude.claude_agent import ClaudeCodeSession
+    from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
+        ClaudeCodeSession,
+    )
 
 CONFIG = ClaudeCodeAgentConfig(model="claude-stand-in", effort="high")
 
@@ -1457,7 +1459,8 @@ def managed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     folder = tmp_path / "managed"
     folder.mkdir()
     monkeypatch.setattr(
-        "hmz.harnessdrivers.builtin.claude.claude_settings.MANAGED", (folder,)
+        "hmz.harnessdrivers.builtin.claude.claude_driver.claude_settings.MANAGED",
+        (folder,),
     )
     return folder / "managed-settings.json"
 

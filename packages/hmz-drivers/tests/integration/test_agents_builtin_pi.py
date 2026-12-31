@@ -17,7 +17,7 @@ from hmz.coganchor.agents import BetweenTurns, Failed, Moment, Verdict, driver
 from hmz.coganchor.agents.native import NativeCommand
 from hmz.coganchor.agents.skills import Loaded
 from hmz.coganchor.fence import Fence
-from hmz.harnessdrivers.builtin.pi.agent import (
+from hmz.harnessdrivers._shared.pi.agent import (
     PiAgent,
     PiAgentConfig,
     PiSession,

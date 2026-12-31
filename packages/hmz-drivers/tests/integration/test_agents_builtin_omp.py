@@ -20,7 +20,7 @@ import yaml
 from hmz.coganchor import fence
 from hmz.coganchor.agents import Failed, driver
 from hmz.coganchor.fence import Fence
-from hmz.harnessdrivers.builtin.omp.agent import (
+from hmz.harnessdrivers.builtin.omp.omp_driver.agent import (
     OhMyPiAgent,
     OhMyPiAgentConfig,
     OhMyPiSession,
@@ -644,8 +644,8 @@ def test_a_fence_that_cuts_the_network_is_not_said_to_omp(
 
 
 def test_pis_extension_prefixes_a_flows_tools_as_omp_does() -> None:
-    from hmz.harnessdrivers.builtin.omp import agent as omp
-    from hmz.harnessdrivers.builtin.pi import agent as pi
+    from hmz.harnessdrivers._shared.pi import agent as pi
+    from hmz.harnessdrivers.builtin.omp.omp_driver import agent as omp
 
     extension = Path(pi.__file__).with_name("pi_tools.cjs").read_text()
 

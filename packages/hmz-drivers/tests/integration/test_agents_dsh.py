@@ -23,7 +23,7 @@ import pytest
 
 from hmz.coganchor.agents import Failed
 from hmz.coganchor.agents.skills import Loaded, skills
-from hmz.harnessdrivers.builtin.dsh.agent import DshAgent, DshAgentConfig
+from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import DshAgent, DshAgentConfig
 from tests.support.doubles_agents import (
     Endpoint,
     harnessed,
@@ -36,7 +36,7 @@ from tests.support.homes import setting
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from hmz.harnessdrivers.builtin.dsh.agent import DshSession
+    from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import DshSession
 
 CONFIG = DshAgentConfig(model="deepseek-stand-in", effort="high")
 
@@ -124,8 +124,8 @@ def test_a_saved_key_is_never_sent_to_an_address_of_a_project_env_file(
 _BOTH = """
 import sys
 
-from hmz.harnessdrivers.builtin.dsh.agent import DshAgent, DshAgentConfig
-from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
+from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import DshAgent, DshAgentConfig
+from hmz.harnessdrivers.builtin.litellm.litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )

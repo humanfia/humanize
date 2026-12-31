@@ -28,7 +28,8 @@ them, and the project's are the workspace's, read as the CLI always reads them.
 
 What Humanize itself manages for a CLI that takes it at its user level alone -- Qwen Code's
 effort, a gateway's entry in Grok Build's `config.toml` -- is merged into those copies as the
-home is built (:attr:`Virtual.merges`), each by a function its driver names (:func:`merger`):
+home is built (:attr:`Virtual.merges`), each by a function its driver names (:func:`merger`,
+:func:`named_merger`):
 said as data, so that a home built on another machine has them merged there too.
 
 Two builders, one for each place a CLI can be: :func:`build`, for a CLI this machine starts,
@@ -49,7 +50,6 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import fnmatch
-import importlib
 import json
 import logging
 import os
@@ -82,6 +82,7 @@ __all__ = [
     "homing",
     "merged",
     "merger",
+    "named_merger",
     "virtual",
 ]
 
@@ -317,9 +318,7 @@ _MERGERS: dict[str, Merging] = {}
 def merger[M: Merging](merging: M) -> M:
     """Makes a function one way of merging what a driver manages into a virtual home.
 
-    Named by its module and its own name, which is how :func:`build` finds it on a machine
-    where nothing has imported it yet: a harness's own, where the home is built by the anchor
-    supervising the CLI there.
+    Named by its module and its own name, which only the process it was made in knows it by.
 
     Args:
       merging: It, which is called with the home just built, what :func:`merged` was given and
@@ -328,39 +327,55 @@ def merger[M: Merging](merging: M) -> M:
     Returns:
       It, as it was.
     """
-    _MERGERS[f"{merging.__module__}:{merging.__qualname__}"] = merging
-    return merging
+    return named_merger(f"{merging.__module__}:{merging.__qualname__}")(merging)
+
+
+def named_merger[M: Merging](name: str) -> Callable[[M], M]:
+    """Makes a function a merger under a name that stays when its module is moved.
+
+    What a merger the cog has a port of is made with: a home of an agent whose CLI the cog
+    starts is built there, from the name alone, so both sides know a merger by `<harness's
+    id>:<what it merges>`. The cog refuses a home naming one it has no port of.
+
+    Args:
+      name: That name.
+
+    Returns:
+      What makes a function the merger of that name, answering the function as it was.
+    """
+
+    def made(merging: M) -> M:
+        _MERGERS[name] = merging
+        return merging
+
+    return made
 
 
 def merged(merging: Merging, said: Any = None) -> tuple[str, str]:
     """One merge into a home, as :attr:`Virtual.merges` holds it.
 
     Args:
-      merging: A function :func:`merger` made one.
+      merging: A function :func:`merger` or :func:`named_merger` made one.
       said: What it is to be given, which crosses as JSON.
 
     Returns:
       `(its name, its argument as JSON)`.
 
     Raises:
-      ValueError: If it is not one :func:`merger` made.
+      ValueError: If it is not one of those.
     """
-    name = f"{merging.__module__}:{merging.__qualname__}"
-    if _MERGERS.get(name) is not merging:
-        raise ValueError(f"{name} is not a merger")
-    return name, json.dumps(said)
+    for name, one in _MERGERS.items():
+        if one is merging:
+            return name, json.dumps(said)
+    raise ValueError(f"{merging.__module__}:{merging.__qualname__} is not a merger")
 
 
 def _merging(name: str) -> Merging:
-    """The merger of that name, its module imported first where none of it is here yet.
+    """The merger of that name, which the driver the home is built for has made one.
 
     Raises:
-      ValueError: If Humanize has no merger of that name.
+      ValueError: If there is no merger of that name here.
     """
-    module = name.partition(":")[0]
-    if name not in _MERGERS and module.startswith("hmz."):
-        with contextlib.suppress(ImportError):
-            importlib.import_module(module)
     try:
         return _MERGERS[name]
     except KeyError:

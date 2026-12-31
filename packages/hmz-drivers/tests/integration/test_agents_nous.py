@@ -34,20 +34,20 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.types import Graph, Node, Nous
 from hmz.drivers._internal.model.accounts import Model
-from hmz.harnessdrivers.builtin.claude.claude_agent import (
-    ClaudeCodeAgent,
-    ClaudeCodeAgentConfig,
-)
-from hmz.harnessdrivers.builtin.dsh.agent import DshAgent, DshAgentConfig
-from hmz.harnessdrivers.builtin.mcode.mcode_agent import (
-    MiniMaxCodeAgent,
-    MiniMaxCodeAgentConfig,
-)
-from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
+from hmz.harnessdrivers._shared.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
 )
-from hmz.harnessdrivers.builtin.pi.agent import PiAgent, PiAgentConfig
+from hmz.harnessdrivers._shared.pi.agent import PiAgent, PiAgentConfig
+from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
+    ClaudeCodeAgent,
+    ClaudeCodeAgentConfig,
+)
+from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import DshAgent, DshAgentConfig
+from hmz.harnessdrivers.builtin.mcode.mcode_driver.mcode_agent import (
+    MiniMaxCodeAgent,
+    MiniMaxCodeAgentConfig,
+)
 from tests.support.coganchor.doubles_u4 import offering
 from tests.support.daemon.agents_helpers import CLAUDE as CLAUDE_RUN
 from tests.support.daemon.agents_helpers import CLAUDE_SPENDING

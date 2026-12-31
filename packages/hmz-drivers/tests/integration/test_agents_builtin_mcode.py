@@ -25,7 +25,7 @@ from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Model
 from hmz.drivers.harnessdriving import fencing
 from hmz.drivers.harnessdriving.params import Permission
-from hmz.harnessdrivers.builtin.mcode.mcode_agent import (
+from hmz.harnessdrivers.builtin.mcode.mcode_driver.mcode_agent import (
     MiniMaxCodeAgent,
     MiniMaxCodeAgentConfig,
     MiniMaxCodeSession,
@@ -550,7 +550,7 @@ def test_a_home_copies_in_nothing_through_a_link_to_what_its_agent_may_not_read(
         made,
         merges=(
             (
-                "hmz.harnessdrivers.builtin.mcode.mcode_agent:_unlinked",
+                "mcode:state",
                 json.dumps({"session": "s1"}),
             ),
         ),
