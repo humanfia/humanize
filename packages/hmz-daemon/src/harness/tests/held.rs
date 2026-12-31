@@ -189,6 +189,17 @@ async fn what_a_program_needs_to_write_is_let_through_what_is_carved_out() {
     assert!(!writes.contains(&beside), "{writes:?}");
 }
 
+/// A file of the user's that is there and is no text is not told as one that is missing: what a
+/// driver then wrote in its place would leave out all that it says.
+#[tokio::test]
+async fn a_file_of_a_home_that_is_no_text_is_not_told_as_missing() {
+    let one = One::of(written(), |_, _| {});
+    std::fs::write(one.at("home/.x/config.toml"), b"name = \"caf\xe9\"\n").unwrap();
+    let asked = json!({"session_id": "s", "reads": ["config.toml", "missing.toml"]});
+    let why = one.pair.asks("home.open", asked).await.unwrap_err();
+    assert_eq!(why, "HarnessUnrecoverable");
+}
+
 /// REQ-HRNDRV-050: the CLI's own sandbox holds a program only where that was chosen.
 #[tokio::test]
 async fn req_hrndrv_050_a_sandbox_of_the_clis_own_holds_only_where_it_was_chosen() {
