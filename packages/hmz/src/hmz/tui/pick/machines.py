@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 from typing import TYPE_CHECKING, cast
 
 from rich.markup import escape
@@ -23,6 +24,7 @@ from .runtimes import (
     Discovering,
     Machine,
     Runtiming,
+    _among,
     _answered,
     _checked,
     _drivers_of,
@@ -502,7 +504,8 @@ class Machines(Pages):
     async def _imports(self, chosen: Found) -> list[MachineRecord]:
         """Saves the runtimes an import switched on, on the daemon, answering the ones saved.
 
-        Each as the driver found it, over one an earlier import saved of its name.
+        Each as the driver found it, over one an earlier import saved of its name, which keeps
+        what is Humanize's own to say of it: its workdir, its fallback and its `auto`.
 
         Raises:
           LookupError, OSError, RuntimeError, ValueError: If one was refused, saying why.
@@ -515,6 +518,14 @@ class Machines(Pages):
             if one is None:
                 raise ValueError(
                     t("{name} is no runtime Humanize can save", name=found.get("name"))
+                )
+            there = _among(self._saved_machines, one.driver, one.name)
+            if again and there is not None:
+                one = dataclasses.replace(
+                    one,
+                    workdir=there.workdir,
+                    fallback=there.fallback,
+                    auto=there.auto,
                 )
             await asyncio.to_thread(_sets_runtime, self._target, one, replace=again)
             made.append(one)
