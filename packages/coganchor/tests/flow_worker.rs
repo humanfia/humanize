@@ -121,19 +121,24 @@ impl Node {
         self.ok("flow.start", asked)
     }
 
+    /// What the worker of `flow` was heard to write so far.
+    fn wrote(&self, flow: &str) -> String {
+        let mut wrote = Vec::new();
+        for one in &self.told {
+            if one["method"] == "flow.output" && one["params"]["flow"] == flow {
+                let data = one["params"]["data"].as_str().unwrap();
+                let engine = base64::engine::general_purpose::STANDARD;
+                wrote.extend(engine.decode(data).unwrap());
+            }
+        }
+        String::from_utf8(wrote).unwrap()
+    }
+
     /// The first line the worker of `flow` writes.
     fn first_line(&mut self, flow: &str) -> String {
         loop {
             let of = |one: &&Value| one["params"]["flow"] == flow;
-            let mut wrote = Vec::new();
-            for one in self.told.iter().filter(of) {
-                if one["method"] == "flow.output" {
-                    let data = one["params"]["data"].as_str().unwrap();
-                    let engine = base64::engine::general_purpose::STANDARD;
-                    wrote.extend(engine.decode(data).unwrap());
-                }
-            }
-            let wrote = String::from_utf8(wrote).unwrap();
+            let wrote = self.wrote(flow);
             if let Some((line, _)) = wrote.split_once('\n') {
                 return line.to_owned();
             }
@@ -329,6 +334,37 @@ fn req_coganchor_011_nothing_is_left_of_a_worker_that_goes_on_starting_others() 
         one.up();
         node.ok("flow.stop", json!({"flow": flow}));
         assert!(one.ended(), "round {round}");
+    }
+}
+
+/// What connects to its own socket over and over, and says so where that takes it no more.
+const CONNECTS: &str = r#"
+import os, socket, time
+at = os.environ["HMZ_FLOW_CALLBACK"].split(":", 1)[1]
+print("up", flush=True)
+while True:
+    with socket.socket(socket.AF_UNIX) as one:
+        try:
+            one.connect(at)
+        except OSError as why:
+            os.write(1, f"cut off: {why}\n".encode())
+            break
+    # Never more at once than wait to be accepted.
+    time.sleep(0.001)
+"#;
+
+/// A worker that is stopped is gone before its socket is: one that is just starting would take
+/// whoever started it for gone, and say so.
+#[test]
+fn a_worker_that_is_stopped_never_finds_its_socket_closed() {
+    let mut node = Node::new();
+    let env = json!({"PATH": "/usr/bin:/bin"});
+    for round in 0..10 {
+        let flow = format!("f{round}");
+        node.starts(&flow, &json!({}), &env, &["python3", "-c", CONNECTS]);
+        assert_eq!(node.first_line(&flow), "up");
+        node.ok("flow.stop", json!({"flow": flow}));
+        assert_eq!(node.wrote(&flow), "up\n", "round {round}");
     }
 }
 

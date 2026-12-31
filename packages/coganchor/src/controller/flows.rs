@@ -268,9 +268,7 @@ pub async fn stop(session: &Arc<Session>, p: &Params) -> Result<Value, Fault> {
         .cloned()
         .ok_or_else(|| Fault::missing(format!("There is no flow {handle}.")))?;
     locked(&running.grants).clear();
-    running
-        .node
-        .unanswering(&format!("flow:{}", running.node_flow));
+    // What it asks is answered until it is over: cut off, it would take its session for gone.
     let mut over = running.over.subscribe();
     let stopped = tokio::time::timeout(STOPPING, async {
         let asked = json!({"flow": running.node_flow});

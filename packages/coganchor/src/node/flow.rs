@@ -496,13 +496,14 @@ impl FlowOps {
             .get("flow")
             .and_then(Value::as_str)
             .ok_or_else(|| refuse(-32602, "flow.stop needs flow."))?;
-        let (tree, ending) = {
+        let (tree, ending, socket) = {
             let mut flows = self.locked();
             let entry = flows
                 .get_mut(flow)
                 .ok_or_else(|| refuse(404, format!("There is no flow {flow}.")))?;
-            entry.revoke();
-            (entry.tree.clone(), Arc::clone(&entry.ending))
+            entry.grants.clear();
+            let socket = entry.stop_tx.take();
+            (entry.tree.clone(), Arc::clone(&entry.ending), socket)
         };
         let mut left = ending.left.subscribe();
         if !ending.stopping.swap(true, Ordering::SeqCst) {
@@ -510,6 +511,9 @@ impl FlowOps {
             // Apart from this call, which may be given up.
             tokio::spawn(async move {
                 let killed = killed(tree).await;
+                // Not before: a worker that found it closed would take its session for gone, and
+                // say so, where that only stops it.
+                drop(socket);
                 let there = killed.gone(Instant::now() + LEAVING).await;
                 if there > 0 {
                     ending.given_up.notify_one();
