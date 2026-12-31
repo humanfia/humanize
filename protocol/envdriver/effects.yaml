@@ -31,11 +31,10 @@ filesystem:
     # [ssh] and the files they include; never an identity file:
     - ${HOME}/.ssh/config
     - "{rpc:source}"
-    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # [ssh, docker, swarm, slurm, apple-container] saved ssh machines, ssh_reuse and coganchor
-    # [docker, swarm, slurm, apple-container] the coganchor controller, its record and its log:
-    - ${XDG_DATA_HOME}/hmz/programs/*/bin/*/coganchor
-    - ${XDG_RUNTIME_DIR}/hmz/**
-    - ${TMPDIR}/hmz-{uid}/**
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # [ssh, docker, swarm, slurm, apple-container] saved ssh machines and ssh_reuse
+    # [docker, swarm] the `ssh` that docker reaches an ssh:// endpoint by:
+    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/ssh
+    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/ssh
     # [ssh] whether the directory of its control sockets is this user's alone:
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
@@ -51,10 +50,12 @@ filesystem:
     # The lock of sharing.held, into which nothing is written:
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:driver}.{arg:runtime}.lock
     - ${TMPDIR}/hmz-{uid}/.{arg:driver}.{arg:runtime}.lock
-    - ${TMPDIR}/hmz.*/**  # [docker, swarm, slurm, apple-container] the private directory of a machine
-    # [docker, swarm, slurm, apple-container] the coganchor controller, where none runs:
-    - ${XDG_RUNTIME_DIR}/hmz/**
-    - ${TMPDIR}/hmz-{uid}/**
+    - ${TMPDIR}/hmz.*/**  # [docker, apple-container] the private directory of a machine
+    # [docker, swarm] the `ssh` that docker reaches an ssh:// endpoint by, mode 0700:
+    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/ssh
+    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/.ssh.*.new
+    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/ssh
+    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/.ssh.*.new
   create:
     # What a driver depends on, by `uv` or `pip`:
     - ${XDG_CACHE_HOME}/hmz/envdrivers/**
@@ -72,18 +73,25 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/
     - ${XDG_RUNTIME_DIR}/hmz/.{arg:driver}.{arg:runtime}.lock
     - ${TMPDIR}/hmz-{uid}/.{arg:driver}.{arg:runtime}.lock
-    - ${TMPDIR}/hmz.*/**  # [docker, swarm, slurm, apple-container] the private directory of a machine
-    # [docker, swarm, slurm, apple-container] the coganchor controller, where none runs:
-    - ${XDG_RUNTIME_DIR}/hmz/**
-    - ${TMPDIR}/hmz-{uid}/**
+    - ${TMPDIR}/hmz.*/**  # [docker, apple-container] the private directory of a machine
+    # [docker, swarm] the `ssh` that docker reaches an ssh:// endpoint by, mode 0700:
+    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/
+    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/ssh
+    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/.ssh.*.new
+    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/
+    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/ssh
+    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/.ssh.*.new
   delete:
     - ${XDG_CACHE_HOME}/hmz/envdrivers/*/.*/**  # what was half installed
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`, its own cache
-    - ${TMPDIR}/hmz.*/**  # [docker, swarm, slurm, apple-container] with its machine
+    - ${TMPDIR}/hmz.*/**  # [docker, apple-container] with its machine
+    # [docker, swarm] an `ssh` for docker that could not be written whole:
+    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/.ssh.*.new
+    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/.ssh.*.new
     # [slurm] what the jobs of dead runs left:
     - ${XDG_STATE_HOME}/hmz/envs/mirrors/**
     - ~/.local/state/hmz/envs/mirrors/**
-  tmpdir: true  # [docker, swarm, slurm, apple-container] ${TMPDIR}/hmz.*, gone with its machine; and `pip`
+  tmpdir: true  # [docker, apple-container] ${TMPDIR}/hmz.*, gone with its machine; and `pip`
 
 network:
   outbound:
@@ -112,7 +120,6 @@ env:
     - TMP
     - XDG_STATE_HOME  # [slurm]
     - XDG_CONFIG_HOME  # [docker, swarm]
-    - XDG_DATA_HOME  # [docker, swarm, slurm, apple-container]
     - HOME  # [ssh, docker, swarm, slurm, apple-container] ~ in a path
     - PATH  # [docker, swarm, slurm] where their programs are
     - DOCKER_HOST  # [docker, swarm] whether docker's own daemon is on this machine
@@ -142,7 +149,6 @@ subprocess:
     # By Humanize's own drivers:
     - docker  # [docker, swarm]
     - env  # [docker] docker, for a daemon other than the default
-    - coganchor  # [docker, swarm, slurm, apple-container] the controller, where none runs
     - sbatch  # [slurm]
     - squeue  # [slurm]
     - scancel  # [slurm] its own jobs, and those that dead runs left
@@ -160,9 +166,6 @@ subprocess:
     - sysctl  # [ssh]
   ipc:
     - signal://0  # to {label:pid}: whether that process still exists
-    # [docker, swarm, slurm, apple-container] the coganchor controller, to reach a new machine:
-    - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
-    - unix://${TMPDIR}/hmz-{uid}/coganchor.sock
     - signal://SIGKILL  # to a command or an installer it started itself, given up or out of time
     - pipe://ssh  # [ssh] what ssh answers
 
