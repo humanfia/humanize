@@ -36,8 +36,9 @@ pub(super) const GRACE: Duration = Duration::from_secs(5);
 const AGAIN: Duration = Duration::from_millis(20);
 /// How long what was killed is waited for before that is said to have failed.
 const KILLED: Duration = Duration::from_secs(20);
-/// How many times a program that was just started is asked for what tells its processes.
-const LEARNING: usize = 100;
+/// How many times a program that was just started is asked for what tells its processes: a Mac never
+/// says it of a program that comes with the system.
+const LEARNING: usize = if cfg!(target_os = "macos") { 10 } else { 100 };
 
 /// What is typed at a program: some bytes, whether its input then ends, and whom to answer.
 type Typed = (Vec<u8>, bool, Option<Call>);

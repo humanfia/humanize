@@ -60,6 +60,7 @@ use crate::wire::{Call, Fault, Peer};
 use attending::Attending;
 #[cfg(test)]
 pub(super) use attending::attended;
+use held::Holding;
 use homes::{Home, Use};
 use program::Program;
 use starting::Asked;
@@ -124,6 +125,19 @@ impl Tasks {
     async fn end(&self) {
         let _ = self.0.subscribe().wait_for(|count| *count == 0).await;
     }
+}
+
+/// A program that is all but started.
+struct Composed {
+    id: String,
+    mark: String,
+    /// The session it is of.
+    of: Option<Of>,
+    taking: Taking,
+    /// What holds it, where it is of a session.
+    holding: Option<Holding>,
+    home: Option<Use>,
+    attending: Attending,
 }
 
 /// A program just started, which is ended where nobody takes it.
@@ -541,28 +555,40 @@ impl Programs {
             None => None,
         };
         let me = self.me.upgrade().ok_or_else(Fault::cancelled)?;
-        let (to, begun) = oneshot::channel();
+        let (mut to, begun) = oneshot::channel();
         let peer = peer.clone();
-        // To its end, whether or not whoever asked still waits: until then its home is in use.
         self.tasks.runs(async move {
-            let _ = to.send(me.begun(asked, of, home, &peer).await);
+            // Nothing is started yet: one that is given up by now never is.
+            let composed = tokio::select! {
+                composed = me.composed(asked, of, home, &peer) => composed,
+                () = to.closed() => return,
+            };
+            let begun = match composed {
+                Ok(_) if to.is_closed() || lock(&me.state).ended => Err(Fault::cancelled()),
+                // To its end, whether or not whoever asked still waits: until then its home is
+                // in use.
+                Ok(composed) => me.begun(composed).await,
+                Err(why) => Err(why),
+            };
+            let _ = to.send(begun);
         });
         let failed = |_| Err(ErrorKind::InternalError.fault("Starting the program failed."));
         begun.await.unwrap_or_else(failed)
     }
 
-    async fn begun(
+    /// What a program is started with, and the controller opened for it.
+    async fn composed(
         &self,
         asked: Asked,
         of: Option<Of>,
         home: Option<Use>,
         peer: &Peer,
-    ) -> Result<Begun, Fault> {
+    ) -> Result<Composed, Fault> {
         let calls = asked.callbacks != Some(false);
         let id = name();
         let mark = format!("{}{id}:/dev/null", self.mark);
         let marked = mark.clone();
-        let (taking, holding, mut home, attending) = match &of {
+        let (taking, holding, home, attending) = match &of {
             Some(of) => {
                 let (held, home) = self.holds(asked, of, home, marked).await?;
                 let mut taking = held.taking;
@@ -576,6 +602,29 @@ impl Programs {
                 (taking, None, home, Attending::default())
             }
         };
+        self.session().await?;
+        Ok(Composed {
+            id,
+            mark,
+            of,
+            taking,
+            holding,
+            home,
+            attending,
+        })
+    }
+
+    /// Starts what was composed.
+    async fn begun(&self, composed: Composed) -> Result<Begun, Fault> {
+        let Composed {
+            id,
+            mark,
+            of,
+            taking,
+            holding,
+            mut home,
+            attending,
+        } = composed;
         let is_here = self.here && of.as_ref().is_none_or(|one| one.composer.place.is_here());
         let session = self.session().await?;
         if let Some(home) = &mut home {

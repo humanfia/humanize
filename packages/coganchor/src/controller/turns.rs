@@ -24,6 +24,7 @@
 //! own ([`seated`]).
 
 use std::ffi::OsString;
+use std::ops::ControlFlow;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
@@ -1008,10 +1009,34 @@ async fn hand_on(cog: Arc<Node>, mut queued: mpsc::UnboundedReceiver<Order>, tur
     }
 }
 
+/// Sends the session one thing the cog says of its turn. Its end, which is said last, is answered
+/// instead: how it exited, or None where the channel to the cog is what ended.
+fn passed_on(
+    session: &Session,
+    turn: &Turn,
+    sub: &str,
+    (method, params): (String, Value),
+) -> ControlFlow<Option<Map<String, Value>>> {
+    let mut said = match params {
+        Value::Object(said) => said,
+        _ => Map::new(),
+    };
+    said.remove("turn");
+    said.insert("sub".into(), Value::from(sub));
+    match method.as_str() {
+        "turn.output" => turn.outlet.output(session, Value::Object(said)),
+        "turn.fenced" => session.notify("turns.fenced", Value::Object(said)),
+        "turn.exited" => return ControlFlow::Break(Some(said)),
+        _ => return ControlFlow::Break(None),
+    }
+    ControlFlow::Continue(())
+}
+
 /// Sends the session what the cog says of its turn, as `turns.output`, `turns.fenced` and,
 /// last, `turns.exited`; then lets go of what the turn holds. A session closes over too much that
 /// waits for it: a turn that writes faster than its session reads is held meanwhile, and until all
-/// that had come of it by then has been sent on, as a command of an anchor's is.
+/// that had come of it by then has been sent on, as a command of an anchor's is. Of one that is
+/// given up on, what had come is sent on too, and nothing more is waited for.
 async fn relayed(
     session: Arc<Session>,
     turn: Arc<Turn>,
@@ -1019,46 +1044,38 @@ async fn relayed(
     sub: String,
     ended: Arc<AtomicBool>,
 ) {
-    let mut exited = None;
-    let mut waits = false;
-    loop {
-        let said = tokio::select! {
-            said = heard.recv() => said,
-            () = turn.abandoned.notified() => None,
-        };
-        let Some((method, params)) = said else { break };
-        let mut said = match params {
-            Value::Object(said) => said,
-            _ => Map::new(),
-        };
-        said.remove("turn");
-        said.insert("sub".into(), Value::from(sub.clone()));
-        match method.as_str() {
-            "turn.output" => {
-                turn.outlet.output(&session, Value::Object(said));
-                if !waits && session.is_behind() {
-                    waits = true;
-                    turn.order(Order::Behind(true));
+    let relays = async {
+        let mut waits = false;
+        while let Some(said) = heard.recv().await {
+            if let ControlFlow::Break(exited) = passed_on(&session, &turn, &sub, said) {
+                return exited;
+            }
+            if !waits && session.is_behind() {
+                waits = true;
+                turn.order(Order::Behind(true));
+            }
+            if waits && (session.is_behind() || heard.is_empty()) {
+                session.catches_up().await;
+                if heard.is_empty() {
+                    waits = false;
+                    turn.order(Order::Behind(false));
                 }
             }
-            "turn.fenced" => session.notify("turns.fenced", Value::Object(said)),
-            "turn.exited" => {
-                exited = Some(said);
-                break;
-            }
-            _ => break,
         }
-        if waits && (session.is_behind() || heard.is_empty()) {
-            tokio::select! {
-                () = session.catches_up() => {}
-                () = turn.abandoned.notified() => break,
-            }
-            if heard.is_empty() {
-                waits = false;
-                turn.order(Order::Behind(false));
+        None
+    };
+    let told = tokio::select! {
+        exited = relays => Some(exited),
+        () = turn.abandoned.notified() => None,
+    };
+    let exited = told.unwrap_or_else(|| {
+        while let Ok(said) = heard.try_recv() {
+            if let ControlFlow::Break(exited) = passed_on(&session, &turn, &sub, said) {
+                return exited;
             }
         }
-    }
+        None
+    });
     let said = exited.unwrap_or_else(|| {
         let mut said = Map::new();
         said.insert("sub".into(), Value::from(sub));
@@ -1291,6 +1308,113 @@ mod tests {
 
     fn object(value: Value) -> Map<String, Value> {
         value.as_object().unwrap().clone()
+    }
+
+    /// A turn given up on while its session is behind is told as far as its cog had told it: with
+    /// what it wrote, and as having ended as it did where it had.
+    #[tokio::test]
+    async fn what_a_cog_said_of_a_turn_is_told_though_the_turn_is_given_up_on() {
+        use tokio::io::AsyncBufReadExt as _;
+
+        let controller = super::super::server::Controller::new(Duration::from_secs(60), Vec::new());
+        // A cog that says hello, and nothing else.
+        let says = "read -r line; id=${line##*\\\"id\\\":}; id=${id%%[!0-9]*}; \
+                    printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{}}\\n' \"$id\"; exec cat >&2";
+        let argv = ["/bin/sh", "-c", says].map(OsString::from).to_vec();
+        let reach = super::super::link::Reach::Started {
+            argv,
+            cwd: None,
+            env: None,
+        };
+        let cog = Node::open("local:".into(), true, reach).await.unwrap();
+        for ends in [Some(0), None] {
+            let (ours, theirs) = tokio::net::UnixStream::pair().unwrap();
+            tokio::spawn(super::super::server::run(theirs, Arc::clone(&controller)));
+            let (reads, mut writes) = ours.into_split();
+            let mut lines = tokio::io::BufReader::new(reads).lines();
+            let mut handle = Value::Null;
+            for (method, params) in [
+                (
+                    "session.hello",
+                    json!({"protocol": super::super::PROTOCOL,
+                           "client": {"name": "test", "kind": "daemon"}}),
+                ),
+                ("callbacks.open", json!({})),
+            ] {
+                let call = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+                writes
+                    .write_all(format!("{call}\n").as_bytes())
+                    .await
+                    .unwrap();
+                let said = lines.next_line().await.unwrap().unwrap();
+                let said: Value = serde_json::from_str(&said).unwrap();
+                handle = said["result"]["callbacks"].clone();
+            }
+            let session = controller.callbacks(handle.as_str().unwrap()).unwrap();
+            while !session.is_behind() {
+                session.notify(
+                    "turns.output",
+                    json!({"sub": "flood", "data": "x".repeat(1 << 20)}),
+                );
+            }
+
+            let (orders, mut ordered) = mpsc::unbounded_channel();
+            let turn = Arc::new(Turn {
+                name: "turn-1".into(),
+                cog: Arc::clone(&cog),
+                again: None,
+                orders,
+                outlet: Outlet::default(),
+                ended: Arc::default(),
+                abandoned: Arc::new(Notify::new()),
+                homed: Mutex::new(None),
+                holding: Mutex::new(None),
+                over: watch::channel(false).0,
+            });
+            let (says, heard) = mpsc::unbounded_channel();
+            let output = |data: &str| {
+                (
+                    "turn.output".to_owned(),
+                    json!({"turn": "turn-1", "data": data}),
+                )
+            };
+            let exits = |code: i32| {
+                (
+                    "turn.exited".to_owned(),
+                    json!({"turn": "turn-1", "exit_code": code}),
+                )
+            };
+            for data in ["first", "second", "last"] {
+                says.send(output(data)).unwrap();
+            }
+            if let Some(code) = ends {
+                says.send(exits(code)).unwrap();
+            }
+            let ended = Arc::clone(&turn.ended);
+            tokio::spawn(relayed(
+                session,
+                Arc::clone(&turn),
+                heard,
+                "sub-1".into(),
+                ended,
+            ));
+            assert!(matches!(ordered.recv().await, Some(Order::Behind(true))));
+            turn.abandoned.notify_one();
+
+            let mut told = Vec::new();
+            let mut code = None;
+            while code.is_none() {
+                let said = tokio::time::timeout(Duration::from_secs(20), lines.next_line());
+                let said = said.await.expect("its end is told").unwrap().unwrap();
+                let said: Value = serde_json::from_str(&said).unwrap();
+                if said["params"]["sub"] == "sub-1" {
+                    code = said["params"]["exit_code"].as_i64();
+                    told.extend(said["params"]["data"].as_str().map(str::to_owned));
+                }
+            }
+            assert_eq!(told, ["first", "second", "last"], "{ends:?}");
+            assert_eq!(code, Some(ends.map_or(255, i64::from)));
+        }
     }
 
     #[test]

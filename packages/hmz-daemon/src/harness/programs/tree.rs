@@ -87,7 +87,7 @@ impl Tree {
     /// The controller says it to nobody else. So of a program that has ended before it could be
     /// asked, what it left in a group and with a parent of its own is not told.
     pub fn learns(&mut self, marks: &Marks) -> bool {
-        if self.given.is_some() || cfg!(not(target_os = "linux")) {
+        if self.given.is_some() || cfg!(not(any(target_os = "linux", target_os = "macos"))) {
             return true;
         }
         let all = self.table.running();
@@ -232,34 +232,27 @@ pub(super) fn swept(mark: &str, given: &[Arc<Given>]) -> usize {
     found.len()
 }
 
-/// What an environment, as the system says one, has for a mark, "" for nothing.
-#[cfg(any(target_os = "linux", target_os = "macos", test))]
-fn value(environ: &[u8]) -> String {
-    let name = format!("{}=", super::MARK);
+/// Whether an environment, as the system says one, holds a mark.
+fn holds(environ: &[u8], mark: &str) -> bool {
+    let mark = format!("{}={mark}", super::MARK);
     let mut held = environ.split(|one| *one == 0);
-    let value = held.find_map(|one| one.strip_prefix(name.as_bytes()));
-    String::from_utf8_lossy(value.unwrap_or_default()).into_owned()
+    held.any(|one| one.starts_with(mark.as_bytes()))
 }
 
-/// What the environment a process was started with has for a mark, "" for nothing, or None where that
-/// is not to be told: one that is just becoming another program shows none.
+/// The environment a process was started with, empty for another user's, or None where that is not
+/// to be told: one that is just becoming another program shows none.
 #[cfg(target_os = "linux")]
-fn said(pid: i32) -> Option<String> {
-    let held = match std::fs::read(format!("/proc/{pid}/environ")) {
-        Ok(held) if held.is_empty() => return None,
-        Ok(held) => held,
+fn environ(pid: i32) -> Option<Vec<u8>> {
+    match std::fs::read(format!("/proc/{pid}/environ")) {
+        Ok(held) => (!held.is_empty()).then_some(held),
         // Another user's, which it was started as, or became by a program that makes it so.
-        Err(why) => {
-            let is_theirs = why.kind() == std::io::ErrorKind::PermissionDenied;
-            return is_theirs.then(String::new);
-        }
-    };
-    Some(value(&held))
+        Err(why) => (why.kind() == std::io::ErrorKind::PermissionDenied).then(Vec::new),
+    }
 }
 
 /// The same on a Mac, which shows none either of a program that comes with the system.
 #[cfg(target_os = "macos")]
-fn said(pid: i32) -> Option<String> {
+fn environ(pid: i32) -> Option<Vec<u8>> {
     let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size: libc::size_t = 0;
     let mut asks = |into: *mut libc::c_void, size: &mut libc::size_t| {
@@ -275,7 +268,7 @@ fn said(pid: i32) -> Option<String> {
     asks(held.as_mut_ptr().cast(), &mut size)?;
     held.truncate(size);
     let environ = after_arguments(&held).filter(|one| !one.is_empty())?;
-    Some(value(environ))
+    Some(environ.to_vec())
 }
 
 /// The environment in what a Mac says a process was started with: how many arguments it has, the
@@ -293,8 +286,17 @@ fn after_arguments(held: &[u8]) -> Option<&[u8]> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn said(_: i32) -> Option<String> {
-    Some(String::new())
+fn environ(_: i32) -> Option<Vec<u8>> {
+    Some(Vec::new())
+}
+
+/// What it has for a mark, "" for nothing, or None where that is not to be told.
+fn said(pid: i32) -> Option<String> {
+    let held = environ(pid)?;
+    let name = format!("{}=", super::MARK);
+    let mut held = held.split(|one| *one == 0);
+    let value = held.find_map(|one| one.strip_prefix(name.as_bytes()));
+    Some(String::from_utf8_lossy(value.unwrap_or_default()).into_owned())
 }
 
 /// Whether that is what the controller gives: `<token>:<socket>`.
@@ -304,13 +306,13 @@ fn is_given(mark: &str) -> bool {
     parts.is_some_and(|(token, socket)| token.len() == 64 && hex(token) && !socket.is_empty())
 }
 
-/// Whether what it has begins so, or None where that is not to be told.
+/// Whether what it was started with holds a mark, or None where that is not to be told.
 fn marks(pid: i32, mark: &str) -> Option<bool> {
-    said(pid).map(|said| said.starts_with(mark))
+    environ(pid).map(|held| holds(&held, mark))
 }
 
 #[cfg(all(test, target_os = "linux"))]
-mod tests {
+mod live {
     use std::process::{Child, Command, Stdio};
     use std::time::{Duration, Instant};
 
@@ -345,7 +347,7 @@ mod tests {
         }
     }
 
-    fn new_value() -> String {
+    fn value() -> String {
         let half = || hex::encode(uuid::Uuid::new_v4().as_bytes());
         format!("{}{}:/run/s", half(), half())
     }
@@ -371,7 +373,7 @@ mod tests {
     #[test]
     fn req_hrndrv_058_what_one_with_callbacks_left_behind_is_told_and_ended() {
         let marks = Marks::default();
-        let mut ran = Ran::new(&new_value(), "(setsid sleep 60 &)");
+        let mut ran = Ran::new(&value(), "(setsid sleep 60 &)");
         let mut tree = learnt(&ran, &marks);
         assert_eq!(lock(&marks).len(), 1);
         holds(&mut tree, 2);
@@ -388,12 +390,12 @@ mod tests {
     #[test]
     fn req_daemon_104_a_copy_of_the_value_does_not_make_a_process_of_another_its_own() {
         let marks = Marks::default();
-        let own = new_value();
+        let own = value();
         let first = Ran::new(&own, ":");
         let mut tree = learnt(&first, &marks);
         let copies = format!("HMZ_CALLBACK={own} sleep 60 & :");
         // Of another turn, and of nobody's.
-        let others = [Ran::new(&new_value(), &copies), Ran::new("", &copies)];
+        let others = [Ran::new(&value(), &copies), Ran::new("", &copies)];
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(tree.looks().len(), 1);
         let given = lock(&marks).clone();
@@ -408,7 +410,7 @@ mod tests {
     /// REQ-DAEMON-104: a program that says it has the value of another that runs is not believed.
     #[test]
     fn req_daemon_104_a_program_that_says_the_value_of_another_has_none() {
-        let own = new_value();
+        let own = value();
         let first = Ran::new(&own, ":");
         std::thread::sleep(Duration::from_millis(50));
         let liar = Ran::new(&own, ":");
@@ -434,8 +436,60 @@ mod tests {
 }
 
 #[cfg(test)]
-mod said {
+mod tests {
     use super::*;
+
+    /// A Mac tells the environment of a program that did not come with it: an orphan in a session of
+    /// its own, whose only tie to its program is its mark, is found by that and ended. It is this
+    /// very executable, run again.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_finds_an_orphan_by_its_mark() {
+        use std::os::unix::process::CommandExt;
+        use std::time::{Duration, Instant};
+
+        const WAITS: &str = "HMZ_TEST_WAITS_AS_AN_ORPHAN";
+        if std::env::var_os(WAITS).is_some() {
+            std::thread::sleep(Duration::from_secs(60));
+            return;
+        }
+        let path = concat!(module_path!(), "::a_mac_finds_an_orphan_by_its_mark");
+        let (mark, other) = (super::super::name(), super::super::name());
+        let mut starts = std::process::Command::new("/bin/sh");
+        starts
+            .args(["-c", "\"$@\" </dev/null >/dev/null 2>&1 & echo $!", "sh"])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", path.split_once("::").unwrap().1])
+            .env(WAITS, "1")
+            .env(super::super::MARK, format!("{mark}:/dev/null"));
+        // SAFETY: one system call between fork and exec.
+        unsafe {
+            starts.pre_exec(|| match libc::setsid() {
+                -1 => Err(std::io::Error::last_os_error()),
+                _ => Ok(()),
+            });
+        }
+        let said = starts.output().unwrap().stdout;
+        let pid: i32 = String::from_utf8(said).unwrap().trim().parse().unwrap();
+        let within = |what: &str, done: &mut dyn FnMut() -> bool| {
+            let since = Instant::now();
+            while !done() {
+                assert!(since.elapsed() < Duration::from_secs(20), "{what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        // Until then it is the shell yet, which comes with the system.
+        within("it shows its mark", &mut || marks(pid, &mark) == Some(true));
+        assert_eq!(marks(pid, &other), Some(false));
+        // Of a program that has gone: its pid is no process's, as 0 is on a Mac.
+        let mut finds = Tree::new(i32::MAX, &mark);
+        let found: Vec<i32> = finds.looks().iter().map(|one| one.0.pid).collect();
+        assert_eq!(found, [pid]);
+        assert!(Tree::new(i32::MAX, &other).looks().is_empty());
+        assert_eq!(swept(&other, &[]), 0);
+        assert_eq!(swept(&mark, &[]), 1);
+        within("it ends", &mut || finds.looks().is_empty());
+    }
 
     #[test]
     fn what_a_mac_says_of_a_process_holds_its_environment() {
@@ -459,7 +513,13 @@ mod said {
         ] {
             assert_eq!(after_arguments(odd), None, "{odd:?}");
         }
-        assert_eq!(value(environ), "ab:/dev/null");
-        assert_eq!(value(b"B=2 "), "");
+        for (mark, is) in [
+            ("ab", true),
+            ("a", true),
+            ("b", false),
+            ("ab:/dev/nullx", false),
+        ] {
+            assert_eq!(holds(environ, mark), is, "{mark}");
+        }
     }
 }
