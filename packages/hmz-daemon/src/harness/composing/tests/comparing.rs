@@ -345,6 +345,18 @@ impl Recorded {
         let calls = pair.far.calls().into_iter().rev();
         let turn = { calls }.find(|one| one.0 == "turns.start").unwrap().1;
         assert!(turn["callbacks"].is_string() && turn["clis"] == json!(["ask"]));
+        // Where it is started, which no record has: in the directory of the work, where that is of
+        // the machine that the controller is on.
+        let at = (case.place == Place::Here).then(|| self.at(case.work()));
+        assert_eq!(turn["cwd"].as_str(), at.as_deref(), "{session}");
+        assert_eq!(turn["tty"], false, "{session}");
+        let all = turn.as_object().unwrap().iter();
+        let unknown = all.filter(|(name, one)| !TOLD.contains(&name.as_str()) && !one.is_null());
+        assert_eq!(
+            unknown.count(),
+            0,
+            "{session}: more is told than is compared"
+        );
         let preload = self.profile.preloads.clone().filter(|one| !one.is_empty());
         assert_eq!(turn["preload"].as_str(), preload.as_deref());
 
@@ -436,6 +448,21 @@ impl Recorded {
         wrong
     }
 }
+
+/// All that a turn is told by: each is compared with the record, or looked at as it is started.
+const TOLD: [&str; 11] = [
+    "argv",
+    "cwd",
+    "env",
+    "fence",
+    "cred",
+    "cog",
+    "home",
+    "callbacks",
+    "clis",
+    "preload",
+    "tty",
+];
 
 /// The words that the account of a case adds.
 const ADDED: [&str; 2] = ["--extra", "of the account"];
@@ -533,7 +560,7 @@ impl Case {
 }
 
 /// What a program was started with part by part, each thing of a part by itself.
-fn parts(said: &Value) -> Parts {
+fn parts(said: &Value, place: Place) -> Parts {
     let mut parts = Parts::new();
     let mut adds = |of: String, one: &Value| {
         let all = match one {
@@ -575,7 +602,13 @@ fn parts(said: &Value) -> Parts {
     for (name, one) in named("cred") {
         adds(format!("cred.{name}"), one);
     }
-    let elsewhere = ["fence", "home", "local-path", "local-exec"];
+    let mut elsewhere = vec!["fence", "home"];
+    // Those of a mirror are what its driver names, whatever the engine said.
+    elsewhere.extend(
+        ["local-path", "local-exec"]
+            .iter()
+            .filter(|_| place == Place::Mirror),
+    );
     for (name, one) in named("cog").filter(|one| !elsewhere.contains(&one.0.as_str())) {
         adds(format!("cog.{name}"), one);
     }
@@ -659,7 +692,7 @@ fn case_compared(recorded: &Recorded, case: &Case, said: &Value) -> Compared {
             return found;
         }
     };
-    let (was, is) = (parts(said), parts(&now));
+    let (was, is) = (parts(said, case.place), parts(&now, case.place));
     let names: BTreeSet<_> = was.keys().chain(is.keys()).collect();
     let nothing = BTreeSet::new();
     for of in names {
