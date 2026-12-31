@@ -186,7 +186,7 @@ def _installer() -> tuple[str, list[str]] | None:
     if importlib.util.find_spec("pip") is None:
         return None
     return "pip", [
-        *(sys.executable, "-Pm", "pip", "install", "--quiet"),
+        *(sys.executable, "-EPm", "pip", "install", "--quiet"),
         *("--disable-pip-version-check", "--no-input", "--no-cache-dir"),
         # As `uv` leaves them: nothing is compiled beside what a driver depends on.
         "--no-compile",

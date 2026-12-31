@@ -193,7 +193,9 @@ def spawnable(argv: Sequence[str]) -> list[str]:
     from hmz.coganchor._internal.places import machine
 
     spec["machine"] = str(machine())
-    return [sys.executable, "-Pm", "hmz.coganchor.launch", json.dumps(spec)]
+    # `-E`: what holds an agent imports nothing from where a variable of the user's has Python
+    # look, which may be the workspace. The agent itself is started with them as they are.
+    return [sys.executable, "-EPm", "hmz.coganchor.launch", json.dumps(spec)]
 
 
 def popen(

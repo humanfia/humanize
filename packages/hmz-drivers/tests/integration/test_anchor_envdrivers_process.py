@@ -1201,14 +1201,17 @@ class Uv:
             "XDG_CACHE_HOME": str(self.cache),
         }
 
-    def is_pip(self) -> dict[str, str]:
-        """The environment in which `pip` of this Python, and no `uv`, does the same."""
-        (self.bin / "uv").unlink()
-        at = self.bin.parent / "python"
-        at.mkdir()
-        # A module of this name before the packages of this Python, where it may have one.
-        (at / "pip.py").write_text(UV.format(python=sys.executable))
-        return {**self.env, "PYTHONPATH": str(at)}
+    def is_pip(self) -> dict[str, Any]:
+        """What an owner is made with whose Python has a `pip` that does the same, and no `uv`."""
+        python = self.bin.parent / "python"
+        python.mkdir()
+        (self.bin / "uv").rename(python / "python")
+        # Of the Python of a test, which may have none.
+        (python / "pip.py").touch()
+        return {
+            "env": {**self.env, "PYTHONPATH": str(python)},
+            "before": f"import sys; sys.executable = {str(python / 'python')!r}",
+        }
 
     def runs(self) -> list[list[Any]]:
         if not self.log.exists():
@@ -1292,15 +1295,15 @@ def test_what_cannot_be_installed_is_unavailable(toy: Toy, uv: Uv) -> None:
 def test_where_there_is_no_uv_the_pip_of_this_python_installs(toy: Toy, uv: Uv) -> None:
     """REQ-ENVDRV-009 (uv is missing)."""
     toy.package(NEEDY, dependencies=["toy-needs>=1.5"])
-    env = uv.is_pip()
-    with toy.owner(env={**env, "UV_FAILS": "1"}) as owner:
+    pip = uv.is_pip()
+    with toy.owner(env={**pip["env"], "UV_FAILS": "1"}, before=pip["before"]) as owner:
         refused = owner.refused("driver.prepare")
         assert refused.kind == "EnvUnavailable"
         assert refused.message == (
             "pip could not install what toy depends on: error: no such package"
         )
         assert uv.left() == []
-    with toy.owner(env=env) as owner:
+    with toy.owner(**pip) as owner:
         assert owner.call("driver.prepare") == {}
         (digest,) = uv.left()
         site = uv.cache / "hmz" / "envdrivers" / "toy" / digest / "site"
@@ -1308,7 +1311,8 @@ def test_where_there_is_no_uv_the_pip_of_this_python_installs(toy: Toy, uv: Uv) 
         assert toy.did() == []
         assert owner.call("env.check", config=HERE)["ok"] is True
     (_, *failed), (_, *asked) = uv.runs()
-    assert failed[0] == asked[0] == "install"
+    # `-E`: that `pip`, and none that a `PYTHONPATH` or the directory it is started in has.
+    assert failed[:3] == asked[:3] == ["-EPm", "pip", "install"]
     assert "--no-cache-dir" in asked
     # INV-ENVDRV-006: nothing is compiled beside what a driver depends on.
     assert "--no-compile" in asked

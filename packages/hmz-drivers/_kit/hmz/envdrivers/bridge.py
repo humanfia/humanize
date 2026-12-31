@@ -73,7 +73,8 @@ def target(package: Path, site: str, runtime: str, handle: str) -> str:
       runtime: The runtime the machine was opened from.
       handle: The machine, as its sandbox says it.
     """
-    words = [sys.executable, "-Pm", "hmz.envdrivers.bridge"]
+    # `-E`: it is started in the workspace, and imports nothing from there by a `PYTHONPATH`.
+    words = [sys.executable, "-EPm", "hmz.envdrivers.bridge"]
     if site:
         words += ["--site", site]
     words += [str(package.absolute()), runtime or "-", handle, "--"]

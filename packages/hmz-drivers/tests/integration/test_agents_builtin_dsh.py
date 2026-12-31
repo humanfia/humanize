@@ -186,7 +186,7 @@ _CARRIER = "hmz.coganchor.launch"
 
 
 def _option(argv: tuple[str, ...], flag: str) -> str:
-    if argv[1:3] == ("-Pm", _CARRIER):
+    if argv[1:3] == ("-EPm", _CARRIER):
         # A runtime the controller holds, carried by a process the SDK spawns.
         argv = tuple(json.loads(argv[3])["argv"])
     return argv[argv.index(flag) + 1]
