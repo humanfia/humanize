@@ -426,6 +426,8 @@ UNITS = {
         ("packages/hmz-daemon/src/**/*.sh", "packages/hmz-daemon/src/**/*.rs"),
         {
             "$SHELL": "${SHELL}",
+            # The login service is `hmz-daemon serve`, whose words follow the script.
+            "$0": "hmz-daemon",
             "$git": "git",
             "$sees": "git",
             # What a sign-in, a driver or a search is told to run, which its caller names.
@@ -435,6 +437,8 @@ UNITS = {
             "$making/venv/bin/python": "python3",
             # The question a login shell is asked, whose words are read by themselves.
             "{frame}": "",
+            # The script of the login service, which is read where it stands by itself.
+            "{runs}": "",
             "{script}": "",
             "{program}": "env",
             # What is put before a script, or is one, and is read where it is kept.

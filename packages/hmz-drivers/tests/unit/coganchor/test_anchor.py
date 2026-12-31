@@ -24,7 +24,8 @@ from hmz.coganchor.fence import Fence
 from hmz.coganchor.homes import Virtual
 from hmz.coganchor.places import AFAR, NATIVE_CLI, SUPERVISED
 from hmz.coganchor.transport import Target
-from tests.support.coganchor.doubles_controller import controlled
+
+from ...support.doubles_controller import controlled
 
 # ------------------------------------------------------------------------ the settings
 

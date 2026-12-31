@@ -151,9 +151,9 @@ task_pkg_web() {
       cd packages/hmz-web
       pnpm install --frozen-lockfile
       pnpm build
-      git add --intent-to-add src/hmz/web/static/vendor
-      git diff --exit-code --stat src/hmz/web/static/vendor \
-        || { echo "::error::packages/hmz-web/src/hmz/web/static/vendor is not what packages/hmz-web/vendor builds: run pnpm install --frozen-lockfile && pnpm build in packages/hmz-web/, and commit what it wrote."; exit 1; }
+      git add --intent-to-add src/hmz/web/static/vendor src/hmz/web/static/hmz-sdk
+      git diff --exit-code --stat src/hmz/web/static/vendor src/hmz/web/static/hmz-sdk \
+        || { echo "::error::vendor/ or hmz-sdk/ of packages/hmz-web/src/hmz/web/static is not what packages/hmz-web/vendor builds: run pnpm install --frozen-lockfile && pnpm build in packages/hmz-web/, and commit what it wrote."; exit 1; }
     )
   fi
 }
@@ -216,15 +216,20 @@ task_pkg_coganchor() {
     cargo fmt --check -p coganchor
     cargo clippy --locked -p coganchor --all-targets -- -D warnings
 
-    # Landlock fence tests while AppArmor holds user namespaces back (no devpts of its own).
+    # Everything while AppArmor holds user namespaces back: Landlock's fences have no devpts of
+    # their own, and bubblewrap's go up under Ubuntu's profile for it.
     if [[ -n "${_COGANCHOR_ORIG_USERNS:-}" ]]; then
       sudo sysctl -w "kernel.apparmor_restrict_unprivileged_userns=$_COGANCHOR_ORIG_USERNS" >/dev/null 2>&1 || true
     fi
-    HMZ_LANDLOCK_TERMINALS=withheld cargo test --locked -p coganchor "${contained[@]}"
+    HMZ_LANDLOCK_TERMINALS=withheld HMZ_BUBBLEWRAP_REQUIRED=1 \
+      cargo test --locked -p coganchor "${contained[@]}"
 
-    # Landlock fence tests again where an ordinary user may make namespaces (devpts of its own).
+    # What puts up a fence again where an ordinary user may make namespaces (devpts of its own).
     ensure_linux_userns_open
-    HMZ_LANDLOCK_TERMINALS=own cargo test --locked -p coganchor "${contained[@]}" --test unit04_fence
+    HMZ_LANDLOCK_TERMINALS=own HMZ_BUBBLEWRAP_REQUIRED=1 \
+      cargo test --locked -p coganchor "${contained[@]}" --test unit04_fence \
+      --test fence_landlock --test fence_bubblewrap --test fence_paths --test native_turns \
+      --test controller_door --test exec_targets --test plain_cog
     cargo test --locked -p coganchor "${contained[@]}" --test flow_worker -- --include-ignored --skip of_root
     cargo test --locked -p coganchor "${contained_as_root[@]}" --test flow_worker of_root -- --include-ignored
     HMZ_LANDLOCK_TERMINALS=own cargo test --locked -p coganchor "${contained[@]}" --test shared_cog -- --exact a_fenced_turn_is_answered_nothing_from_beyond_its_fence

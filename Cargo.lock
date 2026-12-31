@@ -969,6 +969,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "jsonrpsee-types",
+ "jsonschema",
  "libc",
  "nix 0.32.0",
  "openssl",

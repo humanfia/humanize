@@ -97,7 +97,7 @@ _FACE_POLICY = (
 
 #: The files a face may import as modules from its opaque origin, which asks for them across
 #: origins as `Origin: null`: libraries anybody on this machine is served anyway. No other
-#: origin is let read them.
+#: origin is let read them. `hmz-sdk/`, which speaks to daemons, is none.
 _SHARED = ("vendor/",)
 
 #: What each part of the name of a file the page is made of is spelled with: words, never a dot,

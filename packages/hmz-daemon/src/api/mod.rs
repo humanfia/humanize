@@ -19,6 +19,8 @@ use crate::rpc::RpcResult;
 use crate::session::{Session, Sessions, lock};
 use crate::store::files::FileStore;
 
+pub use settings::is_listener;
+
 /// The methods of a family, each beside what carries it out.
 macro_rules! methods {
     ($($name:literal => $does:path),* $(,)?) => {

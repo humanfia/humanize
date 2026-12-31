@@ -3,7 +3,7 @@
 // `pipe_close` `{pipe}`, and the events `pipe_state`, `pipe_data` and `pipe_closed`, `data` the
 // base64 of the bytes carried.
 
-import { t } from '../i18n.js'
+import { t } from './i18n.js'
 import { Pipe, fromBase64, onAbort, toBase64 } from './pipe.js'
 import { routeKind } from './routes.js'
 

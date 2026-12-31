@@ -112,7 +112,7 @@ PROTOCOLS: dict[str, tuple[Stated, tuple[Stated, ...]]] = {
                 _around("export const PROTOCOL = '", "'", line=True),
             ),
             Stated(
-                "packages/hmz-web/src/hmz/web/static/rpc/client.js",
+                "packages/hmz-web/src/hmz/web/static/hmz-sdk/client.js",
                 _around("export const PROTOCOL = '", "'", line=True),
             ),
             Stated(

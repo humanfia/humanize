@@ -2,6 +2,8 @@
 // each way, in order, until either side closes it. A provider feeds it what the carrier brings and
 // ends it when the carrier closes; the session reads it through `listen`.
 
+import { t } from './i18n.js'
+
 export class Pipe {
   #send
   #close
@@ -34,7 +36,7 @@ export class Pipe {
   }
 
   /** Closes the carrier, and ends the pipe for `why`. */
-  close(why = 'closed') {
+  close(why = t('closed')) {
     if (this.#ended !== null) return
     this.end(why)
     this.#close()
@@ -63,7 +65,7 @@ export class Pipe {
   /** For the provider: the carrier closed, for `why`. */
   end(why) {
     if (this.#ended !== null) return
-    this.#ended = why || 'closed'
+    this.#ended = why || t('closed')
     this.#onclose?.(this.#ended)
   }
 }
@@ -83,9 +85,13 @@ export function toBase64(bytes) {
  * The bytes of base64 or base64url, with or without padding.
  *
  * @param {string} text
+ * @throws Where it is neither.
  */
 export function fromBase64(text) {
-  const plain = atob(text.replace(/-/g, '+').replace(/_/g, '/'))
+  // `atob` refuses what is no base64 but whitespace, which it passes over: made what it refuses.
+  // Text of the other alphabet is made of its own, unless it is of both, which is of neither.
+  const strict = text.replace(/\s/g, '*')
+  const plain = atob(/[+/]/.test(strict) ? strict : strict.replace(/-/g, '+').replace(/_/g, '/'))
   const bytes = new Uint8Array(plain.length)
   for (let at = 0; at < plain.length; at++) bytes[at] = plain.charCodeAt(at)
   return bytes

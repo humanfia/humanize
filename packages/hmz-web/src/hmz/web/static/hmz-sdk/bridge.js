@@ -4,7 +4,7 @@
 // the page `{state, detail}` in text until the carrier is up, and is told `{install}` in text where
 // it asks whether to install hmz. From then on, binary messages carry the bytes each way.
 
-import { t } from '../i18n.js'
+import { t } from './i18n.js'
 import { Pipe, onAbort } from './pipe.js'
 import { routeKind, trusted } from './routes.js'
 
@@ -74,7 +74,7 @@ export function bridge({ base, WebSocket: Socket = globalThis.WebSocket } = {}) 
           }
         }
         socket.onclose = (event) => {
-          const why = event.reason || said || `${route} closed.`
+          const why = event.reason || said || t('{route} closed.', { route })
           if (pipe) pipe.end(why)
           else {
             stop()

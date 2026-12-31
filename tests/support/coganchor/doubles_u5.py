@@ -21,10 +21,7 @@ if TYPE_CHECKING:
 
     import pytest
 
-    from hmz.coganchor.agents import AgentBase
-    from hmz.coganchor.agents.event import Event
-    from hmz.coganchor.homes import Virtual
-    from hmz.coganchor.machines import AnchoredConfig
+    from hmz.harnessdrivers.engine import AgentBase, AnchoredConfig, Event, Virtual
 
 #: A process id no kernel hands out, so that a signal sent to one of these reaches nobody.
 UNREAL_PID = 1 << 30
@@ -262,8 +259,7 @@ def afar(monkeypatch: pytest.MonkeyPatch, workspace: Path) -> AnchoredConfig:
     flow's skills where this machine has them, so the turn's home options name those paths.
     """
     del monkeypatch
-    from hmz.coganchor.anchor import AnchorConfig
-    from hmz.coganchor.machines import AnchoredConfig
+    from hmz.harnessdrivers.engine import AnchorConfig, AnchoredConfig
 
     anchor = AnchorConfig(target="ssh://box", harness="same", workspace=str(workspace))
     return AnchoredConfig(anchor=anchor)
@@ -275,7 +271,7 @@ def carried(said: Any) -> Virtual:
     Args:
       said: What `spawned` answered, or a process the controller was asked to start.
     """
-    from hmz.coganchor.homes import Virtual
+    from hmz.harnessdrivers.engine import Virtual
 
     held: Any = said.launch if isinstance(said, Process) else {"cog": said.cog}
     return Virtual.loads(str(held["cog"]["home"]))

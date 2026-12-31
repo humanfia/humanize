@@ -1,9 +1,8 @@
 // Unified daemon connection failure explanations, help links, and redacted diagnostics text.
 // Pure functions with no DOM access so views and tests share the same copy and anchor mapping.
 
-import { CATALOGS, t } from '../i18n.js'
-import { PROTOCOL } from './client.js'
-import { routeKind } from './routes.js'
+import { PROTOCOL, routeKind } from './hmz-sdk/index.js'
+import { CATALOGS, t } from './i18n.js'
 
 /** Base URL of the troubleshooting page in the published docs. */
 export const TROUBLESHOOTING_URL = 'https://humanfia.ai/humanize/user/troubleshooting'

@@ -16,6 +16,8 @@ use crate::store::backups;
 use crate::store::settings::{self, table, update_settings};
 use crate::watch::notices::preferences;
 
+pub use taken::is_listener;
+
 methods! {
     "settings.get" => get,
     "settings.set" => set,

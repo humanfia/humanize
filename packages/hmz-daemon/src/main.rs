@@ -9,8 +9,9 @@ use std::os::fd::{FromRawFd, RawFd};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
-use hmz_daemon::api::workspace;
+use clap::{Args, Parser, Subcommand};
+use hmz_daemon::api::{self, workspace};
+use hmz_daemon::commands::{self, Doing};
 use hmz_daemon::lifecycle::telemetry;
 use hmz_daemon::places::Places;
 use hmz_daemon::{lifecycle, plugins, reach, runner, server};
@@ -30,6 +31,30 @@ struct Cli {
 enum Commands {
     /// Serves this machine in the foreground until SIGINT or SIGTERM.
     Run,
+    /// Says whether a daemon of this machine runs. Starts none.
+    Status(Written),
+    /// Stops the daemon of this machine. Its runners go on.
+    Stop(Written),
+    /// Keeps a daemon of this machine and its connectors running until SIGINT or SIGTERM.
+    Serve {
+        /// A listener beside those of the setting `listen`: tcp://ADDR:PORT or p2p. Repeatable.
+        #[arg(long, value_name = "SPEC", value_parser = listener)]
+        listen: Vec<String>,
+        /// Do not say what is skipped, or started again.
+        #[arg(short, long, conflicts_with = "verbose")]
+        quiet: bool,
+        /// Without effect.
+        #[arg(short, long)]
+        verbose: bool,
+        /// Without effect.
+        #[arg(long)]
+        no_color: bool,
+    },
+    /// Manages the login service that runs `serve` of this program.
+    Service {
+        #[command(subcommand)]
+        doing: Service,
+    },
     /// Detaches, and serves this machine until nobody is left.
     Daemon {
         /// An inherited descriptor `listening`, or why not, is written to.
@@ -48,6 +73,29 @@ enum Commands {
         #[arg(long, value_parser = writable)]
         ready_fd: Option<RawFd>,
     },
+}
+
+/// How a command writes what it did.
+#[derive(Args)]
+struct Written {
+    /// Write one JSON document.
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Subcommand)]
+enum Service {
+    /// Writes, enables and starts it.
+    Install(Written),
+    /// Stops, disables and removes it.
+    Uninstall(Written),
+    /// Says whether it is installed, enabled and active.
+    Status(Written),
+}
+
+fn listener(said: &str) -> Result<String, String> {
+    let is_one = api::is_listener(said).then(|| said.to_owned());
+    is_one.ok_or_else(|| "neither tcp://ADDR:PORT nor p2p".to_owned())
 }
 
 fn writable(said: &str) -> Result<RawFd, String> {
@@ -133,13 +181,35 @@ fn runs<T>(workers: usize, does: impl Future<Output = anyhow::Result<T>>) -> any
 fn main() -> ExitCode {
     let command = Cli::parse().command;
     lifecycle::leaves_no_core();
+    // As it was given, for the service that is to have it.
+    let path = std::env::var_os("PATH");
     // SAFETY: nothing has started another thread.
     unsafe {
-        plugins::takes_filled_in();
+        // What `serve` starts has the environment of `serve`, and takes it from its own.
+        if !matches!(command, Commands::Serve { .. }) {
+            plugins::takes_filled_in();
+        }
         reach::path_kept_absolute();
     }
     let mut telling = Telling(None);
     let said = match command {
+        Commands::Status(how) => {
+            return commands::tells("status", commands::status(), how.json).into();
+        }
+        Commands::Stop(how) => return commands::tells("stop", commands::stop(), how.json).into(),
+        Commands::Serve { listen, quiet, .. } => {
+            // SAFETY: as above.
+            unsafe { reach::home_kept() };
+            return commands::serve(&listen, quiet).into();
+        }
+        Commands::Service { doing } => {
+            let (doing, how) = match doing {
+                Service::Install(how) => (Doing::Install, how),
+                Service::Uninstall(how) => (Doing::Uninstall, how),
+                Service::Status(how) => (Doing::Status, how),
+            };
+            return commands::tells("service", commands::service(doing, path), how.json).into();
+        }
         Commands::Run => {
             lifecycle::signals::keeps();
             // SAFETY: as above.

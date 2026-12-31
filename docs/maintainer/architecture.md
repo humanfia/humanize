@@ -22,14 +22,14 @@ have the rest.
 | `packages/hmz-connector/` | The program `hmz-connector` (`stdio`, `tcp`, `p2p`), which carries clients to the daemon from outside its machine |
 | `packages/coganchor/` | The program `coganchor` (`controller`, `node`, `cog`, `anchor`), which `hmz-daemon` reaches over `coganchor.sock` |
 | `packages/hmz-web/` | The web interface (`hmz web`): Python HTTP/WS bridge (`site.py`, `bridge.py`), its static frontend in `packages/hmz-web/src/hmz/web/static/` (also embedded by the desktop app), its JS tests in `packages/hmz-web/tests/`, and its third-party bundle build in `packages/hmz-web/vendor/` |
-| `packages/hmz-sdk-javascript/` | The standalone JavaScript/TypeScript RPC client, on npm as [`@humanfia/hmz-sdk`](releasing.md#npm) and nowhere else, with unit tests in `packages/hmz-sdk-javascript/tests/` |
+| `packages/hmz-sdk-javascript/` | The standalone JavaScript/TypeScript RPC client, on npm as [`@humanfia/hmz-sdk`](releasing.md#npm) and nowhere else, with unit tests in `packages/hmz-sdk-javascript/tests/`. The web page carries a copy of it |
 | `packages/hmz-desktop/` | Humanize Desktop, for macOS and Windows, in Rust with [Tauri](https://tauri.app/): a window on `packages/hmz-web/src/hmz/web/static/` beside the splash of `packages/hmz-desktop/ui/app`, and the pipes (`packages/hmz-desktop/src-tauri/`) that reach daemons by spawning `hmz connector stdio` |
-| `tests/` | The single root test directory ([where a test goes](tests.md)): `tests/support/` holds shared test infrastructure (`suite.py`, `daemons.py`, `homes.py`, `standing.py`, `held.py`, `unit.py`, `integration.py`, `flows/`, doubles); `tests/integration/` holds cross-package integration tests and workspace-level governance tests; `tests/e2e/` holds end-to-end tests (real agents on real tasks, Playwright web tests in `tests/e2e/web/`, docs picture scenes in `tests/e2e/docs/`, example drivers in `tests/e2e/envdrivers/` and `tests/e2e/harnessdrivers/`), some of which run in `full-check.yml` ([which](tests.md)) and none on a pull request. Single-package unit and integration tests live inside each `packages/<pkg>/tests/`, with the doubles that only they use |
+| `tests/` | The single root test directory ([where a test goes](tests.md)): `tests/support/` holds shared test infrastructure (`suite.py`, `daemons.py`, `homes.py`, `cogs.py`, `standing.py`, `held.py`, `unit.py`, `integration.py`, `flows/`, doubles); `tests/integration/` holds cross-package integration tests and workspace-level governance tests; `tests/e2e/` holds end-to-end tests (real agents on real tasks, Playwright web tests in `tests/e2e/web/`, docs picture scenes in `tests/e2e/docs/`, example drivers in `tests/e2e/envdrivers/` and `tests/e2e/harnessdrivers/`), some of which run in `full-check.yml` ([which](tests.md)) and none on a pull request. Single-package unit and integration tests live inside each `packages/<pkg>/tests/`, with the doubles that only they use |
 | `Cargo.toml` | The Cargo workspace of `packages/coganchor`, `packages/hmz-connector`, `packages/hmz-daemon` and `packages/hmz-desktop/src-tauri`: one `Cargo.lock`, one `target/`, and the profiles each is released with |
 | `docs/` | The documentation site. pnpm installs what it, `packages/hmz-web/` and `packages/hmz-desktop/` need, each from a `pnpm-lock.yaml` of its own; the `package.json` of each names the pnpm, the same in all three |
 | `packages/*/scripts/` | What is run by hand or by a release for the package it is in, which does not ship it: `cli_reference.py` of `hmz-cli`, the CLI reference's writer; `wire_shapes.py` of `hmz-flowrt`, which writes what stands where in a contract's messages into the Python that speaks it, and the codec of `hmz.flows` into `hmz-drivers`; and those that build the installers of `hmz-desktop` |
 | `.github/scripts/` | What CI and a release run, and `protocol_versions.py`, protocol version sync, whose protocols are of no one package |
-| `pyproject.toml`, `uv.lock` | The uv workspace of the 7 PyPI packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree. Its `addopts` load `tests/support/suite.py`, and so `tests/support/{daemons,homes,unit,integration}.py`, for `packages/*/tests/` and `tests/` |
+| `pyproject.toml`, `uv.lock` | The uv workspace of the 7 PyPI packages under `packages/`, which is not a package itself: the development tools, one lock, and how ruff, pyright and pytest read the tree. Its `addopts` load `tests/support/suite.py`, and so `tests/support/{daemons,homes,unit,integration}.py` and `packages/hmz-drivers/tests/support/client.py`, for `packages/*/tests/` and `tests/` |
 
 Humanize ships no flow. Every flow lives in a repository of its own, listed in
 [humanfia/flowverse](https://github.com/humanfia/flowverse); the stand-ins the integration
@@ -404,6 +404,11 @@ stylesheets, served as they are, speaking JSON-RPC to daemons over WebSocket or 
   commit what it wrote.
   CI's `hmz-web` task fails when the committed files differ. So Dependabot proposes no version
   update for these packages, only security updates, which need that rebuild on their branch.
+- **Daemons.** The page speaks to daemons through `@humanfia/hmz-sdk` alone, by way of `api.js`.
+  `static/hmz-sdk/` is the package's `src/` as it is, committed: change the package, then run
+  `node vendor/sdk.mjs` in `packages/hmz-web/`. A test fails while the two differ. The server does
+  not let the frame of a flow's face import it, as it does `/vendor/`. What the package itself
+  says is in the page's catalogs: `i18n.js` gives `t` to its `translated`.
 - **Tests.** `node --test 'packages/hmz-web/tests/*.test.mjs'` for the page modules,
   `node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'` for `@humanfia/hmz-sdk`. A test imports `./files.mjs` before anything else, so that
   `fetch` reads the page's own files from disk as `i18n.js` fetches its catalogs.

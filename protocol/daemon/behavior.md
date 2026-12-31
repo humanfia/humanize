@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Serve Humanize's Unix-domain-socket JSON-RPC 2.0 control plane (`hmz ctl`) for workspaces, epics, runs, flows, accounts, environments, and harnesses, persisting versioned records and enforcing session identity, idempotency, and reach boundaries without opening public network listeners directly.
+Serve Humanize's Unix-domain-socket JSON-RPC 2.0 control plane (`hmz-daemon`) for workspaces, epics, runs, flows, accounts, environments, and harnesses, persisting versioned records and enforcing session identity, idempotency, and reach boundaries without opening public network listeners directly.
 
 ## Out of Scope
 
@@ -264,7 +264,7 @@ WHEN an epic starts, or a call needs what only a flow's code says, the daemon SH
 
 ### Requirement: REQ-DAEMON-015 Standalone hmz-daemon CLI contract
 
-WHEN `hmz-daemon` is invoked with `run`, `daemon`, `runner`, or `--version`, the executable SHALL conform to `protocol/daemon/hmz-daemon.1.scd` for flags, readiness signaling, socket ownership, and exit codes.
+WHEN `hmz-daemon` is invoked, the executable SHALL take the commands and options that the synopsis of `protocol/daemon/hmz-daemon.1.scd` names, and conform to that page for output, readiness signaling, socket ownership and exit codes.
 
 #### Scenario: Running foreground daemon with hmz-daemon run
 - **GIVEN** an isolated machine directory with no running daemon
@@ -569,7 +569,7 @@ WHILE a detached daemon has no session and no runner, the daemon SHALL exit 2 se
 
 #### Scenario: A later release was installed
 - **GIVEN** a detached daemon with runners, none of an `ai:` slot, and no session for 2 seconds
-- **WHEN** a later release than its own is installed
+- **WHEN** `${XDG_DATA_HOME}/hmz/programs/` holds an `hmz-daemon` in the directory of a later version than its own
 - **THEN** it exits and leaves its runners running
 
 ### Requirement: REQ-DAEMON-028 Epic endings
@@ -1557,6 +1557,133 @@ IF the kept Ai-chan conversations exist and cannot be read or parsed, THEN the d
 - **GIVEN** kept Ai-chan conversations that cannot be parsed
 - **WHEN** a client calls `aichan.list`
 - **THEN** it is refused with `-32603`
+
+### Requirement: REQ-DAEMON-078 Status of the daemon told
+
+WHEN `hmz-daemon status` is run, `hmz-daemon` SHALL write whether a daemon of this machine runs, and exit `0` where one does and `3` where none does.
+
+#### Scenario: One runs
+- **GIVEN** a running daemon with two runners, one of them with an epic going
+- **WHEN** `hmz-daemon status --json` is run
+- **THEN** it writes one JSON object with `running` true, its `pid` and `version`, `runners` 2 and `active` 1, and exits with status `0`
+
+#### Scenario: None runs
+- **GIVEN** no daemon
+- **WHEN** `hmz-daemon status --json` is run
+- **THEN** it writes one JSON object with `running` false and `pid` null, exits with status `3`, and starts no daemon
+
+#### Scenario: One that does not answer
+- **GIVEN** a daemon that takes a connection and answers nothing
+- **WHEN** `hmz-daemon status` is run
+- **THEN** it says so on standard error within 11 seconds and exits with status `3`
+
+### Requirement: REQ-DAEMON-079 Stopping the daemon
+
+WHEN `hmz-daemon stop` is run, `hmz-daemon` SHALL send `SIGTERM` to the daemon of this machine and exit with status `0` once it takes no more connections.
+
+#### Scenario: One with a runner
+- **GIVEN** a daemon with an epic going
+- **WHEN** `hmz-daemon stop` is run
+- **THEN** it exits with status `0`, the daemon is gone, and the runner of that epic goes on
+
+#### Scenario: None runs
+- **GIVEN** no daemon
+- **WHEN** `hmz-daemon stop` is run
+- **THEN** it says so on standard error and exits with status `1`
+
+#### Scenario: One that does not stop
+- **GIVEN** a daemon that still takes connections 5 seconds after the signal
+- **WHEN** that time is over
+- **THEN** `hmz-daemon stop` says so on standard error and exits with status `3`
+
+### Requirement: REQ-DAEMON-080 Daemon and connectors served together
+
+WHILE `hmz-daemon serve` runs, `hmz-daemon` SHALL keep a daemon of this machine running and one `hmz-connector` for each listener that `--listen` or the setting `listen` names.
+
+#### Scenario: A listener named on the command line
+- **GIVEN** no daemon and an `hmz-connector`
+- **WHEN** `hmz-daemon serve --listen tcp://127.0.0.1:0` is run
+- **THEN** a daemon answers on `daemon.sock`, and `hmz-daemon serve: listening on <route>` is written to standard output once the listener is open
+
+#### Scenario: A daemon that runs already
+- **GIVEN** a daemon somebody else started
+- **WHEN** `hmz-daemon serve` is run, and that daemon ends later
+- **THEN** no second one is started while the first runs, and one is started once it has ended
+
+#### Scenario: A connector that exits
+- **GIVEN** a connector that exits each time it is started
+- **WHEN** `hmz-daemon serve` runs
+- **THEN** it is started again after 1 second, and each time after twice the wait before, at most 60 seconds
+
+#### Scenario: Its own daemon exits
+- **GIVEN** the daemon that `hmz-daemon serve` started
+- **WHEN** it exits unasked
+- **THEN** the connectors are ended and `hmz-daemon serve` exits with status `1`
+
+#### Scenario: Stopping it
+- **WHEN** `hmz-daemon serve` is sent `SIGTERM`
+- **THEN** the daemon and the connectors it started end, the runners go on, and it exits with status `0`
+
+### Requirement: REQ-DAEMON-081 A listener without a connector
+
+IF `--listen` names a listener and there is no `hmz-connector`, THEN `hmz-daemon serve` SHALL start nothing, say how to install one on standard error, and exit with status `4`.
+
+#### Scenario: Named on the command line
+- **GIVEN** no `hmz-connector`
+- **WHEN** `hmz-daemon serve --listen p2p` is run
+- **THEN** it exits with status `4` and no daemon was started
+
+#### Scenario: Named in the settings alone
+- **GIVEN** no `hmz-connector`, and `listen = ["p2p"]` in `settings.toml`
+- **WHEN** `hmz-daemon serve` is run
+- **THEN** it names that listener as skipped on standard error, and the daemon runs
+
+### Requirement: REQ-DAEMON-082 Connectors end with hmz-daemon serve
+
+WHERE the system is Linux, the connectors that `hmz-daemon serve` started SHALL end when that `hmz-daemon serve` ends, by whatever cause.
+
+#### Scenario: hmz-daemon serve is killed
+- **GIVEN** `hmz-daemon serve` with a `tcp` connector listening on a port
+- **WHEN** `hmz-daemon serve` is sent `SIGKILL`
+- **THEN** the connector ends, and another `hmz-daemon serve` can listen on that port
+
+### Requirement: REQ-DAEMON-083 Installing the login service
+
+WHEN `hmz-daemon service install` is run, `hmz-daemon` SHALL write, enable and start a login service of the user's that runs `serve` of that same program with the storage locations and the `PATH` of its caller.
+
+#### Scenario: Installing on Linux
+- **GIVEN** a user with a systemd user manager and `XDG_DATA_HOME` as `/srv/data`
+- **WHEN** `hmz-daemon service install` is run
+- **THEN** `hmz-daemon.service` is enabled and active, its daemon keeps its data in `/srv/data/hmz`, and `hmz-daemon service: installed <path>` is written to standard output
+
+#### Scenario: Another service is there
+- **GIVEN** an active service that runs `hmz serve`, with an epic going
+- **WHEN** `hmz-daemon service install` is run
+- **THEN** the service runs `hmz-daemon serve`, and that epic goes on
+
+#### Scenario: A location that cannot be written down
+- **GIVEN** a control character in `XDG_DATA_HOME`, on Linux
+- **WHEN** `hmz-daemon service install` is run
+- **THEN** it exits with status `1` naming that variable, and no service is written
+
+#### Scenario: Another system
+- **GIVEN** a system that is neither Linux nor macOS
+- **WHEN** `hmz-daemon service install` is run
+- **THEN** it exits with status `1`
+
+### Requirement: REQ-DAEMON-084 Removing the login service
+
+WHEN `hmz-daemon service uninstall` is run, `hmz-daemon` SHALL stop, disable and remove the login service, whichever release installed it.
+
+#### Scenario: One that runs
+- **GIVEN** an active login service with an epic going
+- **WHEN** `hmz-daemon service uninstall` is run
+- **THEN** its file is gone, `hmz-daemon service: uninstalled <path>` is written to standard output, and that epic goes on
+
+#### Scenario: None installed
+- **GIVEN** no login service
+- **WHEN** `hmz-daemon service uninstall` is run
+- **THEN** it says so on standard error and exits with status `1`
 
 ## Invariants
 

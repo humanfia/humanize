@@ -4,8 +4,8 @@
 
 import { daemon, hash, imported, refresh } from './api.js'
 import { h, iconButton, problem } from './dom.js'
+import { fromBase64 } from './hmz-sdk/index.js'
 import { t } from './i18n.js'
-import { fromBase64 } from './rpc/pipe.js'
 import { posted } from './ui.js'
 
 /** What an epic's archive is named with. */
