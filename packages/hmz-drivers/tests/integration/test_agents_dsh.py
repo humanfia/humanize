@@ -33,6 +33,8 @@ from tests.support.doubles_agents import (
 )
 from tests.support.homes import setting
 
+from ..support.harness_owner import BUILTIN
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -158,7 +160,8 @@ def test_a_litellm_turn_before_it_changes_nothing_of_where_a_saved_key_is_sent(
     packages.mkdir(parents=True)
     (packages / "litellm").symlink_to(Path(found.origin).parent)
     # On this Python's own path, before its own: the litellm of the project is the one found.
-    monkeypatch.setenv("PYTHONPATH", str(packages))
+    paths = [packages, BUILTIN / "dsh", BUILTIN / "litellm"]
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(map(str, paths)))
     both = tmp_path / "both.py"
     both.write_text(_BOTH)
     worked = project / "worked"

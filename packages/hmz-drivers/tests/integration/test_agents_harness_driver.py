@@ -59,12 +59,12 @@ MANIFESTS: dict[str, HarnessDriver] = {
 BUILTIN_IDS = sorted(MANIFESTS)
 
 #: Every module of every one of them, by its whole dotted name.
-BUILTIN_MODULES = sorted(
-    ".".join(one.relative_to(at).with_suffix("").parts)
-    for at in BUILTIN.iterdir()
+BUILTIN_MODULES = {
+    ".".join(one.relative_to(at).with_suffix("").parts): at
+    for at in sorted(BUILTIN.iterdir())
     for one in at.glob("*_driver/*.py")
     if one.name != "__init__.py"
-)
+}
 
 #: The stand-in `echo-cli`: a prompt on stdin, one JSON line out.
 ECHO = r"""
@@ -264,7 +264,7 @@ def test_every_harness_humanize_ships_is_a_builtin_driver() -> None:
     assert sorted(one.name for one in builtin) == BUILTIN_IDS
 
 
-@pytest.mark.parametrize("module", BUILTIN_MODULES)
+@pytest.mark.parametrize("module", sorted(BUILTIN_MODULES))
 def test_every_builtin_harness_is_listed_after_one_of_their_modules_is_imported_first(
     module: str, tmp_path: Path
 ) -> None:
@@ -290,6 +290,7 @@ def test_every_builtin_harness_is_listed_after_one_of_their_modules_is_imported_
             sys.executable,
             "-c",
             (
+                f"import sys; sys.path.append({str(BUILTIN_MODULES[module])!r})\n"
                 f"import {module}\n"
                 "from hmz.coganchor import backends\n"
                 "print(' '.join(sorted(one.name for one in backends.profiles())))\n"
