@@ -5,7 +5,7 @@ description: Run flows from a Python program, follow and stop their epics, answe
 
 # The Python SDK
 
-Use `hmz.sdk` to run flows, follow and stop epics, answer questions, and read back records from a Python program. It is included in the `hmz` package and requires Python 3.13 or newer. The SDK starts the daemon but does not fetch it: run [`hmz update --programs`](../user/install.md#programs) after you install or update `hmz`. For a step-by-step script, see [Drive Humanize from Python](../tutorials/drive-from-python.md).
+Use `hmz.sdk` to run flows, follow and stop epics, answer questions, and read back records from a Python program. It is included in the `hmz` package and requires Python 3.13 or newer. The SDK starts the daemon but does not fetch it unasked: run [`hmz update --programs`](../user/install.md#programs) after you install or update `hmz`, or [have your program fetch it](#fetch-the-programs). For a step-by-step script, see [Drive Humanize from Python](../tutorials/drive-from-python.md).
 
 Your program starts and follows the epic. The machine's daemon holds it.
 
@@ -278,6 +278,22 @@ See [Trace a run](../user/tracing.md), [Export and import](../user/export.md), a
 `hmz.daemons` holds the daemons of other machines that this one knows: `all()`, `find(name)`, `write(name, fields, replace=False)`, `remove(name)`, `offered()` for the SSH hosts not yet written, and `imported(wanted)` to write some of them. See [Daemons](../user/daemons.md).
 
 Use `Client.named(name)` for a session with one of them, and `Client.local()` for one with this machine's daemon. `client.call(method, params)` makes any call of [the daemon's protocol](../reference/daemon.md). To hold sessions with several daemons, use `hmz.daemons.remotes()`. See [Client](../reference/sdk.md#client).
+
+## Fetch the programs
+
+`Programs` puts [the daemon's programs](../user/install.md#programs) of the SDK's own release on this machine, checked against the SHA-256 it was released with, and nothing else of the SDK downloads any:
+
+```python
+from hmz.sdk import Programs, ProvisionError
+
+try:
+    done = Programs("local").provision()
+except ProvisionError as why:
+    raise SystemExit(f"No daemon: {why}")
+print(done.how, done.at)  # "fetched" the first time, and "there" from then on
+```
+
+`provision(heard=...)` tells each step and how far the download is. `Programs().probe()` says what is on the machine and changes nothing, and `Programs().remove(keep=1)` removes the programs of all but this release, less those that a daemon, a running flow or the login service still uses. `local` is the one machine it takes so far. An SDK that runs from a checkout has no release to fetch from, and raises `Unfetched`.
 
 ## Run a project flow
 

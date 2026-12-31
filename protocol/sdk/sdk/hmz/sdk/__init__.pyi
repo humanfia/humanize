@@ -23,13 +23,23 @@ from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
 from types import ModuleType, TracebackType
-from typing import Any, ClassVar, Literal, NamedTuple, Protocol, Self, type_check_only
+from typing import (
+    IO,
+    Any,
+    ClassVar,
+    Literal,
+    NamedTuple,
+    Protocol,
+    Self,
+    type_check_only,
+)
 
 import pydantic
 
 __all__ = [
     "Accounts",
     "Ask",
+    "Channel",
     "Client",
     "EnvDrivers",
     "Epics",
@@ -39,11 +49,17 @@ __all__ = [
     "Hmz",
     "Machines",
     "NousBook",
+    "Programs",
+    "ProvisionError",
     "Refused",
     "Remotes",
     "Route",
     "Run",
     "Runtimes",
+    "Unfetched",
+    "Unreachable",
+    "Unsupported",
+    "Untrusted",
 ]
 
 def __getattr__(name: str) -> object: ...
@@ -1384,7 +1400,135 @@ class Remotes:
     def close(self) -> None:
         """End every session and every process started for one."""
 
+class Channel(Protocol):
+    """A way to run commands on one machine, as a caller of `Programs` has it."""
+
+    def run(
+        self,
+        argv: Sequence[str],
+        *,
+        stdin: IO[bytes] | None = None,
+        heard: Callable[[str], None] | None = None,
+    ) -> int:
+        """Run `argv` there, read by no shell on the way, and return its exit status.
+
+        `stdin` is what the command reads, nothing for `None`. `heard` is given each line it
+        writes to standard output and standard error, without its line end.
+
+        Raises:
+            OSError: The machine cannot be reached.
+        """
+
+class Programs:
+    """The programs of Humanize on one machine: `hmz-daemon`, `hmz-connector`, `coganchor`.
+
+    `at` is `local`, an `ssh://` or `wsl` route as `Route` reads it, or a `Channel`.
+    Constructing it reaches nothing.
+
+    Raises:
+        ValueError: `at` is none of these.
+    """
+
+    def __init__(self, at: str | Channel = "local") -> None: ...
+    def probe(self) -> Probed:
+        """What is on the machine; changes nothing there.
+
+        Raises:
+            Unreachable: The machine cannot be reached, or did not answer in 60 seconds.
+        """
+
+    def provision(
+        self,
+        *,
+        source: Literal["auto", "fetch", "push"] = "auto",
+        heard: Callable[[Progress], None] | None = None,
+    ) -> Provisioned:
+        """Have the programs of this SDK's release there.
+
+        `fetch` has the machine download the archive, `push` downloads it here and sends it,
+        and `auto` is `fetch`, then `push` where the machine cannot. All three are the same
+        for `local`. `heard` is called on the calling thread. It installs no signal handler
+        and writes to no stream.
+
+        Raises:
+            Unfetched: The archive could not be downloaded, or this SDK is of no release.
+            Untrusted: The archive is not the one of this release.
+            Unsupported: No build is for the machine, it lacks `sh`, `tar` or another
+                program this needs, which the message names, or the directory of this
+                release there holds the programs of another platform.
+            Unreachable: The machine cannot be reached, or 900 seconds passed.
+            ProvisionError: The programs could not be written there.
+        """
+
+    def remove(self, *, keep: int = 2) -> list[str]:
+        """Remove the programs of all but `keep` releases; return the versions removed.
+
+        This SDK's own release is kept first, then those put there last. The programs that a
+        running daemon or flow runner was started from, or that the login service names, are
+        kept too, and are not counted.
+
+        Raises:
+            ValueError: `keep` is under 1.
+            Unreachable: As for `probe`.
+            ProvisionError: Some could not be removed.
+        """
+
+class ProvisionError(OSError):
+    """A machine could not be given the programs; its message is one sentence why."""
+
+class Unfetched(ProvisionError):  # noqa: N818
+    """The archive could not be downloaded; the message names it, never a proxy's address."""
+
+class Untrusted(ProvisionError):  # noqa: N818
+    """The archive's SHA-256 is not the one this SDK states."""
+
+class Unsupported(ProvisionError):  # noqa: N818
+    """No build is for the machine, or it lacks a program that this needs.
+
+    Or its directory of this release holds the programs of another platform.
+    """
+
+class Unreachable(ProvisionError):  # noqa: N818
+    """The machine could not be reached, or did not answer in time."""
+
 # Returned types: not offered names, and not importable from here.
+
+@type_check_only
+@dataclass(frozen=True, slots=True)
+class Probed:
+    """What `Programs.probe` found.
+
+    `system` is `linux`, `darwin` or as `uname -s` says it in small letters; `arch` is
+    `x86_64`, `aarch64` or as `uname -m` says it. `versions` are the releases whose programs
+    are there, the one put there last first; `ready` whether this SDK's is among them.
+    `earlier` is the version of an `hmz` on `PATH` there, or `""`. `daemon` is whether one
+    runs there.
+    """
+
+    system: str
+    arch: str
+    versions: tuple[str, ...]
+    ready: bool
+    earlier: str
+    daemon: Literal["none", "running", "unknown"]
+
+@type_check_only
+@dataclass(frozen=True, slots=True)
+class Provisioned:
+    """`version` of the programs, their directory `at` on that machine, and `how` they came."""
+
+    version: str
+    at: str
+    how: Literal["there", "fetched", "pushed"]
+
+@type_check_only
+@dataclass(frozen=True, slots=True)
+class Progress:
+    """One step of `Programs.provision`; `done` of `size` bytes, `size` 0 where not known."""
+
+    step: Literal["probing", "fetching", "sending", "unpacking"]
+    done: int
+    size: int
 
 @type_check_only
 class EnvDriverInstall:

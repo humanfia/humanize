@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Provide the thin Python RPC client SDK (`hmz.sdk`) declared in `protocol/sdk/sdk/hmz/sdk/__init__.pyi`, connecting to local or remote daemons over Unix sockets, SSH, WSL, or TLS 1.3 PSK TCP routes and exposing every daemon RPC family without embedding an in-process daemon.
+Provide the thin Python RPC client SDK (`hmz.sdk`) declared in `protocol/sdk/sdk/hmz/sdk/__init__.pyi`, connecting to local or remote daemons over Unix sockets, SSH, WSL, or TLS 1.3 PSK TCP routes, exposing every daemon RPC family without embedding an in-process daemon, and putting `hmz-daemon` and `hmz-connector` on this machine or on one reached over a channel that the caller controls.
 
 ## Out of Scope
 
@@ -150,6 +150,128 @@ WHEN the SDK starts this machine's daemon, the SDK SHALL start the first `hmz-da
 - **WHEN** the SDK starts the daemon
 - **THEN** that one is not started
 
+### Requirement: REQ-SDK-011 The connector it runs
+
+WHEN the SDK runs `hmz-connector` on this machine, the SDK SHALL run the file that the setting `connector` names or, where it names none, the first `hmz-connector` of its own version there is of: the one in `${XDG_DATA_HOME}/hmz/programs/<version>/`, the one its checkout built, and the one on `PATH`.
+
+#### Scenario: One of another version on PATH
+- **GIVEN** an `hmz-connector` of another version on `PATH`, one of the SDK's version in its programs directory, and no setting `connector`
+- **WHEN** a program dials a `p2p` route
+- **THEN** the one in the programs directory runs
+
+#### Scenario: Named by the user
+- **GIVEN** the setting `connector` naming a file
+- **WHEN** a program dials a `p2p` route
+- **THEN** that file runs
+
+### Requirement: REQ-SDK-016 What provisioning puts on a machine
+
+WHEN a caller provisions a machine, the SDK SHALL put the `hmz-daemon`, the `hmz-connector` and the four `coganchor` builds of its own release in `${XDG_DATA_HOME}/hmz/programs/<version>/` of that machine.
+
+#### Scenario: Nothing there yet
+- **GIVEN** a released `hmz-sdk` and a machine without programs
+- **WHEN** a caller calls `Programs.provision`
+- **THEN** `hmz-daemon`, `hmz-connector` and four builds of `coganchor` are in that directory, each executable
+- **AND** the answer's `how` is `fetched` or `pushed`
+
+#### Scenario: There already
+- **GIVEN** those programs on the machine
+- **WHEN** a caller calls `Programs.provision` again
+- **THEN** nothing is downloaded, and the answer's `how` is `there`
+
+### Requirement: REQ-SDK-017 Nothing of Python on a machine it provisions
+
+The SDK SHALL put no Python, no Python package and no `uv` on a machine that it provisions.
+
+#### Scenario: This machine
+- **GIVEN** a released `hmz-sdk`, and this machine without programs
+- **WHEN** a caller calls `Programs.provision`
+- **THEN** the programs are there, and no Python, no Python package and no `uv` is on it that was not there before
+
+### Requirement: REQ-SDK-018 An archive that is not the release's
+
+IF the SHA-256 of an archive is not the one that the installed `hmz-sdk` states for it, THEN the SDK SHALL unpack nothing of it, leave the programs directory as it was, and raise `Untrusted`.
+
+#### Scenario: One byte changed
+- **GIVEN** an archive with one byte changed
+- **WHEN** a caller provisions a machine with it
+- **THEN** `Untrusted` is raised
+- **AND** the machine has no directory of that version
+
+### Requirement: REQ-SDK-019 Programs whole or not there
+
+WHILE it puts programs on a machine, the SDK SHALL leave `${XDG_DATA_HOME}/hmz/programs/<version>/` absent until every one of them is written, and then make it by one rename.
+
+#### Scenario: Two callers at once
+- **GIVEN** a machine without programs
+- **WHEN** two callers provision it at the same time
+- **THEN** both succeed, and one whole set of the programs is there
+
+### Requirement: REQ-SDK-020 A daemon that runs is left alone
+
+WHILE a daemon runs on a machine, the SDK SHALL neither stop it nor change or remove the programs that it was started from.
+
+#### Scenario: A daemon of an earlier release
+- **GIVEN** a daemon started from the programs of an earlier release
+- **WHEN** a caller provisions that machine, and then calls `Programs.remove` with `keep=1`
+- **THEN** the daemon still runs, and its programs are still there
+
+### Requirement: REQ-SDK-021 Programs of earlier releases
+
+WHEN it has put the programs of its release on a machine, the SDK SHALL remove those of every other release there but the one put there last before it and those that a running daemon, a running flow runner or the user's login service was started from or names.
+
+#### Scenario: The third release
+- **GIVEN** the programs of releases A and B, put there in that order, no daemon and no flow runner running, and no login service
+- **WHEN** a caller puts those of C there
+- **THEN** those of B and C are there, and those of A are not
+
+#### Scenario: A runner that outlived its daemon
+- **GIVEN** a flow runner that was started from the programs of release A and still runs, and no daemon running
+- **WHEN** a caller puts the programs of releases B and C on that machine
+- **THEN** those of A are still there
+
+#### Scenario: An installed service
+- **GIVEN** a login service that names the `hmz-daemon` of release A
+- **WHEN** a caller puts the programs of releases B and C on that machine
+- **THEN** those of A are still there
+
+### Requirement: REQ-SDK-022 No download unasked
+
+The SDK SHALL download programs only as a caller provisions a machine or as it reaches one under `REQ-SDK-014` or `REQ-SDK-015`.
+
+#### Scenario: No daemon to start
+- **GIVEN** a released `hmz-sdk`, no `hmz-daemon` of its version on this machine, and no daemon running
+- **WHEN** a program calls `Client.local`
+- **THEN** it raises `OSError`, whose message names the archive and the directory it belongs in
+- **AND** nothing is downloaded
+
+### Requirement: REQ-SDK-023 A machine no build is for
+
+IF its release has no build for the system and architecture of a machine, THEN the SDK SHALL raise `Unsupported`, naming both, and change nothing on that machine.
+
+#### Scenario: Another architecture
+- **GIVEN** a Linux machine of architecture `riscv64`
+- **WHEN** a caller provisions it
+- **THEN** `Unsupported` is raised, and its message holds `linux` and `riscv64`
+
+### Requirement: REQ-SDK-024 An SDK of no release
+
+IF the SDK runs from a checkout, THEN `Programs.provision` SHALL raise `Unfetched` and change nothing.
+
+#### Scenario: Provisioning from a checkout
+- **GIVEN** `hmz-sdk` of version `0.0.0`
+- **WHEN** a caller calls `Programs.provision`
+- **THEN** `Unfetched` is raised, and nothing is downloaded
+
+### Requirement: REQ-SDK-028 Programs of another platform
+
+IF the `hmz-daemon` of its version is on a machine and does not run there, THEN the SDK SHALL leave it as it is and raise `Unsupported`, saying that the directory holds the programs of another platform.
+
+#### Scenario: A home on two architectures
+- **GIVEN** a home directory shared by an `x86_64` and an `aarch64` machine, provisioned from the first
+- **WHEN** a caller provisions the second
+- **THEN** `Unsupported` is raised, and the first machine's programs are unchanged
+
 ## Invariants
 
 ### Invariant: INV-SDK-001 Default-deny outbound effects
@@ -169,3 +291,9 @@ The `hmz.sdk` client SHALL ensure `Hmz.machines` and `Hmz.runtimes` observe and 
 - **Verification:** `contract`
 
 IF the user may not write where a module is installed, THEN the Python SDK SHALL run as it does elsewhere, leave no compiled module and say nothing of it.
+
+### Invariant: INV-SDK-004 Nothing downloaded runs unchecked
+- **Category:** `security`
+- **Verification:** `contract`
+
+The SDK SHALL download programs over `https` alone, redirects included, and have nothing of what was downloaded run, on whichever machine, before its SHA-256 was found to be the one that the installed `hmz-sdk` states.

@@ -1651,6 +1651,7 @@ fn req_coganchor_034_each_turns_sign_in_goes_back_to_its_own_account() {
         let (handle, at) = opened(&mut client);
         let keys = home(json!({"at": at, "own": [["s", "back"]]}));
         let mut mine = String::new();
+        let mut last = "";
         let users = fs::read_to_string(&creds).unwrap();
         for (turn, (name, read, new)) in [
             ("", users.as_str(), ""),
@@ -1675,6 +1676,11 @@ fn req_coganchor_034_each_turns_sign_in_goes_back_to_its_own_account() {
                 more["fence"] = machine.fence(&writes.map(PathBuf::as_path), &[]);
                 more["fence"]["policy"]["drawn"] = json!([["/", "read"], [machine.root, "write"]]);
             }
+            // Of a home that is all of an account's, nothing is left for another.
+            if how == 1 && name != last {
+                mine.clear();
+            }
+            last = name;
             let said = client.ran(&machine, script, more);
             let wanted = format!("{}{new}{mine}", read.repeat(2));
             assert_eq!(said.text(), wanted, "{how} {turn}: {said:?}");
@@ -1691,6 +1697,149 @@ fn req_coganchor_034_each_turns_sign_in_goes_back_to_its_own_account() {
         fs::remove_file(machine.cli().join("s/new")).unwrap();
     }
     nothing_left(&machine);
+}
+
+/// `turns.start`, REQ-COGANCHOR-034: a copy that a program made beside a sign-in, by a name that
+/// `cred` answers otherwise for the next, is not there for that one; what it made by any other is.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_034_what_was_made_beside_a_sign_in_is_not_there_for_another() {
+    let machine = Machine::new();
+    let creds = machine.has("creds", "the user's\n");
+    machine.has("s/creds", "the user's\n");
+    let account = |name: &str| {
+        let at = machine.root.join(name);
+        fs::create_dir_all(at.join("s")).unwrap();
+        for of in ["creds", "s/creds"] {
+            fs::write(at.join(of), format!("{name}\n")).unwrap();
+        }
+        at
+    };
+    let accounts = [account("one"), account("two")];
+    let mut client = machine.client();
+    let (handle, at) = opened(&mut client);
+    let keys = home(json!({
+        "at": at, "copies": ["creds", "s/creds"], "own": [["s", "back"]],
+    }));
+    let script = "cd \"$CLI\"; cat creds s/creds; ls -d creds.bak s/creds.d s/creds.d/in mine; \
+                  mkdir -p s/creds.d; cp creds creds.bak; cp creds s/creds.d/in; cp creds mine";
+    let all = "creds.bak\nmine\ns/creds.d\ns/creds.d/in\n";
+    for (cred, read, there) in [
+        (Some(0), "one\n", ""),
+        (Some(0), "one\n", all),
+        (Some(1), "two\n", "mine\n"),
+        (Some(1), "two\n", all),
+        (None, "the user's\n", "mine\n"),
+    ] {
+        let pairs = cred.map_or(json!([]), |one: usize| {
+            json!([
+                [creds, accounts[one].join("creds")],
+                [machine.cli().join("s/creds"), accounts[one].join("s/creds")]
+            ])
+        });
+        let more = json!({"home": keys, "cred": {"keep": pairs}});
+        let said = client.ran(&machine, script, more);
+        assert_eq!(
+            said.text(),
+            format!("{read}{read}{there}"),
+            "{cred:?}: {said:?}"
+        );
+    }
+    client.ok("homes.close", json!({"home": handle}));
+    nothing_left(&machine);
+    // What each made beneath the directory that goes back is where its own account has it.
+    for (dir, wanted) in [
+        (machine.cli(), "the user's\n"),
+        (accounts[0].clone(), "one\n"),
+        (accounts[1].clone(), "two\n"),
+    ] {
+        for of in ["creds", "s/creds", "s/creds.d/in"] {
+            assert_eq!(fs::read_to_string(dir.join(of)).unwrap(), wanted, "{of}");
+        }
+    }
+}
+
+/// REQ-COGANCHOR-034, REQ-COGANCHOR-036: a cog killed as a kept home goes from one account to
+/// another touches no file of either, and nothing runs in that home any more.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_034_a_cog_killed_between_two_accounts_leaves_both_as_they_were() {
+    let machine = Machine::new();
+    let creds = machine.has("creds", "the user's\n");
+    for number in 0..400 {
+        machine.has(&format!("s/many/{number}"), "x");
+    }
+    let mut accounts = Vec::new();
+    for name in ["one", "two"] {
+        let at = machine.root.join(name);
+        fs::create_dir_all(&at).unwrap();
+        fs::write(at.join("creds"), format!("{name}\n")).unwrap();
+        accounts.push(at.join("creds"));
+    }
+    let mut seen = 0;
+    for wait in 0..24 {
+        let mut client = machine.client();
+        let (_, at) = opened(&mut client);
+        let keys = home(json!({"at": at, "copies": ["creds", "s"]}));
+        let more = |one: usize| json!({"home": keys, "cred": {"keep": [[creds, accounts[one]]]}});
+        let said = client.ran(&machine, "cat \"$CLI/creds\"", more(0));
+        assert_eq!(said.text(), "one\n", "{said:?}");
+        let cog = ["cog.json", "node.json"]
+            .iter()
+            .find_map(|name| machine.node(name));
+        let cog = nix::unistd::Pid::from_raw(cog.expect("a shared cog"));
+        // Once the home is out of its place, or a while after the turn is asked for.
+        let asked = client.ask(
+            "turns.start",
+            session::turn(&machine, "cat \"$CLI/creds\"", more(1)),
+        );
+        let outer = at.parent().unwrap();
+        let from = std::time::Instant::now();
+        while from.elapsed() < Duration::from_millis(400) {
+            let beside = fs::read_dir(outer).unwrap().count() > 1;
+            if beside {
+                seen += 1;
+                std::thread::sleep(Duration::from_micros(wait * 200));
+                break;
+            }
+        }
+        nix::sys::signal::kill(cog, nix::sys::signal::Signal::SIGKILL).unwrap();
+        // It may have been told of, or be over by then; what matters is what is left.
+        let _ = client.answer(asked);
+        drop(client);
+        let of = |at: &PathBuf| fs::read_to_string(at).unwrap();
+        assert_eq!(of(&accounts[0]), "one\n", "{wait}");
+        assert_eq!(of(&accounts[1]), "two\n", "{wait}");
+        assert_eq!(of(&creds), "the user's\n", "{wait}");
+        // By another session, whose cog knows nothing of it.
+        if at.exists() {
+            let mut client = machine.client();
+            let turn = client.call(
+                "turns.start",
+                session::turn(&machine, "cat \"$CLI/creds\"", more(1)),
+            );
+            if turn.get("error").is_none() {
+                let said = client.ended(&turn["result"]["sub"]);
+                assert_ne!(said.code(), 0, "{wait}: {said:?}");
+                assert_eq!(said.text(), "", "{wait}");
+            }
+        }
+    }
+    assert!(seen > 0, "no cog was killed in between");
+    // Where it had only just made the place of the new one, the old beside it.
+    let mut client = machine.client();
+    let (_, at) = opened(&mut client);
+    fs::create_dir(at.with_file_name("hmz.abcdefgh")).unwrap();
+    let more = json!({"home": home(json!({"at": at, "copies": ["creds"]}))});
+    let said = client.ran(&machine, "echo ran", more);
+    assert_ne!(said.code(), 0, "{said:?}");
+    assert_eq!(said.text(), "");
 }
 
 /// REQ-COGANCHOR-025, REQ-COGANCHOR-027: what answers a directory of the user's need not be there
@@ -1950,9 +2099,10 @@ fn req_coganchor_034_what_a_program_leaves_beside_a_database_leads_nowhere() {
     }
     let machine = Machine::new();
     machine.has("s/old", "a\n");
-    let secret = machine.root.join("secret");
+    // As SQLite names a journal of a change to several databases: any other name it leaves alone.
+    let secret = machine.root.join("secret-mj01234596B");
     let journal = machine.root.join("journal");
-    // A journal of one page, as SQLite writes one, of a change to several databases.
+    // A journal of one page, as SQLite writes one, of such a change.
     let mut bytes = vec![0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
     for number in [0_u32, 7, 2, 512, 4096] {
         bytes.extend(number.to_be_bytes());
@@ -1973,9 +2123,11 @@ fn req_coganchor_034_what_a_program_leaves_beside_a_database_leads_nowhere() {
         ("link", "ln -s \"$SECRET\" s/of.db-journal"),
         ("wal link", "ln -s \"$SECRET\" s/of.db-wal"),
     ] {
-        fs::write(&secret, "secret").unwrap();
         let mut client = machine.client();
         let (handle, at) = opened(&mut client);
+        // It says which journals are of the change, this one among them, as the rest is a secret.
+        let holds = format!("{}\0", at.join("s/of.db-journal").display());
+        fs::write(&secret, &holds).unwrap();
         let made = machine.root.join("made.db");
         let _ = fs::remove_file(&made);
         let database = rusqlite::Connection::open(&made).unwrap();
@@ -2006,11 +2158,80 @@ fn req_coganchor_034_what_a_program_leaves_beside_a_database_leads_nowhere() {
         client.ok("homes.close", json!({"home": handle}));
         assert!(from.elapsed() < Duration::from_secs(30), "{what}");
         assert!(!at.exists(), "{what}");
-        assert_eq!(fs::read_to_string(&secret).unwrap(), "secret", "{what}");
+        assert_eq!(fs::read_to_string(&secret).unwrap(), holds, "{what}");
         for name in ["of.db", "of.db-journal", "of.db-wal"] {
             let _ = fs::remove_file(machine.cli().join("s").join(name));
         }
     }
+    nothing_left(&machine);
+}
+
+/// REQ-COGANCHOR-021, REQ-COGANCHOR-034: a program that cuts short what SQLite has mapped of a
+/// database, as it is read for a home, ends no turn: neither that of the home, nor another
+/// session's.
+#[test]
+fn req_coganchor_034_a_database_cut_short_as_it_is_read_ends_no_turn() {
+    let machine = Machine::new();
+    machine.has("s/old", "a\n");
+    let made = machine.cli().join("state.db");
+    let mut database = rusqlite::Connection::open(&made).unwrap();
+    let mode: String = database
+        .query_row("pragma journal_mode = wal", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(mode, "wal");
+    let all = database.transaction().unwrap();
+    all.execute("create table t (path text, more text)", [])
+        .unwrap();
+    for number in 0..4000 {
+        // As a home whose process was killed left them: they are followed as the next is built.
+        all.execute(
+            "insert into t values (?, ?)",
+            (format!("/gone/hmz.abcdefgh/s/{number}"), "x".repeat(200)),
+        )
+        .unwrap();
+    }
+    all.commit().unwrap();
+    drop(database);
+    let mut other = machine.client();
+    let waiting = other.turn(&machine, "echo here; read -r x; echo \"$x\"", json!({}));
+    other.wrote(&waiting["sub"], "here");
+    // What a program in a fence that may write there does, and faster than a shell would.
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let shared = machine.cli().join("state.db-shm");
+    std::thread::scope(|scope| {
+        for _ in 0..2 {
+            scope.spawn(|| {
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    if let Ok(file) = fs::File::options().write(true).open(&shared) {
+                        for _ in 0..64 {
+                            let _ = file.set_len(0);
+                        }
+                    }
+                }
+            });
+        }
+        let ran = std::panic::catch_unwind(|| {
+            let mut client = machine.client();
+            for turn in 0..12 {
+                let mut more = json!({
+                    "home": home(json!({"records": [["state.db", "t", "path"]]})),
+                });
+                if fences() && turn % 2 == 0 {
+                    more["fence"] = machine.fence(&[&machine.cli()], &[]);
+                }
+                let said = client.ran(&machine, "echo \"$CLI/s/old\"", more);
+                assert_eq!(said.code(), 0, "{turn}: {said:?}");
+            }
+        });
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        ran.unwrap();
+    });
+    other.ok(
+        "turns.stdin",
+        json!({"turn": waiting["turn"], "data": b64("still\n"), "eof": true}),
+    );
+    let said = other.ended(&waiting["sub"]);
+    assert_eq!(said.text(), "here\nstill\n", "{said:?}");
     nothing_left(&machine);
 }
 

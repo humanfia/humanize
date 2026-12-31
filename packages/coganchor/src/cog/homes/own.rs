@@ -195,7 +195,7 @@ impl Virtual {
     /// Whether what is made in the directory `dir` goes back to the user's: what the deepest
     /// path of `own` that it is at or beneath says, one without `*` before any with, and of
     /// several with, only where all do.
-    pub(super) fn goes_back(&self, dir: &str) -> bool {
+    fn goes_back(&self, dir: &str) -> bool {
         let mut said = false;
         for way in ways(dir).filter(|way| !way.is_empty()) {
             let mut here = self.own.iter().filter(|(path, _)| named(way, path));

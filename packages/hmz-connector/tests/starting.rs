@@ -1,143 +1,258 @@
-//! How `hmz-connector stdio` has this machine's daemon started where none runs, and what it says
-//! where that fails. Derived from `protocol/connector/`.
+//! Which `hmz-daemon` `hmz-connector stdio` starts where none runs, and what it says where that
+//! fails. Derived from `protocol/connector/`.
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-/// A home with a python that does what `script` says, after noting what it was run with.
-fn home(script: &str) -> TempDir {
-    let at = TempDir::new().unwrap();
-    let python = at.path().join("python");
-    let noted = at.path().join("said");
-    let script = format!(
-        "#!/bin/sh\nprintf '%s ' \"$@\" >> '{}'\n{script}\n",
-        noted.display()
-    );
-    fs::write(&python, script).unwrap();
-    fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
-    at
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// A machine with a connector of its own, apart from every daemon that was built.
+struct Machine(TempDir);
+
+impl Machine {
+    fn new() -> Self {
+        let at = TempDir::new().unwrap();
+        let connector = at.path().join("own/hmz-connector");
+        fs::create_dir(at.path().join("own")).unwrap();
+        fs::create_dir(at.path().join("path")).unwrap();
+        let built = env!("CARGO_BIN_EXE_hmz-connector");
+        if fs::hard_link(built, &connector).is_err() {
+            fs::copy(built, &connector).unwrap();
+        }
+        Self(at)
+    }
+
+    fn at(&self, name: &str) -> PathBuf {
+        self.0.path().join(name)
+    }
+
+    /// The programs directory of a version.
+    fn programs(&self, version: &str) -> PathBuf {
+        self.at("data/hmz/programs").join(version)
+    }
+
+    /// Puts a program in a directory: it notes where it is and what it was started with, says that
+    /// it is of a version where it is asked, and does what `script` says.
+    fn puts(&self, directory: &Path, name: &str, version: &str, script: &str) -> PathBuf {
+        fs::create_dir_all(directory).unwrap();
+        let at = directory.join(name);
+        let script = format!(
+            "#!/bin/sh\n\
+             [ \"$1\" = --version ] && echo '{name} {version} (protocol 1.2.3)' && exit\n\
+             printf '%s|%s|%s' '{}' \"$1 $2\" \"${{HMZ_PYTHON-unset}}\" >> '{}'\n{script}\n",
+            at.display(),
+            self.at("started").display(),
+        );
+        fs::write(&at, script).unwrap();
+        fs::set_permissions(&at, fs::Permissions::from_mode(0o755)).unwrap();
+        at
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(self.at("own/hmz-connector"));
+        command
+            .arg("stdio")
+            .env("HOME", self.0.path())
+            .env("XDG_RUNTIME_DIR", self.0.path())
+            .env("XDG_DATA_HOME", self.at("data"))
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", self.at("path").display()),
+            )
+            .env_remove("HMZ_PYTHON")
+            .stdin(Stdio::null());
+        command
+    }
+
+    /// Runs it where nothing comes up, which is known as soon as the start of it ends, and answers
+    /// what it writes on standard error.
+    fn refused(&self, mut command: Command) -> String {
+        let began = Instant::now();
+        let said: Output = command.output().unwrap();
+        assert!(began.elapsed() < Duration::from_secs(8), "{said:?}");
+        assert_eq!(said.status.code(), Some(1), "{said:?}");
+        assert!(said.stdout.is_empty());
+        String::from_utf8(said.stderr).unwrap()
+    }
+
+    /// What was started, and with what.
+    fn started(&self) -> String {
+        fs::read_to_string(self.at("started")).unwrap_or_default()
+    }
+
+    /// Which `hmz-daemon` it starts.
+    fn starts(&self) -> PathBuf {
+        let _ = fs::remove_file(self.at("started"));
+        self.refused(self.command());
+        self.started().split('|').next().unwrap().into()
+    }
 }
 
-fn stdio(at: &Path, args: &[&str], python: &str) -> Output {
-    let began = Instant::now();
-    let said = Command::new(env!("CARGO_BIN_EXE_hmz-connector"))
+/// REQ-CON-009 (One beside it, One in the programs directory, One of another version on PATH).
+#[test]
+fn req_con_009_the_daemon_it_starts() {
+    let machine = Machine::new();
+    let path = machine.at("path");
+    machine.puts(&path, "hmz-daemon", "9.9.9", "exit 1");
+    // Of no version it can run, and so not started.
+    assert_eq!(machine.starts(), PathBuf::new());
+
+    let after = machine.puts(&machine.at("after"), "hmz-daemon", VERSION, "exit 1");
+    let mut command = machine.command();
+    command.env(
+        "PATH",
+        format!(
+            "relative:{}:{}",
+            path.display(),
+            machine.at("after").display()
+        ),
+    );
+    machine.refused(command);
+    assert!(machine.started().starts_with(after.to_str().unwrap()));
+
+    machine.puts(&path, "hmz-daemon", VERSION, "exit 1");
+    machine.puts(&machine.programs("9.9.9"), "hmz-daemon", VERSION, "exit 1");
+    assert_eq!(machine.starts(), path.join("hmz-daemon"));
+
+    let ours = machine.puts(&machine.programs(VERSION), "hmz-daemon", VERSION, "exit 1");
+    assert_eq!(machine.starts(), ours);
+
+    let beside = machine.puts(&machine.at("own"), "hmz-daemon", VERSION, "exit 1");
+    assert_eq!(machine.starts(), beside);
+}
+
+/// REQ-CON-009: beside it is beside the file, and not beside a link to it.
+#[test]
+fn req_con_009_links_to_it_are_followed() {
+    let machine = Machine::new();
+    let links = machine.at("links");
+    machine.puts(&links, "hmz-daemon", VERSION, "exit 1");
+    let beside = machine.puts(&machine.at("own"), "hmz-daemon", VERSION, "exit 1");
+    let link = links.join("hmz-connector");
+    symlink(machine.at("own/hmz-connector"), &link).unwrap();
+    let mut command = Command::new(link);
+    command
         .arg("stdio")
-        .args(args)
-        .env("HOME", at)
-        .env("XDG_RUNTIME_DIR", at)
-        .env("HMZ_PYTHON", at.join(python))
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    // Nothing comes up here, which is known as soon as the start of it ends.
-    assert!(began.elapsed() < Duration::from_secs(8), "{said:?}");
-    assert_eq!(said.status.code(), Some(1), "{said:?}");
-    assert!(said.stdout.is_empty());
-    said
+        .env("HOME", machine.0.path())
+        .env("XDG_RUNTIME_DIR", machine.0.path())
+        .stdin(Stdio::null());
+    machine.refused(command);
+    assert!(machine.started().starts_with(beside.to_str().unwrap()));
+}
+
+/// REQ-CON-009 (None).
+#[test]
+fn req_con_009_no_daemon_and_an_hmz() {
+    let machine = Machine::new();
+    machine.puts(&machine.at("path"), "hmz", VERSION, "exit 1");
+    let mut command = machine.command();
+    command.env("HMZ_PYTHON", machine.at("path/hmz"));
+    let why = machine.refused(command);
+    assert!(
+        why.starts_with("hmz: the daemon cannot be reached: "),
+        "{why}"
+    );
+    assert!(why.contains("hmz-daemon"), "{why}");
+    assert_eq!(machine.started(), "");
+}
+
+/// REQ-CON-009 (A Python the user named), and hmz-daemon(1): `daemon --ready-fd`.
+#[test]
+fn req_con_009_the_python_the_user_named() {
+    let machine = Machine::new();
+    let own = machine.at("own");
+    let daemon = machine.puts(&own, "hmz-daemon", VERSION, "exit 1");
+    let mut command = machine.command();
+    command.env("HMZ_PYTHON", "/opt/its own/python3");
+    machine.refused(command);
+    let expected = format!(
+        "{}|daemon --ready-fd|/opt/its own/python3",
+        daemon.display()
+    );
+    assert_eq!(machine.started(), expected);
 }
 
 /// REQ-CON-002: a daemon that does not come up is said to, and why, as soon as it is known.
 #[test]
 fn req_con_002_a_daemon_that_does_not_come_up_says_why() {
-    let none = "hmz: the daemon cannot be reached: hmz-daemon is not installed";
-    let at = home(&format!("echo '{none}' >&2; exit 1"));
-    let said = stdio(at.path(), &[], "python");
-    assert_eq!(String::from_utf8_lossy(&said.stderr), format!("{none}\n"));
-    // As any client has it started, and by a route for which nothing starts another.
-    let run = fs::read_to_string(at.path().join("said")).unwrap();
-    assert_eq!(run, "-m hmz connector stdio --route unix: ");
+    let machine = Machine::new();
+    let own = machine.at("own");
+    let begins = "hmz: the daemon cannot be reached: ";
 
-    let at = home("exit 3");
-    let why = String::from_utf8(stdio(at.path(), &[], "python").stderr).unwrap();
+    machine.puts(
+        &own,
+        "hmz-daemon",
+        VERSION,
+        "echo 'no room' > /dev/fd/$3; exit 1",
+    );
+    assert_eq!(
+        machine.refused(machine.command()),
+        format!("{begins}no room\n")
+    );
+
+    machine.puts(&own, "hmz-daemon", VERSION, "echo gone >&2; exit 3");
+    let why = machine.refused(machine.command());
+    assert_eq!(
+        why,
+        format!("{begins}starting it ended with exit status: 3\n")
+    );
+    // What it writes besides goes to its log, which nobody else can read.
+    let log = machine.at("hmz/daemon.log");
+    assert_eq!(fs::read_to_string(&log).unwrap(), "gone\n");
+    assert_eq!(
+        fs::metadata(&log).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let directory = fs::metadata(machine.at("hmz")).unwrap();
+    assert_eq!(directory.permissions().mode() & 0o777, 0o700);
+
+    machine.puts(&own, "hmz-daemon", VERSION, "exit 0");
+    let why = machine.refused(machine.command());
     assert!(
-        why.contains("starting it ended with exit status: 3"),
+        why.starts_with(begins) && why.contains(log.to_str().unwrap()),
         "{why}"
     );
 
-    let why = String::from_utf8(stdio(at.path(), &[], "none").stderr).unwrap();
-    let python = at.path().join("none");
-    let line = format!(
-        "hmz: the daemon cannot be reached: starting it with {}",
-        python.display()
+    fs::write(own.join("hmz-daemon"), "#!/none/such\n").unwrap();
+    let why = machine.refused(machine.command());
+    assert!(
+        why.starts_with(&format!("{begins}starting it with ")),
+        "{why}"
     );
-    assert!(why.starts_with(&line), "{why}");
+}
+
+/// REQ-CON-002: nothing is started in a directory that somebody else could write.
+#[test]
+fn req_con_002_a_directory_others_can_write_is_not_used() {
+    let machine = Machine::new();
+    machine.puts(&machine.at("own"), "hmz-daemon", VERSION, "exit 0");
+    fs::create_dir(machine.at("hmz")).unwrap();
+    fs::set_permissions(machine.at("hmz"), fs::Permissions::from_mode(0o777)).unwrap();
+    let why = machine.refused(machine.command());
+    assert!(
+        why.contains("is not a directory only this user can write"),
+        "{why}"
+    );
+    assert_eq!(machine.started(), "");
 }
 
 /// REQ-CON-002, effects.yaml: a daemon is started where no `--route` is given, and for none that
 /// is.
 #[test]
 fn req_con_002_a_route_starts_no_daemon() {
-    let at = home("exit 0");
-    let said = stdio(at.path(), &["--route", "unix:"], "python");
-    let why = String::from_utf8_lossy(&said.stderr);
+    let machine = Machine::new();
+    machine.puts(&machine.at("own"), "hmz-daemon", VERSION, "exit 0");
+    let mut command = machine.command();
+    command.args(["--route", "unix:"]);
+    let why = machine.refused(command);
     assert!(
         why.starts_with("hmz: the daemon cannot be reached: "),
         "{why}"
     );
-    assert!(!at.path().join("said").exists());
-}
-
-/// The daemon's part: `hmz` of a python, or on `PATH`, that says what it was started with and
-/// that nothing came of it.
-fn says(at: &Path, name: &str) {
-    let said = at.join("started");
-    let script = format!(
-        "#!/bin/sh\nprintf '%s|%s|%s|%s' \"${{0##*/}}\" \"$*\" \"${{HMZ_PYTHON-unset}}\" \
-         \"${{HMZ_PYTHON_FOUND-unset}}\" > '{}'\nexit 1\n",
-        said.display()
-    );
-    fs::write(at.join(name), script).unwrap();
-    fs::set_permissions(at.join(name), fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-/// REQ-CON-009 (Filled in by hmz connector, Named by the user, Neither set): which Python's `hmz`
-/// the daemon is started with, and what it is told of the user's.
-#[test]
-fn req_con_009_the_python_that_starts_the_daemon() {
-    let root = TempDir::new().unwrap();
-    let at = root.path();
-    for name in ["named", "found", "hmz"] {
-        says(at, name);
-    }
-    let whole = |name: &str| at.join(name).display().to_string();
-    let (named, found) = (whole("named"), whole("found"));
-    let module = "-m hmz connector stdio --route unix:";
-    let alone = "connector stdio --route unix:";
-    for (user, filled, expected) in [
-        (None, Some(&found), format!("found|{module}|unset|{found}")),
-        (
-            Some(&named),
-            Some(&found),
-            format!("named|{module}|{named}|{found}"),
-        ),
-        (Some(&named), None, format!("named|{module}|{named}|unset")),
-        (None, None, format!("hmz|{alone}|unset|unset")),
-    ] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_hmz-connector"));
-        command.arg("stdio").stdin(Stdio::null());
-        command.env("HOME", at).env("XDG_RUNTIME_DIR", at);
-        // No `hmz` is on it but where neither variable says which Python has one.
-        let on_path = if user.is_none() && filled.is_none() {
-            at
-        } else {
-            Path::new("/nowhere")
-        };
-        command.env("PATH", format!("{}:/usr/bin:/bin", on_path.display()));
-        for (name, value) in [("HMZ_PYTHON", user), ("HMZ_PYTHON_FOUND", filled)] {
-            match value {
-                Some(value) => command.env(name, value),
-                None => command.env_remove(name),
-            };
-        }
-        let said = command.output().unwrap();
-        assert_eq!(said.status.code(), Some(1), "{said:?}");
-        let started = fs::read_to_string(at.join("started")).unwrap();
-        assert_eq!(started, expected);
-        fs::remove_file(at.join("started")).unwrap();
-    }
+    assert_eq!(machine.started(), "");
 }

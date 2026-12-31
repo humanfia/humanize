@@ -931,7 +931,6 @@ name = "hmz-cli"
 version = "0.0.0"
 source = { editable = "packages/hmz-cli" }
 dependencies = [
-    { name = "certifi" },
     { name = "hmz-sdk" },
     { name = "packaging" },
     { name = "pydantic" },
@@ -942,7 +941,6 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "certifi", specifier = ">=2026.10.23" },
     { name = "hmz-sdk", editable = "packages/hmz-sdk-python" },
     { name = "packaging", specifier = ">=26.2" },
     { name = "pydantic", specifier = ">=2.13.5" },
@@ -1021,6 +1019,7 @@ name = "hmz-sdk"
 version = "0.0.0"
 source = { editable = "packages/hmz-sdk-python" }
 dependencies = [
+    { name = "certifi" },
     { name = "cryptography" },
     { name = "pydantic" },
     { name = "pyyaml" },
@@ -1032,6 +1031,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "certifi", specifier = ">=2026.10.23" },
     { name = "cryptography", specifier = ">=49" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pyyaml", specifier = ">=6.0.3" },

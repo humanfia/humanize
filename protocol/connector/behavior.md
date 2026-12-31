@@ -124,24 +124,34 @@ WHERE a proxy variable is set in small letters and not in capitals, the connecto
 - **WHEN** a connection of nostr, WebTorrent or IPFS is to be made
 - **THEN** it is refused, saying that only http and https proxies are supported, and none goes straight
 
-### Requirement: REQ-CON-009 Python that starts the daemon
+### Requirement: REQ-CON-009 The daemon it starts
 
-WHEN `hmz-connector stdio` starts this machine's daemon, the connector SHALL start it with the `hmz` of the Python `HMZ_PYTHON` names, where it is unset of the one `HMZ_PYTHON_FOUND` names or, where both are, with the `hmz` found on `PATH`.
+WHEN `hmz-connector stdio` starts this machine's daemon, the connector SHALL start the first there is of: the `hmz-daemon` in the directory its own executable is in, links followed, the one of its own version in `${XDG_DATA_HOME}/hmz/programs/<version>/`, and the first of its own version on `PATH`.
 
-#### Scenario: Filled in by hmz connector
-- **GIVEN** `HMZ_PYTHON_FOUND` naming a Python with `hmz`, `HMZ_PYTHON` unset, no `hmz` on `PATH`, and no daemon running
+#### Scenario: One beside it
+- **GIVEN** an `hmz-daemon` beside `hmz-connector`, another on `PATH`, no Python on `PATH`, and no daemon running
 - **WHEN** `hmz-connector stdio` is started
-- **THEN** the daemon is started, with no `HMZ_PYTHON`
+- **THEN** the one beside it runs, and the session opens
 
-#### Scenario: Named by the user
-- **GIVEN** `HMZ_PYTHON` and `HMZ_PYTHON_FOUND` naming two Pythons, each with `hmz`, and no daemon running
+#### Scenario: One in the programs directory
+- **GIVEN** no `hmz-daemon` beside `hmz-connector`, one of its own version in `${XDG_DATA_HOME}/hmz/programs/<version>/`, another of that version on `PATH`, and no daemon running
 - **WHEN** `hmz-connector stdio` is started
-- **THEN** the daemon is started with the `hmz` of the one `HMZ_PYTHON` names, and has `HMZ_PYTHON` as the user set it
+- **THEN** the one in that directory runs
 
-#### Scenario: Neither set
-- **GIVEN** neither variable set, an `hmz` on `PATH`, and no daemon running
+#### Scenario: One of another version on PATH
+- **GIVEN** no `hmz-daemon` beside `hmz-connector` nor in that directory, on `PATH` one of another version before one of its own, and no daemon running
 - **WHEN** `hmz-connector stdio` is started
-- **THEN** the daemon is started with that `hmz`
+- **THEN** the one of its own version runs
+
+#### Scenario: None
+- **GIVEN** no `hmz-daemon` beside it, in that directory nor on `PATH`, an `hmz` on `PATH`, and no daemon running
+- **WHEN** `hmz-connector stdio` is started
+- **THEN** it starts no `hmz`, names `hmz-daemon` on `stderr`, writes nothing to `stdout`, and exits with status `1`
+
+#### Scenario: A Python the user named
+- **GIVEN** `HMZ_PYTHON` set, and no daemon running
+- **WHEN** `hmz-connector stdio` is started
+- **THEN** the daemon has `HMZ_PYTHON` as the user set it
 
 ### Requirement: REQ-CON-010 The home where HOME is unset
 

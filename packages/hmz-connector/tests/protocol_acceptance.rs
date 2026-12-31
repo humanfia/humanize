@@ -297,12 +297,18 @@ fn req_con_001_inv_con_001_stdio_detached_daemon_does_not_inherit_extra_fds() {
     let runtime_dir = tmp.path().join("r");
     let hmz_dir = runtime_dir.join("hmz");
     std::fs::create_dir_all(&hmz_dir).unwrap();
+    std::fs::set_permissions(&hmz_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     let sock_path = hmz_dir.join("daemon.sock");
     let pid_file = tmp.path().join("daemon.pid");
 
-    let fake_python = tmp.path().join("fake-python");
+    // Beside a connector of its own: the one built may have the real one beside it.
+    let connector = tmp.path().join("hmz-connector");
+    if std::fs::hard_link(bin(), &connector).is_err() {
+        std::fs::copy(bin(), &connector).unwrap();
+    }
+    let fake_daemon = tmp.path().join("hmz-daemon");
     std::fs::write(
-        &fake_python,
+        &fake_daemon,
         r#"#!/usr/bin/env python3
 import os, socket, time
 
@@ -320,12 +326,11 @@ time.sleep(30)
 "#,
     )
     .unwrap();
-    std::fs::set_permissions(&fake_python, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(&fake_daemon, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-    let mut cmd = Command::new(bin());
+    let mut cmd = Command::new(&connector);
     cmd.args(["stdio"])
         .env("XDG_RUNTIME_DIR", &runtime_dir)
-        .env("HMZ_PYTHON", &fake_python)
         .env("TEST_DAEMON_SOCK", &sock_path)
         .env("TEST_DAEMON_PID", &pid_file)
         .stdin(Stdio::piped())
@@ -730,8 +735,6 @@ fn req_con_007_a_socket_is_reached_however_long_its_path() {
                 .args(&argv)
                 .env("HOME", root.path())
                 .env("XDG_RUNTIME_DIR", &runtime)
-                // No daemon is to be started in its place.
-                .env("HMZ_PYTHON", "/bin/false")
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped())
                 .spawn()

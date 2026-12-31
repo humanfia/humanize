@@ -317,7 +317,7 @@ fn asks(env: &Env) {
     connector = {
         name for _, held in named([*sources("hmz-connector")]) for name in held.all
     }
-    assert {"HOME", "XDG_CONFIG_HOME", "HMZ_PYTHON"} <= connector
+    assert {"HOME", "XDG_CONFIG_HOME", "PATH"} <= connector
 
 
 def test_a_name_is_found_by_whatever_way_it_is_said() -> None:
