@@ -2,7 +2,7 @@ import { page } from './page.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { connect } from '../src/hmz/web/static/rpc/index.js'
+import { connect } from '../src/hmz/web/static/hmz-sdk/index.js'
 import { daemon, provider } from './helpers.mjs'
 
 page()

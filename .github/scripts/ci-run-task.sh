@@ -151,9 +151,9 @@ task_pkg_web() {
       cd packages/hmz-web
       pnpm install --frozen-lockfile
       pnpm build
-      git add --intent-to-add src/hmz/web/static/vendor
-      git diff --exit-code --stat src/hmz/web/static/vendor \
-        || { echo "::error::packages/hmz-web/src/hmz/web/static/vendor is not what packages/hmz-web/vendor builds: run pnpm install --frozen-lockfile && pnpm build in packages/hmz-web/, and commit what it wrote."; exit 1; }
+      git add --intent-to-add src/hmz/web/static/vendor src/hmz/web/static/hmz-sdk
+      git diff --exit-code --stat src/hmz/web/static/vendor src/hmz/web/static/hmz-sdk \
+        || { echo "::error::vendor/ or hmz-sdk/ of packages/hmz-web/src/hmz/web/static is not what packages/hmz-web/vendor builds: run pnpm install --frozen-lockfile && pnpm build in packages/hmz-web/, and commit what it wrote."; exit 1; }
     )
   fi
 }

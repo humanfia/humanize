@@ -2,7 +2,7 @@
 // they come, however they are cut, and hands out each whole line, its line feed dropped, once, in
 // order.
 
-import { t } from '../i18n.js'
+import { t } from './i18n.js'
 
 /** The longest line, line feed aside, in bytes. */
 export const LONGEST = 33554432

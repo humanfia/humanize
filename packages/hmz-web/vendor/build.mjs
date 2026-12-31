@@ -1,13 +1,16 @@
-// Builds the page's third-party code into ../src/hmz/web/static/vendor: one minified ES module
-// each for the editor (codemirror.mjs), the terminal (xterm.mjs), Markdown (markdown.mjs) and
-// charts (vega.mjs), and xterm's stylesheet. Each file opens with the licences of every package
-// bundled into it. The same lockfile builds the same bytes, which CI checks: run
-// `pnpm install --frozen-lockfile && pnpm build` in packages/hmz-web/ and commit the result.
+// Copies @humanfia/hmz-sdk beside it (sdk.mjs), and builds the page's third-party code into
+// ../src/hmz/web/static/vendor: one minified ES module each for the editor (codemirror.mjs), the
+// terminal (xterm.mjs), Markdown (markdown.mjs) and charts (vega.mjs), and xterm's stylesheet.
+// Each file opens with the licences of every package bundled into it. The same lockfile builds the
+// same bytes, which CI checks: run `pnpm install --frozen-lockfile && pnpm build` in
+// packages/hmz-web/ and commit the result.
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+
+import './sdk.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = resolve(here, '../src/hmz/web/static/vendor');

@@ -2,7 +2,7 @@ import './files.mjs'
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 
-import { RpcError } from '../src/hmz/web/static/rpc/index.js'
+import { RpcError } from '../src/hmz/web/static/hmz-sdk/index.js'
 import { daemon, fakeIndexedDB, provider, until } from './helpers.mjs'
 
 // As much of a browser as the page's modules touch as they load: they are loaded after it is.

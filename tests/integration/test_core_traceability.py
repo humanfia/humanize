@@ -51,12 +51,13 @@ STATED = re.compile(
 )
 
 DRAWS = re.compile(
-    r"\b(?:proptest!|TestRunner|StdRng|random\.Random|seeded\(\)|rng\b|dice\b)"
+    r"\b(?:proptest!|TestRunner|StdRng|random\.Random|seeded\(\)|rng\b|dice\b"
+    r"|random(?:Bytes|Int)\()"
 )
 
 #: The turns of a loop, and the cases a property is configured to be tried with.
 LOOPS = re.compile(
-    r"\bin range\((?:[^(),]+, )?([\w]+)\)|\bin (?:\w+\.\.)=?(\w+)"
+    r"\bin range\((?:[^(),]+, )?([\w]+)\)|\bin (?:\w+\.\.)=?(\w+)|; \w+ < (\w+); "
     r"|\bparametrize\([^\n]*?\b(?:range\()?(\w+)\)+$"
 )
 CASES = re.compile(r"\b(?:with_cases\(|cases: )(\w+)")

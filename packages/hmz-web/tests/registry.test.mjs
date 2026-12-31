@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 
-import { local, migrated, registry, WRITES } from '../src/hmz/web/static/rpc/index.js'
+import { local, migrated, registry, WRITES } from '../src/hmz/web/static/hmz-sdk/index.js'
 import { fakeIndexedDB } from './helpers.mjs'
 
 const SECRET = 'abcd-efgh-ijkl-mnop-qrst-uvwx-yz23-4567'

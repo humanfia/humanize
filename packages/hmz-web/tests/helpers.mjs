@@ -4,8 +4,7 @@
 
 import { after } from 'node:test'
 
-import { Peer, Pipe, RpcError } from '../src/hmz/web/static/rpc/index.js'
-import { toBase64 } from '../src/hmz/web/static/rpc/pipe.js'
+import { Peer, Pipe, RpcError, toBase64 } from '../src/hmz/web/static/hmz-sdk/index.js'
 
 /** Two pipes, each carrying to the other, as a carrier would: asynchronously and in order. */
 export function duplex() {
