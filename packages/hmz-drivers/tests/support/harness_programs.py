@@ -14,6 +14,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from itertools import count
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -125,6 +126,17 @@ def _runs(one: psutil.Process) -> bool:
         return one.is_running() and one.status() != psutil.STATUS_ZOMBIE
     except psutil.Error:
         return False
+
+
+def _gone(those: list[psutil.Process], within: float) -> None:
+    """Waits until none of them runs, for so many seconds at most.
+
+    Only watched, not waited for as `psutil` does: that takes the status of a child of this process,
+    and its `Popen`, which finds none left, then says 0.
+    """
+    until = time.monotonic() + within
+    while any(_runs(one) for one in those) and time.monotonic() < until:
+        time.sleep(0.01)
 
 
 class Programs:
@@ -292,10 +304,10 @@ class Programs:
         one = self.running[asked["process"]]
         for kin in one.tree():
             _sends(kin, signal.SIGTERM)
-        psutil.wait_procs(one.tree(), asked.get("grace_ms", 5000) / 1000)
+        _gone(one.tree(), asked.get("grace_ms", 5000) / 1000)
         for kin in one.tree():
             _sends(kin, signal.SIGKILL)
-        psutil.wait_procs(one.tree(), 10)
+        _gone(one.tree(), 10)
         return one.ended()
 
     def _look(self, asked: dict[str, Any]) -> dict[str, Any]:
