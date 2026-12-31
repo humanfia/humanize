@@ -6,6 +6,7 @@ a server, an agent or the owner itself goes away.
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import json
 import threading
@@ -17,16 +18,26 @@ import psutil
 import pytest
 
 from codex_driver.agent import CodexAgent
+from codex_driver.server import (
+    _AppServer,  # pyright: ignore[reportPrivateUsage]
+)
 from codex_driver.settings import (
     _landlocked,  # pyright: ignore[reportPrivateUsage]
     _offered,  # pyright: ignore[reportPrivateUsage]
     _starts,  # pyright: ignore[reportPrivateUsage]
 )
 from hmz.coganchor import owned
-from hmz.coganchor.agents import Failed, ReflectiveCommand, ReflectiveTool
+from hmz.coganchor.agents import (
+    Event,
+    Failed,
+    ReflectiveCommand,
+    ReflectiveTool,
+    Stopped,
+)
 from hmz.drivers._internal.places import config
 from tests.support.daemon.agents_helpers import CODEX_CONFIG as CONFIG
 from tests.support.doubles_agents import CODEX, Standins, standins
+from tests.support.homes import setting
 
 from ..support.harness_owner import BUILTIN, Owner
 from ..support.harness_programs import fault, starting
@@ -70,11 +81,18 @@ def _held(
     **over: Any,
 ) -> CodexAgent:
     """An agent of an owner's, held to some rules by a fence, or by itself for `native=True`."""
+    if over.get("native", False):
+        _names("codex")
     agent = CodexAgent(config)
     over.setdefault("fenced", bool(rules) and not over.get("native", False))
     session = here.session(rules=rules, **over)
     agent.owned = replace(session, permit=replace(session.permit, online=online))
     return agent
+
+
+def _names(*harnesses: str) -> None:
+    """Has the settings of this machine name those in `sandbox.native`."""
+    setting("sandbox", "native", value=list(harnesses))
 
 
 def _until(is_so: Callable[[], object]) -> None:
@@ -133,6 +151,8 @@ def test_a_server_codex_s_own_sandbox_holds_is_started_without_a_fence(
         ([("{work}", WRITE)], {"native": True}, "reads only some"),
         ([("/", READ), ("{work}", WRITE)], {"native": True}, "asks"),
         ([("/", READ), ("{work}", WRITE)], {"native": True}, "does not start"),
+        ([("/", READ), ("{work}", WRITE)], {"native": True}, "named no more"),
+        ([("/", READ), ("{work}", WRITE)], {}, "named since"),
         ([("/", READ), ("{work}", WRITE)], {"native": True}, "cannot be asked"),
         ([("/", READ), ("/srv", WRITE)], {"native": True, "where": "there"}, ""),
         ([("/", READ), ("/srv", WRITE)], {"native": True, "where": "apart"}, ""),
@@ -158,6 +178,8 @@ def test_a_server_is_started_without_a_fence_only_where_codex_s_sandbox_holds_al
     config = replace(CONFIG, approvals="untrusted") if why == "asks" else CONFIG
     whole = [(path.format(work=work), access) for path, access in rules]
     agent = _held(here, whole, online=False, config=config, **over)
+    if why.startswith("named"):
+        _names(*(["codex"] if why == "named since" else []))
     assert not agent.holds()
     # The command line asks again whether that sandbox starts, for one of its own settings.
     _ = agent.server
@@ -188,6 +210,111 @@ def test_a_server_codex_s_sandbox_held_is_started_again_in_a_fence_once_it_asks(
     assert order == ["process.start", "process.stop", "process.start"]
     agent.stop()
     _gone(codex, here)
+
+
+@pytest.mark.usefixtures("starts")
+def test_a_server_codex_s_sandbox_held_is_started_again_in_a_fence_once_it_is_not_named(
+    codex: Standins, here: Here
+) -> None:
+    """In a session that is open: the setting is the person's to take away at any time."""
+    (codex.bin.parent / "home/.codex/rules").mkdir(parents=True)
+    rules = [("/", READ), (str(here.at / "work"), WRITE)]
+    agent = _held(here, rules, online=False, native=True)
+    session = agent.new()
+    told = [_told(session)["policy"]]
+    _names()
+    told.append(_told(session)["policy"])
+    agent.stop()
+    first, second = here.of("process.start")
+    assert (first.get("native"), second.get("native")) == (True, None)
+    # And its own sandbox is asked for by the first alone, not inside a fence.
+    assert told[0]["type"] == "workspaceWrite"
+    assert told[1] is None
+    asked = [
+        json.loads(one.split(" ", 1)[1])["sandbox"]
+        for one in codex.said()
+        if one.startswith(("thread/start ", "thread/resume "))
+    ]
+    assert asked == ["workspace-write", "danger-full-access"]
+    _gone(codex, here)
+
+
+@pytest.mark.usefixtures("starts")
+def test_a_turn_is_told_what_holds_the_server_it_runs_on(
+    codex: Standins, here: Here
+) -> None:
+    """Though the setting is taken away as that starts: no fence is around it."""
+    (codex.bin.parent / "home/.codex/rules").mkdir(parents=True)
+    starts = here.on["process.start"]
+
+    def started(asked: dict[str, Any]) -> dict[str, Any]:
+        said = starts(asked)
+        _names()
+        return said
+
+    here.on["process.start"] = started
+    rules = [("/", READ), (str(here.at / "work"), WRITE)]
+    agent = _held(here, rules, online=False, native=True)
+    told = _told(agent.new())["policy"]
+    assert here.of("process.start")[0]["native"] is True
+    assert told["type"] == "workspaceWrite"
+    # Nor does a yes, whoever is asked by now, let one of its commands out of that sandbox.
+    server = agent._servers[0]  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    agent.reconfigure(replace(CONFIG, approvals="untrusted"))
+    assert not agent.grants(server)
+    agent.stop()
+    _gone(codex, here)
+
+
+@pytest.mark.usefixtures("starts")
+def test_no_command_runs_past_the_sandbox_that_alone_holds_its_server(
+    codex: Standins, here: Here, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Though the setting names it only as the server is found for a line already read."""
+    agent = _held(here, [("/", READ), (str(here.at / "work"), WRITE)], native=True)
+    _names()
+    takes = agent._taken  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    def taken(held: Any = None) -> Any:
+        _names("codex")
+        return takes(held)
+
+    monkeypatch.setattr(agent, "_taken", taken)
+    list(agent.new().stream("!git status", native=True))
+    agent.stop()
+    assert here.of("process.start")[0]["native"] is True
+    assert "!git status" in codex.said()
+    assert not [one for one in codex.said() if one.startswith("thread/shellCommand")]
+
+
+@pytest.mark.usefixtures("starts")
+@pytest.mark.parametrize(
+    ("given", "kept_out"),
+    [
+        ({}, False),
+        ({"TMPDIR": "/srv/elsewhere"}, True),
+        # What is beneath a directory it writes is written as that is.
+        ({"TMPDIR": "{work}/tmp"}, True),
+        ({"TMPDIR": "{work}"}, False),
+        ({"TMPDIR": "tmp"}, True),
+        ({"TMPDIR": None}, True),
+    ],
+)
+def test_codex_s_sandbox_writes_the_temporary_directory_of_its_server_only_if_permitted(
+    codex: Standins, here: Here, given: dict[str, str | None], *, kept_out: bool
+) -> None:
+    """The one a flow sets, which is not this process's own."""
+    (codex.bin.parent / "home/.codex/rules").mkdir(parents=True)
+    work = str(here.at / "work")
+    agent = _held(here, [("/", READ), (work, WRITE)], native=True)
+    agent.env_vars = {
+        name: value and value.format(work=work) for name, value in given.items()
+    }
+    policy = _told(agent.new())["policy"]
+    agent.stop()
+    assert here.of("process.start")[0]["native"] is True
+    assert policy["excludeTmpdirEnvVar"] is kept_out
+    assert "/srv/elsewhere" not in policy["writableRoots"]
 
 
 def test_what_codex_says_of_itself_is_asked_through_the_owner(
@@ -474,4 +601,111 @@ def test_an_agent_let_go_of_leaves_nothing_and_waits_for_nothing(
     assert threading.current_thread().name not in asking
     may.set()
     _until(lambda: here.programs.closed)
+    _gone(codex, here)
+
+
+def test_an_agent_stopped_as_its_server_is_begun_starts_none(here: Here) -> None:
+    opens = here.on["home.open"]
+    agent = _held(here)
+
+    def opened(asked: dict[str, Any]) -> dict[str, Any]:
+        said = opens(asked)
+        agent.stop()
+        return said
+
+    here.on["home.open"] = opened
+    with pytest.raises(Failed, match="agent stopped while app server started"):
+        _ = agent.server
+    assert not here.of("process.start")
+    assert here.programs.homes
+    assert set(here.programs.closed) == set(here.programs.homes)
+
+
+def test_an_agent_stopped_as_its_server_is_introduced_hands_out_none(
+    codex: Standins, here: Here, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    agent = _held(here)
+    introduces = _AppServer.initialize
+
+    def initialize(server: _AppServer, *, forgets: bool = False) -> None:
+        introduces(server, forgets=forgets)
+        agent.stop()
+
+    monkeypatch.setattr(_AppServer, "initialize", initialize)
+    with pytest.raises(Failed, match="app server stopped while it started"):
+        _ = agent.server
+    _gone(codex, here)
+
+
+def test_a_server_that_will_not_be_introduced_to_is_left_no_process_and_no_home(
+    codex: Standins, here: Here
+) -> None:
+    reads = '    params = call.get("params") or {}\n'
+    refuses = (
+        '    if method == "initialize":\n'
+        '        send({"jsonrpc": "2.0", "id": call["id"],\n'
+        '              "error": {"code": -32600, "message": "not by you"}})\n'
+        "        continue\n"
+    )
+    assert reads in CODEX
+    codex.install("codex", CODEX.replace(reads, reads + refuses))
+    agent = _held(here)
+    with pytest.raises(Failed, match="not by you"):
+        agent.new()("one")
+    # Before its agent is stopped, which would see to it too.
+    _gone(codex, here)
+    agent.stop()
+
+
+def test_a_turn_that_says_nothing_is_ended_having_looked_at_its_server(
+    here: Here,
+) -> None:
+    setting("watchdog", value=0.5)
+    agent = _held(here)
+    said: list[str] = []
+
+    def told(_agent: object, _session: object, event: Event) -> None:
+        if event.kind == "notice":
+            said.append(event.text)
+
+    agent.watch(told)
+    with pytest.raises(Failed, match="has said nothing for"):
+        agent.new()("hang")
+    agent.stop()
+    assert said[0].startswith("codex is idle and has said nothing")
+
+
+def test_an_agent_s_stop_waits_for_a_server_that_is_still_going_down(
+    codex: Standins, here: Here
+) -> None:
+    """One it was moved off, which another turn is taking down."""
+    stops, going, may = here.on["process.stop"], threading.Event(), threading.Event()
+
+    def waits(asked: dict[str, Any]) -> dict[str, Any]:
+        going.set()
+        assert may.wait(20)
+        return stops(asked)
+
+    agent = _held(here)
+    session = agent.new()
+    session("one")
+    here.on["process.stop"] = waits
+    agent.reconfigure(replace(CONFIG, features=(("undo", True),)))
+
+    def takes() -> None:
+        with contextlib.suppress(Failed, Stopped):
+            session("two")
+
+    turn = threading.Thread(target=takes, daemon=True)
+    turn.start()
+    assert going.wait(20)
+    stop = threading.Thread(target=agent.stop, daemon=True)
+    stop.start()
+    stop.join(0.5)
+    assert stop.is_alive()
+    may.set()
+    stop.join(20)
+    turn.join(20)
+    assert not stop.is_alive()
+    assert not turn.is_alive()
     _gone(codex, here)

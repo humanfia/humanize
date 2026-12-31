@@ -490,9 +490,8 @@ class CodexSession(SessionBase):
             return _Served("turn/start", line=prompt)
         line = prompt.split("\n\n", 1)[0].strip()
         if line.startswith("!") and line[1:].strip():
-            if not self._agent.holds():
-                return _Served("thread/shellCommand", {"command": line[1:].strip()})
-        elif (slash := _SLASH.fullmatch(line)) is not None:
+            return _Served("thread/shellCommand", {"command": line[1:].strip()})
+        if (slash := _SLASH.fullmatch(line)) is not None:
             return self._commanded(slash[1], (slash[2] or "").strip())
         return _Served("turn/start", line=prompt, native=True)
 
@@ -633,6 +632,9 @@ class CodexSession(SessionBase):
                 raise Failed(
                     1, server._argv, "", f"cut off before it began: {self._cut}"
                 )
+            if served.method == "thread/shellCommand" and self._agent.holds(server):
+                # Which that call would run outside the sandbox that alone holds it.
+                served = _Served("turn/start", line=prompt, native=True)
             try:
                 self._on = server
                 # This turn runs on it: what holds the server holds the session.
@@ -897,7 +899,10 @@ class CodexSession(SessionBase):
         Raises:
           Unrecoverable: Where those requirements allow nothing that will do.
         """
-        return server.chooses(self._agent.wants(), self._agent.outside)
+        agent = self._agent
+        return server.chooses(
+            agent.wants(server), lambda sandbox: agent.outside(sandbox, server)
+        )
 
     def _under(self, server: _AppServer, call: Callable[[dict[str, Any]], Any]) -> Any:
         """Makes a call carrying what the agent may do, again each time Codex refuses that.
@@ -948,10 +953,10 @@ class CodexSession(SessionBase):
         held = grant(agent)
         if held is None:
             return said
-        if agent.holds():
+        if agent.holds(server):
             runs = agent.runs
             cwd = self.cwd if runs is None else runs.cwd
-            said["sandboxPolicy"] = held_policy(held, cwd)
+            said["sandboxPolicy"] = held_policy(held, cwd, server.tmpdir)
             if self._agent._stepped(_NATIVE):
                 self._narrates(
                     "codex: held to its permission by Codex's own sandbox, as sandbox.native "
@@ -1165,7 +1170,7 @@ class CodexSession(SessionBase):
         Args:
           server: The server the thread was just opened or picked up on.
         """
-        wanted = self._agent.wants()
+        wanted = self._agent.wants(server)
         if "sandbox" not in wanted:
             return  # Held to nothing, so nothing asked of Codex for it to forbid.
         chosen = self._permitted(server)
@@ -1175,7 +1180,7 @@ class CodexSession(SessionBase):
             return
         if chosen["approvalPolicy"] == wanted["approvalPolicy"]:
             asked = ""
-        elif not self._agent.grants():
+        elif not self._agent.grants(server):
             asked = ", where what it asks for beyond that sandbox is refused"
         else:
             asked = ", where what it asks for is granted"
@@ -1572,8 +1577,8 @@ class CodexAgent(AgentBase):
         next server by the id it already has. And so is one started with nothing around it,
         Codex's own sandbox holding it (:meth:`holds`), once the agent is moved onto
         settings under which that sandbox no longer does -- a hook hung on
-        `PERMISSION_REQUEST` between two turns: it is then held from outside, which
-        only a server started inside it is.
+        `PERMISSION_REQUEST` between two turns, or the person taking `codex` out of
+        `sandbox.native`: it is then held from outside, which only a server started inside it is.
 
         Returns:
           The account to start one as, the names of the flow's own callbacks to tell it about,
@@ -1599,14 +1604,16 @@ class CodexAgent(AgentBase):
             if self.counting is Counting.ACCOUNTED
             else None
         )
+        # Asked once: what is started on it is told of the one answer.
+        alone = self.holds()
         knows: _Knows = (
             held.name,
             offering,
-            tuple(self._argv(offering, route)),
+            tuple(self._argv(offering, route, alone=alone)),
             self.config.fence if self.permit is None else self.permit,
             self.shelf.names(),
             tuple(one.name for one in self.loaded),
-            self.holds(),
+            alone,
             route,
         )
         self._forget_stopped()
@@ -1723,7 +1730,7 @@ class CodexAgent(AgentBase):
             return fence.without(filesystem=True, network=True)
         return fence
 
-    def holds(self) -> bool:
+    def holds(self, server: _AppServer | None = None) -> bool:
         """Whether Codex's own sandbox holds what this agent is held to, and no fence does.
 
         That sandbox holds the commands the agent runs and nothing else, as the module says, so it
@@ -1739,14 +1746,20 @@ class CodexAgent(AgentBase):
         it is held from outside, as though nothing had been named: never wider than the person
         asked for. Requirements that forbid `never` leave it held so, asking: what the agent then
         asks for is what would leave the sandbox, and is refused (:meth:`grants`).
+
+        Args:
+          server: The server of what is asked about, or None for one started now. What holds one
+            that is up is what it was started with, whatever would be so by now.
         """
+        if server is not None:
+            return server.native
         held = grant(self)
         return held is not None and self._alone(held)
 
     def _alone(self, held: Grant) -> bool:
         """Whether Codex's own sandbox would hold this agent to a permission (:meth:`holds`)."""
         return (
-            trusts_own_sandbox(self)
+            trusts_own_sandbox(self, "codex")
             and held.plain
             and not held.open
             and not self._asks()
@@ -1778,7 +1791,7 @@ class CodexAgent(AgentBase):
         """
         return getattr(self.config, "approvals", "") not in ("", "never")
 
-    def wants(self) -> dict[str, Any]:
+    def wants(self, server: _AppServer | None = None) -> dict[str, Any]:
         """What this agent's threads would be opened under, were nothing forbidden.
 
         What :func:`sandboxing` reads off the permission, with the approval policy the config says
@@ -1787,19 +1800,22 @@ class CodexAgent(AgentBase):
         sandbox moving. Where Codex's own sandbox holds the permission (:meth:`holds`), that
         sandbox in place of full access (:data:`_HOLDING`).
 
+        Args:
+          server: The server they are opened on, as :meth:`holds` takes it.
+
         Returns:
           The settings.
         """
         config = self.config
         settings = sandboxing(grant(self), config.service_tier)
-        if self.holds():
+        if self.holds(server):
             if settings.get("sandbox") == _FULL:
                 settings |= _HOLDING
         elif self._asks() and "approvalPolicy" in settings:
             settings["approvalPolicy"] = str(getattr(config, "approvals", ""))
         return settings
 
-    def outside(self, sandbox: str) -> bool:
+    def outside(self, sandbox: str, server: _AppServer | None = None) -> bool:
         """Whether a fence around Codex, rather than its own sandbox, holds it at a sandbox.
 
         Never where Codex's own sandbox holds it (:meth:`holds`). At `read-only` and
@@ -1809,41 +1825,55 @@ class CodexAgent(AgentBase):
 
         Args:
           sandbox: The sandbox.
+          server: The server of what runs in it, as :meth:`holds` takes it.
 
         Returns:
           Whether it is held so.
         """
         held = grant(self)
-        if held is None or held.open or self.holds():
+        if held is None or held.open or self.holds(server):
             return False
         local = is_local(self)
         if sandbox in _SANDBOXED:
             return held_outside(held, sandbox, local=local)
         return not local or sys.platform in ("darwin", "linux")
 
-    def confines(self) -> bool:
+    def confines(self, server: _AppServer | None = None) -> bool:
         """Whether Codex's own sandbox is all that holds what this agent is held to.
 
         Where it holds it natively (:meth:`holds`), and where the sandbox the agent wants is
         one no fence around Codex holds (:meth:`outside`). Then no wider sandbox will do, and
         nothing it asks to leave that sandbox for is granted (:meth:`grants`).
+
+        Args:
+          server: The server of what runs in it, as :meth:`holds` takes it.
         """
         return grant(self) is not None and not self.outside(
-            str(self.wants().get("sandbox"))
+            str(self.wants(server).get("sandbox")), server
         )
 
-    def grants(self) -> bool:
+    def grants(self, server: _AppServer | None = None) -> bool:
         """Whether what this agent asks for is granted, unless a hook refuses it.
 
         Where it is held to something, which holds what is granted -- but not where Codex's own
         sandbox is the only thing holding it (:meth:`confines`) and Humanize asked only because
         the requirements forbid `never`: there a yes is a command run outside everything that
-        holds it. A policy the config asks for is the flow's, whose hook decides.
+        holds it. A policy the config asks for is the flow's, whose hook decides, but on a server
+        that Codex's own sandbox holds (:meth:`holds`), which was told none.
+
+        Args:
+          server: The server that asks, as :meth:`holds` takes it.
         """
-        return grant(self) is not None and (self._asks() or not self.confines())
+        if grant(self) is None or self.holds(server):
+            return False
+        return self._asks() or not self.confines(server)
 
     def _argv(
-        self, offering: tuple[str, ...], route: accounted.Route | None = None
+        self,
+        offering: tuple[str, ...],
+        route: accounted.Route | None = None,
+        *,
+        alone: bool = False,
     ) -> list[str]:
         """The command that starts one more app server for this agent.
 
@@ -1852,6 +1882,7 @@ class CodexAgent(AgentBase):
             read by the caller so that the deciding and the starting see one list.
           route: Where the turns of a launch to be accounted go, None for one that is not
             (:attr:`counting`), read by the caller with the account it is started as.
+          alone: Whether Codex's own sandbox is to hold it (:meth:`holds`).
 
         Returns:
           The command, before whatever the agent's provider adds to it.
@@ -1910,7 +1941,7 @@ class CodexAgent(AgentBase):
             is_local(self)
             and _LANDLOCK not in dict(features)
             and (
-                (held is not None and not held.open and not self.holds())
+                (held is not None and not held.open and not alone)
                 or (sandboxed in _SANDBOXED and self._finds(_landlocked))
             )
         ):

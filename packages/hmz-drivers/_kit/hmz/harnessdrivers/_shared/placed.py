@@ -75,15 +75,22 @@ def is_there(agent: AgentBase) -> bool:
     return isinstance(machine, AnchoredConfig) and machine.anchor.native
 
 
-def trusts_own_sandbox(agent: AgentBase) -> bool:
-    """Whether `sandbox.native` names its CLI, and this machine runs that on work of its own."""
-    if not is_local(agent):
+def trusts_own_sandbox(agent: AgentBase, cli: str) -> bool:
+    """Whether `sandbox.native` names a CLI, and this machine runs it on work of its own.
+
+    As the settings are now: an owner says what they were as its session was opened, which is
+    not enough once the person has taken the name away, and is needed all the same, since that
+    owner starts none without a fence otherwise.
+
+    Args:
+      agent: The agent.
+      cli: What the settings call its CLI, which another package that drives it does not change.
+    """
+    if not is_local(agent) or (agent.runs is not None and not agent.runs.native):
         return False
-    if agent.runs is not None:
-        return agent.runs.native
     from hmz.coganchor.fence import natives
 
-    return agent.backend in natives()
+    return cli in natives()
 
 
 def refuses_gate(agent: AgentBase) -> None:

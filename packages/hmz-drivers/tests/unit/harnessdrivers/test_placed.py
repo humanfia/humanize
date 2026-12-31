@@ -45,6 +45,15 @@ def _held(permit: Permit | None, fence: Fence | None = None) -> Any:
     return cast("Any", SimpleNamespace(permit=permit, config=config))
 
 
+def _names(monkeypatch: pytest.MonkeyPatch, *harnesses: str) -> None:
+    """Has the settings of this machine name those in `sandbox.native`."""
+
+    def named() -> frozenset[str]:
+        return frozenset(harnesses)
+
+    monkeypatch.setattr("hmz.coganchor.fence.natives", named)
+
+
 def _permit(
     *rules: tuple[str, str], online: bool = True, fenced: bool = True
 ) -> Permit:
@@ -144,19 +153,23 @@ def test_what_holds_a_cli_to_nothing_writes() -> None:
     ],
 )
 def test_the_own_sandbox_of_a_cli_is_trusted_for_work_of_this_machine_alone(
-    where: str, afar: bool, local: bool, there: bool
+    where: str, afar: bool, local: bool, there: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """And where the settings said so as the session was opened, and say so still."""
     for native in (False, True):
-        runs = SimpleNamespace(where=where, native=native)
-        agent = cast("Any", SimpleNamespace(runs=runs, works_afar=afar))
-        assert (is_local(agent), is_there(agent)) == (local, there)
-        assert trusts_own_sandbox(agent) is (local and native)
+        for named in ((), ("codex",)):
+            _names(monkeypatch, *named)
+            runs = SimpleNamespace(where=where, native=native)
+            agent = cast("Any", SimpleNamespace(runs=runs, works_afar=afar))
+            assert (is_local(agent), is_there(agent)) == (local, there)
+            trusted = trusts_own_sandbox(agent, "codex")
+            assert trusted is (local and native and bool(named))
 
 
 @pytest.mark.parametrize("native", [False, True])
 @pytest.mark.parametrize("up", [False, True])
 def test_where_a_cli_its_driver_starts_works_is_said_before_its_machine_is_up(
-    up: bool, native: bool
+    up: bool, native: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     anchor = AnchorConfig(target="ssh://box", workspace="/w", native=native)
     agent = cast(
@@ -169,26 +182,24 @@ def test_where_a_cli_its_driver_starts_works_is_said_before_its_machine_is_up(
         ),
     )
     assert (is_local(agent), is_there(agent)) == (False, native)
-    assert not trusts_own_sandbox(agent)
+    _names(monkeypatch, "codex")
+    assert not trusts_own_sandbox(agent, "codex")
 
 
-def test_a_cli_its_driver_starts_has_its_sandbox_trusted_by_the_settings(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("backend", ["codex", "mycodex"])
+@pytest.mark.parametrize("starts", [False, True])
+def test_a_sandbox_is_trusted_by_the_name_of_its_cli_and_not_by_a_driver_s_own(
+    monkeypatch: pytest.MonkeyPatch, backend: str, *, starts: bool
 ) -> None:
-    def named() -> frozenset[str]:
-        return frozenset({"codex"})
-
-    monkeypatch.setattr("hmz.coganchor.fence.natives", named)
-    config = SimpleNamespace(machine=None)
-
-    def agent(backend: str) -> Any:
-        said = {"runs": None, "backend": backend, "config": config, "_anchor": None}
-        return cast("Any", SimpleNamespace(**said))
-
-    assert trusts_own_sandbox(agent("codex"))
-    assert not trusts_own_sandbox(agent("claude"))
-    assert is_local(agent("codex"))
-    assert not is_there(agent("codex"))
+    """A copy of a package is no name of its own for it: the settings have the one."""
+    runs = None if starts else SimpleNamespace(where="here", native=True)
+    said = {"runs": runs, "backend": backend, "works_afar": False, "_anchor": None}
+    agent = cast("Any", SimpleNamespace(**said, config=SimpleNamespace(machine=None)))
+    assert is_local(agent)
+    assert not is_there(agent)
+    for named, trusted in (("codex", True), ("mycodex", False), ("claude", False)):
+        _names(monkeypatch, named)
+        assert trusts_own_sandbox(agent, "codex") is trusted
 
 
 #: What stands for whether it is open, writes, writes outward and is said in full by its roots.

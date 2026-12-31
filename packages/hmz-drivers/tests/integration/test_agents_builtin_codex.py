@@ -118,6 +118,8 @@ def _held(
     Or, for None, one driven by hand. `native` is what the machine's settings say of it.
     """
     agent = _agent(**given)
+    if native:
+        setting("sandbox", "native", value=["codex"])
     if local is not None:
         agent.owned = Scripted(at / agent.id, at / "home").session(
             at,

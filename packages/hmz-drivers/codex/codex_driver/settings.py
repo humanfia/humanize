@@ -17,7 +17,6 @@ from __future__ import annotations
 import collections
 import functools
 import json
-import os
 import re
 import subprocess
 import sys
@@ -256,25 +255,26 @@ def held_outside(grant: Grant, sandbox: object, *, local: bool) -> bool:
     return not grant.outward
 
 
-def held_policy(grant: Grant, cwd: str) -> dict[str, Any]:
+def held_policy(grant: Grant, cwd: str, tmpdir: str) -> dict[str, Any]:
     """The `sandboxPolicy` a turn is sent where Codex's own sandbox holds its permission.
 
     Read-only where the permission does not let the directory it works in be written, the
     network as the permission has it; else `workspaceWrite`, whose roots are what the permission
     writes but for the devices and `/proc`, which a sandbox Codex makes already lets a command
-    use, and which leaves out `/tmp` and `$TMPDIR` where the permission does. Reading is
-    everything, which is all Codex's sandbox can say of it.
+    use, and which leaves out `/tmp` where the permission does, and `$TMPDIR` but where that is
+    itself one of those roots: Codex would write whatever its server's names, which a flow may
+    have set. Reading is everything, which is all Codex's sandbox can say of it.
 
     Args:
       grant: What the agent is held to, which its roots say in full.
       cwd: Where the session works.
+      tmpdir: The `TMPDIR` its server was started with, "" for none.
 
     Returns:
       The policy.
     """
     if not grant.may_write(cwd):
         return {"type": "readOnly", "networkAccess": grant.online}
-    tmpdir = os.environ.get("TMPDIR", "")
     return {
         "type": "workspaceWrite",
         "writableRoots": [
@@ -286,7 +286,7 @@ def held_policy(grant: Grant, cwd: str) -> dict[str, Any]:
         ],
         "networkAccess": grant.online,
         "excludeSlashTmp": not grant.may_write("/tmp"),  # noqa: S108
-        "excludeTmpdirEnvVar": not (tmpdir.startswith("/") and grant.may_write(tmpdir)),
+        "excludeTmpdirEnvVar": tmpdir not in grant.roots,
     }
 
 

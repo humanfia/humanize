@@ -246,6 +246,8 @@ class _AppServer:
         self.knows: _Knows = ("", (), (), None, (), (), False, None)
         #: The virtual home it was started in, dropped once it is down.
         self.home = home
+        #: The directory for what is temporary that it was started with, "" for none.
+        self.tmpdir = (env or os.environ).get("TMPDIR", "")
         #: Whose turns run here, so that what is teed can be what nobody is watching. Held
         #: weakly: the agent holds the server, and the finalizer that takes the server down is
         #: the agent's -- so a server holding its agent back would be an agent nothing could
@@ -349,6 +351,11 @@ class _AppServer:
         # Read from a thread of its own, so that a turn can wait on the server for a while
         # rather than only for as long as it takes.
         threading.Thread(target=self._pump, daemon=True).start()
+
+    @property
+    def native(self) -> bool:
+        """Whether it was started with no fence, Codex's own sandbox holding what runs on it."""
+        return self.knows[6]
 
     def initialize(self, *, forgets: bool = False) -> None:
         """Introduces this flow to the server, taking it down where it is not introduced to.
@@ -2067,7 +2074,9 @@ class _AppServer:
         # A hook's no, or an agent with no fence -- and where there are no agents left to
         # ask, the grant is unreadable too, which is a request nothing here is driving and so
         # one more thing not to grant.
-        granted = bool(self._agents) and cast("CodexAgent", self._agents[0]).grants()
+        granted = bool(self._agents) and cast("CodexAgent", self._agents[0]).grants(
+            self
+        )
         refused = not granted or (asking is not None and asking.refused)
         if message["method"] == _APPROVALS[2]:
             answer: dict[str, Any] = (
