@@ -31,7 +31,7 @@ filesystem:
     # [ssh] and the files they include; never an identity file:
     - ${HOME}/.ssh/config
     - "{rpc:source}"
-    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # [ssh, docker, swarm, slurm, apple-container] saved ssh machines and ssh_reuse
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # [ssh, docker, swarm] saved ssh machines and ssh_reuse
     # [docker, swarm] the `ssh` that docker reaches an ssh:// endpoint by:
     - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/ssh
     - ${TMPDIR}/hmz-{uid}/docker-ssh/*/ssh
