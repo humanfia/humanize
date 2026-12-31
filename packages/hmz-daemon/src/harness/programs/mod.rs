@@ -26,9 +26,10 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use tokio::sync::{OnceCell, watch};
 
-use super::process::{dumps, read};
+use super::process::{READING, dumps, read};
 use crate::coganchor::failure::{errno, is_gone};
 use crate::coganchor::homes::Home as Kept;
+use crate::coganchor::running::Running;
 use crate::coganchor::turns::Turn;
 use crate::lifecycle::logs;
 use crate::seam::Failure;
@@ -110,6 +111,8 @@ impl Tasks {
 pub(super) struct Programs {
     me: Weak<Self>,
     controller: Option<Arc<dyn Controller>>,
+    /// Whether its programs are of this machine, as all are that are of no session.
+    here: bool,
     blobs: Arc<Blobs>,
     /// Whether the driver has its owner start its CLIs, once it said hello.
     starts: watch::Sender<Option<bool>>,
@@ -174,6 +177,20 @@ fn named(account: Option<&Option<Account>>) -> Result<Option<&Account>, Fault> {
     })
 }
 
+/// Why a program that never ran did not, as whoever was to start it wrote.
+async fn last_said(running: &Running) -> String {
+    let mut said = Vec::new();
+    let reads = async {
+        while let Some((_, more)) = running.read().await {
+            said.extend(more);
+        }
+    };
+    let _ = tokio::time::timeout(CLOSING, reads).await;
+    said.truncate(4096);
+    let said = String::from_utf8_lossy(&said);
+    format!("The program could not be started: {}", said.trim())
+}
+
 /// Refuses what names a session.
 fn sessionless(session: Option<&String>) -> Result<(), Fault> {
     let why = "This Humanize starts no program and opens no home of a session yet.";
@@ -182,9 +199,19 @@ fn sessionless(session: Option<&String>) -> Result<(), Fault> {
 
 impl Programs {
     pub fn new(controller: Option<Arc<dyn Controller>>, blobs: Arc<Blobs>) -> Arc<Self> {
+        Self::of(controller, true, blobs)
+    }
+
+    #[cfg(test)]
+    pub fn elsewhere(controller: Arc<dyn Controller>, blobs: Arc<Blobs>) -> Arc<Self> {
+        Self::of(Some(controller), false, blobs)
+    }
+
+    fn of(controller: Option<Arc<dyn Controller>>, here: bool, blobs: Arc<Blobs>) -> Arc<Self> {
         Arc::new_cyclic(|me| Self {
             me: me.clone(),
             controller,
+            here,
             blobs,
             starts: watch::Sender::new(None),
             session: OnceCell::new(),
@@ -272,7 +299,9 @@ impl Programs {
                 let answering = async {
                     match does.as_str() {
                         method::HOME_OPEN => {
-                            let opened = me.opens(read(params)?, &call.peer).await?;
+                            let asked = read(params)?;
+                            me.blobs.room(READING).await?;
+                            let opened = me.opens(asked, &call.peer).await?;
                             Ok(me.fits(method::HOME_OPEN, json!(opened)))
                         }
                         method::HOME_WRITE => me.writes(read(params)?).await,
@@ -318,6 +347,14 @@ impl Programs {
         let room = longest::DRIVER - super::process::AROUND;
         self.blobs.fit(&mut answer, shape, room, dumps);
         answer
+    }
+
+    /// Waits until the driver has let go of enough it was answered for one more long answer.
+    async fn room(&self, call: &Call) -> Result<(), Fault> {
+        tokio::select! {
+            there = self.blobs.room(READING) => there,
+            () = call.cancelled.cancelled() => Err(Fault::cancelled()),
+        }
     }
 
     /// A program by its id: of one whose end was told, only what became of it is still asked.
@@ -415,6 +452,10 @@ impl Programs {
         let turn = Turn::start(self.session().await?, taking).await;
         let turn = turn.map_err(unstarted)?;
         let (running, pid) = (turn.running, turn.pid);
+        if self.here && pid.is_none() {
+            // What it is started in could not be made, which is said in its place.
+            return Err(ErrorKind::HarnessUnrecoverable.fault(last_said(&running).await));
+        }
         let tasks = self.tasks.clone();
         let program = Arc::new(Program::new(id, running, pid, &mark, tasks));
         if let Some(home) = home {
@@ -463,6 +504,7 @@ impl Programs {
         let input = STANDARD.decode(asked.stdin.take().unwrap_or_default());
         let input = input.map_err(|why| ErrorKind::InvalidParams.fault(why.to_string()))?;
         let within = asked.timeout_ms.map(Duration::from_millis);
+        self.room(call).await?;
         let begins = self.begins(asked.into(), &call.peer);
         let (program, _) = tokio::select! {
             begun = begins => begun?,
@@ -495,13 +537,9 @@ impl Programs {
         })
     }
 
-    async fn writes(&self, mut asked: HomeWriteParams) -> Result<Value, Fault> {
+    async fn writes(&self, asked: HomeWriteParams) -> Result<Value, Fault> {
         let home = self.home(&asked.home)?;
-        let makes = asked.makes.take().unwrap_or_default();
-        home.writes(asked)?;
-        if !makes.is_empty() {
-            blocks(move || home.makes(&makes)).await?;
-        }
+        blocks(move || home.writes(asked)).await?;
         Ok(json!({}))
     }
 

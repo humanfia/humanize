@@ -296,6 +296,9 @@ impl Program {
             return self.ended().await;
         }
         let mut asked = std::collections::HashSet::new();
+        // One that is just becoming another program is not to be told from anybody's: there are
+        // none left only once there were none twice.
+        let mut none = 0;
         loop {
             let kills = over(*due.borrow_and_update());
             let mut before = std::mem::take(&mut asked);
@@ -316,7 +319,8 @@ impl Program {
                 .await
                 .ok_or("its processes cannot be looked at")?;
             asked = before;
-            if left == 0 {
+            none = if left == 0 { none + 1 } else { 0 };
+            if none == 2 {
                 break;
             }
             let late = due

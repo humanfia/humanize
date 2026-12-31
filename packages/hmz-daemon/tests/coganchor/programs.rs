@@ -364,6 +364,25 @@ async fn req_hrndrv_058_a_program_that_is_stopped_ends_by_itself_where_it_does()
     driver.ends().await;
 }
 
+/// REQ-HRNDRV-058: what a program starts just as it is told to end is ended as well.
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread")]
+async fn req_hrndrv_058_what_is_started_as_a_program_ends_is_stopped_too() {
+    let driver = Driver::new().await;
+    for number in 0..10 {
+        let helper = format!("5{number}.{}", std::process::id());
+        let does = format!(
+            "trap 'setsid sleep {helper} & exit 0' TERM; echo $$; while :; do sleep 0.01; done"
+        );
+        let (id, _) = driver.starts(&does).await;
+        driver.numbers(&id, 1).await;
+        driver.does("process.stop", json!({"process": id})).await;
+        let left = processes::those_of(&helper);
+        assert!(left.is_empty(), "{left:?}");
+    }
+    driver.ends().await;
+}
+
 /// A program is seen with all it started, a signal goes to it, to all of them or to those named.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_program_is_looked_at_and_signalled() {
@@ -459,6 +478,14 @@ async fn a_program_is_started_as_it_is_asked_and_as_its_account_has_it() {
     let own = json!({"account": null, "argv": ["/bin/sh", "-c", does]});
     let said = driver.does("process.run", own).await;
     assert_eq!(decoded(&said["out"]), "  hears\n");
+
+    // What is relative in its PATH is so to where it is started.
+    crate::common::pythons::script(&Path::new(&work).join("bin/acme"), "echo here");
+    let near = json!({
+        "account": null, "argv": ["acme"], "cwd": work, "env": {"PATH": "bin:/usr/bin:/bin"},
+    });
+    let said = driver.does("process.run", near).await;
+    assert_eq!(decoded(&said["out"]), "here\n");
 
     let missing = json!({"account": null, "argv": ["/nonexistent/program"]});
     let refused = driver.asks("process.run", missing).await.unwrap_err();
@@ -591,6 +618,90 @@ async fn a_bare_home_holds_only_what_is_put_there() {
     let at = said["at"].as_str().unwrap();
     let does = format!("cd '{at}'; ls -A; cat tools; echo; cat \"$ACME_HOME/config.toml\"");
     assert_eq!(driver.runs_in(&home, &does).await, "tools\nt\nmine");
+    driver.does("home.close", json!({"home": home})).await;
+    driver.ends().await;
+}
+
+/// One beside something put in a directory the user has as well: that directory holds that alone,
+/// and nothing of what is made there comes to the user but where the driver says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bare_home_holds_nothing_of_the_users_beneath_either() {
+    let driver = Driver::new().await;
+    let skill = driver.writes("skills/a/SKILL.md", "a");
+    driver.writes("sessions/old", "old");
+    driver.writes("plugins/p", "p");
+    driver.writes("plugins/[q]", "q");
+    let (home, said) = driver.opens(json!({"bare": true})).await;
+    let writes = json!({
+        "home": home, "files": [{"path": "skills/tool/SKILL.md", "text": "t"}],
+        "own": [{"path": "sessions", "back": true}], "copies": [{"path": "plugins/p"}],
+    });
+    driver.does("home.write", writes).await;
+    let at = said["at"].as_str().unwrap();
+    let does = format!(
+        "cd '{at}'; find . -type f -o -type l | sort; echo n > skills/new; echo n > sessions/new"
+    );
+    assert_eq!(
+        driver.runs_in(&home, &does).await,
+        "./plugins/p\n./skills/tool/SKILL.md\n"
+    );
+    driver.does("home.close", json!({"home": home})).await;
+    assert_eq!(read(skill), "a");
+    assert!(!driver.user.join("skills/new").exists());
+    assert_eq!(read(driver.user.join("sessions/new")), "n\n");
+    driver.ends().await;
+}
+
+/// REQ-HRNDRV-053: what `without` names is absent wherever its glob leads, whatever else is said of
+/// what is beside it; what `less` leaves out of the files copied is the user's as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn req_hrndrv_053_what_a_glob_leaves_out_is_left_out() {
+    let driver = Driver::new().await;
+    for name in [
+        "agents/cache",
+        "plugins/cache",
+        "log1/secret",
+        "logs/secret",
+    ] {
+        driver.writes(name, "x");
+        driver.writes(&format!("{}/kept", name.split('/').next().unwrap()), "x");
+    }
+    driver.writes("one.json", "one");
+    let auth = driver.writes("auth.json", "old");
+    let without = json!({"without": ["*/cache", "log[0-9]/secret"]});
+    let (home, _) = driver.opens(without).await;
+    let writes = json!({
+        "home": home, "own": [{"path": "plugins"}],
+        "copies": [{"path": "agents"}, {"path": "*.json", "less": ["auth.json"]}],
+    });
+    driver.does("home.write", writes).await;
+    let does = "cd \"$ACME_HOME\"; ls -d */*; echo new > auth.json; echo new > one.json";
+    assert_eq!(
+        driver.runs_in(&home, does).await,
+        "agents/kept\nlog1/kept\nlogs/kept\nlogs/secret\nplugins/kept\n"
+    );
+    driver.does("home.close", json!({"home": home})).await;
+    assert_eq!(read(auth), "new\n");
+    assert_eq!(read(driver.user.join("one.json")), "one");
+    driver.ends().await;
+}
+
+/// A program whose home cannot be made never ran, which is not told as an end of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_whose_home_cannot_be_made_was_not_started() {
+    let driver = Driver::new().await;
+    driver.writes("plugins", "no directory");
+    let (home, _) = driver.opens(json!({})).await;
+    let own = json!({"home": home, "own": [{"path": "plugins"}]});
+    driver.does("home.write", own).await;
+    for method in ["process.start", "process.run"] {
+        let mut params = driver.shell("echo ran");
+        params["home"] = home.clone();
+        let refused = driver.asks(method, params).await.unwrap_err();
+        assert!(refused.starts_with("HarnessUnrecoverable"), "{refused}");
+        assert!(refused.contains("plugins"), "{refused}");
+    }
+    assert!(driver.told.lock().unwrap().exited.is_empty());
     driver.does("home.close", json!({"home": home})).await;
     driver.ends().await;
 }

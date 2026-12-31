@@ -44,9 +44,10 @@ impl Tree {
             if self.known.contains(&whom) || self.others.contains(&whom) {
                 continue;
             }
-            if marks(one.pid, &self.mark) || self.is_in_its_group(one.pid) {
+            let marked = marks(one.pid, &self.mark);
+            if marked == Some(true) || self.is_in_its_group(one.pid) {
                 self.known.insert(whom);
-            } else {
+            } else if marked.is_some() {
                 self.others.insert(whom);
             }
         }
@@ -108,7 +109,7 @@ pub(super) fn swept(mark: &str) -> usize {
     let all = table
         .running()
         .into_iter()
-        .filter(|one| marks(one.pid, mark));
+        .filter(|one| marks(one.pid, mark) == Some(true));
     let all: Vec<_> = all.collect();
     let runs = |one: &Running| table.about(one).is_some_and(|about| !about.ended);
     let all: Vec<_> = all.into_iter().filter(runs).collect();
@@ -117,16 +118,22 @@ pub(super) fn swept(mark: &str) -> usize {
     all.len()
 }
 
-/// Whether the environment a process was started with holds a mark. Only Linux says it.
+/// Whether the environment a process was started with holds a mark, or None where that is not to be
+/// told: one that is just becoming another program shows none. Only Linux says it.
 #[cfg(target_os = "linux")]
-fn marks(pid: i32, mark: &str) -> bool {
-    let held = std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
+fn marks(pid: i32, mark: &str) -> Option<bool> {
+    let held = match std::fs::read(format!("/proc/{pid}/environ")) {
+        Ok(held) if held.is_empty() => return None,
+        Ok(held) => held,
+        // Another user's, which it was started as, or became by a program that makes it so.
+        Err(why) => return (why.kind() == std::io::ErrorKind::PermissionDenied).then_some(false),
+    };
     let mark = format!("{}={mark}", super::MARK);
     let mut held = held.split(|one| *one == 0);
-    held.any(|one| one.starts_with(mark.as_bytes()))
+    Some(held.any(|one| one.starts_with(mark.as_bytes())))
 }
 
 #[cfg(not(target_os = "linux"))]
-fn marks(_: i32, _: &str) -> bool {
-    false
+fn marks(_: i32, _: &str) -> Option<bool> {
+    Some(false)
 }

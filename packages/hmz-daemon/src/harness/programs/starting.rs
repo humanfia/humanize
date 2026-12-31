@@ -192,8 +192,15 @@ fn found(command: &str, cwd: &Path, path: Option<&String>) -> Result<PathBuf, Fa
         true => cwd.join(command).to_string_lossy().into_owned(),
         false => command.to_owned(),
     };
-    let path = path.map_or("", String::as_str);
-    program_on(&at, OsStr::new(path)).ok_or_else(|| {
+    // What is relative there, or empty, is so to where the program is started.
+    let named = path.filter(|_| !command.contains('/')).into_iter();
+    let mut named = named.flat_map(|path| std::env::split_paths(path).collect::<Vec<_>>());
+    let nowhere = OsStr::new("");
+    let found = named.find_map(|one| {
+        let at = cwd.join(one).join(command);
+        program_on(at.to_str()?, nowhere)
+    });
+    found.or_else(|| program_on(&at, nowhere)).ok_or_else(|| {
         let why = format!("{command} is not installed on this machine.");
         ErrorKind::HarnessNotInstalled.fault(why)
     })

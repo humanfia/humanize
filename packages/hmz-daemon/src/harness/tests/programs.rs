@@ -135,7 +135,7 @@ impl Pair {
         script: impl Fn(&Asks) -> Does + Send + Sync + 'static,
     ) -> Self {
         let far = FakeController::new(script);
-        let owning = Arc::new(Owning::new(Some(far.clone())));
+        let owning = Arc::new(Owning::elsewhere(far.clone()));
         let got = Arc::<Mutex<Got>>::default();
         let driver = Driver {
             takes,
@@ -587,6 +587,10 @@ async fn req_hrndrv_053_a_home_is_built_of_what_was_said_of_it() {
         let refused = pair.asks("home.write", odd).await;
         assert_eq!(refused.unwrap_err(), "InvalidParams", "{key} {path}");
     }
+    // Nothing of what is refused is taken.
+    let odd = json!({"home": home, "own": [{"path": "plugins"}], "makes": ["../x"]});
+    let refused = pair.asks("home.write", odd).await;
+    assert_eq!(refused.unwrap_err(), "InvalidParams");
     let mut asked = program();
     asked["home"] = home.clone();
     let id = pair.asks("process.start", asked.clone()).await.unwrap();

@@ -34,7 +34,7 @@ use crate::session::lock;
 /// that it has yet to read and close before it is refused another tool.
 const KEPT: u64 = 1 << 30;
 /// How long a driver that has that much to read is waited for while it reads none of it.
-const READING: Duration = Duration::from_secs(30);
+pub(super) const READING: Duration = Duration::from_secs(30);
 /// What a message holds beside its params, at most.
 pub(super) const AROUND: usize = 1024;
 /// How long a process is given to say hello.
@@ -91,6 +91,14 @@ impl Owning {
             blobs,
             routes: Arc::default(),
         }
+    }
+
+    /// The same, its programs being of another machine, whose processes are not to be seen here.
+    #[cfg(test)]
+    pub(crate) fn elsewhere(controller: Arc<dyn Controller>) -> Self {
+        let mut owning = Self::new(Some(controller.clone()));
+        owning.programs = Programs::elsewhere(controller, owning.blobs.clone());
+        owning
     }
 
     /// Takes in what a driver answered as it was said hello to.

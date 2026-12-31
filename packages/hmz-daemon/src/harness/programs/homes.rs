@@ -150,6 +150,45 @@ fn overlap(one: &str, other: &str) -> bool {
     alike(one, other) || alike(other, one)
 }
 
+/// The directory a path is in, "" for the home itself, and its name there.
+fn parted(path: &str) -> (&str, &str) {
+    path.rsplit_once('/').unwrap_or(("", path))
+}
+
+/// What is in a home that a path with globs names.
+fn expanded(home: &Path, path: &str) -> Vec<String> {
+    let mut found = vec![String::new()];
+    for glob in path.split('/') {
+        let below = |at: String| {
+            let names: Vec<String> = match has_glob(glob) {
+                false => vec![glob.to_owned()],
+                true => std::fs::read_dir(home.join(&at))
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|one| one.ok()?.file_name().into_string().ok())
+                    .filter(|name| one_globbed(name, glob))
+                    .collect(),
+            };
+            names.into_iter().map(move |name| match at.as_str() {
+                "" => name,
+                at => format!("{at}/{name}"),
+            })
+        };
+        found = found.into_iter().flat_map(below).collect();
+    }
+    found.retain(|one| home.join(one).symlink_metadata().is_ok());
+    found
+}
+
+/// A name as the glob that names it alone.
+fn literally(name: &str) -> String {
+    let of = |one: char| match one {
+        '*' | '?' | '[' => format!("[{one}]"),
+        one => one.to_string(),
+    };
+    name.chars().map(of).collect()
+}
+
 /// The directories a path is in, the outermost first.
 fn above(path: &str) -> impl Iterator<Item = &str> {
     path.match_indices('/').map(|(end, _)| &path[..end])
@@ -293,18 +332,38 @@ impl Home {
         lock(&self.state).user = User::Nobody;
     }
 
-    /// Says what else is in it. Nothing of it is taken where some of it cannot be.
-    pub fn writes(&self, asked: HomeWriteParams) -> Result<(), Fault> {
+    /// Makes what is to be there in the user's home, and says what else is in this one. Nothing of
+    /// it is taken where some of it cannot be.
+    pub fn writes(&self, mut asked: HomeWriteParams) -> Result<(), Fault> {
+        let makes = asked.makes.take().unwrap_or_default();
+        makes.iter().try_for_each(|one| within(one))?;
+        // Made without anybody waiting for it at the lock, so what else is said is looked at again.
+        self.says(&asked, &mut lock(&self.state))?;
+        self.makes(&makes)?;
         let mut state = lock(&self.state);
+        self.says(&asked, &mut state)?;
+        let said = &mut state.said;
+        for HomeOwn { path, back } in asked.own.into_iter().flatten() {
+            said.own.insert(path, back == Some(true));
+        }
+        for HomeCopy { path, less } in asked.copies.into_iter().flatten() {
+            said.copies.insert(path, less.unwrap_or_default());
+        }
+        for one in asked.files.into_iter().flatten() {
+            said.files.insert(one.path, one.text);
+        }
+        Ok(())
+    }
+
+    /// Checks what else is said to be in it, beside all that was.
+    fn says(&self, asked: &HomeWriteParams, state: &mut State) -> Result<(), Fault> {
         if state.built || !matches!(state.user, User::Nobody) {
             let why = format!("The program of the home {} was started.", self.id);
             return Err(ErrorKind::Conflict.fault(why));
         }
-        let (own, copies) = (
-            asked.own.unwrap_or_default(),
-            asked.copies.unwrap_or_default(),
-        );
-        let files = asked.files.unwrap_or_default();
+        let own = asked.own.as_deref().unwrap_or_default();
+        let copies = asked.copies.as_deref().unwrap_or_default();
+        let files = asked.files.as_deref().unwrap_or_default();
         let named = own.iter().map(|one| &one.path);
         let named = named.chain(copies.iter().map(|one| &one.path));
         let named: Vec<_> = named.chain(files.iter().map(|one| &one.path)).collect();
@@ -343,22 +402,11 @@ impl Home {
                 return Err(wrong(format!("{path:?} is both in own and in files")));
             }
         }
-        let said = &mut state.said;
-        for HomeOwn { path, back } in own {
-            said.own.insert(path, back == Some(true));
-        }
-        for HomeCopy { path, less } in copies {
-            said.copies.insert(path, less.unwrap_or_default());
-        }
-        for one in files {
-            said.files.insert(one.path, one.text);
-        }
         Ok(())
     }
 
     /// Makes directories in the user's home, where they are not there.
-    pub fn makes(&self, all: &[String]) -> Result<(), Fault> {
-        all.iter().try_for_each(|one| within(one))?;
+    fn makes(&self, all: &[String]) -> Result<(), Fault> {
         let account = self.asked.account.as_ref().and_then(Option::as_ref);
         let given = account
             .and_then(|one| one.env.as_ref())
@@ -431,9 +479,21 @@ impl Home {
         let is_nested = |path: &String| path.contains('/') && !is_outside(path);
         let nested: Vec<_> = rewrites.extract_if(.., |one| is_nested(one)).collect();
         let owned = |path: &String| said.own.keys().any(|one| overlap(one, path));
-        let brought = said.copies.keys().cloned();
-        let copies = brought.chain(nested.into_iter().filter(|one| !owned(one)));
-        let copies: BTreeSet<String> = copies.collect();
+        let mut copies: BTreeSet<String> = nested.into_iter().filter(|one| !owned(one)).collect();
+        let mut private = without.clone();
+        for (path, less) in &said.copies {
+            // What is left out of a directory that is copied is not in it; one that is left out
+            // of those copied is the user's as before.
+            let is_beneath = |one: &&String| one.split('/').count() > path.split('/').count();
+            let (beneath, beside): (Vec<_>, Vec<_>) = less.iter().partition(is_beneath);
+            private.extend(beneath.into_iter().cloned());
+            let mut all = vec![path.clone()];
+            if has_glob(parted(path).0) || (has_glob(path) && !beside.is_empty()) {
+                all = expanded(real, path);
+            }
+            all.retain(|one| !beside.iter().any(|glob| globbed(one, glob)));
+            copies.extend(all);
+        }
         let sessions = if bare {
             Vec::new()
         } else {
@@ -448,33 +508,58 @@ impl Home {
         }
         let (kept, made): (Vec<_>, Vec<_>) = names.into_iter().partition(|one| has_glob(one));
 
-        let mut own = said.own.clone();
+        // The controller takes a path only in a directory it is told of by name.
+        let mut own = BTreeMap::new();
+        for (path, back) in &said.own {
+            let all = match has_glob(parted(path).0) {
+                true => expanded(real, path),
+                false => vec![path.clone()],
+            };
+            own.extend(all.into_iter().map(|one| (one, *back)));
+        }
         // What is in a directory the user's home has is only reached where that is the home's
         // own: all else in it leads to the user's as before, and what is new there goes there.
+        // Of a bare one, nothing of either is.
+        let alike = |one: &str, glob: &str| {
+            one.split('/').count() == glob.split('/').count() && globbed(one, glob)
+        };
+        let named: Vec<String> = own.keys().chain(&copies).cloned().collect();
         let mut opens = |path: &str, always: bool| {
             for dir in above(path) {
-                let mut brought = copies.iter().chain(&rewrites);
-                if brought.any(|one| globbed(dir, one)) {
-                    return;
-                }
-                let is_named = own.keys().any(|one| overlap(dir, one));
-                if !is_named && (always || has_glob(dir) || real.join(dir).is_dir()) {
-                    own.insert(dir.to_owned(), true);
+                let (all, always) = match has_glob(dir) {
+                    true => (expanded(real, dir), false),
+                    false => (vec![dir.to_owned()], always),
+                };
+                for dir in all {
+                    let mut brought = copies.iter().chain(&rewrites);
+                    let is_brought = brought.any(|one| globbed(&dir, one));
+                    let is_named = own.keys().any(|one| alike(&dir, one));
+                    if !is_brought && !is_named && (always || real.join(&dir).is_dir()) {
+                        own.insert(dir, !bare);
+                    }
                 }
             }
         };
-        for path in said.own.keys().chain(&copies) {
+        for path in &named {
             opens(path, true);
         }
         for path in said.files.keys().chain(&without) {
             opens(path, false);
         }
-        let mut private = without.clone();
         if bare {
             private.push("*".to_owned());
+            for dir in own.keys() {
+                let mut copied = copies.iter().map(|one| parted(one).0);
+                if !copied.any(|one| alike(one, dir)) {
+                    private.push(format!("{dir}/*"));
+                    continue;
+                }
+                // The controller copies nothing that is private.
+                let all = expanded(real, &format!("{dir}/*")).into_iter();
+                let rest = all.filter(|one| !copies.iter().any(|copy| alike(one, copy)));
+                private.extend(rest.map(|one| literally(&one)));
+            }
         }
-        let less = said.copies.values().flatten();
-        private.extend(less.filter(|one| one.contains('/')).cloned());
 
         let own: Vec<_> = own
             .into_iter()

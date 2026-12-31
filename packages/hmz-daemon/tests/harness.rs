@@ -209,10 +209,17 @@ fn a_session_of_a_driver_whose_owner_starts_its_cli_is_not_opened() {
     let pid = std::fs::read_to_string(at.join("pid")).unwrap();
     let pid = nix::unistd::Pid::from_raw(pid.parse().unwrap());
     let _ = nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGKILL);
+    let heard = std::fs::read_to_string(at.join("heard.jsonl")).unwrap_or_default();
+    let asked = heard.matches("\"agent.check\"").count();
     let mut chat = Chat::started(home, "echo hello");
     let ended = chat.until("end of the chat", |one| one["type"] == "ended");
     assert_eq!(ended["error"], "UnsupportedOperation", "{ended}");
     assert!(chat.heard("session.open").is_empty());
+    // Nor is it asked what this machine could put up, which is not its to say.
+    let mut checked = chat.heard("agent.check");
+    let since = checked.split_off(asked);
+    assert!(!since.is_empty());
+    assert!(since.iter().all(|one| one["probe"] == false), "{since:?}");
 }
 
 /// REQ-HRNDRV-015: a line the CLI takes none of during a turn is the next turn's, and said once.
