@@ -98,13 +98,25 @@ def served(under: Path) -> Generator[subprocess.Popen[str]]:
         text=True,
         start_new_session=True,
     )
+    assert serving.stderr is not None
+    said = serving.stderr
+
+    def answers() -> bool:
+        ended = serving.poll()
+        assert ended is None, f"hmz-daemon ended with {ended}: {said.read()}"
+        if where.held(where.at()).get("pid") != serving.pid:
+            return False
+        # It is written down before it listens, and before it has started: one interrupted until
+        # then ends with 130 (hmz-daemon(1)).
+        try:
+            client = local()
+        except (ConnectionRefusedError, FileNotFoundError):
+            return False
+        client.peer.close()
+        return True
+
     try:
-        assert until(
-            lambda: where.held(where.at()).get("pid") == serving.pid, seconds=30
-        )
-        # It is written down before it has started: one interrupted until then ends with 130
-        # (hmz-daemon(1)).
-        local().peer.close()
+        assert until(answers, seconds=30), "hmz-daemon runs, and answers nobody"
         yield serving
     finally:
         if serving.poll() is None:
