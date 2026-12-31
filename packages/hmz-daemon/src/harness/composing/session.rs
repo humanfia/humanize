@@ -14,6 +14,7 @@ use super::guard::Guard;
 use super::install::{Installed, Own, found};
 use super::paths::{entries, is_of_processes, is_there, made, reached, real};
 use super::rooms::Lodging;
+use super::serving::{Served, served};
 use super::wrapping::{Beside, Wrapped};
 use super::{Environment, Held, Made, Place};
 use crate::accounts::profile::{credentials, directory};
@@ -450,6 +451,17 @@ impl Composer {
             self.refuses(&what, &one.at, &brought)?;
         }
         Ok(())
+    }
+
+    /// What its CLI keeps of its conversations, which is answered from where its run keeps that,
+    /// where anything of this machine answers.
+    pub fn serves(&self) -> Result<Served, Fault> {
+        let (Some(home), Some(kept), true) = (&self.runs.home, &self.kept, self.runs.answers)
+        else {
+            return Ok(Served::default());
+        };
+        let refuses = |path: &str| self.refuses("sessions", path, &[]);
+        served(&self.profile, Path::new(home), kept, &refuses)
     }
 
     /// The same of all that a program is to have beside its permission.

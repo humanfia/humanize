@@ -175,7 +175,7 @@ fn parted(path: &str) -> (&str, &str) {
 }
 
 /// What is in a home that a path with globs names.
-fn expanded(home: &Path, path: &str) -> Vec<String> {
+pub(in crate::harness) fn expanded(home: &Path, path: &str) -> Vec<String> {
     let mut found = vec![String::new()];
     for glob in path.split('/') {
         let below = |at: String| {

@@ -112,19 +112,26 @@ impl Asked {
             env.insert(MARK.to_owned(), mark.to_owned());
         }
 
-        let wants = Wants {
+        let mut wants = Wants {
             needs: &self.needs,
             answered: &self.answered,
             installed: installed.as_ref(),
             native: self.native,
         };
         composer.judges(&wants, also)?;
+        let served = composer.serves()?;
+        let answered = [&*served.pairs, &*self.answered].concat();
+        wants.answered = &answered;
         if self.native && home.is_some() {
             composer.holds_home()?;
         }
         let fence = composer.draws(own, &wants, path.as_deref())?;
         if let Some(fence) = &fence {
-            reached(fence, &self.answered)?;
+            let named = answered.iter().map(|one| Path::new(&one.1));
+            reached(
+                fence,
+                named.chain(served.there.iter().map(PathBuf::as_path)),
+            )?;
         }
         let is_walled = is_here && fence.as_ref().is_some_and(|one| !one.is_open());
         let kind = match (&fence, composer.place) {
@@ -176,10 +183,13 @@ impl Asked {
 
 /// Refuses what is answered from where the program itself could not read: whoever answers it may
 /// be held to less than it is.
-fn reached(fence: &Fence, answered: &[(String, String)]) -> Result<(), Fault> {
-    for (_, from) in answered {
-        if !crate::harness::composing::session::reads(Some(fence), &real(Path::new(from))) {
-            let why = format!("answered names {from}, which the permission of the session keeps");
+fn reached<'a>(fence: &Fence, answered: impl Iterator<Item = &'a Path>) -> Result<(), Fault> {
+    for from in answered {
+        if !crate::harness::composing::session::reads(Some(fence), &real(from)) {
+            let why = format!(
+                "answered names {}, which the permission of the session keeps",
+                from.display()
+            );
             return Err(ErrorKind::HarnessSandboxed.fault(why));
         }
     }

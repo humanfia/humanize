@@ -61,6 +61,7 @@ use crate::wire::shape::Contract;
 use crate::wire::{Call, Fault, Peer};
 use attending::Attending;
 use held::Holding;
+pub(super) use homes::expanded;
 use homes::{Home, Use};
 use program::Program;
 use starting::Asked;

@@ -6,6 +6,7 @@
 //! - `install`, `hosts` and `grants` say what a CLI cannot run without, each by what its driver
 //!   says of it: its programs and its state, its model and its sign-in, its account's files;
 //! - `account` is whom it is signed in as, and `wrapping` says all of that to the controller;
+//! - `serving` has the files of its conversations be those of its run;
 //! - `paths` is where paths lead, which every judgement here is of.
 
 pub mod account;
@@ -17,6 +18,7 @@ mod hosts;
 pub mod install;
 pub mod paths;
 pub mod rooms;
+pub mod serving;
 pub mod session;
 #[cfg(test)]
 mod tests;
