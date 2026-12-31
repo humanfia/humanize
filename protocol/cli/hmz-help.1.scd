@@ -26,8 +26,8 @@ global options, and exit statuses. The groups, in order, are:
 - *Meta and launcher*: *help*, *version*, *doctor*, *update*
 - *Interactive frontends*: *tui*
 - *Domain resources*: *run*, *chat*, *workspace*, *env*, *notice*, *ai*, *flow*,
-  *driver*, *skill*, *backup*, *config*, *runtime*, *account*, *agent*,
-  *secret*, *remote*
+  *driver*, *skill*, *backup*, *config*, *machine*, *runtime*, *account*,
+  *agent*, *secret*, *remote*
 
 A group with no commands is omitted.
 

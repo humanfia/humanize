@@ -417,7 +417,11 @@ network:
   outbound:
     - tcp://{target:host}:{target:port}  # a tcp:// target, inside TLS-PSK
     - tcp://{client:address}:{client:port}  # an edge to another node, inside TLS-PSK
-    - stun://{node:stun}  # the built-in STUN servers and the servers of `ice_servers`
+    - stun://stun.l.google.com:19302  # built in, as the next three
+    - stun://stun1.l.google.com:19302
+    - stun://stun.cloudflare.com:3478
+    - stun://global.stun.twilio.com:3478
+    - stun://{node:stun}  # the servers of `ice_servers`
     - udp://{ice:candidate}:*  # the other side of an edge, over WebRTC
     - tcp://{client:host}:{client:port}  # a tunnel a client asks an anchor for
     - tcp://{fence:hosts}:*  # only what a fence permits, or the proxy that leads there
@@ -470,9 +474,9 @@ env:
     - NO_PROXY
     - REQUEST_METHOD  # where set, HTTP_PROXY is left aside
     - PWD  # a fenced program's, as bubblewrap is to name its working directory
-    # caches a fenced program may not write, moved to its scratch
+    # caches a fenced program may not write, moved to its scratch; npm_config_cache too, which this
+    # file has no form for
     - UV_CACHE_DIR
-    - NPM_CONFIG_CACHE
     - PIP_CACHE_DIR
     - GOCACHE
     - HMZ_CALLBACK  # the callback programs and the preload; a controller or node, to start without it
@@ -484,12 +488,12 @@ env:
   write:
     - TMPDIR  # on a fenced program: its scratch
     - PATH  # its own, without empty and relative entries; an agent's, `--path` put first
-    # on a fenced program: its scratch, the caches it may not write, and its fence's proxy
+    # on a fenced program: its scratch, the caches it may not write, npm_config_cache too, and its
+    # fence's proxy
     - TMP
     - TEMP
     - XDG_CACHE_HOME
     - UV_CACHE_DIR
-    - NPM_CONFIG_CACHE
     - PIP_CACHE_DIR
     - GOCACHE
     - HTTPS_PROXY

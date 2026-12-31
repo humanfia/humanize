@@ -834,7 +834,8 @@ and by *anchor --listen* and *cog --listen* as they stop listening.
 	*attach* modes.
 
 *HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
-	Outbound proxy settings respected when connecting to external endpoints.
+	The proxy that a fence with a list of hosts reaches them by. Nothing
+	else *coganchor* connects to goes through it.
 
 *SSLKEYLOGFILE*
 	The file the TLS secrets of each connection between machines are

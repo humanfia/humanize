@@ -133,7 +133,7 @@ export interface ReachOptions {
   client?: ClientInfo;
   state?: (state: ClientStateKind, detail: string) => void;
   handlers?: PeerHandlers;
-  /** Called when an `ssh` route finds no `hmz`; `gone` aborts if that route fails on its own. */
+  /** Called when an `ssh` route finds no program of Humanize; `gone` aborts if that route fails on its own. */
   asked?: (gone: AbortSignal) => Promise<boolean>;
   signal?: AbortSignal;
 }

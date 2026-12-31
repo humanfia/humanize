@@ -1,0 +1,1 @@
+../cli/hmz-tui.1.scd
