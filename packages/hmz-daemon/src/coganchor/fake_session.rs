@@ -21,14 +21,14 @@ use crate::session::lock;
 /// A session with one.
 pub struct FakeSession {
     far: Arc<FakeController>,
-    state: Mutex<State>,
+    state: Arc<Mutex<State>>,
 }
 
 impl FakeSession {
     pub(super) fn of(far: Arc<FakeController>) -> Self {
         Self {
             far,
-            state: Mutex::default(),
+            state: Arc::default(),
         }
     }
 
@@ -44,6 +44,8 @@ impl FakeSession {
             }
             state.gone.insert(name);
         }
+        let homes = state.homes.drain().map(|one| one.0);
+        state.gone.extend(homes);
         let mut answering = lock(&self.far.answering);
         for name in state.callbacks.drain() {
             answering.remove(&name);
@@ -61,8 +63,51 @@ struct State {
     running: HashMap<String, Going>,
     /// The callbacks handles opened here, and not closed.
     callbacks: HashSet<String>,
+    /// The virtual homes opened here, and not closed: where each is, and the turn started there
+    /// last.
+    homes: HashMap<String, (String, Option<String>)>,
     /// Every handle that went with a connection.
     gone: HashSet<String>,
+}
+
+impl State {
+    /// Fails where the turn started last in a home still runs.
+    fn is_free(&self, last: Option<&str>) -> Result<(), Failure> {
+        let turn = last.filter(|one| self.running.get(*one).is_some_and(|one| !one.ended));
+        turn.map_or(Ok(()), |turn| {
+            Err(Failure {
+                code: Some(409),
+                ..Failure::new("EnvError", format!("The turn {turn} still runs."))
+            })
+        })
+    }
+}
+
+/// Writes for a command one thing after the other, for as long as it is not held or ended.
+async fn writing(state: Arc<Mutex<State>>, name: String, all: Vec<(u8, Vec<u8>)>, code: i32) {
+    /// Does something of a command that is not held, or says that it is, or that it has ended.
+    fn does(state: &Mutex<State>, name: &str, does: impl FnOnce(&mut Going)) -> Option<bool> {
+        let mut state = lock(state);
+        let going = state.running.get_mut(name).filter(|one| !one.ended)?;
+        let free = !going.held;
+        if free {
+            does(going);
+        }
+        Some(free)
+    }
+    for (stream, data) in all {
+        tokio::task::yield_now().await;
+        loop {
+            match does(&state, &name, |going| going.writes(stream, &data)) {
+                Some(true) => break,
+                Some(false) => tokio::time::sleep(std::time::Duration::from_millis(1)).await,
+                None => return,
+            }
+        }
+    }
+    if let Some(going) = lock(&state).running.get_mut(&name) {
+        going.tells("exited", json!({ "exit_code": code }));
+    }
 }
 
 struct Going {
@@ -73,6 +118,11 @@ struct Going {
     waits: Vec<Told>,
     ended: bool,
     outlives: bool,
+    /// Whether it reads nothing of what it is typed.
+    deaf: bool,
+    /// Whether nothing of what it writes is told, nor its end, and what is not.
+    held: bool,
+    withheld: Vec<Told>,
 }
 
 impl Going {
@@ -84,6 +134,9 @@ impl Going {
             waits: Vec::new(),
             ended: false,
             outlives: false,
+            deaf: false,
+            held: false,
+            withheld: Vec::new(),
         }
     }
 
@@ -93,9 +146,29 @@ impl Going {
         }
         self.ended = does == "exited" || said["eof"] == true;
         let told = (format!("{}.{does}", self.prefix), said);
+        if self.held {
+            return self.withheld.push(told);
+        }
+        self.passes(told);
+        if self.ended {
+            self.to = None;
+        }
+    }
+
+    fn passes(&mut self, told: Told) {
         match &self.to {
             Some(to) => drop(to.send(told)),
             None => self.waits.push(told),
+        }
+    }
+
+    fn holds(&mut self, held: bool) {
+        self.held = held;
+        if held {
+            return;
+        }
+        for one in std::mem::take(&mut self.withheld) {
+            self.passes(one);
         }
         if self.ended {
             self.to = None;
@@ -168,6 +241,10 @@ impl FakeSession {
             tty: params["tty"] == true,
         };
         let mut going = Going::of(params, prefix);
+        let mut writes = None;
+        if let Some(at) = params["home"]["at"].as_str().filter(|_| prefix == "turns") {
+            self.enters(at)?;
+        }
         let held = prefix == "flows";
         if held {
             going.tells("fenced", json!({ "backend": "open" }));
@@ -179,6 +256,10 @@ impl FakeSession {
             }
             Does::Echoes => {}
             Does::Outlives => going.outlives = true,
+            Does::Writes(all, code) => {
+                going.deaf = true;
+                writes = Some((all, code));
+            }
             Does::Ends(code, stdout, stderr) => {
                 going.writes(1, &stdout);
                 going.writes(2, &stderr);
@@ -186,7 +267,19 @@ impl FakeSession {
             }
         }
         let name = self.far.names(kind);
-        lock(&self.state).running.insert(name.clone(), going);
+        {
+            let mut state = lock(&self.state);
+            state.running.insert(name.clone(), going);
+            let at = params["home"]["at"].as_str();
+            for (one, last) in state.homes.values_mut() {
+                if at == Some(one.as_str()) {
+                    *last = Some(name.clone());
+                }
+            }
+        }
+        if let Some((all, code)) = writes {
+            tokio::spawn(writing(self.state.clone(), name.clone(), all, code));
+        }
         let mut said = json!({ "sub": name, "machine_id": "far", "uid": 1000 });
         said[kind] = name.into();
         if held {
@@ -194,6 +287,17 @@ impl FakeSession {
             said["backend"] = "open".into();
         }
         Ok(said)
+    }
+
+    /// Fails where a turn cannot be started in the home that is there.
+    fn enters(&self, at: &str) -> Result<(), Failure> {
+        let state = lock(&self.state);
+        let held = state.homes.values().find(|one| one.0 == at);
+        let (_, last) = held.ok_or_else(|| Failure {
+            code: Some(404),
+            ..Failure::new("EnvError", format!("There is no home at {at}."))
+        })?;
+        state.is_free(last.as_deref())
     }
 
     /// Something done to what runs, by the last word of its method. One that has ended takes it
@@ -205,12 +309,14 @@ impl FakeSession {
         let going = going.ok_or_else(|| unknown(kind, name))?;
         let data = STANDARD.decode(text(params, "data")).unwrap_or_default();
         match does {
+            "stdin" if going.deaf => {}
             "stdin" => {
                 going.writes(1, &data);
                 if params["eof"] == true {
                     going.tells("exited", json!({ "exit_code": 0 }));
                 }
             }
+            "hold" => going.holds(params["held"] == true),
             "send" => {
                 let eof = params["eof"] == true;
                 going.tells("data", json!({ "data": text(params, "data"), "eof": eof }));
@@ -291,6 +397,20 @@ impl FakeSession {
                 lock(&self.far.answering).remove(handle);
                 Ok(json!({}))
             }
+            "homes.open" => {
+                let (home, at) = (self.far.names("home"), self.far.names("/homes/hmz"));
+                let mut state = lock(&self.state);
+                state.homes.insert(home.clone(), (at.clone(), None));
+                Ok(json!({ "home": home, "at": at }))
+            }
+            "homes.close" => {
+                let home = text(params, "home");
+                let mut state = lock(&self.state);
+                let held = state.homes.get(home).ok_or_else(|| unknown("home", home))?;
+                state.is_free(held.1.as_deref())?;
+                state.homes.remove(home);
+                Ok(json!({}))
+            }
             "sessions.migrate" => Ok(json!({ "files": 0 })),
             "flows.grant_scope" => Ok(json!({
                 "grant": self.far.names("grant"), "edge": "edge", "scope": "scope",
@@ -328,7 +448,12 @@ impl ControllerSession for FakeSession {
         if let Some(why) = failing.flatten() {
             return Err(why);
         }
-        self.carries(method, &params)
+        let answer = self.carries(method, &params);
+        let kept = lock(&self.far.keeping).get(method).cloned();
+        if let Some(kept) = kept {
+            kept.acquire().await.expect("never closed").forget();
+        }
+        answer
     }
 
     fn follow(&self, id: &str) -> mpsc::UnboundedReceiver<Told> {

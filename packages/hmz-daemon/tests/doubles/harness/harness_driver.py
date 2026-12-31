@@ -53,6 +53,8 @@ the model `absent` can be, but its CLI is not installed, as opening a session fi
 the model `unfenced` can be, but not held to its permission as a session is opened, nor any where a
 session is moved to a directory `unfenced`.
 
+Where a file `starts` is beside this one, it says that its owner starts its CLIs.
+
 Any other prompt is answered with itself. Every message heard is kept in `heard.jsonl` beside this
 file. A call the host of the real drivers refuses is refused alike, which is `host.py`'s to say. A
 conversation it has named is a file of its own where the run keeps its sessions, and only there can
@@ -466,7 +468,8 @@ def serve(number: object, method: str, params: dict) -> dict:
             return {"renamed": renamed}
         case "driver.hello":
             Path(__file__).with_name("pid").write_text(str(os.getpid()))
-            return {"protocol": "1"}
+            says = Path(__file__).with_name("starts").exists()
+            return {"protocol": "1"} | ({"starts": "owner"} if says else {})
         case "driver.prepare":
             return {}
         case "agent.check":

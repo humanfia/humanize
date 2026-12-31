@@ -220,7 +220,8 @@ async fn carries(
     // One process of each driver, whether for a turn or to say what it is: a session keeps it, and
     // between two epics it is let go of once nobody has used it for a while. One that said what it
     // is stays as long, as the first session of the epic it was asked for comes only after.
-    let drivers = Drivers::of(owner, Some(IDLE));
+    let drives = CogAnchorClient::of(places.clone(), Kind::Worker);
+    let drivers = Drivers::of(owner, Some(IDLE)).reaching(Arc::new(drives));
     // A slot of these has one epic, or none.
     let has_more = !["exec:", "chat:", "ai:"]
         .iter()

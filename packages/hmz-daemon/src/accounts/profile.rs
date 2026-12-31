@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
 
 use crate::wire::harness::{Accounting, Ask, DriverInfo, Profile, Way, Ways};
@@ -77,6 +77,17 @@ fn variables(profile: &Profile) -> BTreeSet<&str> {
     });
     let ambient = profile.ambient.iter().flatten().map(String::as_str);
     named.chain(ambient).collect()
+}
+
+/// What it is run without as an account of its own is given: every variable it reads one from, by
+/// each name that has, but those the account sets itself.
+pub fn hushes(profile: &Profile, given: &BTreeMap<String, String>) -> BTreeSet<String> {
+    let named = variables(profile).into_iter().flat_map(|name| {
+        let alike = ALIKE.iter().find(|all| all.contains(&name));
+        alike.map_or_else(|| vec![name], |all| all.to_vec())
+    });
+    let theirs = named.filter(|name| !given.contains_key(*name));
+    theirs.map(str::to_owned).collect()
 }
 
 /// The variables of an account under the names this CLI reads each by, or None where it does not
@@ -162,17 +173,29 @@ pub fn normal(at: &Path) -> PathBuf {
 
 /// The program of a command, on PATH or where installers put one, or None where it is not here.
 pub fn program(command: &str) -> Option<PathBuf> {
-    let runs = |at: &PathBuf| {
-        at.is_file() && nix::unistd::access(at, nix::unistd::AccessFlags::X_OK).is_ok()
-    };
+    program_on(command, &env::var_os("PATH").unwrap_or_default())
+}
+
+/// As [`program`], on this PATH.
+pub fn program_on(command: &str, path: &OsStr) -> Option<PathBuf> {
     if command.contains('/') {
-        return Some(PathBuf::from(command)).filter(runs);
+        return Some(PathBuf::from(command)).filter(|at| runs(at));
     }
-    let path = env::var_os("PATH").unwrap_or_default();
+    let mut within = env::split_paths(path).map(|one| one.join(command));
+    within.find(|at| runs(at)).or_else(|| installed(command))
+}
+
+/// The program of a command where installers put one, by its whole path, whatever PATH says.
+pub fn installed(command: &str) -> Option<PathBuf> {
     let local = home().join(".local/bin");
     let usual = ["/usr/local/bin", "/opt/homebrew/bin", "/usr/bin", "/bin"].map(PathBuf::from);
-    let within = env::split_paths(&path).chain([local]).chain(usual);
-    within.map(|one| one.join(command)).find(runs)
+    let all = std::iter::once(local).chain(usual);
+    let mut all = all.map(|one| one.join(command));
+    all.find(|at| at.is_absolute() && runs(at))
+}
+
+fn runs(at: &Path) -> bool {
+    at.is_file() && nix::unistd::access(at, nix::unistd::AccessFlags::X_OK).is_ok()
 }
 
 /// What is known of a CLI added by hand: the protocol it speaks, and nothing of its models,

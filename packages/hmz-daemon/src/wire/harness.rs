@@ -22,8 +22,11 @@ use crate::wire::fault::code;
 
 /// The wire this speaks: `protocol` of `driver.hello` and of its answer.
 pub const PROTOCOL: &str = "1";
-/// The most bytes of a blob one `blob.write` or `blob.read` carries.
+/// The most bytes of a blob one `blob.write` or `blob.read` carries, and of its input one
+/// `process.write`.
 pub const PIECE: u64 = 8_388_608;
+/// The most bytes one `process.output` carries.
+pub const OUTPUT: usize = 262_144;
 
 /// The names of the methods and the notifications.
 pub mod method {
@@ -48,11 +51,23 @@ pub mod method {
     pub const SESSION_CLOSE: &str = "session.close";
     pub const TURN_START: &str = "turn.start";
     pub const TURN_STEER: &str = "turn.steer";
+    pub const PROCESS_OUTPUT: &str = "process.output";
+    pub const PROCESS_EXITED: &str = "process.exited";
 
     // Driver to owner.
     pub const HOOK_INVOKE: &str = "hook.invoke";
     pub const TOOL_INVOKE: &str = "tool.invoke";
     pub const SESSION_RECORD: &str = "session.record";
+    pub const HOME_OPEN: &str = "home.open";
+    pub const HOME_WRITE: &str = "home.write";
+    pub const HOME_CLOSE: &str = "home.close";
+    pub const PROCESS_START: &str = "process.start";
+    pub const PROCESS_RUN: &str = "process.run";
+    pub const PROCESS_WRITE: &str = "process.write";
+    pub const PROCESS_SIGNAL: &str = "process.signal";
+    pub const PROCESS_STOP: &str = "process.stop";
+    pub const PROCESS_LOOK: &str = "process.look";
+    pub const WORK_READ: &str = "work.read";
     pub const BLOB_CREATE: &str = "blob.create";
     pub const BLOB_WRITE: &str = "blob.write";
     pub const BLOB_READ: &str = "blob.read";
@@ -93,12 +108,15 @@ fn nullable<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
 
 /// Reads an integer, which `4.0` is too.
 fn whole<'de, D: Deserializer<'de>, T: TryFrom<i128>>(from: D) -> Result<T, D::Error> {
-    let said = Number::deserialize(from)?;
+    integer(&Number::deserialize(from)?)
+}
+
+fn integer<E: serde::de::Error, T: TryFrom<i128>>(said: &Number) -> Result<T, E> {
     let float = || said.as_f64().filter(|float| float.fract() == 0.0);
     said.as_i128()
         .or_else(|| float().map(|float| float as i128))
         .and_then(|read| T::try_from(read).ok())
-        .ok_or_else(|| D::Error::custom(format!("{said} is no integer that is taken here")))
+        .ok_or_else(|| E::custom(format!("{said} is no integer that is taken here")))
 }
 
 /// [`whole`], of a member that may be absent but not null.
@@ -108,6 +126,26 @@ where
     T: TryFrom<i128>,
 {
     whole(from).map(Some)
+}
+
+/// A list of integers that may be absent but not null.
+fn some_wholes<'de, D, T>(from: D) -> Result<Option<Vec<T>>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: TryFrom<i128>,
+{
+    let said = Vec::<Number>::deserialize(from)?;
+    said.iter().map(integer).collect::<Result<_, _>>().map(Some)
+}
+
+/// [`whole`], of a member that may be null but not absent.
+fn nullable_whole<'de, D, T>(from: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: TryFrom<i128>,
+{
+    let said = Option::<Number>::deserialize(from)?;
+    said.map(|one| integer(&one)).transpose()
 }
 
 /// Gives nothing but an object, where serde would take an array of the members too.
@@ -208,6 +246,13 @@ objects! {
     Adoptable { log: absolute };
     TallyEntry { kinds: all_counted };
     Prediction {};
+    Runs {
+        kept: some(absolute),
+        given: some(absolute),
+        tools: |one: &Vec<String>| !one.is_empty(),
+        hook: |one: &Vec<String>| !one.is_empty(),
+    };
+    Needs { listen: some(each(|one: &i64| (1..=65_535).contains(one))) };
     DriverHelloParams {};
     DriverHelloResult {};
     InstallCheckParams { workspace: absolute };
@@ -254,6 +299,38 @@ objects! {
     };
     ToolInvokeResult {};
     SessionRecordParams { session_id: id, conversation: filled };
+    HomeOpenParams { session_id: some(id) };
+    HomeOpenResult { home: id };
+    HomeWriteParams { home: id };
+    HomeFile {};
+    HomeOwn {};
+    HomeCopy {};
+    HomeCloseParams { home: id };
+    ProcessStartParams {
+        session_id: some(id),
+        argv: |one: &Vec<String>| !one.is_empty(),
+        home: some(id),
+    };
+    ProcessStartResult { process: id };
+    ProcessRunParams {
+        session_id: some(id),
+        argv: |one: &Vec<String>| !one.is_empty(),
+        home: some(id),
+        timeout_ms: some(positive),
+    };
+    ProcessRunResult {};
+    ProcessWriteParams { process: id };
+    ProcessWriteResult {};
+    ProcessSignalParams { process: id, signal: |one: &i32| (1..=64).contains(one) };
+    ProcessStopParams { process: id, grace_ms: some(|one: &u64| *one <= 15_000) };
+    ProcessStopResult {};
+    ProcessLookParams { process: id };
+    ProcessLookResult {};
+    Looked {};
+    WorkReadParams { session_id: id };
+    WorkReadResult {};
+    ProcessOutputParams { process: id };
+    ProcessExitedParams { process: id };
     BlobCreateParams { sha256: hash };
     BlobCreateResult { id: id };
     BlobWriteParams { blob: id };
@@ -383,6 +460,30 @@ words! {
     /// The value of `protocol`, which has but one.
     Protocol {
         One = "1",
+    }
+
+    /// Who starts every CLI of a driver: the value of `starts`, which has but one.
+    Starts {
+        Owner = "owner",
+    }
+
+    /// Where a CLI runs: this machine, the machine of the work, or a third one.
+    Whither {
+        Here = "here",
+        There = "there",
+        Apart = "apart",
+    }
+
+    /// Whom a signal is for.
+    Reach {
+        Program = "program",
+        Tree = "tree",
+    }
+
+    /// What a program writes to.
+    Written {
+        Stdout = "stdout",
+        Stderr = "stderr",
     }
 
     /// What an error is, by which its caller decides. From [`ErrorKind::HarnessError`] on, the
@@ -1516,6 +1617,9 @@ pub struct DriverHelloParams {
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct DriverHelloResult {
     pub protocol: Protocol,
+    /// Who starts its CLIs. Absent, the driver itself, through coganchor.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub starts: Option<Starts>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1700,6 +1804,9 @@ pub struct SessionOpenParams {
     /// gone on with in its place, and not in a copy. Absent, false.
     #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
     pub regain: Option<bool>,
+    /// Always sent to a driver that says `starts`, and to no other.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub runs: Option<Runs>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1724,6 +1831,9 @@ pub struct ToolOffer {
 pub struct SessionMoveParams {
     pub session_id: Id,
     pub placement: Placement,
+    /// Always sent to a driver that says `starts`, and to no other.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub runs: Option<Runs>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1874,6 +1984,366 @@ pub struct SessionRecordParams {
     /// Where the CLI runs, where its placement left that to the driver; absent until it is known.
     #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
     pub harness: Option<HarnessRan>,
+}
+
+/// Where and how the owner runs the CLI of a session. It removes `given`, `unpacked` and `skills`
+/// with the session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct Runs {
+    #[serde(rename = "where")]
+    pub whither: Whither,
+    /// The directory the CLI works in, as its machine names it.
+    pub cwd: String,
+    /// The CLI's own home on that machine; null where it has none.
+    #[serde(deserialize_with = "nullable")]
+    pub home: Option<String>,
+    /// The directory of this machine the conversation's files are in; null where the CLI keeps
+    /// none.
+    #[serde(deserialize_with = "nullable")]
+    pub kept: Option<String>,
+    /// A directory of this machine the driver writes and the CLI only reads; null unless it runs
+    /// here.
+    #[serde(deserialize_with = "nullable")]
+    pub given: Option<String>,
+    /// A directory on the CLI's machine, of the session's own, that the CLI may write.
+    #[serde(deserialize_with = "nullable")]
+    pub unpacked: Option<String>,
+    /// A directory on the CLI's machine holding `<name>/SKILL.md` of each skill it may read.
+    #[serde(deserialize_with = "nullable")]
+    pub skills: Option<String>,
+    /// Whether `process.start` takes `answered` there.
+    pub answers: bool,
+    /// Whether the permission holds the CLI to anything there.
+    pub fenced: bool,
+    /// Whether the CLI's own sandbox was chosen to hold it.
+    pub native: bool,
+    /// The command that is the MCP server of the session's tools.
+    pub tools: Vec<String>,
+    /// The command a CLI's hook table runs.
+    pub hook: Vec<String>,
+}
+
+/// What a program reaches beyond the permission of its session.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct Needs {
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub read: Option<Vec<String>>,
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub write: Option<Vec<String>>,
+    /// Loopback ports it may bind.
+    #[serde(
+        default,
+        deserialize_with = "some_wholes",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub listen: Option<Vec<i64>>,
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub hosts: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HomeOpenParams {
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<Id>,
+    /// Said, null or not, where there is no session.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub account: Option<Option<Account>>,
+    /// Files under the home to answer.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub reads: Option<Vec<String>>,
+    /// Files copied beside those the profile's `rewrites` names.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub rewrites: Option<Vec<String>>,
+    /// Globs neither linked nor made.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub without: Option<Vec<String>>,
+    /// A name under the home, and the absolute directory it is.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub scoped: Option<Vec<(String, String)>>,
+    /// Nothing linked, the home variable still naming the user's.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub bare: Option<bool>,
+    /// Whether the session's skills are put in it. Absent, they are.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub lodges: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HomeOpenResult {
+    pub home: Id,
+    /// Null where it is built as its process starts on another machine.
+    #[serde(deserialize_with = "nullable")]
+    pub at: Option<String>,
+    /// Per `reads`; null where missing or not to be read.
+    pub files: BTreeMap<String, Option<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HomeWriteParams {
+    pub home: Id,
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub files: Option<Vec<HomeFile>>,
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub own: Option<Vec<HomeOwn>>,
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub copies: Option<Vec<HomeCopy>>,
+    /// Directories made in the user's home where missing.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub makes: Option<Vec<String>>,
+}
+
+/// A file written into a home.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HomeFile {
+    pub path: String,
+    pub text: String,
+}
+
+/// A linked directory that becomes the home's own, a link per entry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HomeOwn {
+    /// A glob.
+    pub path: String,
+    /// Whether what is new or changed goes back as the home closes.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub back: Option<bool>,
+}
+
+/// What of the user's home is copied into this one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HomeCopy {
+    /// A glob.
+    pub path: String,
+    /// Globs of what is left out.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub less: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct HomeCloseParams {
+    pub home: Id,
+}
+
+/// `process.start` and `process.run`, which share all but what they end with.
+macro_rules! starting {
+    ($(#[$about:meta])* $name:ident { $($rest:tt)* }) => {
+        $(#[$about])*
+        #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+        #[serde(remote = "Self", deny_unknown_fields)]
+        pub struct $name {
+            /// Without one, a program of this machine, held to nothing, with no callbacks.
+            #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+            pub session_id: Option<Id>,
+            /// Said, null or not, where there is no session, and only there.
+            #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+            pub account: Option<Option<Account>>,
+            pub argv: Vec<String>,
+            #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+            pub cwd: Option<String>,
+            /// Set after the account's, and before the home's.
+            #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+            pub env: Option<BTreeMap<String, String>>,
+            /// Removed last.
+            #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+            pub unset: Option<Vec<String>>,
+            /// What `home.open` answered; one process at a time.
+            #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+            pub home: Option<Id>,
+            #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+            pub needs: Option<Needs>,
+            /// What the program opens at the first is served from the second.
+            #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+            pub answered: Option<Vec<(String, String)>>,
+            /// Whether the CLI's own sandbox holds it, and no fence.
+            #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+            pub native: Option<bool>,
+            /// Absent, whether there is a session.
+            #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+            pub callbacks: Option<bool>,
+            $($rest)*
+        }
+    };
+}
+
+starting! {
+    ProcessStartParams {
+        /// Whether its standard input stays open. Absent, it does.
+        #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+        pub input: Option<bool>,
+    }
+}
+
+starting! {
+    ProcessRunParams {
+        /// In base64.
+        #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+        pub stdin: Option<String>,
+        #[serde(
+            default,
+            deserialize_with = "some_whole",
+            skip_serializing_if = "Option::is_none"
+        )]
+        pub timeout_ms: Option<u64>,
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ProcessStartResult {
+    pub process: Id,
+    /// Of this machine.
+    #[serde(deserialize_with = "nullable_whole")]
+    pub pid: Option<i64>,
+    #[serde(deserialize_with = "nullable")]
+    pub holder: Option<Holder>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ProcessRunResult {
+    #[serde(deserialize_with = "nullable_whole")]
+    pub code: Option<i64>,
+    #[serde(deserialize_with = "nullable_whole")]
+    pub signal: Option<i64>,
+    /// In base64, as `err` is.
+    pub out: String,
+    pub err: String,
+    pub timed_out: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ProcessWriteParams {
+    pub process: Id,
+    /// At most [`PIECE`] bytes, in base64.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub data: Option<String>,
+    /// Whether the input ends after `data`.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub eof: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ProcessWriteResult {
+    /// False once the program has ended, as far as the owner was told.
+    pub open: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ProcessSignalParams {
+    pub process: Id,
+    #[serde(deserialize_with = "whole")]
+    pub signal: i32,
+    /// Absent, the program.
+    #[serde(default, with = "some", skip_serializing_if = "Option::is_none")]
+    pub to: Option<Reach>,
+    /// Of those `process.look` answers, in place of `to`.
+    #[serde(
+        default,
+        deserialize_with = "some_wholes",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub pids: Option<Vec<i64>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ProcessStopParams {
+    pub process: Id,
+    /// Absent, 5000.
+    #[serde(
+        default,
+        deserialize_with = "some_whole",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub grace_ms: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ProcessStopResult {
+    #[serde(deserialize_with = "nullable_whole")]
+    pub code: Option<i64>,
+    #[serde(deserialize_with = "nullable_whole")]
+    pub signal: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ProcessLookParams {
+    pub process: Id,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ProcessLookResult {
+    pub running: bool,
+    /// The callbacks of it the owner has not answered.
+    #[serde(deserialize_with = "whole")]
+    pub waiting: u64,
+    /// Null on another machine.
+    #[serde(deserialize_with = "nullable")]
+    pub tree: Option<Vec<Looked>>,
+}
+
+/// One process of a program.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct Looked {
+    #[serde(deserialize_with = "whole")]
+    pub pid: i64,
+    #[serde(deserialize_with = "whole")]
+    pub parent: i64,
+    /// Seconds since the epoch.
+    pub started: f64,
+    #[serde(deserialize_with = "whole")]
+    pub cpu_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct WorkReadParams {
+    pub session_id: Id,
+    /// Absolute, or relative to `runs.cwd`.
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct WorkReadResult {
+    /// In base64; null where nothing is there.
+    #[serde(deserialize_with = "nullable")]
+    pub data: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ProcessOutputParams {
+    pub process: Id,
+    pub stream: Written,
+    /// 1 to [`OUTPUT`] bytes, in base64.
+    pub data: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ProcessExitedParams {
+    pub process: Id,
+    #[serde(deserialize_with = "nullable_whole")]
+    pub code: Option<i64>,
+    #[serde(deserialize_with = "nullable_whole")]
+    pub signal: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -66,7 +66,7 @@ impl Worker {
         let session = session.clone();
         carried(async move {
             let said = session.call(METHOD, params).await?;
-            let running = Running::started(session.clone(), Of::Flow, &said)?;
+            let running = Running::started(session.clone(), Of::Flow, false, &said)?;
             let machine = said["machine_id"].as_str().map(str::to_owned);
             let uid = said["uid"].as_u64().and_then(|one| one.try_into().ok());
             Ok(Self {

@@ -493,6 +493,15 @@ impl Seat {
         self.held(talk, &placement)?;
         let who = &talk.who;
         let driving = who.harnesses.driving(&self.plan.plugin).await?;
+        if driving.starts() {
+            let why = format!(
+                "The driver of {} has Humanize start its CLI, which this one does not do for a \
+                 session yet.",
+                self.plan.harness
+            );
+            let kind = ErrorKind::UnsupportedOperation.as_str();
+            return Err(Failure::new(kind, why));
+        }
         if let Some(info) = who.harnesses.known(&self.plan.plugin) {
             // Before its driver says where the conversation is written down.
             let ran = ran_at(&placement, None);
@@ -539,6 +548,7 @@ impl Seat {
             fork_of: from.fork_of,
             carry_on: from.carry_on,
             regain: from.regain.then_some(true),
+            runs: None,
         };
         let account = asked.agent.account.as_ref();
         if let Some(env) = account.and_then(|one| one.env.as_ref()) {
@@ -698,6 +708,7 @@ impl Seat {
         let asked = SessionMoveParams {
             session_id: live.id,
             placement: self.placed(placement.wire.clone()),
+            runs: None,
         };
         let moved = live.driving.call(method::SESSION_MOVE, &asked);
         let moved: SessionMoveResult = moved.await.map_err(|why| by_role(&talk, why))?;

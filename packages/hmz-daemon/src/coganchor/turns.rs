@@ -26,6 +26,10 @@ pub struct Taking {
     /// A plain one's `Wrap` and `Cred`.
     pub fence: Option<Value>,
     pub cred: Option<Value>,
+    /// The virtual home a plain one's program is started in, as `coganchor cog --home` takes it.
+    pub home: Option<Value>,
+    /// Whether all it writes is kept until it is read, it being held meanwhile.
+    pub whole: bool,
     /// What [`ControllerSession::answers`] answered, which its commands' lines go to.
     pub callbacks: Option<String>,
     /// With `callbacks`: the names of the commands it is given that send a line back.
@@ -57,14 +61,15 @@ impl Turn {
         given(&mut params, "cog", cog.map(Value::from));
         given(&mut params, "fence", taking.fence);
         given(&mut params, "cred", taking.cred);
+        given(&mut params, "home", taking.home);
         given(&mut params, "callbacks", taking.callbacks.map(Value::from));
         let clis = Some(taking.clis).filter(|one| !one.is_empty());
         given(&mut params, "clis", clis.map(Value::from));
         given(&mut params, "preload", taking.preload.map(Value::from));
-        let session = session.clone();
+        let (session, whole) = (session.clone(), taking.whole);
         carried(async move {
             let said = session.call("turns.start", params).await?;
-            let running = Running::started(session.clone(), Of::Turn, &said)?;
+            let running = Running::started(session.clone(), Of::Turn, whole, &said)?;
             Ok(Self {
                 session,
                 running,

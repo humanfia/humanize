@@ -1,0 +1,670 @@
+//! A home of a CLI's own, which stands in for the user's while a program of it runs: what a
+//! driver asked of it, and what that comes to for the controller, which builds it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use regex::Regex;
+use serde_json::{Value, json};
+
+use super::program::Program;
+use crate::accounts::profile::{credentials, directory};
+use crate::coganchor::homes::Home as Kept;
+use crate::session::lock;
+use crate::wire::Fault;
+use crate::wire::harness::{
+    Account, ErrorKind, HomeCopy, HomeOpenParams, HomeOwn, HomeWriteParams, Profile,
+};
+
+/// The most that is answered of the files of a home, all together.
+const READ: u64 = 64 << 20;
+
+pub(super) type Environment = BTreeMap<String, String>;
+
+pub(super) struct Home {
+    pub id: String,
+    /// Where it is, which the controller builds it at for the first program started in it.
+    pub at: String,
+    pub kept: tokio::sync::Mutex<Kept>,
+    asked: HomeOpenParams,
+    /// Which CLI's it is.
+    of: Arc<Profile>,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    said: Said,
+    /// Whether a program was started in it: it is what it is from then on.
+    built: bool,
+    user: User,
+}
+
+/// What a driver put into it.
+#[derive(Default)]
+struct Said {
+    own: BTreeMap<String, bool>,
+    copies: BTreeMap<String, Vec<String>>,
+    files: BTreeMap<String, String>,
+}
+
+/// Who uses it.
+#[derive(Default)]
+enum User {
+    #[default]
+    Nobody,
+    Starting,
+    Program(Arc<Program>),
+    /// It is being closed.
+    Closing,
+}
+
+/// The use of a home by a program about to be started in it.
+pub(super) struct Use {
+    home: Arc<Home>,
+    /// Whether it may have been made by now, for this program or for one before.
+    made: bool,
+}
+
+impl Drop for Use {
+    fn drop(&mut self) {
+        let mut state = lock(&self.home.state);
+        if matches!(state.user, User::Starting) {
+            state.user = User::Nobody;
+            state.built = self.made;
+        }
+    }
+}
+
+impl Use {
+    pub fn home(&self) -> &Home {
+        &self.home
+    }
+
+    /// Says whether the controller may have made it. Where it has not, more can be said of it.
+    pub fn is_made(&mut self, made: bool) {
+        self.made = made;
+    }
+
+    /// Has the home be the program's until that has ended.
+    pub fn goes_to(self, program: &Arc<Program>) {
+        lock(&self.home.state).user = User::Program(program.clone());
+    }
+}
+
+fn wrong(why: impl Into<String>) -> Fault {
+    ErrorKind::InvalidParams.fault(why)
+}
+
+/// A path relative to a home, which leads nowhere else.
+fn within(path: &str) -> Result<(), Fault> {
+    let odd = |name: &str| matches!(name, "" | "." | "..") || name.contains('\0');
+    if path.split('/').any(odd) {
+        return Err(wrong(format!("{path:?} is no path within a home")));
+    }
+    Ok(())
+}
+
+/// Whether a path, or a directory it is in, is what a glob says, name for name.
+fn globbed(path: &str, glob: &str) -> bool {
+    let (names, globs) = (path.split('/'), glob.split('/'));
+    let mut names = names.map(Some).chain(std::iter::repeat(None));
+    globs.into_iter().all(|glob| {
+        let name = names.next().flatten();
+        name.is_some_and(|name| one_globbed(name, glob))
+    })
+}
+
+fn one_globbed(name: &str, glob: &str) -> bool {
+    let mut said = String::from("(?s)^");
+    let mut rest = glob.chars();
+    while let Some(one) = rest.next() {
+        match one {
+            '*' => said.push_str(".*"),
+            '?' => said.push('.'),
+            '[' => match rest.as_str().find(']').filter(|end| *end > 0) {
+                Some(end) => {
+                    let (class, after) = rest.as_str().split_at(end);
+                    let (not, class) = match class.strip_prefix('!') {
+                        Some(class) if !class.is_empty() => ("^", class),
+                        _ => ("", class),
+                    };
+                    let class = class.replace('\\', "\\\\").replace('[', "\\[");
+                    let class = class.replace('&', "\\&").replace('~', "\\~");
+                    said.push_str(&format!("[{not}{class}]"));
+                    rest = after[1..].chars();
+                }
+                None => said.push_str("\\["),
+            },
+            one => said.push_str(&regex::escape(one.encode_utf8(&mut [0; 4]))),
+        }
+    }
+    said.push('$');
+    Regex::new(&said).is_ok_and(|one| one.is_match(name))
+}
+
+fn has_glob(name: &str) -> bool {
+    name.contains(['*', '?', '['])
+}
+
+/// Whether two paths of a home, `*` standing for any characters within a name, may name one.
+fn overlap(one: &str, other: &str) -> bool {
+    let alike = |one: &str, other: &str| {
+        one.split('/').count() == other.split('/').count() && globbed(one, other)
+    };
+    alike(one, other) || alike(other, one)
+}
+
+/// The directory a path is in, "" for the home itself, and its name there.
+fn parted(path: &str) -> (&str, &str) {
+    path.rsplit_once('/').unwrap_or(("", path))
+}
+
+/// What is in a home that a path with globs names.
+fn expanded(home: &Path, path: &str) -> Vec<String> {
+    let mut found = vec![String::new()];
+    for glob in path.split('/') {
+        let below = |at: String| {
+            let names: Vec<String> = match has_glob(glob) {
+                false => vec![glob.to_owned()],
+                true => std::fs::read_dir(home.join(&at))
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|one| one.ok()?.file_name().into_string().ok())
+                    .filter(|name| one_globbed(name, glob))
+                    .collect(),
+            };
+            names.into_iter().map(move |name| match at.as_str() {
+                "" => name,
+                at => format!("{at}/{name}"),
+            })
+        };
+        found = found.into_iter().flat_map(below).collect();
+    }
+    found.retain(|one| home.join(one).symlink_metadata().is_ok());
+    found
+}
+
+/// A name as the glob that names it alone.
+fn literally(name: &str) -> String {
+    let of = |one: char| match one {
+        '*' | '?' | '[' => format!("[{one}]"),
+        one => one.to_string(),
+    };
+    name.chars().map(of).collect()
+}
+
+/// The directories a path is in, the outermost first.
+fn above(path: &str) -> impl Iterator<Item = &str> {
+    path.match_indices('/').map(|(end, _)| &path[..end])
+}
+
+/// The path said, or where that of an account is where it is one of its credentials.
+fn answered(at: PathBuf, profile: &Profile, account: Option<&Account>) -> PathBuf {
+    let theirs = account.and_then(|one| one.directory.as_ref());
+    let Some(theirs) = theirs else {
+        return at;
+    };
+    for (real, instead) in credentials(profile) {
+        if let Ok(rest) = at.strip_prefix(&real) {
+            let instead = Path::new(theirs).join(instead);
+            return match rest.as_os_str().is_empty() {
+                true => instead,
+                false => instead.join(rest),
+            };
+        }
+    }
+    at
+}
+
+/// What a file holds, or None where there is none, it is no text or cannot be read. One longer
+/// than `most` is refused.
+fn text(at: &Path, most: u64) -> Result<Option<String>, Fault> {
+    let mut opening = std::fs::OpenOptions::new();
+    // Never waits, as at a pipe.
+    let opened = opening.read(true).custom_flags(libc::O_NONBLOCK).open(at);
+    let Ok(file) = opened else {
+        return Ok(None);
+    };
+    if !file.metadata().is_ok_and(|one| one.is_file()) {
+        return Ok(None);
+    }
+    let mut held = Vec::new();
+    if file.take(most + 1).read_to_end(&mut held).is_err() {
+        return Ok(None);
+    }
+    if held.len() as u64 > most {
+        let at = at.display();
+        let why = format!("With {at}, more than {READ} bytes of the home are read at once.");
+        return Err(ErrorKind::TooLarge.fault(why));
+    }
+    Ok(String::from_utf8(held).ok())
+}
+
+/// Checks what a home is to be opened with, before anything is made for it.
+pub(super) fn checked(asked: &HomeOpenParams, profile: &Profile) -> Result<(), Fault> {
+    let bare = asked.bare == Some(true);
+    let within_other = profile.home_in.as_ref().is_some_and(|one| !one.is_empty());
+    let flag = profile.home_flag.as_deref().unwrap_or_default();
+    let moves = match bare {
+        true => !profile.home_var.is_empty(),
+        false => !within_other && !(profile.home_var.is_empty() && flag.is_empty()),
+    };
+    if !moves {
+        let why = format!("{} has no home that can be moved", profile.name);
+        return Err(ErrorKind::UnsupportedOperation.fault(why));
+    }
+    for path in [&asked.reads, &asked.rewrites, &asked.without] {
+        path.iter().flatten().try_for_each(|one| within(one))?;
+    }
+    for (name, to) in asked.scoped.iter().flatten() {
+        within(name)?;
+        let odd = to.contains('\0') || to.split('/').any(|one| one == "..");
+        if name.contains('/') || !Path::new(to).is_absolute() || odd {
+            let why = format!("{name:?} cannot be {to:?} in a home");
+            return Err(wrong(why));
+        }
+    }
+    Ok(())
+}
+
+/// What the files a driver asks for hold.
+pub(super) fn read(
+    asked: &HomeOpenParams,
+    profile: &Profile,
+) -> Result<BTreeMap<String, Option<String>>, Fault> {
+    let account = asked.account.as_ref().and_then(Option::as_ref);
+    let given = account
+        .and_then(|one| one.env.as_ref())
+        .into_iter()
+        .flatten();
+    let given: BTreeMap<_, _> = given
+        .map(|(name, value)| (name.clone(), Some(value.clone())))
+        .collect();
+    let real = directory(profile, &given);
+    let moved = match given.get(&profile.home_var) {
+        Some(moved) => moved.as_ref().is_some_and(|one| !one.is_empty()),
+        None => std::env::var_os(&profile.home_var).is_some_and(|one| !one.is_empty()),
+    };
+    let outside = profile.outside.iter().flatten();
+    let outside: BTreeMap<_, _> = outside.filter(|_| !moved).cloned().collect();
+    let mut files = BTreeMap::new();
+    let mut left = READ;
+    for name in asked.reads.iter().flatten() {
+        if files.contains_key(name) {
+            continue;
+        }
+        let at = match (outside.get(name), crate::places::home()) {
+            (Some(there), Some(home)) => home.join(there),
+            _ => real.join(name),
+        };
+        let held = text(&answered(at, profile, account), left)?;
+        left -= held.as_ref().map_or(0, |held| held.len() as u64);
+        files.insert(name.clone(), held);
+    }
+    Ok(files)
+}
+
+impl Home {
+    pub fn new(id: String, kept: Kept, asked: HomeOpenParams, of: Arc<Profile>) -> Self {
+        Self {
+            id,
+            at: kept.at.clone(),
+            kept: tokio::sync::Mutex::new(kept),
+            asked,
+            of,
+            state: Mutex::default(),
+        }
+    }
+
+    fn is_bare(&self) -> bool {
+        self.asked.bare == Some(true)
+    }
+
+    /// Has it be used by a program about to be started, which it is by no other then.
+    pub fn uses(self: &Arc<Self>) -> Result<Use, Fault> {
+        let mut state = lock(&self.state);
+        state.frees()?;
+        state.user = User::Starting;
+        let made = state.built;
+        drop(state);
+        let home = self.clone();
+        Ok(Use { home, made })
+    }
+
+    /// Whether something of it is there: where the controller could not make it, nothing is.
+    pub fn is_there(&self) -> bool {
+        let held = std::fs::read_dir(&self.at);
+        held.is_ok_and(|mut held| held.next().is_some())
+    }
+
+    /// Has it be used by none any more, as it is being closed.
+    pub fn closes(&self) -> Result<(), Fault> {
+        let mut state = lock(&self.state);
+        if !matches!(state.user, User::Closing) {
+            state.frees()?;
+        }
+        state.user = User::Closing;
+        Ok(())
+    }
+
+    /// Has it be there again, as it could not be closed.
+    pub fn stays(&self) {
+        lock(&self.state).user = User::Nobody;
+    }
+
+    /// Makes what is to be there in the user's home, and says what else is in this one. Nothing of
+    /// it is taken where some of it cannot be.
+    pub fn writes(&self, mut asked: HomeWriteParams) -> Result<(), Fault> {
+        let makes = asked.makes.take().unwrap_or_default();
+        makes.iter().try_for_each(|one| within(one))?;
+        // Made without anybody waiting for it at the lock, so what else is said is looked at again.
+        self.says(&asked, &mut lock(&self.state))?;
+        self.makes(&makes)?;
+        let mut state = lock(&self.state);
+        self.says(&asked, &mut state)?;
+        let said = &mut state.said;
+        for HomeOwn { path, back } in asked.own.into_iter().flatten() {
+            said.own.insert(path, back == Some(true));
+        }
+        for HomeCopy { path, less } in asked.copies.into_iter().flatten() {
+            said.copies.insert(path, less.unwrap_or_default());
+        }
+        for one in asked.files.into_iter().flatten() {
+            said.files.insert(one.path, one.text);
+        }
+        Ok(())
+    }
+
+    /// Checks what else is said to be in it, beside all that was.
+    fn says(&self, asked: &HomeWriteParams, state: &mut State) -> Result<(), Fault> {
+        if state.built || !matches!(state.user, User::Nobody) {
+            let why = format!("The program of the home {} was started.", self.id);
+            return Err(ErrorKind::Conflict.fault(why));
+        }
+        let own = asked.own.as_deref().unwrap_or_default();
+        let copies = asked.copies.as_deref().unwrap_or_default();
+        let files = asked.files.as_deref().unwrap_or_default();
+        let named = own.iter().map(|one| &one.path);
+        let named = named.chain(copies.iter().map(|one| &one.path));
+        let named: Vec<_> = named.chain(files.iter().map(|one| &one.path)).collect();
+        for path in &named {
+            within(path)?;
+            let first = path.split('/').next().unwrap_or_default();
+            let mut scoped = self.asked.scoped.iter().flatten();
+            if scoped.any(|(name, _)| name == first) {
+                return Err(wrong(format!("{path:?} is in {first:?}, which is scoped")));
+            }
+        }
+        for path in own
+            .iter()
+            .map(|one| &one.path)
+            .chain(copies.iter().map(|one| &one.path))
+        {
+            if path.contains(['?', '[']) {
+                return Err(wrong(format!(
+                    "{path:?} is no glob served here, which has only `*`"
+                )));
+            }
+        }
+        for one in copies.iter().flat_map(|one| one.less.iter().flatten()) {
+            within(one)?;
+        }
+        let said = &state.said;
+        for path in copies.iter().map(|one| &one.path).chain(said.copies.keys()) {
+            let mut owned = own.iter().map(|one| &one.path).chain(said.own.keys());
+            if owned.any(|one| overlap(one, path)) {
+                return Err(wrong(format!("{path:?} is both in own and in copies")));
+            }
+        }
+        for path in files.iter().map(|one| &one.path).chain(said.files.keys()) {
+            let mut owned = own.iter().map(|one| &one.path).chain(said.own.keys());
+            if owned.any(|one| one == path) {
+                return Err(wrong(format!("{path:?} is both in own and in files")));
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes directories in the user's home, where they are not there.
+    fn makes(&self, all: &[String]) -> Result<(), Fault> {
+        let account = self.asked.account.as_ref().and_then(Option::as_ref);
+        let given = account
+            .and_then(|one| one.env.as_ref())
+            .into_iter()
+            .flatten();
+        let given = given.map(|(name, value)| (name.clone(), Some(value.clone())));
+        let real = directory(&self.of, &given.collect());
+        for one in all {
+            let at = real.join(one);
+            std::fs::create_dir_all(&at).map_err(|why| {
+                let why = format!("{} cannot be made: {why}", at.display());
+                ErrorKind::HarnessUnrecoverable.fault(why)
+            })?;
+        }
+        Ok(())
+    }
+
+    /// What the controller is to build it of for a program with this environment, which it is
+    /// built by from now on, and the words that go before the program's own: what `unset` names
+    /// goes with them where the home itself brings it.
+    pub fn built(&self, env: &mut Environment, unset: &[String]) -> (Value, Vec<String>) {
+        let of = &*self.of;
+        let said = |name: &str| (name.to_owned(), env.get(name).cloned());
+        let real = directory(
+            of,
+            &[said("HOME"), said(&of.home_var)].into_iter().collect(),
+        );
+        let mut state = lock(&self.state);
+        state.built = true;
+        let mut before = Vec::new();
+        let secures = of.secures.clone().unwrap_or_default();
+        if self.is_bare() {
+            // Moved all the same, the program is told by the one started ahead of it where the
+            // user's is.
+            let theirs = env.insert(of.home_var.clone(), real.to_string_lossy().into_owned());
+            let theirs = theirs.filter(|_| !unset.contains(&of.home_var));
+            before = match theirs {
+                Some(theirs) => vec![format!("{}={theirs}", of.home_var)],
+                None => vec!["-u".to_owned(), of.home_var.clone()],
+            };
+        } else {
+            for name in [&of.home_var, &secures] {
+                if !name.is_empty() && unset.contains(name) {
+                    before.extend(["-u".to_owned(), name.clone()]);
+                }
+            }
+        }
+        (self.composed(&state.said, &real, secures), before)
+    }
+
+    fn composed(&self, said: &Said, real: &Path, secures: String) -> Value {
+        let (of, bare) = (&*self.of, self.is_bare());
+        let listed = |all: &Option<Vec<String>>| all.clone().unwrap_or_default();
+        let without = listed(&self.asked.without);
+        let is_there = |path: &String| !without.iter().any(|one| globbed(path, one));
+        let mut rewrites = if bare {
+            Vec::new()
+        } else {
+            listed(&of.rewrites)
+        };
+        for one in listed(&self.asked.rewrites) {
+            if !rewrites.contains(&one) {
+                rewrites.push(one);
+            }
+        }
+        rewrites.retain(is_there);
+        // One in a directory is copied as what a driver names so is, for all beside it there to
+        // lead to the user's.
+        let is_outside = |path: &String| of.outside.iter().flatten().any(|(one, _)| one == path);
+        let is_nested = |path: &String| path.contains('/') && !is_outside(path);
+        let nested: Vec<_> = rewrites.extract_if(.., |one| is_nested(one)).collect();
+        let owned = |path: &String| said.own.keys().any(|one| overlap(one, path));
+        let mut copies: BTreeSet<String> = nested.into_iter().filter(|one| !owned(one)).collect();
+        let mut private = without.clone();
+        for (path, less) in &said.copies {
+            // What is left out of a directory that is copied is not in it; one that is left out
+            // of those copied is the user's as before.
+            let is_beneath = |one: &&String| one.split('/').count() > path.split('/').count();
+            let (beneath, beside): (Vec<_>, Vec<_>) = less.iter().partition(is_beneath);
+            private.extend(beneath.into_iter().cloned());
+            let mut all = vec![path.clone()];
+            if has_glob(parted(path).0) || (has_glob(path) && !beside.is_empty()) {
+                all = expanded(real, path);
+            }
+            all.retain(|one| !beside.iter().any(|glob| globbed(one, glob)));
+            copies.extend(all);
+        }
+        let sessions = if bare {
+            Vec::new()
+        } else {
+            listed(&of.sessions)
+        };
+        let mut names: Vec<String> = Vec::new();
+        for one in &sessions {
+            let first = one.split('/').next().unwrap_or_default().to_owned();
+            if !names.contains(&first) && is_there(&first) {
+                names.push(first);
+            }
+        }
+        let (kept, made): (Vec<_>, Vec<_>) = names.into_iter().partition(|one| has_glob(one));
+
+        // The controller takes a path only in a directory it is told of by name.
+        let mut own = BTreeMap::new();
+        for (path, back) in &said.own {
+            let all = match has_glob(parted(path).0) {
+                true => expanded(real, path),
+                false => vec![path.clone()],
+            };
+            own.extend(all.into_iter().map(|one| (one, *back)));
+        }
+        // What is in a directory the user's home has is only reached where that is the home's
+        // own: all else in it leads to the user's as before, and what is new there goes there.
+        // Of a bare one, nothing of either is.
+        let alike = |one: &str, glob: &str| {
+            one.split('/').count() == glob.split('/').count() && globbed(one, glob)
+        };
+        let named: Vec<String> = own.keys().chain(&copies).cloned().collect();
+        let mut opens = |path: &str, always: bool| {
+            for dir in above(path) {
+                let (all, always) = match has_glob(dir) {
+                    true => (expanded(real, dir), false),
+                    false => (vec![dir.to_owned()], always),
+                };
+                for dir in all {
+                    let mut brought = copies.iter().chain(&rewrites);
+                    let is_brought = brought.any(|one| globbed(&dir, one));
+                    let is_named = own.keys().any(|one| alike(&dir, one));
+                    if !is_brought && !is_named && (always || real.join(&dir).is_dir()) {
+                        own.insert(dir, !bare);
+                    }
+                }
+            }
+        };
+        for path in &named {
+            opens(path, true);
+        }
+        for path in said.files.keys().chain(&without) {
+            opens(path, false);
+        }
+        if bare {
+            private.push("*".to_owned());
+            for dir in own.keys() {
+                let mut copied = copies.iter().map(|one| parted(one).0);
+                if !copied.any(|one| alike(one, dir)) {
+                    private.push(format!("{dir}/*"));
+                    continue;
+                }
+                // The controller copies nothing that is private.
+                let all = expanded(real, &format!("{dir}/*")).into_iter();
+                let rest = all.filter(|one| !copies.iter().any(|copy| alike(one, copy)));
+                private.extend(rest.map(|one| literally(&one)));
+            }
+        }
+
+        let own: Vec<_> = own
+            .into_iter()
+            .map(|(path, back)| (path, if back { "back" } else { "" }))
+            .collect();
+        let files: Vec<_> = said
+            .files
+            .iter()
+            .map(|(path, text)| (path, STANDARD.encode(text)))
+            .collect();
+        let flag = of.home_flag.as_deref().unwrap_or_default();
+        let nothing = Vec::new();
+        json!({
+            "at": self.at,
+            "variable": of.home_var,
+            "default": of.home_dir,
+            "flag": if of.home_var.is_empty() { flag } else { "" },
+            "rewrites": rewrites,
+            "outside": if bare { &nothing } else { of.outside.as_ref().unwrap_or(&nothing) },
+            // Nothing is put among the user's skills, which are linked as all else is.
+            "lodges": "",
+            "skills": [],
+            "secures": if bare { "" } else { &secures },
+            "private": private,
+            "made": made,
+            "kept": kept,
+            "records": if bare { None } else { of.records.as_ref() }.unwrap_or(&Vec::new()),
+            "own": own,
+            "copies": copies,
+            "scoped": self.asked.scoped.as_ref().unwrap_or(&nothing),
+            "files": files,
+        })
+    }
+}
+
+impl State {
+    /// Fails where somebody uses it.
+    fn frees(&mut self) -> Result<(), Fault> {
+        let why = match &self.user {
+            User::Nobody => return Ok(()),
+            User::Program(one) if one.running.status().is_some() => return Ok(()),
+            User::Program(_) | User::Starting => "A program runs in the home.",
+            User::Closing => "The home is being closed.",
+        };
+        Err(ErrorKind::Conflict.fault(why))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_glob_names_what_it_says_and_all_beneath() {
+        for (path, glob, is) in [
+            ("a.db", "*.db", true),
+            ("a.db-wal", "*.db", false),
+            ("x/a.db", "*.db", false),
+            ("x/a.db", "x", true),
+            ("x/a.db", "x/*", true),
+            ("x", "x/*", false),
+            ("log1", "log[0-9]", true),
+            ("logs", "log[!0-9]", true),
+            ("log1", "log[!0-9]", false),
+            ("a+b", "a+b", true),
+            ("ab", "a?", true),
+            ("[a", "[a", true),
+        ] {
+            assert_eq!(globbed(path, glob), is, "{path} {glob}");
+        }
+    }
+
+    #[test]
+    fn a_path_of_a_home_stays_within_it() {
+        for path in ["", "/a", "a/", "a//b", "../a", "a/..", "./a", "a\0"] {
+            assert!(within(path).is_err(), "{path:?}");
+        }
+        for path in ["a", "a/b", "..a", "*", ".a"] {
+            assert!(within(path).is_ok(), "{path:?}");
+        }
+    }
+}
