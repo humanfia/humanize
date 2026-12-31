@@ -15,7 +15,7 @@ use tokio::time::Instant;
 
 use super::{failure, program};
 use crate::hosts::running;
-use crate::lifecycle::{apart, logs};
+use crate::lifecycle::{adds, apart, logs};
 use crate::places::{Places, ensure_own_dir};
 use crate::seam::Failure;
 use crate::server::{Whose, whose};
@@ -119,9 +119,11 @@ async fn starts(places: &Places) -> Result<(), Failure> {
     let ended = tokio::time::timeout(PATIENCE, child.wait_with_output()).await;
     let ended =
         ended.map_err(|_| failed("coganchor controller did not come up in time".to_owned()))?;
-    if ended.is_ok_and(|said| said.stdout.starts_with(b"listening")) {
-        return Ok(());
-    }
+    let how = match ended {
+        Ok(said) if said.stdout.starts_with(b"listening") => return Ok(()),
+        Ok(said) => said.status.to_string(),
+        Err(why) => why.to_string(),
+    };
     // The log is shared: its last line may be another's, or half written.
     if running(&record(places)) {
         return Ok(());
@@ -129,9 +131,13 @@ async fn starts(places: &Places) -> Result<(), Failure> {
     match last(&log, already) {
         Some(why) if why.contains(" is held by pid ") => Ok(()),
         Some(why) => Err(failed(why)),
-        None => Err(failed(
-            "coganchor controller ended before it came up; daemon.log says why".to_owned(),
-        )),
+        None => {
+            let why = "coganchor controller ended before it came up";
+            let program = program.display();
+            let said = format!("hmz-daemon: {why} and said nothing: {program}: {how}\n");
+            adds(&log, said.as_bytes());
+            Err(failed(format!("{why}; daemon.log says why")))
+        }
     }
 }
 

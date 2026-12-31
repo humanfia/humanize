@@ -317,11 +317,16 @@ pub fn is_running(pid: i32) -> bool {
     all.iter().any(|one| one.pid == pid)
 }
 
-/// How long they are waited for to stop, and for nobody new to come.
+/// How long they are waited for to stop. One that does not is killed then, though never before a few
+/// looks have found nobody new: on a machine with too much to do each look may take as long as this,
+/// and what one starts that was not stopped has lost its parent once that is killed.
 const STOPPING: Duration = Duration::from_secs(3);
-/// How long they may take in all, the wait until those killed have ended among it: less than a
-/// runner that goes waits for its backups, since nobody ends what it leaves stopped.
+/// How long they may take in all, the wait until those killed have ended among it, unless there are
+/// new ones still.
 const ENDING: Duration = Duration::from_secs(4);
+/// How many looks at most there are after they had their time to stop, however many are new in each:
+/// one that may not be told anything goes on starting others.
+const MOST: usize = 100;
 /// How many looks in a row find nobody new before nobody is taken to come any more. The first
 /// finds them all stopped and the second looked after that; one more is for a thread that the
 /// first said nothing of.
@@ -332,6 +337,8 @@ const BETWEEN: Duration = Duration::from_millis(2);
 /// in, and all it started that is in the group of either, and waits a while until they have ended.
 /// What lost its parent before it was seen is let be.
 pub fn kills(program: i32) {
+    // Stopped before any look, which may take a while: the longer it goes on, the more there are.
+    tells(program, libc::SIGSTOP);
     // SAFETY: plain system calls.
     let (own, group) = unsafe { (libc::getpid(), libc::getpgid(0)) };
     Descent::new(&HERE, (own, group), program).ends();
@@ -350,6 +357,8 @@ struct Descent<'a, M> {
     killed: HashSet<(i32, u64)>,
     /// Those this process may send nothing.
     beyond: HashSet<(i32, u64)>,
+    /// How many looks there were after they had their time to stop.
+    late: usize,
 }
 
 impl<'a, M: Machine> Descent<'a, M> {
@@ -363,6 +372,7 @@ impl<'a, M: Machine> Descent<'a, M> {
             stopped: HashMap::new(),
             killed: HashSet::new(),
             beyond: HashSet::new(),
+            late: 0,
         }
     }
 
@@ -370,7 +380,7 @@ impl<'a, M: Machine> Descent<'a, M> {
     fn ends(&mut self) {
         let since = self.on.now();
         let until = since + STOPPING;
-        loop {
+        for round in 1.. {
             let there = self.stops(until);
             let is_over = there.as_ref().is_some_and(Vec::is_empty);
             // Where that is not known any more, those stopped by then: one that is let be stands
@@ -379,7 +389,7 @@ impl<'a, M: Machine> Descent<'a, M> {
             // One that waits may be starting another, which loses its parent as that is killed, and
             // is told by nothing then. So what it started goes first, and it stops once it waits
             // no longer; the program itself stays with it, on account of what follows here.
-            let is_early = self.on.now() <= until;
+            let is_early = self.on.now() <= until || round < QUIET;
             let waits = |one: &Process| {
                 is_early && one.state == State::Waits && !self.killed.contains(&one.id())
             };
@@ -387,27 +397,32 @@ impl<'a, M: Machine> Descent<'a, M> {
             let is_kept = |one: &Process| waits(one) || (some_wait && one.pid == self.root);
             let mut going = there;
             going.retain(|one| !is_kept(one));
+            let has_new = going.iter().any(|one| !self.killed.contains(&one.id()));
             // The last first: as one ends whose parent is in another group, the system has the
             // stopped ones of its own go on.
             for one in going.iter().rev() {
                 self.sends(one, libc::SIGKILL);
                 self.killed.insert(one.id());
             }
-            if is_over || self.on.now() > since + ENDING {
+            let is_done =
+                self.late >= MOST || (!has_new && !some_wait && self.on.now() > since + ENDING);
+            if is_over || is_done {
                 return;
             }
             self.on.rests(BETWEEN);
         }
     }
 
-    /// Stops all there is of it and looks again, until nobody new has come of them for a while;
-    /// or `until` then at most, since one may not stop. Answers those there are, the program first,
-    /// or None where that is not known.
+    /// Stops all there is of it and looks again, until nobody new has come of them for a while and
+    /// all stand still, for which they have until `until`, since one may not stop. Answers those
+    /// there are, the program first, or None where that is not known.
     fn stops(&mut self, until: Instant) -> Option<Vec<Process>> {
-        let mut quiet = 0;
+        // How many looks in a row found all standing still, and how many nobody new.
+        let (mut quiet, mut known) = (0, 0);
         loop {
             let there = self.looks();
             let is_late = self.on.now() > until;
+            self.late += usize::from(is_late);
             let Some(there) = there else {
                 if is_late {
                     return None;
@@ -426,7 +441,9 @@ impl<'a, M: Machine> Descent<'a, M> {
             let mut going: Vec<Process> = left.iter().filter(is_going).copied().collect();
             let has_new = left.iter().any(is_new);
             quiet = if going.is_empty() { quiet + 1 } else { 0 };
-            if left.is_empty() || quiet == QUIET || is_late {
+            known = if has_new { 0 } else { known + 1 };
+            if left.is_empty() || quiet == QUIET || (is_late && known >= QUIET) || self.late >= MOST
+            {
                 return Some(there);
             }
             // The youngest first, as that is the one at which others are started from now on.
