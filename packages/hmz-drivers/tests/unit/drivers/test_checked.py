@@ -100,13 +100,7 @@ def test_a_harness_that_stays_here_is_asked_whether_it_could_be_supervised() -> 
 
 def test_a_grant_a_cli_refuses_anywhere_says_why() -> None:
     """Whatever machine fences it."""
-    said = asks(
-        "cursor-agent",
-        CLOSED,
-        root=BUILTIN / "cursor_agent",
-        elsewhere=True,
-        probe=False,
-    )
+    said = asks("mcode", CLOSED, elsewhere=True, probe=False)
     assert said["unheld"]
     assert said["prediction"] == {"holder": "refused", "why": said["unheld"]}
 

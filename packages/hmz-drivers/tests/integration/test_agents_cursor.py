@@ -25,11 +25,14 @@ from hmz.coganchor.agents import (
     Moment,
     Occasion,
     ReflectiveTool,
+    Unrecoverable,
 )
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Model
 from tests.support.doubles_agents import MCP, Standins, kinds, standins
 from tests.support.homes import setting
+
+from ..support.owner_here import Here, owning
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -86,10 +89,23 @@ else:
 
 
 @pytest.fixture
-def cursor(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
+def standin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     held = standins(tmp_path, monkeypatch)
     held.install("cursor-agent", MCP + CURSOR)
     return held
+
+
+@pytest.fixture(params=["its owner", "itself"])
+def cursor(
+    request: pytest.FixtureRequest,
+    standin: Standins,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Standins:
+    """The CLI, started by the owner, or as in a copy of the driver's package by the engine."""
+    if request.param == "its owner":
+        owning(CursorAgent, "cursor-agent", tmp_path, monkeypatch)
+    return standin
 
 
 def test_a_turn_says_what_it_did_and_what_it_spent(cursor: Standins) -> None:
@@ -166,6 +182,7 @@ class Word(BaseModel):
     word: str
 
 
+@pytest.mark.parametrize("cursor", ["itself"], indirect=True)
 def test_the_flows_tools_are_a_server_of_the_user_level_beside_theirs(
     cursor: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -185,7 +202,7 @@ def test_the_flows_tools_are_a_server_of_the_user_level_beside_theirs(
         rules=[(".", "write")], online=True, workdir=tmp_path, home=tmp_path / "home"
     )
     theirs = tmp_path / "home/.cursor/mcp.json"
-    theirs.parent.mkdir(parents=True)
+    theirs.parent.mkdir(parents=True, exist_ok=True)
     said = {"mcpServers": {"mine": {"command": "mine"}}}
     theirs.write_text(json.dumps(said))
     heard: list[str] = []
@@ -210,6 +227,66 @@ def test_the_flows_tools_are_a_server_of_the_user_level_beside_theirs(
     assert session("servers") == "mine"
     assert json.loads(theirs.read_text()) == said
     assert all("--approve-mcps" not in one.argv for one in cursor.calls())
+
+
+def _shouting(given: Word) -> str:
+    return given.word.upper()
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_writes_the_flows_tools_beside_the_users_servers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "configs"))
+    here = Here(tmp_path, "cursor-agent")
+    theirs = tmp_path / "home/.cursor/mcp.json"
+    theirs.parent.mkdir()
+    said = json.dumps({"mcpServers": {"mine": {"command": "mine"}}})
+    theirs.write_text(said)
+    agent = CursorAgent(CONFIG)
+    agent.owned = here.session(rules=[("/", "read"), (str(here.at / "work"), "write")])
+    session = agent.new()
+    session.offers([ReflectiveTool("shout", "Shouts a word.", _shouting, Word)])
+
+    assert session("servers") == "humanize,mine"
+    session.offers(None)
+    assert session("servers") == "mine"
+
+    assert [one["reads"] for one in here.of("home.open") if "reads" in one] == [
+        ["mcp.json"]
+    ]
+    (written,) = here.of("home.write")
+    (file,) = written["files"]
+    assert file["path"] == "mcp.json"
+    held = json.loads(file["text"])["mcpServers"]
+    assert [held["humanize"]["command"], *held["humanize"].get("args", [])] == ["tools"]
+    assert theirs.read_text() == said
+    started = here.of("process.start")
+    assert [one["needs"] for one in started] == [
+        {"write": [str(tmp_path / "configs/cursor")]}
+    ] * 2
+    assert all("--force" in one["argv"] for one in started)
+
+    theirs.write_text("{ // mine\n}")
+    session.offers([ReflectiveTool("shout", "Shouts a word.", _shouting, Word)])
+    with pytest.raises(Unrecoverable, match="cannot be read as JSON"):
+        session("servers")
+    assert len(here.of("process.start")) == 2
+    assert not list((tmp_path / "homes").iterdir())
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_that_holds_it_to_nothing_has_every_tool_run_unasked(
+    tmp_path: Path,
+) -> None:
+    here = Here(tmp_path, "cursor-agent")
+    agent = CursorAgent(CONFIG)
+    agent.owned = here.session()
+    session = agent.new()
+    session.offers([ReflectiveTool("shout", "Shouts a word.", _shouting, Word)])
+
+    assert session("servers") == "humanize"
+    assert "--force" in here.of("process.start")[0]["argv"]
 
 
 #: A stand-in `cursor-agent --list-models`: the heading, a coloured line, and the tip.
