@@ -13,7 +13,7 @@
 
     <rect x="32" y="104" width="216" height="56" rx="8" fill="#fbe3ee" stroke="#b83a72" stroke-width="1.5"/>
     <text x="52" y="128">The browser page</text>
-    <text x="52" y="148" font-size="12" fill="#b83a72" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hmz web</text>
+    <text x="52" y="148" font-size="12" fill="#b83a72" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">hmz-web</text>
 
     <rect x="32" y="176" width="216" height="56" rx="8" fill="#fbe3ee" stroke="#b83a72" stroke-width="1.5"/>
     <text x="52" y="200">The terminal interface</text>

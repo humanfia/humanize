@@ -19,7 +19,9 @@ it where none runs, before it listens, and holds no epic itself. Controllers of
 other machines are added in the page.
 
 *hmz-web* is a program of its own, installed from the package of that name (such
-as with *uv tool install hmz-web*), and needs no *hmz*.
+as with *uv tool install hmz-web*), and needs no *hmz*. Where there is no
+*hmz-daemon* of its release, it fetches the programs of that release as
+*hmz update --programs* does.
 
 Before anything else, it sets its core size limit as *hmz*(1) does.
 
@@ -106,7 +108,8 @@ standard input ends or cannot be read. Stopping it stops no epic.
 	Usage error.
 
 *3*
-	This machine's controller could not be reached or started.
+	This machine's controller could not be reached or started, as where there is
+	no *hmz-daemon* of this release and it could not be fetched.
 
 *130*
 	Interrupted.
@@ -126,6 +129,9 @@ _STATE_/web-port
 
 _MDIR_/web-_PORT_.html
 	The page a browser is opened on while serving.
+
+_DATA_/programs/_VERSION_/
+	The programs of its release.
 
 # EXAMPLES
 

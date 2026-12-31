@@ -1,4 +1,4 @@
-"""`hmz web`'s page as a desktop app is used: right-clicked, hovered, and filled in by picking.
+"""`hmz-web`'s page as a desktop app is used: right-clicked, hovered, and filled in by picking.
 
 A right click opens what can be done to the thing under it and never the browser's own menu,
 save where there is text to read or write; what is cut short says itself in full on hover; and

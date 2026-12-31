@@ -84,7 +84,7 @@ task_static() {
     npx --yes "@asyncapi/cli@${ASYNCAPI_VERSION}" validate "$doc"
   done
 
-  for pkg in hmz hmz-flowrt hmz-drivers hmz-cli hmz-tui hmz-sdk hmz-web; do
+  for pkg in hmz hmz-flowrt hmz-drivers hmz-sdk hmz-web; do
     uv build --package "$pkg" --no-sources --out-dir "$_STATIC_DIST_DIR"
   done
 
@@ -658,7 +658,7 @@ dispatch_task() {
   case "$task" in
     static) task_static ;;
     docs) task_docs ;;
-    hmz-flowrt | hmz-sdk-python | hmz-cli | hmz-tui)
+    hmz | hmz-flowrt | hmz-sdk-python)
       task_pkg_python "$task"
       ;;
     hmz-web) task_pkg_web ;;

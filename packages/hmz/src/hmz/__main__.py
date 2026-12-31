@@ -2,7 +2,9 @@
 
 In the distribution `hmz` itself, which pip upgrades last, after all it depends on: so this is
 there even where pip took away files of the others. It takes a release's old distributions away
-as it comes to each, and with them what a newer one of another name has put in the same place.
+as it comes to each, and with them what a newer one of another name has put in the same place. And
+it leaves `hmz-cli` and `hmz-tui` of 0.5 where they are, which take `hmz.cli` and `hmz.tui` with
+them as somebody uninstalls them.
 """
 
 from __future__ import annotations
@@ -18,6 +20,9 @@ def main() -> int:
     """
     try:
         from hmz.cli import main as run
+
+        # Within too: a command imports what it needs as it runs.
+        return run()
     except ImportError:
         if not (broken := lost()):
             raise
@@ -26,7 +31,6 @@ def main() -> int:
             f"put them back with:\n  {mends(broken)}"
         )
         return 1
-    return run()
 
 
 def _says(message: str) -> None:

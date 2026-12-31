@@ -1,4 +1,4 @@
-# The root of the repository, as a uv workspace: the 7 Python packages live flat under
+# The root of the repository, as a uv workspace: the 5 Python packages live flat under
 # `packages/`, each with its own pyproject.toml, and this file holds what every check of the
 # repository shares -- the tools the development environment has, and how each of them reads the
 # tree. Not a package itself: `uv sync` here installs the members, and `uv.lock` beside this file
@@ -8,8 +8,6 @@ members = [
     "packages/hmz",
     "packages/hmz-flowrt",
     "packages/hmz-drivers",
-    "packages/hmz-cli",
-    "packages/hmz-tui",
     "packages/hmz-sdk-python",
     "packages/hmz-web",
 ]
@@ -18,8 +16,6 @@ members = [
 hmz = { workspace = true }
 hmz-flowrt = { workspace = true }
 hmz-drivers = { workspace = true }
-hmz-cli = { workspace = true }
-hmz-tui = { workspace = true }
 hmz-sdk = { workspace = true }
 hmz-web = { workspace = true }
 
@@ -61,12 +57,11 @@ dev = [
 # `tests/e2e` runs real agents for minutes a test, so a plain `pytest` leaves it out;
 # name a file under it to run one. docs/maintainer/tests.md says when.
 testpaths = [
+    "packages/hmz/tests/unit",
+    "packages/hmz/tests/integration",
     "packages/hmz-flowrt/tests/unit",
     "packages/hmz-drivers/tests/unit",
     "packages/hmz-drivers/tests/integration",
-    "packages/hmz-cli/tests/unit",
-    "packages/hmz-cli/tests/integration",
-    "packages/hmz-tui/tests/unit",
     "packages/hmz-sdk-python/tests/unit",
     "packages/hmz-web/tests/unit",
     "tests/integration",
@@ -104,8 +99,6 @@ src = [
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
     "packages/hmz-drivers/src",
-    "packages/hmz-cli/src",
-    "packages/hmz-tui/src",
     "packages/hmz-sdk-python/src",
     "packages/hmz-web/src",
 ]
@@ -201,14 +194,14 @@ ignore = [
 # And the one module that changes Textual's parser from outside it: the ceiling and the two
 # patterns it reads a sequence with are that parser's own, and changing them is the whole of
 # what the module is for.
-"packages/hmz-tui/src/hmz/tui/keyboard.py" = ["SLF001"]
+"packages/hmz/src/hmz/tui/keyboard.py" = ["SLF001"]
 # The exceptions a flow catches are named for what happened -- `FlowNotFound`,
 # `BudgetExceeded`, `TempCloneBusy` -- as the flow API's spec names them, rather than each
 # given an `Error` suffix that would say only that they are exceptions.
 "packages/hmz-flowrt/src/hmz/flows/errors.py" = ["N818"]
 "packages/hmz-sdk-python/src/hmz/sdk/_internal/errors.py" = ["N818"]
 # What a command line writes, it prints.
-"packages/hmz-cli/src/hmz/cli/**" = ["T201"]
+"packages/hmz/src/hmz/cli/**" = ["T201"]
 # And so does a flow: what it prints is what its run shows whoever is watching. The stand-in
 # loops are written the way anybody's flow is, against what the flow API hands every one of
 # them: the params and context a flow is called with whether or not it reads them, and a
@@ -241,16 +234,13 @@ known-first-party = ["hmz", "tests"]
 [tool.pyright]
 include = [
     "packages/hmz/src",
+    "packages/hmz/scripts",
+    "packages/hmz/tests",
     "packages/hmz-flowrt/src",
     "packages/hmz-drivers/src",
     "packages/hmz-flowrt/scripts",
     "packages/hmz-flowrt/tests",
     "packages/hmz-drivers/tests",
-    "packages/hmz-cli/src",
-    "packages/hmz-cli/scripts",
-    "packages/hmz-cli/tests",
-    "packages/hmz-tui/src",
-    "packages/hmz-tui/tests",
     "packages/hmz-sdk-python/src",
     "packages/hmz-sdk-python/tests",
     "packages/hmz-web/src",
@@ -269,8 +259,6 @@ extraPaths = [
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
     "packages/hmz-drivers/src",
-    "packages/hmz-cli/src",
-    "packages/hmz-tui/src",
     "packages/hmz-sdk-python/src",
     "packages/hmz-web/src",
 ]
@@ -289,8 +277,6 @@ extraPaths = [
     "packages/hmz/src",
     "packages/hmz-flowrt/src",
     "packages/hmz-drivers/src",
-    "packages/hmz-cli/src",
-    "packages/hmz-tui/src",
     "packages/hmz-sdk-python/src",
     "packages/hmz-web/src",
 ]
@@ -315,21 +301,11 @@ reportPrivateUsage = "error"
 reportUnusedFunction = "none"
 
 [[tool.pyright.executionEnvironments]]
-root = "packages/hmz-cli/tests"
+root = "packages/hmz/tests"
 extraPaths = [
     ".",
     "packages/hmz-sdk-python/src",
-    "packages/hmz-cli/src",
-]
-reportPrivateUsage = "error"
-reportUnusedFunction = "none"
-
-[[tool.pyright.executionEnvironments]]
-root = "packages/hmz-tui/tests"
-extraPaths = [
-    ".",
-    "packages/hmz-sdk-python/src",
-    "packages/hmz-tui/src",
+    "packages/hmz/src",
 ]
 reportPrivateUsage = "error"
 reportUnusedFunction = "none"

@@ -7,6 +7,7 @@ import hashlib
 import posixpath
 import threading
 from typing import TYPE_CHECKING, Any
+from unittest import mock
 
 import pytest
 from textual.widgets import TextArea
@@ -287,6 +288,27 @@ async def test_an_edit_is_saved_after_a_second_against_what_was_read(
 
         await pilot.press("escape")
         await on(pilot, Files)
+
+
+@pytest.mark.parametrize("parser", [False, True], ids=["none", "no-grammar"])
+async def test_a_file_is_edited_uncoloured_without_the_grammars(
+    host: Host, monkeypatch: pytest.MonkeyPatch, *, parser: bool
+) -> None:
+    """`hmz` alone brings neither tree-sitter nor its grammars, which `hmz[tui]` does."""
+    monkeypatch.setattr("textual.widgets._text_area.TREE_SITTER", parser)
+    monkeypatch.setattr(
+        "textual.widgets._text_area.get_language", mock.Mock(return_value=None)
+    )
+    app = Humanize(link=_linked(host))
+    async with app.run_test(size=SIZE) as pilot:
+        await _files(pilot)
+        await opens(pilot, "README.md")
+        await _editing(pilot, "hello\n")
+
+        await pilot.press("X", "ctrl+s")
+
+        await until(pilot, lambda: bool(host.called("env.write")), "the save")
+        assert host.files[f"{WORKDIR}/README.md"] == b"Xhello\n"
 
 
 async def test_a_file_changed_on_disk_asks_and_keeping_mine_writes_over_it(

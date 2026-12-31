@@ -28,6 +28,7 @@ import pytest
 from hmz.sdk._internal import where
 from hmz.sdk._internal.places import config
 from hmz.sdk._internal.reach import SocketPipe, link
+from hmz.sdk._internal.reach import connector as connector_bin
 from hmz.sdk._internal.reach.daemons import Daemons, Remotes, Unreached
 from hmz.sdk._internal.trust import psk
 from hmz.sdk._internal.trust.secrets import Secret
@@ -501,7 +502,7 @@ def served(tmp_path: Path) -> Iterator[_Served]:
         deadline = time.monotonic() + 15.0
         while not ingress.exists():
             assert serving.poll() is None, (
-                "hmz serve exited before ingress.sock was ready"
+                "hmz-daemon serve exited before ingress.sock was ready"
             )
             assert time.monotonic() < deadline, "ingress.sock was never created"
             time.sleep(0.05)
@@ -598,7 +599,7 @@ def test_a_connect_over_stdio_that_is_interrupted_exits_without_a_traceback(
     served: _Served,
 ) -> None:
     connected = subprocess.Popen(
-        [sys.executable, "-m", "hmz", "connector", "stdio"],
+        [str(connector_bin.found()), "stdio"],
         env=served.env,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,

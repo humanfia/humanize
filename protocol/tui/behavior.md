@@ -17,14 +17,9 @@ Launch and run Humanize's interactive terminal interface (`hmz tui`) connected t
 WHEN `hmz tui` starts with `-t <target>` and `-w <dir>`, the TUI SHALL connect to the specified daemon target (starting the local daemon on demand for `local`) and open the specified workspace without starting an epic.
 
 #### Scenario: Launching TUI against local daemon
-- **GIVEN** the `hmz-tui` package is installed and a valid workspace directory exists
+- **GIVEN** `hmz` installed with no extra, and a workspace directory that exists
 - **WHEN** `hmz tui -w <dir>` is invoked and later closed by the user
 - **THEN** the TUI attaches to the local daemon for `<dir>`, starts no epic on its own, and exits with status `0`
-
-#### Scenario: Missing hmz-tui package
-- **GIVEN** the `hmz-tui` package is not installed
-- **WHEN** `hmz tui` is invoked
-- **THEN** an actionable install hint is written to `stderr` and the process exits with status `4` without contacting any daemon
 
 ### Requirement: REQ-TUI-002 Unreachable daemon exit status
 

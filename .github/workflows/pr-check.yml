@@ -109,10 +109,10 @@ jobs:
               - tests/support/unit.py
               - tests/support/standing.py
               - tests/support/held.py
-            unit-hmz-cli:
+            unit-hmz:
               - *unit
-              - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-cli/tests/unit/**
+              - packages/hmz/src/hmz/**
+              - packages/hmz/tests/unit/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - protocol/cli/schemas/**
               - tests/support/releases.py
@@ -151,20 +151,19 @@ jobs:
               - tests/support/core/constants.py
               - tests/support/core/copies.py
               - tests/support/core/variables.py
-            unit-hmz-tui:
-              - *unit
-              - packages/hmz-tui/src/hmz/tui/**
-              - packages/hmz-tui/tests/unit/**
-              - packages/hmz-sdk-python/src/hmz/sdk/**
             unit-hmz-web:
               - *unit
               - packages/hmz-web/src/hmz/web/**
               - packages/hmz-web/tests/unit/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
-            pkg-hmz-cli:
+              - tests/support/releases.py
+              - tests/support/core/constants.py
+              - tests/support/core/copies.py
+              - tests/support/core/variables.py
+            pkg-hmz:
               - *shared
-              - packages/hmz-cli/src/hmz/cli/**
-              - packages/hmz-cli/tests/integration/**
+              - packages/hmz/src/hmz/**
+              - packages/hmz/tests/integration/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - protocol/daemon/openrpc.json
             pkg-hmz-drivers:
@@ -173,7 +172,7 @@ jobs:
               - packages/hmz-drivers/src/hmz/**
               - packages/hmz-drivers/tests/integration/**
               - packages/hmz-drivers/tests/support/**
-              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz/src/hmz/cli/**
               - packages/hmz-flowrt/src/hmz/**
               - packages/hmz-sdk-python/src/hmz/sdk/module.py
               - packages/coganchor/**
@@ -198,7 +197,7 @@ jobs:
               - docs/builder/harness-drivers.md
             integration-agents:
               - *blackbox
-              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz/src/hmz/cli/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - tests/integration/*_agents*.py
               - tests/support/doubles_agents.py
@@ -212,9 +211,9 @@ jobs:
               - tests/support/loopback.py
             integration-tui:
               - *blackbox
-              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz/src/hmz/cli/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
-              - packages/hmz-tui/src/hmz/tui/**
+              - packages/hmz/src/hmz/tui/**
               - packages/hmz-web/src/hmz/web/static/presets.js
               - protocol/daemon/openrpc.json
               - tests/integration/*_tui*.py
@@ -225,7 +224,7 @@ jobs:
               - tests/support/kept_lock.py
             integration-reach:
               - *blackbox
-              - packages/hmz-cli/src/hmz/cli/**
+              - packages/hmz/src/hmz/cli/**
               - packages/hmz-sdk-python/src/hmz/sdk/**
               - protocol/daemon/openrpc.json
               - tests/integration/*_reach*.py
@@ -257,7 +256,7 @@ jobs:
               - packages/hmz-desktop/src-tauri/src/**
               - packages/hmz-desktop/scripts/build-dmg.py
               - packages/hmz-desktop/src-tauri/tauri.conf.json
-              - packages/hmz-cli/scripts/cli_reference.py
+              - packages/hmz/scripts/cli_reference.py
               - packages/hmz-flowrt/scripts/wire_shapes.py
               - protocol/daemon/asyncapi.yaml
               - protocol/connector/asyncapi.yaml
@@ -308,6 +307,7 @@ jobs:
               - tests/integration/*_web*.py
               - protocol/daemon/openrpc.json
               - protocol/web/**
+              - tests/support/core/machine.py
               - tests/support/doubles_ssh.py
               - tests/support/doubles_web.py
             js-hmz-web:
@@ -380,10 +380,9 @@ jobs:
           # package and topic suite to this list.
           PR_INVENTORY: |
             pkg_python:
+              - hmz
               - hmz-flowrt
               - hmz-sdk-python
-              - hmz-cli
-              - hmz-tui
             pkg_dedicated:
               - hmz-web
               - hmz-sdk-javascript

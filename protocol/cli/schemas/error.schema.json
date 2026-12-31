@@ -13,7 +13,7 @@
       "properties": {
         "code": {
           "type": "integer",
-          "description": "The controller's error code where it answered one; 503 unreachable; 504 timeout; 501 required plugin/extra not installed; 400 usage error; 0 refused by the command itself."
+          "description": "The controller's error code where it answered one; 503 unreachable; 504 timeout; 400 usage error; 0 refused by the command itself."
         },
         "message": { "type": "string" }
       }

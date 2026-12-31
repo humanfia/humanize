@@ -18,7 +18,7 @@ Humanize Desktop and the browser page leave running epics and chat turns untouch
 | Close the Humanize Desktop window | Hides the window. The app stays in the Dock (macOS) or the tray (Windows). The epic runs. |
 | Quit Humanize Desktop | Stops the app and its child processes. The epic runs. |
 | Close the browser tab | Detaches the page. The epic runs. |
-| Stop `hmz web` with <kbd>ctrl+c</kbd> | Stops serving the page. The epic runs. |
+| Stop `hmz-web` with <kbd>ctrl+c</kbd> | Stops serving the page. The epic runs. |
 
 Open the app or the browser page again to return. The sidebar marks an active epic as **Running** with a **live** badge, and counts all live epics at the bottom. Click the row to attach and read everything the epic did while you were away.
 
@@ -93,7 +93,7 @@ The daemon and its helpers stop on their own when idle:
 
 - A folder's host, the process that holds its epics, closes when no epic is running and no window is attached.
 - An idle chat with no open window closes after 60 seconds between turns. Open it again to continue.
-- The daemon exits 2 seconds after the last host and window close, unless you started it with `hmz serve` or as a login service, or it listens for other machines. See [The daemon](daemon.md).
+- The daemon exits 2 seconds after the last host and window close, unless you started it with `hmz-daemon serve` or as a login service, or it listens for other machines. See [The daemon](daemon.md).
 
 ## Good to know
 

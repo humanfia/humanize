@@ -1,4 +1,4 @@
-"""`hmz web`'s Exomyth, driven in a browser: an epic's timeline drawn, moved over, read and timed.
+"""`hmz-web`'s Exomyth, driven in a browser: an epic's timeline drawn, moved over, read and timed.
 
 Each test runs the project's own flow `talk` on the stand-in `claude` from the API, as a page
 would start it, and opens the epic's Exomyth in Chromium and in WebKit, which the macOS app's

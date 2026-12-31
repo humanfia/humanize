@@ -76,8 +76,7 @@ Bug Fixes, Performance, Reverts) with a full changelog link.
    holds of the version must be one of this run's, byte for byte; then the missing ones are
    uploaded by trusted publishing, with attestations, and the run checks that PyPI holds exactly
    this run's files. It is one job after another, each package after all it depends on:
-   `hmz-flowrt`, `hmz-sdk`, `hmz-tui` and `hmz-web`; then `hmz-cli` and `hmz-drivers`. From here
-   on the version is taken.
+   `hmz-flowrt` and `hmz-sdk`; then `hmz-drivers` and `hmz-web`. From here on the version is taken.
 6. **publish the release** (environment `release`, authenticated as the `humanfia-release` GitHub
    App): a draft release holding exactly this run's files, each checked by its sha256; the
    annotated tag `vX.Y.Z` on the commit, its message its name; and, last, the release out of

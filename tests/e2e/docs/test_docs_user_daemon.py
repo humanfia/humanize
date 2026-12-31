@@ -1,8 +1,8 @@
 """The pictures of `docs/user/daemon.md`: this machine's daemon, as each interface shows it.
 
 The app's list of daemons with this machine's on it, the same in the terminal, and what
-`hmz serve` prints: its help, a daemon served with a listener, and what
-`hmz ctl run` reports when the controller is already running. Run it by naming it:
+`hmz-daemon serve` prints: its help, a daemon served with a listener, and what
+`hmz-daemon run` reports when the controller is already running. Run it by naming it:
 `uv run pytest e2e/docs/test_docs_user_daemon.py`.
 """
 
@@ -51,13 +51,13 @@ async def test_this_machines_daemon_in_the_terminal(world: World) -> None:
 
 
 def test_the_commands(world: World) -> None:
-    shots.cli(["hmz", "serve", "--help"], f"{_PAGE}-help")
+    shots.cli(["hmz-daemon", "serve", "--help"], f"{_PAGE}-help")
 
 
 def test_a_second_daemon_is_refused(world: World) -> None:
     # Somebody talks to the first for as long: one nobody does ends by itself.
     with world.session():
-        shots.cli(["hmz", "ctl", "run"], f"{_PAGE}-already", status=1)
+        shots.cli(["hmz-daemon", "run"], f"{_PAGE}-already", status=1)
 
 
 def _interrupts(after: float) -> threading.Thread:
@@ -92,5 +92,5 @@ def test_a_daemon_is_served_with_a_listener(
     # Its user's login shell is asked for its environment: one that says nothing of ours.
     monkeypatch.setenv("SHELL", "/bin/sh")
     stopping = _interrupts(after=12)
-    shots.cli(["hmz", "serve", "--listen", _LISTEN], f"{_PAGE}-serve")
+    shots.cli(["hmz-daemon", "serve", "--listen", _LISTEN], f"{_PAGE}-serve")
     stopping.join()

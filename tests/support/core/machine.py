@@ -6,8 +6,10 @@ import contextlib
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -30,6 +32,32 @@ def until[T](said: Callable[[], T | None], what: str) -> T:
     return found
 
 
+def answering(at: Path, answers: Callable[[str], dict[str, Any]]) -> socket.socket:
+    """A controller at a socket, which answers each call as `answers` says."""
+    listening = socket.socket(socket.AF_UNIX)
+    listening.bind(str(at))
+    listening.listen()
+
+    def speaks(client: socket.socket) -> None:
+        with contextlib.suppress(OSError), client, client.makefile("rwb") as lines:
+            for line in lines:
+                call = json.loads(line)
+                if "id" not in call:
+                    continue
+                said = {"jsonrpc": "2.0", "id": call["id"], **answers(call["method"])}
+                lines.write(json.dumps(said).encode() + b"\n")
+                lines.flush()
+
+    def takes() -> None:
+        with contextlib.suppress(OSError):
+            while True:
+                client, _ = listening.accept()
+                threading.Thread(target=speaks, args=(client,), daemon=True).start()
+
+    threading.Thread(target=takes, daemon=True).start()
+    return listening
+
+
 class Machine:
     """One user's machine, in a home of its own."""
 
@@ -45,17 +73,13 @@ class Machine:
             **{f"XDG_{kind}_HOME": str(home / kind.lower()) for kind in kinds},
         }
         self.started: list[subprocess.Popen[bytes]] = []
-        #: What has `serve` run here: `hmz` or `hmz-daemon`.
-        self.serving = "hmz"
 
     def starts(self, *argv: str) -> subprocess.Popen[bytes]:
         """An `hmz` of this machine, leading a process group of its own."""
         return self._runs(sys.executable, "-m", "hmz", *argv)
 
     def serves(self, *argv: str) -> subprocess.Popen[bytes]:
-        """The `serve` of the program this machine is served by."""
-        if self.serving == "hmz":
-            return self.starts("serve", *argv)
+        """The `hmz-daemon serve` of this machine."""
         return self._runs(str(daemon_bin.found()), "serve", *argv)
 
     def controls(self) -> subprocess.Popen[bytes]:

@@ -371,7 +371,7 @@ export function given(params = {}) {
 }
 
 /**
- * `/here`, the directory `hmz web` started in, or '' where the page is not served by it. The app
+ * `/here`, the directory `hmz-web` started in, or '' where the page is not served by it. The app
  * is never asked: it runs no server, and answers a path that is none of its files with its
  * index.html.
  */

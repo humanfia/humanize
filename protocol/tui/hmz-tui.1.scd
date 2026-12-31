@@ -11,7 +11,7 @@ hmz-tui - interactive terminal user interface for Humanize
 # DESCRIPTION
 
 The *tui* unit provides the interactive terminal interface launched by *hmz tui*
-(from the *hmz-tui* package). It connects to the daemon target named by *-t*
+(part of the *hmz* package). It connects to the daemon target named by *-t*
 (*local* by default, starting the local daemon on demand) and opens the
 workspace at *-w* (the current working directory by default). Visual layout,
 screens, keybindings, menus, and prose copy are inside the black box and are
@@ -48,9 +48,6 @@ not part of the external protocol.
 
 *3*
 	The target daemon could not be reached or started.
-
-*4*
-	The *hmz-tui* package is not installed.
 
 *130*
 	Interrupted by signal.
