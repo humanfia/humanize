@@ -48,8 +48,30 @@
   },
   {
     "of": "cog.bring",
+    "without": [
+      "CLAUDE_CONFIG_DIR/projects={root}/epic/sessions/claude",
+      "CODEX_HOME/sessions={root}/epic/sessions/codex",
+      "GROK_HOME/sessions={root}/epic/sessions/grok",
+      "KIMI_CODE_HOME/sessions={root}/epic/sessions/kimi",
+      "MINIMAX_DATA_DIR/v2/sessions={root}/epic/sessions/mcode",
+      "PI_CODING_AGENT_DIR/sessions={root}/epic/sessions/pi"
+    ],
+    "with": [
+      "CLAUDE_CONFIG_DIR/projects={told}/brought",
+      "CODEX_HOME/sessions={told}/brought",
+      "GROK_HOME/sessions={told}/brought",
+      "KIMI_CODE_HOME/sessions={told}/brought",
+      "MINIMAX_DATA_DIR/v2/sessions={told}/brought",
+      "PI_CODING_AGENT_DIR/sessions={told}/brought"
+    ],
+    "drivers": ["claude", "codex", "grok", "kimi", "mcode", "pi"],
+    "places": ["there"],
+    "why": "Narrower: what a CLI kept in a home that its account moves comes to a directory of its own here once it ended, and what of it is a file of the conversation is put where the copies are. The engine had it unpacked over those of every CLI of the run."
+  },
+  {
+    "of": "cog.bring",
     "without": ["GROK_HOME/agent-host/sessions/{ident}=*"],
-    "with": ["GROK_HOME/agent-host/sessions={root}/epic/sessions/grok"],
+    "with": ["GROK_HOME/agent-host/sessions={told}/brought"],
     "drivers": ["grok"],
     "places": ["there"],
     "why": "No wider fence: what is copied here once the CLI ended. The engine took {ident} for the name of a directory, which there is none of, and brought nothing. The home it is in was made there for this program alone."
