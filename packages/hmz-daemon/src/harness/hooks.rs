@@ -14,7 +14,7 @@ use crate::seam::agent::{AgentSession, HookTable};
 /// Why a tool is refused where its hook gave no reason.
 const REFUSED: &str = "refused by a hook";
 /// Why one is refused once its turn is being cut off.
-const CUT: &str = "the turn was cut off";
+pub(super) const CUT: &str = "the turn was cut off";
 
 /// The mixin a harness must serve for a moment of it to reach the hook hung there.
 fn needs(hook: flow::Hook) -> Option<&'static str> {

@@ -692,29 +692,6 @@ IF the permission of a session keeps a path from being read, THEN the owner SHAL
 - **WHEN** `home.open` names it in `reads`
 - **THEN** `files` has null for it, and the home has no copy of it
 
-### Requirement: REQ-HRNDRV-059 Callbacks answered by the owner (unit 19)
-
-WHERE a driver said `starts` `owner`, the owner SHALL answer what a CLI sends through `runs.tools`, `runs.hook`, a program of `clis` or a preload as a call of the turn in flight in that session.
-
-#### Scenario: A tool over MCP
-- **GIVEN** a CLI whose configuration names `runs.tools` as an MCP server
-- **WHEN** the agent calls a tool of the role
-- **THEN** the flow's tool is called once, its answer reaches the agent, and no `tool.invoke` is sent by the driver
-
-#### Scenario: A tool in the CLI's own stream
-- **GIVEN** a CLI that asks for a tool on its standard output
-- **WHEN** the driver sends `tool.invoke`
-- **THEN** the flow's tool is called once
-
-### Requirement: REQ-HRNDRV-060 Callbacks of a turn given up (unit 19)
-
-WHEN a turn is cancelled, the owner SHALL answer each callback of it still waiting with a refusal.
-
-#### Scenario: A hook still asking
-- **GIVEN** a `pre_tool_use` hook that has not answered
-- **WHEN** the turn is cancelled
-- **THEN** the CLI is told the tool is refused, and the tool does not run
-
 ### Requirement: REQ-HRNDRV-061 No silence while the owner is asked (unit 20)
 
 WHILE `process.look` answers `waiting` above 0, the harness driver SHALL count none of that time toward the silence after which it takes its CLI for stuck.
@@ -750,20 +727,6 @@ WHEN a driver calls `work.read`, the owner SHALL answer the bytes of that file o
 #### Scenario: Machine out of reach
 - **WHEN** that machine cannot be reached
 - **THEN** the call is refused `HarnessDropped`
-
-### Requirement: REQ-HRNDRV-064 Conversation of a CLI elsewhere (unit 19)
-
-WHILE the CLI of a session runs on another machine, the owner SHALL copy what is new in the conversation's files there to `runs.kept` at least every 2 seconds, and all of it before it sends `process.exited`, a database whole and at that end alone.
-
-#### Scenario: After the turn
-- **GIVEN** a CLI on another machine that has written its log and ended
-- **WHEN** the driver receives `process.exited`
-- **THEN** the log in `runs.kept` has the bytes the other machine has
-
-#### Scenario: A conversation in a database
-- **GIVEN** a CLI on another machine that keeps its conversation in a database
-- **WHEN** that CLI runs and then ends
-- **THEN** the database is not copied while it runs, and is whole in `runs.kept` when the driver receives `process.exited`
 
 ### Requirement: REQ-HRNDRV-065 Admission by the owner (unit 18)
 

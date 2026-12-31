@@ -4,13 +4,116 @@
 //! `serde-saphyr` holds no unsafe code, and yet is not that crate: it reads a title kept bare as
 //! `1e999` as `.inf`, whatever its options are.
 
-use serde::de::DeserializeOwned;
-use serde_json::Value;
+use std::cell::Cell;
+use std::fmt;
+
+use serde::de::value::{I128Deserializer, U128Deserializer};
+use serde::de::{
+    DeserializeOwned, DeserializeSeed, Deserializer, Error, MapAccess, SeqAccess, Visitor,
+};
+use serde_json::{Map, Value};
+
+/// How much a document may stand for, in values and bytes of text: so many times what it is long,
+/// which is more than one that says each thing itself comes to, and this besides.
+const TIMES: usize = 2;
+const BESIDES: usize = 1 << 20;
 
 /// What one document says. A key said twice is what it says last, and a tag of somebody's own is
-/// refused, as is more than one document.
+/// refused, as is more than one document. So is one that says again what it said before, by naming
+/// it, so often that a short text stands for a great deal.
 pub fn read<T: DeserializeOwned>(text: &str) -> anyhow::Result<T> {
-    Ok(yaml_serde::from_str(text)?)
+    let left = Cell::new(text.len().saturating_mul(TIMES).saturating_add(BESIDES));
+    let said = Counted(&left).deserialize(yaml_serde::Deserializer::from_str(text))?;
+    Ok(serde_json::from_value(said)?)
+}
+
+/// Reads a value as `Value` does, and takes what it comes to from how much there may be, as it is
+/// read: what is named again is read again.
+#[derive(Clone, Copy)]
+struct Counted<'a>(&'a Cell<usize>);
+
+impl Counted<'_> {
+    fn takes<E: Error>(self, size: usize) -> Result<(), E> {
+        let left = self.0.get().checked_sub(size);
+        let left = left.ok_or_else(|| E::custom("it stands for far more than it is long"))?;
+        self.0.set(left);
+        Ok(())
+    }
+}
+
+impl<'de> DeserializeSeed<'de> for Counted<'_> {
+    type Value = Value;
+
+    fn deserialize<D: Deserializer<'de>>(self, from: D) -> Result<Value, D::Error> {
+        self.takes(1)?;
+        from.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for Counted<'_> {
+    type Value = Value;
+
+    fn expecting(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        to.write_str("a value")
+    }
+
+    fn visit_bool<E: Error>(self, said: bool) -> Result<Value, E> {
+        Ok(said.into())
+    }
+
+    fn visit_i64<E: Error>(self, said: i64) -> Result<Value, E> {
+        Ok(said.into())
+    }
+
+    fn visit_u64<E: Error>(self, said: u64) -> Result<Value, E> {
+        Ok(said.into())
+    }
+
+    fn visit_i128<E: Error>(self, said: i128) -> Result<Value, E> {
+        serde::Deserialize::deserialize(I128Deserializer::new(said))
+    }
+
+    fn visit_u128<E: Error>(self, said: u128) -> Result<Value, E> {
+        serde::Deserialize::deserialize(U128Deserializer::new(said))
+    }
+
+    fn visit_f64<E: Error>(self, said: f64) -> Result<Value, E> {
+        Ok(said.into())
+    }
+
+    fn visit_str<E: Error>(self, said: &str) -> Result<Value, E> {
+        self.takes(said.len())?;
+        Ok(said.into())
+    }
+
+    fn visit_none<E: Error>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+
+    fn visit_unit<E: Error>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+
+    fn visit_some<D: Deserializer<'de>>(self, from: D) -> Result<Value, D::Error> {
+        from.deserialize_any(self)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut each: A) -> Result<Value, A::Error> {
+        let mut all = Vec::new();
+        while let Some(one) = each.next_element_seed(self)? {
+            all.push(one);
+        }
+        Ok(all.into())
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut each: A) -> Result<Value, A::Error> {
+        let mut all = Map::new();
+        while let Some(key) = each.next_key::<String>()? {
+            self.takes(1 + key.len())?;
+            all.insert(key, each.next_value_seed(self)?);
+        }
+        Ok(all.into())
+    }
 }
 
 /// A value as a document of its own.
@@ -141,6 +244,58 @@ mod tests {
         let began = Instant::now();
         assert_eq!(said(&bomb), None);
         assert!(began.elapsed() < Duration::from_secs(1));
+    }
+
+    /// REQ-DAEMON-101: nor one that names what it said before over and over, whatever comes of it.
+    #[test]
+    fn a_document_stands_for_no_more_than_a_few_times_itself() {
+        let list = |one: &str, count: usize| format!("[{}]", vec![one; count].join(","));
+        let names = |name: fn(usize) -> String| -> String {
+            (0..3000).map(|at| format!("{}: *k\n", name(at))).collect()
+        };
+        for (what, text) in [
+            (
+                "lists of lists",
+                format!("a: &a {}\nb: {}\n", list("x", 2000), list("*a", 2000)),
+            ),
+            (
+                "one key",
+                format!("k: &k {}\n{}", list("0", 8000), names(|_| "a".to_owned())),
+            ),
+            (
+                "many keys",
+                format!(
+                    "k: &k {}\n{}",
+                    list("0", 8000),
+                    names(|at| format!("a{at}"))
+                ),
+            ),
+            (
+                "a long text",
+                format!("- &k {}\n- {}\n", "x".repeat(20_000), list("*k", 1000)),
+            ),
+            (
+                "a long key",
+                format!(
+                    "- &k {{{}: 1}}\n- {}\n",
+                    "x".repeat(20_000),
+                    list("*k", 1000)
+                ),
+            ),
+        ] {
+            let began = Instant::now();
+            assert_eq!(said(&text), None, "{what}");
+            assert!(began.elapsed() < Duration::from_secs(5), "{what}");
+        }
+        // One said again as often as somebody would is read.
+        let some = format!(
+            "- &k {{command: x, args: [a, b]}}\n{}",
+            "- *k\n".repeat(500)
+        );
+        assert_eq!(said(&some).unwrap().as_array().unwrap().len(), 501);
+        // And a long one that says each thing once, however short.
+        let long = format!("[{}]", "{a,b},".repeat(100_000));
+        assert!(said(&long).is_some());
     }
 
     #[test]
