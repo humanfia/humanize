@@ -171,7 +171,8 @@ impl Chat<'_> {
             let said = said["params"]["message"].clone();
             let kind = said["kind"].as_str().unwrap_or_default().to_owned();
             if said["type"] == "event" && ["result", "failed"].contains(&&*kind) {
-                return said["text"].as_str().unwrap().to_owned();
+                let text = said["text"].as_str();
+                return text.unwrap_or_else(|| panic!("{said}")).to_owned();
             }
             assert_ne!(said["type"], "ended", "{said}\n{}", seen.join("\n"));
             seen.push(said.to_string());

@@ -85,7 +85,9 @@ impl Harnesses {
             None => "there is no coganchor controller to put a fence up by".to_owned(),
             Some(controller) => {
                 let session = controller.open().await?;
-                let told = able(&session, Some(fence.told()), chosen(&settings), false).await;
+                let own = asked.agent.fence_backend.as_ref().map(|one| one.as_str());
+                let backend = own.unwrap_or_else(|| chosen(&settings));
+                let told = able(&session, Some(fence.told()), backend, false).await;
                 session.close();
                 let told = told?;
                 // Whether it can hold what that carves out of a path is asked of each session.

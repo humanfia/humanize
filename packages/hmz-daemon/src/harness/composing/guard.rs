@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::paths::{Entry, entry, real};
+use super::paths::{Entry, entry, is_there, real};
 use crate::accounts::profile::normal;
 use crate::places::Places;
 use crate::wire::Fault;
@@ -29,9 +29,37 @@ fn entries(path: &Path) -> impl Iterator<Item = Entry> {
     path.ancestors().filter_map(entry)
 }
 
+/// What the application keeps in the home of the user of a Mac: its settings first.
+const MAC: &[&str] = match cfg!(target_os = "macos") {
+    true => &[
+        "Library/Application Support/ai.humanfia.hmz",
+        "Library/WebKit/ai.humanfia.hmz",
+        "Library/Caches/ai.humanfia.hmz",
+    ],
+    false => &[],
+};
+
+/// What earlier releases kept their settings, accounts and mirrors in, where any of it is left:
+/// the same that the controller keeps out of every fence, with the application's settings.
+fn former(home: Option<PathBuf>, moved: Option<PathBuf>) -> Vec<PathBuf> {
+    let moved = moved.filter(|one| one.is_absolute());
+    let named = [".hmz", ".cache/humanize/litellm", ".cache/humanize/shadows"];
+    let named = named.into_iter().chain(MAC.first().copied());
+    let within = home
+        .iter()
+        .flat_map(|home| named.clone().map(|one| home.join(one)));
+    let all: Vec<_> = within.chain(moved).collect();
+    all.into_iter().filter(|one| is_there(one)).collect()
+}
+
 impl Guard {
     /// `own` is what of them is the session's: its conversations, its account, its directories.
     pub fn new(places: &Places, own: Vec<PathBuf>) -> Self {
+        let moved = std::env::var_os("HUMANIZE_HOME").map(PathBuf::from);
+        Self::of(places, own, former(crate::places::home(), moved))
+    }
+
+    fn of(places: &Places, own: Vec<PathBuf>, former: Vec<PathBuf>) -> Self {
         let all = [
             &places.config,
             &places.data,
@@ -39,7 +67,7 @@ impl Guard {
             &places.cache,
             &places.machine,
         ];
-        let kept = all.map(|one| {
+        let kept = all.into_iter().chain(&former).map(|one| {
             let to = real(one);
             Kept {
                 entries: entries(&to).collect(),
@@ -47,7 +75,7 @@ impl Guard {
             }
         });
         Self {
-            kept: kept.into(),
+            kept: kept.collect(),
             own: own
                 .iter()
                 .flat_map(|one| [normal(one), real(one)])
@@ -59,6 +87,16 @@ impl Guard {
     /// more that is the session's by now: the homes it has open.
     pub fn refuses(&self, what: &str, path: &Path, also: &[PathBuf]) -> Result<(), Fault> {
         let leads = real(path);
+        let home = crate::places::home();
+        // Nothing of these is looked at here, nor is one that holds them taken for one of them.
+        let of_mac = MAC.iter().filter_map(|one| Some(home.as_ref()?.join(one)));
+        // As a Mac names files, in whatever case.
+        let small = |one: &Path| PathBuf::from(one.to_string_lossy().to_lowercase());
+        let named = [small(&leads), small(&normal(path))];
+        let is_of_mac = { of_mac }.any(|one| {
+            let kept = small(&one);
+            named.iter().any(|one| one.starts_with(&kept))
+        });
         let also = also.iter().map(|one| real(one));
         let own = self.own.iter().cloned().chain(also);
         let own: Vec<_> = own.filter(|one| leads.starts_with(one)).collect();
@@ -81,7 +119,7 @@ impl Guard {
             };
             is_named || itself.is_some_and(|one| kept.entries.contains(&one)) || is_in()
         };
-        if self.kept.iter().any(is_kept) {
+        if is_of_mac || self.kept.iter().any(is_kept) {
             let why = format!(
                 "{what} names {}, which Humanize keeps to itself",
                 path.display()
@@ -150,5 +188,34 @@ mod tests {
         }
         assert!(!refused(&accounts.join("work/home/auth.json")));
         assert!(!refused(&root.join("free")));
+    }
+
+    /// REQ-HRNDRV-052: nor what an earlier release left.
+    #[test]
+    fn what_an_earlier_release_kept_is_not_named_either() {
+        let at = tempfile::tempdir().unwrap();
+        let root = at.path().canonicalize().unwrap();
+        for one in [
+            "home/.hmz/providers",
+            "home/.cache/humanize/shadows",
+            "moved",
+        ] {
+            std::fs::create_dir_all(root.join(one)).unwrap();
+        }
+        let left = former(Some(root.join("home")), Some(root.join("moved")));
+        assert_eq!(left.len(), 3);
+        let guard = Guard::of(&Places::under(&root.join("own")), Vec::new(), left);
+        let refused = |one: &str| guard.refuses("needs.read", &root.join(one), &[]).is_err();
+        for one in [
+            "home/.hmz/providers/a",
+            "home/.cache/humanize/shadows",
+            "moved",
+            "home",
+        ] {
+            assert!(refused(one), "{one}");
+        }
+        for one in ["home/.cache/other", "home/work"] {
+            assert!(!refused(one), "{one}");
+        }
     }
 }

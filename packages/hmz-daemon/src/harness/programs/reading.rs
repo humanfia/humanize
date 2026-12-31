@@ -163,8 +163,8 @@ impl Programs {
             let theirs = account.as_ref().filter(|_| creds.contains(&name));
             if let Some(theirs) = theirs {
                 // The account's own, which is here and is carried there.
-                let at = PathBuf::from(theirs).join("home").join(name);
-                let held = blocks(move || Ok(bytes(&at))).await?;
+                let (theirs, one) = (PathBuf::from(theirs), name.clone());
+                let held = blocks(move || bytes(&theirs, &one)).await?;
                 files.insert(name.clone(), text(name, held)?);
                 continue;
             }
@@ -251,12 +251,29 @@ fn fence(rules: &[(String, Access)], first: Option<&[(String, Access)]>) -> Fenc
     }
 }
 
-/// What a file of an account holds.
-fn bytes(at: &Path) -> Found {
-    match std::fs::read(at) {
-        Ok(held) => Found::Bytes(held),
-        Err(_) => Found::Nothing,
+/// What a file in the home of an account holds. No link is to be on the way to it from the
+/// account's directory: an earlier turn on that account may have left one, to anywhere.
+fn bytes(account: &Path, name: &str) -> Result<Found, Fault> {
+    use std::io::Read;
+
+    let at = account.join("home").join(name);
+    // One that cannot be read is told as one that is not there, as it is here.
+    let Ok(Some((file, leads))) = opened(&at) else {
+        return Ok(Found::Nothing);
+    };
+    if leads != real(account).join("home").join(name) {
+        let why = format!(
+            "cannot read the selected sign-in: {} is or is in a link",
+            at.display()
+        );
+        return Err(ErrorKind::HarnessSandboxed.fault(why));
     }
+    let mut held = Vec::new();
+    let is_file = file.metadata().is_ok_and(|one| one.is_file());
+    if !is_file || file.take(READ + 1).read_to_end(&mut held).is_err() {
+        return Ok(Found::Nothing);
+    }
+    Ok(Found::Bytes(held))
 }
 
 /// As the files of a home are answered.
@@ -302,6 +319,28 @@ fn reads_here(of: &Of, at: &str) -> Result<Found, Fault> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// REQ-HRNDRV-052: what an earlier turn left in the place of a sign-in is not read through.
+    #[test]
+    fn a_sign_in_is_read_through_no_link() {
+        let at = tempfile::tempdir().unwrap();
+        for one in ["own/home", "other/home"] {
+            std::fs::create_dir_all(at.path().join(one)).unwrap();
+        }
+        let own = at.path().join("own");
+        std::fs::write(own.join("home/auth.json"), "ours").unwrap();
+        std::fs::write(at.path().join("other/home/auth.json"), "theirs").unwrap();
+        let read = |name: &str| bytes(&own, name).map(|found| text(name, found).unwrap());
+        assert_eq!(read("auth.json").unwrap().as_deref(), Some("ours"));
+        assert_eq!(read("none").unwrap(), None);
+        std::os::unix::fs::symlink("../../other/home", own.join("home/led")).unwrap();
+        std::os::unix::fs::symlink("../../other/home/auth.json", own.join("home/one")).unwrap();
+        for name in ["led/auth.json", "one"] {
+            assert_eq!(read(name).unwrap_err().kind(), "HarnessSandboxed", "{name}");
+        }
+        nix::unistd::mkfifo(&own.join("home/pipe"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+        assert_eq!(read("pipe").unwrap(), None);
+    }
 
     /// REQ-HRNDRV-063.
     #[test]

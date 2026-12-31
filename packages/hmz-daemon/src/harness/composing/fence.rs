@@ -158,6 +158,10 @@ impl Machine {
         Self::of(nix::unistd::geteuid().is_root())
     }
 
+    pub fn temporary(&self) -> &[String] {
+        &self.temporary
+    }
+
     /// The same, as root here or as anybody else.
     pub fn of(is_root: bool) -> Self {
         let own = std::env::var_os("TMPDIR").map(PathBuf::from);
@@ -210,6 +214,14 @@ pub fn rules(permission: &Permission) -> Result<Vec<(String, Access)>, Fault> {
 pub fn holds_nothing(rules: &[(String, Access)], online: bool) -> bool {
     let writes = |one: &(String, Access)| one.1 == Access::Write;
     online && rules.iter().all(writes) && rules.iter().any(|one| one.0 == EVERYWHERE)
+}
+
+/// Whether rules of a session that works at `/` come to nothing on any machine.
+pub fn is_open_at_root(rules: &[(String, Access)], online: bool) -> bool {
+    // What a home is there is not known, and no rule may lean on it.
+    let laid = laid(rules, EVERYWHERE, "/~");
+    let writes = laid.iter().all(|one| one.1 == Access::Write);
+    online && writes && deepest(&laid, EVERYWHERE) == Access::Write
 }
 
 fn once<T: PartialEq>(all: &mut Vec<T>) {

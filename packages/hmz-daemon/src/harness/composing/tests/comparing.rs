@@ -176,6 +176,8 @@ impl Recorded {
             anchor: Some(&self.root.join("bin/coganchor")),
             machine: &self.machine,
             env: &env,
+            signed: &env,
+            placed: &BTreeMap::new(),
         };
         let installed = found(&self.profile.name, env.get("PATH").map(String::as_str));
         let made = Made {

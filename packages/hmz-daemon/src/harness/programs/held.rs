@@ -116,6 +116,9 @@ impl Asked {
             native: self.native,
         };
         composer.judges(&wants, also)?;
+        if self.native && home.is_some() {
+            composer.holds_home()?;
+        }
         let fence = composer.draws(own, &wants, path.as_deref())?;
         if let Some(fence) = &fence {
             reached(fence, &self.answered)?;

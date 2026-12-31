@@ -206,3 +206,34 @@ async fn req_hrndrv_065_an_agent_nothing_can_hold_is_refused_at_admission() {
         assert_eq!(far.called("turns.start"), 0);
     }
 }
+
+/// REQ-HRNDRV-065: whether it can be held is asked of what is to put its fence up: its own where it
+/// says one, and else the one of the settings.
+#[tokio::test]
+async fn req_hrndrv_065_admission_asks_of_what_an_agent_is_fenced_by() {
+    for (own, asked) in [("bwrap", "bwrap"), ("", "auto")] {
+        let far = FakeController::new(has);
+        let bench = owned(&[], &far);
+        let how = How {
+            name: "Ada".into(),
+            fence: own.into(),
+            ..How::default()
+        };
+        let agent = bench.harnesses().open("double/m", how).await.unwrap();
+        let opening = bench.opening();
+        let admission = Admission {
+            permission: opening.permission.clone(),
+            dirs: vec![bench.at("work").into()],
+            elsewhere: false,
+            fenceless: false,
+            probe: true,
+        };
+        agent.check(&admission).await.unwrap();
+        let calls = far.calls().into_iter();
+        let backend: Vec<_> = calls
+            .filter(|one| one.0 == "fence.able")
+            .map(|one| one.1["sandbox"].clone())
+            .collect();
+        assert_eq!(backend, [asked]);
+    }
+}

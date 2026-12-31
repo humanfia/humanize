@@ -60,6 +60,19 @@ pub fn real(path: &Path) -> PathBuf {
     walked(path, |_| ())
 }
 
+/// Where a path leads, or None where that is through a link that is in a directory of `written`, or
+/// beneath one: whoever may write there may have put it there. None is for whoever may write
+/// anywhere.
+pub fn reached(path: &Path, written: Option<&HashSet<Entry>>) -> Option<PathBuf> {
+    let mut is_theirs = false;
+    let at = walked(path, |link| {
+        let above = link.parent().into_iter().flat_map(Path::ancestors);
+        let mut above = above.filter_map(entry);
+        is_theirs |= written.is_some_and(|all| above.any(|one| all.contains(&one)));
+    });
+    Some(at).filter(|_| !is_theirs)
+}
+
 /// Every link on the way to a path, the path itself among them, as each is reached.
 pub fn links(path: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();

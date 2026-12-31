@@ -17,7 +17,7 @@ use crate::accounts::profile::{credentials, directory};
 use crate::coganchor::homes::Home as Kept;
 use crate::harness::composing::Place;
 use crate::harness::composing::paths::{entries, made, opened, real};
-use crate::harness::composing::session::reads;
+use crate::harness::composing::session::{level, reads};
 use crate::session::lock;
 use crate::wire::Fault;
 use crate::wire::harness::{
@@ -593,10 +593,7 @@ impl Home {
             for one in all {
                 let at = own.join(one);
                 let leads = real(&at);
-                let is_free = sees.as_ref().is_none_or(|fence| {
-                    let level = leads.to_str().map(|one| fence.level(one));
-                    level == Some(Access::Write)
-                });
+                let is_free = level(sees.as_ref(), &leads) == Access::Write;
                 let said = leads.to_string_lossy();
                 if at.is_dir() || !is_free || of.composer.refuses("makes", &said, &[]).is_err() {
                     continue;

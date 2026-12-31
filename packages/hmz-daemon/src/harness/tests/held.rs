@@ -554,3 +554,110 @@ async fn req_daemon_098_a_program_is_started_where_its_session_is_placed() {
     assert_eq!(turn["cog"]["native"], true);
     let _ = started(&there.pair, "s").await;
 }
+
+/// What the placement of a session has its CLI be started with, None for a variable it is to be
+/// started without.
+fn sets(opened: &mut Opened, name: &str, value: Option<&str>) {
+    let harness = opened.placement.harness.as_mut().unwrap();
+    let all = harness.env_vars.get_or_insert_default();
+    all.insert(name.to_owned(), value.map(str::to_owned));
+}
+
+/// REQ-DAEMON-099, REQ-HRNDRV-050: a variable that a flow sets opens no host to a session without a
+/// network, as one of its account does.
+#[tokio::test]
+async fn req_hrndrv_050_a_variable_of_a_flow_opens_no_host() {
+    let offline = json!({"preset": "workspace-write", "network": false});
+    let routed = |opened: &mut Opened| {
+        let mut profile = (*opened.profile).clone();
+        profile.endpoint = Some("X_BASE_URL".to_owned());
+        opened.profile = Arc::new(profile);
+    };
+    let flow = One::of(offline.clone(), |_, opened| {
+        routed(opened);
+        sets(opened, "X_BASE_URL", Some("https://flow.example/v1"));
+    });
+    let turn = flow.starts(json!({})).await.unwrap();
+    assert_eq!(turn["env"]["X_BASE_URL"], "https://flow.example/v1");
+    let hosts = listed(&policy(&turn), "hosts");
+    assert!(
+        !hosts.iter().any(|one| one.contains("flow.example")),
+        "{hosts:?}"
+    );
+
+    let own = One::of(offline, |_, opened| {
+        routed(opened);
+        let env = json!({"X_BASE_URL": "https://account.example/v1"});
+        opened.account = Some(account(json!({ "env": env })));
+    });
+    let turn = own.starts(json!({})).await.unwrap();
+    let hosts = listed(&policy(&turn), "hosts");
+    assert!(
+        hosts.iter().any(|one| one.contains("account.example")),
+        "{hosts:?}"
+    );
+}
+
+/// REQ-DAEMON-102: on another machine too, what its placement takes away is not there, and what it
+/// sets is not taken away with what the account hushes.
+#[tokio::test]
+async fn req_daemon_102_a_placement_has_its_say_on_another_machine() {
+    for is_signed_in in [false, true] {
+        let one = One::of(written(), |_, opened| {
+            elsewhere(opened, "ssh://box", Place::There);
+            sets(opened, "X_GONE", None);
+            sets(opened, "X_KEY", Some("the flow's"));
+            if is_signed_in {
+                opened.account = Some(account(json!({"env": {"X_TOKEN": "ours"}})));
+            }
+        });
+        let turn = one.starts(json!({})).await.unwrap();
+        assert_eq!(listed(&turn["cog"], "hush"), ["X_GONE"], "{is_signed_in}");
+    }
+}
+
+/// REQ-HRNDRV-056: a home is made for no program that the CLI's own sandbox holds where the
+/// permission keeps something of the user's from it, as nothing would judge what is copied.
+#[tokio::test]
+async fn req_hrndrv_056_a_native_program_has_no_home_of_what_is_kept_from_it() {
+    let chosen: &Value = Box::leak(Box::new(json!({"sandbox": {"native": ["x"]}})));
+    for (access, said) in [("none", Err("HarnessSandboxed")), ("write", Ok(()))] {
+        let one = One::of(written(), |world, opened| {
+            opened.settings = chosen;
+            let path = world.at("home/.x/config.toml");
+            std::fs::write(&path, "theirs").unwrap();
+            let own = json!([{"path": path, "access": access}]);
+            opened.permission.granular = serde_json::from_value(own).unwrap();
+        });
+        let home = one.pair.asks("home.open", json!({"session_id": "s"})).await;
+        let home = home.unwrap()["home"].clone();
+        let ran = one.starts(json!({"native": true, "home": home})).await;
+        assert_eq!(ran.map(drop), said.map_err(str::to_owned), "{access}");
+        // With none, that sandbox is chosen as before.
+        assert!(one.starts(json!({"native": true})).await.is_ok());
+    }
+}
+
+/// REQ-DAEMON-099: one that works at `/` of another machine is let go only where its rules come to
+/// nothing there, whoever its user is.
+#[tokio::test]
+async fn req_daemon_099_a_session_at_the_root_elsewhere_is_held() {
+    let rules = |all: &[(&str, &str)]| {
+        let all = all
+            .iter()
+            .map(|(path, access)| json!({"path": path, "access": access}));
+        json!({"preset": "read-only", "network": true, "granular": Vec::from_iter(all)})
+    };
+    for (permission, is_held) in [
+        (rules(&[("~", "write")]), true),
+        (rules(&[(".", "write")]), false),
+        (rules(&[(".", "write"), ("~/.ssh", "none")]), true),
+    ] {
+        let one = One::of(permission.clone(), |_, opened| {
+            opened.placement.workdir = "/".to_owned();
+            elsewhere(opened, "ssh://box", Place::There);
+        });
+        let turn = one.starts(json!({})).await.unwrap();
+        assert_eq!(turn["cog"]["fence"].is_string(), is_held, "{permission}");
+    }
+}

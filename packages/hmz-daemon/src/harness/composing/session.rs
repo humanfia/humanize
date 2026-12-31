@@ -10,11 +10,11 @@ use super::account::{environment, projects};
 use super::fence::{Fence, Machine, rules};
 use super::guard::Guard;
 use super::install::{Installed, Own, found};
-use super::paths::{entries, is_there, made, real};
+use super::paths::{entries, is_there, made, reached, real};
 use super::rooms::Lodging;
 use super::wrapping::{Beside, Wrapped};
 use super::{Environment, Held, Made, Place};
-use crate::accounts::profile::directory;
+use crate::accounts::profile::{credentials, directory};
 use crate::envs::paths;
 use crate::harness::fence::{holds, runtime};
 use crate::harness::placing::{Machines, Put};
@@ -87,6 +87,10 @@ pub struct Composer {
     anchor: Option<PathBuf>,
     machine: Machine,
     env: Environment,
+    /// The same by its account alone, whatever its placement says: what the hosts it may reach are
+    /// named by.
+    signed: Environment,
+    placed: BTreeMap<String, Option<String>>,
     guard: Guard,
     machines: Arc<Machines>,
 }
@@ -160,7 +164,17 @@ impl Composer {
             .harness
             .as_ref()
             .and_then(|one| one.env_vars.clone());
-        let env = environment(own, &profile, account.as_ref(), &placed.unwrap_or_default());
+        let placed = placed.unwrap_or_default();
+        // Where its home is on another machine is not what it is on this one.
+        let moved = match placed.get(&profile.home_var) {
+            Some(said) => Some(said.clone().unwrap_or_default()),
+            None => {
+                let given = account.as_ref().and_then(|one| one.env.as_ref());
+                given.and_then(|given| given.get(&profile.home_var).cloned())
+            }
+        };
+        let signed = environment(own.clone(), &profile, account.as_ref(), &BTreeMap::new());
+        let env = environment(own, &profile, account.as_ref(), &placed);
 
         let machine = places
             .machine
@@ -188,7 +202,7 @@ impl Composer {
                 Some(text(&directory(&profile, &said)))
             }
             (Place::There, Some(found)) => {
-                let moved = env.get(&profile.home_var).unwrap_or(&found.moved);
+                let moved = moved.as_ref().unwrap_or(&found.moved);
                 let said = [
                     ("HOME".to_owned(), Some(found.home.clone())),
                     (profile.home_var.clone(), Some(moved.clone())),
@@ -253,6 +267,8 @@ impl Composer {
             at,
             lodging,
             env,
+            signed,
+            placed,
             machines,
         })
     }
@@ -273,6 +289,8 @@ impl Composer {
             anchor: self.anchor.as_deref(),
             machine: &self.machine,
             env: &self.env,
+            signed: &self.signed,
+            placed: &self.placed,
         }
     }
 
@@ -381,8 +399,9 @@ impl Composer {
         Ok(())
     }
 
-    /// The fence a program of it is to be held to, or None for none. What it is to write that is
-    /// not there is made first, as no fence lets be made what it was not put up around.
+    /// The fence a program of it is to be held to, or None for none. What its CLI keeps its state
+    /// and its sign-in in is made first where it is not there, as no fence lets be made what it was
+    /// not put up around.
     pub fn draws(
         &self,
         own: &Own,
@@ -426,7 +445,9 @@ impl Composer {
             !is_hidden && !after.is_some_and(|after| FILES.contains(&after))
         };
         let home = self.runs.home.iter().map(PathBuf::from);
-        let state: Vec<_> = own.state.iter().cloned().chain(home).collect();
+        let signs = credentials(&self.profile).into_iter().map(|one| one.0);
+        let state = own.state.iter().cloned().chain(home).chain(signs);
+        let state: Vec<_> = state.collect();
         for one in state
             .iter()
             .filter(|one| !is_there(one) && is_directory(one))
@@ -445,6 +466,47 @@ impl Composer {
             }
         }
         Ok(())
+    }
+
+    /// Refuses a virtual home for a program that the CLI's own sandbox holds, where the permission
+    /// carves anything out of the user's: what is copied into one and put back is judged by the
+    /// fence of its program, which this one has none of.
+    pub fn holds_home(&self) -> Result<(), Fault> {
+        if self.is_free() {
+            return Ok(());
+        }
+        let online = self.permission.network;
+        let ruled = Fence::of(
+            self.rules.clone(),
+            online,
+            &self.at,
+            Vec::new(),
+            &self.machine,
+        )?;
+        let theirs = self.env.get("HOME").filter(|one| !one.is_empty());
+        let theirs = theirs.map_or_else(|| self.machine.home.clone(), PathBuf::from);
+        let outside = self.profile.outside.iter().flatten();
+        let outside = outside.map(|(_, at)| theirs.join(at));
+        let home = self.runs.home.iter().map(PathBuf::from);
+        let whole = home.chain(outside).flat_map(|one| [real(&one), one]);
+        let whole: Vec<_> = whole.collect();
+        let mut carved = ruled.deny.iter().chain(&ruled.keep).chain(&ruled.read);
+        let within = |cut: &&String| {
+            let names = [PathBuf::from(cut), real(Path::new(cut))];
+            let mut names = names.iter();
+            names.any(|cut| whole.iter().any(|one| cut.starts_with(one)))
+        };
+        match carved.find(within) {
+            None => Ok(()),
+            Some(cut) => {
+                let why = format!(
+                    "{} cannot be started in a home of its own under its own sandbox: nothing \
+                     would keep from that what the permission keeps of {cut}",
+                    self.profile.name
+                );
+                Err(ErrorKind::HarnessSandboxed.fault(why))
+            }
+        }
     }
 
     /// What the controller is told of a program.
@@ -502,22 +564,82 @@ impl Composer {
     }
 }
 
-/// Whether a fence lets a path be read that a file was opened by, `None` holding nothing: `real`
-/// is where that led.
-pub fn reads(fence: Option<&Fence>, at: &Path) -> bool {
+/// What a fence lets be done with a path that has no link left in it, `None` holding nothing.
+///
+/// What it grants is so where that leads as well, but for one that leads there by a link the fenced
+/// program may have made; and what it carves out is carved out wherever that leads.
+pub fn level(fence: Option<&Fence>, at: &Path) -> Access {
     let Some(fence) = fence else {
-        return true;
+        return Access::Write;
     };
-    let leads = |all: &[String]| -> Vec<String> {
-        let all = all.iter().map(|one| real(Path::new(one)));
-        all.map(|one| one.to_string_lossy().into_owned()).collect()
+    let said = |one: PathBuf| one.to_string_lossy().into_owned();
+    let is_all = fence.write.iter().any(|one| one == "/");
+    let is_carved = !(fence.keep.is_empty() && fence.deny.is_empty());
+    let machine = Machine::known();
+    let own = fence.write.iter().chain([&fence.tmp]);
+    let own = own.chain(&fence.temporary).chain(machine.temporary());
+    let own = own.filter(|one| !one.is_empty()).map(String::as_str);
+    let written = (!is_all).then(|| entries(own));
+    let leads = |all: &mut dyn Iterator<Item = &String>| -> Vec<String> {
+        let mut found = Vec::new();
+        for one in all.filter(|one| !one.is_empty()) {
+            found.push(one.clone());
+            let led = reached(Path::new(one), written.as_ref()).map(said);
+            // Where all may be written, so may a link that leads into what is carved out of it.
+            let is_kept = |at: &String| is_all && is_carved && fence.level(at) != Access::Write;
+            found.extend(led.filter(|at| !is_kept(at)));
+        }
+        found
+    };
+    let carves = |all: &[String]| -> Vec<String> {
+        let led = all.iter().map(|one| said(real(Path::new(one))));
+        all.iter().cloned().chain(led).collect()
     };
     let led = Fence {
-        read: leads(&fence.read),
-        write: leads(&fence.write),
-        keep: leads(&fence.keep),
-        deny: leads(&fence.deny),
+        read: leads(&mut fence.read.iter()),
+        write: leads(&mut fence.write.iter().chain([&fence.tmp])),
+        keep: carves(&fence.keep),
+        deny: carves(&fence.deny),
         ..Fence::default()
     };
-    at.to_str().is_some_and(|at| led.level(at) != Access::None)
+    at.to_str().map_or(Access::None, |at| led.level(at))
+}
+
+/// Whether a fence lets a path be read, as [`level`] says.
+pub fn reads(fence: Option<&Fence>, at: &Path) -> bool {
+    level(fence, at) != Access::None
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::symlink;
+
+    use super::*;
+
+    /// REQ-HRNDRV-056, REQ-HRNDRV-063: a link the CLI may have put in the place of what its fence
+    /// grants leads nowhere, and one the user has there where that leads.
+    #[test]
+    fn a_grant_is_followed_through_no_link_of_the_fenced() {
+        // Not in a temporary directory, which any program writes.
+        let target = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target");
+        let at = tempfile::tempdir_in(target).unwrap();
+        let root = at.path().canonicalize().unwrap();
+        let said = |name: &str| root.join(name).to_str().unwrap().to_owned();
+        for one in ["home", "work", "ssh", "kept"] {
+            std::fs::create_dir(root.join(one)).unwrap();
+        }
+        symlink(root.join("kept"), root.join("home/.x")).unwrap();
+        symlink(root.join("ssh"), root.join("work/.y")).unwrap();
+        let fence = Fence {
+            write: vec![said("work"), said("work/.y"), said("home/.x")],
+            deny: vec![said("ssh")],
+            ..Fence::default()
+        };
+        let level = |name: &str| level(Some(&fence), &root.join(name));
+        assert_eq!(level("work/a"), Access::Write);
+        assert_eq!(level("kept/a"), Access::Write);
+        assert_eq!(level("ssh/id"), Access::None);
+        assert_eq!(level("home/a"), Access::None);
+        assert_eq!(super::level(None, &root.join("ssh/id")), Access::Write);
+    }
 }

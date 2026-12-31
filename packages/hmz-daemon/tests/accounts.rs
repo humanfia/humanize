@@ -368,7 +368,8 @@ fn a_sign_in_that_cannot_begin_leaves_no_account() {
          "asks": [{"env": "ONE_REGION", "about": "where", "fixed": "here"}]},
         {"name": "key", "about": "", "asks": [{"env": "KEY", "about": ""}]},
     ]);
-    let also = json!({"profile": {"ways": ways, "creds": ["auth.json"]}});
+    // Its first `=/` would be taken for the end of the path that is answered.
+    let also = json!({"profile": {"ways": ways, "creds": ["odd=/auth.json"]}});
     Driver::install(&env, "one", 1, &[], also);
     let _daemon = daemon(&env);
     let mut client = RpcClient::connect(&env.sock());

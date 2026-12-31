@@ -1,6 +1,8 @@
 //! What the controller is told of a program beside its words: who holds it, whom it is signed in
 //! as, and where its work is.
 
+use std::collections::BTreeSet;
+
 use serde_json::{Map, Value, json};
 
 use super::fence::Fence;
@@ -121,12 +123,19 @@ impl Held<'_> {
             says("native", true.into());
             says("installs", installs(self.profile).into());
             says("target-path", far.target_paths.clone().into());
+            let mut hushed = BTreeSet::new();
             if let Some(one) = self.account {
-                let given = one.env.clone().unwrap_or_default();
-                let hushed: Vec<_> = hushes(self.profile, &given).into_iter().collect();
-                says("hush", hushed.into());
+                hushed.extend(hushes(self.profile, &one.env.clone().unwrap_or_default()));
                 says("project", pairs(account::projects(self.profile, one)?)?);
             }
+            // What its placement says goes before what the account hushes.
+            for (name, said) in self.placed {
+                match said {
+                    Some(_) => drop(hushed.remove(name)),
+                    None => drop(hushed.insert(name.clone())),
+                }
+            }
+            says("hush", Vec::from_iter(hushed).into());
         } else {
             // What a key is told by is the CLI's own, and none of what it has run there.
             let own = self.account.and_then(|one| one.env.as_ref());
