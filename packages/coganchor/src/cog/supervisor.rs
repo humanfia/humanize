@@ -518,6 +518,9 @@ struct Running {
     /// What this process did with each signal before, put back at teardown.
     handlers: Vec<(Signal, SigAction)>,
     root: i32,
+    /// The device and inode of the stdin the agent was started with, which this process holds no
+    /// longer once it runs.
+    input: Option<(libc::dev_t, libc::ino_t)>,
     status: i32,
     /// The descriptor the agent's `bind`s and `listen`s stop at, until it is answered.
     listener: Option<OwnedFd>,
@@ -571,6 +574,7 @@ impl Running {
             woken: None,
             handlers: Vec::new(),
             root: 0,
+            input: None,
             status: 1,
             listener: None,
             listens: None,
@@ -757,6 +761,13 @@ impl Running {
             .collect();
         let failure = format!("hmz: cannot launch {}: ", launch.program.display());
         let stdio = launch.stdio;
+        // SAFETY: the turn holds its stdin open until the agent has been forked.
+        let input = stdio.map(|fds| unsafe { std::os::fd::BorrowedFd::borrow_raw(fds[0]) });
+        let input = match input {
+            Some(input) => nix::sys::stat::fstat(input),
+            None => nix::sys::stat::fstat(std::io::stdin()),
+        };
+        self.input = input.ok().map(|input| (input.st_dev, input.st_ino));
         let terminal = launch.terminal;
         let walls = self.options.walls.as_ref();
         let sockets = walls.is_some_and(|w| w.sockets);
@@ -1096,12 +1107,7 @@ impl Running {
     fn borrow_stdin(&self, stolen: &OwnedFd) -> bool {
         use nix::sys::stat::fstat;
         // The agent's own stdin: the one it was started with, where this process gave it one.
-        let own = match self.launch.stdio {
-            // SAFETY: the turn holds its stdin open for as long as the agent runs.
-            Some([stdin, ..]) => fstat(unsafe { std::os::fd::BorrowedFd::borrow_raw(stdin) }),
-            None => fstat(std::io::stdin()),
-        };
-        let (Ok(given), Ok(own)) = (fstat(stolen), own) else {
+        let (Ok(given), Some(own)) = (fstat(stolen), self.input) else {
             return true;
         };
         let Ok(agent) = procfs::exe_name(Pid::from_raw(self.root)) else {
@@ -1109,7 +1115,7 @@ impl Running {
         };
         let tty = nix::unistd::isatty(stolen).unwrap_or(false);
         borrows_stdin(
-            (given.st_dev, given.st_ino) == (own.st_dev, own.st_ino),
+            (given.st_dev, given.st_ino) == own,
             tty,
             SHELLS.contains(&agent.as_str()),
         )

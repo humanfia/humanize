@@ -207,6 +207,14 @@ impl Client {
         id
     }
 
+    /// Sends a notification.
+    pub fn tell(&mut self, method: &str, params: Value) {
+        let line = json!({"jsonrpc": "2.0", "method": method, "params": params});
+        self.writer
+            .write_all(format!("{line}\n").as_bytes())
+            .unwrap();
+    }
+
     fn hear(&mut self) {
         let mut line = String::new();
         assert!(self.reader.read_line(&mut line).unwrap() > 0, "closed");

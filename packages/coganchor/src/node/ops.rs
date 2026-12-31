@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 use crate::anchor::fsops::{self, Landing};
 use crate::anchor::{ExportTable, Outbox, Sink, sessions, tunnel};
 use crate::beneath::Last;
-use crate::node::control::{Context, Notify, Ops, Refusal, refuse};
+use crate::node::control::{Context, Handed, Notify, Ops, Refusal, refuse};
 use crate::node::edges::{BoxFuture, Scopes, is_edge_name};
 use crate::node::queue::Queue;
 use crate::proto::{Frame, Kind, Op, ProtocolError, RemoteError, Stream};
@@ -673,8 +673,8 @@ impl Ops for Arc<AnchorOps> {
         })
     }
 
-    fn at_once(&self, method: &str, params: &Map<String, Value>) -> Option<Answer> {
-        self.handed_on(method, params)
+    fn at_once(&self, method: &str, params: &Map<String, Value>) -> Option<Handed> {
+        self.handed_on(method, params).map(Handed::Now)
     }
 
     fn end(&self) {

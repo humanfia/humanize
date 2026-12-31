@@ -37,7 +37,7 @@ use crate::cog::callbacks::{Dir, SOCKET};
 use crate::exit;
 use crate::fence::seat::{self, UNHIDDEN};
 use crate::fence::wrap::Scratch;
-use crate::node::control::{Context, Many, Notify, Ops, Refusal, Start, refuse};
+use crate::node::control::{Context, Handed, Many, Notify, Ops, Refusal, Start, refuse};
 use crate::node::daemon::{Daemon, Hosted, idle_of, socket_of};
 use crate::node::edges::{BoxFuture, Delivered, Role, Wiring};
 use crate::node::ops::AnchorOps;
@@ -729,7 +729,7 @@ impl Ops for UnifiedOps {
         }
     }
 
-    fn at_once(&self, method: &str, params: &Map<String, Value>) -> Option<Result<Value, Refusal>> {
+    fn at_once(&self, method: &str, params: &Map<String, Value>) -> Option<Handed> {
         if of_harness(method) {
             self.harness.at_once(method, params)
         } else if method.starts_with("flow.") {

@@ -645,7 +645,7 @@
     },
     {
       "name": "turn.stdin",
-      "summary": "Write to the standard input of the program of `turn`; `eof` then closes it. Answered `{}` whether or not it runs.",
+      "summary": "Write to the standard input of the program of `turn`; `eof` then closes it. Answered `{}` once the program's pipe took all of `data`, or the program has ended.",
       "params": [
         {
           "name": "turn",
