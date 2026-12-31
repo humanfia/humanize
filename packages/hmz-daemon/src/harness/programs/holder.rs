@@ -142,13 +142,18 @@ impl Programs {
         composer: &Composer,
         here: Withheld,
     ) -> Result<(), Fault> {
-        if !composer.warns() {
+        if composer.is_warned() {
             return Ok(());
         }
         let withheld = match composer.is_fenced_there() {
             true => here.and(self.withheld_there(composer).await?),
             false => here,
         };
+        // Only once that machine answered: the next start asks one that did not again. Another
+        // that was asked meanwhile may have said it.
+        if !composer.warns() {
+            return Ok(());
+        }
         let told = withheld.told();
         if let Some(route) = self.routes.finds(session).filter(|_| !told.is_empty()) {
             route.warns(told);

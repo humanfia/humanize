@@ -106,7 +106,7 @@ pub struct Composer {
     placed: BTreeMap<String, Option<String>>,
     guard: Guard,
     machines: Arc<Machines>,
-    /// Whether what its fence takes away was asked for.
+    /// Whether what its fence takes away was said.
     is_warned: AtomicBool,
 }
 
@@ -385,6 +385,11 @@ impl Composer {
     /// The way to the machine its CLI is on, where that is neither this nor the one of its work.
     pub fn harness(&self) -> Option<&str> {
         self.put.far.harness.as_deref()
+    }
+
+    /// Whether what its fence takes away was said.
+    pub fn is_warned(&self) -> bool {
+        self.is_warned.load(Ordering::Relaxed)
     }
 
     /// Whether what its fence takes away is still to be said: true once.
