@@ -170,8 +170,8 @@ def test_the_network_cut_leaves_the_road_to_where_the_account_s_model_is(
         "env": {"ANTHROPIC_BASE_URL": "https://gate.example:8443"},
     }
     session = opens("claude", agent={"account": account}, permission=CLOSED)
-    assert "gate.example:8443" in config(session).fence.hosts
-    assert "api.anthropic.com" in config(session).fence.hosts
+    hosts = set(config(session).fence.hosts)
+    assert {"gate.example:8443", "api.anthropic.com"} <= hosts
 
     told = {"kind": "env", "env_vars": {"ANTHROPIC_BASE_URL": None}}
     session = opens(
