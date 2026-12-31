@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import shlex
 from functools import partial
 from typing import TYPE_CHECKING, cast
@@ -269,16 +270,20 @@ class Providers(Pages):
         Last in each CLI's group rather than first: what somebody came here to read is the
         accounts they made, and this is the one that was always there.
         """
+        target, why = self._target, ""
+        listed: dict[str, Any]
         try:
-            listed = _rpc(self._target, "accounts.list")
-        except _UNREACHED as why:
-            self._accounts = []
-            self._tell(_ACCOUNTS, bad(escape(str(why))))
-            return
+            listed = _rpc(target, "accounts.list")
+        except _UNREACHED as failed:
+            listed, why = {}, bad(escape(str(failed)))
+        if target != self._target:
+            return  # aimed elsewhere meanwhile, which is read in its turn
         self._accounts = sorted(
             (_account_of(one) for one in listed.get("accounts") or ()),
             key=lambda one: (one.cli, not one.name, one.name),
         )
+        if why:
+            self._tell(_ACCOUNTS, why)
 
     @staticmethod
     def _named(one: Provider) -> str:
@@ -450,8 +455,6 @@ class Providers(Pages):
         Args:
           one: The account.
         """
-        import asyncio
-
         if not one.name:
             self._said = self._machines(one.cli)
             self._fill()
@@ -505,8 +508,6 @@ class Providers(Pages):
         saved. What it runs is asked afterwards, without holding the page up: see
         :meth:`_probes`.
         """
-        import asyncio
-
         if self.opening():
             return
         showing = cast(
@@ -669,8 +670,6 @@ class Providers(Pages):
           asking: Whether to ask everything its way asks, which correcting it does, rather
             than only what it does not hold.
         """
-        import asyncio
-
         if not one.name:
             self._said = self._machines(one.cli)
             self._fill()

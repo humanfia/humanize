@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import contextvars
 import threading
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -44,6 +45,7 @@ __all__ = [
     "kept_here",
     "remotes",
     "sets_up_here",
+    "to_the_end",
 ]
 
 
@@ -96,8 +98,9 @@ def _rpc(
 async def apart[**P, T](does: Callable[P, T], *said: P.args, **given: P.kwargs) -> T:
     """Does something off the screen's thread that may be answered long after the program ends.
 
-    What opens a chat is (:data:`_OPENS`): `asyncio.to_thread` has its threads joined as the
-    program quits, which would then hang until the chat had opened. This one's is not.
+    What opens a chat is (:data:`_OPENS`), and what a daemon says is installed before it has
+    brought the packages of its drivers. The threads of `asyncio.to_thread` are waited for a
+    moment as the program quits; this one's is not at all.
 
     Args:
       does: What to do.
@@ -107,6 +110,30 @@ async def apart[**P, T](does: Callable[P, T], *said: P.args, **given: P.kwargs) 
     Returns:
       What it answered; what it raised is raised here.
     """
+    return await _threaded(partial(does, *said, **given), left=True)
+
+
+async def to_the_end[**P, T](
+    does: Callable[P, T], *said: P.args, **given: P.kwargs
+) -> T:
+    """Does something off the screen's thread that the program does not end before.
+
+    What writes a file of somebody's, or sends one: half of it is of no use, however long the
+    whole takes.
+
+    Args:
+      does: What to do.
+      said: What it takes.
+      given: And what it takes by name.
+
+    Returns:
+      What it answered; what it raised is raised here.
+    """
+    return await _threaded(partial(does, *said, **given), left=False)
+
+
+async def _threaded[T](does: Callable[[], T], *, left: bool) -> T:
+    """Does something on a thread of its own, which the program leaves as it ends or does not."""
     loop = asyncio.get_running_loop()
     done: asyncio.Future[T] = loop.create_future()
     context = contextvars.copy_context()
@@ -122,13 +149,13 @@ async def apart[**P, T](does: Callable[P, T], *said: P.args, **given: P.kwargs) 
     def runs() -> None:
         answer, refused = None, None
         try:
-            answer = context.run(does, *said, **given)
+            answer = context.run(does)
         except Exception as why:  # noqa: BLE001 -- raised where it is waited for
             refused = why
         with contextlib.suppress(RuntimeError):  # quit meanwhile, and its loop closed
             loop.call_soon_threadsafe(ends, answer, refused)
 
-    threading.Thread(target=runs, daemon=True, name="humanize-apart").start()
+    threading.Thread(target=runs, daemon=left, name="humanize-apart").start()
     return await done
 
 
@@ -181,7 +208,9 @@ def _machine_wide(daemon: str) -> dict[str, str]:
     return {"workspace": str(Path.cwd())} if daemon == LOCAL_DAEMON else {}
 
 
-def agents_here() -> tuple[dict[str, tuple[Model, ...]], dict[str, tuple[Model, ...]]]:
+def agents_here(
+    seconds: float | None = None,
+) -> tuple[dict[str, tuple[Model, ...]], dict[str, tuple[Model, ...]]]:
     """The coding agent CLIs this machine's daemon has, as `flows.backends` answers them.
 
     Each as the models its CLI last said it runs as this machine's own sign-in, the account
@@ -192,6 +221,9 @@ def agents_here() -> tuple[dict[str, tuple[Model, ...]], dict[str, tuple[Model, 
     of the rest, are kept as it answered them, for :func:`hmz.tui.pick.agents.opens_on`
     and :func:`hmz.tui.pick.agents.adding`.
 
+    Args:
+      seconds: How long the daemon is given to answer, or None for :data:`_ASKING`.
+
     Returns:
       The CLIs installed, and apart from them the ones whose extra is missing, each as the
       models it will offer once added.
@@ -199,7 +231,13 @@ def agents_here() -> tuple[dict[str, tuple[Model, ...]], dict[str, tuple[Model, 
     try:
         said = cast(
             "dict[str, Any]",
-            _rpc(LOCAL_DAEMON, "flows.backends", _machine_wide(LOCAL_DAEMON)) or {},
+            _rpc(
+                LOCAL_DAEMON,
+                "flows.backends",
+                _machine_wide(LOCAL_DAEMON),
+                seconds=seconds,
+            )
+            or {},
         )
     except (LookupError, OSError, RuntimeError, ValueError):
         return {}, {}
