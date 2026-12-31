@@ -578,7 +578,7 @@ impl Flows for Installed {
             at,
             entry: "SUB".to_owned(),
             format: "1".to_owned(),
-            exec: None,
+            ..Found::default()
         })
     }
     async fn offered(&self, _: &Path) -> Vec<(String, String)> {

@@ -20,7 +20,7 @@ use serde_json::Value;
 pub use driven::{Unusable, Wanted, is_unprepared};
 pub use process::Process;
 pub use programs::{WORKS, is_our_worker, started};
-pub use python::{FILLED_IN, NAMED, Python, fills_in, find as python, takes_filled_in};
+pub use python::{FILLED_IN, NAMED, Python, fills_in, find as python, named, takes_filled_in};
 pub use shipped::{lacks, missing_envs};
 
 use crate::catalog::manifest::{self, Manifest, ORDERLESS};
@@ -132,7 +132,8 @@ pub struct PluginManifest {
     pub driver: Value,
     #[serde(default)]
     pub entries: Value,
-    /// What a format 0 driver is installed with: PEP 508 requirements.
+    /// What a format 0 driver, or the environment of a flow's worker, is installed with: PEP 508
+    /// requirements.
     #[serde(default)]
     pub dependencies: Vec<String>,
     /// The Pythons a format 0 driver runs on, as a PEP 440 version specifier.

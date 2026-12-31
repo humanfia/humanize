@@ -39,6 +39,16 @@
       "type": "string",
       "description": "Where it is published: git+<scheme>://<repository>[@<ref>][#<directory>], or an https:// URL of an archive."
     },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9][^@\\u0000-\\u001f]*(@ *(git\\+)?https://[^\\u0000-\\u001f$]*)?$",
+        "description": "A PEP 508 requirement; a URL in it is https:// or git+https:// and holds no $."
+      },
+      "default": [],
+      "description": "What the flow imports beyond the standard library, hmz.flows and what hmz-flowrt itself depends on. hmz installs it beside hmz-flowrt in the Python environment it makes for hmz's own worker. Unused where another worker runs the flow, and where HMZ_PYTHON names the Python. hmz.sdk is no part of that environment: a flow that imports it lists hmz-sdk."
+    },
     "entries": {
       "type": "object",
       "propertyNames": {

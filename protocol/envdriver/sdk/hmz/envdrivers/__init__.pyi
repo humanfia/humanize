@@ -31,8 +31,9 @@ settings.toml, validated as the driver's `EnvDriver.config` with `name` set to
 `<machine>`. Its `model_json_schema()` is the form a machine is edited in, drawn by the
 keys `hints` puts in each field's `json_schema_extra`.
 
-`hmz.envdrivers.__all__` lists exactly the names below. Importing `hmz.envdrivers`
-imports no hmz module but `hmz.flows`; the four errors are `hmz.flows`'s own classes.
+`hmz.envdrivers.__all__` lists exactly the names below. Importing it imports no
+other module of hmz's; the four errors are its own, and the owner raises to a flow the class
+of `hmz.flows` of the same name.
 """
 
 from collections.abc import AsyncIterable, Awaitable, Callable, Mapping, Sequence
@@ -40,19 +41,6 @@ from typing import Literal, Protocol, TypeAlias, runtime_checkable
 
 import pydantic
 from pydantic.json_schema import SkipJsonSchema
-
-from hmz.flows import (
-    EnvConnectionError as EnvConnectionError,
-)
-from hmz.flows import (
-    EnvError as EnvError,
-)
-from hmz.flows import (
-    EnvUnavailable as EnvUnavailable,
-)
-from hmz.flows import (
-    ResourceUnmet as ResourceUnmet,
-)
 
 __all__ = [
     "NEEDS",
@@ -75,6 +63,18 @@ __all__ = [
     "Sink",
     "hints",
 ]
+
+class EnvError(Exception):
+    """An environment failed; itself for any failure no subclass names."""
+
+class EnvUnavailable(EnvError):  # noqa: N818
+    """The machine is gone, or the workdir does not exist."""
+
+class EnvConnectionError(EnvError, ConnectionError):
+    """The machine, or the platform it is on, cannot be reached."""
+
+class ResourceUnmet(Exception):  # noqa: N818
+    """The machine has not left what was asked of it. No `EnvError`."""
 
 NEEDS: frozenset[str]
 """Exactly `{"ptrace"}`: every word `OpenRequest.needs` may hold.

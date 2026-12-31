@@ -170,10 +170,14 @@ pub fn find() -> Result<Python, String> {
     Err(why)
 }
 
-fn candidates() -> Vec<PathBuf> {
+/// The one the user names, whatever is there.
+pub fn named() -> Option<PathBuf> {
     let named = env::var_os(NAMED).filter(|one| !one.is_empty());
-    let named = named.map(PathBuf::from);
-    if let Some(one) = named.or_else(told) {
+    named.map(PathBuf::from)
+}
+
+fn candidates() -> Vec<PathBuf> {
+    if let Some(one) = named().or_else(told) {
         return vec![one];
     }
     let mut all = Vec::new();

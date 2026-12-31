@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from hmz.flows.wire import Fault
+from hmz.drivers._internal.wire import Fault
 
 from . import configuring, fencing
 from .faults import invalid, session_error, unsupported

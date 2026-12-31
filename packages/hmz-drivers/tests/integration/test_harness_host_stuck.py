@@ -234,6 +234,106 @@ def test_a_driver_that_is_loaded_is_asked_with_nothing_installed_again(
         assert site.is_dir()
 
 
+#: Has a package be one of Humanize's own, and say what it needs, as those of them do that need more
+#: than a program.
+OWN = """
+import pathlib
+from hmz.drivers.harnessdriving import served
+served.builtin = lambda: pathlib.Path({root!r})
+"""
+SAYS = (
+    "    def installing(self):\n"
+    "        from hmz.harnessdrivers import Installing\n"
+    "        return Installing(modules=('toy_needs',), missing='toy-needs is missing')\n"
+    "\n"
+    "    def listing(self) -> Listing:"
+)
+
+
+#: Has it say which of the two there may be of what it needs it finds.
+FINDS = (
+    "    def installing(self):\n"
+    "        from hmz.harnessdrivers import Installing\n"
+    "        import toy_needs\n"
+    "        which = 'had' if hasattr(toy_needs, '__path__') else 'installed'\n"
+    "        return Installing(modules=('no_such_module',), missing=which)\n"
+    "\n"
+    "    def listing(self) -> Listing:"
+)
+
+
+def test_one_of_humanizes_own_is_known_before_what_it_depends_on_is_there(
+    work: Path,
+) -> None:
+    """REQ-HRNDRV-008: installed as it is driven, and by no question of what it is."""
+    package = changed(work, "    def listing(self) -> Listing:", SAYS, NEEDS)
+    starts = installer(
+        work, f"{INSTALLS}\npathlib.Path(sys.argv[-2], 'toy_needs.py').touch()"
+    )
+    with Owner(package, before=OWN.format(root=str(package))) as owner:
+        assert owner.call("driver.info")["profile"]["name"] == "scripted"
+        assert owner.call("install.check", workspace=str(work)) == {
+            "installed": False,
+            "missing": "toy-needs is missing",
+            "ready": False,
+        }
+        assert not starts.exists()
+        assert owner.call("agent.check", **CHECKING)["counting"] == "exact"
+        assert len(starts.read_text().split()) == 1
+        assert owner.call("install.check", workspace=str(work))["installed"] is True
+        assert owner.call("driver.prepare") == {}
+        assert Talk(owner, work).turn(prompt="hi")["text"] == "did: hi"
+        assert len(starts.read_text().split()) == 1
+    # Another process finds it as this one left it, for a question as well.
+    with Owner(package, before=OWN.format(root=str(package))) as owner:
+        assert owner.call("install.check", workspace=str(work))["installed"] is True
+
+
+@pytest.mark.parametrize(("version", "installs"), [("1.6b1", 0), ("1.4", 1)])
+def test_what_this_python_has_for_one_of_humanizes_own_is_not_installed_again(
+    work: Path, version: str, installs: int
+) -> None:
+    """REQ-HRNDRV-008: as the extra of its id has it."""
+    package = changed(work, "    def listing(self) -> Listing:", FINDS, NEEDS)
+    starts = installer(
+        work, f"{INSTALLS}\npathlib.Path(sys.argv[-2], 'toy_needs.py').touch()"
+    )
+    has = work.parent / "has"
+    (has / f"toy_needs-{version}.dist-info").mkdir(parents=True)
+    (has / f"toy_needs-{version}.dist-info" / "METADATA").write_text(
+        f"Metadata-Version: 2.1\nName: toy-needs\nVersion: {version}\n"
+    )
+    (has / "toy_needs").mkdir()
+    (has / "toy_needs" / "__init__.py").touch()
+    before = OWN.format(root=str(package))
+    with Owner(package, env={"PYTHONPATH": str(has)}, before=before) as owner:
+        assert owner.call("driver.prepare") == {}
+        assert owner.call("agent.check", **CHECKING)["counting"] == "exact"
+        # What was installed is what the driver then finds, not the version that will not do.
+        found = "installed" if installs else "had"
+        assert owner.call("install.check", workspace=str(work))["missing"] == found
+    done = starts.read_text().split() if starts.exists() else []
+    assert len(done) == installs
+    assert len(list(work.parent.rglob("site"))) == installs
+
+
+def test_one_of_humanizes_own_goes_without_what_cannot_be_installed(
+    work: Path,
+) -> None:
+    """REQ-HRNDRV-008: it says itself what is missing, and it is tried again as it is asked to."""
+    package = changed(work, "    def listing(self) -> Listing:", SAYS, NEEDS)
+    starts = installer(work, "sys.exit('no such package')")
+    with Owner(package, before=OWN.format(root=str(package))) as owner:
+        assert owner.call("agent.check", **CHECKING)["counting"] == "exact"
+        assert Talk(owner, work).turn(prompt="hi")["text"] == "did: hi"
+        assert owner.call("install.check", workspace=str(work))["installed"] is False
+        assert len(starts.read_text().split()) == 1
+        refused = owner.refused("driver.prepare")
+        assert refused.kind == "HarnessUnrecoverable"
+        assert "no such package" in refused.message
+        assert len(starts.read_text().split()) == 2
+
+
 def test_an_install_that_fails_says_why(work: Path) -> None:
     """REQ-HRNDRV-008."""
     package = changed(work, "PROFILE = Profile(", "PROFILE = Profile(", NEEDS)

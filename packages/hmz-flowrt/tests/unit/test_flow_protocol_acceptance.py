@@ -46,6 +46,49 @@ def test_req_flow_001_002_012_inv_flow_001_002_manifest_and_namespace() -> None:
     assert not _takes("flow", executable)
 
 
+@pytest.mark.parametrize("written", ["0", "1"])
+def test_req_flow_012_what_a_flow_depends_on(written: str) -> None:
+    """REQ-FLOW-012: Dependencies, and Dependency that is no requirement."""
+    said = _manifest("flow", written)
+    fine = ["httpx>=0.28", "dep @ git+https://example.com/dep@v1"]
+    assert _takes("flow", {**said, "dependencies": fine})
+    for wrong in (
+        "--index-url=https://example.com",
+        "./dep",
+        "dep @ file:///srv/dep",
+        "dep @ https://example.com/${HOME}/dep.whl",
+        "dep @ http://example.com/dep.whl",
+        "dep @ git+ssh://git@example.com/dep",
+        "dep\n--index-url=https://example.com",
+    ):
+        assert not _takes("flow", {**said, "dependencies": [*fine, wrong]}), wrong
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_req_flow_038_a_flow_imports_what_it_lists(
+    tmp_path: Path, listed: bool
+) -> None:
+    """REQ-FLOW-038: what an environment has is imported, and what it lacks is named."""
+    at = package(
+        tmp_path / "demo",
+        "import sys\n"
+        # An environment that the daemon made holds `hmz.sdk` for a flow that lists it alone.
+        + ("" if listed else "sys.modules['hmz.sdk'] = None\n")
+        + "import hmz.sdk\n"
+        "@flow\nasync def main(task: str): raise hmz.sdk.Refused('declined')\n",
+    )
+    with Daemon() as daemon, Worker(daemon, tmp_path / "home"):
+        described = daemon.call("flow.describe", at=str(at), entry="main")
+        if listed:
+            assert described.result()["name"] == "main"
+            with pytest.raises(Failed, match="declined"):
+                started(daemon, at).result()
+            return
+        with pytest.raises(Failed, match=r"hmz\.sdk") as failed:
+            described.result()
+        assert failed.value.kind == "FlowDefinitionError"
+
+
 def _manifest(kind: str, written: str) -> dict[str, Any]:
     """A valid `hmz.toml` of a flow or a ref, in one format or the other."""
     if kind == "ref":

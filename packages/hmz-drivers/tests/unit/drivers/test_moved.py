@@ -10,9 +10,9 @@ import pytest
 
 from hmz.coganchor import controller, crossing
 from hmz.coganchor.agents import ToolFailed
+from hmz.drivers._internal.wire import Fault
 from hmz.drivers.harnessdriving import landing, moments, params, placing
 from hmz.drivers.harnessdriving.faults import told
-from hmz.flows.wire import Fault
 
 from ...support.harness_talk import agent, steps
 from .harness_here import (

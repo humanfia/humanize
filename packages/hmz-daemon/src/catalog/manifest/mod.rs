@@ -272,10 +272,10 @@ fn package(table: &Table, kind: Kind) -> Result<PluginManifest, String> {
     };
     let description = top.text("description").unwrap_or_default();
     let url = published(&mut top);
-    let (dependencies, requires_python) = if kind == Kind::Flow || program {
-        Default::default()
-    } else {
-        python(&mut top)
+    let (dependencies, requires_python) = match kind {
+        Kind::Flow => (flows_need(&mut top), None),
+        _ if program => Default::default(),
+        _ => python(&mut top),
     };
     let before = top.faults.count();
     let id = top.required("id");
@@ -314,6 +314,16 @@ fn package(table: &Table, kind: Kind) -> Result<PluginManifest, String> {
 
 fn pattern_of(whole: &str) -> Regex {
     Regex::new(&format!(r"\A(?:{whole})\z")).expect("a pattern")
+}
+
+/// What a flow needs beside `hmz-flowrt`, as it is written: a flow that loads it lists the same.
+fn flows_need(top: &mut Checked) -> Vec<String> {
+    let dependencies = top.words("dependencies").unwrap_or_default();
+    let mut checked = dependencies.iter().map(|one| requirement::check_flows(one));
+    if let Some(why) = checked.find_map(Result::err) {
+        top.wrong("dependencies", why);
+    }
+    dependencies
 }
 
 /// What a package of Python needs beside it, and the Pythons it runs on.

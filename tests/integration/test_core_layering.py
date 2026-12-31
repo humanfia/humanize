@@ -63,20 +63,19 @@ ALLOWED: dict[str, set[str]] = {
     # Humanize's own harness drivers, each found and loaded as any other is: the interface
     # and the engine, and the drivers' internal helpers.
     "hmz.harnessdrivers.builtin": {"hmz.drivers._internal", "hmz.harnessdrivers"},
-    # What an env driver imports: the interface, the drivers' internal helpers, and the flow
-    # API's errors it raises as its own.
-    "hmz.envdrivers": {"hmz.drivers._internal", "hmz.flows"},
+    # What an env driver imports: the interface with its errors, and the drivers' internal
+    # helpers.
+    "hmz.envdrivers": {"hmz.drivers._internal"},
     # Humanize's own env drivers, each a package found and run as any other is: the
     # interface, and coganchor's machines, targets and roads each reaches its machines through.
     "hmz.envdrivers.builtin": {
         "hmz.coganchor",
         "hmz.drivers._internal",
         "hmz.envdrivers",
-        "hmz.flows",
     },
     # The process drivers run in: finding, loading and calling them.
-    "hmz.drivers": {"hmz.coganchor", "hmz.envdrivers", "hmz.flows"},
-    "hmz.drivers._internal": {"hmz.coganchor.types", "hmz.flows"},
+    "hmz.drivers": {"hmz.coganchor", "hmz.envdrivers"},
+    "hmz.drivers._internal": {"hmz.coganchor.types"},
     # What a flow imports (`hmz-flowrt`): nothing outside `hmz.flows`.
     "hmz.flows": set(),
     # The terminal interface: a client of the daemon through the public `hmz.sdk` API, plus its
@@ -113,7 +112,7 @@ SPLIT: dict[str, tuple[str, ...]] = {
 
 #: Direct distribution dependencies permitted between packages in `SPLIT`.
 DEPENDS: dict[str, frozenset[str]] = {
-    "drivers": frozenset({"flowrt", "coganchor"}),
+    "drivers": frozenset({"coganchor"}),
     "cli": frozenset({"sdk"}),
     "tui": frozenset({"sdk"}),
     "web": frozenset({"sdk"}),
@@ -845,6 +844,24 @@ def _may_name(layer: str, other: str) -> bool:
     )
 
 
+def test_nothing_the_drivers_ship_with_imports_what_a_flow_does() -> None:
+    """The process of a driver runs on a Python that need not have `hmz-flowrt`.
+
+    Under `TYPE_CHECKING` and by name as well: what the two both speak, `hmz-drivers` has of
+    its own.
+    """
+    read = _read()
+    imports = {
+        (module, one)
+        for held in (read.named, read.by_name, read.handed)
+        for module, found in held.items()
+        if module != "hmz" and _layer(module) and _ships_in(module) != "flowrt"
+        for one in found
+        if _covers("hmz.flows", one)
+    }
+    assert not imports, imports
+
+
 def test_no_two_layers_name_each_other() -> None:
     both = {
         (one, other)
@@ -1080,6 +1097,7 @@ def _loaded(*statements: str) -> set[str]:
     [
         "hmz.flows",
         "hmz.coganchor",
+        "hmz.envdrivers",
         "hmz.sdk",
         "hmz.cli",
         "hmz.web",

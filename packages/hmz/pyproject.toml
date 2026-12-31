@@ -26,6 +26,8 @@ classifiers = [
 dependencies = [
     "hmz-drivers",
     "hmz-cli",
+    # Beside the drivers, which import nothing of it: a daemon runs both on one Python.
+    "hmz-flowrt",
 ]
 
 [project.optional-dependencies]

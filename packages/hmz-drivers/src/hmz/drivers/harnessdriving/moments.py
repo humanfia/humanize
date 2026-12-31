@@ -7,7 +7,7 @@ import dataclasses
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal
 
-from hmz.flows.wire import Fault
+from hmz.drivers._internal.wire import Fault
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence

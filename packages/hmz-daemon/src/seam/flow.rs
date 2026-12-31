@@ -26,6 +26,8 @@ pub struct Found {
     pub format: String,
     /// `[exec].command` of a format 1 package.
     pub exec: Option<Vec<String>>,
+    /// The PEP 508 requirements of what it imports beside `hmz.flows`, as its package writes them.
+    pub dependencies: Vec<String>,
 }
 
 /// Who names a flow.

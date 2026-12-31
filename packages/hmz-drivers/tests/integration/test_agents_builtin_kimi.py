@@ -11,7 +11,6 @@ import pytest
 
 import hmz.harnessdrivers
 from hmz.drivers._internal.model.accounts import Model
-from hmz.flows import HookKind
 from hmz.harnessdrivers import (
     CanAccount,
     CanAdopt,
@@ -129,10 +128,10 @@ def test_its_models_are_what_its_providers_say_they_take() -> None:
 @pytest.mark.parametrize(
     ("hung", "said"),
     [
-        (frozenset({HookKind.PERMISSION_REQUEST}), True),
-        (frozenset({HookKind.ASK_USER}), True),
-        (frozenset({HookKind.STOP}), False),
-        (frozenset[HookKind](), False),
+        (frozenset({"permission_request"}), True),
+        (frozenset({"ask_user"}), True),
+        (frozenset({"stop"}), False),
+        (frozenset[str](), False),
     ],
 )
 def test_it_asks_only_while_a_hook_it_reaches_is_hung(

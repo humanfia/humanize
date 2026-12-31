@@ -221,6 +221,23 @@ const DRIVER: &[(&str, &str)] = &[
     ("order", "3"),
 ];
 
+/// What a flow may say it depends on, and what it may not.
+fn depends() -> impl Strategy<Value = Json> {
+    let dependencies = prop::sample::select(vec![
+        json!(["httpx>=0.28", "dep @ git+https://example.com/dep@v1"]),
+        json!(["dep@https://example.com/dep-1-py3-none-any.whl"]),
+        json!(["--index-url=https://example.com"]),
+        json!(["./dep"]),
+        json!(["dep @ file:///srv/dep"]),
+        json!(["dep @ https://example.com/${HOME}/dep.whl"]),
+        json!(["dep @ git+ssh://git@example.com/dep"]),
+        json!(["httpx", "dep @ http://example.com/dep.whl"]),
+        json!([" httpx"]),
+        json!(["httpx\n"]),
+    ]);
+    prop_oneof![value(), dependencies]
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 2000, ..ProptestConfig::default() })]
 
@@ -234,6 +251,7 @@ proptest! {
         exec in some(EXEC),
         driver in some(DRIVER),
         entry in prop::option::of(value()),
+        on in prop::option::of(depends()),
         left in any::<[bool; 2]>(),
     ) {
         top["type"] = json!(kind);
@@ -246,6 +264,9 @@ proptest! {
         if kind == "flow" {
             if let Some(entry) = entry {
                 top["entries"] = json!({"main": {"function": entry}});
+            }
+            if let Some(on) = on {
+                top["dependencies"] = on;
             }
         } else if left[1] || format == "0" {
             top["driver"] = driver;

@@ -11,7 +11,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, Final
 
-from hmz.flows.wire import Fault
+from hmz.drivers._internal.wire import Fault
 
 from .faults import told, unrecoverable
 from .waiting import Late, waited

@@ -1249,7 +1249,9 @@
        "kimi-code"
       ],
       "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi",
-      "dependencies": [],
+      "dependencies": [
+       "websockets>=17.4,<18"
+      ],
       "description": "Moonshot AI's coding agent CLI, driven through the app server it serves itself from.",
       "environment": true,
       "error": "",
@@ -1275,7 +1277,10 @@
       ],
       "aliases": [],
       "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm",
-      "dependencies": [],
+      "dependencies": [
+       "litellm>=1.105",
+       "boto3>=1.43.1,<2"
+      ],
       "description": "A model called directly through litellm: a chat completion a turn, no CLI.",
       "environment": false,
       "error": "",
@@ -1918,7 +1923,9 @@
        "kimi-code"
       ],
       "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/kimi",
-      "dependencies": [],
+      "dependencies": [
+       "websockets>=17.4,<18"
+      ],
       "description": "Moonshot AI's coding agent CLI, driven through the app server it serves itself from.",
       "environment": true,
       "error": "",
@@ -1944,7 +1951,10 @@
       ],
       "aliases": [],
       "at": "<daemon>/packages/hmz-daemon/src/hmz/harnessdrivers/builtin/litellm",
-      "dependencies": [],
+      "dependencies": [
+       "litellm>=1.105",
+       "boto3>=1.43.1,<2"
+      ],
       "description": "A model called directly through litellm: a chat completion a turn, no CLI.",
       "environment": false,
       "error": "",

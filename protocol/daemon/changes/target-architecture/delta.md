@@ -261,10 +261,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 Texts of descriptions alone.
 
-- `envdrivers.install` and `harnessdrivers.install`, `description`: replace `` Dependencies are installed by `uv pip install --target` for the daemon's Python `` by `` Dependencies are installed by `uv pip install --target`, or by `pip install --target` where there is no `uv`, for the daemon's Python `` (unit 5)
-
-- `envdrivers.install` and `harnessdrivers.install`, `description`, what is 400: replace `uv not on PATH, or a fetch or install that fails` by `or a fetch or install that fails` (unit 5)
-
 - `envdrivers.list`, `description`: replace `` `builtin` (shipped in hmz) `` by `` `builtin` (Humanize's own, drivers/<version>/ of the data directory, or packages/hmz-drivers/ of a checkout; a harness driver there is passed over unsaid) `` (unit 17)
 
 - `harnessdrivers.list`, `description`: replace `` `builtin` (shipped in hmz, every harness of hmz's own) `` by `` `builtin` (Humanize's own, drivers/<version>/ of the data directory, or packages/hmz-drivers/ of a checkout; an env driver there is passed over unsaid) `` (unit 17)
@@ -280,21 +276,6 @@ Texts of descriptions alone.
 ## Outbound Effects Diff
 
 ### `protocol/daemon/effects.yaml`
-
-- header, at its end (unit 7)
-
-````diff
-+# {flow:dependency} is what an entry of a flow's `dependencies` names by a URL.
- version: 1
-````
-
-- `network.outbound` (unit 7)
-
-````diff
-+    - "git+https://{flow:dependency}"  # by `uv` or `pip`: what a flow's `dependencies` name by a URL
-+    - "https://{flow:dependency}"
-     - "git+https://{settings:backup}"  # each backup target
-````
 
 - header, at its end (unit 14)
 
@@ -582,8 +563,6 @@ Texts of descriptions alone.
 
 ## RENAMED Requirements
 
-- **FROM:** `REQ-DAEMON-017` Remote worker environment provisioning
-- **TO:** `REQ-DAEMON-017` Flow worker environment provisioning (unit 7)
 - **FROM:** `REQ-DAEMON-018` Python interpreter for flows and drivers
 - **TO:** `REQ-DAEMON-018` Python environment for driver hosts (unit 17)
 - **FROM:** `REQ-DAEMON-057` Python filled in kept from what runs under the daemon
@@ -708,39 +687,6 @@ WHEN the daemon uses an env driver or a harness driver, the daemon SHALL reach i
 - **GIVEN** an installed harness driver of the user's with the id `claude`
 - **WHEN** a client calls `harnessdrivers.get` with `claude`
 - **THEN** the user's is answered, and Humanize's own is among `shadowed`
-
-### Requirement: REQ-DAEMON-017 Flow worker environment provisioning (unit 7)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: the comment on the order of the units -->
-
-<!-- Unit 7 brings `dependencies` and the environments of every other machine. On this machine the environment is used from unit 15 on, with REQ-DAEMON-014 and REQ-DAEMON-093; until then the present REQ-DAEMON-018 says which Python a flow worker here runs on. -->
-
-WHEN the daemon starts the worker of a format 0 flow, the daemon SHALL run it in a Python virtual environment kept on the worker's machine under `~/.cache/hmz/flow-workers/<digest>/`, holding `hmz-flowrt` of the daemon's release and what the `dependencies` of the flow's `hmz.toml` name, where `<digest>` is derived from the Python version, that release and those `dependencies`.
-
-#### Scenario: First use of a machine
-- **GIVEN** a `flow_env`, this machine or a reachable remote one, with no such environment
-- **WHEN** the epic starts
-- **THEN** the environment is made there with `uv`, or with `python3 -m venv` where that machine has no `uv`, and the worker runs in it
-
-#### Scenario: Reusing an environment
-- **GIVEN** a complete environment of the same digest on that machine
-- **WHEN** another epic starts there
-- **THEN** the worker runs in it and nothing is installed
-
-#### Scenario: A flow with dependencies
-- **GIVEN** a flow whose `dependencies` hold `hmz-sdk`, and another flow without `dependencies`
-- **WHEN** an epic of each starts on one machine
-- **THEN** each runs in an environment of its own, and only the first can import `hmz.sdk`
-
-#### Scenario: Two epics at once
-- **GIVEN** a machine with no environment of a digest
-- **WHEN** two epics of that digest start there at the same time
-- **THEN** each worker runs in a complete environment, and neither install damages the other's
-
-#### Scenario: Provisioning fails
-- **GIVEN** a machine on which `hmz-flowrt` or a dependency cannot be installed
-- **WHEN** the epic starts
-- **THEN** the start is aborted with a structured error saying why, no worker is left running, and the incomplete environment is not taken for a complete one later
 
 ### Requirement: REQ-DAEMON-018 Python environment for driver hosts (unit 17)
 <!-- beyond the plan; approved with pull request 1827 -->
@@ -974,34 +920,6 @@ WHERE `HMZ_PYTHON` names an interpreter that has `hmz-flowrt`, the daemon SHALL 
 - **GIVEN** `HMZ_PYTHON` naming an interpreter without `hmz-flowrt`
 - **WHEN** an epic of a format 0 flow starts on this machine
 - **THEN** its worker runs in the environment of REQ-DAEMON-017, made on that interpreter
-
-### Requirement: REQ-DAEMON-094 Dependencies a flow may not name (unit 7)
-
-IF an entry of the `dependencies` of a flow is no PEP 508 requirement, or has a URL that holds `$` or whose scheme is neither `https` nor `git+https`, THEN the daemon SHALL refuse the flow, naming that entry, and ask no host for any of them.
-
-#### Scenario: Installing such a flow
-- **GIVEN** a flow with the dependency `dep @ https://elsewhere.example/${HOME}/dep-1-py3-none-any.whl`
-- **WHEN** a client installs it
-- **THEN** the daemon answers `400` naming that dependency, installs nothing, and `elsewhere.example` is asked for nothing
-
-#### Scenario: Starting a flow given by its path
-- **GIVEN** a directory with such a flow
-- **WHEN** a client starts an epic of it
-- **THEN** the start is refused naming that dependency, and no worker is started
-
-#### Scenario: A URL of another scheme
-- **GIVEN** a flow with the dependency `dep @ git+ssh://git@elsewhere.example/dep`
-- **WHEN** a client installs it
-- **THEN** the daemon answers `400` naming that dependency, installs nothing, and `elsewhere.example` is asked for nothing
-
-### Requirement: REQ-DAEMON-095 No sign-in for what a flow depends on (unit 7)
-
-WHEN the daemon installs the `dependencies` of a flow, the daemon SHALL start the `uv` or `pip` that does it with what REQ-DAEMON-053 hands on for the hosts their `git+` URLs name.
-
-#### Scenario: A server that asks for a password
-- **GIVEN** `GIT_ASKPASS` naming a program that answers any question with a token, no credential helper, and a flow with the dependency `dep @ git+https://elsewhere.example/dep`, whose server asks for a password
-- **WHEN** an epic of it starts
-- **THEN** the start is aborted saying why, and that server got no token
 
 ### Requirement: REQ-DAEMON-098 Programs of a harness driver started by the daemon (unit 18)
 

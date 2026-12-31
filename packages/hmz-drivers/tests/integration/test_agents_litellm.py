@@ -16,9 +16,8 @@ import litellm
 import pytest
 from pydantic import BaseModel
 
-from hmz.coganchor.agents import Failed
+from hmz.coganchor.agents import Failed, ReflectiveTool
 from hmz.coganchor.fence import Fence
-from hmz.drivers._internal.model.reflective import ReflectiveTool
 from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,

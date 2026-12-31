@@ -20,7 +20,12 @@ from pathlib import Path
 
 HALF: list[Path] = []
 YIELDS: set[int] = set()
-CODES = {"MethodNotFound": -32601, "EnvUnavailable": 503, "HarnessUnrecoverable": 500}
+CODES = {
+    "MethodNotFound": -32601,
+    "EnvUnavailable": 503,
+    "HarnessUnrecoverable": 500,
+    "HarnessNotInstalled": 502,
+}
 
 
 class RefusedError(Exception):

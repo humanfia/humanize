@@ -27,7 +27,7 @@ EFFORTS = ("max", "high", "low", "off")
 #: when the backend is missing, the one the interface prints, and the one the driver raises
 #: -- and three hand-copies of a version range are three chances to leave one of them at the
 #: old bound. It MUST be kept in step with the `dependencies` of this driver's `hmz.toml`, and
-#: with the `dsh` extra of `hmz/pyproject.toml`, the copy that binds.
+#: with the `dsh` extra of `hmz-drivers`.
 SDK = "deepseek-harness-sdk>=0.2.3a3,<0.2.4"
 
 #: DeepSeek Harness: the one backend driven through an SDK rather than a command line.

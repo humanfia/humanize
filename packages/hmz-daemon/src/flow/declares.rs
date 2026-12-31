@@ -114,7 +114,12 @@ impl Declaring {
         stays: Option<Arc<Printed>>,
     ) -> Answers {
         let (places, clock) = (self.places.clone(), self.clock.clone());
-        let installed = Installed::new(places.clone(), self.flows.clone(), self.workspace.clone());
+        let installed = Installed::new(
+            places.clone(),
+            self.flows.clone(),
+            self.workspace.clone(),
+            flow,
+        );
         let workers = self.workers.clone();
         let (mut tells, told) = oneshot::channel();
         let is_kept = stays.is_some();
@@ -131,7 +136,12 @@ impl Declaring {
         let asking = async move {
             let mut may_wait = true;
             let (kept, said) = loop {
-                let (kept, has_waited) = match asks.readies(may_wait).await {
+                // What the flow depends on may be installed first.
+                let readied = tokio::select! {
+                    readied = asks.readies(may_wait) => readied,
+                    () = tells.closed() => return,
+                };
+                let (kept, has_waited) = match readied {
                     Ok(readied) => readied,
                     Err(why) => {
                         let _ = tells.send(Err(why));
@@ -219,7 +229,7 @@ impl Asks {
         let launch = tokio::select! {
             biased;
             () = self.workers.over() => return Err(over()),
-            launch = launch(&self.flow, self.workspace.as_deref()) => launch?,
+            launch = launch(&self.flow, self.workspace.as_deref(), &self.places) => launch?,
         };
         let printed = self.printed.clone();
         let prints: Prints = Arc::new(move |line| printed.prints(line));

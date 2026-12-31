@@ -149,7 +149,7 @@ Use a `git+` ref to run a flow without installing it. Supported URL schemes are 
 | `FlowRefError` | The text is not a ref, or `:<key>` is used where no flow is asking. |
 | `FlowNotFound` | The ref names no flow. For a `git+` ref, this is raised when the repository is first fetched, if it cannot be. |
 | `FlowLoadConflict` | Two flows with the same id, or that import the same top-level module name, are loaded in one epic. |
-| `FlowDefinitionError` | The named flow is written wrong, its `hmz.toml` is missing or invalid, an entry point names no `@flow` function, or importing it fails. |
+| `FlowDefinitionError` | The named flow is written wrong, its `hmz.toml` is missing or invalid, an entry point names no `@flow` function, importing it fails, or it lists a package under [`dependencies`](flow.md#use-other-python-packages) that the flow your run started with does not list the same way. |
 
 ## Pass agents and environments
 

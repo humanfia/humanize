@@ -13,11 +13,11 @@ import pytest
 
 from hmz.drivers._internal.hello import Hello
 from hmz.drivers._internal.peer import Call
+from hmz.drivers._internal.wire import Fault
 from hmz.drivers.harnessdriving import opening as opening_module
 from hmz.drivers.harnessdriving.serving import Harness
 from hmz.drivers.harnessdriving.session import Session
 from hmz.drivers.harnessdriving.turn import Turn
-from hmz.flows.wire import Fault
 
 from ...support.harness_talk import opening, steps
 from .harness_here import Peer, lacking, scripted, serving

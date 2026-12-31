@@ -20,10 +20,10 @@ Humanize's own are modules of `hmz.harnessdrivers.builtin`.
 What a driver depends on is installed only where it is asked to be (`prepare`): by an install,
 and by the first turn of it. Asking what a driver is -- its profile, its capabilities -- loads
 one whose dependencies are installed already, and refuses one whose are not, never installing
-anything on the way. Humanize's own drivers have no site of their own: their `dependencies`
-are the extra of hmz named after the driver (`hmz[dsh]`), installed with hmz into its own
-environment, and what is missing of them is said by the driver's own
-:class:`~hmz.harnessdrivers.CanInstall` (:func:`site_of`).
+anything on the way. Humanize's own are installed for as any other is, but where this Python
+has all that one names already, as an extra of hmz (`hmz[dsh]`) leaves it (:func:`site_of`). And
+one of them says what it is without them: it imports them as it needs them, and says what is
+missing through its :class:`~hmz.harnessdrivers.CanInstall`.
 
 A driver that loaded is kept for as long as the process runs. Its classes are what every
 agent and config made of it are instances of, and what another driver importing its modules
@@ -37,21 +37,27 @@ its modules -- which nothing holds -- are imported afresh.
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 from typing import TYPE_CHECKING, cast
 
 from hmz.coganchor.harnessed import HarnessDriver
-from hmz.drivers.envdriving.importing import forget_modules, imported, put_last
+from hmz.drivers.envdriving.importing import (
+    forget_modules,
+    imported,
+    put_first,
+)
 from hmz.drivers.envdriving.sites import prepared
 from hmz.drivers.envdriving.sites import site as where_installed
 from hmz.drivers.manifest import FILE, shown
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from .finding import Package
 
-__all__ = ["forget", "loaded", "put_last", "refused", "site_of"]
+__all__ = ["forget", "loaded", "refused", "site_of"]
 
 log = logging.getLogger(__name__)
 
@@ -68,12 +74,35 @@ _held: dict[Path, tuple[int, HarnessDriver | Exception]] = {}
 def site_of(package: Package) -> Path | None:
     """Where what a driver depends on is installed, or None for one with no site of its own.
 
-    None for a driver that depends on nothing, and for each of Humanize's own: what one of
-    those depends on is hmz's extra of its id, installed with hmz into hmz's own environment.
+    None for a driver that depends on nothing, and for one of Humanize's own whose dependencies
+    are all of this Python already, as the extra of hmz of its id has them.
     """
-    if package.origin == "builtin":
-        return None
-    return where_installed(package.manifest)
+    at = where_installed(package.manifest)
+    if at is None or package.origin != "builtin":
+        return at
+    here = [one for one in sys.path if one != str(at)]
+    return None if _are_met(package.manifest.dependencies, here) else at
+
+
+def _are_met(requirements: Sequence[str], path: list[str]) -> bool:
+    """Whether what is installed on a module path is all that some requirements name."""
+    import importlib.metadata
+
+    from packaging.requirements import Requirement
+
+    def is_met(one: Requirement) -> bool:
+        if one.marker is not None and not one.marker.evaluate():
+            return True
+        if one.url is not None or one.extras:
+            return False  # Which what is installed does not say it is.
+        found = next(
+            iter(importlib.metadata.distributions(name=one.name, path=path)), None
+        )
+        return found is not None and one.specifier.contains(
+            found.version, prereleases=True
+        )
+
+    return all(is_met(Requirement(one)) for one in requirements)
 
 
 def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
@@ -82,7 +111,7 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
     Args:
       package: The driver found.
       prepare: Whether to install what it depends on where that is not installed yet, rather
-        than refuse it.
+        than refuse it; one of Humanize's own is loaded without them.
 
     Raises:
       ValueError: If what it names is no harness driver, says of itself what its `hmz.toml`
@@ -91,7 +120,11 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
     """
     root = package.root.absolute()
     stamp = _stamp(package, root)
+    own = package.origin == "builtin"
     with _lock:
+        if own:
+            # Loaded already or not: what it imports it looks for when it needs it.
+            _reaches(package, prepare=prepare)
         held = _held.get(root)
         if held is not None and isinstance(held[1], Exception):
             if held[0] == stamp:
@@ -108,7 +141,7 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
                 )
             return kept
         said = package.manifest
-        site_at = site_of(package)
+        site_at = None if own else site_of(package)
         if site_at is not None and not site_at.is_dir():
             if not prepare:
                 # Not kept: the next ask with `prepare` installs it.
@@ -135,6 +168,24 @@ def loaded(package: Package, *, prepare: bool = False) -> HarnessDriver:
             raise refused from why
         _held[root] = (stamp, found)
         return found
+
+
+def _reaches(package: Package, *, prepare: bool) -> None:
+    """Puts what one of Humanize's own drivers depends on on the module path, where it is there.
+
+    Ahead of what this Python has, some of which may be of a version that will not do. One it
+    cannot be installed for goes without, as with a CLI that is not installed.
+    """
+    site_at = site_of(package)
+    if site_at is None:
+        return
+    if prepare:
+        try:
+            prepared(package.manifest)
+        except OSError as why:
+            log.warning("the harness driver %s goes without: %s", package.id, why)
+    if site_at.is_dir():
+        put_first(str(site_at))
 
 
 def _stamp(package: Package, root: Path) -> int:
