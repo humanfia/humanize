@@ -9,10 +9,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use common::flows::{hears, leaves, offered, tasked, waits};
+use common::flows::{self, hears, leaves, offered, tasked, waits};
 use common::processes::{children, runs};
 use common::pythons::{as_this_one, installed, python, ran, script, works};
-use common::{IsolatedEnv, RpcClient};
+use common::{IsolatedEnv, RpcClient, listener};
 
 /// Where an epic is kept, by its name.
 fn kept(env: &IsolatedEnv, name: &str) -> PathBuf {
@@ -97,8 +97,7 @@ fn why_an_epic_failed_is_in_its_log() {
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
     let at = json!({"workspace": env.workspace, "slot": ""});
-    let runner = client.does("hosts.open", at.clone())["pid"].as_i64();
-    let runner = i32::try_from(runner.unwrap()).unwrap();
+    client.does("hosts.open", at.clone());
     let sub = client.does("epic.attach", at)["sub"].clone();
     let (mut epic, mut wrong) = (String::new(), Vec::new());
     for (what, how, why) in [
@@ -143,7 +142,7 @@ fn why_an_epic_failed_is_in_its_log() {
         match what {
             // SAFETY: the worker is of this test's own daemon.
             "killed" => unsafe {
-                libc::kill(worker_of(&env, runner), libc::SIGKILL);
+                libc::kill(flows::worker(&env, &[]), libc::SIGKILL);
             },
             "wait" => {
                 client.does("epic.stop", json!({"sub": sub}));
@@ -469,22 +468,6 @@ fn fetched(env: &IsolatedEnv, marks: &[&str]) -> String {
     format!("git+file://{}", at.display())
 }
 
-/// The worker of the flow of a test that a runner started, and its epic runs in. The one the daemon
-/// asks what the flow declares may start after it, and is gone soon.
-fn worker_of(env: &IsolatedEnv, runner: i32) -> i32 {
-    let started = lines(&env.workspace.join("tasked/workers"));
-    let is_its = |one: &&String| {
-        let asked = Command::new("ps")
-            .args(["-o", "ppid=", "-p", one.as_str()])
-            .output();
-        let whose = String::from_utf8(asked.unwrap().stdout).unwrap();
-        whose.trim() == runner.to_string()
-    };
-    let its: Vec<&String> = started.iter().filter(is_its).collect();
-    assert_eq!(its.len(), 1, "{started:?}");
-    its[0].parse().unwrap()
-}
-
 /// The worker started for the flow of a repository, once it is.
 fn fetched_worker(env: &IsolatedEnv) -> i32 {
     let until = Instant::now() + Duration::from_secs(30);
@@ -703,7 +686,7 @@ fn inv_daemon_007_no_flow_runs_in_the_daemon() {
     let sub = client.does("epic.attach", at)["sub"].clone();
     client.does("epic.start", tasked(&env, &sub, "wait"));
     waits(&env);
-    let worker = worker_of(&env, i32::try_from(runner).unwrap());
+    let worker = flows::worker(&env, &[]);
     let worker = u64::try_from(worker).unwrap();
     let maps = |pid: u64| std::fs::read_to_string(format!("/proc/{pid}/maps")).unwrap();
     assert!(maps(worker).contains("python"));
@@ -734,7 +717,7 @@ fn req_daemon_014_a_runner_that_goes_has_its_epic_recorded_to_its_end() {
     client.does("epic.start", start);
     waits(&env);
     let epic = begun(&mut client, "");
-    let worker = worker_of(&env, runner);
+    let worker = flows::worker(&env, &[]);
     // SAFETY: the runner is of this test's own daemon.
     unsafe { libc::kill(runner, libc::SIGTERM) };
     goes_after(runner, worker);
@@ -891,6 +874,44 @@ fn homes() -> (IsolatedEnv, PathBuf, PathBuf, Command) {
     let mut command = env.cmd();
     command.env("HMZ_PYTHON", named.join("python3"));
     (env, named, on_path, command)
+}
+
+/// REQ-DAEMON-014 (Running a format 1 flow on this machine, What a worker on this machine may
+/// reach), REQ-FLOW-013 (Worker on this machine): its command is started by the coganchor
+/// controller, in its directory, and calls back on a socket of coganchor's. It has the daemon's
+/// environment, and reads and writes the files of its user.
+#[test]
+fn req_daemon_014_a_flow_here_is_run_by_the_coganchor_controller() {
+    let env = IsolatedEnv::new();
+    let mut command = env.cmd();
+    command.env("MINE", "of the daemon");
+    let daemon = env.spawns(command);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let at = json!({"workspace": env.workspace, "slot": ""});
+    let runner = client.does("hosts.open", at.clone())["pid"].as_i64();
+    let sub = client.does("epic.attach", at)["sub"].clone();
+    let start = tasked(&env, &sub, "wait");
+    std::fs::write(env.tmp.path().join("theirs"), "a file of theirs").unwrap();
+    let flow = env.workspace.join("tasked");
+    let before = "printf '%s\\n' \"$PWD\" \"$HMZ_FLOW_CALLBACK\" \"$MINE\" \"$(cat ~/theirs)\" \
+                  > ~/seen.$$";
+    runs_after(&flow, before, "python3 flow_worker.py");
+    client.does("epic.start", start);
+    waits(&env);
+    let worker = flows::worker(&env, &[]);
+    let seen = lines(&env.tmp.path().join(format!("seen.{worker}")));
+    assert_eq!(seen[0], flow.canonicalize().unwrap().to_str().unwrap());
+    let (_, socket) = seen[1].split_once(':').unwrap();
+    let listens = listener(Path::new(socket)).unwrap();
+    let anchor = listener(&env.runtime().join("hmz/coganchor.sock"));
+    let of_ours = [runner.unwrap(), i64::from(daemon.0.id())];
+    assert!(anchor.is_some() && !of_ours.contains(&i64::from(listens)));
+    assert_eq!(seen[2..], ["of the daemon", "a file of theirs"]);
+    client.does("epic.stop", json!({"sub": sub}));
+    hears(&mut client, "ended");
+    leaves(&env, &mut client);
+    assert!(!runs(worker));
 }
 
 /// REQ-DAEMON-018: the worker Humanize brings, which a flow of format 1 names, is the interpreter
@@ -1254,11 +1275,13 @@ fn a_start_asks_its_flow_and_its_driver_side_by_side() {
     let sub = client.does("epic.attach", at)["sub"].clone();
     let start = tasked(&env, &sub, "return");
     let started = env.tmp.path().join("started");
+    // The daemon's own would not be: the worker's parent is coganchor's, and the driver's the runner.
+    let asking = format!(" {} ", daemon.0.id());
     let meets = |kind: &str| {
         let (notes, at) = (notes(kind, &started), started.display());
         format!(
             "{notes}; n=0\n\
-             until [ $(grep -c \" $PPID \" '{at}') -ge 2 ]; do\n\
+             until [ $(grep -vc '{asking}' '{at}') -ge 2 ]; do\n\
              n=$((n + 1)); [ $n -lt 400 ] || exit 3; sleep 0.05; done"
         )
     };
@@ -1271,7 +1294,6 @@ fn a_start_asks_its_flow_and_its_driver_side_by_side() {
     let mut kinds: Vec<&str> = all.iter().map(|one| &one[..6]).collect();
     kinds.sort_unstable();
     assert_eq!(kinds, ["driver", "worker"], "{all:?}");
-    let asking = format!(" {} ", daemon.0.id());
     assert!(!all.iter().any(|one| one.contains(&asking)), "{all:?}");
 }
 

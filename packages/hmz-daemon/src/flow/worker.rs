@@ -1,15 +1,16 @@
-//! A flow worker: started here or on another machine, its output passed on, and ended.
+//! A flow worker: started here or by the coganchor controller, its output passed on, and ended.
 
 use std::io;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::pin::{Pin, pin};
 use std::process::{ExitStatus, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, Once};
 use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use crate::wire::line::{Read, longest, next};
+use serde_json::{Map, Value};
 use tokio::io::{AsyncRead, BufReader, ReadBuf};
 use tokio::process::{Child, Command};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -18,14 +19,16 @@ use super::descent;
 use super::provisioning;
 use super::socket::Socket;
 use super::talk::{Dispatch, Fate, Talk};
-use super::there::There;
+use super::there::{Start, There};
 use super::workers::{Workers, over};
 use crate::catalog::names::plain;
+use crate::coganchor::target::LOCAL;
 use crate::going::Held;
 use crate::lifecycle::logs;
 use crate::places::Places;
 pub use crate::plugins::WORKS as PYTHON;
-use crate::plugins::{Python, is_our_worker, named, python as interpreter, started};
+use crate::plugins::for_flows::{self, FlowPython, Named};
+use crate::plugins::{is_our_worker, named, python as interpreter, started};
 use crate::seam::Failure;
 use crate::seam::flow::Found;
 use crate::seam::reach::Clock;
@@ -73,8 +76,9 @@ pub struct Worker {
 }
 
 enum Process {
-    /// Its number, and what only its own environment says.
+    /// Started here: its number, and what only its own environment says.
     Here(i32, String),
+    /// Started by the controller, on this machine or another.
     There(There),
 }
 
@@ -84,30 +88,20 @@ pub struct Launch {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub cwd: Option<PathBuf>,
-    /// The interpreter, where it is the worker Humanize brings and its packages are those of every
-    /// such flow.
-    pub ours: Option<Python>,
+    /// The Python, where it is the worker Humanize brings.
+    pub ours: Option<FlowPython>,
 }
 
-/// What a flow is run by on this machine, an environment for what it depends on kept under `places`.
+/// What a flow is run by on this machine, an environment for what it depends on kept under `places`:
+/// one that runs an epic, or is only asked what it declares.
 pub async fn launch(
     flow: &Found,
     workspace: Option<&Path>,
     places: &Places,
+    runs_epics: bool,
 ) -> Result<Launch, Failure> {
     if flow.format == "0" {
-        // One the user names is as they have it, and nothing is installed for it.
-        if !flow.dependencies.is_empty() && named().is_none() {
-            return Ok(Launch {
-                program: provisioning::here(&places.cache, &flow.dependencies).await?,
-                args: PYTHON.map(str::to_owned).into(),
-                cwd: workspace.map(Path::to_owned),
-                ours: None,
-            });
-        }
-        // The first time it is looked for, one or more are started to ask.
-        let python = tokio::task::spawn_blocking(interpreter).await;
-        let python = python.map_err(unstarted)?.map_err(unstarted)?;
+        let python = python(&flow.dependencies, places, runs_epics).await?;
         return Ok(Launch {
             program: python.program.clone(),
             args: PYTHON.map(str::to_owned).into(),
@@ -121,7 +115,7 @@ pub async fn launch(
         let is_ours = is_our_worker(&home, &command);
         let (program, args) = started(&home, &command)?;
         let ours = is_ours.then(interpreter).transpose()?;
-        Ok::<_, String>((program, args, ours))
+        Ok::<_, String>((program, args, ours.map(FlowPython::from)))
     });
     let (program, args, ours) = started.await.map_err(unstarted)?.map_err(unstarted)?;
     Ok(Launch {
@@ -130,6 +124,60 @@ pub async fn launch(
         cwd: Some(flow.at.clone()),
         ours,
     })
+}
+
+/// The Python of the worker of a format 0 flow that depends on this much: that of an epic is the
+/// one the user names where it has the package, and else that of an environment made for it. One
+/// that is only asked something is the interpreter the drivers run on too, where it depends on
+/// nothing or the user names one.
+async fn python(
+    dependencies: &[String],
+    places: &Places,
+    runs_epics: bool,
+) -> Result<FlowPython, Failure> {
+    // One the user names is as they have it, and nothing is installed for it.
+    if !runs_epics && (dependencies.is_empty() || named().is_some()) {
+        // The first time it is looked for, one or more are started to ask.
+        let python = tokio::task::spawn_blocking(interpreter).await;
+        return Ok(python.map_err(unstarted)?.map_err(unstarted)?.into());
+    }
+    let named = tokio::task::spawn_blocking(for_flows::named).await;
+    match named.map_err(unstarted)?.map_err(unstarted)? {
+        Some(Named::Has(python)) => Ok(python),
+        Some(Named::Lacks(base)) => {
+            provisioning::here(&places.cache, dependencies, Some(base)).await
+        }
+        None => provisioning::here(&places.cache, dependencies, None).await,
+    }
+}
+
+/// This process's whole environment, as a worker on this machine is given it, but for what cannot
+/// be said to the controller: what is no text.
+fn environment() -> Map<String, Value> {
+    static SAID: Once = Once::new();
+    let mut all = Map::new();
+    for (name, value) in std::env::vars_os() {
+        let shown = name.display().to_string();
+        match (name.into_string(), value.into_string()) {
+            // Of the one that started this process, where a flow did.
+            (Ok(name), _) if name == CALLBACK => {}
+            (Ok(name), Ok(value)) => {
+                all.insert(name, value.into());
+            }
+            _ => SAID.call_once(|| {
+                logs(format_args!(
+                    "flows are not given the variable {shown}, which is no text"
+                ));
+            }),
+        }
+    }
+    all
+}
+
+/// A path as it is said to the controller.
+fn said(path: &Path) -> Result<String, String> {
+    let said = path.to_str().map(str::to_owned);
+    said.ok_or_else(|| format!("{} is no text", path.display()))
 }
 
 /// The command of a flow that brings its own worker.
@@ -158,14 +206,58 @@ impl Worker {
         let launch = tokio::select! {
             biased;
             () = workers.over() => return Err(over()),
-            launch = launch(flow, workspace, with.0) => launch?,
+            launch = launch(flow, workspace, with.0, workers.run_epics()) => launch?,
         };
-        let held = (workers.whose.as_str(), held);
-        Self::starts((&flow.named, &launch), with, serves, prints, held)
+        Self::starts(
+            (&flow.named, &launch),
+            with,
+            serves,
+            prints,
+            (workers, held),
+        )
+        .await
     }
 
-    /// Starts one for the flow it is `named` by, its socket `whose` and counted by `held`.
-    pub(super) fn starts(
+    /// Starts one for the flow it is `named` by, among the workers it is counted with by `held`:
+    /// through the controller where those are started so.
+    pub(super) async fn starts(
+        (named, launch): (&str, &Launch),
+        (places, clock): (&Places, Arc<dyn Clock>),
+        serves: (Arc<Talk>, Arc<dyn Dispatch>),
+        prints: Prints,
+        (workers, held): (&Workers, Held),
+    ) -> Result<Self, Failure> {
+        let Some(controller) = workers.controller.clone() else {
+            let whose = (workers.whose.as_str(), held);
+            return Self::on_its_own((named, launch), (places, clock), serves, prints, whose);
+        };
+        let failed = |why: String| {
+            let (named, program) = (plain(named), launch.program.display());
+            unstarted(format!(
+                "The worker of {named} cannot be started: {program}: {why}"
+            ))
+        };
+        let mut argv = vec![said(&launch.program).map_err(failed)?];
+        argv.extend(launch.args.iter().cloned());
+        let cwd = launch.cwd.as_deref().map(said).transpose();
+        let start = Start {
+            target: LOCAL.to_owned(),
+            argv,
+            cwd: cwd.map_err(failed)?,
+            env: Some(environment()),
+        };
+        let with = (Some(launch.clone()), held);
+        tokio::select! {
+            biased;
+            () = workers.over() => Err(over()),
+            started = Self::through(controller, start, clock, serves, prints, with) => {
+                started.map_err(|why| failed(why.to_string()))
+            }
+        }
+    }
+
+    /// Starts one on a socket of its own, `whose` names it.
+    fn on_its_own(
         (named, launch): (&str, &Launch),
         (places, clock): (&Places, Arc<dyn Clock>),
         (talk, dispatch): (Arc<Talk>, Arc<dyn Dispatch>),
@@ -192,8 +284,8 @@ impl Worker {
         if let Some(cwd) = &launch.cwd {
             command.current_dir(cwd);
         }
-        // In the process group of this process, which a runner that dies takes with it. Nothing
-        // ends that of a daemon, which waits for the workers it asked instead.
+        // In the process group of this process. Nothing ends that of a daemon, which waits for the
+        // workers it asked instead.
         let (mut child, own) = own::starts(&mut command).map_err(|why| {
             let (named, program) = (plain(named), launch.program.display());
             unstarted(format!(
@@ -221,13 +313,13 @@ impl Worker {
         })
     }
 
-    /// The worker of a flow that was started on another machine.
+    /// The worker of a flow that the controller started, on this machine by its `launch`.
     pub fn there(
         there: There,
         ended: watch::Receiver<bool>,
         talk: Arc<Talk>,
         clock: Arc<dyn Clock>,
-        held: Held,
+        (launch, held): (Option<Launch>, Held),
     ) -> Self {
         Self {
             talk,
@@ -236,7 +328,7 @@ impl Worker {
             clock,
             socket: None,
             catches: None,
-            launch: None,
+            launch,
             held,
         }
     }
@@ -245,6 +337,11 @@ impl Worker {
     /// brings, on this machine: any other may do whatever its flow has it do as it starts.
     pub fn again(&self) -> Option<Launch> {
         self.launch.clone().filter(|one| one.ours.is_some())
+    }
+
+    /// Whether it runs on this machine.
+    pub const fn is_here(&self) -> bool {
+        self.launch.is_some()
     }
 
     /// Has it counted by this in place of what it was by.
@@ -271,7 +368,7 @@ impl Worker {
     }
 
     /// Waits until what it printed so far has been passed on, and answers whether it was: nothing
-    /// tells of a worker on another machine.
+    /// tells of a worker the controller started.
     pub async fn catches_up(&self) -> bool {
         let Some(catches) = &self.catches else {
             return false;
@@ -290,6 +387,7 @@ impl Worker {
         if matches!(*self.talk.fate().borrow(), Fate::Gone(_)) {
             // What it still asks is not answered, which it goes by.
             self.socket = None;
+            self.lets_go().await;
         }
         let mut ended = self.ended.clone();
         let gone = tokio::select! {
@@ -330,11 +428,18 @@ impl Worker {
                 }
             }
             Process::There(there) => {
-                tokio::select! {
-                    () = there.lets_go() => {}
-                    () = self.clock.sleep(LOSING) => {}
-                }
+                self.lets_go().await;
                 there.closes();
+            }
+        }
+    }
+
+    /// Has the controller pass on nothing more that it asks.
+    async fn lets_go(&self) {
+        if let Process::There(there) = &self.process {
+            tokio::select! {
+                () = there.lets_go() => {}
+                () = self.clock.sleep(LOSING) => {}
             }
         }
     }

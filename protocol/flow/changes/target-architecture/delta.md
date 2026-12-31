@@ -1,13 +1,13 @@
 # Delta: target-architecture, unit flow
 
-Every item is marked with the unit of the plan that applies it: "(unit 15)" or "(unit 21)". A unit applies exactly its items and takes them out of this file; the mark itself does not go into the live files. In a pair of blocks, `old` is the text now in the file and `new` is what takes its place.
+Every item is marked with the unit of the plan that applies it: "(unit 21)". A unit applies exactly its items and takes them out of this file; the mark itself does not go into the live files. In a pair of blocks, `old` is the text now in the file and `new` is what takes its place.
 
 An item, clause or scenario with the comment `beyond the plan; approved with pull request 1827` under its heading is one that appendices A and B of the plan do not hold; where a second comment names "the part", only that part is. The comments go into no live file.
 
 ## Compatibility
 
 - **Level:** breaking
-- **Migration:** (unit 15, unit 21) Nothing for a flow to do: its worker takes the same lines over the socket `HMZ_FLOW_CALLBACK` names.
+- **Migration:** (unit 21) Nothing for a flow to do: its worker takes the same lines over the socket `HMZ_FLOW_CALLBACK` names.
 
 ## Inbound Contract Diff
 
@@ -41,11 +41,8 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ## MODIFIED Requirements
 
-<!-- The sentence and every scenario without a mark are unchanged. -->
-
-### Requirement: REQ-FLOW-013 Flow worker process and its one channel (unit 15)
-<!-- beyond the plan; approved with pull request 1827 -->
-<!-- the part: the scenarios; the sentence is the live one -->
+### Requirement: REQ-FLOW-013 Flow worker process and its one channel (unit 21)
+<!-- The whole of it is live since unit 15, and stands here as a delta has to hold a clause. -->
 
 WHEN the daemon describes or runs a flow, it SHALL do so through a flow worker process that speaks `protocol/flow/openrpc.json` only over the socket named by `HMZ_FLOW_CALLBACK`: hmz's Python worker for `format = "0"`, `[exec].command` for `format = "1"`.
 
@@ -59,12 +56,12 @@ WHEN the daemon describes or runs a flow, it SHALL do so through a flow worker p
 - **WHEN** an epic of it starts
 - **THEN** its `[exec].command` is started in the flow's directory and takes `flow.run`
 
-#### Scenario: Worker on another machine (unit 15)
+#### Scenario: Worker on another machine
 - **GIVEN** a flow whose `flow_env` is another machine
 - **WHEN** an epic of it starts
 - **THEN** the worker there exchanges its lines with a socket of coganchor's on that machine, and opens no connection to `hmz-daemon`
 
-#### Scenario: Worker on this machine (unit 15)
+#### Scenario: Worker on this machine
 - **GIVEN** a flow whose `flow_env` is the machine of the daemon
 - **WHEN** an epic of it starts
 - **THEN** the worker exchanges the same lines with a socket of coganchor's on this machine, and opens no connection to `hmz-daemon`

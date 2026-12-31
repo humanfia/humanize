@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
+use super::processes::runs;
 use super::{IsolatedEnv, RpcClient, double};
 
 const MANIFEST: &str = "format = \"1\"\ntype = \"flow\"\nid = \"tasked\"\nname = \"tasked\"\n\
@@ -73,6 +74,29 @@ pub fn waits(env: &IsolatedEnv) {
     let until = Instant::now() + Duration::from_secs(30);
     while !env.workspace.join("tasked/waiting").exists() {
         assert!(Instant::now() < until, "the flow does not wait");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Those of the workers started for the flow of [`tasked`] that run.
+pub fn workers(env: &IsolatedEnv) -> Vec<i32> {
+    let started = std::fs::read_to_string(env.workspace.join("tasked/workers"));
+    let started = started.unwrap_or_default();
+    let started = started.lines().map(|one| one.parse().unwrap());
+    started.filter(|one| runs(*one)).collect()
+}
+
+/// The worker its epic runs in, which none of `others` is: one that was only asked what the flow
+/// declares may start after it, and is gone soon.
+pub fn worker(env: &IsolatedEnv, others: &[i32]) -> i32 {
+    let until = Instant::now() + Duration::from_secs(30);
+    loop {
+        let mut its = workers(env);
+        its.retain(|one| !others.contains(one));
+        if let [its] = its[..] {
+            return its;
+        }
+        assert!(Instant::now() < until, "{its:?} run");
         std::thread::sleep(Duration::from_millis(20));
     }
 }

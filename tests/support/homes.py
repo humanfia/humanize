@@ -713,6 +713,9 @@ def _suite_places(_temporary: Path, tmp_path_factory: pytest.TempPathFactory) ->
         "HOME": str(nobody),
         "PATH": daemons.path(*_SEARCHED),
         "TMPDIR": str(between),
+        # The Python of the checkout, on which flows run as it is: an environment made for one
+        # takes the package of this version, which no index has (REQ-DAEMON-093).
+        "HMZ_PYTHON": sys.executable,
     }
     quieted(_temporary / "home")
     tempfile.tempdir = str(between)

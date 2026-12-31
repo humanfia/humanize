@@ -16,7 +16,7 @@ use nix::sys::signal::{Signal, killpg};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
 
-use common::{DaemonGuard, IsolatedEnv, RpcClient, double, flows};
+use common::{DaemonGuard, IsolatedEnv, RpcClient, double, flows, processes};
 
 const DIED: &str = "the runner running this died\n";
 /// What a driver prints once its runner is gone.
@@ -387,39 +387,121 @@ fn sockets(home: &Home) -> Vec<String> {
     names
 }
 
-/// A runner of a slot with an epic going, and the one socket that came with it.
-fn flowing(home: &Home, slot: &str) -> (i64, String) {
-    let before = sockets(home);
+/// A runner of a slot with an epic of a task going, and the worker that runs in.
+fn flowing(home: &Home, slot: &str, task: &str) -> (i64, i32) {
+    let others = flows::workers(&home.env);
     let mut client = home.client();
     let pid = client.does("hosts.open", home.at(slot))["pid"].as_i64();
     let sub = client.does("epic.attach", home.at(slot))["sub"].clone();
     let _ = std::fs::remove_file(home.env.workspace.join("tasked/waiting"));
-    client.does("epic.start", flows::tasked(&home.env, &sub, "wait"));
-    flows::waits(&home.env);
-    let mut came = Vec::new();
-    // That of whoever was asked what the flow declares goes by itself.
-    waits("one socket", || {
-        came = sockets(home);
-        came.retain(|one| !before.contains(one));
-        came.len() == 1
-    });
-    (pid.unwrap(), came.remove(0))
+    client.does("epic.start", flows::tasked(&home.env, &sub, task));
+    if task == "wait" {
+        flows::waits(&home.env);
+    }
+    (pid.unwrap(), flows::worker(&home.env, &others))
 }
 
-/// REQ-DAEMON-026: the socket of a flow goes with a runner killed over it, and no other file of
-/// its directory does: not the socket of a runner that goes on, nor one nobody is known to have
+/// The epics there are.
+fn epics(home: &Home) -> Vec<PathBuf> {
+    let all = std::fs::read_dir(home.places().data.join("epics")).unwrap();
+    let all = all
+        .flatten()
+        .flat_map(|one| std::fs::read_dir(one.path()).unwrap());
+    let all = all.map(|one| one.unwrap().path());
+    all.filter(|one| one.join(epic::JOURNAL).exists()).collect()
+}
+
+/// REQ-DAEMON-026 (What a killed runner had started): its flow worker, which is not of its process
+/// group, is gone by the time its epic is listed as ended, with what that started; and so is the CLI
+/// of a turn, which is waited for however it is ended, though 10 seconds at most.
+#[test]
+fn req_daemon_026_what_a_killed_runner_had_started_goes_first() {
+    for goes in [true, false] {
+        let home = Home::new();
+        let mut cli = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let cli_pid = i32::try_from(cli.id()).unwrap();
+        // Its driver only says that this is the CLI's, whose end is this test's.
+        let does = format!(r#"do [{{"hosted": {cli_pid}}}, {{"wait": true}}]"#);
+        let (dies, worker) = flowing(&home, "", &does);
+        let heard = home.places().data.join("harnessdrivers/double/heard.jsonl");
+        waits("its turn", || {
+            let heard = std::fs::read_to_string(&heard).unwrap_or_default();
+            heard.contains("hosted")
+        });
+        let epics = epics(&home);
+        let [epic] = &epics[..] else {
+            panic!("one epic is there: {epics:?}")
+        };
+        // What the turn told goes to the runner over a pipe.
+        std::thread::sleep(Duration::from_millis(500));
+        let killed = Instant::now();
+        // Not its process group, of which nothing else is to be.
+        nix::sys::signal::kill(Pid::from_raw(dies as i32), Signal::SIGKILL).unwrap();
+        waits("the end of its worker", || !processes::runs(worker));
+        if goes {
+            std::thread::sleep(Duration::from_secs(2));
+            assert_eq!(home.how(epic), "", "its CLI is there still");
+            cli.kill().unwrap();
+        }
+        waits("its settling", || home.how(epic) == "failed");
+        let took = killed.elapsed();
+        assert!(goes == (took < Duration::from_secs(10)), "{goes}: {took:?}");
+        waits("its record's removal", || home.recorded().is_empty());
+        cli.kill().unwrap();
+        cli.wait().unwrap();
+    }
+}
+
+/// REQ-DAEMON-026 (It died while no daemon ran): the next daemon waits for what is there of it in
+/// the same way.
+#[test]
+fn req_daemon_026_the_next_daemon_waits_for_what_a_killed_runner_had_started() {
+    let mut home = Home::new();
+    let (dies, worker) = flowing(&home, "", "wait");
+    let epics = epics(&home);
+    home.daemon.take();
+    kills(dies);
+    waits("the end of its worker", || !processes::runs(worker));
+    assert_eq!(home.how(&epics[0]), "");
+    home.daemon = Some(home.env.spawn_foreground());
+    waits("its settling", || home.how(&epics[0]) == "failed");
+    waits("its record's removal", || home.recorded().is_empty());
+}
+
+/// Leaves a socket as a runner of an earlier release, whose workers called it on sockets of its own,
+/// leaves one as it dies. Answers its name, which ends as that is told to.
+fn planted(home: &Home, runner: i64, ends: char) -> String {
+    let hosts = std::fs::read_dir(home.places().machine.join("hosts")).unwrap();
+    let its = hosts.map(|one| one.unwrap().path()).find(|one| {
+        let said = std::fs::read(one).unwrap_or_default();
+        let said: Value = serde_json::from_slice(&said).unwrap_or_default();
+        said["pid"] == json!(runner)
+    });
+    let its = its.expect("it has a record");
+    let key = its.file_stem().unwrap().to_str().unwrap();
+    let name = format!("flow-{}abc{ends}.sock", &key[..8]);
+    drop(std::os::unix::net::UnixListener::bind(home.places().machine.join(&name)).unwrap());
+    name
+}
+
+/// REQ-DAEMON-026: a runner has no socket of its own. Those that one of an earlier release left go
+/// as it is settled, and no other file of their directory does: not the socket of a runner that goes on, nor one nobody is known to have
 /// made, nor what is no socket though it has a name like the killed runner's.
 #[test]
 fn req_daemon_026_a_killed_runner_leaves_no_socket() {
     let home = Home::new();
     let machine = home.places().machine;
-    let (dies, its) = flowing(&home, "");
-    let (goes, others) = flowing(&home, "exec:0a");
-    // As the runner's own but for its last digit, whichever that is.
-    let own = its.strip_suffix(".sock").unwrap();
-    let like = |last: char| format!("{}{last}.sock", &own[..own.len() - 1]);
-    let mut other = "0123".chars().filter(|one| !own.ends_with(*one));
-    let [file, link, dir] = std::array::from_fn(|_| like(other.next().unwrap()));
+    let (dies, _) = flowing(&home, "", "wait");
+    let (goes, _) = flowing(&home, "exec:0a", "wait");
+    // That of whoever was asked what the flow declares goes by itself.
+    waits("no socket", || sockets(&home).is_empty());
+    let its = planted(&home, dies, '0');
+    let others = planted(&home, goes, '0');
+    let like = |last: &str| its.replace("abc0", &format!("abc{last}"));
+    let [file, link, dir] = ["1", "2", "3"].map(like);
     let nobodys = "flow-0123456789ab.sock".to_owned();
     std::fs::write(machine.join(&file), "").unwrap();
     std::os::unix::fs::symlink(machine.join(&nobodys), machine.join(&link)).unwrap();
@@ -433,13 +515,15 @@ fn req_daemon_026_a_killed_runner_leaves_no_socket() {
     assert_eq!(sockets(&home), left);
 }
 
-/// REQ-DAEMON-026: the next daemon takes away the socket of a runner killed while none ran, and
-/// that of a daemon killed as it asked what a flow declares.
+/// REQ-DAEMON-026: the next daemon takes away the sockets of a runner of an earlier release killed
+/// while none ran, and that of a daemon killed as it asked what a flow declares.
 #[test]
 fn req_daemon_026_the_next_daemon_takes_away_the_sockets_left() {
     let mut home = Home::new();
-    let (dies, its) = flowing(&home, "");
-    let (goes, others) = flowing(&home, "exec:0a");
+    let (dies, _) = flowing(&home, "", "wait");
+    let (goes, _) = flowing(&home, "exec:0a", "wait");
+    waits("no socket", || sockets(&home).is_empty());
+    let (its, others) = (planted(&home, dies, '0'), planted(&home, goes, '0'));
     std::fs::write(home.env.workspace.join("tasked/hangs"), "").unwrap();
     let workers = || std::fs::read_to_string(home.env.workspace.join("tasked/workers")).unwrap();
     let before = workers();
