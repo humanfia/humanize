@@ -597,7 +597,7 @@ def test_a_runtime_is_set_up_field_by_field(project: Path, engine: str) -> None:
         browser = Browser(site)
         browser.signs_in()
         with browser.session() as asked:
-            (saved,) = asked.call("runtimes.list")["runtimes"]
+            (saved,) = asked.call("machines.list")["machines"]
         assert saved["config"]["identity_file"] == "~/.ssh/id_ed25519"
         assert saved["config"]["options"] == {"ServerAliveInterval": "30"}
         assert "harness" not in saved["config"]

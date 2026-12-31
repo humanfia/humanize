@@ -191,9 +191,9 @@ def far(world: World, monkeypatch: pytest.MonkeyPatch) -> Fakes:
 def _saved(world: World, *, workdir: str = _THERE) -> None:
     """Saves the two servers, the first falling back to the second, and the docker daemon."""
     listed = world.imports(_HOST, _SPARE)
-    for one in listed["runtimes"]:
+    for one in listed["machines"]:
         world.call(
-            "runtimes.set",
+            "machines.set",
             driver="ssh",
             name=one["name"],
             config=one["config"],
@@ -201,7 +201,7 @@ def _saved(world: World, *, workdir: str = _THERE) -> None:
             fallback=[f"ssh:{_SPARE}"] if one["name"] == _HOST else [],
             replace=True,
         )
-    world.call("runtimes.set", driver="docker", name=_DOCKER, config={"image": _IMAGE})
+    world.call("machines.set", driver="docker", name=_DOCKER, config={"image": _IMAGE})
 
 
 def _top(page: Page, selector: str) -> None:

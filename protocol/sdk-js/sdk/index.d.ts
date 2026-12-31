@@ -8,7 +8,7 @@
  * - {@link Client} / {@link connect} / {@link reach}: route racing, reconnect backoff,
  *   idempotent write retries ({@link WRITES}), and resumable subscriptions
  * - {@link bridge} / {@link tauri}: pipe providers for `hmz-web` WebSockets and Tauri desktop IPC
- * - {@link local} / {@link registry} / {@link migrated}: local entry and IndexedDB daemon registry
+ * - {@link local} / {@link registry}: local entry and IndexedDB daemon registry
  *
  * @packageDocumentation
  */
@@ -384,8 +384,6 @@ export class Client {
   readonly routes: string[];
   /** Machine management RPC family (`machines.*`). */
   readonly machines: MachinesClient;
-  /** Backward-compatible alias for {@link Client.machines}. */
-  readonly runtimes: MachinesClient;
   /** Subscribes to state transitions; returns an unsubscribe function. */
   watch(fn: (state: ClientState) => void): () => void;
   /**
@@ -469,12 +467,6 @@ export function tauri(internals?: TauriInternals): Provider;
 
 /** Returns the {@link DaemonEntry} for the local daemon (`unix:` on web/macOS, `wsl` on Windows). */
 export function local(where?: LocalPlatform): DaemonEntry;
-
-/**
- * Migrates a legacy route string (stripping `stdio:` from `stdio:ssh:` / `stdio:wsl`),
- * returning `null` for removed route kinds.
- */
-export function migrated(route: string): string | null;
 
 /** Opens the browser IndexedDB registry (`hmz-daemons`) of remote daemons. */
 export function registry(indexedDB?: IDBFactory): DaemonRegistry;

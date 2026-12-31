@@ -39,7 +39,6 @@ if TYPE_CHECKING:
     from .families.nous import Nous
     from .families.paths import Paths
     from .families.runs import Runs
-    from .families.runtimes import Runtimes
     from .families.secrets import Secrets
     from .families.settings import Settings
     from .families.workspaces import Workspaces
@@ -313,13 +312,6 @@ class Client(Session):
         from .families.machines import Machines
 
         return Machines(self)
-
-    @functools.cached_property
-    def runtimes(self) -> Runtimes:
-        """Runtimes (`runtimes.*`)."""
-        from .families.runtimes import Runtimes
-
-        return Runtimes(self)
 
     @functools.cached_property
     def secrets(self) -> Secrets:

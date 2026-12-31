@@ -59,7 +59,8 @@ if TYPE_CHECKING:
         HarnessKind,
     )
     from hmz.sdk._internal.model.kinds import where as env_where
-    from hmz.sdk._internal.model.machines import IMPORTED, Runtime
+    from hmz.sdk._internal.model.machines import IMPORTED
+    from hmz.sdk._internal.model.machines import Runtime as MachineRecord
     from hmz.sdk._internal.model.notices import KINDS as NOTICES
     from hmz.sdk._internal.model.notices import preferences as notice_preferences
     from hmz.sdk._internal.model.nous import DEFAULT as DEFAULT_POLICY
@@ -125,6 +126,7 @@ __all__ = [
     "HarnessKind",
     "Line",
     "Link",
+    "MachineRecord",
     "Model",
     "NativeCommand",
     "Node",
@@ -134,7 +136,6 @@ __all__ = [
     "Provider",
     "Ran",
     "Runs",
-    "Runtime",
     "Session",
     "SpecError",
     "Usage",
@@ -230,6 +231,7 @@ _WRITTEN = {
     "HarnessKind": "hmz.sdk._internal.model.kinds",
     "Line": "hmz.sdk.lines",
     "Link": "hmz.sdk._internal.reach.link",
+    "MachineRecord": "hmz.sdk._internal.model.machines",
     "Model": "hmz.sdk._internal.model.accounts",
     "NativeCommand": "hmz.sdk._internal.model.agents",
     "Node": "hmz.sdk._internal.model.nous",
@@ -239,7 +241,6 @@ _WRITTEN = {
     "Provider": "hmz.sdk.families.accounts",
     "Ran": "hmz.sdk._internal.model.epics",
     "Runs": "hmz.sdk._internal.model.agents",
-    "Runtime": "hmz.sdk._internal.model.machines",
     "Session": "hmz.sdk._internal.model.epics",
     "SpecError": "hmz.sdk._internal.model",
     "Usage": "hmz.sdk._internal.model.budget",
@@ -296,6 +297,7 @@ _THERE = {
     "DEFAULT_POLICY": "DEFAULT",
     "NOTICES": "KINDS",
     "Asked": "Ask",
+    "MachineRecord": "Runtime",
     "Provider": "Account",
     "daemon_hint": "hint",
     "daemon_python": "python",

@@ -124,7 +124,7 @@ async def test_a_runtime_removed_on_its_page_is_gone_from_the_daemon(
 
         await shows(pilot, "ssh/box removed")
 
-    assert listed("runtimes.list")["runtimes"] == []
+    assert listed("machines.list")["machines"] == []
 
 
 async def test_a_step_that_needs_this_machine_is_said_for_another_daemon(

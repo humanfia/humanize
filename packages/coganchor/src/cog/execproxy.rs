@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nix::errno::Errno;
 use nix::poll::{PollFd, PollFlags, PollTimeout, poll};
@@ -32,6 +32,10 @@ use crate::proto::{CHUNK_SIZE, Meta, RemoteError, Stream};
 
 /// How often a pump blocked on the agent re-checks whether it should stop (`_STDIN_POLL`).
 const POLL: Duration = Duration::from_millis(200);
+
+/// How long the end of a command that is killed is waited for, what it wrote before still coming:
+/// no longer, for its target may not be there any more.
+const KILLED: Duration = Duration::from_secs(1);
 
 /// The command to run on the target.
 #[derive(Clone, Debug)]
@@ -82,14 +86,25 @@ pub struct Completion {
     pub ending: Ending,
 }
 
-/// A remote command in progress.
+/// A remote command in progress. Dropped before it has ended, its stand-in being gone, it is
+/// killed on the target.
 pub struct ExecProxy {
     pub pid: Pid,
     outlet: Arc<dyn Outlet>,
     /// Signals already forwarded: each is forwarded once (`forward_signal`).
     forwarded: Mutex<HashSet<i32>>,
-    /// Set by [`ExecProxy::abandon`]: finish without waiting for the target.
+    /// Set once its end has arrived, or it was abandoned and finished with.
+    ended: Arc<AtomicBool>,
+    /// Set by [`ExecProxy::abandon`]: finish without waiting for the target for long.
     abandoned: Arc<AtomicBool>,
+}
+
+impl Drop for ExecProxy {
+    fn drop(&mut self) {
+        if !self.ended.load(Ordering::SeqCst) {
+            self.abandon();
+        }
+    }
 }
 
 impl ExecProxy {
@@ -176,6 +191,7 @@ impl ExecProxy {
             pid,
             outlet,
             forwarded: Mutex::new(HashSet::new()),
+            ended: stop,
             abandoned,
         })
     }
@@ -193,11 +209,18 @@ impl ExecProxy {
         let _ = self.outlet.signal(signal);
     }
 
-    /// The stand-in died: kills the remote command and finishes now, as `Exited(1)` unless
-    /// its end had already arrived.
-    pub fn abandon(&self) {
+    /// The stand-in died: kills the remote command and finishes with it, once what it wrote before
+    /// and its end have come, or as `Exited(1)` where they do not within [`KILLED`]. The kill is sent from a thread of its own: it waits behind
+    /// what is still being sent to the command, and the supervisor's thread is not to.
+    fn abandon(&self) {
         self.abandoned.store(true, Ordering::SeqCst);
-        let _ = self.outlet.signal(libc::SIGKILL);
+        let outlet = Arc::clone(&self.outlet);
+        let kill = move || {
+            let _ = outlet.signal(libc::SIGKILL);
+        };
+        if spawn(format!("exec-kill-{}", self.pid), kill).is_err() {
+            let _ = self.outlet.signal(libc::SIGKILL);
+        }
     }
 }
 
@@ -291,8 +314,11 @@ impl Output {
     /// Writes the command's output where it belongs until its end arrives.
     fn drain(&self, events: &Receiver<Event>) -> Ending {
         let mut ending = Ending::Exited(1);
+        let mut until = None;
         loop {
-            if self.abandoned.load(Ordering::SeqCst) {
+            if self.abandoned.load(Ordering::SeqCst)
+                && Instant::now() >= *until.get_or_insert_with(|| Instant::now() + KILLED)
+            {
                 return ending;
             }
             let event = match events.recv_timeout(POLL) {
@@ -335,7 +361,8 @@ impl Output {
         })
     }
 
-    /// Writes all of `data` to `fd`, waiting while a non-blocking descriptor is full. Output
+    /// Writes all of `data` to `fd`, waiting while a non-blocking descriptor is full, but not for
+    /// long once the command is abandoned. Output
     /// nobody can read any more (`EPIPE`, or any other error) is dropped.
     fn write(&self, fd: BorrowedFd, mut data: &[u8]) {
         while !data.is_empty() {
@@ -343,11 +370,11 @@ impl Output {
                 Ok(n) => data = &data[n..],
                 Err(Errno::EINTR) => {}
                 Err(Errno::EAGAIN) => {
-                    if self.abandoned.load(Ordering::SeqCst) {
+                    let mut fds = [PollFd::new(fd, PollFlags::POLLOUT)];
+                    let room = poll(&mut fds, poll_timeout());
+                    if room == Ok(0) && self.abandoned.load(Ordering::SeqCst) {
                         return;
                     }
-                    let mut fds = [PollFd::new(fd, PollFlags::POLLOUT)];
-                    let _ = poll(&mut fds, poll_timeout());
                 }
                 Err(error) => {
                     tracing::debug!("dropping {} bytes of remote output: {error}", data.len());
@@ -765,5 +792,48 @@ mod tests {
         assert_eq!(running.sent(), Sent::Signal(libc::SIGKILL));
         let ending = running.finished().ending;
         assert_eq!(ending.wait_status(), 1);
+    }
+
+    #[test]
+    fn a_command_whose_stand_in_died_is_killed_and_lets_go_of_its_output() {
+        let mut stdio = Stdio::new();
+        let running = start(&mut stdio, false);
+        assert_eq!(running.sent(), Sent::End(Stream::Stdin));
+        drop(running.proxy);
+        let killed = running.anchor.sent.recv_timeout(WAIT);
+        assert_eq!(killed, Ok(Sent::Signal(libc::SIGKILL)));
+        assert!(running.done.recv_timeout(WAIT).is_ok());
+        assert_eq!(Stdio::drain(&mut stdio.stdout), b"");
+    }
+
+    #[test]
+    fn what_a_killed_command_wrote_before_is_not_lost() {
+        let mut stdio = Stdio::new();
+        let running = start(&mut stdio, false);
+        assert_eq!(running.sent(), Sent::End(Stream::Stdin));
+        drop(running.proxy);
+        // Written before the kill reached it, and on its way since.
+        for line in ["one\n", "two\n", "three\n"] {
+            let written = Event::Chunk(Stream::Stdout, line.as_bytes().to_vec());
+            running.anchor.events.send(written).unwrap();
+        }
+        let mut reply = Meta::new();
+        reply.insert("signal".into(), libc::SIGKILL.into());
+        let _ = running.anchor.events.send(Event::Done(Ok(reply)));
+        let completion = running.done.recv_timeout(WAIT).unwrap();
+        assert_eq!(completion.ending, Ending::Signalled(libc::SIGKILL));
+        assert_eq!(Stdio::drain(&mut stdio.stdout), b"one\ntwo\nthree\n");
+    }
+
+    #[test]
+    fn a_command_that_ended_is_not_killed() {
+        let mut stdio = Stdio::new();
+        let mut running = start(&mut stdio, false);
+        assert_eq!(running.sent(), Sent::End(Stream::Stdin));
+        running.answer(exited(0));
+        running.finished();
+        drop(running.proxy);
+        let more = running.anchor.sent.recv_timeout(POLL * 2);
+        assert!(more.is_err(), "{more:?}");
     }
 }
