@@ -5,8 +5,8 @@ in the shape of the ones `official` lists, and `loops` puts them where an instal
 would, so `-f goal` names one in a test as it does on a machine that installed it.
 
 Every `coganchor controller` and shared anchor an integration test leaves behind is ended with
-it, and every env driver it made let go of. A failed integration test shows the end of every
-`daemon.log` it left.
+it, and every env driver it made let go of. An integration test that failed, as it was set up or
+as it ran, shows the end of every `daemon.log` it left and what its daemons were doing.
 """
 
 from __future__ import annotations
@@ -114,11 +114,12 @@ _TEMP = pytest.StashKey[set[Path]]()
 def pytest_runtest_makereport(
     item: pytest.Item, call: pytest.CallInfo[None]
 ) -> Generator[None, pytest.TestReport, pytest.TestReport]:
-    """An integration test whose call failed shows the end of every `daemon.log` it left.
+    """An integration test that failed before its teardown shows every `daemon.log` it left.
 
     Its failure often only says that a daemon or a runner went, "daemon.log says why": these
-    are those logs, each a regular file under the test's own `TMPDIR`, its runtime directory,
-    where its machine directory is, or its `tmp_path`.
+    are the ends of those logs, each a regular file under the test's own `TMPDIR`, its runtime
+    directory, where its machine directory is, or its `tmp_path`. One that says that a daemon
+    did not answer is told by no log: each of its daemons is shown as it is then (`_doing`).
     """
     report = yield
     if not _is_integration_test(item.path):
@@ -129,7 +130,7 @@ def pytest_runtest_makereport(
             for name in ("TMPDIR", "XDG_RUNTIME_DIR")
             if name in os.environ
         }
-    if call.when != "call" or not report.failed:
+    if call.when == "teardown" or not report.failed:
         return report
     places: set[Path] = set(item.stash[_TEMP]) if _TEMP in item.stash else set()
     tmp_path = getattr(item, "funcargs", {}).get("tmp_path")
@@ -144,7 +145,23 @@ def pytest_runtest_makereport(
                 file.seek(max(0, file.tell() - _SHOWN))
                 said = file.read(_SHOWN).decode(errors="replace")
             report.sections.append((f"{DAEMON_LOG}: {log}", said or "(empty)"))
+    for pid, name in daemons.of_this_test(
+        *map(str, item.stash.get(_TEMP, set[Path]()))
+    ):
+        if name.startswith("hmz-daemon"):
+            report.sections.append((f"{name} (pid {pid})", _doing(pid)))
     return report
+
+
+def _doing(pid: int) -> str:
+    """What each thread of a process does: its state, and what it waits for in the system."""
+    said: list[str] = []
+    for one in sorted(Path(f"/proc/{pid}/task").glob("[0-9]*")):
+        with contextlib.suppress(OSError):
+            state = (one / "stat").read_text().rpartition(")")[2].split()[0]
+            waits = (one / "wchan").read_text()
+            said.append(f"{(one / 'comm').read_text().strip()}: {state} {waits}")
+    return "\n".join(said) or "(gone)"
 
 
 #: The record a `coganchor controller` keeps beside its socket, its pid in it.

@@ -21,10 +21,9 @@ use crate::session::lock;
 /// host keeps of a run.
 const EARLY: usize = 32 << 20;
 /// How long a worker on another machine is to print nothing for all it printed to have come, and one
-/// here whose flow did not load: what it printed may say why.
+/// here whose flow did not load: what it printed may say why. Nothing tells of either.
 const QUIET: Duration = Duration::from_millis(200);
-/// The same of one that the controller started on this machine and that answered: what it printed
-/// before it did is on its way by then.
+/// The same of one here that answered: what it printed before it did is on its way by then.
 const SOON: Duration = Duration::from_millis(20);
 
 /// How long one on this machine is to print nothing, by whether it answered what was asked.
@@ -132,14 +131,12 @@ impl Printed {
         }
     }
 
-    /// Waits until all that `worker` printed so far is here, as nearly as can be told of one that
-    /// the controller started: until it prints no more for a moment, which is longer where it did
-    /// not answer what it was asked.
-    pub(super) async fn catches_up(&self, worker: &Worker, has_answered: bool) {
-        if !worker.catches_up().await {
-            let sleeps = || tokio::time::sleep(moment(has_answered));
-            quiets(sleeps, || lock(&self.0).heard).await;
-        }
+    /// Waits until all that its worker, on this machine, printed so far is here, as nearly as can be
+    /// told: until it prints no more for a moment, which is longer where it did not answer what it
+    /// was asked.
+    pub(super) async fn catches_up(&self, has_answered: bool) {
+        let sleeps = || tokio::time::sleep(moment(has_answered));
+        quiets(sleeps, || lock(&self.0).heard).await;
     }
 
     /// What was printed since this was last asked, for whoever tells of it.
@@ -206,15 +203,11 @@ impl Reloads {
         }
     }
 
-    /// Has all that `worker` prints told from here on, once what it printed so far has come: of one
-    /// the controller started nothing tells when, which is waited for until it prints no more, a second
-    /// at the most. What it printed otherwise than before is told too where the flow `is_loaded`
-    /// not, and may say why.
+    /// Has all that `worker` prints told from here on, once what it printed so far has come: nothing
+    /// tells when, so it is waited for until it prints no more, a second at the most. What it
+    /// printed otherwise than before is told too where the flow `is_loaded` not, and may say why.
     pub async fn ends(&self, worker: &Worker, clock: &dyn Clock, is_loaded: bool) {
         let comes = async {
-            if worker.catches_up().await {
-                return;
-            }
             if worker.is_here() {
                 quiets(|| tokio::time::sleep(moment(is_loaded)), || self.heard()).await;
             } else {

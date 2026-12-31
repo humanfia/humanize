@@ -137,6 +137,112 @@ def test_claude_s_own_settings_hold_a_server_it_would_start_and_a_command_of_one
     ]
 
 
+@pytest.mark.parametrize(("cli", "name"), [("opencode",) * 2, ("mimo", "mimocode")])
+@pytest.mark.parametrize(
+    ("settings", "key"),
+    [
+        ({"mcp": {"db": {"command": ["db-mcp"]}}}, "mcp.*.command"),
+        (
+            {"mcp": {"servers": {"db": {"command": ["db-mcp"]}}}},
+            "mcp.servers.*.command",
+        ),
+        ({"plugin": ["a-plugin"]}, "plugin"),
+        ({"plugins": [{"package": "./a-plugin"}]}, "plugins"),
+        ({"provider": {"own": {"npm": "own-sdk"}}}, "provider.*.npm"),
+        # One the CLI bundles is refused with the rest: a key says nothing of its value.
+        ({"provider": {"own": {"npm": "@ai-sdk/openai"}}}, "provider.*.npm"),
+        (
+            {"provider": {"own": {"models": {"m": {"provider": {"npm": "own-sdk"}}}}}},
+            "provider.*.models.*.provider.npm",
+        ),
+        ({"providers": {"own": {"package": "own-sdk"}}}, "providers.*.package"),
+        (
+            {"providers": {"own": {"models": {"m": {"package": "own-sdk"}}}}},
+            "providers.*.models.*.package",
+        ),
+        ({"identities": {"sso": {"command": ["token"]}}}, "identities.*.command"),
+        ({"formatter": {"own": {"command": ["fmt"]}}}, "formatter"),
+        ({"lsp": {"own": {"command": ["own-lsp"]}}}, "lsp"),
+        # Either turns on those the CLI knows, which load the project's code: all of them,
+        # and all but the one it names.
+        ({"formatter": True}, "formatter"),
+        ({"formatter": {"gofmt": {"disabled": True}}}, "formatter"),
+        ({"lsp": True}, "lsp"),
+        ({"shell": "/opt/own-shell"}, "shell"),
+    ],
+)
+def test_opencode_s_and_mimocode_s_config_hold_what_loads_or_starts_code(
+    cli: str, name: str, settings: dict[str, Any], key: str
+) -> None:
+    profile = backends.named(cli)
+    assert profile is not None
+
+    for path in (f"{name}.json", f".{name}/{name}.jsonc"):
+        files = {path: json.dumps(settings)}
+        assert crossing.held(profile.launchers, _reading(files)) == [f"{path}: {key}"]
+
+
+@pytest.mark.parametrize(
+    ("cli", "directory"),
+    [
+        ("opencode", ".opencode/plugin/"),
+        ("opencode", ".opencode/plugins/"),
+        ("opencode", ".opencode/tool/"),
+        ("opencode", ".opencode/tools/"),
+        ("mimo", ".mimocode/plugin/"),
+        ("mimo", ".mimocode/plugins/"),
+        ("mimo", ".mimocode/tool/"),
+        ("mimo", ".mimocode/tools/"),
+        ("mimo", ".mimocode/hook/"),
+        ("mimo", ".mimocode/hooks/"),
+    ],
+)
+def test_opencode_s_and_mimocode_s_directories_of_code_are_held(
+    cli: str, directory: str
+) -> None:
+    profile = backends.named(cli)
+    assert profile is not None
+
+    assert crossing.held(profile.launchers, _reading({directory: ""})) == [directory]
+
+
+def test_mimocode_s_settings_hold_a_server_of_claude_code_s_it_would_start() -> None:
+    profile = backends.named("mimo")
+    assert profile is not None
+    servers = {"db": {"command": "db-mcp"}, "web": {"url": "https://x"}}
+    files = {".claude.json": json.dumps({"mcpServers": servers})}
+
+    assert crossing.held(profile.launchers, _reading(files)) == [
+        ".claude.json: mcpServers.*.command"
+    ]
+
+
+@pytest.mark.parametrize(("cli", "name"), [("opencode",) * 2, ("mimo", "mimocode")])
+def test_opencode_s_and_mimocode_s_config_that_loads_no_code_holds_nothing(
+    cli: str, name: str
+) -> None:
+    profile = backends.named(cli)
+    assert profile is not None
+    settings: dict[str, object] = {
+        "model": "own/m",
+        "provider": {
+            "own": {"models": {"m": {"name": "M", "provider": {"api": "https://x"}}}}
+        },
+        "providers": {"own": {"models": {"m": {"name": "M"}}}},
+        "mcp": {
+            "web": {"type": "remote", "url": "https://x"},
+            "servers": {"docs": {"type": "remote", "url": "https://x"}},
+        },
+        "plugin": [],
+        "formatter": False,
+        "lsp": False,
+        "command": {"test": {"template": "Run the tests"}},
+    }
+    files = {f"{name}.json": json.dumps(settings)}
+
+    assert crossing.held(profile.launchers, _reading(files)) == []
+
+
 def test_settings_that_start_nothing_hold_nothing_of_claude_s() -> None:
     profile = backends.named("claude")
     assert profile is not None

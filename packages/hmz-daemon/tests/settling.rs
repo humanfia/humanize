@@ -516,7 +516,8 @@ fn req_daemon_026_a_killed_runner_leaves_no_socket() {
 }
 
 /// REQ-DAEMON-026: the next daemon takes away the sockets of a runner of an earlier release killed
-/// while none ran, and that of a daemon killed as it asked what a flow declares.
+/// while none ran, and that of such a daemon. This one has none as it asks what a flow declares, and
+/// what it asked is ended with it.
 #[test]
 fn req_daemon_026_the_next_daemon_takes_away_the_sockets_left() {
     let mut home = Home::new();
@@ -533,11 +534,12 @@ fn req_daemon_026_the_next_daemon_takes_away_the_sockets_left() {
     asks.send_raw(&asked.to_string());
     waits("the daemon's own", || workers().len() > before.len());
     let hangs = workers().lines().last().unwrap().parse().unwrap();
-    assert_eq!(sockets(&home).len(), 3);
+    assert_eq!(sockets(&home).len(), 2, "it has none itself");
+    let of_a_daemon = home.places().machine.join("flow-daemon0a1b2c.sock");
+    drop(std::os::unix::net::UnixListener::bind(&of_a_daemon).unwrap());
     home.daemon.as_mut().unwrap().kill();
-    // Nothing else ends what a killed daemon had started.
-    let _ = nix::sys::signal::kill(Pid::from_raw(hangs), Signal::SIGKILL);
     home.daemon.take();
+    waits("the end of what it asked", || !processes::runs(hangs));
     kills(dies);
     let pid = Pid::from_raw(dies as i32);
     waits("its end", || nix::sys::signal::kill(pid, None).is_err());

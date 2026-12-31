@@ -132,7 +132,8 @@ async fn a_worker_that_does_not_answer_is_ended() {
     gone(&bench).await;
 
     // As the daemon stops, one still there 20 s after it was told to stop is killed, not before.
-    let (workers, given) = (Arc::<Workers>::default(), flow.clone());
+    let workers = Workers::through(Arc::new(bench.nearby.clone()));
+    let (workers, given) = (Arc::new(workers), flow.clone());
     let declaring = Declaring {
         clock: clock.clone(),
         workers: workers.clone(),

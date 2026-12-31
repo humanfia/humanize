@@ -21,7 +21,7 @@ use super::resolving::Installed;
 use super::rpc::{read, written};
 use super::spare::After;
 use super::talk::{Dispatch, Speaker, Talk};
-use super::worker::{DRAINING, Prints, Worker, launch, unstarted};
+use super::worker::{DRAINING, Prints, Worker, unstarted};
 use super::workers::{Workers, over};
 use crate::catalog::names::plain;
 use crate::lifecycle::logs;
@@ -90,7 +90,7 @@ impl Declaring {
         &self,
         flow: &Found,
         given: Map<String, Value>,
-        stays: Option<(Arc<Printed>, bool)>,
+        stays: Option<Arc<Printed>>,
     ) -> Result<(Both, Option<Arc<Ready>>), Failure> {
         let calls = vec![describes(flow), takes(flow, given)];
         let (said, ready) = self.asks(flow, calls, stays).await?;
@@ -106,13 +106,12 @@ impl Declaring {
     /// that was started ahead for just this, or else one started for them. It is told to stop once
     /// it answered, is out of time, is not waited for any more, or the workers of this process are
     /// over. One that `stays` is answered too where it refused nothing, and what it printed by then
-    /// is there however it answered: it is one that may run an epic, unless that is known to run
-    /// elsewhere.
+    /// is there however it answered.
     async fn asks(
         &self,
         flow: &Found,
         calls: Vec<WorkerCall>,
-        stays: Option<(Arc<Printed>, bool)>,
+        stays: Option<Arc<Printed>>,
     ) -> Answers {
         let (places, clock) = (self.places.clone(), self.clock.clone());
         let installed = Installed::new(
@@ -123,18 +122,14 @@ impl Declaring {
         );
         let workers = self.workers.clone();
         let (mut tells, told) = oneshot::channel();
-        let (is_kept, runs_epics) = match &stays {
-            Some((_, is_here)) => (true, *is_here && workers.run_epics()),
-            None => (false, false),
-        };
+        let is_kept = stays.is_some();
         let asks = Asks {
             flow: flow.clone(),
             // Whatever is asked, for a check to find what a start does.
             workspace: Some(self.workspace.clone()).filter(|at| at.is_dir()),
             loading: Arc::new(Loading { installed }),
-            printed: stays.map(|one| one.0).unwrap_or_default(),
-            runs_epics,
-            places: places.clone(),
+            printed: stays.unwrap_or_default(),
+            places,
             clock: clock.clone(),
             workers: workers.clone(),
         };
@@ -173,7 +168,7 @@ impl Declaring {
             let has_answered = matches!(&said, Ok(all) if all.iter().all(Result::is_ok));
             if is_kept {
                 tokio::select! {
-                    () = asks.printed.catches_up(&kept.worker, has_answered) => {}
+                    () = asks.printed.catches_up(has_answered) => {}
                     () = tells.closed() => {}
                     () = workers.over() => {}
                     // One that prints faster than it is read: the rest is told as it comes.
@@ -194,7 +189,7 @@ impl Declaring {
                 && workers.starts_after(After::Questions)
                 && let Some(again) = kept.worker.again()
             {
-                workers.starts_ahead(again, &places, clock);
+                workers.starts_ahead(again, clock);
             }
             kept.worker.ends(false).await;
         };
@@ -222,8 +217,6 @@ struct Asks {
     workspace: Option<PathBuf>,
     loading: Arc<dyn Dispatch>,
     printed: Arc<Printed>,
-    /// Whether the worker is one that an epic here may run in.
-    runs_epics: bool,
     places: Places,
     clock: Arc<dyn Clock>,
     workers: Arc<Workers>,
@@ -234,12 +227,8 @@ impl Asks {
     async fn readies(&self, may_have: bool) -> Result<(Kept, bool), Failure> {
         let held = self.workers.hold()?;
         let workspace = self.workspace.as_deref();
-        let launching = launch(&self.flow, workspace, &self.places, self.runs_epics);
-        let launch = tokio::select! {
-            biased;
-            () = self.workers.over() => return Err(over()),
-            launch = launching => launch?,
-        };
+        let launching = self.workers.launches(&self.flow, workspace, &self.places);
+        let launch = launching.await?;
         let printed = self.printed.clone();
         let prints: Prints = Arc::new(move |line| printed.prints(line));
         if may_have && let Some(mut kept) = self.workers.takes_ahead(&launch).await {
@@ -252,7 +241,7 @@ impl Asks {
         let (talk, hands) = (Talk::new(), Hands::new(self.loading.clone()));
         let worker = Worker::starts(
             (&self.flow.named, &launch),
-            (&self.places, self.clock.clone()),
+            self.clock.clone(),
             (talk.clone(), hands.clone()),
             prints,
             (&self.workers, held),
@@ -334,9 +323,8 @@ impl Declares for Declaring {
         &self,
         flow: &Found,
         given: Map<String, Value>,
-        (printed, is_here): (&Arc<Printed>, bool),
+        printed: &Arc<Printed>,
     ) -> Result<(Both, Option<Arc<Ready>>), Failure> {
-        let stays = (printed.clone(), is_here);
-        self.declares(flow, given, Some(stays)).await
+        self.declares(flow, given, Some(printed.clone())).await
     }
 }

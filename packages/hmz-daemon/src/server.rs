@@ -11,11 +11,11 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, bail};
 use futures_util::future::join_all;
 use serde_json::json;
-use tokio::net::{UnixListener, UnixStream};
+use tokio::net::{UnixListener, UnixSocket, UnixStream};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::api::{BEGUN, DaemonApp};
-use crate::flow::{self, Workers};
+use crate::flow::Workers;
 use crate::going::Going;
 use crate::hosts;
 use crate::ingress;
@@ -29,6 +29,9 @@ use crate::store::secrets;
 
 /// How long a socket that gives no connection, as for want of descriptors, is let be.
 pub const TICK: Duration = Duration::from_millis(100);
+
+/// How many may wait to be taken in: as many as the system lets.
+const WAITING: u32 = i32::MAX as u32;
 
 /// How long the calls still being carried out as the daemon stops are given to be given up, and the
 /// drivers it asked to end. An env driver that takes longer goes on with that for nobody; one of a
@@ -72,20 +75,21 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
         lock = alone(&places) => lock?,
     };
     let bound = Bound::new(&places);
-    // Those of a daemon that was killed: this is the only one there is.
-    for one in flow::sockets_left(&places.machine, flow::DAEMON) {
+    // Those of the flow workers of an earlier release that was killed: this has none.
+    for one in hosts::sockets_left(&places.machine, hosts::DAEMON) {
         let _ = fs::remove_file(one);
     }
-    let (own, untrusted) = (
-        bound.listen(&places.daemon_sock())?,
-        bound.listen(&places.ingress_sock())?,
-    );
+    let own = bound.binds(&places.daemon_sock())?;
+    let untrusted = bound.binds(&places.ingress_sock())?;
     let record = json!({
         "pid": std::process::id(), "started": secrets::utc_stamp(),
         "kind": "daemon", "protocol": PROTOCOL_VERSION,
     });
     let record = serde_json::to_string_pretty(&record)? + "\n";
     atomic_write(&places.daemon_json(), record.as_bytes(), 0o600)?;
+    // Only now can anyone connect: whoever does finds the record. A record with nobody to connect
+    // to, of a daemon killed here, is of none that runs, and the next one clears it away.
+    let (untrusted, own) = (untrusted.listen(WAITING)?, own.listen(WAITING)?);
 
     let app = DaemonApp::new(places.clone());
     for begins in BEGUN {
@@ -254,11 +258,16 @@ impl Bound {
         bound
     }
 
-    fn listen(&self, at: &Path) -> anyhow::Result<UnixListener> {
-        let bind = || UnixListener::bind(&reached(at)?.at);
-        let listener = bind().with_context(|| format!("bind {}", at.display()))?;
+    /// A socket at its path, which refuses whoever connects until it listens.
+    fn binds(&self, at: &Path) -> anyhow::Result<UnixSocket> {
+        let bind = || {
+            let socket = UnixSocket::new_stream()?;
+            socket.bind(&reached(at)?.at)?;
+            std::io::Result::Ok(socket)
+        };
+        let socket = bind().with_context(|| format!("bind {}", at.display()))?;
         fs::set_permissions(at, fs::Permissions::from_mode(0o600))?;
-        Ok(listener)
+        Ok(socket)
     }
 
     fn clears(&self) {

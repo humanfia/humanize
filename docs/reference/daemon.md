@@ -174,9 +174,9 @@ A line longer than 33 554 432 bytes closes the session. A line that is not JSON 
 | A flow of format `"0"` | A Python worker, on the machine and in the directory of the flow's [environment](environments.md) |
 | A driver of format `"0"`, and each driver Humanize ships | A Python process on the daemon's machine |
 
-A flow of format `"0"` runs in a virtual environment the daemon keeps under `~/.cache/hmz/flow-workers/`, on whichever machine it runs: it holds `hmz-flowrt` of the daemon's release and what the flow lists as [`dependencies`](hmz-toml.md#flow). The daemon makes it with [uv](https://docs.astral.sh/uv/), or with `venv` and `pip` where there is no uv, the first time such a flow runs, which takes a network. On the daemon's machine, a Python you name with `HMZ_PYTHON` that has `hmz-flowrt` is used as it is instead, and nothing is installed.
+A flow of format `"0"` runs in a virtual environment the daemon keeps under `~/.cache/hmz/flow-workers/`, on whichever machine it runs: it holds `hmz-flowrt` of the daemon's release and what the flow lists as [`dependencies`](hmz-toml.md#flow). The daemon makes it with [uv](https://docs.astral.sh/uv/), or with `venv` and `pip` where there is no uv, the first time such a flow runs or is asked what it declares, which takes a network. On the daemon's machine, a Python you name with `HMZ_PYTHON` that has `hmz-flowrt` is used as it is instead, and nothing is installed.
 
-Python drivers, and asking a Python flow what it declares, need a Python on the daemon's machine that has `hmz-flowrt` and `hmz-drivers`, which installing `hmz` installs. The daemon uses the first that has both:
+Python drivers need a Python on the daemon's machine that has `hmz-flowrt` and `hmz-drivers`, which installing `hmz` installs. The daemon uses the first that has both:
 
 1. The interpreter `HMZ_PYTHON` names. Where it is set, no other is tried. It is yours to set: Humanize never does.
 2. The interpreter `HMZ_PYTHON_FOUND` names. Where it is set, no other is tried. A command, an app or a program of the Python SDK that starts `hmz-daemon` sets it to its own Python, where that Python has both packages and `HMZ_PYTHON` is unset.
@@ -187,7 +187,7 @@ Coding agents, terminals and `!` commands are told of a Python only where you se
 
 Where there is none, the daemon starts all the same, and refuses only what needs it, naming the interpreters it tried.
 
-The worker of a flow on the daemon's machine, in any language, has the environment variables of the daemon. If the host of a flow is killed, its worker is ended before the run is listed as failed.
+The worker of a flow on the daemon's machine, in any language, whether it runs the flow or is asked what the flow declares, is started by [`coganchor`](files.md) and has the environment variables of the daemon. If the host of a flow is killed, its worker is ended before the run is listed as failed. No worker outlives the daemon or the host it was started for.
 
 ## Versions
 

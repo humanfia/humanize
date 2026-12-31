@@ -5,9 +5,9 @@ info:
   description: |
     JSON-RPC 2.0 between a flow worker and hmz-daemon, over the local Unix socket named by
     HMZ_FLOW_CALLBACK=<token>:<socket>. Methods, results and error kinds are openrpc.json's.
-    The daemon listens on that socket for a local worker; for a remote one coganchor's node
-    listens, and relays each line and its answer (protocol/coganchor/openrpc.json,
-    flows.callback). A worker cannot tell the two apart.
+    coganchor's node of the worker's machine listens on that socket, on the daemon's own machine
+    as on any other, and relays each line and its answer (protocol/coganchor/openrpc.json,
+    flows.callback).
 
     Framing: one compact UTF-8 JSON object per line, ended by LF, at most 65536 bytes with the
     LF, requests and answers alike. A side that would write a longer line moves strings or

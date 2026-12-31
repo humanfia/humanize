@@ -181,13 +181,6 @@ impl Bench {
         }
     }
 
-    /// The same, its workers started without the controller, each on a socket of its own: as those of
-    /// a daemon are, which only asks what flows declare.
-    pub fn on_sockets(mut self) -> Self {
-        self.workers = Arc::default();
-        self
-    }
-
     /// The process of the worker.
     pub fn worker(&self) -> i32 {
         let pid = std::fs::read_to_string(self.launch.flow.at.join("pid")).unwrap();
