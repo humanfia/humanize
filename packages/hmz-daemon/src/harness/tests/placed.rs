@@ -9,6 +9,7 @@ use super::turns::Says;
 use super::*;
 use crate::coganchor::fake::{Asks, Does, FakeController};
 use crate::seam::agent::Admission;
+use crate::wire::harness::Predicted;
 
 /// What a machine does of what it is asked to run.
 type Script = fn(&Asks) -> Does;
@@ -373,6 +374,27 @@ async fn an_agent_nothing_can_hold_is_refused_at_admission() {
         assert_eq!(bench.asked("double", "session.open").len(), 0);
         assert_eq!(bench.asked("double", "turn.start").len(), 0);
         assert_eq!(far.called("turns.start"), 0);
+    }
+}
+
+/// What a CLI refuses wherever it is put is said of its role as well, whose driver has no word of
+/// what holds it.
+#[tokio::test]
+async fn an_agent_its_cli_refuses_anywhere_is_said_to_be_refused() {
+    for elsewhere in [false, true] {
+        let bench = owned(&["refuses"], &FakeController::new(has));
+        let asked = Admission {
+            permission: bench.opening().permission.clone(),
+            dirs: Vec::new(),
+            elsewhere,
+            fenceless: false,
+            probe: true,
+        };
+        let agent = bench.agent("double/m").await;
+        let said = agent.check(&asked).await.unwrap().remove(0).said.unwrap();
+        assert_eq!(said.unheld, "It never does that.");
+        let held = said.prediction.unwrap();
+        assert_eq!((held.holder, held.why), (Predicted::Refused, said.unheld));
     }
 }
 
