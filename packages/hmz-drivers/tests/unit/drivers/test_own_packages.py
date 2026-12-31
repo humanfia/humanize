@@ -2,8 +2,8 @@
 
 What a driver from elsewhere is held to -- a directory of an `hmz.toml` and one package of its
 own, written against the public APIs of drivers -- holds for each of these, and one copied out of
-Humanize is loaded and driven from where it was copied to. REQ-HRNDRV-002, REQ-HRNDRV-008,
-REQ-ENVDRV-008 and REQ-ENVDRV-023.
+Humanize is loaded and driven from where it was copied to. REQ-HRNDRV-002, REQ-HRNDRV-008
+and REQ-ENVDRV-008.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ import pytest
 
 #: Where Humanize ships its own drivers, and what a driver of each type imports of Humanize's.
 #: `_shared` is what several of its own share, which no driver from elsewhere may count on. An
-#: env driver brings its machine up by itself: reaching it is the daemon's (REQ-ENVDRV-023).
+#: env driver brings its machine up by itself: reaching it is the daemon's.
 PLACES = {
     "harness-driver": (
         "hmz.harnessdrivers",

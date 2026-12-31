@@ -926,7 +926,7 @@ def _no_controller(owner: Owner) -> None:
 def test_a_machine_is_brought_up_and_taken_down_without_the_controller(
     tmp_path: Path, platform: Platform, starts: Starts
 ) -> None:
-    """REQ-ENVDRV-023: its driver neither connects to it nor starts it."""
+    """Its driver neither connects to it nor starts it."""
     with starts(platform.id, before=_SAYS_IMPORTS) as owner:
         owner.call("driver.info")
         box = owner.call(
@@ -940,7 +940,7 @@ def test_a_machine_is_brought_up_and_taken_down_without_the_controller(
 def test_an_ssh_host_is_answered_for_without_the_controller(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, starts: Starts
 ) -> None:
-    """REQ-ENVDRV-023, REQ-ENVDRV-024: one that cannot be reached is answered, not looked at."""
+    """One that cannot be reached is answered, not looked at."""
     fakes = doubles.fakes(tmp_path, monkeypatch)
     there = {"name": "far", "host": "far"}
     with starts("ssh", before=_SAYS_IMPORTS) as owner:

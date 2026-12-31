@@ -26,6 +26,13 @@ OWN = {
         ITS_PACKAGE,
     ),
 }
+#: What each env driver of Humanize's own says of its settings, by the name they are written under.
+NAMED = {
+    r"/calls/\d+/result/env_drivers/\d+/schema/description": (
+        "the settings of a machine are named by `machines`: Python's still said `runtimes`",
+        puts((r"`runtimes\.", "`machines.")),
+    ),
+}
 #: What the listings of harness drivers differ in besides.
 _LISTED = OWN | {
     r"/calls/\d+/result/((harness_drivers/\d+|touched)/)?error": (

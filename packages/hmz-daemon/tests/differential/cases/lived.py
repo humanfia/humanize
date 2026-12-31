@@ -23,7 +23,7 @@ from sides import PATIENCE
 from . import case, puts
 from .backups import went
 from .chat import AGENT, codex, ended, listens, talker
-from .drivers import OWN
+from .drivers import NAMED, OWN
 from .epic import attached, rests
 from .flows import ADDING
 from .flowverses import commit, put
@@ -613,9 +613,8 @@ for _version in VERSIONS:
         _files = _found = {}
     _left = _found | UNWRITTEN | UNCHANGED | CLOSED
     case(drives=True, differs=_left)(of(_version, idles))
-    case(drives=True, differs=_left | OWN | ADDING | KINDS | _asked | _unloaded)(
-        of(_version, read)
-    )
+    _read = _left | OWN | NAMED | ADDING | KINDS | _asked | _unloaded
+    case(drives=True, differs=_read)(of(_version, read))
     case(drives=True, differs=_left)(of(_version, keeps))
     case(drives=True, differs=_found | OWN | PRIVATE | _asked | _unloaded)(
         of(_version, brings)

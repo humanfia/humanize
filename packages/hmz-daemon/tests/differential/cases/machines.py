@@ -6,6 +6,7 @@ import json
 from typing import TYPE_CHECKING, Any
 
 from . import case
+from .drivers import NAMED
 
 if TYPE_CHECKING:
     from sides import Side
@@ -69,12 +70,12 @@ def drivers(on: Side, of: str) -> None:
     client.call(f"{of}.drivers", workspace=str(on.project))
 
 
-@case(drives=True)
+@case(drives=True, differs=NAMED)
 def driven(on: Side) -> None:
     drivers(on, "machines")
 
 
-@case(drives=True)
+@case(drives=True, differs=NAMED)
 def runtimes_driven(on: Side) -> None:
     drivers(on, "runtimes")
 

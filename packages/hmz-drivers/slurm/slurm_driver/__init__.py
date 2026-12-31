@@ -112,8 +112,8 @@ class ClusterConfig(Config):
       constraint: The node features a job needs, as `--constraint` takes them, or "".
       python: Accepted and not used: `coganchor` needs no Python on a node. If set,
         absolute or under `~/`.
-      via: `srun` or `tcp`, accepted and not used: coganchor picks the edge to a
-        job's node itself.
+      via: `srun` or `tcp`, accepted and not used: the coganchor controller picks the edge
+        to a job's node itself.
       run_args: What else `sbatch` is told.
       cpus: How many CPUs its jobs may hold all told, or 0 for as many as the cluster gives.
       memory: How many bytes of memory, likewise.

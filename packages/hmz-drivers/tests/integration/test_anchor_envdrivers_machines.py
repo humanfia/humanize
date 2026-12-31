@@ -2,7 +2,7 @@
 
 Against the fake `docker` and `container` in `doubles_anchor`: what they are asked is written
 down, and what the drivers read back is answered. None of them is reached: that is the
-daemon's, once a driver has answered (REQ-ENVDRV-023, REQ-ENVDRV-024).
+daemon's, once a driver has answered.
 """
 
 from __future__ import annotations

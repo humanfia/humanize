@@ -42,7 +42,7 @@ fn is_untouched(double: &Double) -> bool {
     double.asked("exec.start").len() <= 1 && changes.iter().all(|one| double.asked(one).is_empty())
 }
 
-/// REQ-ENVDRV-024, REQ-ENVDRV-025: the sandbox is given back as it was answered.
+/// The sandbox is given back as it was answered.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_brought_up_that_is_out_of_reach_is_closed_once() {
     let (home, double) = machines();
@@ -62,7 +62,7 @@ async fn a_machine_brought_up_that_is_out_of_reach_is_closed_once() {
     assert_eq!(double.open(), 0);
 }
 
-/// REQ-ENVDRV-024: the host its container runs on is no machine anybody named.
+/// The host its container runs on is no machine anybody named.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_node_whose_host_is_not_found_is_out_of_reach() {
     let (home, double) = machines();
@@ -77,7 +77,7 @@ async fn a_node_whose_host_is_not_found_is_out_of_reach() {
     assert_eq!(home.heard("env.close").len(), 1);
 }
 
-/// REQ-ENVDRV-024, REQ-ENVDRV-025.
+/// Nothing of the run has been started on it by then.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_brought_up_without_its_workdir_is_closed_once() {
     let (home, double) = machines();
@@ -92,7 +92,7 @@ async fn a_machine_brought_up_without_its_workdir_is_closed_once() {
     assert!(is_untouched(&double));
 }
 
-/// REQ-ENVDRV-025: a workdir that cannot be looked at is no other error of the machine's.
+/// A workdir that cannot be looked at is no other error of the machine's.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_workdir_that_cannot_be_looked_at_is_unavailable() {
     let (home, _double) = machines();
@@ -106,7 +106,7 @@ async fn a_workdir_that_cannot_be_looked_at_is_unavailable() {
     assert_eq!(home.heard("env.close").len(), 1);
 }
 
-/// REQ-ENVDRV-025, scenario of one the driver did not bring up.
+/// One the driver did not bring up is not its to close.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_nobody_brought_up_is_never_closed() {
     let (home, double) = machines();
@@ -156,8 +156,7 @@ async fn a_machine_brought_up_that_is_out_of_reach_moves_to_the_next() {
     assert_eq!(*moved.lock().unwrap(), [line]);
 }
 
-/// REQ-ENVDRV-025: whoever asked gives up as the machine is being looked at, whatever it is that
-/// it does not answer.
+/// Whoever asked gives up as the machine is being looked at, whatever it does not answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_look_given_up_closes_the_machine_and_ends_with_it() {
     for (machine, closes) in [("m", 1), ("b", 0)] {
@@ -185,8 +184,7 @@ async fn a_look_given_up_closes_the_machine_and_ends_with_it() {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(100))]
 
-    /// REQ-ENVDRV-024, REQ-ENVDRV-025: whatever is said of why, a machine out of reach is one of
-    /// the two errors, and names it.
+    /// Whatever is said of why, a machine out of reach is one of the two errors, and names it.
     #[test]
     fn a_machine_out_of_reach_is_one_of_two_errors(
         code in prop_oneof![Just(None), (400_i64..600).prop_map(Some)],
