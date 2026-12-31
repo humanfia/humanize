@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import os
 import socket
-import subprocess
 import sys
 import types
 from importlib.metadata import version
@@ -367,40 +366,6 @@ def test_web_where_the_page_is_not_installed_says_what_to_install(
     with pytest.raises(SystemExit) as ended:
         main(["web", "--help"])
     assert ended.value.code == 0
-
-
-def test_an_address_nobody_reads_is_no_controller_that_cannot_be_reached(
-    tmp_path: Path,
-) -> None:
-    """hmz-web(1): 3 only where the controller "could not be reached or started"."""
-    # Its own process: what is still unwritten as Python ends is written again.
-    serves = (
-        "import sys, types; from hmz.cli import main, web\n"
-        "def serve(*, shown, **_): shown('http://127.0.0.1:7777/')\n"
-        "web._page = lambda: types.SimpleNamespace(serve=serve)\n"
-        "sys.exit(main(['web', '--no-open']))"
-    )
-    read, write = os.pipe()
-    os.close(read)
-    try:
-        ran = subprocess.run(
-            [sys.executable, "-c", serves],
-            env={
-                "HOME": str(tmp_path),
-                "PATH": "/usr/bin:/bin",
-                "PYTHONPATH": os.pathsep.join(sys.path),
-            },
-            stdout=write,
-            stderr=subprocess.PIPE,
-            text=True,
-            check=False,
-        )
-    finally:
-        os.close(write)
-    assert (ran.returncode, ran.stderr) == (
-        1,
-        "hmz web: the web interface cannot be served: [Errno 32] Broken pipe\n",
-    )
 
 
 def test_a_clock_is_up_while_the_runs_are_reached_and_down_before_the_interface(

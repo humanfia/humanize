@@ -18,8 +18,8 @@ import pytest
 import yaml
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
+from hmz.sdk.frontend import directories
 from hmz.web import is_allowed_host, is_host, is_origin, kept_port, serve
-from hmz.web._internal.places import state
 from tests.support.doubles_daemon import WAITS, written
 from tests.support.doubles_web import PATIENCE, Browser, served
 
@@ -32,7 +32,7 @@ pytestmark = pytest.mark.usefixtures("daemon")
 
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A project `hmz web` is started in, with a flow that runs until it is stopped."""
+    """A project `hmz-web` is started in, with a flow that runs until it is stopped."""
     at = tmp_path / "project"
     at.mkdir()
     written(at, "waits", WAITS)
@@ -48,7 +48,7 @@ def test_a_browser_is_let_in_by_the_key_it_was_printed_and_nothing_else(
         refused = stranger.get("/here")
         assert refused.status == 401
         assert refused.json() == {
-            "error": "Open the address hmz web printed to let this browser in."
+            "error": "Open the address hmz-web printed to let this browser in."
         }
         assert stranger.get("/?key=a-guess").status == 403
         wrong = Browser(site, cookie=f"{site.cookie}=a-guess")
@@ -524,8 +524,8 @@ def test_a_text_message_on_rpc_closes_it(project: Path) -> None:
 def test_the_port_listened_on_is_kept_and_listened_on_again(project: Path) -> None:
     del project
     assert kept_port() == 0
-    state().mkdir(parents=True, exist_ok=True)
-    (state() / "web-port").write_text("70000")
+    directories().state.mkdir(parents=True, exist_ok=True)
+    (directories().state / "web-port").write_text("70000")
     assert kept_port() == 0
 
     said: list[str] = []
@@ -546,12 +546,12 @@ def test_the_port_listened_on_is_kept_and_listened_on_again(project: Path) -> No
     assert port > 0
     assert said == [said[0]]
     assert f":{port}/?key=" in said[0]
-    assert (state() / "web-port").read_text() == str(port)
-    written_at = (state() / "web-port").stat().st_mtime_ns
+    assert (directories().state / "web-port").read_text() == str(port)
+    written_at = (directories().state / "web-port").stat().st_mtime_ns
 
     serves()
     assert f":{port}/?key=" in said[1]
-    assert (state() / "web-port").stat().st_mtime_ns == written_at
+    assert (directories().state / "web-port").stat().st_mtime_ns == written_at
 
     # The port kept taken, any free one is listened on.
     with socket.create_server(("127.0.0.1", port)):
@@ -644,7 +644,7 @@ def test_allow_host_restricts_host_header_and_admits_matching_origins(
         refused = disallowed.get("/")
         assert refused.status == 403
         assert refused.json() == {
-            "error": "This Host header is not allowed by hmz web."
+            "error": "This Host header is not allowed by hmz-web."
         }
         assert Browser(site).get("/").status == 403
         assert Browser(site, host="proxy.example").get("/").status == 403

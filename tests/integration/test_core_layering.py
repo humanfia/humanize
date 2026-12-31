@@ -87,7 +87,7 @@ ALLOWED: dict[str, set[str]] = {
     # Standalone SDK (`hmz-sdk`): zero dependency on `hmz-flowrt` or any other `hmz-*` package.
     "hmz.sdk": set(),
     # The web bridge (`hmz-web`): a client of the daemon through the public `hmz.sdk` API, plus
-    # its own `_internal` helpers and the page it serves.
+    # the page it serves.
     "hmz.web": {"hmz.sdk"},
 }
 
@@ -126,7 +126,7 @@ HANDOFFS: frozenset[tuple[str, str]] = frozenset(
         ("hmz.coganchor.harnessed", "hmz.drivers.harnessdriving"),
         # `hmz tui` opening the terminal interface.
         ("hmz.cli.tui", "hmz.tui"),
-        # `hmz web`: the page's server, and the origins it answers.
+        # `hmz web`: the command line of `hmz-web`.
         ("hmz.cli.web", "hmz.web"),
     }
 )

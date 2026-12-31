@@ -1,6 +1,6 @@
-"""`hmz web` stopped from outside: by a signal, or by whatever started it letting go of its stdin.
+"""`hmz-web` stopped from outside: by a signal, or by whatever started it letting go of its stdin.
 
-Each is `hmz web` itself, a process of its own, opening its browser on a stand-in that opens
+Each is `hmz-web` itself, a process of its own, opening its browser on a stand-in that opens
 nothing -- so that the page forwarding a browser is written, and can be found gone.
 """
 
@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from hmz.web._internal.places import machine
+from hmz.sdk.frontend import machine
 from tests.support.doubles_web import PATIENCE
 
 if TYPE_CHECKING:
@@ -31,7 +31,7 @@ _ANSWERED = 50
 #: A request for a file the page does not have, answered and then let go of.
 _ASKED = b"GET /nothing.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
 
-#: Runs the line after it with every signal that stops `hmz web` ignored, which they stay
+#: Runs the line after it with every signal that stops `hmz-web` ignored, which they stay
 #: across the exec, as a hangup stays ignored under `nohup`.
 _IGNORING = (
     "import os, signal, sys\n"
@@ -47,12 +47,12 @@ def _stops(
     *,
     ignoring: bool = False,
 ) -> None:
-    """Starts `hmz web --attached`, stops it with `stop` once it listens, and checks it let go.
+    """Starts `hmz-web --attached`, stops it with `stop` once it listens, and checks it let go.
 
     `stop` is given the process and the port it listens on. `ignoring`, it is started with
     every signal that stops it ignored.
     """
-    line = [sys.executable, "-m", "hmz", "web", "--port", "0", "--attached"]
+    line = [sys.executable, "-m", "hmz.web", "--port", "0", "--attached"]
     if ignoring:
         line[1:1] = ["-c", _IGNORING]
     started = subprocess.Popen(
@@ -67,7 +67,7 @@ def _stops(
     try:
         assert started.stdout is not None
         said = re.fullmatch(
-            r"hmz web: http://127\.0\.0\.1:(\d+)/\?key=\S+\n", started.stdout.readline()
+            r"hmz-web: http://127\.0\.0\.1:(\d+)/\?key=\S+\n", started.stdout.readline()
         )
         assert said is not None
         port = int(said[1])

@@ -1,148 +1,55 @@
-"""CLI parsing and forwarding for `hmz web`."""
+"""`hmz web`, which hands its line to `hmz-web`."""
 
 from __future__ import annotations
 
-import errno
 import sys
 import types
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
+from unittest import mock
 
 import pytest
 
+from hmz.cli import programs
 from hmz.cli.web import web
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
 
-class _FakePage(types.ModuleType):
-    is_host: Callable[[str], bool]
-    is_origin: Callable[[str], bool]
-    is_allowed_host: Callable[[str], bool]
-    serve: Callable[..., None]
+@pytest.fixture
+def run(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
+    """What reads the line in `hmz-web`, stood in for, as `hmz` may be here without it."""
+    page = types.ModuleType("hmz.web")
+    stood = mock.Mock(return_value=3)
+    monkeypatch.setattr(page, "run", stood, raising=False)
+    monkeypatch.setitem(sys.modules, "hmz.web", page)
+    return stood
 
 
-def _fake_page(
-    *,
-    is_host: Callable[[str], bool] = lambda s: (
-        s in ("127.0.0.1", "0.0.0.0", "::1", "localhost")  # noqa: S104
-    ),
-    is_origin: Callable[[str], bool] = lambda s: s.startswith(("http://", "https://")),
-    is_allowed_host: Callable[[str], bool] = lambda s: "://" not in s and bool(s),
-) -> tuple[_FakePage, list[dict[str, Any]]]:
-    calls: list[dict[str, Any]] = []
-    module = _FakePage("hmz.web")
-    module.is_host = is_host
-    module.is_origin = is_origin
-    module.is_allowed_host = is_allowed_host
-
-    def serve(**kwargs: Any) -> None:
-        calls.append(kwargs)
-
-    module.serve = serve
-    return module, calls
-
-
-def test_web_forwards_host_and_repeatable_allow_host_to_serve(
-    monkeypatch: pytest.MonkeyPatch,
+def test_the_line_is_read_by_hmz_web_under_the_name_of_hmz(
+    run: mock.Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    fake, calls = _fake_page()
-    monkeypatch.setitem(sys.modules, "hmz.web", fake)
+    assert web(["--port", "0", "--unknown"]) == 3
 
-    code = web(
-        [
-            "--host",
-            "0.0.0.0",  # noqa: S104
-            "--port",
-            "8080",
-            "--allow-host",
-            "hmz.example.com",
-            "--allow-host",
-            "hmz.example.com:8443",
-            "--origin",
-            "https://hmz.example.com",
-            "--no-open",
-        ]
-    )
-
-    assert code == 0
-    assert len(calls) == 1
-    assert calls[0]["host"] == "0.0.0.0"  # noqa: S104
-    assert calls[0]["port"] == 8080
-    assert calls[0]["allow_hosts"] == ("hmz.example.com", "hmz.example.com:8443")
-    assert calls[0]["origin"] == "https://hmz.example.com"
+    assert run.call_args.args == (["--port", "0", "--unknown"],)
+    assert run.call_args.kwargs["prog"] == "hmz web"
+    assert capsys.readouterr() == ("", "")
 
 
-@pytest.mark.parametrize("bad_host", ["", "not-an-ip", "http://127.0.0.1"])
-def test_web_rejects_invalid_host_as_usage_error(
-    bad_host: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
+def test_the_programs_of_this_release_are_there_before_it_serves(
+    run: mock.Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fake, calls = _fake_page()
-    monkeypatch.setitem(sys.modules, "hmz.web", fake)
+    brings = mock.Mock(side_effect=programs.Unfetched("no way to GitHub"))
+    monkeypatch.setattr(programs, "brings", brings)
 
-    with pytest.raises(SystemExit) as exited:
-        web(["--host", bad_host])
+    def reads(_argv: list[str], *, prog: str, brings: Callable[[bool], object]) -> int:
+        assert prog == "hmz web"
+        with pytest.raises(ConnectionError, match=r"^no way to GitHub$"):
+            brings(True)
+        return 3
 
-    assert exited.value.code == 2
-    assert "argument --host" in capsys.readouterr().err
-    assert not calls
+    run.side_effect = reads
 
+    assert web(["--no-open", "--quiet"]) == 3
 
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ["--allow-host", "https://hmz.example.com"],
-        ["--allow-host", "hmz.example.com", "--allow-host", "https://bad.example"],
-    ],
-)
-def test_web_rejects_invalid_allow_host_as_usage_error(
-    argv: list[str],
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    fake, calls = _fake_page()
-    monkeypatch.setitem(sys.modules, "hmz.web", fake)
-
-    with pytest.raises(SystemExit) as exited:
-        web(argv)
-
-    assert exited.value.code == 2
-    assert "argument --allow-host" in capsys.readouterr().err
-    assert not calls
-
-
-_OLDER = ConnectionError("held by an older Humanize")
-_OLDER.errno = errno.EADDRINUSE
-
-
-@pytest.mark.parametrize(
-    ("why", "status", "said"),
-    [
-        (
-            ConnectionError("no socket"),
-            3,
-            "the controller cannot be reached: no socket",
-        ),
-        (_OLDER, 1, "held by an older Humanize"),
-        (OSError("in use"), 1, "the web interface cannot be served: in use"),
-    ],
-)
-def test_web_tells_a_controller_not_reached_from_a_page_not_served(
-    why: Exception,
-    status: int,
-    said: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    fake, _ = _fake_page()
-
-    def serve(**_: Any) -> None:
-        raise why
-
-    fake.serve = serve
-    monkeypatch.setitem(sys.modules, "hmz.web", fake)
-
-    assert web(["--no-open"]) == status
-    assert capsys.readouterr().err == f"hmz web: {said}\n"
+    brings.assert_called_once_with(quiet=True)
