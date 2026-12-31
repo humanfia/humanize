@@ -105,11 +105,9 @@ impl Harnesses {
              to that, and no fence can be put around it here: {why}"
         );
         if asked.elsewhere {
-            let there = format!(
-                "; nor elsewhere: every runtime {harness} may be put on says its machines cannot \
-                 fence"
+            unheld.push_str(
+                "; nor elsewhere: every runtime it may be put on says its machines cannot fence",
             );
-            unheld.push_str(&there);
         }
         said.unheld = unheld;
         Ok(())
