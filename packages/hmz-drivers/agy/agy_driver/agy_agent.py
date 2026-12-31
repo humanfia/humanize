@@ -24,18 +24,24 @@ import math
 import os
 import re
 import sys
-import tempfile
+import threading
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.harnessdrivers._shared.host import named_merger
+from hmz.harnessdrivers._shared.placed import (
+    account_of,
+    is_here,
+    is_online,
+    is_there,
+    writes,
+)
 from hmz.harnessdrivers.engine import (
     DRAIN_SECONDS,
     AgentBase,
     AgentConfig,
-    AnchoredConfig,
     CommandSessionBase,
+    Edits,
     Event,
     Failed,
     Saying,
@@ -43,29 +49,17 @@ from hmz.harnessdrivers.engine import (
     StreamSessionBase,
     Unserved,
     Usage,
-    merged,
-    providers,
-    runs_elsewhere,
     snapshot,
 )
 
 from .agy_profile import PROFILE
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Iterable, Iterator
 
     from pydantic import BaseModel
 
-    from hmz.coganchor.types import (
-        ReflectiveToolProtocol as ReflectiveTool,
-    )
-    from hmz.harnessdrivers.engine import (
-        AnchorConfig,
-        Fence,
-        Loaded,
-        Toolbox,
-        Virtual,
-    )
+    from hmz.harnessdrivers.engine import Loaded, Toolbox
 
 #: What the CLI is installed as. The tarball calls the file `antigravity` and the installer
 #: puts it down under this name, which is what a command line reaches for.
@@ -78,7 +72,7 @@ _COMMAND = "agy"
 #: every tool it would have asked about and names it under `denied_actions` instead -- so a turn
 #: told anything less would be one whose commands are refused rather than held by its fence.
 #: What the turn may change is the fence's to hold, put around agy from outside
-#: (:meth:`AntigravityCLIAgent.natively`); what it may reach for is the agent it is started as
+#: (:class:`AntigravityCLIAgent`); what it may reach for is the agent it is started as
 #: (:func:`_defined`). Neither of its modes is reached for: `--mode plan` writes the file it is
 #: asked to all the same, checked against agy 1.2, and `--mode accept-edits` is one that asks.
 #:
@@ -91,7 +85,7 @@ _UNASKED = ("--dangerously-skip-permissions",)
 #: it reads into a session as it starts -- the user's global preferences and each project's
 #: index -- and the notes its memory tools write and consolidate, whatever its `/config` and
 #: `/memory` say, which 1.5.32 ranks below the flag. Said for an agent that keeps the CLI's
-#: memory out (:attr:`~hmz.coganchor.agents.config.AgentConfig.memory`); no admin setting of
+#: memory out (:attr:`~hmz.harnessdrivers.engine.AgentConfig.memory`); no admin setting of
 #: agy's turns memory back on over it.
 _FORGETS = "--disable-memory"
 
@@ -220,7 +214,7 @@ def _jails() -> bool:
 #: own, whose toolset is the reading tools and the shell, and none of the CLI's other built-in
 #: ones (`excludeDefaultComponents`) -- so that no tool it can reach for writes a file, and the
 #: commands it runs are refused every write by the fence around it. Put where agy finds its own
-#: agents, `agents/` under its home (:func:`_agents`). An `--agent` agy cannot find is run as its
+#: agents, `agents/` under its home (:data:`_AGENTS`). An `--agent` agy cannot find is run as its
 #: default agent without a word, which is every tool there is -- so a turn landing on another
 #: machine, where that file is not, is refused rather than started, and the file is written
 #: again before every turn that names it rather than trusted to still be there. Checked against
@@ -303,11 +297,12 @@ You have no tool that reaches the web, and the commands you run cannot reach it 
 }
 
 
-def _defined(config: AgentConfig) -> str | None:
+def _defined(agent: AgentBase, config: AgentConfig) -> str | None:
     """Which of Humanize's agents a turn at this config is started as, if any.
 
     Args:
-      config: What the agent is configured with.
+      agent: The agent, which may be held by its owner.
+      config: What it is to run at.
 
     Returns:
       :data:`_READER` where its fence writes nothing, or :data:`_BROWSER` there where web
@@ -316,52 +311,32 @@ def _defined(config: AgentConfig) -> str | None:
       can hold; and None -- the CLI's own default agent -- otherwise, a turn nobody fenced
       included.
     """
-    fence = config.fence
-    offline = config.web_search is False or (fence is not None and not fence.online)
-    if fence is not None and not fence.writes:
+    offline = config.web_search is False or not is_online(agent, config)
+    if writes(agent, config) is False:
         return _BROWSER if config.web_search and not offline else _READER
     return _OFFLINE if offline else None
 
 
-@named_merger("agy:agents")
-def _agents(
-    home: Path,
-    said: None,
-    readable: Callable[[str], bool],
-    writable: Callable[[str], bool],
-) -> None:
-    """Puts Humanize's agents where agy finds them: in the virtual home a process starts in.
-
-    Under agy's own home, beside the skills a flow lodges there, rather than in a directory
-    added to the turn with `--add-dir`: agy runs the agent's commands in the first of its
-    workspace roots by name, so a directory of Humanize's added beside the session's took its
-    place whenever it sorted first -- checked against agy 1.2.12 on 2026-09-29, where `pwd`
-    answered `~/.hmz/agy`. Its home is also the one place every fence already lets it read.
-
-    The virtual home's `agents/` links to the user's own; it is made a directory of that home's
-    own instead, holding a link to each of the user's agents and Humanize's beside them -- so
-    the user's own directory is never written, and goes on holding only what they put there.
-
-    Args:
-      home: The virtual home (:meth:`AntigravityCLIAgent.virtual`), built moments ago and not
-        yet started in -- wherever the CLI runs.
-      said: Nothing: what goes there is :data:`_DEFINED`.
-      readable: What the agent may read, which this merge has no need to ask.
-      writable: What it may write, which it has no need to ask either.
-    """
-    del said, readable, writable
-    into = home / "agents"
-    theirs = into.resolve() if into.is_symlink() else None
-    if theirs is not None:
-        into.unlink()
-    into.mkdir(exist_ok=True)
-    ours = {f"{name}.md" for name in _DEFINED}
-    if theirs is not None and theirs.is_dir():
-        for entry in theirs.iterdir():
-            if entry.name not in ours:
-                (into / entry.name).symlink_to(entry)
-    for name, text in _DEFINED.items():
-        (into / f"{name}.md").write_text(text, encoding="utf-8")
+#: Humanize's agents where agy finds them: in the home that each process of a session is
+#: started in.
+#:
+#: Under agy's own home, beside the skills a flow lodges there, rather than in a directory
+#: added to the turn with `--add-dir`: agy runs the agent's commands in the first of its
+#: workspace roots by name, so a directory of Humanize's added beside the session's took its
+#: place whenever it sorted first -- checked against agy 1.2.12 on 2026-09-29, where `pwd`
+#: answered `~/.hmz/agy`. Its home is also the one place every fence already lets it read.
+#:
+#: That home's `agents/` is made its own rather than a link to the user's: it holds a link to
+#: each of the user's agents, and Humanize's beside them -- so the user's own directory is
+#: never written, and goes on holding only what they put there.
+#:
+#: Its `log/` is the user's, made where they have none yet: why a turn failed is said in there
+#: alone (`journal` of its profile), and is read once the home may be gone.
+_AGENTS = Edits(
+    own=(("agents", False),),
+    makes=("log",),
+    files={f"agents/{name}.md": text for name, text in _DEFINED.items()},
+)
 
 
 def _home(environment: dict[str, str], args: tuple[str, ...] = ()) -> Path:
@@ -399,8 +374,8 @@ def _home(environment: dict[str, str], args: tuple[str, ...] = ()) -> Path:
 #:
 #: So the clock is left to the two a turn already runs under here, both of which end the
 #: process rather than truncating what it was saying: the watchdog's silence window, which
-#: :mod:`hmz.coganchor.backends` writes down per backend and which every word the turn says
-#: pats, and whatever :class:`hmz.coganchor.agents.config.Budget` the turn was given. The
+#: the engine writes down per backend and which every word the turn says
+#: pats, and whatever :class:`~hmz.harnessdrivers.engine.Budget` the turn was given. The
 #: CLI's flag insists on a duration, so this is a day -- one set past any turn either of those
 #: would still be waiting on, rather than a way of writing "no clock of its own at all".
 _WAITS = 86400.0
@@ -602,6 +577,9 @@ def _native(
 #: `plugins/<name>/`, which agy reads in every workspace directory it is given.
 _PLUGIN = Path(".agents", "plugins", "humanize")
 
+#: That directory, among what is given the CLI to load.
+_TOOLS = "~hmz.tools"
+
 
 def _plug(root: Path, toolbox: Toolbox) -> None:
     """Puts the flow's callbacks where agy finds an MCP server: a plugin of Humanize's own.
@@ -610,12 +588,13 @@ def _plug(root: Path, toolbox: Toolbox) -> None:
     the user's own -- `~/.gemini/config/mcp_config.json` and a workspace's `.agents/` -- which a
     driver does not write. What it also reads is a plugin, `plugins/<name>/mcp_config.json`
     under any customization root, and every directory added with `--add-dir` is one: so the
-    plugin is written into a directory of this session's own and that directory is added to the
-    turn. Checked against agy 1.3.2 on 2026-10-12, which started the server, listed its tools
-    (`server/discover`, `initialize`, `tools/list`) and had the model reach for one as
-    `CallMcpTool` -- denied where nothing was said, as print mode denies every tool it would
-    have asked about, and allowed where asking is skipped (:data:`_UNASKED`). A file already
-    saying what it is to say is left alone, so that a turn changing nothing rewrites nothing.
+    plugin is written among what is given the CLI to load, which nothing it runs may write, and
+    its directory there is added to the turn. Checked against agy 1.3.2 on 2026-10-12, which
+    started the server, listed its tools (`server/discover`, `initialize`, `tools/list`) and had
+    the model reach for one as `CallMcpTool` -- denied where nothing was said, as print mode
+    denies every tool it would have asked about, and allowed where asking is skipped
+    (:data:`_UNASKED`). A file already saying what it is to say is left alone, so that a turn
+    changing nothing rewrites nothing.
 
     Args:
       root: The directory added to the turn.
@@ -731,8 +710,6 @@ class AntigravityCLISession(StreamSessionBase):
         self._announced: str | None = None
         self._launched: tuple[object, ...] | None = None
         self._requested: tuple[object, ...] = ()
-        #: The directory the flow's callbacks are carried in, made the first time any are.
-        self._plugged: tempfile.TemporaryDirectory[str] | None = None
 
     def _stream(
         self, prompt: str, *, schema: type[BaseModel] | None = None
@@ -866,7 +843,7 @@ class AntigravityCLISession(StreamSessionBase):
             # wide enough value in exponents, which is not a duration anything can parse.
             "--print-timeout",
             f"{config.print_timeout:.3f}s",
-            *(_UNASKED if config.fence is not None else ()),
+            *(_UNASKED if writes(self._agent) is not None else ()),
             *(() if config.memory else (_FORGETS,)),
         ]
         # How hard to think is said one of two ways here and the model chooses which: a name
@@ -875,13 +852,13 @@ class AntigravityCLISession(StreamSessionBase):
         # rungs that model takes -- a flag carrying nothing would be answered with less.
         if not _carried(config.model) and self.effort:
             argv += ["--effort", self.effort]
-        if (defined := _defined(config)) is not None:
-            # Found in the virtual home the process is started in, which is built with it.
+        if (defined := _defined(self._agent, config)) is not None:
+            # Found in the home the process is started in, which is built with it (`_edits`).
             argv += ["--agent", defined]
         offered = bool(self._agent.toolbox.offered())
         # Pinned too where tools are carried: the plugin's directory is a workspace of agy's
         # and must not be the only one there is (:meth:`_plugin`).
-        if config.add_workspace or self._agent.anchor is not None or offered:
+        if config.add_workspace or self._agent.works_afar or offered:
             # Project selection can replace the CLI's initial cwd with a scratch directory.
             # Keep this session's workspace explicit, beside any provider-supplied roots --
             # and as the CLI will find it, which for an anchored turn is the mirror rather
@@ -910,7 +887,18 @@ class AntigravityCLISession(StreamSessionBase):
         # opening with a dash is still a prompt.
         return [*argv, "--print", prompt], None
 
-    def offers(self, tools: Iterable[ReflectiveTool] | None) -> None:
+    def _edits(self) -> Edits | None:
+        """Humanize's agents (:data:`_AGENTS`), in every home that is built for it.
+
+        None for an account that names a home of its own (:meth:`AntigravityCLIAgent.virtual`),
+        and for the target's own agy, which runs in its own there: only a flag moves it.
+        """
+        agent = self._agent
+        if _homes_itself(agent.node().args) or is_there(agent):
+            return None
+        return _AGENTS
+
+    def offers(self, tools: Iterable[Any] | None) -> None:
         """Says which of the flow's callbacks the agent may reach for, as every session does.
 
         Raises:
@@ -942,31 +930,31 @@ class AntigravityCLISession(StreamSessionBase):
         """The directory carrying the flow's callbacks, as it is added to the turn.
 
         agy runs the agent's commands in the first of its workspace directories by name, so
-        this one has to sort after the session's: it is a directory of its own under the
-        temporary directory, named to sort after the rest of what is there.
+        this one has to sort after the session's.
 
         Returns:
           Its path.
 
         Raises:
-          Unserved: If it would still sort first, which is a turn whose commands would run in
-            it rather than in the session's directory.
+          NotImplementedError: If agy runs on another machine, which has no file of this one.
+          Unserved: If it would sort first, which is a turn whose commands would run in it
+            rather than in the session's directory.
         """
-        if self._plugged is None:
-            # In the agent's own, which is what its fence lets agy read (:meth:`fenced`).
-            agent = cast("AntigravityCLIAgent", self._agent)
-            self._plugged = tempfile.TemporaryDirectory(
-                prefix="~hmz.",
-                dir=agent._plugins(),  # noqa: SLF001 -- its own agent's
-                ignore_cleanup_errors=True,
+        agent = cast("AntigravityCLIAgent", self._agent)
+        if not is_here(agent):
+            raise NotImplementedError(
+                f"{_COMMAND} is offered the flow's tools only where it runs on this machine"
             )
-        root = Path(self._plugged.name).resolve()
-        _plug(root, self._agent.toolbox)
+        root = agent.given().resolve() / _TOOLS
+        with agent.plugging:
+            _plug(root, agent.toolbox)
         working = Path(self._workspace())
         # Both as said and as resolved: which of the two agy sorts is its own business.
         if any(str(root) < str(one) for one in (working, working.resolve())):
+            # The mirror of work elsewhere is Humanize's own, which says nothing to anyone.
+            where = "the mirror of its work" if agent.works_afar else str(working)
             raise Unserved(
-                f"{_COMMAND} cannot be offered tools in {working}: it runs commands in the "
+                f"{_COMMAND} cannot be offered tools in {where}: it runs commands in the "
                 f"first of its directories by name, which would be {root} rather than it"
             )
         return str(root)
@@ -1018,7 +1006,7 @@ class AntigravityCLISession(StreamSessionBase):
             self._previous = Usage({**self._previous, **cumulative})
             # It says how the run ended in a word rather than only in its exit status, and a
             # run that was cancelled or refused is not a turn that landed.
-            if self._agent.config.fence is not None and (
+            if writes(self._agent) is not None and (
                 denied := told.get("denied_actions")
             ):
                 # Told to ask nothing, what agy still refuses is not the fence's doing but an
@@ -1178,7 +1166,7 @@ class AntigravityCLIAgentConfig(AgentConfig):
     definition, which is a system prompt and a toolset chosen behind the flow's back -- the one
     Humanize picks itself is the one that holds a turn whose fence writes nothing to reading.
     `--log-file` moves the log a failed turn's real reason is read out of, and what reads it --
-    :func:`hmz.coganchor.backends.journalled` -- finds the newest under this backend's home
+    the engine -- finds the newest under this backend's home
     rather than being told a path per turn, so naming one would move the log away from the
     only thing that looks at it.
 
@@ -1203,7 +1191,7 @@ class AntigravityCLIAgentConfig(AgentConfig):
         terminal may do. Off, which is the CLI's own default, and orthogonal to the fence's
         grant: the agent it is started as says what it may reach for, and this says what the
         machine will carry out. Not what a `fence` is held with, and no stand-in for one: see
-        :meth:`AntigravityCLIAgent.natively`.
+        :class:`AntigravityCLIAgent`.
 
     Raises:
       ValueError: If the print timeout is not a finite positive number of seconds. What that
@@ -1230,11 +1218,35 @@ class AntigravityCLIAgentConfig(AgentConfig):
 
 
 class AntigravityCLIAgent(AgentBase):
-    """Antigravity CLI, driven through its own persistent stream-json protocol."""
+    """Antigravity CLI, driven through its own persistent stream-json protocol.
+
+    None of what it is held to is agy's own to hold, and a fence is put around it from outside
+    in full: `runs.native` is never heeded. agy has a sandbox, `--sandbox`, and it holds no part
+    of a fence. It is `exebox`, a jail agy builds out of a user namespace, a network namespace
+    with its own loopback and a seccomp user-notify filter -- and it is a *terminal* sandbox, in
+    its own words: it holds the commands the agent runs and nothing else. Its own file tools run
+    in the CLI's process, outside it, and write wherever that process may: checked against agy
+    1.2.12 on 2026-09-29, where a turn under `--sandbox` wrote a file in the home directory with
+    `write_to_file`. Nor does it start on a machine that restricts unprivileged user namespaces,
+    which is Ubuntu's default: its server dies bringing that loopback up (`bringLoopbackUp:
+    ioctl SIOCSIFFLAGS: operation not permitted`) and every command the agent runs fails with
+    it. The hosts a sandboxed command may reach and the commands it may run outside are the
+    desktop app's settings (`sandbox_allow_network`, `sandbox_system_allowlist`), which the CLI
+    takes no flag or file for.
+
+    What the fence cannot hold, agy is told instead: its web tools, which fetch at the far end
+    of its model API, are taken off an agent fenced off the network (:func:`_defined`).
+    """
 
     #: What it counts, read off the same table its driver reads a usage with, so that what
     #: a run is told this backend reports is what its driver actually parses.
     counts: ClassVar[frozenset[str]] = frozenset(_KINDS)
+
+    def __init__(self, config: AgentConfig, *, name: str | None = None) -> None:
+        """Initializes an agent that has opened nothing yet, as every backend's is."""
+        super().__init__(config, name=name)
+        #: Held while the plugin of the flow's callbacks is written, which its sessions share.
+        self.plugging = threading.Lock()
 
     def _fixed_effort(self) -> str:
         model = self.config.model
@@ -1267,12 +1279,14 @@ class AntigravityCLIAgent(AgentBase):
             (:func:`_unheld`), said when the session opens rather than at each command.
         """
         super()._serves(config)
-        if config.fence is not None and (admin := self._policed(config)) is not None:
+        if (
+            writes(self, config) is not None
+            and (admin := self._policed(config)) is not None
+        ):
             _unheld(admin)
-        if _defined(config) is None:
+        if _defined(self, config) is None:
             return
-        machine = config.machine
-        if isinstance(machine, AnchoredConfig) and machine.anchor.native:
+        if is_there(self, config):
             raise Unserved(
                 f"{_COMMAND} cannot be held to reading or off the web natively on another "
                 "machine: what holds it there is an agent of Humanize's, which is in a home "
@@ -1280,9 +1294,7 @@ class AntigravityCLIAgent(AgentBase):
             )
         # The account it is on now, where it has been read; before then, the one it names.
         # This machine's own sign-in carries no arguments.
-        account = getattr(self, "_at", None) or (
-            providers.find(self.backend, config.provider) if config.provider else None
-        )
+        account = getattr(self, "_at", None) or account_of(self, config)
         if account is not None and _homes_itself(account.args):
             raise Unserved(_OWN_HOME)
 
@@ -1302,10 +1314,7 @@ class AntigravityCLIAgent(AgentBase):
           Them, or None where there are none, or where agy runs on another machine -- natively
           on the target or as a harness put elsewhere -- whose settings are its own.
         """
-        anchor: AnchorConfig | None = getattr(config.machine, "anchor", None)
-        if anchor is not None and (anchor.native or runs_elsewhere(anchor)):
-            return None
-        return _admin(self.admin)
+        return _admin(self.admin) if is_here(self, config) else None
 
     def _instead(self) -> str | None:
         """What a fenced agent runs at instead, its admin settings having said so: said once.
@@ -1314,11 +1323,9 @@ class AntigravityCLIAgent(AgentBase):
           The words, the first time there are any; None every other time, for an agent
           nobody fenced, and where the settings hold it to nothing.
         """
-        config = self.config
-        if self._instead_said or config.fence is None:
+        if self._instead_said or writes(self) is None:
             return None
-        admin = self._policed(config)
-        if admin is None:
+        if (admin := self._policed(self.config)) is None:
             return None
         held: list[str] = []
         if admin.terminal == "PROCEED_IN_SANDBOX":
@@ -1336,50 +1343,15 @@ class AntigravityCLIAgent(AgentBase):
         self._instead_said = True
         return f"{_COMMAND} {', and '.join(held)}, as its admin settings ({admin.where}) say"
 
-    #: The directory every session's plugin (:meth:`AntigravityCLISession._plugin`) is made
-    #: in, made the first time one is.
-    _plugging: tempfile.TemporaryDirectory[str] | None = None
-
-    def _plugins(self) -> Path:
-        """The directory the plugins carrying the flow's callbacks are made in.
-
-        One of the agent's rather than one for each session's only, so that its fence can name
-        it: it is under the temporary directory, which a fence lets be read only at
-        `system` or `local` `ALL`, and a plugin agy cannot read is a turn without the flow's
-        callbacks that says nothing of it.
-
-        Returns:
-          Its path, resolved.
-        """
-        with self._starting:
-            if self._plugging is None:
-                self._plugging = tempfile.TemporaryDirectory(
-                    prefix="~hmz.", ignore_cleanup_errors=True
-                )
-            return Path(self._plugging.name).resolve()
-
-    def fenced(self) -> Fence | None:
-        """The fence, with the directory the flow's callbacks are carried in let be read.
-
-        Returns:
-          The fence, or None for an agent nobody said one for.
-        """
-        fence = super().fenced()
-        if fence is None or self._plugging is None:
-            return fence
-        return fence.granting(read=[self._plugins()])
-
     def virtual(
         self,
         skills: Iterable[Loaded] | None = None,
         merges: Iterable[tuple[str, str]] = (),
-    ) -> Virtual | None:
-        """The virtual home a process of agy starts in, with Humanize's agents in it.
+    ) -> Any:
+        """The home a process of agy starts in, or None for one that names its own.
 
         As every CLI's (:meth:`AgentBase.virtual`), named to agy by `--app_data_dir` rather
-        than by a variable, and with the agents a turn may be started as (:func:`_agents`)
-        merged into its `agents/`: written there rather than into the user's own home, and --
-        that `agents/` being the home's own rather than a link -- never written back there.
+        than by a variable.
 
         None for an account that names a home of its own with that flag, which is the home the
         process starts in, as it always was: one flag is all agy takes. Its turns run without
@@ -1400,37 +1372,10 @@ class AntigravityCLIAgent(AgentBase):
         if _homes_itself(self.node().args):
             # Said before the first turn too (:meth:`_serves`); here for an account a step
             # down its chain has changed to since.
-            if _defined(_settled(self.config)) is not None:
+            if _defined(self, self.config) is not None:
                 raise Unserved(_OWN_HOME)
             return None
-        return super().virtual(skills, (*merges, merged(_agents)))
-
-    def natively(self, fence: Fence) -> Fence:
-        """None of the fence, which is put around agy from outside in full.
-
-        agy has a sandbox of its own, `--sandbox`, and it holds no part of a fence. It is
-        `exebox`, a jail agy builds out of a user namespace, a network namespace with its own
-        loopback and a seccomp user-notify filter -- and it is a *terminal* sandbox, in its
-        own words: it holds the commands the agent runs and nothing else. Its own file tools
-        run in the CLI's process, outside it, and write wherever that process may: checked
-        against agy 1.2.12 on 2026-09-29, where a turn under `--sandbox` wrote a file in the
-        home directory with `write_to_file`. Nor does it start on a machine that restricts
-        unprivileged user namespaces, which is Ubuntu's default: its server dies bringing that
-        loopback up (`bringLoopbackUp: ioctl SIOCSIFFLAGS: operation not permitted`) and every
-        command the agent runs fails with it. The hosts a sandboxed command may reach and the
-        commands it may run outside are the desktop app's settings (`sandbox_allow_network`,
-        `sandbox_system_allowlist`), which the CLI takes no flag or file for.
-
-        What the fence cannot hold, agy is told instead: its web tools, which fetch at the far
-        end of its model API, are taken off an agent fenced off the network (:func:`_defined`).
-
-        Args:
-          fence: The fence this agent is held to.
-
-        Returns:
-          `fence` itself.
-        """
-        return fence
+        return super().virtual(skills, merges)
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> AntigravityCLISession:
         """Opens a new Antigravity conversation, in the directory it is given or in this one."""

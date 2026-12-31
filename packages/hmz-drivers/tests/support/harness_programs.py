@@ -44,6 +44,7 @@ class Kept:
       sessions: Its conversations, in that directory.
       copied: What of it is copied into a home and not linked.
       own: A variable that is told where the user's own still is.
+      flag: What names it on the command line, beside the user's own, where no variable does.
     """
 
     home: str
@@ -51,6 +52,7 @@ class Kept:
     sessions: str
     copied: tuple[str, ...] = ()
     own: str = ""
+    flag: str = ""
 
     def of_user(self, home: Path) -> Path:
         """The user's own directory of it, whose home is that unless the variable names one."""
@@ -62,6 +64,7 @@ class Kept:
 KEPT = {
     "switched": Kept(".switched", "SWITCHED_HOME", "sessions", ("config.json",)),
     "acp": Kept("", "", ""),
+    "agy": Kept(".gemini/antigravity-cli", "", "conversations", flag="--app_data_dir"),
     "claude": Kept(
         ".claude",
         "CLAUDE_CONFIG_DIR",
@@ -305,7 +308,12 @@ class Programs:
         works = self.at / "work" if (self.at / "work").is_dir() else self.at
         env |= {**account.get("env", {}), **asked.get("env", {})}
         if home := asked.get("home"):
-            env[self.keeps.variable] = str(self.homes[home]["at"])
+            at = self.homes[home]["at"]
+            if self.keeps.flag:
+                beside = os.path.relpath(at, self._user().parent)
+                argv = [argv[0], f"{self.keeps.flag}={beside}", *argv[1:]]
+            else:
+                env[self.keeps.variable] = str(at)
             if self.keeps.own:
                 env[self.keeps.own] = str(self._user())
         for name in asked.get("unset", []):
@@ -490,6 +498,10 @@ class Programs:
         if held["program"] is not None:
             return fault("Conflict", "its process was started")
         at = held["at"]
+        for one in asked.get("makes", []):
+            (self._user() / one).mkdir(parents=True, exist_ok=True)
+            if not (at / one).exists():
+                (at / one).symlink_to(self._user() / one)
         for one in asked.get("own", []):
             own = at / one["path"]
             if own.is_symlink():
@@ -502,6 +514,8 @@ class Programs:
             if one["back"]:
                 held["own"].append(one["path"])
         for one in asked.get("files", []):
+            # The home's own, whatever of the user's is linked there.
+            (at / one["path"]).unlink(missing_ok=True)
             (at / one["path"]).write_text(one["text"])
         return {}
 

@@ -16,13 +16,17 @@ from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.agents.hooks import UNTABLED
 
 if TYPE_CHECKING:
-    from hmz.harnessdrivers.engine import AgentBase, Permit
+    from hmz.coganchor.anchor import AnchorConfig
+    from hmz.drivers._internal.model.accounts import Provider
+    from hmz.harnessdrivers.engine import AgentBase, AgentConfig, Permit
 
 __all__ = [
+    "account_of",
     "in_mirror",
     "is_here",
     "is_mirrored",
     "is_online",
+    "is_there",
     "refuses_gate",
     "sign_in",
     "starts_in",
@@ -31,14 +35,43 @@ __all__ = [
 ]
 
 
-def is_here(agent: AgentBase) -> bool:
-    """Whether this machine runs its CLI, on work of this machine or in a mirror of another's."""
+def account_of(agent: AgentBase, config: AgentConfig) -> Provider | None:
+    """The account that an agent is to run as at a config, or None for one that names none."""
+    from hmz.coganchor import providers
+
+    return providers.find(agent.backend, config.provider) if config.provider else None
+
+
+def _anchored(agent: AgentBase, config: AgentConfig | None) -> AnchorConfig | None:
+    """Its anchor, or at a config not settled yet the one that says, which brings nothing up."""
+    return agent.anchor if config is None else getattr(config.machine, "anchor", None)
+
+
+def is_here(agent: AgentBase, config: AgentConfig | None = None) -> bool:
+    """Whether this machine runs its CLI, on work of this machine or in a mirror of another's.
+
+    Args:
+      agent: The agent.
+      config: What it is to run at, or None for what it runs at now.
+    """
     if agent.runs is not None:
         return agent.runs.where == "here"
     from hmz.coganchor.anchor import elsewhere
 
-    anchor = agent.anchor
+    anchor = _anchored(agent, config)
     return anchor is None or not (anchor.native or elsewhere(anchor))
+
+
+def is_there(agent: AgentBase, config: AgentConfig | None = None) -> bool:
+    """Whether the machine of the work runs its own CLI on it.
+
+    Args:
+      agent: The agent.
+      config: What it is to run at, or None for what it runs at now.
+    """
+    if agent.runs is not None:
+        return agent.runs.where == "there"
+    return (anchor := _anchored(agent, config)) is not None and anchor.native
 
 
 def is_mirrored(agent: AgentBase) -> bool:
@@ -56,21 +89,30 @@ def refuses_gate(agent: AgentBase) -> None:
         raise Unserved(UNTABLED)
 
 
-def is_online(agent: AgentBase) -> bool:
-    """Whether what holds its CLI leaves it the network, as nothing at all does."""
-    held = agent.config.fence if agent.permit is None else agent.permit
+def is_online(agent: AgentBase, config: AgentConfig | None = None) -> bool:
+    """Whether what holds its CLI leaves it the network, as nothing at all does.
+
+    Args:
+      agent: The agent.
+      config: What it is to run at, or None for what it runs at now.
+    """
+    held = (config or agent.config).fence if agent.permit is None else agent.permit
     return held is None or held.online
 
 
-def writes(agent: AgentBase) -> bool | None:
+def writes(agent: AgentBase, config: AgentConfig | None = None) -> bool | None:
     """Whether what holds its CLI lets anything be written, or None where nothing does.
 
     What tells a CLI whether to have its file-writing tools: one that may write nowhere has none
     of them, and one that may write somewhere has them all, held to where by its fence.
+
+    Args:
+      agent: The agent.
+      config: What it is to run at, or None for what it runs at now.
     """
     if agent.permit is not None:
         return _writes(agent.permit)
-    fence = agent.config.fence
+    fence = (config or agent.config).fence
     return None if fence is None else fence.writes
 
 

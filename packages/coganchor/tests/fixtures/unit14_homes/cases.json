@@ -131,8 +131,7 @@
       "variable": "",
       "default": ".gemini/antigravity-cli",
       "lodges": "skills",
-      "flag": "--app_data_dir",
-      "merges": [["agy:agents", null]]
+      "flag": "--app_data_dir"
     },
     "user": [
       {"path": "user/.gemini/antigravity-cli/agents/mine.md", "text": "the user's own\n"},
@@ -147,8 +146,7 @@
     "virtual": {
       "variable": "",
       "default": ".gemini/antigravity-cli",
-      "flag": "--app_data_dir",
-      "merges": [["agy:agents", null]]
+      "flag": "--app_data_dir"
     },
     "user": [],
     "session": []

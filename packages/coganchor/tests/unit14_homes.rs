@@ -644,20 +644,16 @@ fn what_a_driver_manages_is_merged_into_the_copies() {
 fn what_a_merge_made_its_own_is_never_written_back() {
     let tmp = tmp();
     let user = tmp.path.join("user");
-    write(
-        &user.join(".gemini/antigravity-cli/agents/mine.md"),
-        "the user's own\n",
-    );
+    write(&user.join(".codex/rules/mine.rules"), "the user's own\n");
     let spec = Virtual {
-        variable: s(""),
-        default: s(".gemini/antigravity-cli"),
-        flag: s("--app_data_dir"),
-        merges: vec![(s("agy:agents"), s("null"))],
+        variable: s("CODEX_HOME"),
+        default: s(".codex"),
+        merges: vec![(s("codex:rules"), s(r#"["hmz-git"]"#))],
         ..Virtual::default()
     };
 
     let home = built(&spec, &env(&user), &tmp.path);
-    let mut names: Vec<String> = fs::read_dir(home.dir().join("agents"))
+    let mut names: Vec<String> = fs::read_dir(home.dir().join("rules"))
         .expect("listed")
         .map(|one| {
             one.expect("an entry")
@@ -667,23 +663,15 @@ fn what_a_merge_made_its_own_is_never_written_back() {
         })
         .collect();
     names.sort();
-    assert_eq!(
-        names,
-        [
-            "hmz-offline.md",
-            "hmz-read-only-web.md",
-            "hmz-read-only.md",
-            "mine.md"
-        ]
-    );
-    assert!(!home.linked().iter().any(|one| one == "agents"));
+    assert_eq!(names, ["hmz.rules", "mine.rules"]);
+    assert!(!home.linked().iter().any(|one| one == "rules"));
     home.drop_home().expect("dropped");
 
-    let theirs: Vec<_> = fs::read_dir(user.join(".gemini/antigravity-cli/agents"))
+    let theirs: Vec<_> = fs::read_dir(user.join(".codex/rules"))
         .expect("listed")
         .map(|one| one.expect("an entry").file_name())
         .collect();
-    assert_eq!(theirs, ["mine.md"]);
+    assert_eq!(theirs, ["mine.rules"]);
 }
 
 #[test]

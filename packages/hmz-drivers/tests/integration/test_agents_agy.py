@@ -11,8 +11,9 @@ answering with what it said.
 
 from __future__ import annotations
 
-import tempfile
+import sys
 from dataclasses import replace
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 import pytest
@@ -34,9 +35,11 @@ from tests.support.doubles_agents import (
 )
 from tests.support.homes import setting
 
+from ..support.harness_programs import TOOLS
+from ..support.owner_here import Here, owning
+
 if TYPE_CHECKING:
     from pathlib import Path
-
 
 CONFIG = AntigravityCLIAgentConfig(model="gemini-stand-in", effort="high")
 
@@ -126,12 +129,26 @@ else:
 
 
 @pytest.fixture
-def agy(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
+def standin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Standins:
     held = standins(tmp_path, monkeypatch)
     held.install("agy", AGY)
     return held
 
 
+@pytest.fixture(params=["its owner", "itself"])
+def agy(
+    request: pytest.FixtureRequest,
+    standin: Standins,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> Standins:
+    """The CLI, started by the owner, or as in a copy of the driver's package by the engine."""
+    if request.param == "its owner":
+        owning(AntigravityCLIAgent, "agy", tmp_path, monkeypatch)
+    return standin
+
+
+@pytest.mark.parametrize("agy", ["itself"], indirect=True)
 def test_a_turn_runs_in_a_virtual_home_of_humanizes_agents_and_the_flows_skills(
     agy: Standins, tmp_path: Path
 ) -> None:
@@ -244,19 +261,29 @@ def test_a_hung_turn_is_ended_by_the_watchdog(
         AntigravityCLIAgent(CONFIG).new()("hang")
 
 
-def _plugins_sorted_last(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A workspace that sorts before the temporary directory the plugins are made in.
+def _given(at: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Has what an agent is given to load be there."""
 
-    agy runs commands in the first of its directories by name, and the suite's temporary
-    directory need not sort after the working directory (on a CI runner it is in the home's
-    `.cache`): so both are named here, as the test of the refusal names them the other way.
+    def given(_: AntigravityCLIAgent) -> Path:
+        return at
+
+    at.mkdir()
+    monkeypatch.setattr(AntigravityCLIAgent, "given", given)
+
+
+def _plugins_sorted_last(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A workspace that sorts before the directory the plugins are made in.
+
+    agy runs commands in the first of its directories by name, and the suite's machine
+    directory need not sort after the working directory: so both are named here, as the test
+    of the refusal names them the other way.
     """
     (tmp_path / "a").mkdir()
-    (tmp_path / "b").mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "b"))
+    _given(tmp_path / "b", monkeypatch)
     return tmp_path / "a"
 
 
+@pytest.mark.parametrize("agy", ["itself"], indirect=True)
 def test_a_tool_the_flow_offers_is_called_through_a_plugin_of_humanizes(
     agy: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -279,6 +306,7 @@ def test_a_tool_the_flow_offers_is_called_through_a_plugin_of_humanizes(
     assert first.pid != second.pid
 
 
+@pytest.mark.parametrize("agy", ["itself"], indirect=True)
 def test_a_fence_pinned_for_a_conversation_is_no_sandbox_asked_of_agy(
     agy: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -294,16 +322,146 @@ def test_a_fence_pinned_for_a_conversation_is_no_sandbox_asked_of_agy(
     assert all("--sandbox" not in call.argv for call in agy.calls())
 
 
+@pytest.mark.parametrize("afar", [False, True])
 def test_tools_carried_where_agy_would_run_its_commands_are_refused(
-    agy: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    agy: Standins, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, afar: bool
 ) -> None:
+    """Naming where it works, and no mirror of Humanize's own of work that is elsewhere."""
+    monkeypatch.setattr(AntigravityCLIAgent, "works_afar", afar)
     agent = AntigravityCLIAgent(CONFIG)
-    (tmp_path / "a").mkdir()
     (tmp_path / "b").mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "a"))
+    _given(tmp_path / "a", monkeypatch)
     session = agent.new(tmp_path / "b")
     session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
 
-    with pytest.raises(Unserved, match="first of its directories"):
+    with pytest.raises(Unserved, match="first of its directories") as refused:
         session("call secret")
+    assert ("the mirror of its work" in str(refused.value)) is afar
     assert agy.calls() == []
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_starts_it_with_an_agent_of_humanizes_in_its_home(
+    tmp_path: Path,
+) -> None:
+    here = Here(tmp_path, "agy")
+    theirs = tmp_path / "home/.gemini/antigravity-cli/agents"
+    theirs.mkdir(parents=True)
+    theirs.with_name("skills").mkdir()
+    (theirs / "mine.md").write_text("the user's own")
+    # One of an earlier Humanize's, which is neither run nor written to.
+    (theirs / "hmz-read-only.md").write_text("an old one")
+    agent = AntigravityCLIAgent(CONFIG)
+    agent.owned = here.session(rules=[("/", "read")])
+    session = agent.new()
+
+    assert session("home") == (
+        "agents/hmz-offline.md agents/hmz-read-only-web.md agents/hmz-read-only.md "
+        "agents/mine.md"
+    )
+
+    (started,) = here.of("process.start")
+    argv = started["argv"]
+    assert argv[argv.index("--agent") + 1] == "hmz-read-only"
+    assert "--dangerously-skip-permissions" in argv
+    assert not started.get("native")
+    (written,) = here.of("home.write")
+    assert written["own"] == [{"path": "agents", "back": False}]
+    session.close()
+    assert not list((tmp_path / "homes").iterdir())
+    assert {one.name: one.read_text() for one in theirs.iterdir()} == {
+        "mine.md": "the user's own",
+        "hmz-read-only.md": "an old one",
+    }
+
+
+@pytest.mark.usefixtures("standin")
+@pytest.mark.parametrize(
+    ("rules", "online", "web_search", "named"),
+    [
+        ([("/", "read")], True, True, "hmz-read-only-web"),
+        ([("/", "read")], False, True, "hmz-read-only"),
+        ([("/", "read"), ("/w", "write")], False, True, "hmz-offline"),
+        ([("/", "read"), ("/w", "write")], True, False, "hmz-offline"),
+        ([("/", "read"), ("/w", "write")], True, True, None),
+        ([], False, None, "hmz-offline"),
+        ([], True, None, None),
+    ],
+)
+def test_an_owner_has_it_started_as_what_its_permission_lets_it_reach(
+    tmp_path: Path,
+    rules: list[tuple[str, str]],
+    online: bool,
+    web_search: bool | None,
+    named: str | None,
+) -> None:
+    here = Here(tmp_path, "agy")
+    agent = AntigravityCLIAgent(replace(CONFIG, web_search=web_search))
+    held = here.session(rules=rules)
+    agent.owned = replace(held, permit=replace(held.permit, online=online))
+
+    assert agent.new()("hello") == "hello"
+
+    argv = here.of("process.start")[0]["argv"]
+    assert (argv[argv.index("--agent") + 1] if "--agent" in argv else None) == named
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_has_it_read_the_flows_tools_out_of_what_it_is_given(
+    tmp_path: Path,
+) -> None:
+    here = Here(tmp_path, "agy")
+    (tmp_path / "a").mkdir()
+    server = tmp_path / "tools.py"
+    server.write_text(TOOLS)
+    agent = AntigravityCLIAgent(CONFIG)
+    agent.owned = here.session(
+        rules=[("/", "read")],
+        cwd=str(tmp_path / "a"),
+        tools=(sys.executable, str(server), "secret"),
+    )
+    session = agent.new(tmp_path / "a")
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
+
+    assert session("call secret") == "{}"
+
+    argv = here.of("process.start")[0]["argv"]
+    added = [value for flag, value in pairwise(argv) if flag == "--add-dir"]
+    assert added == [str(tmp_path / "a"), str(tmp_path / "s1/given/~hmz.tools")]
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_starts_another_where_one_ended_between_two_turns(
+    tmp_path: Path,
+) -> None:
+    here = Here(tmp_path, "agy")
+    agent = AntigravityCLIAgent(CONFIG)
+    agent.owned = here.session()
+    session = agent.new()
+
+    assert session("one") == "one"
+    here.loses()
+    assert session("two") == "two"
+
+    first, second = (one["argv"] for one in here.of("process.start"))
+    assert "--conversation" not in first
+    assert second[second.index("--conversation") + 1] == session.id
+    session.close()
+    assert not list((tmp_path / "homes").iterdir())
+
+
+@pytest.mark.usefixtures("standin")
+def test_an_owner_that_runs_it_elsewhere_cannot_have_it_offered_the_flows_tools(
+    tmp_path: Path,
+) -> None:
+    here = Here(tmp_path, "agy")
+    agent = AntigravityCLIAgent(CONFIG)
+    agent.owned = here.session(where="there", given=None, unpacked=None)
+    session = agent.new()
+
+    assert session("hello") == "hello"
+    # Its own home there, which nothing but a flag of the target's would move.
+    assert not here.of("home.write")
+    session.offers([ReflectiveTool("secret", "Says the secret word.", lambda: "")])
+    with pytest.raises(NotImplementedError, match="on this machine"):
+        session("call secret")

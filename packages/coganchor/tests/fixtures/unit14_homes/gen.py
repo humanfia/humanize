@@ -28,7 +28,6 @@ HERE = Path(__file__).resolve().parent
 
 #: What makes the mergers the cases name, each as it is imported.
 for driver in (
-    "agy_driver.agy_agent",
     "codex_driver.agent",
     "mcode_driver.mcode_agent",
     "qwen_driver.qwen_agent",

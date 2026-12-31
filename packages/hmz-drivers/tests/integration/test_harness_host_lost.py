@@ -18,7 +18,7 @@ from tests.support.daemon.agents_helpers import MCODE
 from tests.support.doubles_agents import Standins, standins
 
 from ..support.harness_owner import BUILTIN, Owner
-from ..support.harness_programs import starting
+from ..support.harness_programs import standing_alone, starting
 from ..support.harness_talk import Talk, agent, opening, placement
 
 if TYPE_CHECKING:
@@ -29,7 +29,11 @@ AGY = r"""
 import time
 
 talk = flags.get("--conversation", "conv-agy")
-kept = pathlib.Path(os.environ["HOME"], ".gemini", "antigravity-cli", "conversations")
+data = "antigravity-cli"
+for one in argv:
+    if one.startswith("--app_data_dir="):
+        data = one.partition("=")[2]
+kept = pathlib.Path(os.environ["HOME"], ".gemini", data, "conversations")
 kept.mkdir(parents=True, exist_ok=True)
 for line in sys.stdin:
     said = json.loads(line)["message"]["content"]
@@ -37,7 +41,10 @@ for line in sys.stdin:
     if said == "hang":
         time.sleep(600)
     if said == "stop":  # why is in its journal alone
-        (kept.parent / "cli.log").write_text("HTTP 429 Too Many Requests\n")
+        said = kept.parent / "log" / "cli-stand-in.log"
+        said.parent.mkdir(exist_ok=True)
+        said.write_text("HTTP 429 Too Many Requests\n")
+        (kept.parent / "cli.log").symlink_to(pathlib.Path("log", said.name))
         sys.exit("Agent execution terminated due to error")
     with (kept / (talk + ".db")).open("a+") as log:
         log.write(said + "\n")
@@ -151,7 +158,7 @@ def test_a_harness_that_makes_no_copy_goes_on_only_in_the_lost_conversation_itse
 def test_what_a_cli_says_in_its_journal_alone_tells_the_fault(tmp_path: Path) -> None:
     of = agent(harness="agy", model="gemini-stand-in")
     sessions = str(tmp_path / "run")
-    with Owner(BUILTIN / "agy") as owner:
+    with starting(Owner(BUILTIN / "agy"), tmp_path) as owner:
         talk = Talk(owner, tmp_path / "project", agent=of, sessions=sessions)
         why = talk.start(prompt="stop").refused()
     assert (why.kind, why.data["fault"]) == ("HarnessThrottled", "throttled")
@@ -229,8 +236,9 @@ def test_a_lost_conversation_is_forked_and_moves_before_its_next_turn(
 def test_a_cli_ends_with_its_driver_process_and_is_held_between_turns(
     held: Standins, tmp_path: Path
 ) -> None:
+    """One whose driver started it itself: what an owner started is its owner's to end."""
     work = tmp_path / "project"
-    owner = Owner(BUILTIN / "agy")
+    owner = Owner(standing_alone("agy", tmp_path))
     talk = Talk(owner, work, agent=agent(harness="agy", model="gemini-stand-in"))
     talk.turn(prompt="one")
     talk.turn(prompt="two")

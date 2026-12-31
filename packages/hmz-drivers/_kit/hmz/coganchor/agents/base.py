@@ -628,6 +628,9 @@ class AgentBase(ABC):
     #: is refused it anywhere else.
     forgets_afar: ClassVar[bool] = True
 
+    #: What :attr:`owned` answers: nothing yet for an agent whose config is being checked.
+    _by_owner: Owned | None = None
+
     def __init__(self, config: AgentConfig, *, name: str | None = None) -> None:
         """Initializes an agent that has opened nothing yet.
 
@@ -775,7 +778,6 @@ class AgentBase(ABC):
         #: What takes that directory and the one its virtual homes are built in away: called
         #: as the agent is stopped, and by the collector for one merely let go of.
         self._sweeping: list[weakref.finalize[..., Any]] = []
-        self._by_owner: Owned | None = None
 
     @property
     def owned(self) -> Owned | None:

@@ -1,5 +1,7 @@
 """`agy_driver.agy_agent`: agy held open on stream-json, or one `--print`."""
 
+# pyright: reportPrivateUsage=false
+
 from __future__ import annotations
 
 import dataclasses
@@ -9,7 +11,6 @@ import math
 import os
 import pathlib
 import sys
-import tempfile
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -28,13 +29,11 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.fence import Fence
-from hmz.coganchor.homes import build
 from hmz.drivers._internal.model.accounts import Provider
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import fenceable
 from tests.support.coganchor.doubles_u5 import (
     afar,
-    carried,
     configured,
     heard,
     line,
@@ -43,6 +42,8 @@ from tests.support.coganchor.doubles_u5 import (
 )
 
 from ..support import client
+from ..support.harness_programs import fault
+from ..support.owner_here import Here
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -337,30 +338,45 @@ def test_what_it_may_reach_is_an_agent_of_humanize_written_into_its_virtual_home
 
 
 def test_a_harness_on_another_machine_has_humanize_s_agents_written_there(
+    tmp_path: Path,
+) -> None:
+    here = Here(tmp_path, "agy")
+    asked: list[dict[str, Any]] = []
+
+    def opens(said: dict[str, Any]) -> dict[str, Any]:
+        del said
+        return {"home": "h1", "at": None, "files": {}}
+
+    def writes(said: dict[str, Any]) -> dict[str, Any]:
+        asked.append(said)
+        return fault("HarnessUnrecoverable", "as far as this goes")
+
+    here.on |= {"home.open": opens, "home.write": writes, "home.close": lambda _: {}}
+    agent = _agent(web_search=False)
+    agent.owned = here.session(where="apart", given=None)
+
+    with pytest.raises(Exception, match="as far as this goes"):
+        _turn(agent.new(tmp_path))
+
+    assert asked[0]["own"] == [{"path": "agents", "back": False}]
+    assert sorted(one["path"] for one in asked[0]["files"]) == [
+        "agents/hmz-offline.md",
+        "agents/hmz-read-only-web.md",
+        "agents/hmz-read-only.md",
+    ]
+
+
+def test_a_copy_starts_none_on_another_machine_without_humanize_s_agents(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
+    """Nothing would hold it there: agy runs its default agent for one that it cannot find."""
     spawned = spawning(monkeypatch, answers=_answering(*_SAID))
-    agent = _agent(machine=afar(monkeypatch, tmp_path))
-    heard(agent)
+    agent = _agent(machine=afar(monkeypatch, tmp_path), web_search=False)
 
-    _turn(agent.new(tmp_path))
+    with pytest.raises(NotImplementedError, match="only an owner"):
+        _turn(agent.new(tmp_path))
 
-    told = carried(spawned[0])
-    assert told.flag == "--app_data_dir"
-    far = tmp_path / "far"
-    _card(far / ".gemini/antigravity-cli/agents/mine.md", "the user's own")
-    home = build(told, {"HOME": str(far)}, under=tmp_path)
-    assert home.argv[0].startswith("--app_data_dir=")
-    assert sorted(one.name for one in (home.at / "agents").iterdir()) == [
-        "hmz-offline.md",
-        "hmz-read-only-web.md",
-        "hmz-read-only.md",
-        "mine.md",
-    ]
-    home.drop()
-    assert [one.name for one in (far / ".gemini/antigravity-cli/agents").iterdir()] == [
-        "mine.md"
-    ]
+    assert not spawned
 
 
 def test_humanize_s_agents_hold_it_on_another_machine_whose_home_carries_them(
@@ -457,7 +473,7 @@ def test_the_plugin_carrying_the_flow_s_callbacks_is_let_through_its_fence(
     spawned = spawning(monkeypatch, answers=_answering(*_SAID))
     (tmp_path / "a").mkdir()
     (tmp_path / "t").mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "t"))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "t"))
     agent = _agent()
     heard(agent)
     session = agent.new(tmp_path / "a")
@@ -475,7 +491,7 @@ def test_the_plugin_carrying_the_flow_s_callbacks_is_let_through_its_fence(
     assert not fenced.allows(plugin, write=True)
     unplugged = _agent(fence=held).fenced()
     assert unplugged is not None
-    assert not unplugged.allows(plugin)  # nothing of the temporary directory otherwise
+    assert not unplugged.allows(plugin)  # nothing of another agent's
     session.close()
 
 
@@ -625,6 +641,59 @@ def test_settings_holding_every_command_for_review_refuse_a_fenced_agent_at_once
 
     assert str(admin) in str(refused.value)
     assert _agent().config.fence is None  # one nobody fenced runs at agy's own defaults
+
+
+def test_settings_refuse_an_agent_once_its_owner_says_what_holds_it(
+    admin: Path, tmp_path: Path
+) -> None:
+    controls = {"terminalCommandAutoExecutionPolicy": "REQUIRE_REVIEW"}
+    _administered(admin, adminControls=controls)
+    here = Here(tmp_path, "agy")
+    agent = _agent()  # which knows of nothing that holds it yet
+    agent.owned = here.session()
+
+    with pytest.raises(Unserved, match="REQUIRE_REVIEW"):
+        agent.reconfigure(agent.config)
+
+    # Those of the machine it runs on, which are not read here.
+    agent.owned = here.session(where="there", given=None, unpacked=None)
+    agent.reconfigure(agent.config)
+
+
+@pytest.mark.parametrize(
+    ("rules", "args", "where", "why"),
+    [
+        ([("/", "read")], (), "there", "natively"),
+        ([("/", "read")], ("--app_data_dir=other",), "here", "app_data_dir"),
+        ([("/", "read"), ("/w", "write")], (), "there", ""),
+        ([("/", "read"), ("/w", "write")], ("--app_data_dir=other",), "here", ""),
+    ],
+)
+def test_an_owner_is_refused_what_no_agent_of_humanize_s_would_hold(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    rules: list[tuple[str, str]],
+    args: tuple[str, ...],
+    where: str,
+    why: str,
+) -> None:
+    held = Provider("agy", "mine", way="login", args=args)
+
+    def find(cli: str, name: str) -> Provider:
+        del cli, name
+        return held
+
+    monkeypatch.setattr(providers, "find", find)
+    here = Here(tmp_path, "agy")
+    agent = _agent(provider="mine")
+    agent.owned = here.session(rules=rules, where=where)
+
+    if why:
+        with pytest.raises(Unserved, match=why):
+            agent.reconfigure(agent.config)
+    else:
+        agent.reconfigure(agent.config)
+        assert agent.new()._edits() is None  # noqa: SLF001 -- it runs in a home of its own
 
 
 @pytest.mark.parametrize(

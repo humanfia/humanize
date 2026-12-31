@@ -3161,6 +3161,10 @@ class SessionBase(ABC):
 
         skills, merges, edits = self._carrying(), self._merges(), self._edits()
         home = self._agent.homed(skills, merges, edits)
+        if home is None and edits is not None and (edits.files or edits.own):
+            raise NotImplementedError(
+                f"{self._agent.backend}: only an owner writes into a home on another machine"
+            )
         if home is not None and home.argv:
             # Named on the command line, for a CLI no variable moves: right after its name.
             argv = [*argv[:1], *home.argv, *argv[1:]]

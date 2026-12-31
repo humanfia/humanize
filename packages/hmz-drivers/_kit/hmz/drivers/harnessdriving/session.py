@@ -320,9 +320,11 @@ class Session:
 
         landing.crossed(self.agent, config.machine, cwd)
         engine = self.agent.builds(
-            config, prices=self._prices, env_vars=placement.harness.env_vars
+            config,
+            prices=self._prices,
+            env_vars=placement.harness.env_vars,
+            owned=owned,
         )
-        engine.owned = owned
         engine.loads(Loaded(name=name, at=at) for name, at in self._skills)
         engine.epic = self._epic
         engine.errors_to = self.printer
