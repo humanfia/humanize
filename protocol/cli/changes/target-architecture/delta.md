@@ -628,22 +628,6 @@ It is no command of `hmz` any more. `protocol/web/hmz-web.1.scd`, which unit 9 a
 
 ## ADDED Requirements
 
-### Requirement: REQ-CLI-020 Daemons through the SDK alone (unit 10)
-
-The CLI SHALL dial, start, provision and register daemons through the public members of `hmz.sdk` alone.
-
-<!-- The first scenario needs `hmz` to be one package: unit 16 applies it and unit 10 the rest. -->
-
-#### Scenario: Installed with the SDK alone (unit 16)
-- **GIVEN** a Python environment with `hmz`, `hmz-sdk` and what those need from elsewhere, no other package of Humanize, and a running daemon
-- **WHEN** `hmz run list` is executed
-- **THEN** it lists the epics of the workspace and exits with status `0`
-
-#### Scenario: An SDK that reaches nothing
-- **GIVEN** an `hmz.sdk` whose `Client.local` raises `OSError`, and a running daemon
-- **WHEN** `hmz run list` is executed
-- **THEN** it opens no connection to that daemon and exits with status `3`
-
 ### Requirement: REQ-CLI-021 Two commands that older callers use (unit 16)
 
 WHEN invoked as `hmz connector stdio` or `hmz serve`, the CLI SHALL become `hmz-connector stdio` or `hmz-daemon serve` of its version, as the same process and with the same arguments, but for `--no-color`, `-q`, `--quiet`, `-v` and `--verbose` of the first, which it drops.
@@ -738,6 +722,22 @@ The commands that `hmz` takes, and the options of each, SHALL be those that the 
 - **GIVEN** a flow `demo` that is installed
 - **WHEN** the user runs `hmz run start demo`
 - **THEN** an epic of `demo` starts, and its task is empty
+
+### Requirement: REQ-CLI-020 Daemons through the SDK alone (unit 16)
+
+The CLI SHALL dial, start, provision and register daemons through the public members of `hmz.sdk` alone.
+
+<!-- The first scenario alone is new: it needs `hmz` to be one package. -->
+
+#### Scenario: Installed with the SDK alone
+- **GIVEN** a Python environment with `hmz`, `hmz-sdk` and what those need from elsewhere, no other package of Humanize, and a running daemon
+- **WHEN** `hmz run list` is executed
+- **THEN** it lists the epics of the workspace and exits with status `0`
+
+#### Scenario: An SDK that reaches nothing
+- **GIVEN** an `hmz.sdk` whose `Client.local` raises `OSError`, and a running daemon
+- **WHEN** `hmz run list` is executed
+- **THEN** it opens no connection to that daemon and exits with status `3`
 
 ## REMOVED Requirements
 

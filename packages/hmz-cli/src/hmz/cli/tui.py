@@ -22,7 +22,7 @@ def _load_tui() -> ModuleType | None:
     try:
         return importlib.import_module(_TUI)
     except ModuleNotFoundError as missing:
-        from hmz.sdk.running import absent
+        from .version import absent
 
         if not absent(missing, _TUI):
             raise

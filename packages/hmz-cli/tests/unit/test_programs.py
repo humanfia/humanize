@@ -684,7 +684,7 @@ def test_a_command_fetches_the_daemon_before_it_starts_one(
         raise ConnectionRefusedError("no further than this")
 
     monkeypatch.setattr("hmz.sdk.client.Client.local", starts)
-    monkeypatch.setattr("hmz.cli._internal.reach.local.start", starts)
+    monkeypatch.setattr("hmz.sdk._internal.reach.local.start", starts)
     monkeypatch.setattr("time.sleep", mock.Mock())
     assert _ends(*argv) == 3
     assert there[-1]
@@ -708,7 +708,7 @@ def test_connector_stdio_fetches_the_daemon_it_bridges_to(
     assert released.url in said.err
     github.status = 200
     starts = mock.Mock(side_effect=OSError("no further than this"))
-    monkeypatch.setattr("hmz.cli._internal.reach.local.start", starts)
+    monkeypatch.setattr("hmz.sdk._internal.reach.local.start", starts)
     assert main(["connector", "stdio"]) == 1
     assert released.left() == [VERSION]
 
@@ -771,7 +771,7 @@ def test_nothing_is_fetched_where_a_daemon_runs(
     released: Released, github: GitHub, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One whose program has gone since is reached as ever."""
-    from hmz.cli._internal import where
+    from hmz.sdk._internal import where
 
     client = mock.MagicMock()
     client.call.return_value = {}
@@ -830,9 +830,9 @@ def test_a_daemon_met_by_p2p_has_the_connector_fetched(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """REQ-CLI-017."""
-    from hmz.cli._internal.reach.daemons import Daemons
+    from hmz.sdk import Hmz
 
-    Daemons().write("far", {"routes": routes})
+    Hmz().daemons.write("far", {"routes": routes})
     client = mock.MagicMock()
     client.call.return_value = {}
     named = mock.Mock(return_value=client)

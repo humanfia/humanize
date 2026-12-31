@@ -10,7 +10,7 @@ from importlib.metadata import version as pkg_version
 
 from .parsing import Parser
 
-__all__ = ["KNOWN_PACKAGES", "installed_packages", "version"]
+__all__ = ["KNOWN_PACKAGES", "absent", "installed_packages", "version"]
 
 #: Known optional extras and the distributions or importable modules that provide them.
 KNOWN_PACKAGES: tuple[str, ...] = (
@@ -22,6 +22,16 @@ KNOWN_PACKAGES: tuple[str, ...] = (
     "hmz-web",
     "hmz-drivers",
 )
+
+
+def absent(missing: ModuleNotFoundError, module: str) -> bool:
+    """Whether a module handed off to is not there to import: it, or a package above it.
+
+    One there whose own import fails is that failure, to be raised as it is.
+    """
+    return missing.name is not None and (
+        missing.name == module or module.startswith(f"{missing.name}.")
+    )
 
 
 def installed_packages() -> dict[str, str]:

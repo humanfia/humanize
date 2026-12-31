@@ -94,11 +94,11 @@ def dials(name: str, *, quiet: bool = False) -> None:
     Raises:
       Unfetched: If no other route leads to it, and the program could not be fetched.
     """
-    from ._internal.reach.daemons import Daemons
+    from hmz.sdk import Hmz
 
     if release() is None:
         return
-    kept = Daemons().find(name)
+    kept = Hmz().daemons.find(name)
     routes = [str(one) for one in kept["routes"]] if kept else []
     apart = [one for one in routes if one.partition(":")[0] == "p2p"]
     if not apart:

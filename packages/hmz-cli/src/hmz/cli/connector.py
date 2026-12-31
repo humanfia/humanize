@@ -10,8 +10,7 @@ import subprocess
 import sys
 from typing import Final
 
-from hmz.cli._internal.reach import connector as connector_bin
-from hmz.cli._internal.reach import daemon as daemon_bin
+from hmz.sdk import frontend
 
 from . import programs
 from .parsing import HELP, Parser, asks_help
@@ -59,7 +58,7 @@ def missing_connector(
     command: str, *, as_json: bool = False, why: programs.Unfetched | None = None
 ) -> int:
     """Reports a missing `hmz-connector`, and why it could not be fetched; returns exit code 4."""
-    msg = f"hmz-connector is not installed; {why or connector_bin.RELEASE_HINT}"
+    msg = f"hmz-connector is not installed; {why or frontend.CONNECTOR_HINT}"
     if as_json:
         print(
             json.dumps(
@@ -89,7 +88,7 @@ def _list(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     args = parser.parse_args(argv)
 
-    binary = connector_bin.found()
+    binary = frontend.connector()
     installed = binary is not None
     binary_str = str(binary) if binary is not None else None
     items = [
@@ -111,11 +110,9 @@ def _list(argv: list[str]) -> int:
 
 def _unstarted(*, quiet: bool) -> str | None:
     """Has this machine's controller run, started where none is; why it does not, or None."""
-    from hmz.cli._internal.reach import local
-
     try:
         programs.brings(quiet=quiet)
-        local.start()
+        frontend.start_daemon()
     except OSError as why:
         # One of an older Humanize is there, and what it answers is between it and the client.
         if why.errno != errno.EADDRINUSE:
@@ -174,7 +171,7 @@ def connector(argv: list[str]) -> int:
     if (
         any(one in HELP for one in _passed_on(rest))
         and programs.release() is not None
-        and connector_bin.found() is None
+        and frontend.connector() is None
     ):
         print(_HELP[kind], end="")
         return DONE
@@ -187,7 +184,7 @@ def connector(argv: list[str]) -> int:
 
     rest = _passed_on(rest)
     env = dict(os.environ)
-    if not env.get("HMZ_PYTHON") and (python := daemon_bin.python()) is not None:
+    if not env.get("HMZ_PYTHON") and (python := frontend.daemon_python()) is not None:
         env["HMZ_PYTHON_FOUND"] = python
     argv_exec = [str(binary), kind, *rest]
     try:

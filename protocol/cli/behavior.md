@@ -281,6 +281,15 @@ WHEN the CLI has fetched the programs of a release, the CLI SHALL remove those o
 - **WHEN** those of C are fetched
 - **THEN** those of A, B and C are there
 
+### Requirement: REQ-CLI-020 Daemons through the SDK alone
+
+The CLI SHALL dial, start, provision and register daemons through the public members of `hmz.sdk` alone.
+
+#### Scenario: An SDK that reaches nothing
+- **GIVEN** an `hmz.sdk` whose `Client.local` raises `OSError`, and a running daemon
+- **WHEN** `hmz run list` is executed
+- **THEN** it opens no connection to that daemon and exits with status `3`
+
 ### Requirement: REQ-CLI-025 Programs by their names
 
 WHEN the CLI has put the programs of its release on this machine, the CLI SHALL make `hmz-daemon` and `hmz-connector` in `${HOME}/.local/bin/` links to them, but leave whatever is there by that name and is no link into `${XDG_DATA_HOME}/hmz/programs/`.

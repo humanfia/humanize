@@ -485,16 +485,6 @@ def _entry_file(root: Path, module: str) -> Path | None:
     return None
 
 
-def absent(missing: ModuleNotFoundError, module: str) -> bool:
-    """Whether a module handed off to is not there to import: it, or a package above it.
-
-    One there whose own import fails is that failure, to be raised as it is.
-    """
-    return missing.name is not None and (
-        missing.name == module or module.startswith(f"{missing.name}.")
-    )
-
-
 def checked(
     workspace: str,
     flow: str | os.PathLike[str],

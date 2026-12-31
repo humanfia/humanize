@@ -50,7 +50,6 @@ __all__ = [
     "from_yaml",
     "locked",
     "machines_in",
-    "migrate_machines",
     "number",
     "read",
     "reading",
@@ -164,30 +163,6 @@ def machines_in(
                 normalized["auto"] = normalized.get("auto") is True
                 by_name[str(name)] = normalized
     return merged
-
-
-def migrate_machines(held: dict[str, Any]) -> dict[str, Any]:
-    """Move legacy `runtimes` entries into `machines` in place and remove `runtimes`.
-
-    Existing `machines.<driver>.<name>` entries take precedence over legacy `runtimes` entries.
-    """
-    legacy = held.pop(RUNTIMES, None)
-    if not isinstance(held.get(MACHINES), dict):
-        held[MACHINES] = {}
-    target = cast("dict[str, Any]", held[MACHINES])
-    if isinstance(legacy, dict):
-        for driver, table in cast("dict[Any, Any]", legacy).items():
-            if not isinstance(table, dict):
-                continue
-            driver_key = str(driver)
-            if not isinstance(target.get(driver_key), dict):
-                target[driver_key] = {}
-            dest = cast("dict[str, Any]", target[driver_key])
-            for name, entry in cast("dict[Any, Any]", table).items():
-                name_key = str(name)
-                if name_key not in dest and isinstance(entry, dict):
-                    dest[name_key] = dict(cast("dict[Any, Any]", entry))
-    return target
 
 
 class Switched(NamedTuple):
@@ -496,7 +471,7 @@ def _same(was: object, value: object) -> bool:
 
 
 @contextlib.contextmanager
-def locked(at: Path) -> Generator[bool]:
+def locked(at: Path) -> Generator[bool | None]:
     """Holds the lock every writer of the file takes, for as long as the block runs.
 
     Where it cannot be had the block runs anyway, which is a write that might meet another
@@ -506,7 +481,8 @@ def locked(at: Path) -> Generator[bool]:
     halfway through a write is holding it for as long as it is stopped.
 
     Yields:
-      Whether it is had.
+      True where it is had; False where another writer still holds it; None where there is none
+      to be had here.
     """
     import fcntl
 
@@ -520,11 +496,11 @@ def locked(at: Path) -> Generator[bool]:
             0o600,
         )
     except OSError:
-        yield False
+        yield None
         return
     try:
         waited = time.monotonic() + _PATIENCE
-        had = False
+        had: bool | None = None
         while True:
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -533,6 +509,7 @@ def locked(at: Path) -> Generator[bool]:
                 if time.monotonic() < waited:
                     time.sleep(0.01)
                     continue
+                had = False
             except OSError:
                 pass
             break

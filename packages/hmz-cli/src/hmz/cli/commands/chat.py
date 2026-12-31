@@ -184,7 +184,7 @@ def _draws(out: Out, shown: Shown, message: Mapping[str, Any]) -> None:
             str(message.get("agent")), message.get("session") or None, dict(message)
         )
     elif kind == "opened":
-        from hmz.sdk.running import Opened
+        from hmz.sdk.frontend import Opened
 
         shown.opened(
             str(message.get("role") or ""),

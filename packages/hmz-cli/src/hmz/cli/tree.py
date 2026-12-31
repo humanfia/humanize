@@ -6,7 +6,7 @@ fields of its `--json`, the entry `hmz help --json` gives an agent, and the skil
 add` installs are all read off the one declaration, so that none of them can say something the
 others do not.
 
-Every command here is a client of a daemon (:class:`hmz.sdk.client.Client`) and takes the
+Every command here is a client of a daemon (:class:`hmz.sdk.Client`) and takes the
 same three options: `--json` for one JSON document instead of text, `--target` for a daemon
 other than this machine's, and `--no-color`. It answers with the same exit statuses: 0 done,
 1 refused by the daemon, 2 a line that cannot be read, 3 a daemon that cannot be reached,
@@ -46,7 +46,7 @@ if TYPE_CHECKING:
     import argparse
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
-    from hmz.sdk.client import Client
+    from hmz.sdk import Client
 
 __all__ = [
     "DONE",
@@ -472,8 +472,7 @@ def reach(daemon: str) -> Client:
       OSError: If it cannot be reached.
       hmz.sdk.Refused: If nothing is kept under that name.
     """
-    from hmz.sdk import Refused
-    from hmz.sdk.client import Client
+    from hmz.sdk import Client, Refused
 
     if daemon in ("", "local"):
         return Client.local(kind="cli")

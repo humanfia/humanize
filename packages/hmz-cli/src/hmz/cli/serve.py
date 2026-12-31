@@ -12,8 +12,7 @@ import time
 from dataclasses import dataclass
 from typing import cast
 
-from hmz.cli._internal.reach import connector as connector_bin
-from hmz.cli._internal.reach import daemon as daemon_bin
+from hmz.sdk import frontend
 
 from . import programs
 from .connector import missing_connector
@@ -87,9 +86,7 @@ def _connector_kind(spec: str) -> str:
 def _configured_listeners() -> list[str]:
     """Reads configured listener specs from settings.toml, if any."""
     try:
-        from hmz.cli._internal import settings
-
-        loaded = settings.read()
+        loaded = frontend.read_settings() or {}
         listen = loaded.get("listen", ())
         return (
             [str(one) for one in cast("list[object]", listen)]
@@ -105,22 +102,18 @@ def recorded() -> tuple[int, str] | None:
 
     One given the pid of another before it started at another time.
     """
-    from hmz.cli._internal import where
-
-    said = where.held(where.at())
-    pid = said.get("pid")
-    return (pid, str(said.get("started", ""))) if isinstance(pid, int) else None
+    frontend.machine()
+    said = frontend.controller(dial=False)
+    return (said.pid, said.started) if said.running else None
 
 
 def _controller() -> tuple[int, str] | None:
     """The controller this machine runs, where one answers."""
-    from hmz.cli._internal import where
-
     found = recorded()
     if found is None:
         return None
     try:
-        where.connects(where.at(), 1.0).close()
+        frontend.knock()
     except OSError:
         return None
     return found
@@ -128,10 +121,8 @@ def _controller() -> tuple[int, str] | None:
 
 def _refuses() -> bool:
     """Whether nothing listens as this machine's controller, rather than being slow to."""
-    from hmz.cli._internal import where
-
     try:
-        where.connects(where.at(), 1.0).close()
+        frontend.knock()
     except (ConnectionRefusedError, FileNotFoundError):
         return True
     except OSError:
@@ -224,12 +215,10 @@ def serve(argv: list[str]) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="verbose output")
     args = parser.parse_args(argv)
 
-    from hmz.cli._internal.reach import routes
-
     explicit_specs: list[str] = []
     for spec in args.listen:
         try:
-            routes.listener(spec)
+            frontend.listener(spec)
         except ValueError as why:
             parser.error(f"argument --listen: {why}")
         if spec not in explicit_specs:
@@ -238,7 +227,7 @@ def serve(argv: list[str]) -> int:
     config_specs: list[str] = []
     for spec in _configured_listeners():
         try:
-            routes.listener(spec)
+            frontend.listener(spec)
         except ValueError:
             continue
         if spec not in (*explicit_specs, *config_specs):
@@ -267,7 +256,7 @@ def serve(argv: list[str]) -> int:
             print(
                 f"hmz serve: skipping configured listener {spec!r}: "
                 "`hmz-connector` binary is not installed "
-                f"({unfetched or connector_bin.RELEASE_HINT} {_SERVICE_HINT})",
+                f"({unfetched or frontend.CONNECTOR_HINT} {_SERVICE_HINT})",
                 file=sys.stderr,
             )
 
@@ -318,7 +307,7 @@ def serve(argv: list[str]) -> int:
     # A connector that starts a daemon hands it the Python it is told of. The daemon runs flows and
     # drivers on that one, which this is only where it has them.
     env = dict(os.environ)
-    if not env.get("HMZ_PYTHON") and (python := daemon_bin.python()) is not None:
+    if not env.get("HMZ_PYTHON") and (python := frontend.daemon_python()) is not None:
         env["HMZ_PYTHON_FOUND"] = python
 
     try:

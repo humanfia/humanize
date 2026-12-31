@@ -23,9 +23,8 @@ from unittest import mock
 
 import pytest
 
-import hmz.cli._internal.where as _hmz_where
+import hmz.sdk._internal.where as _hmz_where
 from hmz.cli import main, tree
-from hmz.cli._internal.rpc.pipe import SocketPipe
 from hmz.sdk import Refused
 
 if TYPE_CHECKING:
@@ -107,6 +106,15 @@ def test_bare_hmz_says_which_extras_are_installed(
         if one.startswith("Installed extras:")
     )
     assert said == f"Installed extras: {', '.join(extras) or 'none'}"
+
+
+def _machine(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    """This machine's directory, made as one of the test's own."""
+    run = tmp_path / "run"
+    (run / "hmz").mkdir(mode=0o700, parents=True)
+    run.chmod(0o700)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(run))
+    return run / "hmz"
 
 
 @pytest.fixture
@@ -370,12 +378,13 @@ def test_doctor_finds_the_coganchor_that_agents_are_run_with(
     monkeypatch.setattr("hmz.cli.version.pkg_version", installed)
 
     def said_of(name: str) -> str:
-        return version if name == "hmz-cli" else installed(name)
+        # Every package of a release is of its version, and the SDK's says which programs.
+        return version if name in ("hmz-cli", "hmz-sdk") else installed(name)
 
     monkeypatch.setattr(importlib.metadata, "version", said_of)
     monkeypatch.setattr(platform, "system", lambda: "Linux")
     monkeypatch.setattr(platform, "machine", lambda: "arm64")
-    monkeypatch.setattr("hmz.cli._internal.reach.coganchor._target", lambda: None)
+    monkeypatch.setattr("hmz.cli._internal.coganchor._target", lambda: None)
     other = tmp_path / "path" / "coganchor"
     other.parent.mkdir()
     other.write_text("#!/bin/sh\n")
@@ -595,8 +604,8 @@ def test_connector_list_and_dispatch(
     import subprocess
     from pathlib import Path
 
-    from hmz.cli._internal.reach import local
     from hmz.sdk._internal.reach import connector as connector_bin
+    from hmz.sdk._internal.reach import local
 
     monkeypatch.setattr(
         connector_bin, "found", lambda: Path("/usr/local/bin/hmz-connector")
@@ -618,6 +627,7 @@ def test_connector_list_and_dispatch(
     assert by_kind == {"p2p": True, "stdio": True, "tcp": True}
 
     started: list[int] = []
+
     monkeypatch.setattr(local, "start", lambda: started.append(len(called)))
     assert main(["connector", "stdio", "--route", "unix:"]) == 0
     assert called == [["/usr/local/bin/hmz-connector", "stdio", "--route", "unix:"]]
@@ -690,6 +700,28 @@ def test_connector_list_and_dispatch(
     assert main(["connector", "unknown"]) == 2
 
 
+def test_what_is_slow_to_say_hello_is_carried_to_all_the_same(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The client at the other end is the one to wait for it: `connector stdio` says nothing."""
+    from hmz.sdk._internal.reach import connector as connector_bin
+    from hmz.sdk._internal.reach import local
+
+    machine = _machine(monkeypatch, tmp_path)
+    (machine / _hmz_where.RECORD).write_text(json.dumps({"pid": os.getpid()}))
+    monkeypatch.setattr(connector_bin, "found", lambda: tmp_path / "hmz-connector")
+    carried = mock.Mock()
+    monkeypatch.setattr(os, "execve", carried)
+    # Were it to be said hello, there would be no answer to be had.
+    monkeypatch.setattr(local, "_PATIENCE", 0.5)
+    with socket.socket(socket.AF_UNIX) as listening:
+        with _hmz_where.reached(machine) as reaching:
+            listening.bind(reaching)
+        listening.listen()
+        assert main(["connector", "stdio"]) == 0
+    carried.assert_called_once()
+
+
 def test_ctl_run_status_stop_and_runners(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Any
 ) -> None:
@@ -716,8 +748,7 @@ def test_ctl_run_status_stop_and_runners(
 
     # Each of them exits 4 where hmz-daemon is absent.
     there = daemon_bin.found
-    for copy in ("hmz.cli", "hmz.sdk"):
-        monkeypatch.setattr(f"{copy}._internal.reach.daemon.found", lambda: None)
+    monkeypatch.setattr(daemon_bin, "found", lambda: None)
     for one in ("run", "status", "stop", "runners"):
         assert main(["ctl", one]) == 4
         said = capsys.readouterr()
@@ -738,11 +769,10 @@ def test_ctl_run_status_stop_and_runners(
         patch.setattr("hmz.cli.ctl._probed", lambda: {"running": False})
         assert main(["ctl", "runners", "-t", "far", "--json"]) == 1
         assert json.loads(capsys.readouterr().out)["error"]["code"] == 404
-    for copy in ("hmz.cli", "hmz.sdk"):
-        monkeypatch.setattr(f"{copy}._internal.reach.daemon.found", there)
+    monkeypatch.setattr(daemon_bin, "found", there)
 
     # ctl status reports not running with exit 3.
-    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path)
+    machine = _machine(monkeypatch, tmp_path)
 
     def _no_held(_at: object) -> dict[str, object]:
         return {}
@@ -751,7 +781,7 @@ def test_ctl_run_status_stop_and_runners(
     assert main(["ctl", "status", "--json"]) == 3
     status = json.loads(capsys.readouterr().out)
     assert status["running"] is False
-    assert status["socket"] == str(tmp_path / "daemon.sock")
+    assert status["socket"] == str(machine / "daemon.sock")
 
     # ctl stop refuses where none runs, and exits 3 for one there that does not answer.
     assert main(["ctl", "stop", "--json"]) == 1
@@ -804,7 +834,7 @@ def test_ctl_runners_says_why_the_controller_did_not_list_them(
     client.hosts.running.side_effect = fault
     monkeypatch.setattr("hmz.sdk.client.Client.local", mock.Mock(return_value=client))
     monkeypatch.setattr(
-        "hmz.cli._internal.reach.daemon.found", lambda: Path("/hmz-daemon")
+        "hmz.sdk._internal.reach.daemon.found", lambda: Path("/hmz-daemon")
     )
     assert main(["ctl", "runners", "--json"]) == status
     error = json.loads(capsys.readouterr().out)["error"]
@@ -845,12 +875,12 @@ def test_ctl_status_of_a_controller_that_ends_the_session_is_one_not_reached(
     state = {"running": True, "pid": 7, "socket": "/s", "ingress": "/i"}
     monkeypatch.setattr("hmz.cli.ctl._probed", lambda: state)
 
-    def dials(_route: str) -> SocketPipe:
+    def connects(_at: Path, _seconds: float) -> socket.socket:
         near, far = socket.socketpair()
         threading.Thread(target=_leaves_at, args=(method, far), daemon=True).start()
-        return SocketPipe(near, trusted=True)
+        return near
 
-    monkeypatch.setattr("hmz.cli._internal.reach.dial", dials)
+    monkeypatch.setattr(_hmz_where, "connects", connects)
     assert main(["ctl", "status", "--json"]) == 3
     assert json.loads(capsys.readouterr().out)["error"]["code"] == 503
     assert main(["ctl", "status"]) == 3
@@ -863,7 +893,7 @@ def test_what_the_system_refuses_ctl_stop_has_the_code_0(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     """hmz(1): the command itself refuses it, and no controller answered a code."""
-    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path)
+    _machine(monkeypatch, tmp_path)
     monkeypatch.setattr(
         _hmz_where, "held", mock.Mock(return_value={"pid": os.getpid()})
     )
@@ -937,8 +967,7 @@ def test_a_controller_that_accepts_nobody_any_more_is_not_one_that_is_not_runnin
     filled: str,
 ) -> None:
     """hmz-ctl(1): 3 where the "controller socket exists but did not respond in time"."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path)
+    monkeypatch.chdir(_machine(monkeypatch, tmp_path))
     pid = mock.Mock(return_value={"pid": os.getpid()})
     monkeypatch.setattr(_hmz_where, "held", pid)
     with contextlib.ExitStack[Any]() as waiting:
@@ -1068,9 +1097,8 @@ def test_the_daemon_serve_starts_is_told_of_a_python_that_runs_drivers(
         program.chmod(0o755)
     line = (
         "import sys; from pathlib import Path; from hmz.cli import main, serve; "
-        "from hmz.sdk._internal.reach import connector; "
-        "serve._GRACE = 0.5; "
-        f"connector.found = lambda: Path({str(connector)!r}); sys.exit(main())"
+        "from hmz.sdk import frontend; serve._GRACE = 0.5; "
+        f"frontend.connector = lambda: Path({str(connector)!r}); sys.exit(main())"
     )
     paths = [one for one in sys.path if not without or without not in Path(one).parts]
     (tmp_path / "run").mkdir(mode=0o700)
@@ -1682,7 +1710,7 @@ def _serve_beside(
     from hmz.sdk._internal.reach import connector as connector_bin
     from hmz.sdk._internal.reach import daemon as daemon_bin
 
-    monkeypatch.setattr(_hmz_where, "at", lambda: path / "daemon.sock")
+    _machine(monkeypatch, path)
     for module, script in ((daemon_bin, daemon), (connector_bin, connector)):
         program = path / module.BINARY
         program.write_text(f"#!/bin/sh\n{script}\n")
@@ -1852,12 +1880,12 @@ def test_a_controller_is_told_by_its_pid_and_when_it_started(
     """hmz-serve(1): one given the pid of the controller before it is another one."""
     from hmz.cli.serve import recorded
 
-    monkeypatch.setattr(_hmz_where, "at", lambda: tmp_path)
+    machine = _machine(monkeypatch, tmp_path)
     assert recorded() is None
     pid = os.getpid()
     for started in ("2026-01-01T00:00:00Z", "2026-01-01T00:00:09Z"):
         said = {"pid": pid, "started": started, "kind": "daemon", "protocol": 1}
-        (tmp_path / "daemon.json").write_text(json.dumps(said))
+        (machine / "daemon.json").write_text(json.dumps(said))
         assert recorded() == (pid, started)
 
 
@@ -1884,15 +1912,16 @@ def test_serve_tells_a_controller_that_is_gone_from_one_that_is_busy(
     from hmz.cli import serve
 
     monkeypatch.setattr(serve, "_LOOKS", 0.3)
+    # Short enough for a socket's name.
+    short = os.environ["XDG_RUNTIME_DIR"]
     _serve_beside(
         tmp_path,
         monkeypatch,
         daemon="trap 'exit 0' TERM; kill -TERM $PPID; while :; do sleep 0.05; done",
         connector="exit 0",
     )
-    # Short enough for a socket's name.
-    home = Path(os.environ["XDG_RUNTIME_DIR"])
-    monkeypatch.setattr(_hmz_where, "at", lambda: home)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", short)
+    home = _hmz_where.at()
     left = subprocess.Popen(["true"])
     os.waitid(os.P_PID, left.pid, os.WEXITED | os.WNOWAIT)
     said = {"pid": left.pid, "started": "2026-01-01T00:00:00Z"}

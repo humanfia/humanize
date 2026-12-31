@@ -24,7 +24,7 @@ def _page() -> ModuleType | None:
     try:
         return importlib.import_module(_PAGE)
     except ModuleNotFoundError as missing:
-        from hmz.sdk.running import absent
+        from .version import absent
 
         if not absent(missing, _PAGE):
             raise

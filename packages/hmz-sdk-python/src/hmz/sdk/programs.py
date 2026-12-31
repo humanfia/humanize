@@ -550,7 +550,10 @@ def _serviced() -> Iterator[Path]:
         import plistlib
         from xml.parsers.expat import ExpatError
 
-        at = Path.home() / "Library/LaunchAgents/ai.humanfia.hmz.daemon.plist"
+        from hmz.sdk import frontend
+
+        if (at := frontend.service_unit()) is None:
+            return
         try:
             job = plistlib.loads(at.read_bytes())
             words = [str(one) for one in job["ProgramArguments"]]

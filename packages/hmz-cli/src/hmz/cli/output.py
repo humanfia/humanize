@@ -42,7 +42,7 @@ if TYPE_CHECKING:
     from rich.console import Console, ConsoleOptions, RenderResult
     from rich.live import Live
 
-    from hmz.sdk.running import Opened
+    from hmz.sdk.frontend import Opened
 
 __all__ = [
     "Out",
@@ -54,6 +54,10 @@ __all__ = [
     "unreached",
 ]
 
+#: Every kind of token Humanize counts, in the order a reader is shown them: what went in, what
+#: came out, the two cache kinds, and the reasoning some backends count beside the output. A
+#: backend says the kinds it counts, and no other.
+_KINDS = ("input", "output", "cache_read", "cache_write", "reasoning")
 
 #: The bullet a thing an agent said is set on, and the star a turn is closed with. The same
 #: two the interface draws, since the two readings of one run should not look like two runs.
@@ -602,8 +606,6 @@ class Shown:
         Args:
           said: The turn's `result`, as recorded.
         """
-        from hmz.cli._internal.model.figures import KINDS
-
         spent: dict[str, float] = said["spent"]
         model, whose = str(said["model"]), str(said["agent"])
         if not spent:
@@ -620,7 +622,7 @@ class Shown:
             for kind in sorted(
                 spent,
                 key=lambda kind: (
-                    KINDS.index(kind) if kind in KINDS else len(KINDS),
+                    _KINDS.index(kind) if kind in _KINDS else len(_KINDS),
                     kind,
                 ),
             )
