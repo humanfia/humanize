@@ -232,8 +232,17 @@ pub(super) fn swept(mark: &str, given: &[Arc<Given>]) -> usize {
     found.len()
 }
 
+/// What an environment, as the system says one, has for a mark, "" for nothing.
+#[cfg(any(target_os = "linux", target_os = "macos", test))]
+fn value(environ: &[u8]) -> String {
+    let name = format!("{}=", super::MARK);
+    let mut held = environ.split(|one| *one == 0);
+    let value = held.find_map(|one| one.strip_prefix(name.as_bytes()));
+    String::from_utf8_lossy(value.unwrap_or_default()).into_owned()
+}
+
 /// What the environment a process was started with has for a mark, "" for nothing, or None where that
-/// is not to be told: one that is just becoming another program shows none. Only Linux says it.
+/// is not to be told: one that is just becoming another program shows none.
 #[cfg(target_os = "linux")]
 fn said(pid: i32) -> Option<String> {
     let held = match std::fs::read(format!("/proc/{pid}/environ")) {
@@ -245,13 +254,45 @@ fn said(pid: i32) -> Option<String> {
             return is_theirs.then(String::new);
         }
     };
-    let name = format!("{}=", super::MARK);
-    let mut held = held.split(|one| *one == 0);
-    let value = held.find_map(|one| one.strip_prefix(name.as_bytes()));
-    Some(String::from_utf8_lossy(value.unwrap_or_default()).into_owned())
+    Some(value(&held))
 }
 
-#[cfg(not(target_os = "linux"))]
+/// The same on a Mac, which shows none either of a program that comes with the system.
+#[cfg(target_os = "macos")]
+fn said(pid: i32) -> Option<String> {
+    let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut size: libc::size_t = 0;
+    let mut asks = |into: *mut libc::c_void, size: &mut libc::size_t| {
+        // SAFETY: at most `size` bytes are written to `into`, and none where that is null.
+        let got = unsafe {
+            let none = std::ptr::null_mut();
+            libc::sysctl(name.as_mut_ptr(), 3, into, size, none, 0)
+        };
+        (got == 0).then_some(())
+    };
+    asks(std::ptr::null_mut(), &mut size)?;
+    let mut held = vec![0_u8; size];
+    asks(held.as_mut_ptr().cast(), &mut size)?;
+    held.truncate(size);
+    let environ = after_arguments(&held).filter(|one| !one.is_empty())?;
+    Some(value(environ))
+}
+
+/// The environment in what a Mac says a process was started with: how many arguments it has, the
+/// path of its program, zeros up to the next multiple of 8, those arguments and the environment.
+#[cfg(any(target_os = "macos", test))]
+fn after_arguments(held: &[u8]) -> Option<&[u8]> {
+    let (count, held) = held.split_first_chunk::<4>()?;
+    let past = |held: &[u8]| Some(held.iter().position(|one| *one == 0)? + 1);
+    let mut held = &held[past(held)?..];
+    held = &held[held.iter().take_while(|one| **one == 0).count()..];
+    for _ in 0..i32::from_ne_bytes(*count) {
+        held = &held[past(held)?..];
+    }
+    Some(held)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn said(_: i32) -> Option<String> {
     Some(String::new())
 }
@@ -304,7 +345,7 @@ mod tests {
         }
     }
 
-    fn value() -> String {
+    fn new_value() -> String {
         let half = || hex::encode(uuid::Uuid::new_v4().as_bytes());
         format!("{}{}:/run/s", half(), half())
     }
@@ -330,7 +371,7 @@ mod tests {
     #[test]
     fn req_hrndrv_058_what_one_with_callbacks_left_behind_is_told_and_ended() {
         let marks = Marks::default();
-        let mut ran = Ran::new(&value(), "(setsid sleep 60 &)");
+        let mut ran = Ran::new(&new_value(), "(setsid sleep 60 &)");
         let mut tree = learnt(&ran, &marks);
         assert_eq!(lock(&marks).len(), 1);
         holds(&mut tree, 2);
@@ -347,12 +388,12 @@ mod tests {
     #[test]
     fn req_daemon_104_a_copy_of_the_value_does_not_make_a_process_of_another_its_own() {
         let marks = Marks::default();
-        let own = value();
+        let own = new_value();
         let first = Ran::new(&own, ":");
         let mut tree = learnt(&first, &marks);
         let copies = format!("HMZ_CALLBACK={own} sleep 60 & :");
         // Of another turn, and of nobody's.
-        let others = [Ran::new(&value(), &copies), Ran::new("", &copies)];
+        let others = [Ran::new(&new_value(), &copies), Ran::new("", &copies)];
         std::thread::sleep(Duration::from_millis(50));
         assert_eq!(tree.looks().len(), 1);
         let given = lock(&marks).clone();
@@ -367,7 +408,7 @@ mod tests {
     /// REQ-DAEMON-104: a program that says it has the value of another that runs is not believed.
     #[test]
     fn req_daemon_104_a_program_that_says_the_value_of_another_has_none() {
-        let own = value();
+        let own = new_value();
         let first = Ran::new(&own, ":");
         std::thread::sleep(Duration::from_millis(50));
         let liar = Ran::new(&own, ":");
@@ -389,5 +430,36 @@ mod tests {
             assert!(!tree.learns(&marks), "{odd}");
             assert_eq!(lock(&marks).len(), 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod said {
+    use super::*;
+
+    #[test]
+    fn what_a_mac_says_of_a_process_holds_its_environment() {
+        let said = |count: i32, rest: &[u8]| [&count.to_ne_bytes()[..], rest].concat();
+        let whole = said(
+            3,
+            b"/bin/sh\0\0\0\0\0sh\0-c\0A=1\0HMZ_CALLBACK=ab:/dev/null\0B=2\0",
+        );
+        let environ = after_arguments(&whole).unwrap();
+        assert_eq!(environ, b"HMZ_CALLBACK=ab:/dev/null\0B=2\0");
+        // An argument that looks like one is none, and of a program of the system's none is said.
+        assert_eq!(
+            after_arguments(&said(1, b"/bin/sh\0\0sh\0")),
+            Some(&b""[..])
+        );
+        for odd in [
+            &b""[..],
+            b"\0\0",
+            &said(2, b"/bin/sh\0sh\0"),
+            &said(1, b"sh"),
+        ] {
+            assert_eq!(after_arguments(odd), None, "{odd:?}");
+        }
+        assert_eq!(value(environ), "ab:/dev/null");
+        assert_eq!(value(b"B=2 "), "");
     }
 }

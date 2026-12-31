@@ -448,7 +448,12 @@ impl ControllerSession for FakeSession {
         if let Some(why) = failing.flatten() {
             return Err(why);
         }
-        self.carries(method, &params)
+        let answer = self.carries(method, &params);
+        let kept = lock(&self.far.keeping).get(method).cloned();
+        if let Some(kept) = kept {
+            kept.acquire().await.expect("never closed").forget();
+        }
+        answer
     }
 
     fn follow(&self, id: &str) -> mpsc::UnboundedReceiver<Told> {

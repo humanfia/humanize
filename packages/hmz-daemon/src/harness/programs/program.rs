@@ -12,8 +12,9 @@ use tokio::time::Instant;
 
 use super::attending::Attending;
 use super::tree::{Marks, Tree};
-use super::{Of, Tasks, broken};
+use super::{LEAVING, Of, Tasks, broken};
 use crate::coganchor::running::{Running, Status, Stream};
+use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::session::lock;
 use crate::wire::harness::{
@@ -96,7 +97,7 @@ impl Program {
     }
 
     /// Answers nothing of it more, and has copied all there is, as it has ended.
-    async fn leaves(&self) {
+    async fn lets_go(&self) {
         self.attending.ends().await;
         self.attended.send_replace(true);
     }
@@ -156,7 +157,7 @@ impl Program {
         }
         let _all = budget.acquire_many(UNACKNOWLEDGED as u32).await;
         let (code, signal) = ended(self.running.wait().await);
-        self.leaves().await;
+        self.lets_go().await;
         let exited = ProcessExitedParams {
             process: self.id.clone(),
             code,
@@ -214,7 +215,7 @@ impl Program {
             }
         }
         let (code, signal) = ended(self.running.wait().await);
-        self.leaves().await;
+        self.lets_go().await;
         let [out, err] = said.map(|one| STANDARD.encode(one));
         Ok(ProcessRunResult {
             code,
@@ -312,7 +313,7 @@ impl Program {
                 let how = me.ends().await;
                 me.stopped.send_replace(Some(how));
                 // Its driver may be gone, and nobody else see to that.
-                me.leaves().await;
+                me.lets_go().await;
             });
         }
         let mut stopped = self.stopped.subscribe();
@@ -323,6 +324,15 @@ impl Program {
             .expect("just waited for");
         let (code, signal) = ended(how.map_err(|why| ErrorKind::InternalError.fault(why))?);
         Ok(ProcessStopResult { code, signal })
+    }
+
+    /// Ends one that nobody asks of any more.
+    pub fn leaves(self: Arc<Self>) {
+        self.tasks.clone().runs(async move {
+            if let Err(why) = self.stops(LEAVING).await {
+                logs(format_args!("a program that was given up: {why}"));
+            }
+        });
     }
 
     async fn ends(&self) -> Result<Status, String> {
@@ -354,11 +364,11 @@ impl Program {
                 .looks(move |tree| {
                     let all = tree.looks();
                     for (one, _) in &all {
-                        let new = before.insert((one.pid, one.started));
+                        if before.insert((one.pid, one.started)) {
+                            tree.sends(one, libc::SIGTERM);
+                        }
                         if kills {
                             tree.sends(one, libc::SIGKILL);
-                        } else if new {
-                            tree.sends(one, libc::SIGTERM);
                         }
                     }
                     (all.len(), before)

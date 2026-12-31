@@ -32,7 +32,7 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
-use tokio::sync::{OnceCell, watch};
+use tokio::sync::{OnceCell, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::composing::install::Own;
@@ -75,6 +75,9 @@ const LONGEST: Duration = Duration::from_secs(10);
 /// How long a home is tried to be closed whose program has just ended, and between two tries.
 const CLOSING: Duration = Duration::from_secs(5);
 const AGAIN: Duration = Duration::from_millis(20);
+
+/// How long those being started, and those being ended, are waited for once the driver is gone.
+const STARTING: Duration = Duration::from_secs(30);
 
 /// Whether a method is one of these.
 pub(super) fn serves(method: &str) -> bool {
@@ -120,11 +123,26 @@ impl Tasks {
     }
 }
 
-/// A program that was started.
+/// A program just started, which is ended where nobody takes it.
 struct Begun {
-    program: Arc<Program>,
+    program: Option<Arc<Program>>,
     pid: Option<i32>,
     holder: Option<Holder>,
+}
+
+impl Begun {
+    fn taken(mut self) -> Arc<Program> {
+        self.program.take().expect("it is taken once")
+    }
+}
+
+impl Drop for Begun {
+    fn drop(&mut self) {
+        let runtime = tokio::runtime::Handle::try_current();
+        if let (Some(program), Ok(_)) = (self.program.take(), runtime) {
+            program.leaves();
+        }
+    }
 }
 
 /// The programs and the homes of one driver's process.
@@ -505,7 +523,7 @@ impl Programs {
         self.about.get_or_try_init(asks).await.cloned()
     }
 
-    /// Starts a program, which is ended where nobody takes it.
+    /// Starts a program.
     async fn begins(&self, asked: Asked, peer: &Peer) -> Result<Begun, Fault> {
         asked.checked()?;
         let of = match &asked.session_id {
@@ -516,11 +534,29 @@ impl Programs {
             Some(id) => Some(self.home(id, of.as_ref())?.uses(of.as_ref())?),
             None => None,
         };
+        let me = self.me.upgrade().ok_or_else(Fault::cancelled)?;
+        let (to, begun) = oneshot::channel();
+        let peer = peer.clone();
+        // To its end, whether or not whoever asked still waits: until then its home is in use.
+        self.tasks.runs(async move {
+            let _ = to.send(me.begun(asked, of, home, &peer).await);
+        });
+        let failed = |_| Err(ErrorKind::InternalError.fault("Starting the program failed."));
+        begun.await.unwrap_or_else(failed)
+    }
+
+    async fn begun(
+        &self,
+        asked: Asked,
+        of: Option<Of>,
+        home: Option<Use>,
+        peer: &Peer,
+    ) -> Result<Begun, Fault> {
         let calls = asked.callbacks != Some(false);
         let id = name();
         let mark = format!("{}{id}:/dev/null", self.mark);
         let marked = mark.clone();
-        let (taking, holding, home, attending) = match &of {
+        let (taking, holding, mut home, attending) = match &of {
             Some(of) => {
                 let (held, home) = self.holds(asked, of, home, marked).await?;
                 let mut taking = held.taking;
@@ -535,10 +571,17 @@ impl Programs {
             }
         };
         let is_here = self.here && of.as_ref().is_none_or(|one| one.composer.place.is_here());
-        let turn = Turn::start(self.session().await?, taking).await;
-        let turn = turn.map_err(|why| match &holding {
+        let session = self.session().await?;
+        if let Some(home) = &mut home {
+            home.is_made(true);
+        }
+        let turn = Turn::start(session, taking).await;
+        let turn = turn.map_err(|why| match (&home, &holding) {
+            (Some(_), _) if Kept::is_used(&why) && errno(&why).is_none() => {
+                ErrorKind::Conflict.fault(why.message)
+            }
             // Where what it was to be held by could not be put up after all.
-            Some(_) if errno(&why) == Some(libc::EPERM) => {
+            (_, Some(_)) if errno(&why) == Some(libc::EPERM) => {
                 ErrorKind::HarnessSandboxed.fault(why.message)
             }
             _ => unstarted(why),
@@ -546,25 +589,37 @@ impl Programs {
         if is_here && turn.pid.is_none() {
             // What it is started in could not be made, which is said in its place.
             let why = last_said(&turn.running).await;
+            blocks(move || {
+                if let Some(home) = &mut home {
+                    home.is_made(home.home().is_there());
+                }
+                Ok(())
+            })
+            .await?;
             return Err(ErrorKind::HarnessUnrecoverable.fault(why));
         }
         let holder = match (&holding, &of) {
-            (Some(holding), Some(of)) => holding.holder(&turn, of.composer.place).await?,
-            _ => None,
+            (Some(holding), Some(of)) => holding.holder(&turn, of.composer.place).await,
+            _ => Ok(None),
         };
+        if holder.is_err() {
+            // It runs, held by nothing.
+            let _ = turn.running.sends(libc::SIGKILL, true).await;
+        }
+        let holder = holder?;
         let (running, pid) = (turn.running, turn.pid);
         let tasks = self.tasks.clone();
         let marks = attending.answered.is_some().then(|| self.marks.clone());
         let tree = pid.map(|pid| Tree::new(pid, &mark));
         let program = Arc::new(Program::new((id, of), running, tree, tasks, attending));
         if let Some(home) = home {
-            home.is_of(&program);
+            home.goes_to(&program);
         }
         if let Some(marks) = marks {
             program.learns(marks).await;
         }
         Ok(Begun {
-            program,
+            program: Some(program),
             pid,
             holder,
         })
@@ -626,15 +681,16 @@ impl Programs {
         let asked = asked?;
         let input = asked.input != Some(false);
         let begun = self.begins(asked.into(), &call.peer).await?;
-        let program = begun.program;
+        let (pid, holder) = (begun.pid, begun.holder.clone());
+        let program = begun.taken();
         self.takes_in(&program).await?;
         if !input {
             program.types(Vec::new(), true, None);
         }
         let said = ProcessStartResult {
             process: program.id.clone(),
-            pid: begun.pid.map(Into::into),
-            holder: begun.holder,
+            pid: pid.map(Into::into),
+            holder,
         };
         Ok((said, program))
     }
@@ -650,11 +706,10 @@ impl Programs {
         let within = asked.timeout_ms.map(Duration::from_millis);
         self.room(call).await?;
         let begins = self.begins(asked.into(), &call.peer);
-        let begun = tokio::select! {
-            begun = begins => begun?,
+        let program = tokio::select! {
+            begun = begins => begun?.taken(),
             () = call.cancelled.cancelled() => return Err(Fault::cancelled()),
         };
-        let program = begun.program;
         // Known for its session to end it, and to nobody by its id.
         self.takes_in(&program).await?;
         let over = async {
@@ -834,7 +889,12 @@ impl Programs {
                 }
             }
             // Those being started, and those run to their end, which are given up by now.
-            me.tasks.end().await;
+            let ended = tokio::time::timeout(STARTING, me.tasks.end()).await;
+            if ended.is_err() {
+                logs(format_args!(
+                    "a program of a driver that is gone still starts"
+                ));
+            }
             let homes: Vec<_> = lock(&me.state).homes.drain().map(|one| one.1).collect();
             for home in homes {
                 let closed = tokio::time::timeout(LONGEST, me.closed(&home)).await;

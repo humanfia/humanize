@@ -140,11 +140,21 @@ impl Called {
     }
 }
 
-/// A call of the cog's about a turn, and who is told once it was answered.
-struct Order {
-    method: String,
-    params: Map<String, Value>,
-    done: Option<oneshot::Sender<()>>,
+/// What the cog is told of a turn.
+enum Order {
+    /// What its session sends: a method of the cog's and its params.
+    Said(String, Map<String, Value>),
+    /// Whether its session holds it, and who is told once the cog has answered that.
+    Held(bool, oneshot::Sender<()>),
+    /// Whether its session is behind in reading what it writes.
+    Behind(bool),
+}
+
+impl Order {
+    /// Whether it says that the turn is to wait, or no longer.
+    fn holds(&self) -> bool {
+        !matches!(self, Order::Said(..))
+    }
 }
 
 /// What a turn says to its session: nothing of its output, nor its end, while it is held.
@@ -236,23 +246,12 @@ struct Holding {
 }
 
 impl Turn {
-    /// Has the cog do `method` once it has done all it was asked before; nothing for a turn that
-    /// has ended.
-    fn order(
-        &self,
-        method: &str,
-        mut params: Map<String, Value>,
-        done: Option<oneshot::Sender<()>>,
-    ) {
-        if self.ended.load(Ordering::SeqCst) {
-            return;
+    /// Has the cog do this once it has done all it was asked before; nothing for a turn that has
+    /// ended.
+    fn order(&self, order: Order) {
+        if !self.ended.load(Ordering::SeqCst) {
+            let _ = self.orders.send(order);
         }
-        params.insert("turn".into(), Value::from(self.name.clone()));
-        let _ = self.orders.send(Order {
-            method: method.to_owned(),
-            params,
-            done,
-        });
     }
 
     /// Ends the turn at once. One the cog does not end in a while is given up on.
@@ -494,7 +493,7 @@ async fn begun(
     // of another machine says one of that machine's, which is said to nobody here.
     let here = again.as_ref().is_none_or(|a| a.harness.scheme == "local");
     let (orders, queued) = mpsc::unbounded_channel();
-    tokio::spawn(hand_on(Arc::clone(&node), queued));
+    tokio::spawn(hand_on(Arc::clone(&node), queued, turn.clone()));
     let ended = Arc::new(AtomicBool::new(false));
     let held = Arc::new(Turn {
         name: turn.clone(),
@@ -605,7 +604,7 @@ pub fn hold(session: &Session, p: &Params) -> Result<oneshot::Receiver<()>, Faul
     let turn = of(session, p)?;
     turn.outlet.hold(session, held);
     let (done, answered) = oneshot::channel();
-    turn.order("turn.hold", p.without(&["turn"]), Some(done));
+    turn.order(Order::Held(held, done));
     Ok(answered)
 }
 
@@ -637,7 +636,8 @@ pub fn control(session: &Session, p: &Params) -> Result<Value, Fault> {
         }
     }
     params.retain(|_, value| !value.is_null());
-    turn.order(&p.method.replacen("turns.", "turn.", 1), params, None);
+    let method = p.method.replacen("turns.", "turn.", 1);
+    turn.order(Order::Said(method, params));
     Ok(Value::Object(Map::new()))
 }
 
@@ -957,21 +957,61 @@ async fn start_cog(
     .await
 }
 
-/// Hands on what the session sends a turn, one call after another.
-async fn hand_on(cog: Arc<Node>, mut queued: mpsc::UnboundedReceiver<Order>) {
-    while let Some(order) = queued.recv().await {
-        let method = order.method;
-        if let Err(fault) = cog.call(&method, Value::Object(order.params)).await {
+/// Hands on what a turn is told, one call after another. It is held while its session says so, and
+/// while that is behind. That may change again and again before a distant cog has answered: of the
+/// changes waiting one behind another only the last is said, so that nothing else the turn is sent
+/// waits behind them all.
+async fn hand_on(cog: Arc<Node>, mut queued: mpsc::UnboundedReceiver<Order>, turn: String) {
+    let (mut held, mut behind) = (false, false);
+    let mut next = None;
+    loop {
+        let order = match next.take() {
+            Some(order) => order,
+            None => match queued.recv().await {
+                Some(order) => order,
+                None => return,
+            },
+        };
+        let mut done = Vec::new();
+        let (method, mut params) = match order {
+            Order::Said(method, params) => (method, params),
+            mut order => {
+                loop {
+                    match order {
+                        Order::Held(is, told) => {
+                            held = is;
+                            done.push(told);
+                        }
+                        Order::Behind(is) => behind = is,
+                        Order::Said(..) => {}
+                    }
+                    next = queued.try_recv().ok();
+                    match next.take_if(|next| next.holds()) {
+                        Some(another) => order = another,
+                        None => break,
+                    }
+                }
+                let held = Value::from(held || behind);
+                (
+                    "turn.hold".to_owned(),
+                    Map::from_iter([("held".into(), held)]),
+                )
+            }
+        };
+        params.insert("turn".into(), Value::from(turn.clone()));
+        if let Err(fault) = cog.call(&method, Value::Object(params)).await {
             tracing::debug!("cannot hand {method} on to the cog: {}", fault.message);
         }
-        if let Some(done) = order.done {
-            let _ = done.send(());
+        for told in done {
+            let _ = told.send(());
         }
     }
 }
 
 /// Sends the session what the cog says of its turn, as `turns.output`, `turns.fenced` and,
-/// last, `turns.exited`; then lets go of what the turn holds.
+/// last, `turns.exited`; then lets go of what the turn holds. A session closes over too much that
+/// waits for it: a turn that writes faster than its session reads is held meanwhile, and until all
+/// that had come of it by then has been sent on, as a command of an anchor's is.
 async fn relayed(
     session: Arc<Session>,
     turn: Arc<Turn>,
@@ -980,12 +1020,13 @@ async fn relayed(
     ended: Arc<AtomicBool>,
 ) {
     let mut exited = None;
+    let mut waits = false;
     loop {
-        let heard = tokio::select! {
-            heard = heard.recv() => heard,
+        let said = tokio::select! {
+            said = heard.recv() => said,
             () = turn.abandoned.notified() => None,
         };
-        let Some((method, params)) = heard else { break };
+        let Some((method, params)) = said else { break };
         let mut said = match params {
             Value::Object(said) => said,
             _ => Map::new(),
@@ -993,13 +1034,29 @@ async fn relayed(
         said.remove("turn");
         said.insert("sub".into(), Value::from(sub.clone()));
         match method.as_str() {
-            "turn.output" => turn.outlet.output(&session, Value::Object(said)),
+            "turn.output" => {
+                turn.outlet.output(&session, Value::Object(said));
+                if !waits && session.is_behind() {
+                    waits = true;
+                    turn.order(Order::Behind(true));
+                }
+            }
             "turn.fenced" => session.notify("turns.fenced", Value::Object(said)),
             "turn.exited" => {
                 exited = Some(said);
                 break;
             }
             _ => break,
+        }
+        if waits && (session.is_behind() || heard.is_empty()) {
+            tokio::select! {
+                () = session.catches_up() => {}
+                () = turn.abandoned.notified() => break,
+            }
+            if heard.is_empty() {
+                waits = false;
+                turn.order(Order::Behind(false));
+            }
         }
     }
     let said = exited.unwrap_or_else(|| {

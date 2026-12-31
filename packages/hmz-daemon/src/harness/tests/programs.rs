@@ -645,3 +645,72 @@ async fn req_hrndrv_053_a_home_is_built_of_what_was_said_of_it() {
     let refused = pair.asks("process.start", asked).await;
     assert_eq!(refused.unwrap_err(), "NotFound");
 }
+
+/// A home is used by a program whose start was given up until that is over, for it is started all
+/// the same: until then it is no other's.
+#[tokio::test]
+async fn a_home_is_free_only_once_a_start_given_up_is_over() {
+    for method in ["process.start", "process.run"] {
+        let pair = Pair::new(Some(true), Takes::AtOnce, echoes);
+        let opened = pair.asks("home.open", json!({"account": null})).await;
+        let home = opened.unwrap()["home"].clone();
+        let mut asked = program();
+        asked["home"] = home.clone();
+        let kept = pair.far.keeps("turns.start");
+        let mut given_up = pair.driver.request(method, asked.clone()).unwrap();
+        waited("its start", || pair.far.called("turns.start") == 1).await;
+        given_up.cancel();
+        let Err(CallError::Refused(why)) = given_up.wait().await else {
+            panic!("{method} goes on");
+        };
+        assert_eq!(why.kind(), "Cancelled");
+        let refused = pair.asks("process.start", asked.clone()).await;
+        assert_eq!(refused.unwrap_err(), "Conflict", "{method}");
+        assert_eq!(pair.far.called("turns.start"), 1);
+        kept.add_permits(2);
+        waited("its end", || pair.far.called("turns.signal") > 0).await;
+        while let Err(why) = pair.asks("process.start", asked.clone()).await {
+            assert_eq!(why, "Conflict", "{method}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(pair.far.called("turns.start"), 2);
+        assert!(lock(&pair.got).exited.is_empty(), "nobody had asked of it");
+    }
+}
+
+/// What the controller refuses as another turn is in the home is that home being in use.
+#[tokio::test]
+async fn a_home_the_controller_has_in_use_is_in_use() {
+    let pair = Pair::new(Some(true), Takes::AtOnce, echoes);
+    let opened = pair.asks("home.open", json!({"account": null})).await;
+    let mut asked = program();
+    asked["home"] = opened.unwrap()["home"].clone();
+    let why = crate::seam::Failure {
+        code: Some(409),
+        ..crate::seam::Failure::new("EnvError", "The turn turn-1 still runs.")
+    };
+    pair.far.fails("turns.start", why);
+    let refused = pair.asks("process.start", asked).await;
+    assert_eq!(refused.unwrap_err(), "Conflict");
+}
+
+/// One that is started just as its driver is gone is ended at once, and not only once its home
+/// cannot be closed for it.
+#[tokio::test]
+async fn one_started_as_its_driver_goes_is_ended() {
+    let pair = Pair::new(Some(true), Takes::AtOnce, echoes);
+    let opened = pair.asks("home.open", json!({"account": null})).await;
+    let mut asked = program();
+    asked["home"] = opened.unwrap()["home"].clone();
+    let kept = pair.far.keeps("turns.start");
+    let _started = pair.driver.request("process.start", asked).unwrap();
+    waited("its start", || pair.far.called("turns.start") == 1).await;
+    // Ahead of the calls it had made being given up.
+    pair.owning.closed();
+    kept.add_permits(1);
+    let mut over = pair.owning.over();
+    let over = over.wait_for(|over| *over);
+    let over = tokio::time::timeout(Duration::from_secs(4), over).await;
+    over.expect("it is kept by its home").unwrap();
+    assert_eq!(pair.far.called("turns.signal"), 1);
+}

@@ -24,7 +24,7 @@ use crate::wire::harness::{
     Access, Account, ErrorKind, HomeCopy, HomeOpenParams, HomeOwn, HomeWriteParams, Profile,
 };
 
-/// The longest file of a home that is answered of it.
+/// The most that is answered of the files of a home, all together.
 pub(super) const READ: u64 = 64 << 20;
 
 pub(super) type Environment = BTreeMap<String, String>;
@@ -73,25 +73,35 @@ enum User {
 }
 
 /// The use of a home by a program about to be started in it.
-pub(super) struct Use(Arc<Home>);
+pub(super) struct Use {
+    home: Arc<Home>,
+    /// Whether it may have been made by now, for this program or for one before.
+    made: bool,
+}
 
 impl Drop for Use {
     fn drop(&mut self) {
-        let mut state = lock(&self.0.state);
+        let mut state = lock(&self.home.state);
         if matches!(state.user, User::Starting) {
             state.user = User::Nobody;
+            state.built = self.made;
         }
     }
 }
 
 impl Use {
     pub fn home(&self) -> &Home {
-        &self.0
+        &self.home
+    }
+
+    /// Says whether the controller may have made it. Where it has not, more can be said of it.
+    pub fn is_made(&mut self, made: bool) {
+        self.made = made;
     }
 
     /// Has the home be the program's until that has ended.
-    pub fn is_of(self, program: &Arc<Program>) {
-        lock(&self.0.state).user = User::Program(program.clone());
+    pub fn goes_to(self, program: &Arc<Program>) {
+        lock(&self.home.state).user = User::Program(program.clone());
     }
 }
 
@@ -221,8 +231,8 @@ fn answered(at: PathBuf, profile: &Profile, account: Option<&Account>) -> PathBu
 }
 
 /// What a file holds, or None where there is none, it is no text or cannot be read, or is not to
-/// be, by where it leads.
-fn text(at: &Path, may: &dyn Fn(&Path) -> bool) -> Result<Option<String>, Fault> {
+/// be, by where it leads. One longer than `most` is refused.
+fn text(at: &Path, most: u64, may: &dyn Fn(&Path) -> bool) -> Result<Option<String>, Fault> {
     let Ok(Some((file, leads))) = opened(at) else {
         return Ok(None);
     };
@@ -230,11 +240,12 @@ fn text(at: &Path, may: &dyn Fn(&Path) -> bool) -> Result<Option<String>, Fault>
         return Ok(None);
     }
     let mut held = Vec::new();
-    if file.take(READ + 1).read_to_end(&mut held).is_err() {
+    if file.take(most + 1).read_to_end(&mut held).is_err() {
         return Ok(None);
     }
-    if held.len() as u64 > READ {
-        let why = format!("{} is longer than {READ} bytes", at.display());
+    if held.len() as u64 > most {
+        let at = at.display();
+        let why = format!("With {at}, more than {READ} bytes of the home are read at once.");
         return Err(ErrorKind::TooLarge.fault(why));
     }
     Ok(String::from_utf8(held).ok())
@@ -316,13 +327,19 @@ pub(super) fn read(
     let outside = profile.outside.iter().flatten();
     let outside: BTreeMap<_, _> = outside.filter(|_| !moved).cloned().collect();
     let mut files = BTreeMap::new();
+    let mut left = READ;
     for name in asked.reads.iter().flatten() {
+        if files.contains_key(name) {
+            continue;
+        }
         let at = match (outside.get(name), crate::places::home()) {
             (Some(there), Some(home)) => home.join(there),
             _ => real.join(name),
         };
         let at = answered(at, profile, account);
-        files.insert(name.clone(), text(&at, &|_| true)?);
+        let held = text(&at, left, &|_| true)?;
+        left -= held.as_ref().map_or(0, |held| held.len() as u64);
+        files.insert(name.clone(), held);
     }
     Ok(files)
 }
@@ -348,16 +365,21 @@ pub(super) fn read_for(
         is_own.is_ok() && reads(sees.as_ref(), leads)
     };
     let mut files = BTreeMap::new();
+    let mut left = READ;
     for name in asked.reads.iter().flatten() {
+        if files.contains_key(name) {
+            continue;
+        }
         let at = match (outside.get(name), &home) {
             (Some(there), Some(home)) => home.join(there),
             _ => own.join(name),
         };
         // By the name the CLI has for it as well, where the account's own is in its place.
         let found = match reads(sees.as_ref(), &real(&at)) {
-            true => text(&answered(at, profile, composer.account.as_ref()), &may)?,
+            true => text(&answered(at, profile, composer.account.as_ref()), left, &may)?,
             false => None,
         };
+        left -= found.as_ref().map_or(0, |held| held.len() as u64);
         files.insert(name.clone(), found);
     }
     Ok(files)
@@ -407,8 +429,16 @@ impl Home {
         let mut state = lock(&self.state);
         state.frees()?;
         state.user = User::Starting;
+        let made = state.built;
         drop(state);
-        Ok(Use(self.clone()))
+        let home = self.clone();
+        Ok(Use { home, made })
+    }
+
+    /// Whether something of it is there: where the controller could not make it, nothing is.
+    pub fn is_there(&self) -> bool {
+        let held = self.at.as_ref().map(std::fs::read_dir);
+        held.is_some_and(|held| held.is_ok_and(|mut held| held.next().is_some()))
     }
 
     /// Has it be used by none any more, as it is being closed.
