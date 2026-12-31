@@ -39,7 +39,7 @@ use crate::cli::FenceArgs;
 use crate::exit;
 use crate::fence::policy::{PTMX, PTS, spelled};
 use crate::fence::proxy::Proxy;
-use crate::fence::seat::{Ended, Seat, Started};
+use crate::fence::seat::{self, Ended, Seat, Started};
 use crate::fence::{Backend, Fence, Prepared, Sandbox, Terminals};
 
 /// The variables every common HTTP client reads its proxy from, in both spellings.
@@ -98,7 +98,8 @@ pub fn main(args: FenceArgs) -> i32 {
         // SAFETY: before this mode starts any thread, as this process's first acts do.
         unsafe { std::env::set_var("PATH", path) };
     }
-    let _held = (given.clone()).map(|(env, cwd)| crate::fence::seat::hold_beside(env, cwd));
+    let _held = (given.clone())
+        .map(|(env, cwd)| seat::hold_beside(Some(env), Some(cwd), seat::Beside::Own));
     let (env, cwd) = given.unzip();
     // A node alone hands both over.
     let worker = env.is_some() && args.callback.is_some();

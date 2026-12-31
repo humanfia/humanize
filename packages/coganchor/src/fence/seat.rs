@@ -288,31 +288,79 @@ fn send(group: i32, pid: i32, signal: i32) {
     }
 }
 
+/// Variables, each by its name.
+pub type Env = Vec<(OsString, OsString)>;
+
+/// An environment that names places of the same user's beside the one held for a thread.
+#[derive(Clone)]
+pub enum Beside {
+    /// This process's own.
+    Own,
+    /// What of its starter's this process was told, its own being its program's ([`naming`]).
+    Told(Env),
+}
+
+impl Beside {
+    /// A variable of it.
+    pub(crate) fn var_os(&self, name: &str) -> Option<OsString> {
+        match self {
+            Self::Own => std::env::var_os(name),
+            Self::Told(env) => {
+                let mut env = env.iter();
+                env.find(|(one, _)| one == name).map(|one| one.1.clone())
+            }
+        }
+    }
+}
+
 /// The environment and working directory held for this thread, while a turn is set up on it, and
-/// whether this process's own environment counts beside that one ([`hold_beside`]).
-type Held = (Option<Vec<(OsString, OsString)>>, Option<PathBuf>, bool);
+/// what else counts beside that environment ([`hold_beside`]).
+type Held = (Option<Env>, Option<PathBuf>, Option<Beside>);
 
 thread_local! {
-    static HELD: RefCell<Held> = const { RefCell::new((None, None, false)) };
+    static HELD: RefCell<Held> = const { RefCell::new((None, None, None)) };
 }
 
 /// Holds `env` and `cwd`, where given, as this thread's environment and working directory for
 /// [`var_os`], [`vars_os`] and [`current_dir`], until what this returns is dropped.
-pub fn hold(env: Option<Vec<(OsString, OsString)>>, cwd: Option<PathBuf>) -> Holding {
-    let was = HELD.with(|held| held.replace((env, cwd, false)));
+pub fn hold(env: Option<Env>, cwd: Option<PathBuf>) -> Holding {
+    let was = HELD.with(|held| held.replace((env, cwd, None)));
     Holding(Some(was))
 }
 
-/// [`hold`], for a process whose own environment names places of the same user's too, as a node's
-/// does beside a worker's: what a fence keeps its program out of is by both ([`beside`]).
-pub fn hold_beside(env: Vec<(OsString, OsString)>, cwd: PathBuf) -> Holding {
-    let was = HELD.with(|held| held.replace((Some(env), Some(cwd), true)));
+/// [`hold`], where another environment names places of the same user's too, as a controller's or
+/// a node's does beside that of what it starts: what a fence keeps its program out of is by both
+/// ([`beside`]), whatever the program's own says.
+pub fn hold_beside(env: Option<Env>, cwd: Option<PathBuf>, beside: Beside) -> Holding {
+    let was = HELD.with(|held| held.replace((env, cwd, Some(beside))));
     Holding(Some(was))
 }
 
-/// Whether what is held for this thread is held beside this process's own ([`hold_beside`]).
-pub(crate) fn beside() -> bool {
-    HELD.with(|held| held.borrow().2)
+/// What is held beside the environment held for this thread ([`hold_beside`]).
+pub(crate) fn beside() -> Option<Beside> {
+    HELD.with(|held| held.borrow().2.clone())
+}
+
+/// The variables that name where a user's stores are.
+const NAMING: [&str; 10] = [
+    "HOME",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_RUNTIME_DIR",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "HUMANIZE_HOME",
+];
+
+/// What of this process's environment names where a user's stores are: what a helper that is
+/// handed its program's ([`hand`]) is started with, to keep the program out of both.
+pub fn naming() -> Env {
+    let all = NAMING.iter();
+    all.filter_map(|name| Some(((*name).into(), std::env::var_os(name)?)))
+        .collect()
 }
 
 /// An environment and working directory held for this thread.

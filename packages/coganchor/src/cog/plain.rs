@@ -28,7 +28,8 @@
 //!
 //! `cog --plain` stands for its program with this process's own environment and directory, or
 //! with those a pipe hands it (`--seat`), which is how `procs.run` starts it: from `/` and with
-//! no environment, the cog taking what it reads of its own from the handed one ([`owned`]).
+//! no environment but what names the stores of whoever starts it ([`seat::naming`]), the cog
+//! taking what it reads of its own from the handed one ([`owned`]).
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -36,7 +37,7 @@ use std::path::PathBuf;
 use crate::cli::{CogArgs, CogMode};
 use crate::cog::homes::{Answers, Homeless, Lodgings, Virtual};
 use crate::exit;
-use crate::fence::seat::{Ended, Seat};
+use crate::fence::seat::{self, Ended, Seat};
 use crate::fence::{Fence, Sandbox};
 
 /// What a plain cog reads of its own environment rather than of its program's: where it makes
@@ -237,9 +238,16 @@ pub fn main(mode: &CogMode) -> i32 {
     // The program's environment and directory, where a pipe hands them over: what the cog
     // reads of an environment and a directory while it sets the program up is then the
     // program's, as a turn's is.
-    let seat = match mode.seat.map(crate::fence::seat::handed).transpose() {
+    let told = seat::naming();
+    let is_handed = mode.seat.is_some();
+    let seat = match mode.seat.map(seat::handed).transpose() {
         Ok(handed) => handed.map_or_else(Seat::own, |(env, cwd)| {
             let cwd = physical(cwd);
+            for (name, _) in &told {
+                // Said for what the fence keeps out alone.
+                // SAFETY: as below.
+                unsafe { std::env::remove_var(name) };
+            }
             // What the cog reads of its own environment -- the `PATH` it looks the program and
             // `bwrap` up on, where it makes its scratch -- is then the program's too.
             for (name, value) in owned(&env) {
@@ -262,7 +270,12 @@ pub fn main(mode: &CogMode) -> i32 {
             return exit::FAILED;
         }
     };
-    let _held = crate::fence::seat::hold(seat.env.clone(), seat.cwd.clone());
+    let beside = if is_handed {
+        seat::Beside::Told(told)
+    } else {
+        seat::Beside::Own
+    };
+    let _held = seat::hold_beside(seat.env.clone(), seat.cwd.clone(), beside);
     let args = match args_of(mode) {
         Ok(args) => args,
         Err(why) => {

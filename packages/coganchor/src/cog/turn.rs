@@ -30,7 +30,7 @@ use crate::cli::CogArgs;
 use crate::client::{Edge, RemoteClient};
 use crate::cog::config::{AnchorConfig, Refusal as Unsettled};
 use crate::cog::drive::Signals;
-use crate::fence::seat::{Ended, Seat, Started};
+use crate::fence::seat::{self, Ended, Seat, Started};
 use crate::node::control::{Context, Notify, Ops, Refusal, refuse};
 use crate::node::edges::{BoxFuture, Delivered, Scopes, Side, is_edge_name};
 use crate::node::queue::Queue;
@@ -575,7 +575,8 @@ impl CogOps {
         };
         let window = winsize(params)?;
         // What the options are read against: the turn's environment and directory.
-        let _held = crate::fence::seat::hold(env.clone(), cwd.as_ref().map(PathBuf::from));
+        let at = cwd.as_ref().map(PathBuf::from);
+        let _held = seat::hold_beside(env.clone(), at, seat::Beside::Own);
         let mut args = crate::cog::options::of(METHOD, &options, &argv)
             .map_err(|said| refuse(-32602, said))?;
         if let Some(cwd) = &cwd
@@ -819,7 +820,8 @@ impl CogOps {
         let spawned = std::thread::Builder::new()
             .name("turn".into())
             .spawn(move || {
-                let _held = crate::fence::seat::hold(seat.env.clone(), seat.cwd.clone());
+                let own = seat::Beside::Own;
+                let _held = seat::hold_beside(seat.env.clone(), seat.cwd.clone(), own);
                 let ended = if held.started.is_ended() {
                     // Ended before it could start: never started.
                     Ended::Signal(libc::SIGKILL)

@@ -1214,7 +1214,8 @@ fn not_started(line: &[OsString], error: &std::io::Error) -> Fault {
 }
 
 /// A plain cog's command for `argv`, `cog` its command line up to the program: the cog
-/// started from `/` ([`crate::fence::seat::rooted`]) with no environment, and handed the
+/// started from `/` ([`crate::fence::seat::rooted`]) with no environment but what names the
+/// stores its fence keeps out ([`crate::fence::seat::naming`]), and handed the
 /// program's whole environment -- the call's `env`, or the controller's -- and its directory
 /// `cwd` on a pipe of its own (`--seat`), that end the cog's alone; the cog takes what it reads
 /// of its own environment from that (`crate::cog::plain`). The cog runs outside every fence, and
@@ -1248,6 +1249,7 @@ fn seated(
         .args(&line[1..])
         .kill_on_drop(false)
         .env_clear()
+        .envs(seat::naming())
         .current_dir(&cwd);
     // SAFETY: chdir and fcntl are async-signal-safe, on a literal path and a descriptor this
     // process holds open until the cog is started.
