@@ -2397,13 +2397,18 @@ class AgentBase(ABC):
         spec = self.virtual(skills, merges)
         if spec is None:
             return None
-        if (at := self.keeps) is not None and self._linking():
+        # A supervisor redirects the CLI's session paths, but not the process
+        # repairing its recorded paths before startup and after shutdown. Link
+        # those into the same run so that both see the same database and files.
+        if (at := self.keeps) is not None and (
+            self._linking() or (spec.records and self._keeping())
+        ):
             from dataclasses import replace
 
             from hmz.coganchor.backends import named
 
             profile = named(self.backend)
-            assert profile is not None  # noqa: S101 -- `_linking` has checked
+            assert profile is not None  # noqa: S101 -- `_keeping` has checked
             # Settled from here on, as a supervised turn settles it: see `_keeping_swaps`.
             self._keeps, self._said, self._settled = at, True, True
             spec = replace(spec, keeps=os.path.abspath(at / profile.name))  # noqa: PTH100
