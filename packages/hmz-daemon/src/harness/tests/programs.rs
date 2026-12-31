@@ -20,7 +20,7 @@ const MOST: usize = 1_048_576;
 
 /// How a driver acknowledges what it is sent.
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Takes {
+pub(in crate::harness) enum Takes {
     AtOnce,
     /// Each after so many milliseconds of its own.
     Late(u64),
@@ -31,7 +31,7 @@ pub(super) enum Takes {
 }
 
 #[derive(Default)]
-pub(super) struct Got {
+pub(in crate::harness) struct Got {
     pub out: [Vec<u8>; 2],
     /// What was sent and not acknowledged, now and at the most.
     open: usize,
@@ -105,6 +105,19 @@ impl Serve for Driver {
                 call.answer(json!({}));
             }
             "driver.info" => call.answer(info(&self.also)),
+            // By what was found of the CLI, as its driver was recorded to say.
+            "mirror.programs" => {
+                let mut beside = self.also["beside"].as_array().into_iter().flatten();
+                let of = beside.find(|one| {
+                    ["program", "shebang"]
+                        .iter()
+                        .all(|name| one[name] == call.params[*name])
+                });
+                match of {
+                    Some(of) => call.answer(json!({"programs": of["programs"]})),
+                    None => call.fail(Fault::of(404, "NotFound", "Which program is that?")),
+                }
+            }
             method => panic!("nobody asks a driver {method} here"),
         }
     }
@@ -120,13 +133,17 @@ fn info(also: &Value) -> Value {
         "install": null, "traces": false, "skills": false,
     });
     for (name, one) in also.as_object().unwrap() {
-        info["profile"][name] = one.clone();
+        match name.as_str() {
+            "beside" => {}
+            "mirror" => info["mirror"] = one.clone(),
+            name => info["profile"][name] = one.clone(),
+        }
     }
     info
 }
 
 /// A driver, and its owner, which starts programs by the double where it said that it does.
-pub(super) struct Pair {
+pub(in crate::harness) struct Pair {
     driver: Peer,
     owner: Peer,
     pub owning: Arc<Owning>,

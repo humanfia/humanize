@@ -27,11 +27,6 @@
     "why": "The controller sets the variables of a home it builds."
   },
   {
-    "of": "cog.home",
-    "without": ["*"],
-    "why": "What a home is made of is the driver's to ask for by home.open, call by call."
-  },
-  {
     "of": "set",
     "without": ["GROK_FOLDER_TRUST=0"],
     "drivers": ["grok"],
@@ -52,24 +47,106 @@
     "why": "Narrower: held to reading as under every other permission. The engine left it off where its fence held nothing on this machine, though the other machine draws the rules anew and may hold them."
   },
   {
-    "of": "cog.local-path",
-    "with": ["{root}/home/*"],
-    "places": ["mirror"],
-    "why": "The state directories that the driver of the CLI names, said as that. coganchor takes the same ones from a table of its own by the name of the CLI, which is to go."
-  },
-  {
-    "of": "cog.local-exec",
-    "with": ["{root}/home/*", "{root}/bin/node", "{root}/node/bin/node"],
-    "drivers": ["claude", "codex", "cursor-agent", "grok", "mimo", "omp"],
-    "places": ["mirror"],
-    "why": "The programs that the driver of the CLI names as the CLI's own, for the same reason."
-  },
-  {
     "of": "cog.bring",
     "without": ["GROK_HOME/agent-host/sessions/{ident}=*"],
     "with": ["GROK_HOME/agent-host/sessions={root}/epic/sessions/grok"],
     "drivers": ["grok"],
     "places": ["there"],
     "why": "No wider fence: what is copied here once the CLI ended. The engine took {ident} for the name of a directory, which there is none of, and brought nothing. The home it is in was made there for this program alone."
+  },
+  {
+    "of": "home.scoped",
+    "without": ["[\"memories\",\"{root}/memory/memories\"]"],
+    "drivers": ["codex", "qwen"],
+    "places": ["here"],
+    "variants": ["memory"],
+    "why": "Asked for by the driver of its CLI, in `scoped` and `without` of home.open: the owner is told of the directory, and lets it be written, whatever a driver asks."
+  },
+  {
+    "of": "home.scoped",
+    "without": ["[\"memory\",\"{root}/memory/memory\"]", "[\"memory-v2\",\"{root}/memory/memory-v2\"]"],
+    "drivers": ["grok"],
+    "places": ["here"],
+    "variants": ["memory"],
+    "why": "Asked for by the driver of its CLI, in `scoped` and `without` of home.open: the owner is told of the directory, and lets it be written, whatever a driver asks."
+  },
+  {
+    "of": "home.private",
+    "without": ["memories_*.sqlite*"],
+    "drivers": ["codex"],
+    "places": ["here"],
+    "variants": ["memory"],
+    "why": "The same: the user's own, which it asks to be left out."
+  },
+  {
+    "of": "home.kept",
+    "with": ["memories_*.sqlite*"],
+    "drivers": ["codex"],
+    "places": ["here"],
+    "variants": ["memory"],
+    "why": "Not left out by a driver that asked for nothing, and so linked as under every other session."
+  },
+  {
+    "of": "home.private",
+    "without": ["QWEN.md"],
+    "drivers": ["qwen"],
+    "places": ["here"],
+    "variants": ["memory"],
+    "why": "The same as of codex: the user's own memory, which it asks to be left out."
+  },
+  {
+    "of": "set",
+    "without": ["GROK_MEMORY=1"],
+    "drivers": ["grok"],
+    "places": ["here"],
+    "variants": ["memory"],
+    "why": "The driver's own, which it gives in the env of its call."
+  },
+  {
+    "of": "fence.private",
+    "with": ["{root}/run/hmz"],
+    "places": ["here", "mirror"],
+    "why": "Narrower: the daemon's machine directory is kept out by where the daemon has it too. The engine left that to the controller, which finds its own."
+  },
+  {
+    "of": "fence.private",
+    "with": ["{root}/home/.config/hmz", "{root}/home/.config/hmz/settings.toml"],
+    "places": ["mirror"],
+    "why": "Narrower: the engine told a fence that is open on this machine of no store, though the controller is told of it all the same."
+  },
+  {
+    "of": "fence.sandbox",
+    "with": ["auto"],
+    "places": ["here"],
+    "why": "The controller's own default, said."
+  },
+  {
+    "of": "holder",
+    "without": ["none"],
+    "with": ["fence"],
+    "places": ["there"],
+    "why": "What that machine says that it put up. The engine took what is open on this machine for held by nothing there too, though the fence is drawn anew there and may hold."
+  },
+  {
+    "of": "refused",
+    "with": ["HarnessSandboxed"],
+    "places": ["here", "mirror"],
+    "variants": ["skill led out"],
+    "why": "Narrower: a skill that is a link out of its flow is not started with. The engine let its CLI read wherever that led."
+  },
+  {
+    "of": "refused",
+    "with": ["HarnessSandboxed"],
+    "drivers": ["mcode"],
+    "variants": ["not kept"],
+    "why": "Narrower: where its run keeps no conversation, the engine has the CLI's lock in the machine directory of Humanize, which `needs` may not name. The driver has a directory of the session's own for that, `runs.unpacked`."
+  },
+  {
+    "of": "refused",
+    "without": ["ValueError"],
+    "with": ["UnsupportedOperation"],
+    "drivers": ["agy", "cursor-agent", "devin", "mimo", "opencode"],
+    "places": ["there"],
+    "why": "The same refusal, of a sign-in whose place there no variable of the CLI moves: by a kind that the contract has."
   }
 ]

@@ -60,8 +60,6 @@ use crate::wire::line::longest;
 use crate::wire::shape::Contract;
 use crate::wire::{Call, Fault, Peer};
 use attending::Attending;
-#[cfg(test)]
-pub(super) use attending::attended;
 use held::Holding;
 use homes::{Home, Use};
 use program::Program;

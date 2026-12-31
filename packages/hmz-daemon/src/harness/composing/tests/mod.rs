@@ -50,7 +50,7 @@ fn what_is_composed_reaches_no_more_than_the_engine_let_it() {
     let mut met = BTreeSet::new();
     // Each difference once, with the cases it is of.
     let mut wrong = BTreeMap::<String, Vec<String>>::new();
-    for fixture in &recorded {
+    let compared = |fixture: &PathBuf| -> Value {
         let root = world::made(fixture);
         let environ = world::environ(fixture, root.path());
         let ran = Command::new(std::env::current_exe().unwrap())
@@ -74,7 +74,18 @@ fn what_is_composed_reaches_no_more_than_the_engine_let_it() {
                 String::from_utf8_lossy(&ran.stderr)
             );
         });
-        let said: Value = serde_json::from_slice(&said).unwrap();
+        serde_json::from_slice(&said).unwrap()
+    };
+    // So many at once.
+    let all: Vec<Value> = std::thread::scope(|scope| {
+        let each = recorded.chunks(recorded.len().div_ceil(4));
+        let each = each.map(|some| scope.spawn(|| some.iter().map(compared).collect::<Vec<_>>()));
+        let each: Vec<_> = each.collect();
+        each.into_iter()
+            .flat_map(|one| one.join().unwrap())
+            .collect()
+    });
+    for (fixture, said) in recorded.iter().zip(all) {
         assert!(said["cases"].as_u64().unwrap() > 0);
         met.extend(
             said["met"]

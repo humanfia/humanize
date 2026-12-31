@@ -33,6 +33,8 @@ pub(in crate::harness) struct Side {
     /// What the flow was asked, each as its session, its turn and what it is.
     asked: Mutex<Vec<(String, String, Value)>>,
     pub(super) composer: OnceLock<(World, Arc<Composer>)>,
+    /// The same of a world that is the test's own.
+    pub composed: OnceLock<Arc<Composer>>,
 }
 
 impl Side {
@@ -135,7 +137,8 @@ impl Route for Side {
     }
 
     fn composes(&self) -> Option<Arc<Composer>> {
-        self.composer.get().map(|one| one.1.clone())
+        let of_world = || self.composer.get().map(|one| one.1.clone());
+        self.composed.get().cloned().or_else(of_world)
     }
 }
 
@@ -147,15 +150,18 @@ pub(super) fn pair(
 ) -> Pair {
     let pair = Pair::of(also.clone(), Some(true), Takes::AtOnce, script);
     for (id, side) in sides {
-        side.composer.get_or_init(|| {
-            let world = World::new(also.clone());
-            let target = lock(&side.afar).as_ref().map(|one| one.target.clone());
-            let composer = world.composes(free(), |opened| {
-                if let Some(target) = &target {
-                    elsewhere(opened, target, Place::There);
-                }
-            });
-            (world, composer)
+        let lacks = side.composed.get().is_none();
+        lacks.then(|| {
+            side.composer.get_or_init(|| {
+                let world = World::new(also.clone());
+                let target = lock(&side.afar).as_ref().map(|one| one.target.clone());
+                let composer = world.composes(free(), |opened| {
+                    if let Some(target) = &target {
+                        elsewhere(opened, target, Place::There);
+                    }
+                });
+                (world, composer)
+            })
         });
         let side: Arc<dyn Route> = (*side).clone();
         pair.owning.routes.holds(id, Arc::downgrade(&side));

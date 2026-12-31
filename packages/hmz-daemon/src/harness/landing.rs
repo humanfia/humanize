@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use super::composing::Place;
-use super::composing::fence::{holds_nothing, rules};
+use super::composing::fence::{Machine, holds_nothing, rules};
 use super::composing::session::{Composer, Opened};
 use super::placing::{self, Asks};
 use super::plan::{Plan, Who};
@@ -173,6 +173,7 @@ impl Seat {
                 sandbox,
                 put,
                 answers,
+                machine: Machine::known(),
                 machines,
             })
         });

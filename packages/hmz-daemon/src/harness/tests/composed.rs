@@ -7,6 +7,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use crate::harness::composing::Place;
+use crate::harness::composing::fence::Machine;
 use crate::harness::composing::session::{Composer, Opened};
 use crate::harness::placing::{Found, Put};
 use crate::places::Places;
@@ -75,6 +76,7 @@ impl World {
             sandbox: "auto".to_owned(),
             put: Put::nowhere(),
             answers: true,
+            machine: Machine::known(),
             machines: Arc::default(),
         };
         changes(&mut opened);

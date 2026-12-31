@@ -58,6 +58,8 @@ pub struct Opened<'a> {
     pub put: Put,
     /// Whether what a program of this machine opens can be answered from elsewhere.
     pub answers: bool,
+    /// This machine, as a fence is drawn by it.
+    pub machine: Machine,
     pub machines: Arc<Machines>,
 }
 
@@ -128,6 +130,7 @@ impl Composer {
             sandbox,
             put,
             answers,
+            machine,
             machines,
         } = opened;
         let failed = |why: String| ErrorKind::HarnessUnrecoverable.fault(why);
@@ -182,7 +185,7 @@ impl Composer {
         let signed = environment(own.clone(), &profile, account.as_ref(), &BTreeMap::new());
         let env = environment(own, &profile, account.as_ref(), &placed);
 
-        let machine = places
+        let own_machine = places
             .machine
             .canonicalize()
             .map_err(|why| failed(format!("{} is not there: {why}", places.machine.display())))?;
@@ -190,7 +193,7 @@ impl Composer {
             let made = std::fs::create_dir_all(kept);
             made.map_err(|why| failed(format!("{} cannot be made: {why}", kept.display())))?;
         }
-        let lodging = Lodging::new(&machine, &skills)?;
+        let lodging = Lodging::new(&own_machine, &skills)?;
         let rules = rules(&permission)?;
         let is_here = put.place.is_here();
         let native = put.place == Place::Here && is_native(settings, &harness);
@@ -254,7 +257,7 @@ impl Composer {
             places: places.clone(),
             accounts: places.data.join("providers"),
             anchor: crate::coganchor::program::find(settings).ok(),
-            machine: Machine::known(),
+            machine,
             // As they are named: a link in the way of one is whoever puts the fence up's to judge.
             reads: skills.iter().map(|one| PathBuf::from(&one.at)).collect(),
             skills,
@@ -301,6 +304,12 @@ impl Composer {
             signed: &self.signed,
             placed: &self.placed,
         }
+    }
+
+    /// The directories it has of its own.
+    #[cfg(test)]
+    pub fn rooms(&self) -> &super::Rooms {
+        &self.lodging.rooms
     }
 
     /// The environment that each of its programs begins with.

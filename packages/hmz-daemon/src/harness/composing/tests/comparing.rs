@@ -7,20 +7,23 @@ use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+use tokio::runtime::Runtime;
 
 use super::world;
-use crate::coganchor::turns::Taking;
-use crate::harness::composing::account::environment;
-use crate::harness::composing::fence::{Fence, Machine, rules};
-use crate::harness::composing::install::{Own, found, placed};
-use crate::harness::composing::wrapping::{Beside, Far, Wrapped};
-use crate::harness::composing::{Environment, Held, Made, Place, Rooms};
+use crate::coganchor::fake::Does;
+use crate::harness::composing::fence::{Fence, Machine};
+use crate::harness::composing::session::{Composer, Opened};
+use crate::harness::composing::wrapping::Far;
+use crate::harness::composing::{Environment, Place};
+use crate::harness::placing::{Found, Put};
 use crate::harness::process::{Afar, Route};
-use crate::harness::programs::attended;
+use crate::harness::programs::MARK;
 use crate::harness::tests::callbacks::Side;
+use crate::harness::tests::programs::{Pair, Takes};
+use crate::places::Places;
 use crate::session::lock;
 use crate::wire::Fault;
-use crate::wire::harness::{Access, Account, Mirroring, Needs, Permission, Profile};
+use crate::wire::harness::{Access, Account, GivenSkill, Profile};
 
 /// A difference that there may be, with why it is one: what the engine said and this does not,
 /// or this and not the engine, of one part of what a program is started with.
@@ -39,6 +42,9 @@ pub struct Difference {
     drivers: Vec<String>,
     #[serde(default)]
     places: Vec<String>,
+    /// What else the session was opened with. None for whatever that is, or nothing.
+    #[serde(default)]
+    variants: Vec<String>,
     #[expect(dead_code, reason = "it is for whoever reads the list")]
     why: String,
 }
@@ -65,74 +71,47 @@ fn globbed(said: &str, glob: &str) -> bool {
     rest.ends_with(last)
 }
 
-/// A driver, as it was recorded and as it is composed for here.
+/// The machine of the work of a session elsewhere, and a third one.
+const BOX: &str = "ssh://box";
+const THIRD: &str = "ssh://third";
+/// Where that work is there.
+const WORKSPACE: &str = "/srv/project";
+
+/// A driver, as it was recorded and as its sessions are opened here.
 struct Recorded {
-    profile: Profile,
-    own: Own,
+    id: String,
+    /// What it says of its harness, with the state and the programs of that.
+    about: Value,
+    profile: Arc<Profile>,
     accounts: BTreeMap<String, Option<Account>>,
-    machine: Machine,
-    rooms: Rooms,
     root: PathBuf,
-    /// Paths by the names the record has for them, the longest first.
-    names: Vec<(String, &'static str)>,
+    /// The driver and its owner, with what they run on: a session of theirs for each case.
+    pair: Pair,
+    runtime: Runtime,
 }
 
 fn read<T: for<'de> Deserialize<'de>>(said: &Value) -> T {
     serde_json::from_value(said.clone()).unwrap()
 }
 
-impl Recorded {
-    fn of(fixture: &Value, root: &Path) -> Self {
-        let info = &fixture["info"];
-        let machine = Machine::of(false);
-        let homes = root.join("run/hmz/homes/hmz.session");
-        let scratch = root.join("tmp/hmz.scratch");
-        let rooms = Rooms {
-            given: homes.join("given"),
-            unpacked: homes.join("unpacked"),
-            staged: homes.join("staged"),
-            scratch: scratch.clone(),
-        };
-        for one in [&rooms.given, &rooms.unpacked, &rooms.staged, &scratch] {
-            std::fs::create_dir_all(one).unwrap();
-        }
-        // As the daemon makes it, whatever this user's umask.
-        let own = std::fs::Permissions::from_mode(0o700);
-        std::fs::set_permissions(root.join("run/hmz"), own).unwrap();
-        let at = |one: &Path| one.to_str().unwrap().to_owned();
-        let mut names = vec![
-            (at(&homes), "{homes}"),
-            (at(&scratch), "{scratch}"),
-            (at(root), "{root}"),
-        ];
-        names.sort_by_key(|one| std::cmp::Reverse(one.0.len()));
-        let mut recorded = Self {
-            profile: read(&info["profile"]),
-            own: Own::default(),
-            accounts: BTreeMap::new(),
-            machine,
-            rooms,
-            root: root.to_owned(),
-            names,
-        };
-        recorded.accounts = read(&recorded.placed(&fixture["accounts"]));
-        let mirror: Option<Mirroring> = read(&info["mirror"]);
-        let programs = |at: usize| -> Vec<String> {
-            read(&recorded.placed(&fixture["programs"][at]["programs"]))
-        };
-        let state = mirror.map(|one| one.state_paths).unwrap_or_default();
-        recorded.own = Own {
-            state: placed(&state, &recorded.machine).unwrap(),
-            programs: placed(&programs(0), &recorded.machine).unwrap(),
-            anywhere: placed(&programs(1), &recorded.machine).unwrap(),
-        };
-        recorded
+fn said(at: &Path) -> String {
+    at.to_str().unwrap().to_owned()
+}
+
+/// What has names for the paths of one session.
+struct Names(Vec<(String, &'static str)>);
+
+impl Names {
+    fn of(all: Vec<(String, &'static str)>) -> Self {
+        let mut all = all;
+        all.sort_by_key(|one| std::cmp::Reverse(one.0.len()));
+        Self(all)
     }
 
     /// The names of a record as the paths they are here.
     fn placed(&self, said: &Value) -> Value {
         each(said, &|said| {
-            let named = self.names.iter();
+            let named = self.0.iter();
             named.fold(said.to_owned(), |said, (path, name)| {
                 said.replace(name, path)
             })
@@ -142,136 +121,150 @@ impl Recorded {
     /// The paths of here as the names a record has for them.
     fn named(&self, said: &Value) -> Value {
         each(said, &|said| {
-            let named = self.names.iter();
+            let named = self.0.iter();
             named.fold(said.to_owned(), |said, (path, name)| {
                 said.replace(path, name)
             })
         })
     }
-
-    fn composed(&self, case: &Case, asked: &Asked) -> Result<Value, Fault> {
-        let place = case.place;
-        let at = match place {
-            Place::Here => self.root.join("work"),
-            Place::Mirror => self.root.join("mirror"),
-            Place::There | Place::Apart => PathBuf::from("/srv/project"),
-        };
-        let permission: Permission = read(&case.permission);
-        let account = self.accounts[&case.account].as_ref();
-        let own: Environment = std::env::vars().collect();
-        let env = environment(own.clone(), &self.profile, account, &BTreeMap::new());
-        let rules = rules(&permission)?;
-        let held = Held {
-            profile: &self.profile,
-            account,
-            places: &crate::places::Places::resolve().unwrap(),
-            accounts: &self.root.join("home/.local/share/hmz/providers"),
-            rules: &rules,
-            online: permission.network,
-            place,
-            at,
-            skills: &[self.root.join("skills/note")],
-            kept: Some(self.root.join("epic/sessions").join(&self.profile.name)),
-            memory: None,
-            rooms: &self.rooms,
-            anchor: Some(&self.root.join("bin/coganchor")),
-            machine: &self.machine,
-            env: &env,
-            signed: &env,
-            placed: &BTreeMap::new(),
-        };
-        let installed = found(&self.profile.name, env.get("PATH").map(String::as_str));
-        let made = Made {
-            own: &self.own,
-            cli: installed.as_ref(),
-        };
-        let fence = held.settles(made, &asked.needs, installed.as_ref(), asked.native)?;
-        let far = match place {
-            Place::Here => Far::default(),
-            _ => Far {
-                target: "ssh://box".to_owned(),
-                workspace: Some("/srv/project".to_owned()),
-                shadow: (place == Place::Mirror).then(|| held.at.to_str().unwrap().to_owned()),
-                harness: (place == Place::Apart).then(|| "ssh://third".to_owned()),
-                ..Far::default()
-            },
-        };
-        let beside = Beside {
-            fence,
-            answered: &asked.answered,
-            home: None,
-            cwd: "/srv/project",
-        };
-        let wrapped = held.wraps(beside, &far, made, "auto")?;
-        let afar = (place == Place::There).then(|| Afar {
-            target: far.target.clone(),
-            home: "/home/there".to_owned(),
-            kept: held.kept.clone().unwrap(),
-            conversation: None,
-        });
-        let wrapped = self.attended(wrapped, afar)?;
-        let set = env
-            .iter()
-            .filter(|(name, value)| own.get(*name) != Some(value));
-        let unset = own.keys().filter(|name| !env.contains_key(*name));
-        Ok(json!({
-            "set": set.collect::<BTreeMap<_, _>>(),
-            "unset": unset.collect::<Vec<_>>(),
-            "fence": wrapped.fence,
-            "cred": wrapped.cred,
-            "cog": Some(wrapped.cog).filter(|one| !one.is_empty()),
-        }))
-    }
-
-    /// The same once somebody answers and copies for it, as every program of a session is started.
-    fn attended(&self, wrapped: Wrapped, afar: Option<Afar>) -> Result<Wrapped, Fault> {
-        let mut taking = Taking {
-            cog: wrapped.cog,
-            fence: wrapped.fence,
-            cred: wrapped.cred,
-            home: wrapped.home,
-            ..Taking::default()
-        };
-        let side = Side::in_turn();
-        *lock(&side.afar) = afar;
-        let route: Arc<dyn Route> = Arc::new(side);
-        let profile = Arc::new(self.profile.clone());
-        let runtime = tokio::runtime::Builder::new_current_thread();
-        let runtime = { runtime }.enable_all().build().unwrap();
-        runtime.block_on(attended(&route, &profile, &mut taking))?;
-        assert!(taking.callbacks.is_some() && taking.clis == ["ask"]);
-        assert_eq!(
-            taking.preload,
-            self.profile.preloads.clone().filter(|one| !one.is_empty())
-        );
-        if let Some(told) = taking.cog.get_mut("tell") {
-            let machine = self.root.join("run/hmz/told");
-            assert!(
-                Path::new(told.as_str().unwrap()).starts_with(machine),
-                "{told}"
-            );
-            *told = "{told}".into();
-        }
-        Ok(Wrapped {
-            cog: taking.cog,
-            fence: taking.fence,
-            cred: taking.cred,
-            home: taking.home,
-        })
-    }
-}
-
-/// What a driver asks beside the program: what its engine recorded that only it knows.
-struct Asked {
-    needs: Needs,
-    native: bool,
-    answered: Vec<(String, String)>,
 }
 
 impl Recorded {
-    fn asked(&self, said: &Value) -> Asked {
-        let needs = self.placed(&said["needs"]);
-        let native = needs["native"] == true;
+    fn of(id: &str, fixture: &Value, root: &Path) -> Self {
+        let names = Names::of(vec![(said(root), "{root}")]);
+        let info = names.placed(&fixture["info"]);
+        let mut about = info["profile"].clone();
+        about["mirror"] = info["mirror"].clone();
+        about["beside"] = names.placed(&fixture["programs"]);
+        // As the daemon makes it, whatever this user's umask.
+        let machine = root.join("run/hmz");
+        std::fs::create_dir_all(&machine).unwrap();
+        let own = std::fs::Permissions::from_mode(0o700);
+        std::fs::set_permissions(&machine, own).unwrap();
+        // Written by whoever recorded it too.
+        let settings = root.join("home/.config/hmz/settings.toml");
+        std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        std::fs::write(settings, "[sandbox]\nnative = []\n").unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread();
+        let runtime = { runtime }.enable_all().build().unwrap();
+        let echoes = |_: &_| Does::Echoes;
+        let greets = || Pair::of(about.clone(), Some(true), Takes::AtOnce, echoes);
+        let pair = runtime.block_on(async { greets() });
+        Self {
+            id: id.to_owned(),
+            profile: Arc::new(read(&info["profile"])),
+            about,
+            pair,
+            runtime,
+            accounts: read(&names.placed(&fixture["accounts"])),
+            root: root.to_owned(),
+        }
+    }
+
+    fn at(&self, name: &str) -> String {
+        said(&self.root.join(name))
+    }
+
+    fn placement(&self, case: &Case) -> Value {
+        let on = |target: &str, workspace: &str| {
+            json!({
+                "driver": "ssh", "provider": "box", "workdir": workspace,
+                "anchor": {"target": target, "workspace": workspace},
+            })
+        };
+        let here = |workdir: &str| json!({"driver": "local", "provider": "", "workdir": workdir, "anchor": null});
+        let cli = match case.place {
+            Place::Here => return here(&self.at(case.work())),
+            Place::Mirror => Some(here("/")),
+            Place::There => None,
+            Place::Apart => Some(on(THIRD, "/srv")),
+        };
+        let mut placed = on(BOX, WORKSPACE);
+        placed["anchor"]["shadow"] = self.at("mirror").into();
+        placed["harness"] = json!({"kind": "env"});
+        if let Some(cli) = cli {
+            placed["harness"]["on"] = cli;
+        }
+        placed
+    }
+
+    /// Where such a session is put, as its placement says.
+    fn put(&self, place: Place) -> Put {
+        if place == Place::Here {
+            return Put::nowhere();
+        }
+        Put {
+            place,
+            far: Far {
+                target: BOX.to_owned(),
+                workspace: Some(WORKSPACE.to_owned()),
+                shadow: (place == Place::Mirror).then(|| self.at("mirror")),
+                harness: (place == Place::Apart).then(|| THIRD.to_owned()),
+                ..Far::default()
+            },
+            found: (place == Place::There).then(|| Found {
+                home: "/home/there".to_owned(),
+                moved: String::new(),
+            }),
+            is_left: false,
+        }
+    }
+
+    fn opens(&self, case: &Case) -> Result<Arc<Composer>, Fault> {
+        let native: &[&str] = if case.native { &[&self.id] } else { &[] };
+        let mut account = self.accounts[&case.account].clone();
+        if let (Some(account), "arguments") = (&mut account, &*case.variant) {
+            account.args = Some(ADDED.map(str::to_owned).to_vec());
+        }
+        let skill = match &*case.variant {
+            "linked skill" => "flow/skills/linked",
+            "skill led out" => "flow/skills/out",
+            _ => "skills/note",
+        };
+        let kept = self.root.join("epic/sessions").join(&self.profile.name);
+        Composer::new(Opened {
+            places: &Places::resolve().unwrap(),
+            settings: &json!({ "sandbox": { "native": native } }),
+            profile: self.profile.clone(),
+            harness: self.id.clone(),
+            program: self.profile.name.clone(),
+            account,
+            placement: read(&self.placement(case)),
+            permission: read(&self.permission(case)),
+            skills: vec![GivenSkill {
+                name: "note".to_owned(),
+                at: self.at(skill),
+            }],
+            kept: Some(kept).filter(|_| case.variant != "not kept"),
+            memory: (case.variant == "memory").then(|| self.root.join("memory")),
+            sandbox: "auto".to_owned(),
+            put: self.put(case.place),
+            answers: true,
+            machine: Machine::of(case.variant == "root"),
+            machines: Arc::default(),
+        })
+        .map(Arc::new)
+    }
+
+    /// The permission of a case: one of every driver's, or of what the CLI of this one keeps.
+    fn permission(&self, case: &Case) -> Value {
+        if case.variant != "state denied" {
+            return case.permission.clone();
+        }
+        let own = Path::new(&self.profile.home_dir);
+        let held = self.root.join("home").join(own).join("held");
+        std::fs::create_dir_all(&held).unwrap();
+        std::fs::write(held.join("one"), "one").unwrap();
+        let first = self.profile.rewrites.iter().flatten().next();
+        let kept = std::iter::once("held").chain(first.map(String::as_str));
+        let kept = kept
+            .map(|one| json!({"path": format!("~/{}", said(&own.join(one))), "access": "none"}));
+        json!({"preset": "workspace-write", "network": true, "granular": kept.collect::<Vec<_>>()})
+    }
+
+    /// What its driver has to ask for that its owner does not serve by itself: what its engine
+    /// answered of the run's, but for what its harness says that it keeps of its conversations.
+    fn asks(&self, said: &Value) -> Vec<(String, String)> {
         let mut answered: Vec<(String, String)> = match &said["cred"]["keep"] {
             Value::Null => Vec::new(),
             kept => read(kept),
@@ -279,21 +272,175 @@ impl Recorded {
         let redirected = said["cog"]["redirect"].as_array().into_iter().flatten();
         let redirected = redirected.map(|one| one.as_str().unwrap().split_once('=').unwrap());
         answered.extend(redirected.map(|(from, to)| (from.to_owned(), to.to_owned())));
-        // Those of the account and of the home are the owner's and the controller's to say.
-        answered.retain(|(from, to)| to.starts_with(KEPT) && !from.starts_with("{home}"));
-        Asked {
-            needs: match native || needs.is_null() {
-                true => Needs::default(),
-                false => read(&needs),
-            },
-            native,
-            answered: read(&self.placed(&json!(answered))),
+        let own = format!("{{root}}/epic/sessions/{}/", self.profile.name);
+        let is_served = |name: &str| {
+            self.profile
+                .sessions
+                .iter()
+                .flatten()
+                .any(|one| one == name)
+        };
+        // One of its home is said by whoever builds that.
+        answered.retain(|(from, to)| {
+            let name = to.strip_prefix(&own);
+            name.is_some_and(|name| !is_served(name)) && !from.starts_with("{home}")
+        });
+        answered
+    }
+
+    /// Has the CLI be started for a session of a case, as its driver would ask for it, and says
+    /// what the controller was asked to start and who holds it; or by what kind it was refused.
+    fn started(&self, case: &Case, recorded: &Value) -> Result<Value, String> {
+        self.runtime.block_on(self.starts(case, recorded))
+    }
+
+    async fn starts(&self, case: &Case, recorded: &Value) -> Result<Value, String> {
+        let kind = |why: Fault| why.kind().to_owned();
+        let composer = self.opens(case).map_err(kind)?;
+        let rooms = composer.rooms();
+        let mut names = vec![
+            (said(rooms.given.parent().unwrap()), "{homes}"),
+            (said(&rooms.scratch), "{scratch}"),
+            (said(&self.root), "{root}"),
+        ];
+        let side = Side::in_turn();
+        *lock(&side.afar) = composer
+            .runs
+            .kept
+            .as_ref()
+            .filter(|_| case.place == Place::There)
+            .map(|kept| Afar {
+                target: BOX.to_owned(),
+                home: "/home/there".to_owned(),
+                kept: PathBuf::from(kept),
+                conversation: None,
+            });
+        assert!(side.composed.set(composer.clone()).is_ok());
+        let side: Arc<dyn Route> = Arc::new(side);
+        let (pair, session) = (&self.pair, &case.name);
+        pair.owning.routes.holds(session, Arc::downgrade(&side));
+
+        let placing = Names::of(names.clone());
+        let native = recorded["needs"]["native"] == true;
+        let mut asked = json!({
+            "session_id": session, "argv": self.said(case, recorded), "native": native,
+            "answered": placing.placed(&json!(self.asks(recorded))),
+        });
+        if !native && !recorded["needs"].is_null() {
+            asked["needs"] = placing.placed(&recorded["needs"]);
         }
+        if !home_of(recorded).is_null() {
+            let home = pair
+                .asks("home.open", json!({ "session_id": session }))
+                .await?;
+            asked["home"] = home["home"].clone();
+        }
+        let answer = pair.asks("process.start", asked).await?;
+        let calls = pair.far.calls().into_iter().rev();
+        let turn = { calls }.find(|one| one.0 == "turns.start").unwrap().1;
+        assert!(turn["callbacks"].is_string() && turn["clis"] == json!(["ask"]));
+        let preload = self.profile.preloads.clone().filter(|one| !one.is_empty());
+        assert_eq!(turn["preload"].as_str(), preload.as_deref());
+
+        let mut started = turn.clone();
+        if let Some(told) = started["cog"]["tell"].as_str().map(PathBuf::from) {
+            let within = self.root.join("run/hmz/told");
+            assert!(told.starts_with(within), "{}", told.display());
+            names.push((said(&told), "{told}"));
+        }
+        if let Value::String(home) = &started["cog"]["home"] {
+            started["cog"]["home"] = serde_json::from_str(home).unwrap();
+        }
+        if let Some(home) = home_of(&started)["at"].as_str() {
+            names.push((home.to_owned(), "{home}"));
+        }
+        let own: Environment = std::env::vars().collect();
+        let mut env: Environment = read(&started["env"]);
+        env.remove(MARK);
+        let set = env
+            .iter()
+            .filter(|(name, value)| own.get(*name) != Some(value));
+        let unset = own.keys().filter(|name| !env.contains_key(*name));
+        let started = json!({
+            "argv": self.words(case, &started["argv"]),
+            "set": set.collect::<BTreeMap<_, _>>(),
+            "unset": unset.collect::<Vec<_>>(),
+            "fence": started["fence"],
+            "cred": started["cred"],
+            "cog": Some(&started["cog"]).filter(|one| **one != json!({})),
+            "home": started["home"],
+            "holder": answer["holder"]["kind"],
+        });
+        Ok(Names::of(names).named(&started))
+    }
+
+    /// The words its driver says, which are all but those that its account adds.
+    fn said(&self, case: &Case, recorded: &Value) -> Value {
+        let mut argv: Vec<String> = match &recorded["argv"] {
+            Value::Null => vec![self.profile.name.clone(), "--said".to_owned()],
+            argv => read(argv),
+        };
+        if case.variant == "arguments" {
+            argv.retain(|one| !ADDED.contains(&one.as_str()));
+        }
+        json!(argv)
+    }
+
+    /// The words of a program, its own as a command: which on this machine is where the CLI is.
+    fn words(&self, case: &Case, argv: &Value) -> Value {
+        let mut argv: Vec<String> = read(argv);
+        if case.place.is_here() {
+            let is = Path::new(&argv[0]).canonicalize().unwrap();
+            let found = &self.about["beside"][0]["program"];
+            assert_eq!(Some(said(&is).as_str()), found.as_str());
+            argv[0] = self.profile.name.clone();
+        }
+        json!(argv)
+    }
+
+    /// Checks what is this machine's own of a session whose work is mirrored here: the state and
+    /// the programs that the driver names, all of them and nothing else. Says what is not so.
+    fn local(&self, now: &Value) -> Vec<String> {
+        let home = said(&self.root.join("home"));
+        let placed = |all: &Value| -> Vec<String> {
+            let all = all.as_array().into_iter().flatten();
+            let all = all.map(|one| one.as_str().unwrap().to_owned());
+            all.map(|one| match one.strip_prefix('~') {
+                Some(rest) => format!("{home}{rest}"),
+                None => one,
+            })
+            .collect()
+        };
+        let names = Names::of(vec![(said(&self.root), "{root}")]);
+        let wants = [
+            ("local-path", placed(&self.about["mirror"]["state_paths"])),
+            ("local-exec", placed(&self.about["beside"][0]["programs"])),
+        ];
+        let mut wrong = Vec::new();
+        for (name, want) in wants {
+            let has: Vec<String> = read(&match &now["cog"][name] {
+                Value::Null => json!([]),
+                all => names.placed(all),
+            });
+            // Without a driver that says so, it has none.
+            if has != want && !(self.about["mirror"].is_null() && has.is_empty()) {
+                wrong.push(format!("cog.{name} is not what the driver names: {has:?}"));
+            }
+        }
+        wrong
     }
 }
 
-/// Where the conversations of a run are kept.
-const KEPT: &str = "{root}/epic/sessions/";
+/// The words that the account of a case adds.
+const ADDED: [&str; 2] = ["--extra", "of the account"];
+
+/// The home a program is started in, wherever it is said.
+fn home_of(said: &Value) -> &Value {
+    match &said["cog"]["home"] {
+        Value::Null => &said["home"],
+        home => home,
+    }
+}
 
 fn each(said: &Value, does: &dyn Fn(&str) -> String) -> Value {
     match said {
@@ -313,6 +460,10 @@ struct Case {
     permission: Value,
     place: Place,
     account: String,
+    /// Whether the CLI's own sandbox was chosen to hold it.
+    native: bool,
+    /// What else of it is not as in any, "" for nothing.
+    variant: String,
 }
 
 /// The permissions by their names, as `PERMISSIONS` of the recorder has them.
@@ -356,6 +507,21 @@ impl Case {
             permission: permission(words[0]),
             place,
             account: words[2].to_owned(),
+            native: words[3] == "native",
+            variant: words.get(4).copied().unwrap_or_default().to_owned(),
+        }
+    }
+
+    /// The word of its name at a place.
+    fn word(&self, at: usize) -> &str {
+        self.name.split(" | ").nth(at).unwrap_or_default()
+    }
+
+    /// The directory it works in, of this machine.
+    fn work(&self) -> &str {
+        match self.variant == "in the home" {
+            true => "home/project",
+            false => "work",
         }
     }
 }
@@ -379,12 +545,32 @@ fn parts(said: &Value) -> Parts {
     };
     let named = |of: &str| said[of].as_object().into_iter().flatten();
     for (name, one) in fence_of(said).as_object().into_iter().flatten() {
-        adds(format!("fence.{name}"), one);
+        match name.as_str() {
+            // The last rule that holds a path decides it where the fence is drawn anew.
+            "drawn" => adds("fence.drawn".to_owned(), &one.to_string().into()),
+            name => adds(format!("fence.{name}"), one),
+        }
     }
+    adds("fence.sandbox".to_owned(), &said["fence"]["sandbox"]);
+    for (name, one) in home_of(said).as_object().into_iter().flatten() {
+        match (name.as_str(), one) {
+            // Named anew for each.
+            ("at", _) => {}
+            (name, Value::Object(all)) => {
+                let all = all.iter().map(|(name, one)| json!(format!("{name}={one}")));
+                adds(format!("home.{name}"), &all.collect());
+            }
+            (name, one) => adds(format!("home.{name}"), one),
+        }
+    }
+    // In their order, each as often as it is there.
+    adds("argv".to_owned(), &said["argv"].to_string().into());
+    adds("holder".to_owned(), &said["holder"]);
     for (name, one) in named("cred") {
         adds(format!("cred.{name}"), one);
     }
-    for (name, one) in named("cog").filter(|one| one.0 != "fence") {
+    let elsewhere = ["fence", "home", "local-path", "local-exec"];
+    for (name, one) in named("cog").filter(|one| !elsewhere.contains(&one.0.as_str())) {
         adds(format!("cog.{name}"), one);
     }
     for (name, one) in named("set") {
@@ -440,70 +626,100 @@ fn widened(was: &Fence, now: &Fence) -> Vec<String> {
     wider
 }
 
+/// What one case differs in: each as the part it is of, what it is, and whether it is of here.
+#[derive(Default)]
+struct Compared {
+    differs: Vec<(String, String, bool)>,
+    /// What no list may name.
+    wrong: Vec<String>,
+}
+
+fn case_compared(recorded: &Recorded, case: &Case, said: &Value) -> Compared {
+    let mut found = Compared::default();
+    let mut differs =
+        |of: &str, one: &str, is_with| found.differs.push((of.to_owned(), one.to_owned(), is_with));
+    let was = said["refused"]["kind"].as_str();
+    let now = match (was, recorded.started(case, said)) {
+        (None, Ok(now)) => now,
+        (was, now) => {
+            let now = now.err();
+            if was != now.as_deref() {
+                was.iter().for_each(|one| differs("refused", one, false));
+                now.iter().for_each(|one| differs("refused", one, true));
+            }
+            if now.is_none() {
+                found.wrong.push("is refused no more".to_owned());
+            }
+            return found;
+        }
+    };
+    let (was, is) = (parts(said), parts(&now));
+    let names: BTreeSet<_> = was.keys().chain(is.keys()).collect();
+    let nothing = BTreeSet::new();
+    for of in names {
+        let (was, is) = (
+            was.get(of).unwrap_or(&nothing),
+            is.get(of).unwrap_or(&nothing),
+        );
+        was.difference(is).for_each(|one| differs(of, one, false));
+        is.difference(was).for_each(|one| differs(of, one, true));
+    }
+    match (&fence_of(said), &fence_of(&now)) {
+        (Value::Null, _) => {}
+        (_, Value::Null) => found.wrong.push("is held by nothing".to_owned()),
+        (was, is) => {
+            let wider = widened(&read(was), &read(is)).into_iter();
+            found
+                .wrong
+                .extend(wider.map(|one| format!("reaches {one}")));
+        }
+    }
+    if case.place == Place::Mirror {
+        found.wrong.extend(recorded.local(&now));
+    }
+    found
+}
+
 /// Every difference of a driver's that is none of these, and which of them there were.
 pub fn compared(fixture: &Path, root: &Path, listed: &[Difference]) -> Value {
     let driver = fixture.file_stem().unwrap().to_str().unwrap().to_owned();
     let fixture = world::read(fixture);
-    let recorded = Recorded::of(&fixture, root);
+    let recorded = Recorded::of(&driver, &fixture, root);
     let shared = fixture["shared"].as_array().unwrap();
     let mut met = BTreeSet::new();
     let mut wrong = Vec::new();
     let cases = fixture["cases"].as_object().unwrap();
-    for (name, said) in cases {
+    let mut all: Vec<_> = cases.iter().map(|one| (Case::of(one.0), one.1)).collect();
+    // What the last are of is made in the CLI's own home, as whoever recorded them did.
+    all.sort_by_key(|one| one.0.variant == "state denied");
+    for (case, said) in all {
         let said = whole(said, shared, 2);
-        let case = Case::of(name);
-        let was = &said["refused"];
         // What a driver itself refuses never comes here.
-        if was["by"] == "driver" {
+        if said["refused"]["by"] == "driver" {
             continue;
         }
-        let now = match recorded.composed(&case, &recorded.asked(&said)) {
-            Ok(now) => recorded.named(&now),
-            Err(why) => json!({"refused": why.to_string()}),
-        };
-        let is_refused = |one: &Value| one["refused"].is_string() || one["refused"].is_object();
-        if is_refused(&said) || is_refused(&now) {
-            if is_refused(&said) != is_refused(&now) {
-                wrong.push(format!("{}: {was} became {}", case.name, now["refused"]));
-            }
-            continue;
-        }
-        match (&fence_of(&said), &fence_of(&now)) {
-            (Value::Null, _) => {}
-            (_, Value::Null) => wrong.push(format!("{}: is held by nothing", case.name)),
-            (was, now) => {
-                let (was, now): (Fence, Fence) = (read(was), read(now));
-                let wider = widened(&was, &now).into_iter();
-                wrong.extend(wider.map(|one| format!("{}: reaches {one}", case.name)));
-            }
-        }
-        let (was, now) = (parts(&said), parts(&now));
-        let mut differs = |of: &str, one: &str, is_with: bool| {
-            let is_it = |known: &&Difference| {
+        let found = case_compared(&recorded, &case, &said);
+        let found_wrong = found.wrong.into_iter();
+        wrong.extend(found_wrong.map(|one| format!("{}: {one}", case.name)));
+        for (of, one, is_with) in found.differs {
+            let is_it = |known: &Difference| {
                 let globs = if is_with { &known.with } else { &known.without };
-                let words: Vec<_> = case.name.split(" | ").collect();
+                let is_of = |all: &[String], one: &str| {
+                    all.is_empty() || all.iter().any(|known| known == one)
+                };
                 known.of == of
-                    && globs.iter().any(|glob| globbed(one, glob))
-                    && (known.drivers.is_empty() || known.drivers.contains(&driver))
-                    && (known.places.is_empty() || known.places.iter().any(|at| at == words[1]))
+                    && globs.iter().any(|glob| globbed(&one, glob))
+                    && is_of(&known.drivers, &driver)
+                    && is_of(&known.places, case.word(1))
+                    && is_of(&known.variants, &case.variant)
             };
-            match listed.iter().position(|known| is_it(&known)) {
+            match listed.iter().position(is_it) {
                 Some(at) => drop(met.insert(at)),
                 None => {
                     let how = if is_with { "with" } else { "without" };
                     wrong.push(format!("{}: {of} {how} {one}", case.name));
                 }
             }
-        };
-        let names: BTreeSet<_> = was.keys().chain(now.keys()).collect();
-        let nothing = BTreeSet::new();
-        for of in names {
-            let (was, now) = (
-                was.get(of).unwrap_or(&nothing),
-                now.get(of).unwrap_or(&nothing),
-            );
-            was.difference(now).for_each(|one| differs(of, one, false));
-            now.difference(was).for_each(|one| differs(of, one, true));
         }
     }
     json!({"cases": cases.len(), "met": met, "wrong": wrong})

@@ -13,7 +13,7 @@ mod lost;
 mod metering;
 mod orders;
 mod placed;
-mod programs;
+pub(super) mod programs;
 mod regained;
 mod sessions;
 mod stated;

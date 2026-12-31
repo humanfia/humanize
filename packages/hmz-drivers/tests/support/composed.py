@@ -2,10 +2,11 @@
 
 For every driver of Humanize's own that starts a program, and each permission, placement, account
 and choice of its own sandbox in :data:`PERMISSIONS`, :data:`PLACEMENTS`, :data:`ACCOUNTS` and
-:data:`HOLDERS`: the parameters of the controller's `turns.start` that :meth:`AgentBase.spawned`
-comes to in a world made for it, or what the session is refused with. The daemon, which composes
-the same itself for a driver that has its owner start its CLIs, is held to these files by
-`packages/hmz-daemon/src/harness/composing/tests`: it may hold a CLI to less, and never to more.
+:data:`HOLDERS`, and for what else :data:`VARIANTS` names: the parameters of the controller's
+`turns.start` that :meth:`AgentBase.spawned` comes to in a world made for it, or what the session
+is refused with. The daemon, which composes the same itself for a driver that has its owner start
+its CLIs, is held to these files by `packages/hmz-daemon/src/harness/composing/tests`: it may hold
+a CLI to less, and never to more.
 
 A world is a home, a directory to work in and an install of the CLI, none of which is this
 machine's. What differs from one machine or run to the next is written as a name in braces.
@@ -114,6 +115,39 @@ ACCOUNTS: Final = ("none", "key", "gateway", "signed")
 #: Whether the settings have the CLI's own sandbox hold it.
 HOLDERS: Final = ("fence", "native")
 
+#: What else a session is opened with, each under so many permissions, placements and accounts
+#: alone, and none by its CLI's own sandbox. The last is recorded after all the others, as what it
+#: is of is made in the CLI's own home.
+VARIANTS: Final[
+    Mapping[str, tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]]]
+] = {
+    # A skill that is a link: to another directory of its flow, and to one of no flow.
+    "linked skill": (("workspace-write",), ("here", "mirror"), ("none",)),
+    "skill led out": (("workspace-write",), ("here", "mirror"), ("none",)),
+    # An account that adds words to its CLI's.
+    "arguments": (
+        ("workspace-write", "danger-full-access"),
+        ("here", "mirror", "there"),
+        ("key",),
+    ),
+    # Humanize as root.
+    "root": (
+        ("read-only", "workspace-write", "danger-full-access offline"),
+        ("here", "mirror", "there"),
+        ("none", "signed"),
+    ),
+    "in the home": (("read-only", "workspace-write", "home"), ("here",), ("none",)),
+    # No conversation of it kept by its run.
+    "not kept": (
+        ("workspace-write", "danger-full-access"),
+        ("here", "mirror", "there"),
+        ("none",),
+    ),
+    # The directory of its role's memory, for a driver that takes one.
+    "memory": (("workspace-write",), ("here",), ("none",)),
+    "state denied": (("workspace-write",), ("here", "mirror", "there"), ("none",)),
+}
+
 #: The port a CLI serves itself on, for one that does.
 _LISTENS: Final = 40123
 
@@ -121,9 +155,9 @@ _THERE: Final = {"target": "ssh://box", "workspace": "/srv/project"}
 _THIRD: Final = {"target": "ssh://third", "workspace": "/srv"}
 
 
-def _placement(root: Path, where: str) -> dict[str, Any]:
+def _placement(root: Path, where: str, work: str = "work") -> dict[str, Any]:
     if where == "here":
-        workdir = str(root / "work")
+        workdir = str(root / work)
         return {"driver": "local", "provider": "", "workdir": workdir, "anchor": None}
     on = {
         "mirror": {"driver": "local", "provider": "", "workdir": "/", "anchor": None},
@@ -185,11 +219,18 @@ def _world(root: Path, id_: str, command: str) -> dict[str, str]:
         "run",
         "tmp",
         "skills/note",
+        "flow/more",
+        "outside",
+        "memory",
         "home/.ssh",
         "home/notes",
+        "home/project",
     ):
         (root / one).mkdir(parents=True, mode=0o700)
-    _writes(root / "skills/note/SKILL.md", "---\nname: note\n---\n")
+    for one in ("skills/note", "flow/more", "outside"):
+        _writes(root / one / "SKILL.md", "---\nname: note\n---\n")
+    _links(root / "flow/skills/linked", Path("../more"))
+    _links(root / "flow/skills/out", root / "outside")
     _writes(root / "work/.env", "KEY=1\n")
     paths = (prefix / "bin", home / ".local/bin", root / "bin")
     return {
@@ -327,24 +368,54 @@ def _needs(engine: Any) -> dict[str, Any]:
     return {name: one for name, one in said.items() if one}
 
 
+def _varied(root: Path, variant: str, profile: Any) -> dict[str, Any]:
+    """What a session of a variant is opened with in the place of what any is."""
+    skill = {"linked skill": "linked", "skill led out": "out"}.get(variant)
+    if skill is not None:
+        return {"skills": [{"name": "note", "at": str(root / "flow/skills" / skill)}]}
+    if variant == "in the home":
+        return {"placement": _placement(root, "here", "home/project")}
+    if variant == "not kept":
+        return {"sessions": None}
+    if variant == "memory":
+        return {"memory_dir": str(root / "memory")}
+    if variant == "state denied":
+        own = Path(profile.home_dir)
+        _writes(root / "home" / own / "held/one", "one")
+        kept = [f"~/{own / one}" for one in ("held", *profile.rewrites[:1])]
+        granular = [{"path": one, "access": "none"} for one in kept]
+        whole = {"preset": "workspace-write", "network": True, "granular": granular}
+        return {"permission": whole}
+    return {}
+
+
 def _case(
-    host: Any, root: Path, asked: tuple[str, str, Any, str], base: Mapping[str, str]
+    host: Any,
+    root: Path,
+    asked: tuple[str, str, Any, str],
+    base: Mapping[str, str],
+    variant: str = "",
 ) -> dict[str, Any]:
     """What one session is started with, or what refuses it."""
     from hmz.drivers._internal.wire import Fault
 
     permission, where, account, holder = asked
+    if variant == "arguments":
+        account = {**account, "args": ["--extra", "of the account"]}
+    os.geteuid = (lambda: 0) if variant == "root" else (lambda: 1000)
     settings = root / "home/.config/hmz/settings.toml"
     native = json.dumps([host.served.id] if holder == "native" else [])
     _writes(settings, f"[sandbox]\nnative = {native}\n")
     try:
-        session = host.opens(
-            placement=_placement(root, where),
-            permission=PERMISSIONS[permission],
-            account=account,
-            skills=[{"name": "note", "at": str(root / "skills/note")}],
-            sessions=str(root / "epic/sessions"),
-        )
+        opening: dict[str, Any] = {
+            "placement": _placement(root, where),
+            "permission": PERMISSIONS[permission],
+            "account": account,
+            "skills": [{"name": "note", "at": str(root / "skills/note")}],
+            "sessions": str(root / "epic/sessions"),
+        }
+        varied = _varied(root, variant, host.served.driver().profile)
+        session = host.opens(**{**opening, **varied})
     except Fault as why:
         return _refusal(why)
     engine = session.engine
@@ -430,7 +501,13 @@ class _Host:
 
     tells = notify
 
-    def opens(self, *, account: dict[str, Any] | None, **over: Any) -> Any:
+    def opens(
+        self,
+        *,
+        account: dict[str, Any] | None,
+        memory_dir: str | None = None,
+        **over: Any,
+    ) -> Any:
         from hmz.drivers._internal.peer import Cancelled
         from hmz.drivers.harnessdriving import params
         from hmz.drivers.harnessdriving.opening import opened
@@ -444,6 +521,7 @@ class _Host:
             "account": account,
             "strictness": "off",
             "memory": True,
+            "memory_dir": memory_dir,
         }
         if id_ == "acp":
             agent["command"] = ["acp"]
@@ -463,6 +541,8 @@ class _Host:
 
 def _stands_in(root: Path, agent: type[Any]) -> None:
     """Has every machine hold any fence and have every CLI, none being asked."""
+    from dataclasses import replace
+
     from hmz.coganchor import binary, crossing, fence
     from hmz.coganchor.agents import base
     from hmz.coganchor.providers import redirect
@@ -477,10 +557,11 @@ def _stands_in(root: Path, agent: type[Any]) -> None:
         return answered
 
     def foretold(held: Any, **_: Any) -> Any:
-        return held, {}, False, {}
+        # What the controller is told of the stores there are, with which it answers.
+        stores = tuple(fence._private_paths())  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        return replace(held, private=(*held.private, *stores)), {}, False, {}
 
     replaced: list[tuple[Any, str, Any]] = [
-        (os, "geteuid", answers(1000)),
         (binary, "found", answers(root / "bin/coganchor")),
         (crossing, "refuse", answers(None)),
         (fence, "able", answers(fence.Able(fs=True, net=True))),
@@ -549,6 +630,17 @@ def _records(id_: str, root: Path) -> dict[str, Any]:
         for kind, account in accounts.items()
         for holder in HOLDERS
     }
+    for variant, (permissions, placements, kinds) in VARIANTS.items():
+        if variant == "memory" and "memory" not in host.served.mixins:
+            continue
+        if variant == "state denied" and not info["profile"]["home_dir"]:
+            continue
+        for permission in permissions:
+            for where in placements:
+                for kind in (one for one in kinds if one in accounts):
+                    asked = (permission, where, accounts[kind], "fence")
+                    name = f"{permission} | {where} | {kind} | fence | {variant}"
+                    cases[name] = _case(host, root, asked, base, variant)
     return {
         "info": {
             "profile": {
