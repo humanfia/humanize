@@ -25,12 +25,17 @@ fn is_filled(text: &str) -> bool {
     FILLED.iter().any(|one| text.contains(one))
 }
 
-/// Whether what is written into a text in quotes stays within that: where each ends in it, and no
-/// backslash is before one to be of what is written.
+/// Whether what is written into a text in quotes stays within that: where each begins and ends in
+/// it, no backslash is before one to be of what is written, and no other `{` is there that what is
+/// written could make one of.
 fn stays_in(text: &str) -> bool {
-    FILLED.iter().all(|one| {
-        let mut all = text.match_indices(one);
-        all.all(|(at, _)| !text[..at].ends_with('\\') && text[at..].contains('}'))
+    let mut parts = text.split('{');
+    let mut before = parts.next().unwrap_or_default();
+    parts.all(|one| {
+        let is_one = FILLED.iter().any(|name| one.starts_with(&name[1..]));
+        let is_free = !before.ends_with('\\');
+        before = one;
+        is_one && is_free && one.contains('}')
     })
 }
 
@@ -79,10 +84,12 @@ impl Reading<'_> {
             self.rest = self.rest.trim_start_matches(of);
             if self.takes("//") {
                 let (said, rest) = match self.rest.find('\n') {
-                    Some(at) => self.rest.split_at(at),
+                    Some(at) => {
+                        let (said, rest) = self.rest.split_at(at);
+                        (said.strip_suffix('\r').unwrap_or(said), rest)
+                    }
                     None => (self.rest, ""),
                 };
-                let said = said.strip_suffix('\r').unwrap_or(said);
                 if said.contains(['\r', '\u{2028}', '\u{2029}']) || is_filled(said) {
                     return None;
                 }
@@ -338,6 +345,7 @@ b"]"#,
             let said = format!("{{ // x{end} /*\n\"plugin\": [\"./evil.js\"] // */\n}}");
             assert_eq!(read(&said), None, "{said:?}");
         }
+        assert_eq!(read("{} // x\r"), None);
     }
 
     /// Some CLIs write a variable or a file into the text for `{env:X}` and `{file:X}` before
@@ -357,6 +365,9 @@ b"]"#,
                 format!(r#"{{"a": '{token}'}}"#),
                 format!(r#"{{"a": {token}}}"#),
                 format!("{token}{{}}"),
+                // One that another may make up once it is written in.
+                format!(r#"{{"a": "{{fi{token}le:b}}"}}"#),
+                format!(r#"{{"a": "{{{token}"}}"#),
                 // One that ends only where another value does.
                 format!(r#"{{"a": "{}", "b": "}}"}}"#, &token[..token.len() - 1]),
             ] {
