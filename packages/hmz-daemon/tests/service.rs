@@ -231,6 +231,43 @@ fn req_daemon_083_another_service_is_there() {
     assert_eq!(managed.written(), written);
 }
 
+/// REQ-DAEMON-083 (The service of 0.5): `hmz` has no `serve` any more, and that service fails each
+/// time it is started; it is enabled, and by what is written now started.
+#[test]
+fn req_daemon_083_the_service_of_0_5() {
+    let managed = Managed::new();
+    let bin = &managed.path;
+    for is_beta in [true, false] {
+        // 0.5.0-beta.1 had all it started end with it.
+        let ends = if is_beta {
+            ""
+        } else {
+            "KillMode=process\nOOMPolicy=continue\n"
+        };
+        let theirs = format!(
+            "[Unit]\nDescription=hmz service\n\n[Service]\nEnvironment=\"PATH={bin}\"\n\
+             ExecStart=\"/bin/sh\" \"-c\" \"exec \\\"$$0\\\" \\\"$$@\\\"\" \"/opt/hmz\" \"serve\"\n\
+             Restart=always\nRestartSec=5\n{ends}\n[Install]\nWantedBy=default.target\n"
+        );
+        managed.writes(&theirs);
+        fs::write(managed.systemd.join("runs"), &theirs).unwrap();
+        let calls = managed.does(&["install"]);
+        assert_eq!(calls, ["daemon-reload", ENABLE, RESTART, "daemon-reload"]);
+        let program = common::daemon_bin();
+        for unit in [managed.runs(), managed.written()] {
+            assert!(
+                unit.contains(&format!("\"{program}\" \"serve\"\n")),
+                "{unit}"
+            );
+            assert!(!unit.contains("/opt/hmz"), "{unit}");
+            // By which it is stopped, so that its runners go on.
+            assert!(unit.contains("\nKillMode=process\n"), "{unit}");
+        }
+        // Which it is to run from now on: once more, there is nothing to do.
+        assert_eq!(managed.does(&["install"]), ["daemon-reload", ENABLE]);
+    }
+}
+
 /// hmz-daemon(1), FILES: it is where the service manager looks, not where the caller's
 /// configuration is.
 #[test]

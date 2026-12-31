@@ -194,8 +194,6 @@ def test_req_daemon_057_a_python_the_login_shell_exports_is_the_users(
 
 
 _STARTS: dict[str, Callable[[Installed], list[str | Path]]] = {
-    "hmz serve": lambda at: [at.python, "-m", "hmz", "serve"],
-    "hmz connector": lambda at: [at.python, "-m", "hmz", "connector", "stdio"],
     "a command": lambda at: [at.python, "-m", "hmz", "chat", "list"],
     "hmz-connector": lambda _: [connector_bin.found() or "", "stdio"],
     "the SDK": lambda at: [
@@ -215,7 +213,7 @@ def test_an_agent_is_told_of_no_python_whoever_starts_the_daemon(
     """REQ-DAEMON-057, REQ-CLI-011, REQ-SDK-007, REQ-CON-009: but of the one its user named."""
     told = {NAMED: str(installed.python)} if named else {}
     if route == "hmz-connector" and not named:
-        # As `hmz connector stdio` hands it on.
+        # As whoever has found one for it hands it on.
         told = {FOUND: str(installed.python)}
     installed.runs(*_STARTS[route](installed), **told)
     seen = {NAMED: str(installed.python)} if named else {}

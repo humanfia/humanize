@@ -92,12 +92,11 @@ impl Host {
 const PROGRAMS: &str = "home/.local/share/hmz/programs";
 
 /// REQ-CON-011 (A host with programs alone, Another version first on PATH, A host provisioned by
-/// another release, A host of an earlier release): each choice before the next.
+/// another release): each choice before the next, and none of an `hmz`.
 #[test]
 fn req_con_011_the_first_there_is_of() {
     let host = Host::new();
     host.puts("path/hmz", "echo \"hmz $*\"; cat");
-    host.runs("hmz connector stdio");
     host.connector("path", "9.9.9");
     host.runs("path stdio");
     for version in ["0.5.9", "0.5.10", "0.5.10-rc.1"] {
@@ -126,19 +125,27 @@ fn req_con_011_as_the_login_shell_has_them() {
     host.runs(&format!("the data/hmz/programs/{VERSION} stdio"));
 }
 
-/// REQ-CON-011 (A host with none).
+/// REQ-CON-011 (A host with none): with nothing of Humanize, and with an `hmz` alone, which is not
+/// run at all.
 #[test]
 fn req_con_011_a_host_with_none() {
     let host = Host::new();
+    let ran = host.at("ran");
     let before = every(&host.at("home"));
-    for route in ["ssh://box", "wsl"] {
-        let said = host.reaches(route);
-        assert_eq!(said.status.code(), Some(1), "{said:?}");
-        assert!(said.stdout.is_empty(), "{said:?}");
-        let why = String::from_utf8_lossy(&said.stderr);
-        assert!(why.contains("hmz is not installed"), "{why}");
+    for has_hmz in [false, true] {
+        if has_hmz {
+            host.puts("path/hmz", &format!(": >'{}'; cat", ran.display()));
+        }
+        for route in ["ssh://box", "wsl"] {
+            let said = host.reaches(route);
+            assert_eq!(said.status.code(), Some(1), "{said:?}");
+            assert!(said.stdout.is_empty(), "{said:?}");
+            let why = String::from_utf8_lossy(&said.stderr);
+            assert!(why.contains("hmz-connector is not installed"), "{why}");
+        }
     }
     assert_eq!(every(&host.at("home")), before);
+    assert!(!ran.exists());
 }
 
 fn every(at: &Path) -> Vec<PathBuf> {

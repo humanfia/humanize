@@ -214,7 +214,21 @@ python -m pip install --force-reinstall --no-deps hmz==<version> hmz-drivers==<v
 
 If you removed them and forgot the second line, `hmz` prints the command that puts the files back. With a `pipx` that uses `pip`, run `pipx reinstall hmz` instead. `uv tool` removes the old packages itself.
 
-0.6 has fewer commands than 0.5: `hmz web`, `hmz ctl`, `hmz service` and `hmz connector` print the line that does the same now. See [Commands that moved](../reference/cli.md#commands-that-moved).
+0.6 has fewer commands than 0.5. These are unknown commands now, and exit 2. Change the scripts and services that run them:
+
+| Was | Now |
+| --- | --- |
+| `hmz web` | `hmz-web`, which [`uv tool install hmz-web`](#install-the-browser-page) installs |
+| `hmz serve` | `hmz-daemon serve`; for the login service, run [`hmz-daemon service install`](daemon.md#update-while-a-daemon-is-running) once |
+| `hmz ctl run`, `status`, `stop` | `hmz-daemon run`, `status`, `stop` |
+| `hmz ctl runners` | `hmz remote runners` |
+| `hmz service install`, `uninstall`, `status` | `hmz-daemon service install`, `uninstall`, `status` |
+| `hmz connector stdio`, `tcp`, `p2p` | `hmz-connector stdio`, `tcp`, `p2p` |
+| `hmz connector list` | `hmz doctor`, whose line `connectors` says it |
+
+The `hmz` and the app of 0.5 run `hmz connector stdio` on the machines they reach over SSH, and so cannot reach one that has 0.6 alone: update them too. 0.6 reaches a machine that has 0.5: see [Connect to other machines](daemons.md#choose-how-to-connect).
+
+If the `config.json` of Humanize Desktop names an `hmz`, name an `hmz-connector` there instead, or remove the key: the app connects to Local by no `hmz` any more. See [Desktop app](../reference/desktop.md#the-hmz-connector-to-run).
 
 ![The command hmz update saying the installed version is the newest release](/shots/user-install-update.svg)
 

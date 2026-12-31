@@ -41,14 +41,8 @@ enum Commands {
         #[arg(long, value_name = "SPEC", value_parser = listener)]
         listen: Vec<String>,
         /// Do not say what is skipped, or started again.
-        #[arg(short, long, conflicts_with = "verbose")]
-        quiet: bool,
-        /// Without effect.
         #[arg(short, long)]
-        verbose: bool,
-        /// Without effect.
-        #[arg(long)]
-        no_color: bool,
+        quiet: bool,
     },
     /// Manages the login service that runs `serve` of this program.
     Service {
@@ -197,7 +191,7 @@ fn main() -> ExitCode {
             return commands::tells("status", commands::status(), how.json).into();
         }
         Commands::Stop(how) => return commands::tells("stop", commands::stop(), how.json).into(),
-        Commands::Serve { listen, quiet, .. } => {
+        Commands::Serve { listen, quiet } => {
             // SAFETY: as above.
             unsafe { reach::home_kept() };
             return commands::serve(&listen, quiet).into();

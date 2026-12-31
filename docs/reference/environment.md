@@ -55,7 +55,7 @@ Humanize reads no other variable of its own. What earlier releases read from a `
 | `SHELL` | The login shell the app queries for its environment. Default `/bin/zsh`; on Windows, the shell of your WSL account. If the shell does not answer within 5 seconds, the app uses its own environment. |
 | `PATH`, `XDG_DATA_HOME` | Where the app finds and puts [the daemon's programs](../user/install.md#programs), as your login shell sets them: `hmz/programs/` in `XDG_DATA_HOME`, then `PATH`, to which the app adds `~/.local/bin`, `/opt/homebrew/bin` on macOS, `/usr/local/bin`, `/usr/bin`, and `/bin`. On Windows, those of WSL. |
 
-The app reads no `HUMANIZE_HMZ`: the program it runs in place of the one it finds or installs is the key `hmz` of `config.json` in its data directory. See [Desktop app](desktop.md#the-hmz-to-run).
+The app reads no `HUMANIZE_HMZ`: the program it runs in place of the one it finds or installs is the key `hmz` of `config.json` in its data directory. See [Desktop app](desktop.md#the-hmz-connector-to-run).
 
 ## Terminal and display
 

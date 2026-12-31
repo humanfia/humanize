@@ -180,13 +180,13 @@ WHEN it opens an `ssh` or `wsl` route, the SDK SHALL run on the machine there th
 
 ### Requirement: REQ-SDK-013 A machine left at another version
 
-WHERE a machine that an `ssh` or `wsl` route leads to has no `hmz-connector` of the SDK's version and none was put there, the SDK SHALL run the first there is of: the `hmz-connector` of the newest release in its programs directory, the `hmz-connector` on its `PATH`, and `hmz connector stdio`.
+WHERE a machine that an `ssh` or `wsl` route leads to has no `hmz-connector` of the SDK's version and none was put there, the SDK SHALL run the first there is of: the `hmz-connector` of the newest release in its programs directory, and the `hmz-connector` on its `PATH`.
 
-#### Scenario: Only an earlier release's hmz
-- **GIVEN** a machine whose `hmz` is of an earlier release with `hmz connector stdio`, and a caller that passes `update=False`
+#### Scenario: Only an hmz
+- **GIVEN** a machine with an `hmz` and no program beside it, and a caller that passes `update=False`
 - **WHEN** a client is opened on its `ssh` route
-- **THEN** `hmz connector stdio` carries it
-- **AND** `standing` names the version there
+- **THEN** the route fails, saying which version of `hmz` is there and that it has no `hmz-connector`
+- **AND** nothing is put there
 
 #### Scenario: An update that fails
 - **GIVEN** a machine with the programs of an earlier release, and an update of it that fails
@@ -211,20 +211,25 @@ IF a machine that an `ssh` or `wsl` route leads to has neither an `hmz-connector
 
 ### Requirement: REQ-SDK-015 A machine of another release
 
-WHERE the SDK is of a release and a machine that an `ssh` or `wsl` route leads to has programs or an `hmz` of another release and none of the SDK's, the SDK SHALL provision it without asking, unless the caller passed `update=False`.
+WHERE the SDK is of a release and a machine that an `ssh` or `wsl` route leads to has none of the SDK's programs, but those of another release or an `hmz` of any, the SDK SHALL provision it without asking, unless the caller passed `update=False`.
 
 #### Scenario: An earlier release there
 - **GIVEN** a released `hmz-sdk`, and a machine with the programs of an earlier release
 - **WHEN** a program calls `Client.named` with its name
 - **THEN** the programs of the SDK's version are there beside the earlier ones
 
+#### Scenario: Its own release's hmz alone
+- **GIVEN** a released `hmz-sdk`, and a machine with an `hmz` of the same release and no programs
+- **WHEN** a program calls `Client.named` with its name
+- **THEN** the programs of the SDK's version are put there, and nobody is asked
+
 #### Scenario: Told not to
-- **GIVEN** the same machine
+- **GIVEN** a machine with the programs of an earlier release
 - **WHEN** a program calls `Client.named` with `update=False`
 - **THEN** nothing is put there
 
 #### Scenario: From a checkout
-- **GIVEN** `hmz-sdk` of version `0.0.0` and the same machine
+- **GIVEN** `hmz-sdk` of version `0.0.0` and a machine with the programs of an earlier release
 - **WHEN** a program calls `Client.named` with its name
 - **THEN** nothing is put there, and the `hmz-connector` there carries it
 

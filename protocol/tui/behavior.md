@@ -107,7 +107,7 @@ The TUI SHALL terminate exclusively with exit status codes documented in `protoc
 - **Category:** `security`
 - **Verification:** `contract`
 
-The terminal interface SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/tui/effects.yaml`.
+The terminal interface SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/tui/effects.yaml`, and an `hmz` found there with `--version` alone.
 
 ### Invariant: INV-TUI-003 An installation nobody may write to
 - **Category:** `security`

@@ -71,7 +71,6 @@ When the terminal interface closes, it waits up to 15 seconds for queued backups
 | `1` | Execution failed: the daemon refused, or is incompatible with `tui` or `run`, the flow or chat turn failed, a backup target failed, the update did not complete, or a delete was not confirmed. |
 | `2` | Usage error, or a refusal before start. `run` and `chat` write `hmz run: error: <reason>` or `hmz chat: error: <reason>`. Also a [command that moved](#commands-that-moved). |
 | `3` | `tui`, `run` or a [declared command](#declared-commands) could not reach the daemon, or got no answer in time. |
-| `4` | `hmz connector stdio` and `hmz serve` alone: [the program they run](#commands-that-moved) is not there and could not be fetched. |
 | `126` | `coganchor internal fence` could not put the fence up. |
 | `127` | A turn under `--native` found no such harness on the target, or `coganchor internal fence` could not start its program. |
 | `129` | `run` or `chat` ended on SIGHUP. |
@@ -231,30 +230,6 @@ See [Events and records](events.md).
 A second SIGTERM or SIGHUP is ignored. Signals ignored at startup (such as SIGHUP under `nohup`) stay ignored. If the process ends any other way, the epic continues in the daemon.
 
 After the epic ends, the command waits up to 60 seconds for backups, unless stopped by a signal.
-
-## Commands that moved {#commands-that-moved}
-
-`hmz` 0.5 had commands that are programs of their own now. Each of these prints the line that does the same now on standard error, starts nothing, and exits 2. With `--json`, it prints that as an `error` document on standard output.
-
-| Was | Now |
-| --- | --- |
-| `hmz web` | `hmz-web`, which [`uv tool install hmz-web`](../user/install.md#install-the-browser-page) installs |
-| `hmz ctl run`, `hmz ctl status`, `hmz ctl stop` | `hmz-daemon run`, `hmz-daemon status`, `hmz-daemon stop` |
-| `hmz ctl runners` | [`hmz remote runners`](#hmz-remote-runners) |
-| `hmz service install`, `uninstall`, `status` | `hmz-daemon service install`, `uninstall`, `status` |
-| `hmz connector list` | `hmz doctor`, whose line `connectors` says it |
-| `hmz connector tcp`, `hmz connector p2p` | `hmz-connector tcp`, `hmz-connector p2p` |
-
-`hmz-daemon` and `hmz-connector` are links in `~/.local/bin`, made as `hmz` [fetches](#hmz-update) the programs. Where a program is not on your `PATH`, the line names it by its whole path.
-
-Two commands go on for this minor release, for clients and login services of earlier ones. The next has them no more:
-
-| Line | What it does |
-| --- | --- |
-| `hmz connector stdio` | Becomes [`hmz-connector stdio`](#hmz-connector), without `--no-color`, `-q`, `--quiet`, `-v` and `--verbose`, which that does not take. |
-| `hmz serve` | Becomes [`hmz-daemon serve`](#hmz-daemon). |
-
-Each says so in one line on standard error first, fetches the program where it is not there, and exits 4 where it cannot. Then the program has its process, and the exit status is the program's.
 
 ## hmz migrate
 

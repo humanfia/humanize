@@ -867,13 +867,12 @@ def test_a_login_service_s_link_is_followed_to_its_end(
         assert far.left() == ["0.5.1", "0.5.3", VERSION]
 
 
-@pytest.mark.parametrize("under", ["hmz-4000000", "humanize-4000000"])
 @pytest.mark.parametrize("what", ["fifo", "shared"])
 def test_a_record_another_user_could_have_made_is_not_read(
-    released: Released, far: Far, under: str, what: str
+    released: Released, far: Far, what: str
 ) -> None:
     """REQ-SDK-026: it could hold the probe, or say that a daemon runs."""
-    at = far.home.parent / "tmp" / under
+    at = far.home.parent / "tmp" / "hmz-4000000"
     at.mkdir()
     if what == "fifo":
         os.mkfifo(at / "daemon.json")
@@ -886,6 +885,14 @@ def test_a_record_another_user_could_have_made_is_not_read(
     if what == "shared":
         at.chmod(0o700)
         assert Programs(far).probe().daemon == "running"
+
+
+def test_a_daemon_of_0_3_is_not_looked_for(released: Released, far: Far) -> None:
+    """effects.yaml: its record is in a directory of another name."""
+    at = far.home.parent / "tmp" / "humanize-4000000"
+    at.mkdir(mode=0o700)
+    (at / "daemon.json").write_text(json.dumps({"pid": os.getpid()}))
+    assert Programs(far).probe().daemon == "none"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="macOS sets no XDG_RUNTIME_DIR")
@@ -1174,6 +1181,17 @@ def test_the_command_for_ssh_is_short_enough(mode: str) -> None:
     called = every & set(re.findall(said, bare, re.MULTILINE))
     assert called
     assert called <= held
+
+
+def test_an_hmz_alone_carries_nothing(released: Released, far: Far) -> None:
+    """REQ-SDK-013, REQ-CON-011, INV-SDK-001: whichever it is, it is asked its version alone."""
+    asked = far.home / "asked"
+    far.has("hmz", f"echo \"$*\" >>'{asked}'; echo hmz 0.5.1")
+    assert far.run(script.asks("connect", "9.9.9")) == 1
+    assert not asked.exists()
+    assert far.said[-1:] == ["hmz-connector is not installed on this machine."]
+    assert Programs(far).probe().earlier == "0.5.1"
+    assert asked.read_text() == "--version\n"
 
 
 def test_a_connector_of_another_platform_carries_nothing(far: Far) -> None:

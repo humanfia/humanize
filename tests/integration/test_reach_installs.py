@@ -130,21 +130,36 @@ def test_nobody_said_to_install(host: Host) -> None:
     assert host.fetched() == []
 
 
-@pytest.mark.parametrize("update", [True, False])
 @pytest.mark.parametrize(
     ("version", "said"), [(VERSION, VERSION), ("1.2.3-beta.4", "1.2.3b4")]
 )
-def test_an_hmz_of_this_release_carries_the_route_itself(
-    host: Host, monkeypatch: pytest.MonkeyPatch, update: bool, version: str, said: str
+def test_an_hmz_of_this_release_alone_carries_no_route(
+    host: Host, monkeypatch: pytest.MonkeyPatch, version: str, said: str
 ) -> None:
-    """REQ-SDK-013, REQ-SDK-015, REQ-SDK-022: it is of no other release, a beta neither."""
+    """REQ-SDK-013, REQ-SDK-022: with nothing put there, a beta neither, and named by its tag."""
+    host.releases(monkeypatch, version)
+    host.has_hmz(said)
+    why = f"hmz {version} on box has no hmz-connector, which a connection needs."
+    with pytest.raises(OSError, match=re.escape(why)):
+        Client.named("box", update=False)
+    assert (host.fetched(), host.held()) == ([], [])
+    assert host.asked_of_hmz() == {"--version"}
+
+
+@pytest.mark.parametrize(
+    ("version", "said"), [(VERSION, VERSION), ("1.2.3-beta.4", "1.2.3b4")]
+)
+def test_an_hmz_of_this_release_alone_is_joined_by_its_programs(
+    host: Host, monkeypatch: pytest.MonkeyPatch, version: str, said: str
+) -> None:
+    """REQ-SDK-015 (Its own release's hmz alone), REQ-SDK-022: put there, and nobody is asked."""
     host.releases(monkeypatch, version)
     host.has_hmz(said)
     with contextlib.suppress(OSError):
-        Client.named("box", update=update).close()
-    assert host.fetched() == []
-    assert host.held() == []
+        Client.named("box").close()
+    assert host.held() == [version]
     assert host.ran()[-1][0] == "connect"
+    assert host.asked_of_hmz() == {"--version"}
 
 
 def test_a_download_here_ends_with_who_waits_for_it(

@@ -53,7 +53,6 @@ On the machine a route leads to, the first there is of these is run with `stdio`
 2. The first `hmz-connector` of that version on `PATH`.
 3. The `hmz-connector` of the newest release in `~/.local/share/hmz/programs/`.
 4. The first `hmz-connector` on `PATH`.
-5. `hmz connector stdio`, of a release before 0.6. It goes with the next minor release.
 
 A client of a release puts the programs of its own version there first, beside the others, where they are missing: see [Connect to other machines](../user/daemons.md#choose-how-to-connect). `hmz-connector stdio --route` alone puts nothing anywhere.
 

@@ -62,8 +62,8 @@ test('every failure kind returns cause, next step, and troubleshooting link', ()
     {
       name: 'devbox',
       routes: ['ssh://devbox'],
-      detail: 'hmz 0.1.0 on devbox is too old to be reached: it has no daemon command.',
-      kind: 'hmz-too-old',
+      detail: 'hmz 0.5.1 on devbox has no hmz-connector, which a connection needs.',
+      kind: 'connector-missing',
       anchor: TROUBLESHOOTING_ANCHORS.ssh,
     },
     {

@@ -1653,9 +1653,14 @@ WHEN `hmz-daemon service install` is run, `hmz-daemon` SHALL write, enable and s
 - **THEN** `hmz-daemon.service` is enabled and active, its daemon keeps its data in `/srv/data/hmz`, and `hmz-daemon service: installed <path>` is written to standard output
 
 #### Scenario: Another service is there
-- **GIVEN** an active service that runs `hmz serve`, with an epic going
+- **GIVEN** an active service, installed by an `hmz-daemon` in another place, with an epic going
 - **WHEN** `hmz-daemon service install` is run
-- **THEN** the service runs `hmz-daemon serve`, and that epic goes on
+- **THEN** the service runs `serve` of the program that was run, and that epic goes on
+
+#### Scenario: The service of 0.5
+- **GIVEN** an `hmz-daemon.service` that runs `hmz serve`
+- **WHEN** `hmz-daemon service install` is run
+- **THEN** the service runs `serve` of the program that was run, and is enabled and active
 
 #### Scenario: A location that cannot be written down
 - **GIVEN** a control character in `XDG_DATA_HOME`, on Linux

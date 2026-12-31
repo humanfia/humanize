@@ -32,6 +32,7 @@ from hmz.sdk._internal.reach import connector as connector_bin
 from hmz.sdk._internal.reach.daemons import Daemons, Remotes, Unreached
 from hmz.sdk._internal.trust import psk
 from hmz.sdk._internal.trust.secrets import Secret
+from hmz.sdk.client import Client
 from tests.support.doubles_daemon import secret, serve_tcp
 from tests.support.doubles_ssh import Host, faked, written
 from tests.support.homes import places
@@ -188,35 +189,58 @@ def test_a_newer_release_there_is_not_taken_back(
 
 
 @pytest.mark.parametrize("host", [None, "tcsh"], ids=["sh", "tcsh"], indirect=True)
-def test_an_hmz_of_an_earlier_release_is_joined_by_the_programs(
-    host: Host, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("there", ["0.5.1", "1.2.3", "2.0.0"])
+def test_a_machine_with_an_hmz_alone_is_given_the_programs(
+    host: Host, monkeypatch: pytest.MonkeyPatch, there: str
 ) -> None:
-    """REQ-SDK-015."""
-    host.has_hmz("0.5.1")
+    """REQ-SDK-015 (Its own release's hmz alone): of any release, and nobody is asked."""
+    host.has_hmz(there)
     host.releases(monkeypatch, "1.2.3")
-    remotes = Remotes()
+    remotes = Remotes(install=None)
+    seen: set[str] = set()
     try:
         remotes.connect("box")
-        said = _stands(remotes, "box", "up", "failed")
+        while (said := remotes.state("box"))["state"] not in ("up", "failed"):
+            seen.add(said["state"])
+            time.sleep(0.01)
         assert (said["state"], said["detail"]) == ("up", "")
+        assert "asking" not in seen
         assert host.held() == ["1.2.3"]
+        assert host.asked_of_hmz() == {"--version"}
     finally:
         remotes.close()
 
 
-def test_an_hmz_of_an_earlier_release_carries_where_nothing_is_put_there(
+@pytest.mark.parametrize("there", ["0.5.1", "1.2.3"])
+def test_a_machine_with_an_hmz_alone_is_not_reached_where_nothing_is_put_there(
+    host: Host, monkeypatch: pytest.MonkeyPatch, there: str
+) -> None:
+    """REQ-SDK-013 (Only an hmz), INV-TUI-002, INV-WEB-003: it is asked its version alone."""
+    host.has_hmz(there)
+    host.releases(monkeypatch, "1.2.3")
+    with pytest.raises(OSError, match="hmz-connector") as failed:
+        Client.named("box", update=False)
+    why = f"hmz {there} on box has no hmz-connector, which a connection needs."
+    assert str(failed.value) == why
+    assert (host.held(), host.fetched()) == ([], [])
+    assert host.asked_of_hmz() == {"--version"}
+
+
+def test_a_machine_with_an_hmz_alone_that_cannot_be_given_them_says_why(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-SDK-013: `hmz connector stdio`, and `standing` names its version."""
+    """REQ-SDK-013: there is nothing earlier there to carry it."""
     host.has_hmz("0.5.1")
     host.releases(monkeypatch, "1.2.3")
-    remotes = Remotes(replace=False)
+    host.cannot_fetch(monkeypatch)
+    remotes = Remotes()
     try:
         remotes.connect("box")
         said = _stands(remotes, "box", "up", "failed")
-        assert said["state"] == "up", said
-        assert said["detail"] == "hmz 0.5.1 is there, not replaced with hmz 1.2.3"
-        assert (host.held(), host.fetched()) == ([], [])
+        assert said["state"] == "failed", said
+        assert "hmz-daemon-1.2.3-" in said["detail"]
+        assert host.held() == []
+        assert host.asked_of_hmz() == {"--version"}
     finally:
         remotes.close()
 
@@ -436,16 +460,15 @@ def test_programs_that_cannot_be_had_say_why(
         remotes.close()
 
 
-def test_a_release_there_with_no_daemon_command_is_said_to_be_too_old(
-    host: Host,
-) -> None:
-    host.has_hmz("0.2.2", connects=False)
+def test_a_checkout_cannot_reach_a_machine_with_an_hmz_alone(host: Host) -> None:
+    """REQ-SDK-013: it has nothing to put there, whatever it was told, and says what is there."""
+    host.has_hmz("0.5.1")
     remotes = Remotes(install=True)
     try:
         remotes.connect("box")
         said = _stands(remotes, "box", "failed")
         assert said["detail"] == (
-            "hmz 0.2.2 on box is too old to be reached: it has no daemon command."
+            "hmz 0.5.1 on box has no hmz-connector, which a connection needs."
         )
         assert (host.held(), host.fetched()) == ([], [])
     finally:
