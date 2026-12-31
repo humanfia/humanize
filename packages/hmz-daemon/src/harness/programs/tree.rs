@@ -96,9 +96,16 @@ impl Tree {
         let Some(root) = root.filter(|root| Some(whom(**root)) == self.root) else {
             return true;
         };
-        let Some(value) = said(root.pid).filter(|one| is_given(one)) else {
-            return false;
+        let environ = match environ(root.pid) {
+            Ok(environ) => environ,
+            Err(Hidden::Yet) => return false,
+            Err(Hidden::Always) => return true,
         };
+        let value = value(&environ);
+        if !is_given(&value) {
+            // One that is not the program yet has what whoever starts it has.
+            return self::environ(root.ppid).ok().as_ref() != Some(&environ);
+        }
         let mut above = HashSet::new();
         let mut at = root.ppid;
         while let Some(one) = by_pid.get(&at).filter(|one| above.insert(whom(**one))) {
@@ -239,20 +246,28 @@ fn holds(environ: &[u8], mark: &str) -> bool {
     held.any(|one| one.starts_with(mark.as_bytes()))
 }
 
-/// The environment a process was started with, empty for another user's, or None where that is not
-/// to be told: one that is just becoming another program shows none.
+/// Why the environment of a process is not to be told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hidden {
+    /// It shows none now, as one that is just becoming another program does.
+    Yet,
+    /// It is another user's, which it was started as, or became by a program that makes it so.
+    Always,
+}
+
+/// The environment a process was started with.
 #[cfg(target_os = "linux")]
-fn environ(pid: i32) -> Option<Vec<u8>> {
+fn environ(pid: i32) -> Result<Vec<u8>, Hidden> {
     match std::fs::read(format!("/proc/{pid}/environ")) {
-        Ok(held) => (!held.is_empty()).then_some(held),
-        // Another user's, which it was started as, or became by a program that makes it so.
-        Err(why) => (why.kind() == std::io::ErrorKind::PermissionDenied).then(Vec::new),
+        Ok(held) if !held.is_empty() => Ok(held),
+        Err(why) if why.kind() == std::io::ErrorKind::PermissionDenied => Err(Hidden::Always),
+        _ => Err(Hidden::Yet),
     }
 }
 
 /// The same on a Mac, which shows none either of a program that comes with the system.
 #[cfg(target_os = "macos")]
-fn environ(pid: i32) -> Option<Vec<u8>> {
+fn environ(pid: i32) -> Result<Vec<u8>, Hidden> {
     let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
     let mut size: libc::size_t = 0;
     let mut asks = |into: *mut libc::c_void, size: &mut libc::size_t| {
@@ -263,12 +278,12 @@ fn environ(pid: i32) -> Option<Vec<u8>> {
         };
         (got == 0).then_some(())
     };
-    asks(std::ptr::null_mut(), &mut size)?;
+    asks(std::ptr::null_mut(), &mut size).ok_or(Hidden::Yet)?;
     let mut held = vec![0_u8; size];
-    asks(held.as_mut_ptr().cast(), &mut size)?;
+    asks(held.as_mut_ptr().cast(), &mut size).ok_or(Hidden::Yet)?;
     held.truncate(size);
-    let environ = after_arguments(&held).filter(|one| !one.is_empty())?;
-    Some(environ.to_vec())
+    let environ = after_arguments(&held).filter(|one| !one.is_empty());
+    environ.map(<[u8]>::to_vec).ok_or(Hidden::Yet)
 }
 
 /// The environment in what a Mac says a process was started with: how many arguments it has, the
@@ -286,17 +301,21 @@ fn after_arguments(held: &[u8]) -> Option<&[u8]> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn environ(_: i32) -> Option<Vec<u8>> {
-    Some(Vec::new())
+fn environ(_: i32) -> Result<Vec<u8>, Hidden> {
+    Err(Hidden::Always)
 }
 
-/// What it has for a mark, "" for nothing, or None where that is not to be told.
-fn said(pid: i32) -> Option<String> {
-    let held = environ(pid)?;
+/// What an environment has for a mark, "" for nothing.
+fn value(environ: &[u8]) -> String {
     let name = format!("{}=", super::MARK);
-    let mut held = held.split(|one| *one == 0);
+    let mut held = environ.split(|one| *one == 0);
     let value = held.find_map(|one| one.strip_prefix(name.as_bytes()));
-    Some(String::from_utf8_lossy(value.unwrap_or_default()).into_owned())
+    String::from_utf8_lossy(value.unwrap_or_default()).into_owned()
+}
+
+/// What a process has for a mark, or None where that is not to be told.
+fn said(pid: i32) -> Option<String> {
+    environ(pid).ok().map(|environ| value(&environ))
 }
 
 /// Whether that is what the controller gives: `<token>:<socket>`.
@@ -308,132 +327,16 @@ fn is_given(mark: &str) -> bool {
 
 /// Whether what it was started with holds a mark, or None where that is not to be told.
 fn marks(pid: i32, mark: &str) -> Option<bool> {
-    environ(pid).map(|held| holds(&held, mark))
-}
-
-#[cfg(all(test, target_os = "linux"))]
-mod live {
-    use std::process::{Child, Command, Stdio};
-    use std::time::{Duration, Instant};
-
-    use super::*;
-
-    /// A program with this value that does this, once it has begun, and ends as this does.
-    struct Ran(Child);
-
-    impl Ran {
-        fn new(mark: &str, does: &str) -> Self {
-            let mut shell = Command::new("/bin/sh");
-            shell.args(["-c", &format!("{does}; echo; exec sleep 60")]);
-            shell.env(super::super::MARK, mark).stdout(Stdio::piped());
-            let mut shell = shell.spawn().unwrap();
-            let mut said = [0];
-            std::io::Read::read_exact(shell.stdout.as_mut().unwrap(), &mut said).unwrap();
-            Self(shell)
-        }
-
-        fn pid(&self) -> i32 {
-            self.0.id() as i32
-        }
-    }
-
-    impl Drop for Ran {
-        fn drop(&mut self) {
-            let mut tree = Tree::new(self.pid(), "none");
-            for (one, _) in tree.looks() {
-                tree.sends(&one, libc::SIGKILL);
-            }
-            let _ = self.0.wait();
-        }
-    }
-
-    fn value() -> String {
-        let half = || hex::encode(uuid::Uuid::new_v4().as_bytes());
-        format!("{}{}:/run/s", half(), half())
-    }
-
-    fn learnt(ran: &Ran, marks: &Marks) -> Tree {
-        let mut tree = Tree::new(ran.pid(), "none");
-        assert!(tree.learns(marks));
-        tree
-    }
-
-    fn holds(tree: &mut Tree, count: usize) {
-        let since = Instant::now();
-        while tree.looks().len() != count {
-            assert!(
-                since.elapsed() < Duration::from_secs(20),
-                "not {count} of it"
-            );
-        }
-    }
-
-    /// REQ-HRNDRV-058: one with callbacks is told by the value the controller gave it, and so is
-    /// each program it left behind.
-    #[test]
-    fn req_hrndrv_058_what_one_with_callbacks_left_behind_is_told_and_ended() {
-        let marks = Marks::default();
-        let mut ran = Ran::new(&value(), "(setsid sleep 60 &)");
-        let mut tree = learnt(&ran, &marks);
-        assert_eq!(lock(&marks).len(), 1);
-        holds(&mut tree, 2);
-        ran.0.kill().unwrap();
-        ran.0.wait().unwrap();
-        holds(&mut tree, 1);
-        let given = lock(&marks).clone();
-        while swept("none", &given) > 0 {}
-        holds(&mut tree, 0);
-    }
-
-    /// REQ-DAEMON-104: a process that another program, or a user, starts with a copy of the value
-    /// is that one's, and is neither told to be of the first nor ended with it.
-    #[test]
-    fn req_daemon_104_a_copy_of_the_value_does_not_make_a_process_of_another_its_own() {
-        let marks = Marks::default();
-        let own = value();
-        let first = Ran::new(&own, ":");
-        let mut tree = learnt(&first, &marks);
-        let copies = format!("HMZ_CALLBACK={own} sleep 60 & :");
-        // Of another turn, and of nobody's.
-        let others = [Ran::new(&value(), &copies), Ran::new("", &copies)];
-        std::thread::sleep(Duration::from_millis(50));
-        assert_eq!(tree.looks().len(), 1);
-        let given = lock(&marks).clone();
-        // It alone is ended.
-        assert_eq!(swept("none", &given), 1);
-        for one in &others {
-            let mut of = Tree::new(one.pid(), "none");
-            holds(&mut of, 2);
-        }
-    }
-
-    /// REQ-DAEMON-104: a program that says it has the value of another that runs is not believed.
-    #[test]
-    fn req_daemon_104_a_program_that_says_the_value_of_another_has_none() {
-        let own = value();
-        let first = Ran::new(&own, ":");
-        std::thread::sleep(Duration::from_millis(50));
-        let liar = Ran::new(&own, ":");
-        for marks in [Marks::default(), Marks::default()] {
-            let mut tree = learnt(&liar, &marks);
-            assert_eq!(lock(&marks).len(), 0);
-            assert_eq!(tree.looks().len(), 1);
-        }
-        drop(first);
-    }
-
-    /// A value that is no callback's, or empty, is of nobody: all that has one would be ended.
-    #[test]
-    fn what_the_controller_does_not_give_tells_nothing() {
-        for odd in ["", ":/s", "abc:/run/s", "none"] {
-            let marks = Marks::default();
-            let ran = Ran::new(odd, ":");
-            let mut tree = Tree::new(ran.pid(), "own");
-            assert!(!tree.learns(&marks), "{odd}");
-            assert_eq!(lock(&marks).len(), 0);
-        }
+    match environ(pid) {
+        Ok(environ) => Some(holds(&environ, mark)),
+        Err(Hidden::Yet) => None,
+        // Nor will it ever be.
+        Err(Hidden::Always) => Some(false),
     }
 }
+
+#[cfg(test)]
+mod live;
 
 #[cfg(test)]
 mod tests {

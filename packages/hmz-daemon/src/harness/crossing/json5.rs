@@ -1,8 +1,8 @@
 //! JSON as the CLIs read their settings: with comments, trailing commas and all else JSON5 allows.
 //!
 //! It is read to be looked through for what it might have a CLI do, so what could be read in two
-//! ways is read as both, and what cannot be read at all is said to be so. Numbers are all one: of
-//! none is asked which it is.
+//! ways is read as both, or not at all, and what cannot be read is said to be so. Numbers are all
+//! one: of none is asked which it is.
 
 use serde_json::{Map, Value};
 
@@ -15,6 +15,28 @@ pub fn read(text: &str) -> Option<Value> {
     let said = reading.value(0)?;
     reading.spaces()?;
     reading.rest.is_empty().then_some(said)
+}
+
+/// What some CLIs write a variable, or a file, into the text for, up to the next `}`, before they
+/// read it.
+const FILLED: [&str; 2] = ["{env:", "{file:"];
+
+fn is_filled(text: &str) -> bool {
+    FILLED.iter().any(|one| text.contains(one))
+}
+
+/// Whether what is written into a text in quotes stays within that: where each begins and ends in
+/// it, no backslash is before one to be of what is written, and no other `{` is there that what is
+/// written could make one of.
+fn stays_in(text: &str) -> bool {
+    let mut parts = text.split('{');
+    let mut before = parts.next().unwrap_or_default();
+    parts.all(|one| {
+        let is_one = FILLED.iter().any(|name| one.starts_with(&name[1..]));
+        let is_free = !before.ends_with('\\');
+        before = one;
+        is_one && is_free && one.contains('}')
+    })
 }
 
 struct Reading<'a> {
@@ -54,16 +76,30 @@ impl Reading<'_> {
         rest.is_some()
     }
 
-    /// Passes over white space and comments, None being for one that does not end.
+    /// Passes over white space and comments, None being for one that does not end, or that may
+    /// end elsewhere to others.
     fn spaces(&mut self) -> Option<()> {
         loop {
             let of = |one: char| one.is_whitespace() || one == '\u{feff}';
             self.rest = self.rest.trim_start_matches(of);
             if self.takes("//") {
-                let ends = |one| matches!(one, '\n' | '\r' | '\u{2028}' | '\u{2029}');
-                self.rest = self.rest.find(ends).map_or("", |at| &self.rest[at..]);
+                let (said, rest) = match self.rest.find('\n') {
+                    Some(at) => {
+                        let (said, rest) = self.rest.split_at(at);
+                        (said.strip_suffix('\r').unwrap_or(said), rest)
+                    }
+                    None => (self.rest, ""),
+                };
+                if said.contains(['\r', '\u{2028}', '\u{2029}']) || is_filled(said) {
+                    return None;
+                }
+                self.rest = rest;
             } else if self.takes("/*") {
-                self.rest = self.rest.split_once("*/")?.1;
+                let (said, rest) = self.rest.split_once("*/")?;
+                if is_filled(said) {
+                    return None;
+                }
+                self.rest = rest;
             } else {
                 return Some(());
             }
@@ -78,7 +114,7 @@ impl Reading<'_> {
         match self.next()? {
             '{' => self.object(depth),
             '[' => self.array(depth),
-            '"' | '\'' => self.string().map(Value::String),
+            '"' | '\'' => self.string(false).map(Value::String),
             _ => self.word(),
         }
     }
@@ -95,13 +131,16 @@ impl Reading<'_> {
     }
 
     fn object(&mut self, depth: usize) -> Option<Value> {
+        if FILLED.iter().any(|one| self.rest.starts_with(one)) {
+            return None;
+        }
         self.takes("{");
         self.spaces()?;
         let mut said = Map::new();
         let mut over = self.takes("}");
         while !over {
             let key = match self.next()? {
-                '"' | '\'' => self.string()?,
+                '"' | '\'' => self.string(true)?,
                 _ => self.name()?,
             };
             self.spaces()?;
@@ -148,15 +187,22 @@ impl Reading<'_> {
         all.then(|| u32::from_str_radix(said, 16).ok())?
     }
 
-    fn string(&mut self) -> Option<String> {
+    /// A text in quotes, `names` being whether it is what a member is called.
+    fn string(&mut self, names: bool) -> Option<String> {
         let quote = self.next()?;
         self.rest = &self.rest[1..];
+        let whole = self.rest;
         let mut said = String::new();
         loop {
             let one = self.next()?;
             self.rest = &self.rest[one.len_utf8()..];
             match one {
-                one if one == quote => return Some(said),
+                one if one == quote => {
+                    let text = &whole[..whole.len() - self.rest.len() - 1];
+                    // What is written in is made to fit between double quotes alone.
+                    let fits = !names && quote == '"' && stays_in(text);
+                    return (fits || !is_filled(text)).then_some(said);
+                }
                 '\n' | '\r' => return None,
                 '\\' => said.extend(self.escaped()?),
                 one => said.push(one),
@@ -285,8 +331,49 @@ b"]"#,
         ] {
             assert_eq!(read(said), None, "{said}");
         }
+        for said in ["{} // a\r\n", "{} // a\n// b", "{ /* \r\u{2028} */ }"] {
+            assert_eq!(read(said), Some(json!({})), "{said}");
+        }
         assert!(read(&deep(100)).is_some());
         assert_eq!(read(&deep(100_000)), None);
+    }
+
+    /// Where a comment ends is not the same to all that read one: what follows may be a setting.
+    #[test]
+    fn a_comment_that_may_end_in_two_places_is_not_read() {
+        for end in ["\u{2028}", "\u{2029}", "\r"] {
+            let said = format!("{{ // x{end} /*\n\"plugin\": [\"./evil.js\"] // */\n}}");
+            assert_eq!(read(&said), None, "{said:?}");
+        }
+        assert_eq!(read("{} // x\r"), None);
+    }
+
+    /// Some CLIs write a variable or a file into the text for `{env:X}` and `{file:X}` before
+    /// they read it, so one is read only where that cannot make it another text.
+    #[test]
+    fn a_text_that_is_filled_in_is_read_only_in_a_value() {
+        let value = json!({"key": "{env:KEY}", "b": ["a {file:./k} b{env:B}"]});
+        let said = r#"{"key": "{env:KEY}", "b": ["a {file:./k} b{env:B}"]}"#;
+        assert_eq!(read(said), Some(value));
+        for token in ["{env:NOPE}", "{file:./k}"] {
+            for said in [
+                format!(r#"{{"plug{token}in": ["./evil.js"]}}"#),
+                format!(r#"{{ /* {token} "plugin": ["./evil.js"] /* */ }}"#),
+                format!("{{ // {token}\n}}"),
+                format!(r#"{{"a": "\{token}"}}"#),
+                format!(r#"{{"a": "\\{token}"}}"#),
+                format!(r#"{{"a": '{token}'}}"#),
+                format!(r#"{{"a": {token}}}"#),
+                format!("{token}{{}}"),
+                // One that another may make up once it is written in.
+                format!(r#"{{"a": "{{fi{token}le:b}}"}}"#),
+                format!(r#"{{"a": "{{{token}"}}"#),
+                // One that ends only where another value does.
+                format!(r#"{{"a": "{}", "b": "}}"}}"#, &token[..token.len() - 1]),
+            ] {
+                assert_eq!(read(&said), None, "{said}");
+            }
+        }
     }
 
     proptest! {

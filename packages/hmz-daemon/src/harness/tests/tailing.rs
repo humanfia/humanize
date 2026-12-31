@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -23,15 +24,23 @@ const SOON: Duration = Duration::from_secs(10);
 struct Far {
     at: tempfile::TempDir,
     side: Arc<Side>,
+    /// Another session of the driver's on that machine, whose CLI has a home of its own there.
+    _other: Arc<Side>,
     pair: Pair,
     /// Whether the machine answers nothing.
     gone: Arc<AtomicBool>,
+    /// Whether only what is asked of the first home fails.
+    broken: Arc<AtomicBool>,
 }
 
-/// Does what is asked of the other machine as it would.
-fn runs(asks: &Asks) -> Does {
+/// Does what is asked of the other machine as it would, with its own programs before all others.
+fn runs(asks: &Asks, own: &Path) -> Does {
+    let mut path = std::ffi::OsString::from(own);
+    path.push(":");
+    path.push(std::env::var_os("PATH").unwrap());
     let ran = Command::new(&asks.argv[0])
         .args(&asks.argv[1..])
+        .env("PATH", path)
         .current_dir(&asks.cwd)
         .output();
     let ran = ran.unwrap();
@@ -42,30 +51,47 @@ impl Far {
     fn new() -> Self {
         let at = tempfile::tempdir().unwrap();
         fs::create_dir_all(at.path().join("home/sessions/a")).unwrap();
-        fs::create_dir(at.path().join("kept")).unwrap();
-        let side = Arc::new(Side::default());
+        for name in ["kept", "bin", "other"] {
+            fs::create_dir(at.path().join(name)).unwrap();
+        }
+        let (side, other) = (Arc::new(Side::in_turn()), Arc::new(Side::in_turn()));
         let text = |name: &str| at.path().join(name).to_str().unwrap().to_owned();
-        *lock(&side.afar) = Some(Afar {
-            // A machine each, as its failure is said once.
-            target: format!("ssh://{}", uuid::Uuid::new_v4().simple()),
-            home: text("home"),
-            kept: at.path().join("kept"),
-            conversation: Some("c-1".to_owned()),
-        });
-        let gone = Arc::new(AtomicBool::new(false));
-        let is_gone = gone.clone();
+        for (side, home, conversation) in [(&side, "home", "c-1"), (&other, "other", "c-2")] {
+            *lock(&side.afar) = Some(Afar {
+                target: "ssh://box".to_owned(),
+                home: text(home),
+                kept: at.path().join("kept"),
+                conversation: Some(conversation.to_owned()),
+            });
+        }
+        let (gone, broken) = (Arc::<AtomicBool>::default(), Arc::<AtomicBool>::default());
+        let (is_gone, is_broken) = (gone.clone(), broken.clone());
+        let (own, home) = (at.path().join("bin"), text("home"));
         let does = move |asks: &Asks| match asks.method.as_str() {
             "turns.start" => Does::Echoes,
             _ if is_gone.load(Ordering::SeqCst) => Does::Fails(libc::EIO),
-            _ => runs(asks),
+            _ if is_broken.load(Ordering::SeqCst) && asks.argv.contains(&home) => {
+                Does::Ends(1, Vec::new(), b"broken".to_vec())
+            }
+            _ => runs(asks, &own),
         };
-        let logs = json!({"logs": ["sessions/**/{ident}.jsonl", "{ident}.sqlite"]});
-        let pair = pair(logs, &[("one", &side)], does);
+        let logs = [
+            "sessions/**/{ident}.jsonl",
+            "{ident}.sqlite",
+            "{ident}.sqlite-wal",
+        ];
+        let pair = pair(
+            json!({"logs": logs}),
+            &[("one", &side), ("two", &other)],
+            does,
+        );
         Self {
             at,
             side,
+            _other: other,
             pair,
             gone,
+            broken,
         }
     }
 
@@ -91,6 +117,16 @@ impl Far {
             assert!(since.elapsed() < SOON, "{name} is {has:?}");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
+    }
+
+    fn kept(&self) -> PathBuf {
+        self.at.path().join("kept")
+    }
+
+    /// How often it was said that something could not be copied to there.
+    fn said(&self, kept: &Path) -> usize {
+        let said = crate::harness::programs::SAYS.lock().unwrap();
+        said.iter().filter(|one| one.0 == kept).count()
     }
 
     /// Ends the CLI, and waits until its driver is told that it has.
@@ -245,6 +281,7 @@ async fn req_daemon_105_a_machine_that_is_gone_fails_no_turn() {
     far.gone.store(true, Ordering::SeqCst);
     far.ends(&process).await;
     assert_eq!(far.here(LOG).unwrap(), b"one\ntwo\n");
+    assert_eq!(far.said(&far.kept()), 1);
 }
 
 /// REQ-HRNDRV-064: a conversation that is named only once its CLI has ended is here before the
@@ -304,6 +341,257 @@ async fn req_daemon_105_all_is_copied_however_its_cli_ends() {
     lock(&far.side.afar).as_mut().unwrap().home = elsewhere;
     far.ends(&process).await;
     assert_eq!(far.here(LOG).unwrap(), b"one\n");
+}
+
+/// REQ-DAEMON-105, REQ-HRNDRV-064: what a database had beside it goes with the one that had it: an
+/// older log of writes would have the newer database read as the older.
+#[tokio::test]
+async fn req_daemon_105_a_database_has_nothing_beside_it_of_an_older_one() {
+    let far = Far::new();
+    let (db, wal) = (far.there("c-1.sqlite"), far.there("c-1.sqlite-wal"));
+    let process = far.starts().await;
+    fs::write(&db, b"first").unwrap();
+    fs::write(&wal, b"beside").unwrap();
+    far.ends(&process).await;
+    assert_eq!(far.here("c-1.sqlite").unwrap(), b"first");
+    assert_eq!(far.here("c-1.sqlite-wal").unwrap(), b"beside");
+
+    let process = far.starts().await;
+    fs::write(&db, b"second").unwrap();
+    fs::remove_file(&wal).unwrap();
+    far.ends(&process).await;
+    assert_eq!(far.here("c-1.sqlite").unwrap(), b"second");
+    assert_eq!(far.here("c-1.sqlite-wal"), None);
+
+    // Whatever is there in its place is not followed as it goes.
+    let mine = far.at.path().join("mine");
+    fs::write(&mine, b"mine").unwrap();
+    let beside = far.kept().join("c-1.sqlite-wal");
+    std::os::unix::fs::symlink(&mine, &beside).unwrap();
+    let process = far.starts().await;
+    far.ends(&process).await;
+    assert!(beside.symlink_metadata().is_err());
+    assert_eq!(fs::read(&mine).unwrap(), b"mine");
+
+    // Nothing over there says nothing of what is here.
+    fs::write(&beside, b"beside").unwrap();
+    let process = far.starts().await;
+    fs::remove_file(&db).unwrap();
+    far.ends(&process).await;
+    assert_eq!(far.here("c-1.sqlite").unwrap(), b"second");
+    assert_eq!(far.here("c-1.sqlite-wal").unwrap(), b"beside");
+}
+
+/// REQ-DAEMON-105: a file there is no room for here fails as one that cannot be read does: that is
+/// said once, nothing of it is here, and all else is.
+#[tokio::test]
+async fn req_daemon_105_what_there_is_no_room_for_is_left_alone() {
+    let far = Far::new();
+    let process = far.starts().await;
+    adds(&far.there(LOG), b"one\ntwo");
+    let long = fs::File::create(far.there("c-1.sqlite")).unwrap();
+    long.set_len(8 << 40).unwrap();
+    far.ends(&process).await;
+    assert_eq!(far.here(LOG).unwrap(), b"one\ntwo");
+    let all: Vec<_> = fs::read_dir(far.kept()).unwrap().collect();
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert_eq!(far.said(&far.kept()), 1);
+}
+
+/// What is zeros alone over there takes no room here, and is read as the same.
+#[tokio::test]
+async fn what_was_never_written_takes_no_room() {
+    let far = Far::new();
+    let process = far.starts().await;
+    let mut want = vec![0; 12 << 20];
+    want[5 << 20] = 1;
+    fs::write(far.there("c-1.sqlite"), &want).unwrap();
+    fs::write(far.there(LOG), &want).unwrap();
+    far.ends(&process).await;
+    for name in ["c-1.sqlite", LOG] {
+        assert!(far.here(name).unwrap() == want, "{name}");
+        let found = fs::metadata(far.kept().join(name)).unwrap();
+        assert!(found.blocks() * 512 < 4 << 20, "{name}: {}", found.blocks());
+    }
+}
+
+/// REQ-HRNDRV-064: all is here as the CLI has ended, though another program of its session that is
+/// none still runs.
+#[tokio::test]
+async fn req_hrndrv_064_all_is_copied_beside_a_program_that_is_no_cli() {
+    let far = Far::new();
+    let process = far.starts().await;
+    fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
+    adds(&far.there(LOG), b"one\ntw");
+    let started = far.pair.far.called("turns.start");
+    let starts = far.pair.far.keeps("turns.start");
+    let beside = far
+        .pair
+        .asks("process.run", json!({"session_id": "one", "argv": ["sh"]}));
+    let ends = async {
+        waited("another", || far.pair.far.called("turns.start") > started).await;
+        far.ends(&process).await;
+        assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
+        assert_eq!(far.here(LOG).unwrap(), b"one\ntw");
+        starts.add_permits(1);
+    };
+    let _ = tokio::join!(beside, ends);
+}
+
+/// REQ-DAEMON-105: a log that is emptied is empty here, and in the way of no other: some a `head`
+/// refuses to read nothing.
+#[tokio::test]
+async fn req_daemon_105_a_log_that_is_emptied_is_in_nobodys_way() {
+    let far = Far::new();
+    let head = far.at.path().join("bin/head");
+    let refuses = "#!/bin/sh\n[ \"$2\" -gt 0 ] || exit 1\nPATH=${PATH#*:} exec head \"$@\"\n";
+    fs::write(&head, refuses).unwrap();
+    fs::set_permissions(&head, fs::Permissions::from_mode(0o755)).unwrap();
+    let process = far.starts().await;
+    fs::create_dir(far.there("sessions/b")).unwrap();
+    let (one, two) = (far.there(LOG), far.there("sessions/b/c-1.jsonl"));
+    adds(&one, b"one\n");
+    adds(&two, b"two\n");
+    far.has(LOG, b"one\n").await;
+    far.has("sessions/b/c-1.jsonl", b"two\n").await;
+    fs::write(&one, b"").unwrap();
+    adds(&two, b"more\n");
+    far.has(LOG, b"").await;
+    far.has("sessions/b/c-1.jsonl", b"two\nmore\n").await;
+    adds(&one, b"again\n");
+    far.has(LOG, b"again\n").await;
+    fs::write(&one, b"").unwrap();
+    far.ends(&process).await;
+    assert_eq!(far.here(LOG).unwrap(), b"");
+}
+
+/// REQ-DAEMON-105: the log of a run says once that a machine's cannot be copied, whatever else
+/// goes well there, and that of another run says it for itself.
+#[tokio::test]
+async fn req_daemon_105_a_machine_that_is_gone_is_said_once_for_each_run() {
+    let far = Far::new();
+    far.broken.store(true, Ordering::SeqCst);
+    far.starts().await;
+    let (well, _) = started(&far.pair, "two").await;
+    fs::create_dir_all(far.at.path().join("other/sessions")).unwrap();
+    let mut said = Vec::new();
+    for at in 0..3 {
+        // One copy of the other session after another, and one of this between them.
+        let line = format!("{at}\n").into_bytes();
+        adds(&far.at.path().join("other/sessions/c-2.jsonl"), &line);
+        said.extend(line);
+        far.has("sessions/c-2.jsonl", &said).await;
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+    }
+    assert_eq!(far.said(&far.kept()), 1);
+    far.ends(&well).await;
+    let next = far.at.path().join("next");
+    lock(&far.side.afar).as_mut().unwrap().kept = next.clone();
+    far.starts().await;
+    waited("another run's", || far.said(&next) > 0).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!((far.said(&next), far.said(&far.kept())), (1, 1));
+}
+
+/// REQ-HRNDRV-064: the last copy waits for none that is under way as the CLI ends, which may be of
+/// a machine that does not answer.
+#[tokio::test]
+async fn req_hrndrv_064_a_copy_that_hangs_does_not_hold_the_last() {
+    let far = Far::new();
+    let process = far.starts().await;
+    adds(&far.there(LOG), b"one\n");
+    let before = far.pair.far.called("exec.start");
+    let hangs = far.pair.far.keeps("exec.start");
+    waited("a copy", || far.pair.far.called("exec.start") > before).await;
+    let opened = far.pair.far.called("exec.start");
+    let answers = async {
+        waited("another copy", || {
+            far.pair.far.called("exec.start") > opened
+        })
+        .await;
+        hangs.add_permits(1000);
+    };
+    tokio::join!(far.ends(&process), answers);
+    assert_eq!(far.here(LOG).unwrap(), b"one\n");
+}
+
+/// REQ-HRNDRV-060, REQ-HRNDRV-064: the end of a turn that is given up is told though the machine
+/// does not answer, and what comes of it later is here all the same.
+#[tokio::test]
+async fn req_hrndrv_060_a_turn_given_up_does_not_wait_for_a_machine() {
+    let far = Far::new();
+    let over = far.side.turns("t-1");
+    let process = far.starts().await;
+    adds(&far.there(LOG), b"one\n");
+    let hangs = far.pair.far.keeps("exec.start");
+    over.cancel();
+    let since = Instant::now();
+    far.ends(&process).await;
+    assert!(since.elapsed() < SOON, "{:?}", since.elapsed());
+    assert_eq!(far.here(LOG), None);
+    hangs.add_permits(1000);
+    far.has(LOG, b"one\n").await;
+}
+
+/// REQ-HRNDRV-064: a database is not copied as a CLI runs, nor is the next one started before that
+/// of the last is here.
+#[tokio::test]
+async fn req_hrndrv_064_the_next_cli_waits_for_the_copy_of_the_last() {
+    let far = Far::new();
+    let process = far.starts().await;
+    let whole = vec![b'a'; 20 << 20];
+    fs::write(far.there("c-1.sqlite"), &whole).unwrap();
+    let stops = json!({"process": process});
+    far.pair.asks("process.stop", stops).await.unwrap();
+    far.starts().await;
+    assert!(far.here("c-1.sqlite").is_some_and(|one| one == whole));
+}
+
+/// REQ-DAEMON-104, REQ-DAEMON-105: nothing is held for a program that has ended: neither what it
+/// calls back by, nor the machine its conversation was on.
+#[tokio::test]
+async fn req_daemon_104_a_program_that_has_ended_holds_nothing() {
+    let far = Far::new();
+    let process = far.starts().await;
+    adds(&far.there(LOG), b"one\n");
+    far.has(LOG, b"one\n").await;
+    far.ends(&process).await;
+    let closed = || {
+        let called = |method| far.pair.far.called(method);
+        called("callbacks.close") == 1 && called("anchors.close") == called("anchors.open")
+    };
+    waited("what it had being let go of", closed).await;
+    let looked = far.pair.asks("process.look", json!({"process": process}));
+    assert_eq!(looked.await.unwrap()["waiting"], 0);
+}
+
+/// REQ-HRNDRV-064: a program run to its end is answered for once what its CLI kept is here, and no
+/// later than its time is over, whatever its machine does.
+#[tokio::test]
+async fn req_hrndrv_064_a_program_that_was_run_is_waited_for_no_longer_than_its_time() {
+    let far = Far::new();
+    let run = |within: u64| {
+        let asked = json!({"session_id": "one", "argv": ["sh"], "timeout_ms": within});
+        far.pair.asks("process.run", asked)
+    };
+    adds(&far.there(LOG), b"one\n");
+    fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
+    let ran = run(60_000).await.unwrap();
+    assert_eq!(
+        (&ran["code"], &ran["timed_out"]),
+        (&json!(0), &json!(false))
+    );
+    assert_eq!(far.here(LOG).unwrap(), b"one\n");
+    assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
+
+    let _hangs = far.pair.far.keeps("exec.start");
+    let since = Instant::now();
+    let ran = run(1000).await.unwrap();
+    assert_eq!(
+        (&ran["code"], &ran["timed_out"]),
+        (&json!(0), &json!(false))
+    );
+    assert!(since.elapsed() < SOON, "{:?}", since.elapsed());
 }
 
 /// REQ-HRNDRV-064: a last copy that fails for a moment is made again before the end is told.

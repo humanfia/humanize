@@ -232,16 +232,18 @@ impl Answering {
         if of.is_some_and(|moment| moment != GATED) {
             return "{}".to_owned();
         }
-        // One that cannot be read may well be such a call, and no hook is asked of less than it is.
+        // One that names no tool may well be such a call, and there is none to ask the hook about.
         let read = asked.and_then(|mut asked| {
             let Some(Value::String(tool)) = asked.remove("tool_name") else {
                 return None;
             };
-            match asked.remove("tool_input") {
-                Some(Value::Object(input)) => Some((tool, input)),
-                None | Some(Value::Null) => Some((tool, Map::new())),
-                Some(_) => None,
-            }
+            let input = match asked.remove("tool_input") {
+                Some(Value::Object(input)) => input,
+                None | Some(Value::Null) => Map::new(),
+                // A tool may take a line, say, which is told as one that is heard of is.
+                Some(input) => Map::from_iter([("about".to_owned(), input)]),
+            };
+            Some((tool, input))
         });
         let refused = match read {
             Some((tool, input)) => self.asks(route, tool, input, true).await,

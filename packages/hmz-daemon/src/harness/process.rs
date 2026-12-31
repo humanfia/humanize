@@ -450,6 +450,11 @@ impl Driving {
         self.programs.leaves(session).await;
     }
 
+    #[cfg(test)]
+    pub fn route(&self, session: &str) -> Option<Arc<dyn Route>> {
+        self.routes.finds(session)
+    }
+
     pub fn unroutes(&self, session: &str) {
         self.routes.drops(session);
     }

@@ -66,6 +66,8 @@ use homes::{Home, Use};
 use program::Program;
 use starting::Asked;
 pub(super) use starting::OURS;
+#[cfg(test)]
+pub(super) use tailing::SAYS;
 use tree::Tree;
 
 /// The variable every program is told by, and all it starts: what a command under it reaches its
@@ -623,7 +625,7 @@ impl Programs {
         home: Option<Use>,
         peer: &Peer,
     ) -> Result<Composed, Fault> {
-        let calls = asked.callbacks != Some(false);
+        let has = (asked.callbacks != Some(false), asked.is_cli);
         let id = name();
         let mark = format!("{}{id}:/dev/null", self.mark);
         let marked = mark.clone();
@@ -632,7 +634,7 @@ impl Programs {
                 let (held, home) = self.holds(asked, of, home, marked).await?;
                 let mut taking = held.taking;
                 let profile = &of.composer.profile;
-                let attends = self.attends(&of.session, calls, profile, &mut taking);
+                let attends = self.attends(&of.session, has, profile, &mut taking);
                 let attending = attends.await?;
                 (taking, Some(held.holding), home, attending)
             }
@@ -710,7 +712,10 @@ impl Programs {
         }
         let (running, pid) = (turn.running, turn.pid);
         let tasks = self.tasks.clone();
-        let marks = attending.answered.is_some().then(|| self.marks.clone());
+        // Bubblewrap is what is seen of one it holds, and all of that runs under it to the end: it
+        // has processes of its own numbers.
+        let is_told = attending.answers() && turn.backend != "bwrap";
+        let marks = is_told.then(|| self.marks.clone());
         let tree = pid.map(|pid| Tree::new(pid, &mark));
         // Whoever started it is of no run: it is of this one's by its session.
         let hosted = pid.filter(|_| is_here && of.is_some()).and_then(hosts);
