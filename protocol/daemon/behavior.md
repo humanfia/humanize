@@ -1657,11 +1657,6 @@ WHEN `hmz-daemon service install` is run, `hmz-daemon` SHALL write, enable and s
 - **WHEN** `hmz-daemon service install` is run
 - **THEN** the service runs `serve` of the program that was run, and that epic goes on
 
-#### Scenario: The service of 0.5
-- **GIVEN** an `hmz-daemon.service` that runs `hmz serve`
-- **WHEN** `hmz-daemon service install` is run
-- **THEN** the service runs `serve` of the program that was run, and is enabled and active
-
 #### Scenario: A location that cannot be written down
 - **GIVEN** a control character in `XDG_DATA_HOME`, on Linux
 - **WHEN** `hmz-daemon service install` is run

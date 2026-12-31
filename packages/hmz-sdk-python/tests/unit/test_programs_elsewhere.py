@@ -1184,7 +1184,7 @@ def test_the_command_for_ssh_is_short_enough(mode: str) -> None:
 
 
 def test_an_hmz_alone_carries_nothing(released: Released, far: Far) -> None:
-    """REQ-SDK-013, REQ-CON-011, INV-SDK-001: whichever it is, it is asked its version alone."""
+    """REQ-SDK-013, REQ-CON-011: whichever it is, it is asked its version alone."""
     asked = far.home / "asked"
     far.has("hmz", f"echo \"$*\" >>'{asked}'; echo hmz 0.5.1")
     assert far.run(script.asks("connect", "9.9.9")) == 1

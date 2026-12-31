@@ -231,10 +231,10 @@ fn req_daemon_083_another_service_is_there() {
     assert_eq!(managed.written(), written);
 }
 
-/// REQ-DAEMON-083 (The service of 0.5): `hmz` has no `serve` any more, and that service fails each
+/// `hmz` has no `serve` any more, and that service fails each
 /// time it is started; it is enabled, and by what is written now started.
 #[test]
-fn req_daemon_083_the_service_of_0_5() {
+fn a_service_that_runs_hmz_serve_is_installed_anew() {
     let managed = Managed::new();
     let bin = &managed.path;
     for is_beta in [true, false] {

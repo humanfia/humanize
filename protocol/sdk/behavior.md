@@ -218,11 +218,6 @@ WHERE the SDK is of a release and a machine that an `ssh` or `wsl` route leads t
 - **WHEN** a program calls `Client.named` with its name
 - **THEN** the programs of the SDK's version are there beside the earlier ones
 
-#### Scenario: Its own release's hmz alone
-- **GIVEN** a released `hmz-sdk`, and a machine with an `hmz` of the same release and no programs
-- **WHEN** a program calls `Client.named` with its name
-- **THEN** the programs of the SDK's version are put there, and nobody is asked
-
 #### Scenario: Told not to
 - **GIVEN** a machine with the programs of an earlier release
 - **WHEN** a program calls `Client.named` with `update=False`

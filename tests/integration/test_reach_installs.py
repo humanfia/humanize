@@ -152,7 +152,7 @@ def test_an_hmz_of_this_release_alone_carries_no_route(
 def test_an_hmz_of_this_release_alone_is_joined_by_its_programs(
     host: Host, monkeypatch: pytest.MonkeyPatch, version: str, said: str
 ) -> None:
-    """REQ-SDK-015 (Its own release's hmz alone), REQ-SDK-022: put there, and nobody is asked."""
+    """REQ-SDK-015, REQ-SDK-022: put there, and nobody is asked."""
     host.releases(monkeypatch, version)
     host.has_hmz(said)
     with contextlib.suppress(OSError):

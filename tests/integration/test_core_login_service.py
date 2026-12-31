@@ -381,7 +381,7 @@ def test_one_of_an_hmz_daemon_in_another_place_is_taken_over(
 def test_one_of_0_5_that_no_longer_starts_runs_once_it_is_installed_again(
     login: Login,
 ) -> None:
-    """REQ-DAEMON-083 (The service of 0.5): `hmz` has no such command any more."""
+    """`hmz` has no such command any more: installed anew, the service runs."""
     _runs(login, Path(sys.executable).parent / "hmz")
     ended = ("show", "--property=ExecMainStatus", "--value", _UNIT)
     assert until(lambda: login.systemctl(*ended).stdout.strip() == "2")

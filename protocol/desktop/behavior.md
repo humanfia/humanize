@@ -71,4 +71,4 @@ The desktop shell SHALL truncate `Humanize Desktop.log` once it exceeds 40,000 b
 - **Category:** `security`
 - **Verification:** `contract`
 
-The desktop app SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/desktop/effects.yaml`, and an `hmz` found there with `--version` alone.
+The desktop app SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/desktop/effects.yaml`.

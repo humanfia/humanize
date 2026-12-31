@@ -708,7 +708,7 @@ fn asked_its_version(world: &World) {
     assert!(asked.lines().all(|one| one == "--version"), "{asked}");
 }
 
-/// REQ-DESKTOP-003, INV-DESKTOP-002: an `hmz` alone, of whichever release, is asked about, and
+/// REQ-DESKTOP-003: an `hmz` alone, of whichever release, is asked about, and
 /// carries no pipe where the user would not have the programs; a beta too, whose version Python
 /// writes in a way of its own.
 #[test]

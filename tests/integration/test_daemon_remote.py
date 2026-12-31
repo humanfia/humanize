@@ -193,7 +193,7 @@ def test_a_newer_release_there_is_not_taken_back(
 def test_a_machine_with_an_hmz_alone_is_given_the_programs(
     host: Host, monkeypatch: pytest.MonkeyPatch, there: str
 ) -> None:
-    """REQ-SDK-015 (Its own release's hmz alone): of any release, and nobody is asked."""
+    """REQ-SDK-015: an `hmz` of any release, its own too, and nobody is asked."""
     host.has_hmz(there)
     host.releases(monkeypatch, "1.2.3")
     remotes = Remotes(install=None)
@@ -215,7 +215,7 @@ def test_a_machine_with_an_hmz_alone_is_given_the_programs(
 def test_a_machine_with_an_hmz_alone_is_not_reached_where_nothing_is_put_there(
     host: Host, monkeypatch: pytest.MonkeyPatch, there: str
 ) -> None:
-    """REQ-SDK-013 (Only an hmz), INV-TUI-002, INV-WEB-003: it is asked its version alone."""
+    """REQ-SDK-013 (Only an hmz): it is asked its version alone."""
     host.has_hmz(there)
     host.releases(monkeypatch, "1.2.3")
     with pytest.raises(OSError, match="hmz-connector") as failed:

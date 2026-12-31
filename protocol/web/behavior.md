@@ -152,7 +152,7 @@ The web server SHALL evaluate loopback client IP checks before `Host` allowlist 
 - **Category:** `security`
 - **Verification:** `contract`
 
-The web interface SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/web/effects.yaml`, and an `hmz` found there with `--version` alone.
+The web interface SHALL start through its own shell scripts, on whichever machine a script runs, only programs declared in `protocol/web/effects.yaml`.
 
 ### Invariant: INV-WEB-004 An installation nobody may write to
 - **Category:** `security`
