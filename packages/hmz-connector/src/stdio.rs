@@ -28,6 +28,7 @@ use crate::p2p::media::{Medium, default_media};
 use crate::p2p::racing as p2p_racing;
 use crate::paths;
 use crate::route::{self, Route};
+use crate::script;
 use crate::settings;
 
 const BANNER: &[u8] = b"{\"hmz\":\"stdio/1\"}\n";
@@ -605,7 +606,7 @@ async fn run_inner(
                 cmd.args(["-p", &p.to_string()]);
             }
             cmd.arg(target);
-            cmd.arg("hmz connector stdio");
+            cmd.arg(script::told(&script::asks("connect", &[VERSION])));
             run_child_proxy(cmd).await
         }
         Route::Wsl { distro } => {
@@ -613,7 +614,7 @@ async fn run_inner(
             if let Some(d) = distro {
                 cmd.args(["-d", &d]);
             }
-            cmd.args(["--", "hmz", "connector", "stdio"]);
+            cmd.arg("--exec").args(script::asks("connect", &[VERSION]));
             run_child_proxy(cmd).await
         }
     }

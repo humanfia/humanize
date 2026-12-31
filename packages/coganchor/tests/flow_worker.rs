@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 mod alone;
 mod common;
 
-const NODE_PROTOCOL: &str = "3.8.0";
+const NODE_PROTOCOL: &str = "3.9.0";
 
 /// How long anything here is waited for, at most: an emulated processor takes its time.
 const WAITING: Duration = Duration::from_secs(120);

@@ -1,5 +1,5 @@
-//! What the daemon does about the home of an earlier release (REQ-DAEMON-007,
-//! effects.yaml: "the one migration check and its status").
+//! What the daemon does about the home of an earlier release (effects.yaml: "the one
+//! migration check and its status").
 
 mod common;
 

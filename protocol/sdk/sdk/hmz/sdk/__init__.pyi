@@ -1465,7 +1465,8 @@ class Programs:
 
         This SDK's own release is kept first, then those put there last. The programs that a
         running daemon or flow runner was started from, or that the login service names, are
-        kept too, and are not counted.
+        kept too, and are not counted; so are, on a machine other than this one, those that
+        `~/.local/bin/hmz-daemon` or `~/.local/bin/hmz-connector` there leads to.
 
         Raises:
             ValueError: `keep` is under 1.

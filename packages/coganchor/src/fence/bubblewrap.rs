@@ -70,6 +70,8 @@ use std::sync::OnceLock;
 
 use crate::fence::Fence;
 use crate::fence::policy::{DEV, NONE, PROC, PTMX, PTS, READ, machine_dev, under};
+#[cfg(target_os = "linux")]
+use crate::fence::relay::Handed;
 
 const PID_NAMESPACE: [&str; 2] = ["--unshare-pid", "--as-pid-1"];
 const PROCFS: [&str; 2] = ["--proc", PROC];
@@ -257,10 +259,10 @@ fn probe(net: bool) -> Result<(), Option<String>> {
     line.arg("--")
         .args(relay_line(
             &relay,
-            told,
-            None,
-            None,
-            None,
+            &Handed {
+                report: told,
+                ..Handed::default()
+            },
             None,
             &[bwrap.clone().into_os_string(), "--version".into()],
         ))
@@ -323,16 +325,14 @@ fn ended(line: &mut std::process::Command) -> io::Result<std::process::ExitStatu
 /// `report`, carrying loopback where the network is cut -- out through `through`, and in over
 /// `inward`, its end of the [`relay::channel`] -- saying on `ready` that the fence is up, and
 /// starting `argv`, with the environment and in the directory the pipe `seat` hands it
-/// ([`crate::fence::seat::hand`]) where there is one.
+/// ([`crate::fence::seat::hand`]) where there is one, and with `input` as its standard input:
+/// each of what the relay is `handed`.
 ///
 /// [`relay::channel`]: crate::fence::relay::channel
 #[cfg(target_os = "linux")]
 fn relay_line(
     relay: &Path,
-    report: RawFd,
-    inward: Option<RawFd>,
-    ready: Option<RawFd>,
-    seat: Option<RawFd>,
+    handed: &Handed,
     through: Option<&str>,
     argv: &[OsString],
 ) -> Vec<OsString> {
@@ -341,16 +341,17 @@ fn relay_line(
         "internal".into(),
         "fence".into(),
         "--report".into(),
-        report.to_string().into(),
+        handed.report.to_string().into(),
     ];
-    if let Some(inward) = inward {
-        said.extend(["--inward".into(), inward.to_string().into()]);
-    }
-    if let Some(ready) = ready {
-        said.extend(["--ready".into(), ready.to_string().into()]);
-    }
-    if let Some(seat) = seat {
-        said.extend(["--seat".into(), seat.to_string().into()]);
+    for (option, fd) in [
+        ("--inward", handed.inward),
+        ("--ready", handed.ready),
+        ("--seat", handed.seat),
+        ("--input", handed.input),
+    ] {
+        if let Some(fd) = fd {
+            said.extend([option.into(), fd.to_string().into()]);
+        }
     }
     said.push("--relay".into());
     said.extend(through.map(OsString::from));
@@ -1335,6 +1336,22 @@ fn named(cwd: &Path, env: &[(OsString, OsString)]) -> PathBuf {
     std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_owned())
 }
 
+/// The standard input of `seat`'s program, to be handed to the relay (`--input`) so that no
+/// process of bubblewrap's holds it, and whoever writes to it hears once the program closed it:
+/// `None` for a terminal, which is left to be every one's.
+#[cfg(target_os = "linux")]
+fn input(seat: &crate::fence::seat::Seat) -> io::Result<Option<std::os::fd::OwnedFd>> {
+    use std::io::IsTerminal as _;
+
+    let fd = seat.stdio.map_or(libc::STDIN_FILENO, |fds| fds[0]);
+    // SAFETY: the descriptor is the seat's, open while the program is started.
+    let given = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+    if given.is_terminal() {
+        return Ok(None);
+    }
+    given.try_clone_to_owned().map(Some)
+}
+
 /// Linux: `run` from the scratch on, under bubblewrap; `walled` is the fence with its scratch.
 #[cfg(target_os = "linux")]
 pub(crate) fn put_up(
@@ -1378,17 +1395,22 @@ pub(crate) fn put_up(
     // The program's environment and directory, handed to the relay, which starts the program
     // with them: `bwrap` itself is started with neither ([`launcher`]).
     let (seated, seating) = crate::fence::seat::pipe().map_err(|why| spelled(&why))?;
+    let input = input(seat).map_err(|why| spelled(&why))?;
     let handed: Vec<RawFd> = [&report, &saying_up, &seated]
         .into_iter()
         .chain(&theirs)
+        .chain(&input)
         .map(AsRawFd::as_raw_fd)
         .collect();
     let inner = relay_line(
         &ours,
-        report.as_raw_fd(),
-        theirs.as_ref().map(AsRawFd::as_raw_fd),
-        Some(saying_up.as_raw_fd()),
-        Some(seated.as_raw_fd()),
+        &Handed {
+            report: report.as_raw_fd(),
+            inward: theirs.as_ref().map(AsRawFd::as_raw_fd),
+            ready: Some(saying_up.as_raw_fd()),
+            seat: Some(seated.as_raw_fd()),
+            input: input.as_ref().map(AsRawFd::as_raw_fd),
+        },
         through.as_ref().map(|one| one.path.as_str()),
         argv,
     );
@@ -1404,6 +1426,9 @@ pub(crate) fn put_up(
         Some(seat),
     )
     .map_err(|why| spelled(&why))?;
+    if input.is_some() {
+        command.stdin(std::process::Stdio::null());
+    }
     let proxy = Serving::start(fence)?;
     let port = proxy.port();
     let env = environ(fence, seat.environ(), &walled.tmp, port);
@@ -1430,6 +1455,7 @@ pub(crate) fn put_up(
     // The relay's end of the channel is the relay's alone: once it has gone, nothing more is
     // handed in.
     drop(theirs);
+    drop(input);
     drop(command);
     let child = match spawned {
         Ok(child) => child,

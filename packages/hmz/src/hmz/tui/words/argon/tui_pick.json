@@ -2283,9 +2283,9 @@
    "text": "a flow is running; press ctrl+c twice to stop it before resuming another"
   },
   {
-   "wants": "installs hmz there, and uv where there is none",
+   "wants": "installs hmz there",
    "where": "quiet line beside a row of a menu in the terminal interface, lower-case start, no full stop",
-   "text": "installs hmz there, and uv where there is none"
+   "text": "installs hmz there"
   },
   {
    "wants": "leaves the daemon unreached until it is connected again",

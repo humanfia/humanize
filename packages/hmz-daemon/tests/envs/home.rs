@@ -24,7 +24,7 @@ pub struct Home {
 }
 
 impl Home {
-    /// `machines` is a TOML of what `runtimes.double` holds.
+    /// `machines` is a TOML of what `machines.double` holds.
     pub fn new(machines: &str) -> Self {
         Self::with(machines, None)
     }

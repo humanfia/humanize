@@ -565,7 +565,7 @@ fn req_daemon_069_everything_started_has_the_home_that_was_found() {
         );
         script(&program, &notes);
         let mut settings = fs::read_to_string(env.settings_toml()).unwrap();
-        settings += &format!("coganchor = {program:?}\n[runtimes.double.one]\n");
+        settings += &format!("coganchor = {program:?}\n[machines.double.one]\n");
         fs::write(env.settings_toml(), settings).unwrap();
         // A profile may take away what the shell was given.
         script(&system.at("bin/bash"), "shift; unset HOME\neval \"$@\"");

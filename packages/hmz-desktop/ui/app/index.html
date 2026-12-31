@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- The splash: what the window shows until the page the app carries is shown -- while hmz is
-     installed in WSL on Windows -- and what went wrong where it cannot be. The window is dragged,
+<!-- The splash: what the window shows until the page the app carries is shown -- while programs
+     are put in WSL on Windows -- and what went wrong where it cannot be. The window is dragged,
      and zoomed, by any of it but what is clicked or selected. -->
 <html lang="en">
   <head>
@@ -22,13 +22,11 @@
       <div class="progress" role="status">
         <div class="bar"><span></span></div>
         <p id="step"></p>
-        <p id="line"></p>
       </div>
       <pre id="detail" data-tauri-drag-region="false"></pre>
       <div class="actions">
         <button class="btn primary" id="retry" type="button">Retry</button>
         <button class="btn" id="keep" type="button">Continue</button>
-        <button class="btn" id="update_now" type="button">Update now</button>
         <a class="btn quiet" id="docs" href="https://humanfia.ai/humanize/user/desktop#troubleshooting">Documentation</a>
       </div>
     </main>

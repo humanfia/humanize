@@ -1295,16 +1295,16 @@ fn settings_remember_and_forget_a_flow() {
     assert_eq!(again["forgot"], json!(false));
 }
 
-/// REQ-DAEMON-007: what an older Humanize wrote is read as it is meant, and written so by the next
-/// change of anything, never by a read.
+/// settings.schema.json (`clis`, `spelling`): what an older Humanize wrote is read as it is meant,
+/// and written so by the next change of anything, never by a read.
 #[test]
-fn req_daemon_007_older_settings_are_fixed_by_a_write() {
+fn older_settings_are_fixed_by_a_write() {
     let old = "\
 [clis.mine]
 command = [\"mine\"]
 host = \"api.example\"
 
-[runtimes.ssh.lab]
+[machines.ssh.lab]
 host = \"h\"
 
 [workspaces.\"$HERE\".flows.f.envs]

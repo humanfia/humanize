@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import getpass
 import time
+import tomllib
 from typing import TYPE_CHECKING
 
 import pytest
 
+from hmz.sdk._internal.places import config
 from hmz.sdk._internal.reach import local
 from hmz.sdk._internal.rpc import RpcError
 from hmz.sdk.client import Client
@@ -100,14 +102,135 @@ def test_a_client_that_gives_no_name_goes_by_the_one_set_or_the_login_name(
             ]
 
 
-def test_a_runtime_written_under_the_old_name_of_the_table_is_read() -> None:
-    setting("runtimes", "ssh", "gpu", "host", value="gpu.lab")
-    setting("runtimes", "ssh", "gpu", "workdir", value="/srv/x")
+#: One machine of each kind as 0.4.5 and 0.5 wrote it, every field of its driver's with it, and as
+#: earlier ones did, with where a harness ran.
+_EARLIER = """\
+[runtimes.ssh.gpu]
+host = "gpu.lab"
+user = "me"
+port = 2222
+identity_file = "~/.ssh/id"
+proxy_jump = "jump.lab"
+options = {ConnectTimeout = "5"}
+alias = ""
+config = ""
+path = []
+made = "typed"
+workdir = "/srv/x"
+fallback = ["docker:box"]
+
+[runtimes.ssh.older]  # from before a flow said so
+host = "older.lab"
+harness = "local"
+affinity = ["self", "local"]
+
+[runtimes.docker.box]
+endpoint = "ssh:gpu"
+tls_dir = ""
+container = ""
+exec_user = ""
+exec_env = []
+exec_wrapper = []
+image = "python:3.12"
+runtime = ""
+run_args = ["--init"]
+name_prefix = ""
+cpus = 4.0
+memory = 1073741824
+gpus = ["0"]
+gpu_memory = 0
+max_containers = 2
+made = "typed"
+fallback = []
+
+[runtimes.swarm.hive]
+endpoint = "local"
+tls_dir = ""
+image = "python:3.12"
+run_args = []
+name_prefix = ""
+cpus = 0.0
+memory = 0
+gpu_resource = ""
+constraints = ["node.role==worker"]
+max_tasks = 0
+made = "typed"
+fallback = []
+
+[runtimes.swarm.hive.nodes]
+one = "gpu"
+
+[runtimes.apple-container.mac]
+image = "python:3.12"
+run_args = []
+cpus = 0.0
+memory = 0
+max_containers = 0
+made = "typed"
+fallback = []
+
+[runtimes.slurm.hpc]
+partition = "gpu"
+account = ""
+qos = ""
+time = "1:00:00"
+constraint = ""
+cpus = 0.0
+memory = 0
+max_jobs = 0
+max_wait = 0
+python = "/usr/bin/python3"
+run_args = []
+via = "tcp"
+made = "typed"
+fallback = ["ssh:gpu"]
+"""
+
+
+def test_machines_under_the_table_of_earlier_releases_are_there_once_it_is_renamed() -> (
+    None
+):
+    """settings.schema.json, REQ-DAEMON-008: `machines` is the one table read.
+
+    `runtimes` is kept as every key the schema does not name; renamed by hand, each entry in it
+    is good as it is.
+    """
+    at = config() / "settings.toml"
+    before = at.read_text() + "\n"
+    at.write_text(before + _EARLIER)
 
     with Client.local() as client:
-        (one,) = client.runtimes.list().runtimes
-        assert (one.driver, one.name, one.workdir) == ("ssh", "gpu", "/srv/x")
-        assert one.config["host"] == "gpu.lab"
+        assert client.machines.list().machines == ()
+        client.machines.set("ssh", "new", {"host": "new.lab"})
+        assert [one.name for one in client.machines.list().machines] == ["new"]
+        client.machines.remove("ssh", "new")
+        assert _EARLIER in at.read_text()
+
+        at.write_text(at.read_text().replace("[runtimes.", "[machines."))
+        found = client.machines.list().machines
+        assert [(one.driver, one.name) for one in found] == [
+            ("apple-container", "mac"),
+            ("docker", "box"),
+            ("slurm", "hpc"),
+            ("ssh", "gpu"),
+            ("ssh", "older"),
+            ("swarm", "hive"),
+        ]
+        for one in found:
+            # Whose driver takes each as it is: a machine is held to its `Config` as it is saved.
+            client.machines.set(
+                one.driver,
+                one.name,
+                dict(one.config),
+                workdir=one.workdir,
+                fallback=list(one.fallback),
+                replace=True,
+            )
+        assert client.machines.list().machines == found
+    held = tomllib.loads(at.read_text())["machines"]
+    assert held["slurm"]["hpc"]["via"] == "tcp"
+    assert held["slurm"]["hpc"]["python"] == "/usr/bin/python3"
+    assert held["ssh"]["older"] == {"host": "older.lab", "fallback": []}
 
 
 def _attached(peer: Peer, workspace: Path) -> str:

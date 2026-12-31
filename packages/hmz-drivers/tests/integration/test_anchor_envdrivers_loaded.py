@@ -221,7 +221,7 @@ def _saved(**runtimes: dict[str, Any]) -> None:
     """Writes the driver's runtimes down, by name."""
 
     def change(kept: dict[str, Any]) -> None:
-        kept.setdefault("runtimes", {})["fake"] = runtimes
+        kept.setdefault("machines", {})["fake"] = runtimes
 
     settings.changes(change)
 

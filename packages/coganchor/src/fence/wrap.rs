@@ -27,7 +27,7 @@
 //! the shared cog, its streams, environment and directory its own and its pid alone waited for.
 
 use std::ffi::{OsStr, OsString};
-use std::os::fd::{FromRawFd as _, RawFd};
+use std::os::fd::{AsRawFd as _, FromRawFd as _, RawFd};
 use std::os::unix::ffi::{OsStrExt, OsStringExt as _};
 use std::path::Path;
 use std::sync::Arc;
@@ -78,10 +78,13 @@ pub fn main(args: FenceArgs) -> i32 {
     if let (Some(through), Some(report)) = (&args.relay, args.report) {
         return crate::fence::relay::main(
             through.as_deref(),
-            report,
-            args.inward,
-            args.ready,
-            args.seat,
+            &crate::fence::relay::Handed {
+                report,
+                inward: args.inward,
+                ready: args.ready,
+                seat: args.seat,
+                input: args.input,
+            },
             &argv,
         );
     }
@@ -757,11 +760,29 @@ extern "C" fn shared(_: libc::c_int) {
     ASKED.store(true, Ordering::SeqCst);
 }
 
+/// Puts `/dev/null` in the place of this process's standard input where that is a pipe or a
+/// socket, which the program it started has its own copy of: whoever writes to it hears that
+/// nobody reads it once the program closed it, or ended.
+fn let_go_of_input() {
+    use std::os::unix::fs::FileTypeExt as _;
+    let input = std::mem::ManuallyDrop::new(
+        // SAFETY: only looked at, and never closed by this.
+        unsafe { std::fs::File::from_raw_fd(libc::STDIN_FILENO) },
+    );
+    let piped = (input.metadata())
+        .is_ok_and(|held| held.file_type().is_fifo() || held.file_type().is_socket());
+    if piped && let Ok(null) = std::fs::File::open("/dev/null") {
+        // SAFETY: descriptors this process holds.
+        unsafe { libc::dup2(null.as_raw_fd(), libc::STDIN_FILENO) };
+    }
+}
+
 /// Reap orphans while waiting for `pid`, passing signals to `aimed` (the relay's outer
 /// PID when waiting for bubblewrap). A terminal interrupt already reaches the group.
 /// `meanwhile` runs once signals are passed on, before the wait. `parting` runs once the program
 /// has ended, while a stop signal still kills nothing: one that comes then is what [`stopped`]
-/// says, and the program's own status is what this process ends with.
+/// says, and the program's own status is what this process ends with. The standard input is the
+/// program's alone from here on ([`let_go_of_input`]).
 pub(crate) fn waited_aimed(
     pid: libc::pid_t,
     aimed: libc::pid_t,
@@ -770,6 +791,7 @@ pub(crate) fn waited_aimed(
     parting: impl FnOnce(),
 ) -> i32 {
     use nix::sys::signal::{SaFlags, SigAction, SigHandler, sigaction};
+    let_go_of_input();
     ASKED.store(false, Ordering::SeqCst);
     STOPPED.store(false, Ordering::SeqCst);
     PROGRAM.store(aimed, Ordering::SeqCst);

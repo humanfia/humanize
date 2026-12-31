@@ -327,18 +327,6 @@
       },
       "additionalProperties": false
     },
-    "runtimes": {
-      "description": "Deprecated compatibility alias for `machines`: read when `machines` is absent or lacks an entry, and auto-migrated to `machines` (removing `runtimes`) on the next machine write.",
-      "deprecated": true,
-      "type": "object",
-      "default": {},
-      "patternProperties": {
-        "^(?!local$)[a-z][a-z0-9-]*$": {
-          "$ref": "#/$defs/driverRuntimes"
-        }
-      },
-      "additionalProperties": false
-    },
     "backup": {
       "description": "The git repositories epics are backed up to, and the defaults; unknown keys are kept. An invalid target, or one repeating an earlier name, and a default naming no target, are ignored; a write breaking either is refused whole.",
       "type": "object",
@@ -856,25 +844,6 @@
             "description": "Whether this machine opts in to automatic selection; defaults to false.",
             "type": "boolean",
             "default": false
-          }
-        }
-      }
-    },
-    "driverRuntimes": {
-      "description": "The runtimes of one env driver, by name: each its config -- the fields the driver's own Config takes, checked by that Config -- with Humanize's own workdir and fallback beside it.",
-      "type": "object",
-      "propertyNames": {
-        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
-      },
-      "additionalProperties": {
-        "description": "One runtime of the driver: its Config's fields (made among them, for a driver that keeps how a runtime was made), workdir and fallback. harness and affinity, which an earlier release wrote, are read past and never written.",
-        "type": "object",
-        "properties": {
-          "workdir": {
-            "$ref": "#/$defs/workdir"
-          },
-          "fallback": {
-            "$ref": "#/$defs/fallback"
           }
         }
       }

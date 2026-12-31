@@ -123,7 +123,7 @@ class _Shell:
             self.reads(")")
         elif self._past(r"\{"):
             while not self._past(r"\}"):
-                if self.text[self.at] in "\"'$":
+                if self.text[self.at] in "\"'$\\":
                     self._part()
                 else:
                     self.at += 1
@@ -200,6 +200,9 @@ class _Shell:
                 for at, one in enumerate(rest):
                     if one in ("-exec", "-execdir", "-ok", "-okdir"):
                         self._runs(["exec", *rest[at + 1 :]])
+            elif name == "tar":
+                if rest and re.match("-?[a-z]*z", rest[0]):
+                    self.found.add("gzip")
             elif name == "xargs":
                 while rest and rest[0].startswith("-"):
                     rest = rest[2 if re.fullmatch("-[InLPsE]", rest[0]) else 1 :]
@@ -265,6 +268,7 @@ class _Shell:
 
     def _pattern(self) -> None:
         """What a `case` is matched with, up to the bracket after it, or its end."""
+        self._past(r"(?:\s*#.*\n)*\s*")
         if re.compile(r"esac\b").match(self.text, self.at):
             return
         while not self._past(r"\)"):
@@ -405,14 +409,24 @@ def _reaching(client: str) -> tuple[str, ...]:
     """The sources of a client, and of the SDK those it reaches a machine by with none its own."""
     own = f"packages/{CLIENTS[client]}/src/**/*.py"
     if client in copies("reach/ssh"):
-        return (own,)
-    return (own, "packages/hmz-sdk-python/src/hmz/sdk/_internal/reach/*.py")
+        return (own, _PROGRAMS)
+    return (own, _PROGRAMS, "packages/hmz-sdk-python/src/hmz/sdk/_internal/reach/*.py")
 
 
-#: What the carrier of a route gives its script, of which four units have the same.
+#: What finds, puts and removes the programs on a machine reached by a command, for them all.
+_PROGRAMS = "packages/hmz-sdk-python/src/hmz/sdk/programs.sh"
+
+#: What that script calls by a name of its own, and what a route's carrier gives it.
 _REACH = {
     "$shell": "${SHELL}",
+    "$one": "hmz-connector",
+    "$carrier": "hmz-connector",
+    "$1/hmz-daemon": "hmz-daemon",
+    "$new/hmz-daemon": "hmz-daemon",
+    # A function of its own, or the script itself, which is read where it is.
+    "$1": "",
     # What `ssh` is given to run there, escaped.
+    'eval "$(printf %b "$@")"': "",
     '$(printf %b "$0")': "",
 }
 _COGANCHOR = "packages/hmz-drivers/src/hmz/coganchor"
@@ -466,12 +480,12 @@ UNITS = {
     ),
     "desktop": Unit(
         "INV-DESKTOP-002",
-        ("packages/hmz-desktop/src-tauri/src/**/*.rs",),
+        ("packages/hmz-desktop/src-tauri/src/**/*.rs", _PROGRAMS),
         {
+            **_REACH,
             "${SHELL:-/bin/sh}": "${SHELL}",
-            "$h": "hmz",
-            # What stops with the app is `uv`.
-            "$@": "uv",
+            # What stops with the app is what runs the script above.
+            "$@": "",
             "$0": "",
             "{}": "",
         },
@@ -616,6 +630,23 @@ def test_what_is_declared_for_scripts_is_started_by_one(name: str) -> None:
     assert scripts - set(_started(UNITS[name])) == set(), UNITS[name].invariant
 
 
+def test_what_carries_a_route_starts_no_program_the_connector_does_not_declare() -> (
+    None
+):
+    """REQ-CON-011: of the script they share, `hmz-connector` runs what comes before `probe`."""
+    script = (ROOT / _PROGRAMS).read_text("utf-8")
+    carries, ends, _ = script.partition("\numask 022\n")
+    assert ends
+    assert '[ "$mode" = connect ]' in carries
+    functions: set[str] = set()
+    programs(carries, functions)
+    started = {_REACH.get(one, one) for one in programs(carries, functions)} - {""}
+    declared, _ = _declared("connector")
+
+    assert "hmz-connector" in started
+    assert started <= declared
+
+
 def test_every_file_of_the_drivers_that_starts_a_shell_is_of_a_unit() -> None:
     """INV-ENVDRV-005, INV-HRNDRV-005."""
     given = {
@@ -644,7 +675,9 @@ def test_every_file_of_the_drivers_that_starts_a_shell_is_of_a_unit() -> None:
         ('for one in x y; do a "$one"; done; for p; do b; done', {"a", "b"}),
         ("case $x in x|y) a ;; (z) b ;; *) c;; esac; d", set("abcd")),
         ("case \"$(a)\" in 'b)') ;; esac", {"a"}),
+        ("case $x in\n  # b)\n  x) a ;;\n  # c\n  # d)\nesac; e", {"a", "e"}),
         ("x=$(a \"$(b 'c; d')\" | e) f", {"a", "b", "e", "f"}),
+        ('x=${y#*\\"z\\":}; case $x in *\\"z\\":*) a ;; esac', {"a"}),
         ('x=${y:-$(a)}; echo $((1 + 2)) "${z:-"$(b)"}"', {"a", "b"}),
         ("a 'b; c' \"d; e\" f\\; g # h; i\nj", {"a", "j"}),
         ("a >b 2>&1 <c 3<&-; >d e; 2>/dev/null f", {"a", "e", "f"}),

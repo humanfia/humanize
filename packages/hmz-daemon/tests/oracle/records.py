@@ -955,7 +955,7 @@ def tree(root: Path) -> dict[str, list[Any]]:
     }
 
 
-SETTINGS = '[runtimes.ssh.gpu]\nhost = "h"\n[runtimes.docker.box]\nimage = "i"\n'
+SETTINGS = '[machines.ssh.gpu]\nhost = "h"\n[machines.docker.box]\nimage = "i"\n'
 
 
 def random_files(seed: int, count: int) -> Files:

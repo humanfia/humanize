@@ -1,4 +1,5 @@
-//! The app itself on macOS, started as somebody starts it, with a stand-in for `hmz`.
+//! The app itself on macOS, started as somebody starts it, with a stand-in for the
+//! `hmz-connector` of its version among the programs of this machine.
 #![cfg(target_os = "macos")]
 
 use std::{
@@ -13,9 +14,10 @@ const RUNNING: &str = "/tmp/ai_humanfia_hmz_si.sock";
 
 /// Says that it is there, keeps the first line the page says, and answers what it is given to. One
 /// started later says nothing. Each ends with its input, or as it is interrupted.
-const HMZ: &str = r#"#!/bin/sh
+const CONNECTOR: &str = r#"#!/bin/sh
+if [ "$*" = --version ]; then echo "hmz-connector 0.0.0"; exit; fi
 echo '{"hmz":"stdio/1"}'
-if [ "$*" = "connector stdio" ] && mkdir "$HOME/first"; then
+if [ "$*" = stdio ] && mkdir "$HOME/first"; then
   read -r line
   printf '%s' "$line" > "$HOME/first/line"
   echo $$ > "$HOME/first/pid"
@@ -48,10 +50,10 @@ fn eventually<T>(what: &str, seconds: u64, looks: impl Fn() -> Option<T>) -> T {
     }
 }
 
-/// REQ-DESKTOP-002, INV-DESKTOP-001: the page it opens is carried to `hmz connector stdio` and back,
+/// REQ-DESKTOP-002, INV-DESKTOP-001: the page it opens is carried to `hmz-connector stdio` and back,
 /// which is ended once the page is done with it, and a log that is too long is begun afresh.
 #[test]
-fn it_carries_its_page_to_hmz_and_keeps_its_log_short() {
+fn it_carries_its_page_to_the_connector_and_keeps_its_log_short() {
     // An app of this machine's user would be told of this one, and is not this test's to end.
     assert!(UnixStream::connect(RUNNING).is_err(), "an instance runs");
     let home = tempfile::tempdir().unwrap();
@@ -61,12 +63,8 @@ fn it_carries_its_page_to_hmz_and_keeps_its_log_short() {
         std::fs::write(&at, text).unwrap();
         at
     };
-    let hmz = writes("hmz", HMZ);
-    std::fs::set_permissions(&hmz, PermissionsExt::from_mode(0o755)).unwrap();
-    writes(
-        "Library/Application Support/ai.humanfia.hmz/config.json",
-        &serde_json::json!({ "hmz": hmz }).to_string(),
-    );
+    let connector = writes(".local/share/hmz/programs/0.0.0/hmz-connector", CONNECTOR);
+    std::fs::set_permissions(&connector, PermissionsExt::from_mode(0o755)).unwrap();
     let log = writes(
         "Library/Logs/ai.humanfia.hmz/Humanize Desktop.log",
         &"x".repeat(40_001),
@@ -74,13 +72,14 @@ fn it_carries_its_page_to_hmz_and_keeps_its_log_short() {
     let app = Command::new(env!("CARGO_BIN_EXE_hmz-desktop"))
         .current_dir(home.path())
         .env("HOME", home.path())
+        .env_remove("XDG_DATA_HOME")
         .stdin(Stdio::null())
         .spawn()
         .unwrap();
     let _app = App(app);
 
     let read = |at: &Path| std::fs::read_to_string(at).ok();
-    let pid = eventually("the page never said anything to hmz", 90, || {
+    let pid = eventually("the page never said anything to hmz-connector", 90, || {
         read(&home.path().join("first/pid"))?.trim().parse().ok()
     });
     let asked = read(&home.path().join("first/line")).unwrap();
@@ -96,7 +95,7 @@ fn it_carries_its_page_to_hmz_and_keeps_its_log_short() {
     });
     let answer = writes("answer.new", &format!("{refused}\n"));
     std::fs::rename(answer, home.path().join("answer")).unwrap();
-    eventually("hmz goes on", 20, || (!runs()).then_some(()));
+    eventually("hmz-connector goes on", 20, || (!runs()).then_some(()));
 
     let said = read(&log).unwrap();
     assert!(said.len() < 40_001, "{} bytes", said.len());

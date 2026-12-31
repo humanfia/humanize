@@ -545,6 +545,76 @@ def _with_jq(first: str = "") -> str:
 
 
 @stating
+@pytest.mark.parametrize(
+    ("job", "step"),
+    [
+        ("desktop", "Build the disk image and the update"),
+        ("desktop-windows", "Build the installer and the update"),
+    ],
+)
+def test_the_desktop_app_is_built_with_what_hmz_sdk_states(
+    tmp_path: Path, job: str, step: str
+) -> None:
+    """REQ-DESKTOP-004: by that alone it knows an archive for its release's."""
+    assert "daemon" in _needs(job)
+    (kept,) = (
+        one["with"]
+        for one in _jobs()["build"]["steps"]
+        if one.get("with", {}).get("name") == "programs"
+    )
+    assert kept["path"] == f"packages/hmz-sdk-python/src/{PROGRAMS}"
+    steps = _jobs()[job]["steps"]
+    (at,) = (
+        n
+        for n, one in enumerate(steps)
+        if one.get("with", {}).get("name") == "programs"
+    )
+    # Nothing clears it away between that and the build.
+    assert [one.get("name") for one in steps[at + 1 :]].index(step) == 0
+    assert Path(kept["path"]).parent == Path(steps[at]["with"]["path"])
+
+    # Where it is not that of the release, nothing is built, which `pnpm` would be run for.
+    app, stated = tmp_path / "packages/hmz-desktop", tmp_path / kept["path"]
+    app.mkdir(parents=True)
+    stated.parent.mkdir(parents=True)
+    (tmp_path / ".github").symlink_to(ROOT / ".github")
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for tool, does in (("pnpm", "echo pnpm was run; exit 9"), ("cygpath", 'echo "$2"')):
+        (tools / tool).write_text(f"#!/bin/sh\n{does}\n")
+        (tools / tool).chmod(0o755)
+
+    def built() -> bool:
+        ran = subprocess.run(
+            ["bash", "-e", "-c", _runs(job, step)],
+            cwd=app,
+            env={
+                **os.environ,
+                "PATH": _with_jq(str(tools)),
+                "TAG": f"v{VERSION}",
+                "RUNNER_TEMP": str(tmp_path),
+                **{name: "" for name in steps[at + 1]["env"] if name != "TAG"},
+            },
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert ran.returncode != 0
+        said = "does not state the programs of" in ran.stdout
+        assert said != ("pnpm was run" in ran.stdout), ran.stdout + ran.stderr
+        return not said
+
+    assert not built()
+    stated.write_text(_states(PACKED, "1.2.0-beta.2"))
+    assert not built()
+    stated.write_text(_states({"linux-x86_64": b""}))
+    assert not built()
+    stated.write_text(_states(PACKED))
+    assert built()
+
+
+@stating
 class TestThePrograms:
     """`hmz-sdk` states the programs of its release, and no package carries one."""
 

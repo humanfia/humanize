@@ -263,16 +263,19 @@ struct Typed {
 
 /// Writes what is `typed` to `to`, in order, as there is room for it: until its end, or nobody
 /// reads it any more, or its program has ended. What it had not written by then is dropped, as is
-/// all that is typed after.
+/// all that is typed after. Where the program is on another machine, `there` says what its pipe
+/// took, and each piece is waited for to be: `to` then only leads to what carries it there.
 async fn typing(
     to: OwnedFd,
     mut typed: mpsc::UnboundedReceiver<Typed>,
     ended: CancellationToken,
+    there: Option<Arc<Started>>,
 ) -> std::io::Result<()> {
     // SAFETY: the file owns its descriptor, and is neither taken out nor replaced while watched.
     let to = unsafe { AsyncFd::register_with_interest(File::from(to), Interest::WRITABLE) }
         .map_err(std::io::Error::from)?;
     let writes = async {
+        let mut count = 0;
         while let Some(piece) = typed.recv().await {
             let mut left = piece.data.as_slice();
             while !left.is_empty() {
@@ -283,6 +286,10 @@ async fn typing(
                     Ok(Err(why)) => return Err(why),
                     Err(_full) => {}
                 }
+            }
+            if let Some(there) = there.as_ref().filter(|_| !piece.data.is_empty()) {
+                count += piece.data.len() as u64;
+                there.took(count).await;
             }
             if piece.eof {
                 break;
@@ -794,7 +801,9 @@ impl CogOps {
         .map_err(|e| made(e.into()))?;
         let started = Started::new();
         let (stdin, typed) = mpsc::unbounded_channel();
-        let typing = typing(writing, typed, started.ending());
+        // A terminal stays this machine's, and changes what is typed: what it took is told here.
+        let there = (!here && !tty).then(|| Arc::clone(&started));
+        let typing = typing(writing, typed, started.ending(), there);
         tokio::spawn(async move {
             if let Err(why) = typing.await {
                 tracing::debug!("a program reads no more of its input: {why}");

@@ -441,7 +441,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let places = Places::under(root.path());
         let double = brings(&places, "double");
-        let machines = Machines::of(&json!({"runtimes": {"double": {
+        let machines = Machines::of(&json!({"machines": {"double": {
             "none": {"unfenced": true}, "all": {"unfenced": false}, "silent": {},
         }}}));
         let role = json!({"name": "far", "required": true, "local": false, "capabilities": []});

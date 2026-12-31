@@ -10,7 +10,7 @@ Two things are staged here that the world does not come with:
   stage starts looks first, beside a `uv` on `PATH` that is never run, since the release
   staged is the newest; the code that runs is this checkout's.
 - the app's launch and update windows at the size of a small window, said to be the Windows
-  app: what they show while `hmz` is installed in WSL is shown on Windows alone, so no macOS
+  app: what they show while the programs are put in WSL is shown on Windows alone, so no macOS
   window is drawn around them. `shots` draws the splash at the size the app opens at, in the
   macOS window, and does not draw the update's window, so both are drawn here out of its parts.
 """
@@ -115,30 +115,15 @@ def test_an_update_finds_the_newest_release_installed(released: str) -> None:
     shots.cli(["hmz", "update"], f"{_PAGE}-update", columns=56)
 
 
-def test_the_first_launch_on_windows_installs_the_cli() -> None:
+def test_the_first_launch_on_windows_gets_the_programs() -> None:
     reel = shots.Reel(f"{_PAGE}-first-launch")
     reel._add(_launch(reel._defs, "starting", None), 1.2)
-    for step, line in (
-        ("uv", "Downloading uv 0.13.17"),
-        ("python", "Downloading cpython-3.13.7-linux-x86_64-gnu"),
-        ("hmz", "Resolved 64 packages in 412ms"),
-        ("hmz", f"Installed hmz=={_RELEASE}"),
-        ("programs", f"fetching hmz-daemon {_RELEASE} · 24 of 49 MB"),
-    ):
+    for step in ("Fetching", "Unpacking"):
         reel._add(
-            _launch(
-                reel._defs,
-                "installing",
-                {"updating": False, "step": step, "line": line},
-            ),
-            1.3,
+            _launch(reel._defs, "installing", f"{step} hmz {_RELEASE}"),
+            1.8,
         )
     reel.save()
-
-
-def test_an_update_waits_for_running_epics() -> None:
-    defs = shots._pair()
-    shots._still(f"{_PAGE}-update-waiting", _launch(defs, "waiting", "0.9.1"), defs)
 
 
 def test_a_check_for_updates_shows_how_far_it_is() -> None:

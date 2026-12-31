@@ -514,7 +514,7 @@ The other attributes group calls for Humanize's own clients and may change in an
 
 `Remotes(*, install=False, update=True, kind="sdk")` holds one session with each [recorded daemon](../user/daemons.md). It reaches a daemon when you first ask for it, and again if the session is lost.
 
-`install` says what to do on a machine without Humanize: `False` puts nothing there, `True` installs it, and `None` waits for `answer`. `update` says whether to replace another version of Humanize there with this one.
+`install` says what to do on a machine without Humanize: `False` puts nothing there, `True` installs it, and `None` waits for `answer`. `update` says whether to put the programs of this release beside those of another version there, and use them. A client from a checkout has none to put anywhere, and uses what is there. What it puts there it puts as [`Programs`](../builder/sdk.md#fetch-the-programs) does.
 
 | Method | What it does |
 | --- | --- |

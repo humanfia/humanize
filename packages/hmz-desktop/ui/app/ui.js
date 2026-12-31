@@ -1,5 +1,5 @@
-// Draws where the app stands, as it tells it: a splash while it starts, how an install of hmz in
-// WSL goes, and -- where hmz cannot be installed -- why. Once it is ready, the app takes the window
+// Draws where the app stands, as it tells it: a splash while it starts, how putting the programs of
+// its release in WSL goes, and -- where they cannot be -- why. Once it is ready, the app takes the window
 // to the page it carries instead.
 
 // What @tauri-apps/api's `invoke` calls, with no bundle of it put into the splash.
@@ -7,49 +7,33 @@ const invoke = (command, args) => window.__TAURI_INTERNALS__.invoke(command, arg
 
 const NO_WSL = 'WSL missing'
 
-const STEPS = {
-  uv: 'Getting uv',
-  python: 'Getting Python',
-  hmz: 'Installing hmz',
-  programs: 'Getting hmz-daemon',
-}
-
 // Each state the app tells, as drawn: its heading, what it says, and which buttons it offers.
 const STATES = {
-  installing: ({ updating, step, line }) => ({
-    title: updating ? 'Updating Humanize CLI' : 'Installing Humanize CLI',
-    step: STEPS[step],
-    line,
-  }),
-  waiting: (version) => ({
-    title: 'Update waiting',
-    lead: `Epics are running in Humanize CLI${version ? ` ${version}` : ''}, which this app cannot open. It updates once they end; updating now may stop them.`,
-    buttons: ['update_now', 'docs'],
-  }),
+  installing: (step) => ({ title: 'Installing Humanize', step }),
   // On Windows, where there is no WSL for humanize to run in, which an install says first.
-  'install-failed': ({ updating, said, keep }) => said.startsWith(NO_WSL) ? {
+  'install-failed': ({ said, keep }) => said.startsWith(NO_WSL) ? {
     title: NO_WSL,
     lead: 'humanize runs in WSL. Set up WSL with a Linux distribution, then retry.',
     detail: said.slice(NO_WSL.length).replace(/^:\s*/, ''),
     buttons: ['retry', 'docs'],
   } : ({
-    title: updating ? 'Update failed' : 'Install failed',
+    title: 'Install failed',
     lead: keep
-      ? 'Check the connection and retry, or continue with the Humanize CLI installed.'
+      ? 'Check the connection and retry, or continue with the release in WSL.'
       : 'Check the connection, then retry.',
     detail: said,
     buttons: ['retry', keep && 'keep', 'docs'],
   }),
   missing: () => ({
     title: 'Not found',
-    lead: 'This build installs no Humanize CLI. Install hmz in WSL, or name one as hmz in the config.json of the app, then retry.',
+    lead: 'This build installs nothing. Put hmz-connector and hmz-daemon in WSL, or name an hmz-connector as hmz in the config.json of the app, then retry.',
     buttons: ['retry', 'docs'],
   }),
 }
 
 const $ = (id) => document.getElementById(id)
 const main = document.querySelector('main')
-const BUTTONS = ['retry', 'keep', 'update_now', 'docs']
+const BUTTONS = ['retry', 'keep', 'docs']
 
 function draw({ state, detail }) {
   const shown = STATES[state]?.(detail)
@@ -58,7 +42,6 @@ function draw({ state, detail }) {
   $('title').textContent = shown.title
   $('lead').textContent = shown.lead ?? ''
   $('step').textContent = shown.step ?? ''
-  $('line').textContent = shown.line ?? ''
   $('detail').textContent = shown.detail ?? ''
   $('retry').textContent = shown.retry ?? 'Retry'
   for (const button of BUTTONS) $(button).hidden = !shown.buttons?.includes(button)
@@ -81,7 +64,7 @@ async function follow() {
   }
 }
 
-for (const command of ['retry', 'keep', 'update_now']) {
+for (const command of ['retry', 'keep']) {
   $(command).addEventListener('click', async () => {
     draw({ state: 'starting' })
     await invoke(command)

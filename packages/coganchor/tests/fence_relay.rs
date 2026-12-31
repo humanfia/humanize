@@ -290,3 +290,56 @@ fn a_connection_left_open_does_not_keep_the_relay() {
     assert!(took < Duration::from_secs(10), "{took:?}");
     drop(dialled);
 }
+
+/// `internal fence --relay --input`: the program's standard input, handed by the wrapper outside,
+/// is the program's alone, so that whoever writes to it hears once the program closed it.
+#[test]
+fn the_input_handed_to_the_relay_is_the_programs_alone() {
+    let (read, write) = nix::unistd::pipe().unwrap();
+    let (_heard, report) = nix::unistd::pipe().unwrap();
+    let handed = read.as_raw_fd();
+    let ours = write.as_raw_fd();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_coganchor"));
+    command
+        .args(["internal", "fence", "--relay"])
+        .args(["--report", &report.as_raw_fd().to_string()])
+        .args(["--input", &handed.to_string()])
+        .args(["--", "sh", "-c"])
+        .arg("read -r line; echo \"$line\"; exec </dev/null; echo closed; exec sleep 60")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped());
+    // SAFETY: close is async-signal-safe.
+    unsafe {
+        command.pre_exec(move || {
+            libc::close(ours);
+            Ok(())
+        });
+    }
+    let mut relay = command.spawn().expect("coganchor runs");
+    drop((read, report));
+    let mut said = BufReader::new(relay.stdout.take().unwrap()).lines();
+    let mut write = std::fs::File::from(write);
+    write.write_all(b"typed\n").unwrap();
+    assert_eq!(said.next().unwrap().unwrap(), "typed");
+    assert_eq!(said.next().unwrap().unwrap(), "closed");
+    let refused = write.write_all(b"more").unwrap_err();
+    assert_eq!(refused.kind(), std::io::ErrorKind::BrokenPipe);
+    relay.kill().unwrap();
+    relay.wait().unwrap();
+}
+
+/// An `--input` the relay does not hold is refused before anything runs.
+#[test]
+fn an_input_the_relay_does_not_hold_is_refused() {
+    let (_heard, report) = nix::unistd::pipe().unwrap();
+    for input in ["0", "999"] {
+        let ran = Command::new(env!("CARGO_BIN_EXE_coganchor"))
+            .args(["internal", "fence", "--relay"])
+            .args(["--report", &report.as_raw_fd().to_string()])
+            .args(["--input", input, "--", "echo", "ran"])
+            .output()
+            .unwrap();
+        assert_eq!(ran.status.code(), Some(2), "{ran:?}");
+        assert_eq!(ran.stdout, b"", "{ran:?}");
+    }
+}

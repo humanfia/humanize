@@ -134,14 +134,14 @@ paths:
         with TLS 1.3, the secret its external PSK, and keeps the secret no longer than it. A daemon
         refusing the secret closes with 1008 `<route> did not accept this secret.`; any other
         failure to open closes with 1011 and its reason. An `ssh` route is open once `ssh` runs
-        `hmz` there, before the daemon has answered: where that daemon cannot be started, the
+        `hmz-connector` there, before the daemon has answered: where that daemon cannot be started, the
         WebSocket closes with 1000 and the last line `ssh` said.
 
         Until the connection is open the server sends text messages
         `{"state": "connecting"|"asking"|"installing"|"up"|"failed", "detail": "<text>"}`.
-        `asking` means no hmz is on the machine of an `ssh` route: the server installs it there on
-        the page's text message `{"install": true}` alone, never after `{"install": false}`, asks
-        so on every such `/dial`, and remembers no answer.
+        `asking` means no program of Humanize is on the machine of an `ssh` route: the server puts
+        those of its release there on the page's text message `{"install": true}` alone, never after
+        `{"install": false}`, asks so on every such `/dial`, and remembers no answer.
 
         Once open, binary messages carry the plain lines of the daemon's session
         (`../daemon/asyncapi.yaml`) both ways, as `/rpc` does. Each side is closed when the other
