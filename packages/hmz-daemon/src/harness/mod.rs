@@ -4,6 +4,7 @@ pub mod added;
 mod answers;
 mod check;
 mod composing;
+mod crossing;
 mod driver;
 mod efforts;
 pub mod fence;
@@ -225,6 +226,11 @@ impl Harnesses {
     /// What it said last, which nobody waits for.
     fn known(&self, plugin: &DiscoveredPlugin) -> Option<Arc<DriverInfo>> {
         self.drivers.known(plugin)
+    }
+
+    /// What reaches other machines, and starts the CLIs of the drivers that have this start them.
+    fn controller(&self) -> Option<&Arc<dyn Controller>> {
+        self.means.controller.as_ref()
     }
 
     /// Ends the processes nobody uses, and the others once nobody does.

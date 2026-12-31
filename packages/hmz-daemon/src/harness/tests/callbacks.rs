@@ -1,0 +1,500 @@
+//! What a CLI calls back, answered by whoever started it: over sessions of the test's own, and a
+//! double of the controller that says what the CLI's programs do.
+
+use std::sync::atomic::Ordering;
+
+use serde_json::Value;
+use tokio_util::sync::CancellationToken;
+
+use super::programs::{Pair, Takes};
+use super::*;
+use crate::coganchor::fake::{Asks, Does};
+use crate::harness::process::{Afar, Offers, Route, Turning};
+use crate::wire::Fault;
+use crate::wire::harness::{
+    Charge, Event, HookInvokeParams, Launcher, Moment as Asked, Placement, Printed, Runs,
+    SessionRecordParams, ToolCall, ToolInvokeParams, ToolInvokeResult, ToolOffer, TurnProcess,
+    Verdict as Said, Whither,
+};
+
+/// A session of a flow's: what its CLI may call, and what that comes to.
+#[derive(Default)]
+pub(super) struct Side {
+    pub turning: Mutex<Option<Turning>>,
+    pub afar: Mutex<Option<Afar>>,
+    /// Why nothing is to be started for it.
+    refuses: Mutex<Option<Failure>>,
+    /// Whether nothing it is asked is ever answered.
+    silent: bool,
+    gated: bool,
+    /// What the flow was asked, each as its session, its turn and what it is.
+    asked: Mutex<Vec<(String, String, Value)>>,
+}
+
+impl Side {
+    fn in_turn() -> Self {
+        let side = Self {
+            gated: true,
+            ..Self::default()
+        };
+        side.turns("t-1");
+        side
+    }
+
+    /// Has a turn be in flight, and answers what gives it up.
+    fn turns(&self, id: &str) -> CancellationToken {
+        let over = CancellationToken::new();
+        *lock(&self.turning) = Some(Turning {
+            turn_id: id.to_owned(),
+            over: over.clone(),
+        });
+        over
+    }
+
+    async fn is_asked(&self, session: &str, turn: &str, what: Value) {
+        lock(&self.asked).push((session.to_owned(), turn.to_owned(), what));
+        if self.silent {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    fn asked(&self) -> Vec<Value> {
+        lock(&self.asked).iter().map(|one| one.2.clone()).collect()
+    }
+}
+
+#[async_trait]
+impl Route for Side {
+    fn said(&self, _: Event) {}
+    fn charged(&self, _: Charge) {}
+    fn hosted(&self, _: TurnProcess) {}
+    fn printed(&self, _: Printed) {}
+    fn recorded(&self, record: SessionRecordParams) -> Result<(), Fault> {
+        if let Some(afar) = &mut *lock(&self.afar) {
+            afar.conversation = Some(record.conversation);
+        }
+        Ok(())
+    }
+
+    async fn hook(&self, asked: HookInvokeParams) -> Result<Said, Fault> {
+        let Asked::PreToolUse { tool, input } = asked.moment else {
+            panic!("no CLI's table asks that");
+        };
+        let what = json!([tool, input]);
+        self.is_asked(&asked.session_id, &asked.turn_id, what).await;
+        Ok(Said::PreToolUse {
+            block: tool == "Bash",
+            reason: "no shell here".to_owned(),
+        })
+    }
+
+    async fn tool(&self, asked: ToolInvokeParams) -> Result<ToolInvokeResult, Fault> {
+        let what = json!(asked.call);
+        self.is_asked(&asked.session_id, &asked.turn_id, what).await;
+        Ok(match asked.call {
+            ToolCall::Mcp { arguments, .. } => ToolInvokeResult::Mcp {
+                text: format!("{} noted {}", asked.session_id, arguments["text"]),
+                failed: false,
+            },
+            ToolCall::Cli { argv, .. } => ToolInvokeResult::Cli {
+                code: 3,
+                out: argv.join("+"),
+                err: "e".to_owned(),
+            },
+        })
+    }
+
+    fn offers(&self) -> Offers {
+        let takes = json!({"type": "object"}).as_object().unwrap().clone();
+        let note = ToolOffer {
+            name: "note".to_owned(),
+            about: "Notes it.".to_owned(),
+            takes,
+        };
+        Offers {
+            tools: vec![note],
+            clis: vec!["ask".to_owned()],
+            gated: self.gated,
+        }
+    }
+
+    fn turning(&self, _: &str) -> Option<Turning> {
+        lock(&self.turning).clone()
+    }
+
+    fn afar(&self) -> Option<Afar> {
+        lock(&self.afar).clone()
+    }
+
+    async fn crosses(&self) -> Result<(), Failure> {
+        lock(&self.refuses).clone().map_or(Ok(()), Err)
+    }
+}
+
+/// A driver whose programs may be of sessions, and the sessions it has.
+pub(super) fn pair(
+    also: Value,
+    sides: &[(&str, &Arc<Side>)],
+    script: impl Fn(&Asks) -> Does + Send + Sync + 'static,
+) -> Pair {
+    let pair = Pair::of(also, Some(true), Takes::AtOnce, script);
+    let of_sessions = &pair.owning.programs.of_sessions;
+    of_sessions.store(true, Ordering::Relaxed);
+    for (id, side) in sides {
+        let side: Arc<dyn Route> = (*side).clone();
+        pair.owning.routes.holds(id, Arc::downgrade(&side));
+    }
+    pair
+}
+
+/// A program started for a session, by its id, with what it calls back by.
+pub(super) async fn started(pair: &Pair, session: &str) -> (Value, String) {
+    let asked = json!({"session_id": session, "argv": ["sh"]});
+    let said = pair.asks("process.start", asked).await.unwrap();
+    let calls = pair.far.calls().into_iter().rev();
+    let turn = calls.filter(|one| one.0 == "turns.start").map(|one| one.1);
+    let handle = turn.map(|one| one["callbacks"].as_str().unwrap_or_default().to_owned());
+    (said["process"].clone(), handle.into_iter().next().unwrap())
+}
+
+fn echoes(_: &Asks) -> Does {
+    Does::Echoes
+}
+
+fn calls_note(id: u32) -> String {
+    let params = json!({"name": "note", "arguments": {"text": "x"}});
+    json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": params}).to_string()
+}
+
+fn reaches_for(tool: &str) -> String {
+    let asked = json!({
+        "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": {"command": "ls"},
+    });
+    asked.to_string()
+}
+
+async fn says(pair: &Pair, to: &str, kind: &str, line: &str) -> Result<Value, Failure> {
+    let said = pair.far.asks(to, "turn-1", kind, line);
+    let said = tokio::time::timeout(Duration::from_secs(20), said).await;
+    let said = said.expect("it hangs")?;
+    Ok(said.map_or(Value::Null, |one| serde_json::from_str(&one).unwrap()))
+}
+
+/// Why a CLI's tool is refused, None where it is let through.
+fn denied(said: &Value) -> Option<&str> {
+    let said = &said["hookSpecificOutput"];
+    (said["permissionDecision"] == "deny").then(|| said["permissionDecisionReason"].as_str())?
+}
+
+/// REQ-DAEMON-104, REQ-HRNDRV-059: a tool of one of two sessions of a driver is called once, for
+/// the session whose CLI called it, and its answer reaches that one.
+#[tokio::test]
+async fn req_daemon_104_a_tool_is_called_for_the_session_of_its_cli_alone() {
+    let (one, two) = (Arc::new(Side::in_turn()), Arc::new(Side::in_turn()));
+    two.turns("t-2");
+    let pair = pair(json!({}), &[("one", &one), ("two", &two)], echoes);
+    let (_, first) = started(&pair, "one").await;
+    let (_, second) = started(&pair, "two").await;
+    assert_ne!(first, second);
+
+    let said = says(&pair, &first, "tools", &calls_note(7)).await.unwrap();
+    assert_eq!(said["id"], 7);
+    assert_eq!(said["result"]["isError"], false);
+    let text = &said["result"]["content"][0]["text"];
+    assert_eq!(text, "one noted \"x\"");
+    let of = |side: &Side| {
+        let asked = lock(&side.asked);
+        asked
+            .iter()
+            .map(|one| (one.0.clone(), one.1.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(of(&one), [("one".to_owned(), "t-1".to_owned())]);
+    assert_eq!(of(&two), []);
+    says(&pair, &second, "tools", &calls_note(7)).await.unwrap();
+    assert_eq!(of(&one).len(), 1);
+    assert_eq!(of(&two), [("two".to_owned(), "t-2".to_owned())]);
+}
+
+/// REQ-HRNDRV-059: `runs.tools` is an MCP server of what the role offers.
+#[tokio::test]
+async fn req_hrndrv_059_the_tools_are_served_over_mcp() {
+    let side = Arc::new(Side::in_turn());
+    let pair = pair(json!({}), &[("one", &side)], echoes);
+    let (_, to) = started(&pair, "one").await;
+    let asks = async |method: &str, params: Value| {
+        let line = json!({"jsonrpc": "2.0", "id": "a", "method": method, "params": params});
+        says(&pair, &to, "tools", &line.to_string()).await.unwrap()
+    };
+    let hello = asks("initialize", json!({"protocolVersion": "2025-06-18"})).await;
+    assert_eq!(hello["result"]["protocolVersion"], "2025-06-18");
+    assert_eq!(hello["result"]["capabilities"]["tools"], json!({"listChanged": false}));
+    let offered = asks("tools/list", json!({})).await;
+    let note = json!({"name": "note", "description": "Notes it.", "inputSchema": {"type": "object"}});
+    assert_eq!(offered["result"]["tools"], json!([note]));
+    assert_eq!(asks("ping", json!({})).await["result"], json!({}));
+    let other = asks("tools/call", json!({"name": "rm", "arguments": {}})).await;
+    assert_eq!(other["error"]["code"], -32602);
+    assert_eq!(asks("nothing", json!({})).await["error"]["code"], -32601);
+    for (line, code) in [
+        (json!({"method": "notifications/initialized"}).to_string(), None),
+        (String::new(), None),
+        ("{".to_owned(), Some(-32700)),
+    ] {
+        let said = says(&pair, &to, "tools", &line).await.unwrap();
+        assert_eq!(said["error"]["code"].as_i64(), code, "{line}");
+    }
+    assert_eq!(side.asked(), Vec::<Value>::new());
+}
+
+/// REQ-HRNDRV-059: a program of `clis`, a hook of the CLI's own table and a preload are calls of
+/// the turn in flight.
+#[tokio::test]
+async fn req_hrndrv_059_commands_hooks_and_a_preload_are_answered() {
+    let side = Arc::new(Side::in_turn());
+    let also = json!({"preloads": "NODE_OPTIONS"});
+    let pair = pair(also, &[("one", &side)], echoes);
+    let (_, to) = started(&pair, "one").await;
+    let calls = pair.far.calls();
+    let turn = &calls.iter().find(|one| one.0 == "turns.start").unwrap().1;
+    assert_eq!(turn["clis"], json!(["ask"]));
+    assert_eq!(turn["preload"], "NODE_OPTIONS");
+
+    let line = json!({"name": "ask", "argv": ["a", "b"]}).to_string();
+    let said = says(&pair, &to, "cli", &line).await.unwrap();
+    assert_eq!(said, json!({"code": 3, "out": "a+b", "err": "e"}));
+    let said = says(&pair, &to, "hook", &reaches_for("Bash")).await.unwrap();
+    assert_eq!(denied(&said), Some("no shell here"));
+    let said = says(&pair, &to, "hook", &reaches_for("Read")).await.unwrap();
+    assert_eq!(said, json!({}));
+    // It is told what its runtime does, and says nothing to it.
+    for line in [
+        json!({"did": "spawn", "what": "ls"}),
+        json!({"did": "quiet", "what": ""}),
+    ] {
+        let said = says(&pair, &to, "said", &line.to_string()).await;
+        assert_eq!(said.unwrap(), Value::Null);
+    }
+    let want = [
+        json!({"mode": "cli", "tool": "ask", "argv": ["a", "b"]}),
+        json!(["Bash", {"command": "ls"}]),
+        json!(["Read", {"command": "ls"}]),
+        json!(["spawn", {"about": "ls"}]),
+    ];
+    assert_eq!(side.asked(), want);
+}
+
+/// A hook table asks of other moments too, which wait for nothing; and what cannot be read may be
+/// a tool all the same.
+#[tokio::test]
+async fn a_hook_that_cannot_be_read_lets_nothing_through() {
+    let side = Arc::new(Side::in_turn());
+    let pair = pair(json!({}), &[("one", &side)], echoes);
+    let (_, to) = started(&pair, "one").await;
+    let other = json!({"hook_event_name": "Stop"}).to_string();
+    assert_eq!(says(&pair, &to, "hook", &other).await.unwrap(), json!({}));
+    for line in ["{", "[]", "", "nothing"] {
+        let said = says(&pair, &to, "hook", line).await.unwrap();
+        assert!(denied(&said).is_some(), "{line}: {said}");
+    }
+    assert_eq!(side.asked(), Vec::<Value>::new());
+}
+
+/// REQ-HRNDRV-059: what is called between two turns is a call of none, and refused.
+#[tokio::test]
+async fn req_hrndrv_059_what_is_called_between_two_turns_is_refused() {
+    let side = Arc::new(Side::in_turn());
+    let pair = pair(json!({}), &[("one", &side)], echoes);
+    let (_, to) = started(&pair, "one").await;
+    *lock(&side.turning) = None;
+    refused(&pair, &to).await;
+    assert_eq!(side.asked(), Vec::<Value>::new());
+    // It is the next one's as soon as there is one.
+    side.turns("t-2");
+    let said = says(&pair, &to, "tools", &calls_note(1)).await.unwrap();
+    assert_eq!(said["result"]["isError"], false);
+}
+
+/// Has each kind of callback asked, all of which are to be refused.
+async fn refused(pair: &Pair, to: &str) {
+    let run = json!({"name": "ask", "argv": []}).to_string();
+    let (note, bash) = (calls_note(1), reaches_for("Read"));
+    let said = tokio::join!(
+        says(pair, to, "tools", &note),
+        says(pair, to, "cli", &run),
+        says(pair, to, "hook", &bash),
+        says(pair, to, "hook", &bash),
+    );
+    assert_eq!(said.0.unwrap()["result"]["isError"], true);
+    let ran = said.1.unwrap();
+    assert!(ran["code"] == 1 && !ran["err"].as_str().unwrap().is_empty());
+    assert!(denied(&said.2.unwrap()).is_some());
+    assert!(denied(&said.3.unwrap()).is_some());
+}
+
+/// REQ-HRNDRV-060: each callback of a turn that is given up is answered with a refusal, and until
+/// then `process.look` says how many wait.
+#[tokio::test]
+async fn req_hrndrv_060_a_turn_given_up_refuses_what_still_waits() {
+    let side = Arc::new(Side {
+        silent: true,
+        ..Side::in_turn()
+    });
+    let over = side.turns("t-1");
+    let pair = pair(json!({}), &[("one", &side)], echoes);
+    let (process, to) = started(&pair, "one").await;
+    let look = json!({"process": process});
+    let waiting = async || {
+        let looked = pair.asks("process.look", look.clone()).await.unwrap();
+        looked["waiting"].as_u64().unwrap()
+    };
+    assert_eq!(waiting().await, 0);
+    let gives_up = async {
+        while waiting().await < 4 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        over.cancel();
+    };
+    tokio::join!(refused(&pair, &to), gives_up);
+    assert_eq!(waiting().await, 0);
+    // The second hook never came to be asked: they are put to the flow one at a time.
+    assert_eq!(side.asked().len(), 3);
+}
+
+/// REQ-DAEMON-104: what a CLI left behind is answered by nobody once its session is closed, or the
+/// CLI itself has ended, and the flow hears nothing of it.
+#[tokio::test]
+async fn req_daemon_104_what_a_cli_left_behind_is_not_answered() {
+    let side = Arc::new(Side::in_turn());
+    let pair = pair(json!({}), &[("one", &side)], echoes);
+    let (_, closed) = started(&pair, "one").await;
+    pair.owning.routes.drops("one");
+    for kind in ["tools", "cli", "hook", "said"] {
+        says(&pair, &closed, kind, &calls_note(1)).await.unwrap_err();
+    }
+
+    let route: Arc<dyn Route> = side.clone();
+    pair.owning.routes.holds("one", Arc::downgrade(&route));
+    let (process, ended) = started(&pair, "one").await;
+    pair.asks("process.stop", json!({"process": process})).await.unwrap();
+    waited("its end", || !lock(&pair.got).exited.is_empty()).await;
+    says(&pair, &ended, "tools", &calls_note(1)).await.unwrap_err();
+    assert_eq!(side.asked(), Vec::<Value>::new());
+}
+
+/// One that is to have none is given none, and one of no session cannot have any.
+#[tokio::test]
+async fn a_program_without_callbacks_is_given_none() {
+    let side = Arc::new(Side::in_turn());
+    let pair = pair(json!({}), &[("one", &side)], echoes);
+    let asked = json!({"session_id": "one", "argv": ["sh"], "callbacks": false});
+    pair.asks("process.start", asked).await.unwrap();
+    assert_eq!(pair.far.called("callbacks.open"), 0);
+    let calls = pair.far.calls();
+    let turn = &calls.iter().find(|one| one.0 == "turns.start").unwrap().1;
+    assert_eq!((&turn["callbacks"], &turn["clis"]), (&Value::Null, &Value::Null));
+}
+
+/// REQ-DAEMON-101: nothing is started for a session whose project's settings would act elsewhere.
+#[tokio::test]
+async fn req_daemon_101_nothing_is_started_where_settings_would_act_elsewhere() {
+    let side = Arc::new(Side::in_turn());
+    let why = "a.json: hooks";
+    *lock(&side.refuses) = Some(Failure::new("UnsupportedOperation", why));
+    let pair = pair(json!({}), &[("one", &side)], echoes);
+    for method in ["process.start", "process.run"] {
+        let asked = json!({"session_id": "one", "argv": ["sh"]});
+        let refused = pair.asks(method, asked).await;
+        assert_eq!(refused.unwrap_err(), "UnsupportedOperation");
+    }
+    assert_eq!(pair.far.called("turns.start"), 0);
+}
+
+/// What a project on another machine has, looked through for a CLI that runs so.
+async fn crossed(files: &[(&str, &str)], whither: Whither) -> Result<(), Failure> {
+    let far = crate::coganchor::fake::FakeController::new(|_| Does::ends(1, ""));
+    far.makes("/work/repo/deep");
+    for (path, text) in files {
+        far.puts(path, text.as_bytes());
+    }
+    let placement: Placement = serde_json::from_value(json!({
+        "driver": "ssh", "provider": "box", "workdir": "/work/repo/deep",
+        "anchor": {"target": "ssh://box", "workspace": "/work/repo", "remote_path": "/work/repo"},
+    }))
+    .unwrap();
+    let runs = Runs {
+        whither,
+        cwd: "/work/repo/deep".to_owned(),
+        home: None,
+        kept: None,
+        given: None,
+        unpacked: None,
+        skills: None,
+        answers: false,
+        fenced: true,
+        native: false,
+        tools: Vec::new(),
+        hook: Vec::new(),
+    };
+    let launchers = [
+        (".acme/settings.json", vec!["hooks", "env"]),
+        (".mcp.json", vec!["mcpServers.*.command"]),
+        ("acme.toml", vec!["mcp.*.command"]),
+        ("acme.yaml", vec!["mcp.*.command"]),
+        (".acme/plugins/", vec![]),
+    ];
+    let launchers: Vec<_> = launchers
+        .into_iter()
+        .map(|(path, keys)| Launcher {
+            path: path.to_owned(),
+            keys: (!keys.is_empty()).then(|| keys.into_iter().map(str::to_owned).collect()),
+        })
+        .collect();
+    let controller: Arc<dyn crate::seam::reach::Controller> = far.clone();
+    let of = (&placement, &runs);
+    let said = crate::harness::crossing::crosses(Some(&controller), "acme", &launchers, of).await;
+    assert_eq!(far.called("exec.start") + far.called("turns.start"), 0);
+    said
+}
+
+/// REQ-DAEMON-101: every file and setting of the project that would is named, from the directory of
+/// the session up to the project's own, and what cannot be read is taken to.
+#[tokio::test]
+async fn req_daemon_101_each_file_and_setting_that_would_act_elsewhere_is_named() {
+    let hooks = r#"{"hooks": {"PreToolUse": [1]}, "env": {}} // so"#;
+    let files = [
+        ("/work/repo/.acme/settings.json", hooks),
+        ("/work/repo/deep/.mcp.json", r#"{"mcpServers": {"a": {"command": "x"}}}"#),
+        ("/work/repo/acme.toml", "[mcp.a]\ncommand = 'x'\n"),
+        ("/work/repo/acme.yaml", "b: &b {command: x}\nmcp: {a: {<<: *b}}\n"),
+        ("/work/repo/.acme/plugins/p", ""),
+        ("/work/repo/deep/acme.toml", "[mcp"),
+        ("/work/.mcp.json", r#"{"mcpServers": {"above": {"command": "x"}}}"#),
+    ];
+    let why = crossed(&files, Whither::Here).await.unwrap_err();
+    assert_eq!(why.kind, "UnsupportedOperation");
+    let named = why.message.split_once('(').unwrap().1;
+    let named = named.rsplit_once(')').unwrap().0;
+    let mut named: Vec<_> = named.split("; ").collect();
+    named.sort_unstable();
+    let want = [
+        ".acme/plugins/",
+        ".acme/settings.json: hooks",
+        "acme.toml: mcp.*.command",
+        "acme.yaml: mcp.*.command",
+        "deep/.mcp.json: mcpServers.*.command",
+        "deep/acme.toml (unreadable)",
+    ];
+    assert_eq!(named, want);
+}
+
+#[tokio::test]
+async fn settings_that_act_where_the_work_is_or_say_nothing_are_let_be() {
+    let hooks = r#"{"hooks": {"a": [1]}}"#;
+    let files = [("/work/repo/.acme/settings.json", hooks)];
+    crossed(&files, Whither::There).await.unwrap();
+    let nothing = r#"{"hooks": {}, "env": null, "model": "x"}"#;
+    let files = [("/work/repo/.acme/settings.json", nothing)];
+    crossed(&files, Whither::Here).await.unwrap();
+    crossed(&[], Whither::Apart).await.unwrap();
+}

@@ -328,7 +328,7 @@ subprocess:
     - coganchor  # the controller, for every program a harness driver asks for, every other machine and every fence
     - "{harness:program}"  # `--version` alone, for a bundle's manifest; its driver's host starts it for a turn
     - "{harness:argv}"  # through the controller: the CLI of a turn, and what else a harness driver asks for
-    - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell
+    - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell; and, on a machine a turn runs on, `env pwd -P`, where a directory leads
     - getent  # Linux: `getent passwd <name or uid>`, for a user /etc/passwd does not have
     - git
     - ssh  # by `git`, for a repository or backup target reached over ssh
@@ -345,10 +345,10 @@ subprocess:
     - cmp  # whether a file holds a NUL byte, or is as git would write it
     - cp  # a temporary clone of a workspace, and the index of a repository
     - cut  # the digest of a file; the object ids of a list
-    - dirname
-    - find  # the files of a directory that is in no repository; what was left half made on a flow's worker's machine; what git tells nothing of, for a rewind
+    - dirname  # the directory of a home a turn moved, on another machine
+    - find  # the files of a directory that is in no repository; what was left half made on a flow's worker's machine; what git tells nothing of, for a rewind; the files a CLI keeps its session in on another machine
     - grep  # a search, where there is no ripgrep and no repository, and one for a flow
-    - head  # no more of an answer than was asked for
+    - head  # no more of an answer than was asked for; the same of a session's log on another machine
     - id  # who the user is there
     - ln  # the lock on a repository's index; the links among a flow's files, on its worker's machine
     - ls  # whether a directory is empty, and a lock still the same file
@@ -359,7 +359,7 @@ subprocess:
     - sh  # by xargs and find, and around a search that is ended early
     - sleep  # a second, before a lock is taken for a dead git's
     - sort
-    - tail  # a part of a file too large to hold
+    - tail  # a part of a file too large to hold; the same of a session's log on another machine
     - touch  # when a rewind ended half way; that the environment of a flow's worker is whole
     - tr
     - uname  # which machine holds the lock on a repository's index
@@ -373,7 +373,7 @@ subprocess:
     - rg  # a search, where it is there
     - sha256sum  # the digest of a file too large to hold
     - shasum  # the same, where there is no sha256sum
-    - stat  # when a file was last changed: the lock on a repository's index, and what a rewind that was killed had written
+    - stat  # when a file was last changed: the lock on a repository's index, and what a rewind that was killed had written; the same of a session's log on another machine
     - sysctl  # on a Mac: its processors and memory; looked for in /usr/sbin too
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock

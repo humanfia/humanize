@@ -20,7 +20,7 @@ const MOST: usize = 1_048_576;
 
 /// How a driver acknowledges what it is sent.
 #[derive(Debug, Clone, Copy)]
-enum Takes {
+pub(super) enum Takes {
     AtOnce,
     /// Each after so many milliseconds of its own.
     Late(u64),
@@ -31,20 +31,22 @@ enum Takes {
 }
 
 #[derive(Default)]
-struct Got {
-    out: [Vec<u8>; 2],
+pub(super) struct Got {
+    pub out: [Vec<u8>; 2],
     /// What was sent and not acknowledged, now and at the most.
     open: usize,
     most: usize,
     longest: usize,
     /// How it was told to have ended, each time.
-    exited: Vec<Value>,
+    pub exited: Vec<Value>,
     /// What was not acknowledged as it was.
     early: usize,
     waiting: Vec<(Call, usize)>,
 }
 
 struct Driver {
+    /// What its profile says beside.
+    also: Value,
     takes: Takes,
     got: Arc<Mutex<Got>>,
     count: AtomicUsize,
@@ -102,30 +104,34 @@ impl Serve for Driver {
                 got.exited.push(Value::Object(call.params.clone()));
                 call.answer(json!({}));
             }
-            "driver.info" => call.answer(info()),
+            "driver.info" => call.answer(info(&self.also)),
             method => panic!("nobody asks a driver {method} here"),
         }
     }
 }
 
-fn info() -> Value {
-    json!({
+fn info(also: &Value) -> Value {
+    let mut info = json!({
         "profile": {
             "name": "acme", "aliases": ["acme"], "home_var": "ACME_HOME", "home_dir": ".acme",
             "logs": [], "efforts": [], "rewrites": ["config.toml"], "sessions": ["sessions/*"],
         },
         "models": null, "accounts": null, "mirror": null, "adoption": null, "tally": null,
         "install": null, "traces": false, "skills": false,
-    })
+    });
+    for (name, one) in also.as_object().unwrap() {
+        info["profile"][name] = one.clone();
+    }
+    info
 }
 
 /// A driver, and its owner, which starts programs by the double where it said that it does.
-struct Pair {
+pub(super) struct Pair {
     driver: Peer,
     owner: Peer,
-    owning: Arc<Owning>,
-    got: Arc<Mutex<Got>>,
-    far: Arc<FakeController>,
+    pub owning: Arc<Owning>,
+    pub got: Arc<Mutex<Got>>,
+    pub far: Arc<FakeController>,
 }
 
 impl Pair {
@@ -134,10 +140,21 @@ impl Pair {
         takes: Takes,
         script: impl Fn(&Asks) -> Does + Send + Sync + 'static,
     ) -> Self {
+        Self::of(json!({}), starts, takes, script)
+    }
+
+    /// One whose profile says this besides.
+    pub fn of(
+        also: Value,
+        starts: Option<bool>,
+        takes: Takes,
+        script: impl Fn(&Asks) -> Does + Send + Sync + 'static,
+    ) -> Self {
         let far = FakeController::new(script);
         let owning = Arc::new(Owning::elsewhere(far.clone()));
         let got = Arc::<Mutex<Got>>::default();
         let driver = Driver {
+            also,
             takes,
             got: got.clone(),
             count: AtomicUsize::new(0),
@@ -149,7 +166,7 @@ impl Pair {
         let driver = Peer::new(from, to, PeerConfig::DRIVER, Arc::new(driver));
         let pair = Self {
             driver,
-            owner: owner,
+            owner,
             owning,
             got,
             far,
@@ -169,7 +186,7 @@ impl Pair {
         self.owning.greeted(&hello);
     }
 
-    async fn asks(&self, method: &str, params: Value) -> Result<Value, String> {
+    pub async fn asks(&self, method: &str, params: Value) -> Result<Value, String> {
         let said = self.driver.call(method, params);
         let said = tokio::time::timeout(Duration::from_secs(60), said).await;
         said.expect("no answer").map_err(|why| match why {

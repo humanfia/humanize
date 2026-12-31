@@ -6,19 +6,19 @@ use std::time::Duration;
 
 use crate::wire::Fault;
 use crate::wire::harness::{
-    self, Charge, ErrorKind, Event, GivenSkill, HarnessAt, HarnessRan, HookInvokeParams, Kept,
-    Nothing, Printed, Profile, SessionCloseParams, SessionMoveParams, SessionMoveResult,
-    SessionOpenParams, SessionRecordParams, ToolInvokeParams, ToolInvokeResult, TurnProcess,
-    TurnResult, TurnStartParams, Verdict, method,
+    self, Charge, ErrorKind, Event, GivenSkill, HarnessAt, HarnessRan, HookInvokeParams, HookKind,
+    Kept, Nothing, Printed, Profile, Runs, SessionCloseParams, SessionMoveParams,
+    SessionMoveResult, SessionOpenParams, SessionRecordParams, ToolInvokeParams, ToolInvokeResult,
+    TurnProcess, TurnResult, TurnStartParams, Verdict, Whither, method,
 };
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
 
 use super::plan::{Plan, Who};
-use super::process::Route;
+use super::process::{Afar, Offers, Route, Turning};
 use super::session::Talk;
 use super::turn::{Flight, Running};
-use super::{driver, fence, hooks, keeping, said, tools};
+use super::{crossing, driver, fence, hooks, keeping, said, tools};
 use crate::plugins::drivers::Using;
 use crate::seam::Failure;
 use crate::seam::env::Placement;
@@ -110,6 +110,8 @@ struct State {
     copies: String,
     model: String,
     effort: String,
+    /// Where this has its CLI run, for a driver that leaves that to it.
+    runs: Option<Arc<(harness::Placement, Runs)>>,
     /// How many attempts of a turn it was asked for.
     sent: u64,
     /// Whether a turn landed in the conversation it is.
@@ -274,6 +276,7 @@ impl Seat {
             parent,
             model: plan.model.clone(),
             effort,
+            runs: None,
             sent: 0,
             landed: false,
         };
@@ -554,6 +557,9 @@ impl Seat {
         if let Some(env) = account.and_then(|one| one.env.as_ref()) {
             Arc::make_mut(&mut lock(&self.strikes)).learns(env.values());
         }
+        if let Some(runs) = &asked.runs {
+            self.works(&asked.placement, runs).await?;
+        }
         // Before it is asked for: what the driver says of it may come ahead of the answer.
         let route: Weak<dyn Route> = self.me.clone();
         driving.routes(&id, route);
@@ -597,6 +603,38 @@ impl Seat {
         Ok(live)
     }
 
+    /// Has what is started for the session run there, where no setting of its project would act on
+    /// another machine than its own by that.
+    async fn works(&self, at: &harness::Placement, runs: &Runs) -> Result<(), Failure> {
+        self.crosses(at, runs).await?;
+        lock(&self.state).runs = Some(Arc::new((at.clone(), runs.clone())));
+        Ok(())
+    }
+
+    /// Refuses the settings its project has by now, as [`Self::works`] did those it had.
+    async fn stays_whole(&self) -> Result<(), Failure> {
+        let runs = lock(&self.state).runs.clone();
+        match runs.as_deref() {
+            Some((at, runs)) => self.crosses(at, runs).await,
+            None => Ok(()),
+        }
+    }
+
+    async fn crosses(&self, at: &harness::Placement, runs: &Runs) -> Result<(), Failure> {
+        if runs.whither == Whither::There {
+            return Ok(());
+        }
+        let talk = self.talk()?;
+        let harness = &self.plan.harness;
+        let profile = talk.who.profile(&self.plan).await.ok_or_else(|| {
+            let why = format!("The driver of {harness} did not say what it reads of a project.");
+            Failure::new(ErrorKind::HarnessDropped.as_str(), why)
+        })?;
+        let launchers = profile.launchers.unwrap_or_default();
+        let controller = talk.who.harnesses.controller();
+        crossing::crosses(controller, harness, &launchers, (at, runs)).await
+    }
+
     /// Whether a driver turned down the conversation it was to carry on, rather than failed at it.
     /// One it `regains` is there all the same where its harness cannot be used so, as with a hook
     /// hung since that would gate its tools on another machine: unless the harness says of itself
@@ -619,8 +657,17 @@ impl Seat {
     ) -> Result<TurnResult, Failure> {
         let cut = flight.cut();
         let gone = || Failure::new(ErrorKind::Cancelled.as_str(), "The turn was cut off.");
+        let opens = async {
+            let was_open = self.live().is_some();
+            let live = self.opens().await?;
+            // A turn before may have written what its CLI reads of its project at each.
+            if was_open {
+                self.stays_whole().await?;
+            }
+            Ok::<_, Failure>(live)
+        };
         let live = tokio::select! {
-            live = self.opens() => live?,
+            live = opens => live?,
             () = cut.cancelled() => return Err(gone()),
         };
         let talk = self.talk()?;
@@ -635,6 +682,7 @@ impl Seat {
         flight.runs(Some(Running {
             live: live.clone(),
             turn_id: turn_id.to_owned(),
+            over: cut.child_token(),
         }));
         let mut asked = match driving.ask(method::TURN_START, &asked).await {
             Ok(asked) => asked,
@@ -710,8 +758,15 @@ impl Seat {
             placement: self.placed(placement.wire.clone()),
             runs: None,
         };
+        let was = lock(&self.state).runs.clone();
+        if let Some(runs) = &asked.runs {
+            self.works(&asked.placement, runs).await?;
+        }
         let moved = live.driving.call(method::SESSION_MOVE, &asked);
-        let moved: SessionMoveResult = moved.await.map_err(|why| by_role(&talk, why))?;
+        let moved: SessionMoveResult = moved.await.map_err(|why| {
+            lock(&self.state).runs = was;
+            by_role(&talk, why)
+        })?;
         if moved.renamed {
             self.renames(&talk);
         }
@@ -890,6 +945,51 @@ impl Route for Seat {
         let talk = self.talk().map_err(|why| hooks::fault(&why))?;
         talk.given(Some(&asked.turn_id));
         Ok(tools::calls(&talk.opening.tools, asked.call).await)
+    }
+
+    fn offers(&self) -> Offers {
+        let Some(talk) = self.talk.upgrade() else {
+            return Offers::default();
+        };
+        let (tools, clis) = tools::offers(&talk.opening.tools);
+        let hung = hooks::hung(&talk.opening.hooks, &self.plan.capabilities());
+        Offers {
+            tools,
+            clis,
+            gated: hung.contains(&HookKind::PreToolUse),
+        }
+    }
+
+    fn turning(&self, session: &str) -> Option<Turning> {
+        let running = self.talk.upgrade()?.flight()?.running()?;
+        // Its flight may have gone on in another session, at this route or another.
+        (running.live.id == session).then_some(Turning {
+            turn_id: running.turn_id,
+            over: running.over,
+        })
+    }
+
+    fn afar(&self) -> Option<Afar> {
+        let state = lock(&self.state);
+        let (placement, runs) = &**state.runs.as_ref()?;
+        let anchor = match runs.whither {
+            Whither::Here => None,
+            Whither::There => placement.anchor.as_ref(),
+            Whither::Apart => {
+                let on = placement.harness.as_ref().and_then(|one| one.on.as_ref());
+                on.and_then(|one| one.anchor.as_ref())
+            }
+        };
+        Some(Afar {
+            target: anchor?.target.clone(),
+            home: runs.home.clone()?,
+            kept: runs.kept.clone()?.into(),
+            conversation: state.ident.clone(),
+        })
+    }
+
+    async fn crosses(&self) -> Result<(), Failure> {
+        self.stays_whole().await
     }
 }
 

@@ -10,6 +10,7 @@ use serde_json::json;
 use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::time::Instant;
 
+use super::attending::Attending;
 use super::tree::Tree;
 use super::{Tasks, broken};
 use crate::coganchor::running::{Running, Status, Stream};
@@ -34,6 +35,8 @@ pub(super) const GRACE: Duration = Duration::from_secs(5);
 const AGAIN: Duration = Duration::from_millis(20);
 /// How long what was killed is waited for before that is said to have failed.
 const KILLED: Duration = Duration::from_secs(20);
+/// How long a program that was just started is asked for what tells its processes.
+const LEARNING: Duration = Duration::from_secs(5);
 
 /// What is typed at a program: some bytes, whether its input then ends, and whom to answer.
 type Typed = (Vec<u8>, bool, Option<Call>);
@@ -58,10 +61,17 @@ pub(super) struct Program {
     /// Whether its end was told and taken: it is known from then on only to be asked about.
     told: AtomicBool,
     tasks: Tasks,
+    attending: Attending,
 }
 
 impl Program {
-    pub fn new(id: String, running: Running, pid: Option<i32>, mark: &str, tasks: Tasks) -> Self {
+    pub fn new(
+        id: String,
+        running: Running,
+        tree: Option<Tree>,
+        tasks: Tasks,
+        attending: Attending,
+    ) -> Self {
         let (types, typed) = mpsc::unbounded_channel();
         let running = Arc::new(running);
         // Ends with whoever types at it, which is no later than this.
@@ -69,13 +79,26 @@ impl Program {
         Self {
             id,
             running,
-            tree: pid.map(|pid| Arc::new(Mutex::new(Tree::new(pid, mark)))),
+            tree: tree.map(|tree| Arc::new(Mutex::new(tree))),
             types,
             due: watch::Sender::new(None),
             stopped: watch::Sender::new(None),
             told: AtomicBool::new(false),
             tasks,
+            attending,
         }
+    }
+
+    /// Has what tells its processes be known while the program itself still runs, which is what
+    /// says it.
+    pub fn learns(self: &Arc<Self>) {
+        let me = self.clone();
+        tokio::spawn(async move {
+            let since = Instant::now();
+            while me.looks(Tree::learns).await == Some(false) && since.elapsed() < LEARNING {
+                tokio::time::sleep(AGAIN).await;
+            }
+        });
     }
 
     pub fn is_told(&self) -> bool {
@@ -115,6 +138,7 @@ impl Program {
         }
         let _all = budget.acquire_many(UNACKNOWLEDGED as u32).await;
         let (code, signal) = ended(self.running.wait().await);
+        self.attending.ends().await;
         let exited = ProcessExitedParams {
             process: self.id.clone(),
             code,
@@ -172,6 +196,7 @@ impl Program {
             }
         }
         let (code, signal) = ended(self.running.wait().await);
+        self.attending.ends().await;
         let [out, err] = said.map(|one| STANDARD.encode(one));
         Ok(ProcessRunResult {
             code,
@@ -240,9 +265,11 @@ impl Program {
             });
             of.collect()
         });
+        let answered = self.attending.answered.as_ref();
+        let waiting = answered.and_then(|one| one.waiting().try_into().ok());
         ProcessLookResult {
             running: self.running.status().is_none(),
-            waiting: 0,
+            waiting: waiting.unwrap_or_default(),
             tree: looked,
         }
     }
