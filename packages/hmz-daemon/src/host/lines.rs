@@ -648,7 +648,9 @@ impl Host {
         loop {
             let (until, fewer) = {
                 let mut state = lock(&self.state);
-                let held = at.as_ref().and_then(|at| state.holds.until(at));
+                let held = at
+                    .as_ref()
+                    .and_then(|at| state.holds.until(at, Some(number)));
                 // Taken as it begins alone: a line taken by one that still waits would be nobody's.
                 let words = match &whose {
                     _ if held.is_some() => None,

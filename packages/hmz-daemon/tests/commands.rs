@@ -579,8 +579,8 @@ fn req_daemon_080_a_daemon_that_runs_already() {
         // It listens a moment before it writes down that it does, and one that serves meanwhile
         // takes it for none, and starts one that says why it ends.
         eventually("it is recorded", 30, || recorded(&env) == first);
-        let listen = ["--listen", "p2p", if quiet { "-q" } else { "-v" }];
-        let mut serving = Serving::new(&env, &listen);
+        let listen = ["--listen", "p2p", "-q"];
+        let mut serving = Serving::new(&env, &listen[..if quiet { 3 } else { 2 }]);
         connector.comes_up(1);
         std::thread::sleep(Duration::from_secs(2));
         assert!(serving.is_there());
@@ -925,7 +925,9 @@ fn req_daemon_015_the_options_of_each_command() {
         &["serve", "--listen", "tcp://127.0.0.1:65536"],
         &["serve", "--listen", "udp://127.0.0.1:1"],
         &["serve", "--json"],
-        &["serve", "-q", "-v"],
+        &["serve", "-v"],
+        &["serve", "--verbose"],
+        &["serve", "--no-color"],
         &["status", "extra"],
         &["stop", "--force"],
         &["run", "--json"],
@@ -951,9 +953,9 @@ fn req_daemon_015_the_options_of_each_command() {
     }
     assert_eq!(fs::read_dir(env.runtime()).unwrap().count(), 0);
 
-    let serving = Serving::new(&env, &["--no-color", "--verbose"]);
+    let serving = Serving::new(&env, &["--quiet"]);
     comes_up(&env, 0);
     serving.stops();
-    let said = asks(&env, &["serve", "--no-color", "--quiet", "--help"]);
+    let said = asks(&env, &["serve", "-q", "--help"]);
     assert!(said.status.success() && out(&said).contains("--listen"));
 }

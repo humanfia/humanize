@@ -8,9 +8,9 @@ use crate::wire::pyjson::{Style, dumps};
 use serde_json::{Map, Value, json};
 
 use crate::epic::{
-    CHATTED, Event, JOURNAL, MANIFEST, RESUME, SESSIONS, claims, loads, makes, note, picking,
-    predecessor, read, recorded, records, session, sessions, strerror, synced, text, unclaimed,
-    unwritten, where_kept, whole,
+    Event, JOURNAL, MANIFEST, RESUME, SESSIONS, claims, loads, makes, note, picking, predecessor,
+    recorded, records, session, sessions, strerror, synced, text, unclaimed, unwritten, where_kept,
+    whole,
 };
 use crate::places::Places;
 use crate::store::artifacts::ARTIFACTS;
@@ -136,32 +136,21 @@ pub(super) fn places(
     }
     rehomed(&epic).map_err(Refused::Bad)?;
     settles(&epic, &staged.at).map_err(Refused::Bad)?;
-    let mut into = kept;
-    let mut chat = arriving.kind == Kind::Chat;
-    if !chat && was_chat(places, &epic).map_err(|why| io(&epic, why))? {
-        // A chat an earlier version kept as an epic is a chat here.
-        chat = true;
-        into = epics::under(places, Kind::Chat, &workspace);
-        here(&into)?;
-        makes(&into, 0o777).map_err(|why| io(&into, why))?;
-        let renamed = std::fs::rename(&record, epic.join(CHATTED));
-        renamed.map_err(|why| io(&record, why))?;
-    }
     let mut said = Map::new();
     said.insert("from".into(), json!(arriving.origin));
     said.insert("head".into(), json!(head(arriving.manifest)));
     note(&epic, "imported", said).map_err(|why| filling(&epic, why))?;
-    let at = into.join(name);
-    if chat {
-        here(&into)?;
+    let at = kept.join(name);
+    if arriving.kind == Kind::Chat {
+        here(&kept)?;
         std::fs::rename(&epic, &at).map_err(|why| io(&epic, why))?;
         return Ok(at);
     }
     // The epics there are held still meanwhile, as where one is picked up: one that goes on
     // from another there claims it, and where one did already, the line forks for all to see.
-    let _still = picking(&into).map_err(Refused::Bad)?;
-    here(&into)?;
-    let source = predecessor(&epic, &into).map_err(Refused::Bad)?;
+    let _still = picking(&kept).map_err(Refused::Bad)?;
+    here(&kept)?;
+    let source = predecessor(&epic, &kept).map_err(Refused::Bad)?;
     let Some(source) = source else {
         std::fs::rename(&epic, &at).map_err(|why| io(&epic, why))?;
         return Ok(at);
@@ -176,7 +165,7 @@ pub(super) fn places(
     };
     lasts().map_err(|why| filling(&epic, why))?;
     std::fs::rename(&epic, &at).map_err(|why| io(&epic, why))?;
-    let claimed = synced(&into).and_then(|()| claims(&source, name));
+    let claimed = synced(&kept).and_then(|()| claims(&source, name));
     let Err(why) = claimed else {
         return Ok(at);
     };
@@ -222,11 +211,6 @@ impl Drop for Staged {
         // The workspace's own, where nothing is kept in it.
         let _ = std::fs::remove_dir(&self.kept);
     }
-}
-
-/// Whether an epic is one an earlier version began for a chat.
-fn was_chat(places: &Places, epic: &Path) -> io::Result<bool> {
-    Ok(read(places, epic)?.is_some_and(|ran| ran.chat))
 }
 
 /// The commit a manifest says its workspace was on, or "".

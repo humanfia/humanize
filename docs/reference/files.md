@@ -37,27 +37,11 @@ Placeholders on this page:
 
 Timestamps inside files are UTC (`YYYY-MM-DDTHH:MM:SS.mmmZ`) unless a row says otherwise. A killed writer leaves a file named `.<name>.<16 hex digits>.new` beside its target. You can delete it.
 
-### Migrating from an earlier release {#moving-from-hmz}
+### Homes of 0.3 and earlier {#moving-from-hmz}
 
-Run `hmz migrate` in a terminal to review earlier files, start or resume copying, or clean up after a completed copy. Automatic checks offer migration before opening the terminal interface or a browser, or leave a notice on standard error or in the daemon log, when the plan includes a copy, conversion or cleanup. If you decline, Humanize tells you how to start later and stops offering automatically. Daemons, flows and other non-interactive invocations use current locations. A negative automatic check remembers which earlier homes it checked and checks again when a newly named home exists. Run `hmz migrate` explicitly to recheck the same home.
+Releases up to 0.3 kept everything in `~/.hmz`, or in the directory `HUMANIZE_HOME` named. This release neither reads nor changes such a home, nor the other places those releases kept files in: `~/.cache/humanize/`, a `settings.yaml`, the desktop app's folders of `ai.humanfia.humanize`, and folders for runs without one under the temporary directory. Nothing in them is listed, and there is no command that converts them: sign in to your accounts again, copy your flows into `<data>/flows/`, and set the rest anew.
 
-The plan lists earlier paths and destinations, with bytes and file counts for eligible copies and cleanup. Runs are listed together by their source and destination. Answer yes to stage, verify, and publish the copies. If interrupted, run `hmz migrate` again. The same goes for when another program holds `settings.toml` for more than 30 seconds, which stops the migration before the converted settings are put in place. The terminal interface, which would write settings of its own there, does not open until `hmz migrate` has gone on, nor while another migration of earlier settings is running. With `CI` set it does not either; run `hmz migrate` in a terminal with `CI` unset. Humanize preserves file modes and leaves existing destinations in place. Sources that cannot be copied are set aside. A source with skipped links or special files stays in place. So does one that cannot be deleted, as it holds or is in a directory you may not write in: cleanup leaves it whole and names that directory. Delete it by hand; or, where it is only in such a directory, make that one writable and run `hmz migrate` again. An earlier daemon service that cannot be removed is left for good: delete it by hand.
-
-| Earlier path | Action |
-| --- | --- |
-| `$HUMANIZE_HOME` and `~/.hmz` | Copies accounts, flows, flowverses, identity and Ai-chan data to `<data>`, and prompt history and web port to `<state>`. A relative `HUMANIZE_HOME` is read from the working directory. Unknown files and project-only flows stay. Linked earlier homes and homes that overlap the current roots stay in place. |
-| `settings.yaml` in the earlier home or `<config>` | Converts it to `<config>/settings.toml` if the destination is free. |
-| Epics and chats in the earlier home, and chats previously stored as epics in `<data>` | Copies them into the current histories. Copied flow runs are available as history because their earlier environments stay in place. Copied chats can be continued when their working directories are outside retained earlier storage. |
-| `envs/` in an earlier home, locally or on another host | Leaves it where it is. It may contain working files and Git worktrees that the earlier release still uses. Hosts use their current state directory. |
-| `~/.cache/humanize/litellm/` | Copies its sessions to `<state>/litellm` when the destination is free. |
-| `~/.cache/humanize/shadows/` | Eligible for cleanup. New turns build their own mirror records. |
-| Earlier desktop folders | On macOS, copies Application Support data to the current app directory when free. Web-view storage, logs and caches stay. Windows desktop folders stay in place. |
-| Earlier systemd user unit | The default-path unit is eligible for cleanup with its activation link when the systemd user manager looks elsewhere. Stop the earlier service before cleanup. Service commands still use the manager's current path. |
-| Earlier folderless workspaces under the temporary directory | Leaves them where they are. One-directory temporary workspaces are identified from run records. |
-
-A second prompt lists the eligible originals and asks whether to remove them. Earlier directories emptied by cleanup are removed too. Stop the earlier release on every machine sharing those paths before agreeing. Cleanup removes its data from those machines and prevents rolling back. If you decline cleanup, run `hmz migrate` later to review it again. A changed original or a missing destination is left in place. The current release can update a copy without preventing cleanup of its unchanged original. If `settings.toml` no longer has some of the settings converted into it, the prompt names them, and if it has none of them, cannot be read, or loses more of them before you answer, the original stays in place. The status identifies removed originals. If removal stopped partway through an original directory, the remaining files stay in place and the status directs you to remove them by hand.
-
-`<state>/migration.json` records the initial check, decision, copy progress, and cleanup status. The record is shared by the machines using that state directory. See [Desktop app](desktop.md) for desktop-specific paths.
+`~/.hmz`, the directory `HUMANIZE_HOME` names, and `~/.cache/humanize/` still hold credentials and conversations, so a fence keeps agents out of them ([What the fence holds](../user/sandbox.md#what-the-fence-holds)). Delete them once you need nothing in them.
 
 ## The home
 
@@ -78,6 +62,8 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 ├── flows/
 │   └── <verse>/hmz.toml
 ├── secrets.json
+├── drivers/<version>/
+├── python/<digest>/
 ├── programs/<version>/
 │   ├── hmz-daemon
 │   ├── hmz-connector
@@ -94,15 +80,13 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 ├── envs/
 ├── nofolder/<random>/
 ├── sessions/hmz.<random>/
-├── asides/hmz.<random>/
-└── migration.json
+└── asides/hmz.<random>/
 ```
 
 | Path | Holds | Mode | If you delete it |
 | --- | --- | --- | --- |
 | `<config>/settings.toml` | Every setting. See [settings.toml](settings.md). | `0600` | Every setting takes its default. |
 | `<config>/.settings.toml.lock` | An empty file each writer of `settings.toml` locks. | `0600` | Made again. |
-| `<state>/migration.json` | Migration decisions, progress and cleanup status for earlier storage. | `0600` | Humanize loses the record of which copies it can resume or clean up. |
 | `<state>/history.jsonl` | Lines you submitted at the prompt of `hmz`. One JSON object a line: `at` (`YYYY-MM-DDTHH:MM:SS.ffffffZ`), `workdir`, `text`. Appended, never trimmed. | umask | Prompt history is empty. |
 | `<state>/navigator.json` | How the terminal interface lists epics and chats, and Ai-chan's conversations: the grouping, and the rows pinned, unread and folded. | umask | The lists are grouped as at first, with nothing pinned. |
 | `<state>/web-port` | The port the last `hmz-web` listened on, as digits. | umask | `hmz-web` has no remembered port. |
@@ -123,6 +107,8 @@ A second prompt lists the eligible originals and asks whether to remove them. Ea
 | `<state>/sessions/hmz.<random>/` | Sessions a flow stored in its state, for an epic with no resume journal, laid out as an epic's `sessions/`. Removed when the epic ends. | `0700` | The epic cannot carry those sessions on. |
 | `<state>/asides/hmz.<random>/` | The sessions of one side question, except a fork of a session still held by its host, which is kept with that session. Removed when the side question closes. | `0700` | The side question cannot go on. |
 | `<data>/secrets.json` | The named secrets this machine's daemon accepts. See [Secrets](#secrets). | `0600` | Every secret is revoked: no client reaches the daemon over `tcp` or `p2p` until you make new ones. |
+| `<data>/drivers/<version>/` | [The drivers Humanize ships](daemon.md#flows-and-drivers), as its repository has them at the tag of one release. The daemon keeps its own release's, those fetched before them, and those a running daemon or host uses. | `0700` | Fetched again when the daemon starts, or a call needs a driver. |
+| `<data>/python/<digest>/` | The Python environment that Python drivers run in, one for each lock file of a release and Python it is made on. The daemon removes it with the last release that uses it. | umask | Made again when a driver next runs, which takes a network. |
 | `<data>/programs/<version>/` | [The daemon's programs](../user/install.md#programs) of one release: `hmz-daemon` and `hmz-connector` for this machine, and `coganchor` for each platform (`linux-x86_64`, `linux-aarch64`, `darwin-x86_64`, `darwin-aarch64`). `hmz` fetches them from that release on GitHub, or uses an archive of the release you unpacked here. Fetching those of a release keeps those of the release fetched before it and any still in use, and removes older ones. | `0755`; for the directories, less the umask | Fetched again when `hmz` next starts the daemon. |
 | `<data>/ai/<machine>/` | Ai-chan conversations. See [Ai-chan](#ai-chan). | `0700` | Every conversation is forgotten. Each one's chat stays, as an ordinary chat. |
 | `<data>/chats/<ws>/<stamp>-<hex6>/` | One chat. See [A chat's directory](#chat-directory). | umask | The chat no longer exists. |
@@ -192,7 +178,7 @@ The first `began` event of an Ai-chan's run says `"ai": true`, and the daemon le
 
 ### Folderless workspaces {#folderless-workspaces}
 
-An epic or a chat started without a folder works in `<state>/nofolder/<random>/`, a directory of its own, which is removed once no chat or epic that used it remains. A workspace that 0.3 made at `<tmp>/humanize-<uid>/nofolder/<random>/`, or 0.2 at `<tmp>/hmz-<random>`, still counts as folderless in history. Only workspaces under the current state directory are eligible for automatic removal or recreation.
+An epic or a chat started without a folder works in `<state>/nofolder/<random>/`, a directory of its own, which is removed once no chat or epic that used it remains. Only workspaces under the current state directory are eligible for automatic removal or recreation.
 
 ### Environment state {#environment-state}
 
@@ -289,7 +275,7 @@ Forking a chat creates a new directory with a copy of `sessions/`. Adopting a CL
 
 Deleting a chat removes its directory, or you can delete the directory directly when the chat is not running. Deleting a chat never removes the worktree in `workdir`.
 
-For chats that an earlier release recorded under `<data>/epics/`, `hmz migrate` can copy the record into the current chat history.
+A chat that a release before 0.3 recorded under `<data>/epics/` is listed among the epics.
 
 ## The machine directory
 
@@ -384,7 +370,7 @@ Humanize never writes CLI skills, hooks, commands, or instruction files into a w
 
 `<state>` is the state directory. Humanize never removes these files. You can delete them when no `hmz` process or daemon is running.
 
-Releases up to 0.3.0 kept these under `~/.cache/humanize/`. Run `hmz migrate` to review copying LiteLLM sessions and cleaning up the old mirror registry.
+Releases up to 0.3 kept these under `~/.cache/humanize/`, which is no longer read.
 
 ## The cache directory
 

@@ -285,7 +285,6 @@ fn called(name: &str) -> &str {
 /// The account a call names, by any name of its harness, or why there is no such harness now.
 fn found(accounts: &Accounts, cli: &str, name: &str) -> Result<Option<Saved>, RpcError> {
     let known = accounts.known();
-    known.there(cli).map_err(RpcError::bad_request)?;
     let harness = known.named(cli);
     Ok(harness.and_then(|one| accounts.store.find(&one.id, name)))
 }
@@ -294,7 +293,6 @@ async fn remove(ask: Ask) -> RpcResult {
     let (cli, name) = (ask.text("cli"), ask.text("name"));
     let accounts = ask.app.part::<Accounts>();
     let known = accounts.known();
-    known.there(cli).map_err(RpcError::bad_request)?;
     let harness = known.named(cli);
     let harness = harness.ok_or_else(|| RpcError::bad_request(format!("{cli}: unknown agent")))?;
     {

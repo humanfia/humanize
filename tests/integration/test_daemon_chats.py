@@ -1426,34 +1426,19 @@ def _dialed() -> Peer:
     return peer
 
 
-def test_daemon_leaves_legacy_chats_in_place_until_migration(
-    legacy: Path,
-) -> None:
-    from hmz.cli._internal.migration import migrate
-
+def test_a_chat_that_was_kept_as_an_epic_stays_one(legacy: Path) -> None:
     old = old_chat(legacy, "old words")
     before = (old / JOURNAL).read_bytes()
     local.start()
     user = _dialed()
     try:
-        assert (
-            user.call("chat.list", {"workspace": str(legacy)}, timeout=30)["total"] == 0
-        )
+        there = {"workspace": str(legacy)}
+        assert user.call("chat.list", there, timeout=30)["total"] == 0
+        (epic,) = user.call("runs.list", there, timeout=30)["runs"]
+        assert epic["name"] == old.name
         assert (old / JOURNAL).read_bytes() == before
         assert not (old / CHATTED).exists()
-        assert (where.at() / where.LOG).read_text().count("Run `hmz migrate`") == 1
-
-        answers = iter((True, False))
-        migrate(explicit=True, ask=lambda _: next(answers), say=lambda _: None)
-        listed = user.call("chat.list", {"workspace": str(legacy)}, timeout=30)
-        assert [one["id"] for one in listed["chats"]] == [old.name]
-        assert (old / JOURNAL).read_bytes() == before
-        started = user.call(
-            "chat.start",
-            {"workspace": str(legacy), "task": "continue", "resume": old.name},
-            timeout=30,
-        )
-        assert started["chat"] == old.name
+        assert "hmz migrate" not in (where.at() / where.LOG).read_text()
     finally:
         user.close()
 

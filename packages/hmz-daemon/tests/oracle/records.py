@@ -32,6 +32,12 @@ from hmz.daemon._internal.model.budget import Counting
 from hmz.daemon._internal.model.epics import Drove, found
 from hmz.runtime import epic as kept
 
+#: What the records of 0.2 and earlier say otherwise is read no more: a chat kept as an epic is an
+#: epic as any other, and an environment is as it is written, whatever `spelling` says.
+kept.kind_of = lambda began: "flow"
+kept.chat_began = lambda began: False
+kept._respelled = str  # noqa: SLF001 -- its own way to the machines there were
+
 Files = dict[str, str]
 
 

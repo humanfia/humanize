@@ -33,10 +33,8 @@ DOCUMENT = json.loads(
 )
 #: The longest line either side may send, its line feed included.
 LONGEST = 16_777_216
-#: The packages of Humanize's own harness drivers.
-BUILTIN = (
-    ROOT / "packages" / "hmz-drivers" / "src" / "hmz" / "harnessdrivers" / "builtin"
-)
+#: The packages of Humanize's own harness drivers, and of its env drivers.
+BUILTIN = ROOT / "packages" / "hmz-drivers"
 #: A harness that does what its prompt says, step by step.
 SCRIPTED = ROOT / "tests" / "support" / "harnessdrivers" / "scripted"
 
@@ -134,6 +132,14 @@ def unchanged(moment: Mapping[str, Any]) -> dict[str, Any]:
     return {"hook": moment["hook"], **said[moment["hook"]]}
 
 
+#: Has a package be one of Humanize's own.
+OWN = """
+import pathlib
+from hmz.drivers.harnessdriving import served
+served.builtin = lambda: pathlib.Path({root!r})
+"""
+
+
 class Owner:
     """A driver process, and the conversation with it.
 
@@ -152,6 +158,7 @@ class Owner:
         env: Mapping[str, str] | None = None,
         hello: bool = True,
         before: str = "",
+        starts: bool = False,
     ) -> None:
         """Starts it.
 
@@ -160,6 +167,8 @@ class Owner:
           env: Variables of its environment, besides this test's.
           hello: Whether to say hello.
           before: Python it runs first, which shortens a wait that is not to be waited out.
+          starts: Whether its driver is one of Humanize's own that has this owner start its CLIs,
+            and says so.
         """
         import tomllib
 
@@ -186,10 +195,12 @@ class Owner:
         #: Cleared while it is to read nothing of what it is sent; what the driver logs it reads on.
         self.reading = threading.Event()
         self.reading.set()
-        started = ["-Pm", "hmz.drivers"]
+        started = ["-EPm", "hmz.drivers"]
+        if starts:
+            before = f"{OWN.format(root=str(root))}{before}"
         if before:
             runs = "import runpy; runpy.run_module('hmz.drivers', run_name='__main__')"
-            started = ["-Pc", f"{before}\n{runs}"]
+            started = ["-EPc", f"{before}\n{runs}"]
         self.process = subprocess.Popen(
             [sys.executable, *started],
             stdin=subprocess.PIPE,
@@ -201,7 +212,8 @@ class Owner:
         for reads in (self._reads, self._logs):
             threading.Thread(target=reads, daemon=True).start()
         if hello:
-            assert self.hello() == {"protocol": "1"}
+            said = {"starts": "owner"} if starts else {}
+            assert self.hello() == {"protocol": "1", **said}
 
     def __enter__(self) -> Self:
         return self

@@ -698,7 +698,9 @@ class Hmz:
         return dict(_backends().installable)
 
     def adding(self, backend: str) -> str:
-        """What the daemon's machine is missing for a harness, and the command that adds it.
+        """What the daemon's machine is missing for a harness.
+
+        And, where the daemon does not install it itself, how to install the CLI.
 
         Raises:
           ValueError: For a harness Humanize does not drive.

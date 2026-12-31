@@ -6,7 +6,7 @@
 //! read; [`read_settings_json`] refuses that one. [`at`], [`switched`], [`number`], [`text`] and
 //! [`source`] take one setting out of a reading. [`update_settings`] is the only way to write.
 //!
-//! What an older Humanize wrote is read as it is meant and written so by the next change, never by
+//! What a slip of the hand left is read as it is meant and written so by the next change, never by
 //! a read ([`fixed`]).
 
 mod fixed;

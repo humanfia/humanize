@@ -12,6 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -34,6 +35,22 @@ pytestmark = [
 ]
 
 NAMED, FOUND = "HMZ_PYTHON", "HMZ_PYTHON_FOUND"
+
+#: A `uv` that makes the environment of drivers on this Python, of the packages this one has: no
+#: network is asked, and what is made is an environment all the same.
+_UV = """#!{python}
+import pathlib, subprocess, sys
+
+if sys.argv[1] == "venv":
+    make = ["-m", "venv", "--without-pip", sys.argv[-1]]
+    sys.exit(subprocess.run([{python!r}, *make]).returncode)
+assert sys.argv[1:3] == ["pip", "install"], sys.argv
+made = pathlib.Path(sys.argv[sys.argv.index("--python") + 1]).parent.parent
+(site,) = made.glob("lib/python*/site-packages")
+for one in pathlib.Path({packages!r}).iterdir():
+    if one.suffix != ".pth" and not (site / one.name).exists():
+        (site / one.name).symlink_to(one)
+"""
 
 
 def _shell(at: Path, profile: str = "") -> str:
@@ -79,6 +96,10 @@ def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Insta
     program = daemons.program(os.environ["XDG_DATA_HOME"])
     program.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built, program)
+    uv = tmp_path / "bin" / "uv"
+    packages = sysconfig.get_path("purelib")
+    uv.write_text(_UV.format(python=sys.executable, packages=packages))
+    uv.chmod(0o755)
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(filter(None, sys.path))}
     one = Installed(python, project, env, [])
     with hosting():
@@ -126,9 +147,12 @@ def _seen(project: Path) -> dict[str, dict[str, str]]:
         assert until((project / "terminal").exists, 60)
     finally:
         link.close()
-    return {
-        one: _env((project / one).read_text()) for one in ("agent", "bang", "terminal")
-    }
+    said = {one: (project / one).read_text() for one in ("agent", "bang", "terminal")}
+    for one in said.values():
+        # REQ-DAEMON-057: nor of the Python the drivers are hosted on.
+        (path,) = [line for line in one.splitlines() if line.startswith("PATH=")]
+        assert "/hmz/python/" not in path
+    return {name: _env(one) for name, one in said.items()}
 
 
 def _is_up() -> bool:
@@ -194,8 +218,6 @@ def test_req_daemon_057_a_python_the_login_shell_exports_is_the_users(
 
 
 _STARTS: dict[str, Callable[[Installed], list[str | Path]]] = {
-    "hmz serve": lambda at: [at.python, "-m", "hmz", "serve"],
-    "hmz connector": lambda at: [at.python, "-m", "hmz", "connector", "stdio"],
     "a command": lambda at: [at.python, "-m", "hmz", "chat", "list"],
     "hmz-connector": lambda _: [connector_bin.found() or "", "stdio"],
     "the SDK": lambda at: [
@@ -215,7 +237,7 @@ def test_an_agent_is_told_of_no_python_whoever_starts_the_daemon(
     """REQ-DAEMON-057, REQ-CLI-011, REQ-SDK-007, REQ-CON-009: but of the one its user named."""
     told = {NAMED: str(installed.python)} if named else {}
     if route == "hmz-connector" and not named:
-        # As `hmz connector stdio` hands it on.
+        # As whoever has found one for it hands it on.
         told = {FOUND: str(installed.python)}
     installed.runs(*_STARTS[route](installed), **told)
     seen = {NAMED: str(installed.python)} if named else {}

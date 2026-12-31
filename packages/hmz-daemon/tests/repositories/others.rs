@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::common::flows::leaves;
+use super::common::pythons::hosting;
 use super::refs::{WITHHELD, hosts};
 use super::{
     ANSWERS, BY_SSH, EVERY, GITHUB, HOMES, Home, Host, NEVER, NOWHERE, RpcClient, SETTINGS, VERSE,
@@ -309,7 +310,7 @@ fn req_daemon_070_a_dependency_of_a_driver_is_not_the_users() {
             let asks = format!("{stands}[core]\n\taskPass = {asks}\n");
             put(&configured, &asks);
         }
-        let (mut daemon, mut client) = home.starts();
+        let (mut daemon, mut client) = home.starts_by(hosting(&home.env, PYTHON.as_ref()));
         for (_, group) in kinds {
             let installs = format!("{group}.install");
             let named = json!(format!("git+https://team.example/{group}"));
@@ -329,7 +330,7 @@ fn req_daemon_070_a_dependency_of_a_driver_is_not_the_users() {
     script(&helper, "echo username=x\necho password=token\n");
     let helps = format!("{stands}[credential]\n\thelper = {}\n", helper.display());
     put(&configured, &helps);
-    let (_daemon, mut client) = home.starts();
+    let (_daemon, mut client) = home.starts_by(hosting(&home.env, PYTHON.as_ref()));
     for (_, group) in kinds {
         let source = json!({ "source": home.at("srv").join(group) });
         client.does(&format!("{group}.install"), source);
@@ -394,7 +395,7 @@ fn req_daemon_070_what_installs_dependencies_is_told_by_their_hosts() {
     let path = std::env::var("PATH").unwrap();
     let path = format!("{}:{path}", home.at("programs").display());
     home.given.insert("PATH".into(), path);
-    let (_daemon, mut client) = home.starts();
+    let (_daemon, mut client) = home.starts_by(hosting(&home.env, PYTHON.as_ref()));
     let cases: [(&[&str], bool); 8] = [
         (&["dep @ git+https://elsewhere.example/dep"], false),
         (&["dep @ git+https://github.com/me/dep"], true),
@@ -579,7 +580,7 @@ fn req_daemon_071_a_dependency_that_names_a_variable_is_refused() {
     ] {
         home.given.insert(name.into(), value.into());
     }
-    let (_daemon, mut client) = home.starts();
+    let (_daemon, mut client) = home.starts_by(hosting(&home.env, PYTHON.as_ref()));
     let (_, plain) = other.plain.split_once('@').unwrap();
     let wheel = format!("dep @ http://{plain}/${{OF_THE_USERS_OWN}}/dep-1-py3-none-any.whl");
     let git = "dep @ git+https://me:hunter@elsewhere.example/${OF_THE_USERS_OWN}".to_owned();

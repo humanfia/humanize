@@ -1,6 +1,6 @@
 """The owner's end of an env driver process, every line of it held to `protocol/envdriver/`.
 
-An :class:`Owner` starts `python -Pm hmz.drivers` as hmz does -- in a session of its own, over a
+An :class:`Owner` starts `python -EPm hmz.drivers` as hmz does -- in a session of its own, over a
 pipe each way -- and reads what it says on a thread. A line that is no message of the contract, a
 second answer to a call, and progress of a call already answered are each kept as a fault, which
 :meth:`Owner.ended` raises.
@@ -158,10 +158,10 @@ class Owner:
         self._lock = threading.Lock()
         self._waiting: dict[int | str, Asked] = {}
         self._unnamed: list[dict[str, Any]] = []
-        started = ["-Pm", "hmz.drivers"]
+        started = ["-EPm", "hmz.drivers"]
         if before:
             runs = "import runpy; runpy.run_module('hmz.drivers', run_name='__main__')"
-            started = ["-Pc", f"{before}\n{runs}"]
+            started = ["-EPc", f"{before}\n{runs}"]
         with log.open("ab") as errors:
             self.process = subprocess.Popen(
                 [sys.executable, *started],

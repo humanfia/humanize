@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from hmz.harnessdrivers.builtin.opencode.opencode_driver import DATABASE, OpencodeDriver
+from opencode_driver import DATABASE, OpencodeDriver
 
 from .logs import ALL
 

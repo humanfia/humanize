@@ -201,11 +201,18 @@ impl crate::seam::agent::Watch for Hush {
     fn given(&self, _: &Arc<dyn crate::seam::agent::AgentSession>) {}
 }
 
+#[async_trait::async_trait]
 impl crate::seam::run::Told for Hush {
     fn began(&self, _: &Path) {}
     fn noticed(&self, _: &str) {}
     fn printed(&self, _: &str) {}
     fn changed(&self) {}
+    async fn rewinds(
+        &self,
+        _: &crate::seam::env::Placement,
+    ) -> Result<crate::seam::run::Others, Failure> {
+        unreachable!()
+    }
 }
 
 /// An epic whose agents say nothing for too long is reported once, with what it is made of by

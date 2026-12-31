@@ -625,10 +625,10 @@ fn req_daemon_001_epics_are_listed_without_hers_and_never_to_her_as_none() {
     assert_eq!(refused["error"]["data"], json!({"unreadable": true}));
 }
 
-/// REQ-DAEMON-032: a conversation whose chat an earlier release kept as an epic is refused until
-/// that is moved: begun anew, it would lose the record it has. Nor is that record hers to read.
+/// REQ-DAEMON-032: what is carried on is a chat. A conversation that names an epic, which 0.2 kept
+/// its chat as, is begun anew, and the epic is one as any other, and stays as it is.
 #[test]
-fn req_daemon_032_a_conversation_kept_as_an_epic_is_not_begun_anew() {
+fn req_daemon_032_a_conversation_kept_as_an_epic_is_begun_anew() {
     let home = Home::new();
     let mine = home.workspace();
     let held = made(&home, json!({"scope": "workspace", "workspace": mine}));
@@ -641,8 +641,8 @@ fn req_daemon_032_a_conversation_kept_as_an_epic_is_not_begun_anew() {
     });
     let began = format!("{began}\n");
     std::fs::write(old.join("epic.jsonl"), &began).unwrap();
-    let out = "runs.get is out of Ai-chan's scope: the epic old.";
-    assert_eq!(no(&mut ai, "runs.get", json!({"name": "old"})), out);
+    let said = ai.does("runs.get", json!({"name": "old"}));
+    assert_eq!(said["task"], "hello", "{said}");
 
     let slot = held.chat.slot();
     let hers = home.client().does("hosts.status", slot.clone())["chat"].clone();
@@ -657,13 +657,12 @@ fn req_daemon_032_a_conversation_kept_as_an_epic_is_not_begun_anew() {
     let said = std::fs::read_to_string(&kept).unwrap();
     let said = said.replace(hers.as_str().unwrap(), "old");
     std::fs::write(&kept, &said).unwrap();
-    let prompts = home.prompts().len();
-    let (code, why) = refused(&home.client().call("epic.attach", slot));
-    assert_eq!(code, 404, "{why}");
-    assert!(why.starts_with("There is no chat old: "), "{why}");
-    assert_eq!(std::fs::read_to_string(&kept).unwrap(), said);
-    assert_eq!(home.prompts().len(), prompts);
-    // Nor is the epic itself written to.
+    home.client().does("epic.attach", slot);
+    eventually("another record", || {
+        let said = std::fs::read_to_string(&kept).unwrap();
+        (said.contains("record: ") && !said.contains("record: old\n")).then_some(())
+    });
+    // The epic itself is not written to.
     assert_eq!(std::fs::read_dir(&old).unwrap().count(), 1);
     assert_eq!(
         std::fs::read_to_string(old.join("epic.jsonl")).unwrap(),

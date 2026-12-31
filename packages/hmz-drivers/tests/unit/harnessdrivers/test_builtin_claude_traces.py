@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from hmz.harnessdrivers.builtin.claude.claude_driver import claude_traces as claude
+from claude_driver import claude_traces as claude
 
 from .logs import ALL, jsonl
 

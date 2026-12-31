@@ -1,4 +1,4 @@
-"""`builtin.agy.agy_driver.agy_agent`: agy held open on stream-json, or one `--print`."""
+"""`agy_driver.agy_agent`: agy held open on stream-json, or one `--print`."""
 
 from __future__ import annotations
 
@@ -14,6 +14,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from agy_driver.agy_agent import (
+    AntigravityCLIAgent,
+    AntigravityCLIAgentConfig,
+    AntigravityCLISession,
+)
 from hmz.coganchor import fence, providers
 from hmz.coganchor.agents import (
     Failed,
@@ -25,11 +30,6 @@ from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.homes import build
 from hmz.drivers._internal.model.accounts import Provider
-from hmz.harnessdrivers.builtin.agy.agy_driver.agy_agent import (
-    AntigravityCLIAgent,
-    AntigravityCLIAgentConfig,
-    AntigravityCLISession,
-)
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import fenceable
 from tests.support.coganchor.doubles_u5 import (

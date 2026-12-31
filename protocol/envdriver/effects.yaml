@@ -14,7 +14,7 @@
 # These are the effects of hmz.envdrivers itself and of what a driver calls of it, run in the
 # processes that import a driver: hmz's Python driver host, one process per package for each
 # process of hmz's that opens environments of it (openrpc.json, driver.hello), and the bridge
-# (`python -Pm hmz.envdrivers.bridge`, hmz-envdriver-bridge(1)), an exec:// target's
+# (`python -EPm hmz.envdrivers.bridge`, hmz-envdriver-bridge(1)), an exec:// target's
 # {target:argv} in protocol/coganchor/effects.yaml. What a driver installed from elsewhere
 # (user, flowverse) does -- the commands it runs, the hosts it reaches -- is that driver's, and
 # is in no manifest of hmz's; what Humanize's own drivers do is declared here (below), each

@@ -5,7 +5,7 @@ use crate::wire::harness::DriverInfo;
 use super::*;
 use crate::plugins::drivers::files::files;
 use crate::plugins::drivers::telling::{Answer, LATER, Written};
-use crate::plugins::{Python, Unusable, Wanted};
+use crate::plugins::{Hosting, Lacking, Python, Unusable, Wanted};
 use crate::store::backends::Backends;
 use crate::store::epics::Harnesses as _;
 use crate::trace::drivers::{Drivers as Reads, Logs as _};
@@ -13,11 +13,8 @@ use crate::trace::drivers::{Drivers as Reads, Logs as _};
 fn python() -> Python {
     Python {
         program: "/nowhere/python".into(),
-        flows: "/nowhere".into(),
         path: Vec::new(),
-        harnessdrivers: "/nowhere".into(),
-        envdrivers: "/nowhere".into(),
-        version: "3.12.1".into(),
+        version: "3.13.1".into(),
         implementation: "cpython".into(),
         platform: "linux-x86_64".into(),
     }
@@ -29,7 +26,7 @@ fn python() -> Python {
 async fn one_whose_process_died_once_is_still_the_one_driven() {
     let root = tempfile::tempdir().unwrap();
     let places = Places::under(root.path());
-    let none = Err("no Python".to_owned());
+    let none = Hosting::Found(Err("no Python".to_owned().into()));
     let died = root.path().join("died");
     let once = json!({ "driver.info": { "die": 9, "first": died } }).to_string();
     let behind = driver(&root.path().join("behind"), "{}");
@@ -77,7 +74,7 @@ async fn one_behind_that_waits_for_its_dependencies_is_driven() {
     let (nearest, broken, loads) = (of("nearest", dies), of("broken", dies), of("loads", "{}"));
     let mut waits = of("waits", "{}");
     waits.plugin.manifest.dependencies = vec!["six".into()];
-    let (pool, python) = (pool(None), Ok(python()));
+    let (pool, python) = (pool(None), Hosting::Found(Ok(python())));
     let said = pool.profiled(&places, &waits, &python).await;
     assert!(said.unwrap_err().passes());
 
@@ -102,7 +99,7 @@ async fn one_behind_that_waits_for_its_dependencies_is_driven() {
 async fn what_may_be_used_the_next_time_is_told_from_what_may_not() {
     let root = tempfile::tempdir().unwrap();
     let places = Places::under(root.path());
-    let none = Err("no Python".to_owned());
+    let none = Hosting::Found(Err("no Python".to_owned().into()));
     let of = |at: &str, says: &str| driver(&root.path().join(at), says);
     let refuses = r#"{"driver.info": {"refuse": ["HarnessUnrecoverable", "It will not load."]}}"#;
     let (broken, dies) = (
@@ -503,7 +500,7 @@ async fn one_to_drive_an_agent_by_is_installed_first() {
         wants("waits", "{}"),
         driver(&root.path().join("loads"), "{}"),
     );
-    let (pool, python) = (pool(None), Ok(python()));
+    let (pool, python) = (pool(None), Hosting::Found(Ok(python())));
 
     let behind = [&waits, &loads];
     let one = pool.first(&places, &nearest, behind, &python, Wanted::Driven);
@@ -578,12 +575,29 @@ async fn one_installed_again_logs_where_it_did_as_its_pool_ends() {
     assert_eq!(hellos(&at), 0);
 }
 
+/// REQ-DAEMON-088: a driver whose Python could not be brought may be used the next time, and one there
+/// is no Python for at all may not.
+#[tokio::test]
+async fn one_whose_python_was_not_brought_may_be_used_later() {
+    let root = tempfile::tempdir().unwrap();
+    let places = Places::under(root.path());
+    let mut one = driver(&root.path().join("one"), "{}");
+    one.plugin.manifest.format = "0".to_owned();
+    let pool = pool(None);
+    for passes in [true, false] {
+        let why = "no Python".to_owned();
+        let lacks = Hosting::Found(Err(Lacking { why, passes }));
+        let said = pool.profiled(&places, &one, &lacks).await.unwrap_err();
+        assert_eq!((said.passes(), &*said.to_string()), (passes, "no Python"));
+    }
+}
+
 /// REQ-DAEMON-036: what a package said it is is known once the one behind it is driven instead.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_that_loaded_is_known_once_another_is_driven() {
     let root = tempfile::tempdir().unwrap();
     let places = Places::under(root.path());
-    let none = Err("no Python".to_owned());
+    let none = Hosting::Found(Err("no Python".to_owned().into()));
     let nearest = driver(&root.path().join("nearest"), "{}");
     let behind = driver(&root.path().join("behind"), "{}");
     let pool = pool(None);

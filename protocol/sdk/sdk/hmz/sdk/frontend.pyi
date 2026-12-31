@@ -135,7 +135,6 @@ __all__ = [
     "secret",
     "service_unit",
     "settings_file",
-    "settings_from_yaml",
     "settings_locked",
     "ssh_hosts",
     "start_daemon",
@@ -475,13 +474,6 @@ def settings_locked(at: Path) -> AbstractContextManager[bool | None]:
 
     It gives `True` where it is had, `False` where another writer still holds it, and `None`
     where there is none to be had.
-    """
-
-def settings_from_yaml(said: str) -> str:
-    """What an earlier release's `settings.yaml` says, as `settings.toml` says it.
-
-    Raises:
-        ValueError: It is no such settings, or TOML cannot hold them.
     """
 
 def write_whole(

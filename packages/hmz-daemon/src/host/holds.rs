@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
+use super::runs::Run;
 use super::{Host, State};
 use crate::desk::{Machine, Working};
 use crate::seam::agent::AgentSession;
@@ -13,32 +14,53 @@ use crate::session::lock;
 
 /// How long turns wait for a rewind that is never said to be over, as where the daemon that said
 /// it began has gone: longer than one is waited for.
-const LONGEST: Duration = Duration::from_secs(300);
+pub const LONGEST: Duration = Duration::from_secs(300);
+/// How often one that is still going is said to be.
+pub const RENEWING: Duration = Duration::from_secs(100);
 
-/// The rewinds going, by name: the machine of each, or None where it may be any, and until when
-/// it is waited for.
+/// One rewind going.
+struct Hold {
+    /// The machine it is on, or None where it may be any.
+    on: Option<Machine>,
+    /// The run whose turns do not wait: the one whose flow rewinds.
+    but: Option<u64>,
+    /// Until when it is waited for.
+    until: Instant,
+}
+
+/// The rewinds going, by name.
 #[derive(Default)]
-pub(super) struct Holds(HashMap<String, (Option<Machine>, Instant)>);
+pub(super) struct Holds(HashMap<String, Hold>);
 
 impl Holds {
-    /// Until when a turn on a machine waits at most, or None where it may begin.
-    pub fn until(&mut self, at: &Machine) -> Option<Instant> {
+    /// Until when a turn of a run on a machine waits at most, or None where it may begin.
+    pub fn until(&mut self, at: &Machine, run: Option<u64>) -> Option<Instant> {
         let now = Instant::now();
-        self.0.retain(|_, one| one.1 > now);
-        let on_it = |one: &&(Option<Machine>, Instant)| one.0.as_ref().is_none_or(|on| on.is(at));
-        self.0.values().filter(on_it).map(|one| one.1).max()
+        self.0.retain(|_, one| one.until > now);
+        let on_it = |one: &&Hold| one.on.as_ref().is_none_or(|on| on.is(at));
+        let waits = |one: &&Hold| on_it(one) && (one.but.is_none() || one.but != run);
+        self.0.values().filter(waits).map(|one| one.until).max()
     }
 }
 
 impl State {
-    /// Every session with a turn open: of each run, shown or not, and beside them.
-    fn working(&self) -> Vec<(String, Arc<dyn AgentSession>)> {
-        let seats = self.held.values().flat_map(|run| &run.seats);
-        let seats = seats.filter(|one| one.working);
-        let mut working: Vec<_> = seats
-            .map(|one| (one.about.role.clone(), one.session.clone()))
-            .collect();
-        working.extend(self.asides.working());
+    /// Every session with a turn open: of each run but one, shown or not, and beside them. Each
+    /// with the epic or chat it is of, and its role.
+    fn working(&self, but: Option<u64>) -> Vec<(String, String, Arc<dyn AgentSession>)> {
+        let mut working = Vec::new();
+        for run in self.held.values().filter(|run| but != Some(run.number)) {
+            let seats = run.seats.iter().filter(|one| one.working);
+            let of = run.of();
+            working
+                .extend(seats.map(|one| (of.clone(), one.about.role.clone(), one.session.clone())));
+        }
+        // What is asked beside a run is about the last.
+        if but.is_none() || but != self.last {
+            let last = self.last.and_then(|one| self.held.get(&one));
+            let of = last.map(Run::of).unwrap_or_default();
+            let asides = self.asides.working();
+            working.extend(asides.map(|(role, session)| (of.clone(), role, session)));
+        }
         working
     }
 }
@@ -47,20 +69,41 @@ impl Host {
     /// Has every turn about to begin on a machine, or on any, wait until this is let go of;
     /// and answers the ones open there already.
     pub(crate) fn holds(&self, hold: &str, on: Option<Machine>) -> Vec<Working> {
+        self.holds_but(hold, on, None)
+    }
+
+    /// The same of every run but one, whose turns go on.
+    pub(super) fn holds_but(
+        &self,
+        hold: &str,
+        on: Option<Machine>,
+        but: Option<u64>,
+    ) -> Vec<Working> {
         let working = {
             let mut state = lock(&self.state);
-            let until = Instant::now() + LONGEST;
-            state.holds.0.insert(hold.to_owned(), (on.clone(), until));
-            state.working()
+            let one = Hold {
+                on: on.clone(),
+                but,
+                until: Instant::now() + LONGEST,
+            };
+            state.holds.0.insert(hold.to_owned(), one);
+            state.working(but)
         };
         // None of them moves while its turn is open.
-        let there = |(role, session): (String, Arc<dyn AgentSession>)| {
+        let there = |(of, role, session): (String, String, Arc<dyn AgentSession>)| {
             let at = session.placement()?;
             let is_there = on.as_ref().is_none_or(|on| on.is(&Machine::of(&at)));
             let workdir = at.wire.workdir;
-            is_there.then_some(Working { role, workdir })
+            is_there.then_some(Working { of, role, workdir })
         };
         working.into_iter().filter_map(there).collect()
+    }
+
+    /// Has one that is still going be waited for as long again.
+    pub(super) fn renews(&self, hold: &str) {
+        if let Some(one) = lock(&self.state).holds.0.get_mut(hold) {
+            one.until = Instant::now() + LONGEST;
+        }
     }
 
     pub(crate) fn unholds(&self, hold: &str) {
@@ -69,7 +112,8 @@ impl Host {
         state.wakes();
     }
 
-    /// Waits until a session's turn may begin, and has it `begin` before a rewind can.
+    /// Waits until the turn of a session beside the runs may begin, and has it `begin` before a
+    /// rewind can.
     pub(super) async fn clears(
         &self,
         session: &Arc<dyn AgentSession>,
@@ -80,7 +124,8 @@ impl Host {
         loop {
             let until = {
                 let mut state = lock(&self.state);
-                let held = at.as_ref().and_then(|at| state.holds.until(at));
+                let last = state.last;
+                let held = at.as_ref().and_then(|at| state.holds.until(at, last));
                 let Some(until) = held else {
                     return begin(&mut state);
                 };
@@ -130,6 +175,7 @@ mod tests {
         held.host.holds("far", Some(Machine::of(&far)));
         assert!(begins().await, "it is of another machine");
         let only = &[Working {
+            of: "an epic of ralph".to_owned(),
             role: "builder".to_owned(),
             workdir: "/work".to_owned(),
         }];

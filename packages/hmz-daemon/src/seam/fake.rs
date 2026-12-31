@@ -23,7 +23,7 @@ use super::failure::Failure;
 use super::money::{Usage, UsageSink};
 use super::reach::{Agents, Clock, Driving};
 use super::record::{ChatBegins, Ending, EpicBegins, Record, Records, SessionLine};
-use super::run::{Ask, Checks, Face, Outworlder, Person, Running, Told};
+use super::run::{Ask, Checks, Face, Others, Outworlder, Person, Running, Told};
 use crate::session::lock;
 
 /// A directory of this machine, as an agent is placed in it.
@@ -644,6 +644,10 @@ pub struct Heard {
     /// The run whose environments are looked at as it says that it changed: their roles are its
     /// words then.
     pub looks: Mutex<Option<Weak<dyn Running>>>,
+    /// The turns other runs have open where this is to rewind, and what is dropped as they may
+    /// begin more.
+    pub others: Mutex<Vec<crate::desk::Working>>,
+    pub waits: Mutex<Option<Box<dyn Send + Sync>>>,
 }
 
 impl Heard {
@@ -695,6 +699,7 @@ impl Watch for Heard {
     }
 }
 
+#[async_trait]
 impl Told for Heard {
     fn began(&self, at: &Path) {
         self.hears("began", &at.to_string_lossy());
@@ -710,6 +715,13 @@ impl Told for Heard {
         let envs = run.map(|run| run.envs()).unwrap_or_default();
         let roles: Vec<_> = envs.into_iter().map(|one| one.role).collect();
         self.hears("changed", &roles.join(" "));
+    }
+    async fn rewinds(&self, at: &Placement) -> Result<Others, Failure> {
+        self.hears("rewinds", &at.wire.workdir);
+        Ok(Others {
+            working: lock(&self.others).clone(),
+            waits: lock(&self.waits).take(),
+        })
     }
 }
 

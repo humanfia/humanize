@@ -33,7 +33,7 @@ from textual.widgets.option_list import Option
 from hmz.sdk.frontend import plain
 from hmz.tui import humanfia, stored
 from hmz.tui.closing import Closes
-from hmz.tui.pick.calls import LOCAL_DAEMON
+from hmz.tui.pick.calls import LOCAL_DAEMON, to_the_end
 from hmz.tui.pick.runs import (
     Exporting,
     ImportingEpic,
@@ -125,7 +125,7 @@ def moves(
 
     async def goes() -> None:
         try:
-            one.said = await asyncio.to_thread(how)
+            one.said = await to_the_end(how)
         except Exception as why:  # noqa: BLE001 -- whatever stopped it, it has stopped
             # Scrubbed, as everywhere git's own words are drawn: a target is added with a
             # token in its URL.

@@ -118,7 +118,7 @@ async fn what_was_never_there_is_refused() {
     for (to, epic, said) in [
         ("coder/1", "gone", none("There is no epic gone.")),
         ("coder/1", "empty", none("There is no epic empty.")),
-        ("coder/1", "old", none("There is no epic old.")),
+        ("coder/1", "old", none("old opened no session coder/1.")),
         ("coder/1", "../e9", none("There is no epic ../e9.")),
         ("coder/4", "e9", none("e9 opened no session coder/4.")),
         ("nobody/1", "e9", none("e9 opened no session nobody/1.")),
@@ -156,6 +156,9 @@ async fn a_chat_folded_away_is_asked_as_it_last_stood() {
     let agent = json!({"agent": "assistant", "backend": "codex", "model": "gpt", "effort": "high"});
     let mut first = began("");
     first["kind"] = json!("chat");
+    // The epic that 0.2 kept it as, and that a copy of it was made of since, says no more of it.
+    let was = held.asides.places().epics_dir().join("-w/c5/epic.jsonl");
+    writes(&was, &[first.clone()]);
     writes(
         &at.join("chat.jsonl"),
         &[

@@ -1,7 +1,7 @@
 //! The `workspace` and `slot` of a call, as this daemon knows them.
 
 use std::collections::VecDeque;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use super::Ask;
@@ -94,7 +94,7 @@ pub fn named(ask: &Ask, gone: bool) -> Result<String, RpcError> {
 pub fn place(places: &Places, said: &str, gone: bool) -> Result<String, RpcError> {
     let at = absolute(said)?;
     if !gone && !at.is_dir() {
-        if !owned_folderless(places, Path::new(&resolved(&at))) {
+        if !folderless(places, Path::new(&resolved(&at))) {
             let why = format!("There is no directory {}.", at.display());
             return Err(RpcError::not_found(why));
         }
@@ -104,35 +104,16 @@ pub fn place(places: &Places, said: &str, gone: bool) -> Result<String, RpcError
     Ok(resolved(&at))
 }
 
-/// The directory of folderless workspaces, all of them this release's.
+/// The directory of folderless workspaces.
 fn nofolder(places: &Places) -> PathBuf {
     Path::new(&resolved(&places.state)).join("nofolder")
 }
 
-/// Whether a whole path is a folderless workspace this release made.
-fn owned_folderless(places: &Places, at: &Path) -> bool {
+/// Whether a whole path is a folderless workspace: a directory made for one epic or chat alone,
+/// and nobody's folder to pick.
+pub fn folderless(places: &Places, at: &Path) -> bool {
     let root = nofolder(places);
     at.parent() == Some(root.as_path()) && !root.is_symlink()
-}
-
-/// Whether a whole path is a folderless workspace, an earlier release's among them: nobody's
-/// folder to pick.
-pub fn folderless(places: &Places, at: &Path) -> bool {
-    let temporary = PathBuf::from(resolved(&std::env::temp_dir()));
-    let of = nix::unistd::getuid();
-    let earlier = temporary.join(format!("humanize-{of}")).join("nofolder");
-    let holds = |root: &Path| at.parent() == Some(root);
-    let named = at.file_name().and_then(OsStr::to_str);
-    let named = named.and_then(|name| name.strip_prefix("hmz-"));
-    owned_folderless(places, at)
-        || holds(&earlier)
-        || holds(&temporary)
-            && named.is_some_and(|made| {
-                let plain = |one: u8| matches!(one, b'a'..=b'z' | b'0'..=b'9' | b'_');
-                // `hmz-<date>` is somebody's own.
-                let dated = made.bytes().all(|one| one.is_ascii_digit());
-                made.len() == 8 && made.bytes().all(plain) && !dated
-            })
 }
 
 /// The slot a call names; `chat:` and `exec:` alone too where `new`, for a new one.
@@ -203,21 +184,13 @@ mod tests {
         let places = Places::under(root.path());
         let made = places.nofolder().unwrap();
         assert!(folderless(&places, Path::new(&made)));
+        assert!(!folderless(&places, &Path::new(&made).join("deeper")));
+        assert!(!folderless(&places, Path::new("")));
+        // As 0.2 and 0.3 made them.
         let temporary = PathBuf::from(resolved(&std::env::temp_dir()));
-        assert!(folderless(&places, &temporary.join("hmz-abc_1234")));
-        for one in ["hmz-20260101", "hmz-abc", "other"] {
+        let of = nix::unistd::getuid();
+        for one in ["hmz-abc_1234", &format!("humanize-{of}/nofolder/tmp1")] {
             assert!(!folderless(&places, &temporary.join(one)), "{one}");
-        }
-        // As 0.3 made them, by the user they were made for.
-        let of = nix::unistd::getuid().as_raw();
-        let earlier = temporary.join(format!("humanize-{of}/nofolder"));
-        assert!(folderless(&places, &earlier.join("tmp1")));
-        for one in [
-            earlier.clone(),
-            earlier.join("tmp1/deeper"),
-            temporary.join(format!("humanize-{}/nofolder/tmp1", of + 1)),
-        ] {
-            assert!(!folderless(&places, &one), "{}", one.display());
         }
     }
 }

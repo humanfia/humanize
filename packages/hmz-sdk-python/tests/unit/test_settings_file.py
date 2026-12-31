@@ -204,9 +204,8 @@ def test_a_change_of_type_alone_is_written() -> None:
     assert type(held["cost"]) is float
 
 
-#: A file as an earlier release, or somebody, wrote it: an added CLI with a key one typo away
-#: and a host written alone, and environments spelled before an `@` was a provider's alone,
-#: beside the machines saved then.
+#: A file as somebody wrote it: an added CLI with a key one typo away and a host written alone,
+#: and environments no release since 0.1 has written, beside the machines saved.
 _EARLIER = """
 [clis.mine]
 command = ["mine", "--acp"]
@@ -221,7 +220,7 @@ here = "local@/x"
 host = "lab.example.test"
 """
 
-#: What it is read as, and written as: fixed, against the machines it holds.
+#: What it is read as, and written as: the CLI fixed, and each environment as it was.
 _FIXED = {
     "clis": {"mine": {"command": ["mine", "--acp"], "hosts": ["api.mine"]}},
     "workspaces": {
@@ -229,9 +228,9 @@ _FIXED = {
             "flows": {
                 "ralph": {
                     "envs": {
-                        "box": "ssh@[gpu]/x",
+                        "box": "ssh@gpu/x",
                         "saved": "ssh@lab/x",
-                        "here": "local/x",
+                        "here": "local@/x",
                     }
                 }
             }
@@ -262,20 +261,17 @@ def test_a_file_is_read_fixed_and_left_as_it_is_until_a_write_writes_it_fixed(
     assert "clis.mine: 'host' renamed to 'hosts'" in caplog.text
 
 
-def test_an_environment_is_respelled_against_the_machines_before_a_write_changes_them() -> (
-    None
-):
+def test_an_environment_stays_as_it_is_as_the_machines_change() -> None:
     at = settings.where()
     at.parent.mkdir(parents=True)
     at.write_text(_EARLIER, encoding="utf-8")
 
-    # Kept before a machine `gpu` was saved: the host `gpu`, whatever is saved now.
     settings.changes(
         lambda held: held["machines"]["ssh"].update(gpu={"host": "gpu.example.test"})
     )
 
     envs = settings.read()["workspaces"]["/work"]["flows"]["ralph"]["envs"]
-    assert envs["box"] == "ssh@[gpu]/x"
+    assert envs["box"] == "ssh@gpu/x"
 
 
 def test_the_table_of_earlier_releases_names_no_machine_and_is_kept() -> None:
@@ -292,38 +288,4 @@ def test_the_table_of_earlier_releases_names_no_machine_and_is_kept() -> None:
 
     assert earlier in at.read_text(encoding="utf-8")
     envs = settings.read()["workspaces"]["/work"]["flows"]["ralph"]["envs"]
-    assert (envs["box"], envs["saved"]) == ("ssh@[gpu]/x", "ssh@lab/x")
-
-
-def test_a_yaml_file_is_converted_fixed_as_toml_holds_its_keys() -> None:
-    # `on` and `123` are keys YAML reads as a boolean and a number, which TOML names a
-    # runtime by as text: an `-e` naming either is the runtime saved under it.
-    said = settings.from_yaml(
-        "runtimes:\n  ssh:\n    on:\n      host: one.example.test\n"
-        "    123:\n      host: two.example.test\n"
-        "workspaces:\n  /x:\n    flows:\n      build:\n        envs:\n"
-        "          one: ssh@on/x\n          two: ssh@123/x\n          host: ssh@gpu/x\n"
-    )
-
-    held = tomllib.loads(said)
-    assert held["workspaces"]["/x"]["flows"]["build"]["envs"] == {
-        "one": "ssh@on/x",
-        "two": "ssh@123/x",
-        "host": "ssh@[gpu]/x",
-    }
-    assert held[settings.SPELLED] == SPELLING
-
-
-def test_a_yaml_file_has_its_machines_where_they_are_read_once_converted() -> None:
-    said = settings.from_yaml(
-        "machines: {ssh: {box: {host: now}}}\n"
-        "runtimes: {ssh: {box: {host: was}, gpu: {host: g}}, slurm: {hpc: {host: h}}}\n"
-    )
-
-    held = tomllib.loads(said)
-    assert "runtimes" not in held
-    assert held["machines"] == {
-        "ssh": {"box": {"host": "now"}, "gpu": {"host": "g"}},
-        "slurm": {"hpc": {"host": "h"}},
-    }
-    assert settings.from_yaml("runtimes: 1\n") == "runtimes = 1\nspelling = 2\n"
+    assert (envs["box"], envs["saved"]) == ("ssh@gpu/x", "ssh@lab/x")

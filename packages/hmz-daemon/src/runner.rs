@@ -215,13 +215,17 @@ async fn carries(
         run: None,
     };
     telemetry::start(places);
-    // The first epic waits for it, and it is asked but once.
-    drop(tokio::task::spawn_blocking(crate::plugins::python));
+    // The first epic waits for both, and they are looked for but once.
+    let ahead = places.clone();
+    drop(tokio::task::spawn_blocking(move || {
+        crate::plugins::own::stay(&ahead);
+        crate::plugins::python(&ahead)
+    }));
     // One process of each driver, whether for a turn or to say what it is: a session keeps it, and
     // between two epics it is let go of once nobody has used it for a while. One that said what it
     // is stays as long, as the first session of the epic it was asked for comes only after.
     let drives = CogAnchorClient::of(places.clone(), Kind::Worker);
-    let drivers = Drivers::of(owner, Some(IDLE)).reaching(Arc::new(drives));
+    let drivers = Drivers::of(places, owner, Some(IDLE)).reaching(Arc::new(drives));
     // A slot of these has one epic, or none.
     let has_more = !["exec:", "chat:", "ai:"]
         .iter()

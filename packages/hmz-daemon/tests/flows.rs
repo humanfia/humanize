@@ -106,11 +106,11 @@ impl Home {
 
     /// Installs Humanize's own env drivers, and one of somebody's.
     fn installs_envs(&self) {
-        let own =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../hmz-drivers/src/hmz/envdrivers/builtin");
+        let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../hmz-drivers");
         let installed = self.data.join("envdrivers");
         for one in fs::read_dir(own).unwrap().flatten() {
-            if let Ok(manifest) = fs::read_to_string(one.path().join("hmz.toml")) {
+            let manifest = fs::read_to_string(one.path().join("hmz.toml")).unwrap_or_default();
+            if manifest.contains("type = \"env-driver\"") {
                 let to = installed.join(one.file_name()).join("hmz.toml");
                 writes(&to, &manifest);
                 if one.file_name() == "ssh" {
@@ -1609,7 +1609,7 @@ async fn a_flow_is_set_up_and_remembered() {
     assert_eq!(said["remembered"], kept);
     let whole = fs::read_to_string(&at).unwrap();
     assert!(
-        whole.contains("work = \"local/srv\"") && whole.contains("spelling = 2"),
+        whole.contains("work = \"local@/srv\"") && whole.contains("spelling = 2"),
         "{whole}"
     );
     // What a set-up does not name of these is left as it was; the rest is what it says.
@@ -1979,8 +1979,10 @@ fn coding_agents_are_told_of_with_their_accounts() {
             json!(format!("install {id}, then reopen Humanize")),
         )
     });
-    // With no Python of Humanize's there is none to install a package into.
-    assert_eq!(said["adding"], Value::Object(Map::from_iter(adding)));
+    let mut adding = Map::from_iter(adding);
+    // What a driver lacks that the daemon installs itself is said as the driver does.
+    adding.insert("half".to_owned(), json!("it"));
+    assert_eq!(said["adding"], Value::Object(adding));
     // One whose driver lacks something could work in swarms as well once it is added.
     assert_eq!(said["swarms"], json!(["whole", "half"]));
     // Whether one may be chosen by nobody is asked of the very workspace.

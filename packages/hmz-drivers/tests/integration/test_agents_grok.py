@@ -18,6 +18,10 @@ import psutil
 import pytest
 from pydantic import BaseModel
 
+from grok_driver.agent import (
+    GrokBuildAgent,
+    GrokBuildAgentConfig,
+)
 from hmz.coganchor.agents import (
     Failed,
     Moment,
@@ -28,10 +32,6 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.fence import Fence
-from hmz.harnessdrivers.builtin.grok.grok_driver.agent import (
-    GrokBuildAgent,
-    GrokBuildAgentConfig,
-)
 from tests.support.doubles_agents import (
     MCP,
     Standins,

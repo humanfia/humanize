@@ -17,8 +17,7 @@ use crate::catalog::names::{plain, signed_out};
 use crate::catalog::offloaded;
 use crate::catalog::program::run_whole;
 use crate::lifecycle::apart;
-use crate::plugins::for_flows::{Base, FlowPython};
-use crate::plugins::python;
+use crate::plugins::for_flows::{self, Base, FlowPython};
 use crate::seam::Failure;
 
 /// The Python a flow written in it runs on there, and the release of its package.
@@ -229,7 +228,7 @@ impl Provision {
         let script = format!("set -eu\nroot=\"$1\"\nshift\n{script}");
         command.args(["-c", &script, "sh"]).arg(root);
         // Not whichever is first on PATH, which may be too old for the package.
-        let makes = python().map(|one| one.program);
+        let makes = for_flows::find().map(|one| one.program);
         let makes = makes.unwrap_or_else(|_| MAKES.into());
         command.args(self.args(&makes.to_string_lossy()));
         let ran = run_whole(&mut command, PROVISIONING);

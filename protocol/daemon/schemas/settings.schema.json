@@ -78,7 +78,7 @@
       "default": []
     },
     "spelling": {
-      "description": "How env specs in the file are written; every write sets it to 2. Absent: env specs of an earlier spelling (`local@/<dir>`, `ssh@<name>/<dir>`, `<driver>@local/<dir>`) are read rewritten, and the daemon's next write rewrites them.",
+      "description": "How env specs in the file are written; every write sets it to 2.",
       "type": "integer",
       "const": 2
     },
@@ -276,36 +276,6 @@
       },
       "additionalProperties": {
         "$ref": "#/$defs/nousEntry"
-      }
-    },
-    "fallbacks": {
-      "description": "An earlier release's chains of nous, read into `nous` and removed at the next write of `nous`.",
-      "type": "array",
-      "deprecated": true,
-      "items": {
-        "type": "object",
-        "properties": {
-          "spec": {
-            "type": "string"
-          },
-          "to": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "tries": {
-            "type": "integer",
-            "minimum": 0
-          },
-          "policy": {
-            "$ref": "#/$defs/policy"
-          },
-          "timeout": {
-            "type": "number",
-            "minimum": 0
-          }
-        }
       }
     },
     "clis": {

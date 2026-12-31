@@ -876,6 +876,7 @@ async def test_a_sheet_that_is_saved_closes_though_it_asks_whether_to_save(
         )
         under = app.screen_stack[-2]
         monkeypatch.setattr("asyncio.to_thread", late)
+        monkeypatch.setattr("hmz.tui.settings.to_the_end", late)
         sheet._holding = lambda: True  # noqa: SLF001
         sent.append("")
         if asks == "settings":

@@ -607,27 +607,34 @@ def test_the_daemon_hmz_starts_runs_drivers_on_the_python_hmz_runs_on(
     python.parent.mkdir()
     python.symlink_to(sys.executable)
     daemon = _program(tmp_path)
-    daemon.write_text('#!/bin/sh\nprintf %s "$HMZ_PYTHON|$HMZ_PYTHON_FOUND"\n')
+    daemon.write_text(
+        '#!/bin/sh\nprintf %s "$HMZ_PYTHON|$HMZ_PYTHON_FOUND" >"$HOME/told"\nexit 1\n'
+    )
     daemon.chmod(0o755)
+    (tmp_path / "run").mkdir(mode=0o700)
     paths = [one for one in sys.path if not without or without not in Path(one).parts]
     ran = subprocess.run(
         [
             python,
             "-c",
             "import sys; from hmz.cli import main; sys.exit(main())",
-            "serve",
+            "workspace",
+            "list",
         ],
         env={
             "HOME": str(tmp_path),
             "PATH": "/usr/bin:/bin",
             "PYTHONPATH": os.pathsep.join(paths),
             "HMZ_PYTHON": named,
+            "XDG_RUNTIME_DIR": str(tmp_path / "run"),
         },
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
     )
-    assert ran.stdout == f"{named}|{'' if named or without else python}"
+    assert ran.returncode == 3, ran.stderr
+    told = (tmp_path / "told").read_text()
+    assert told == f"{named}|{'' if named or without else python}"
 
 
 def test_a_command_tells_nothing_else_it_starts_of_its_python(tmp_path: Any) -> None:

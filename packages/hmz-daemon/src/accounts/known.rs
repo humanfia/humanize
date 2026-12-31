@@ -5,7 +5,8 @@ use serde_json::Value;
 use crate::harness::added::all;
 use crate::places::Places;
 use crate::plugins::finding::Driver;
-use crate::plugins::{Kind, found, lacks};
+use crate::plugins::finding::drivers;
+use crate::plugins::{Kind, waited};
 use crate::store::settings;
 
 /// How a harness is reached.
@@ -50,7 +51,7 @@ impl Known {
 
     /// Those there are by these settings.
     pub fn of(places: &Places, settings: &Value) -> Self {
-        let (mut found, _) = found(places, Kind::Harness);
+        let mut found = waited(|| drivers(places, Kind::Harness));
         let mut drivers = std::mem::take(&mut found.drivers);
         drivers.sort_by_key(|one| one.plugin.manifest.order());
         let drivers = drivers.into_iter().map(|one| Harness {
@@ -77,12 +78,9 @@ impl Known {
         own.or_else(|| self.0.iter().find(|one| one.answers_to(name)))
     }
 
-    /// Whether there is a harness of a name, or why there is not where one is Humanize's own.
-    pub fn there(&self, name: &str) -> Result<bool, String> {
-        match self.named(name) {
-            Some(_) => Ok(true),
-            None => lacks(Kind::Harness, name).map_or(Ok(false), Err),
-        }
+    /// Whether there is a harness of a name.
+    pub fn there(&self, name: &str) -> bool {
+        self.named(name).is_some()
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Harness> {

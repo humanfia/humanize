@@ -804,6 +804,65 @@ IF a driver whose answer to `driver.hello` had no `starts` calls a method marked
 - **WHEN** it calls `process.start`
 - **THEN** it is refused `UnsupportedOperation` and no program is started
 
+### Requirement: REQ-HRNDRV-049 A harness that cannot run on the machine of the work
+
+IF a driver refuses a `session.open` whose `runs.where` is `there` with kind `UnsupportedOperation` while `placement.harness.kind` is `auto`, THEN the owner SHALL open the session again with `runs.where` `here`.
+
+#### Scenario: A CLI spoken to over this machine's loopback
+- **GIVEN** a machine of the work with the CLI installed and a driver that reaches its CLI over loopback alone
+- **WHEN** a session is placed there with `auto`
+- **THEN** the CLI runs on this machine and the run's record says `local`
+
+#### Scenario: Placed there by the flow
+- **GIVEN** the same driver
+- **WHEN** a session is placed there with `env`
+- **THEN** opening it fails as `UnsupportedOperation`
+
+### Requirement: REQ-HRNDRV-050 Every program of a session held
+
+WHEN a driver calls `process.start` or `process.run` with a `session_id` and without `native` true, the owner SHALL hold the program and all it starts to the session's permission, widened by the `needs` of the call and by what REQ-DAEMON-099 names, and by nothing else.
+
+#### Scenario: A write outside
+- **GIVEN** a session held to `workspace-write`
+- **WHEN** its program writes a file outside the workspace that neither the `needs` of the call nor REQ-DAEMON-099 names
+- **THEN** the write fails
+
+#### Scenario: A path it needs
+- **GIVEN** the same session and `needs.write` naming a directory
+- **WHEN** its program writes a file there
+- **THEN** the write succeeds
+
+#### Scenario: Its own sandbox not chosen
+- **GIVEN** a session whose `runs.native` is false
+- **WHEN** the driver calls `process.start` with `native` true
+- **THEN** it is refused `HarnessSandboxed` and nothing is started
+
+### Requirement: REQ-HRNDRV-051 Nothing started unheld
+
+IF the permission of a session cannot be held on the machine its CLI runs on, THEN the owner SHALL refuse `process.start` and `process.run` with kind `HarnessSandboxed` and start nothing.
+
+#### Scenario: No fence
+- **GIVEN** a machine that can put up no fence and a session held to `read-only`
+- **WHEN** the driver calls `process.start` without `native`
+- **THEN** it is refused `HarnessSandboxed` with a message saying why, and nothing is started
+
+### Requirement: REQ-HRNDRV-052 No widening onto what Humanize keeps
+
+IF `needs`, `answered` or `scoped` of a session's call names a path that is, holds or leads to Humanize's settings, secrets, records, machine directory or its sockets, or an account other than the session's, THEN the owner SHALL refuse the call with kind `HarnessSandboxed` and start nothing.
+
+#### Scenario: Another account
+- **GIVEN** a session on the account `work`
+- **WHEN** `needs.read` names the directory of the account `home`
+- **THEN** the call is refused `HarnessSandboxed`
+
+#### Scenario: Through a link
+- **WHEN** `needs.read` names a link that leads to the secrets of Humanize
+- **THEN** the call is refused `HarnessSandboxed`
+
+#### Scenario: The daemon's socket
+- **WHEN** `needs.write` names the directory that holds `daemon.sock`
+- **THEN** the call is refused `HarnessSandboxed`
+
 ### Requirement: REQ-HRNDRV-053 A home of the CLI's own
 
 WHEN a driver calls `home.open` without `bare` true, the owner SHALL build a home in which each file the profile's `rewrites` or the call's `rewrites` names is a copy, what `without` names is absent and every other entry leads to the user's.
@@ -812,6 +871,10 @@ WHEN a driver calls `home.open` without `bare` true, the owner SHALL build a hom
 - **GIVEN** a user's home with a `config.toml`
 - **WHEN** `home.open` names it in `reads`
 - **THEN** `files` holds its text
+
+#### Scenario: Two sessions at once
+- **WHEN** two sessions open a home of one CLI
+- **THEN** each is answered another `home`, and what is written into one is not in the other
 
 ### Requirement: REQ-HRNDRV-054 The user's home left as it was
 
@@ -835,6 +898,15 @@ WHEN a home closes, the owner SHALL write each file that is new or changed in an
 - **GIVEN** the same `own`, and a `v2/sessions/b.json` the CLI changed
 - **WHEN** the user's `v2/sessions/b.json` was changed after that and the home closes
 - **THEN** the user's `v2/sessions/b.json` holds the bytes it held before the home closed
+
+### Requirement: REQ-HRNDRV-056 A home shows only what may be read
+
+IF the permission of a session keeps a path from being read, THEN the owner SHALL leave that path out of every copy of `home.open` and `home.write` and answer it null in `files`.
+
+#### Scenario: A configuration kept from the agent
+- **GIVEN** a permission whose `granular` gives `none` on the CLI's `config.toml`
+- **WHEN** `home.open` names it in `reads`
+- **THEN** `files` has null for it, and the home has no copy of it
 
 ### Requirement: REQ-HRNDRV-057 The end told last
 
@@ -880,6 +952,33 @@ WHEN a turn is cancelled, the owner SHALL answer each callback of it still waiti
 - **WHEN** the turn is cancelled
 - **THEN** the CLI is told the tool is refused, and the tool does not run
 
+### Requirement: REQ-HRNDRV-062 Nothing left of a session
+
+WHEN a session is closed or its driver process ends, the owner SHALL stop every process it started for that session and remove every home it built for it.
+
+#### Scenario: The driver crashes in a turn
+- **GIVEN** a turn in flight
+- **WHEN** the driver process is killed
+- **THEN** the CLI and all it started are gone, its home is removed, and the conversation's files are in `runs.kept`
+
+### Requirement: REQ-HRNDRV-063 Files of the work read
+
+WHEN a driver calls `work.read`, the owner SHALL answer the bytes of that file on the machine of the work, or null where nothing is there.
+
+#### Scenario: Settings of a project elsewhere
+- **GIVEN** a session whose work is on another machine
+- **WHEN** the driver reads `.claude/settings.json`
+- **THEN** it is answered what that machine holds
+
+#### Scenario: Not to be read
+- **GIVEN** a permission that gives `none` on the file
+- **WHEN** the driver calls `work.read` for it
+- **THEN** it is refused `HarnessSandboxed`
+
+#### Scenario: Machine out of reach
+- **WHEN** that machine cannot be reached
+- **THEN** the call is refused `HarnessDropped`
+
 ### Requirement: REQ-HRNDRV-064 Conversation of a CLI elsewhere
 
 WHILE the CLI of a session runs on another machine, the owner SHALL copy what is new in the conversation's files there to `runs.kept` at least every 2 seconds, and all of it before it sends `process.exited`, a database whole and at that end alone.
@@ -893,6 +992,15 @@ WHILE the CLI of a session runs on another machine, the owner SHALL copy what is
 - **GIVEN** a CLI on another machine that keeps its conversation in a database
 - **WHEN** that CLI runs and then ends
 - **THEN** the database is not copied while it runs, and is whole in `runs.kept` when the driver receives `process.exited`
+
+### Requirement: REQ-HRNDRV-065 Admission by the owner
+
+IF neither a fence nor the CLI's own sandbox can hold the permission of an agent whose driver said `starts` `owner`, THEN the owner SHALL refuse the agent before its epic starts, with why.
+
+#### Scenario: No fence and no sandbox
+- **GIVEN** a machine that can put up no fence and a CLI with no sandbox of its own
+- **WHEN** an epic with a `workspace-write` role on it is started
+- **THEN** the start is refused `HarnessSandboxed`, and no harness is sent a prompt
 
 ## Invariants
 
@@ -930,7 +1038,7 @@ The engine of Humanize's own harness drivers SHALL start through its own shell s
 - **Category:** `security`
 - **Verification:** `contract`
 
-The driver host SHALL leave compiled Python modules only beside the modules of Humanize, of the standard library and of the packages of the Python it runs on, and none beside a driver from elsewhere, what such a driver depends on, or a flow.
+The driver host SHALL leave compiled Python modules only beside the modules of Humanize, of the standard library and of the packages of the Python it runs on, and none beside a driver, what a driver depends on, or a flow.
 
 ### Invariant: INV-HRNDRV-007 Output whole and in order
 - **Category:** `ordering`

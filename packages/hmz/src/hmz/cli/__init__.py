@@ -488,12 +488,6 @@ def _update(argv: list[str]) -> int:
     return update(argv)
 
 
-def _migrate(argv: list[str]) -> int:
-    from .migrate import migrate
-
-    return migrate(argv)
-
-
 def _tui_cmd(argv: list[str]) -> int:
     from .tui import tui
 
@@ -667,10 +661,6 @@ COMMANDS = {
         "diagnose local installation, sockets, connectors, and controller",
     ),
     "update": (_update, "update hmz to its newest release"),
-    "migrate": (
-        _migrate,
-        "copy data from earlier Humanize releases and report migration status",
-    ),
     "tui": (_tui_cmd, "open the interactive terminal interface"),
     "run": (_run_dispatch, "run, follow, and manage flows"),
 }
@@ -724,13 +714,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if head.startswith("-"):
         _line(plain=plain).error(f"unrecognized arguments: {' '.join(words)}")
-    from . import moved, tree
+    from . import tree
 
-    # 1. What earlier releases had under a name this one has not.
-    if head in moved.MOVED:
-        return _until_interrupted(lambda line: moved.reads(head, before, line), rest)
-
-    # 2. Built-in commands that read their own line.
+    # 1. Built-in commands that read their own line.
     if head in COMMANDS:
         command = COMMANDS[head][0]
         if head == "run":
@@ -739,11 +725,11 @@ def main(argv: list[str] | None = None) -> int:
         # Before all of its own options, so that the later of two is the one given after it.
         return _until_interrupted(command, [*before, *rest])
 
-    # 3. Declared domain resource commands (`hmz.cli.commands`).
+    # 2. Declared domain resource commands (`hmz.cli.commands`).
     if head in tree.commands():
         return tree.runs(words, before)
 
-    # 4. Anything else: argparse reports the usage error and exits with status 2.
+    # 3. Anything else: argparse reports the usage error and exits with status 2.
     parser = _line(plain=plain)
     commands = parser.add_subparsers(metavar="COMMAND", required=True)
     for name in summaries():

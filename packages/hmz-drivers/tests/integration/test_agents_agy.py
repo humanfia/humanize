@@ -17,16 +17,16 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from agy_driver.agy_agent import (
+    AntigravityCLIAgent,
+    AntigravityCLIAgentConfig,
+)
 from hmz.coganchor.agents import (
     Failed,
     ReflectiveTool,
     Unserved,
 )
 from hmz.coganchor.agents.skills import Loaded
-from hmz.harnessdrivers.builtin.agy.agy_driver.agy_agent import (
-    AntigravityCLIAgent,
-    AntigravityCLIAgentConfig,
-)
 from tests.support.doubles_agents import (
     Standins,
     kinds,

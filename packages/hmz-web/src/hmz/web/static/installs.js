@@ -16,10 +16,8 @@ let shown = null
 
 /** What is asked about a daemon: with an hmz there, `detail` says which, and why that is not enough. */
 function question(name, detail) {
-  const [, bare] = /^(hmz\b.*) is there without its programs\.$/.exec(detail) ?? []
-  if (bare) return t('{there} is on {name} without its programs. Install them? "Not now" connects through that hmz, which has to fetch them itself.', { there: bare, name })
-  const [, old] = /^(hmz\b.*) is there, and is too old to be reached\.$/.exec(detail) ?? []
-  if (old) return t('{there} on {name} is too old to be reached. Install a newer release beside it? {there} stays.', { there: old, name })
+  const [, alone] = /^(hmz\b.*) is there, and has no hmz-connector\.$/.exec(detail) ?? []
+  if (alone) return t('{there} is on {name}, and has no hmz-connector, which a connection needs. Install the daemon’s programs beside it? {there} stays.', { there: alone, name })
   const [, there, ours] = /^(hmz\b.*) is there, and not (hmz .+)\.$/.exec(detail) ?? []
   if (!there) return t('hmz is not installed on {name}. Install it?', { name })
   return t('{there} is on {name}, and not {ours}. Install {ours} beside it? {there} stays, and "Not now" connects through it.', { there, name, ours })

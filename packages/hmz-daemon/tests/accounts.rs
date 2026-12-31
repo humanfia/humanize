@@ -368,7 +368,8 @@ fn a_sign_in_that_cannot_begin_leaves_no_account() {
          "asks": [{"env": "ONE_REGION", "about": "where", "fixed": "here"}]},
         {"name": "key", "about": "", "asks": [{"env": "KEY", "about": ""}]},
     ]);
-    let also = json!({"profile": {"ways": ways, "creds": ["auth.json"]}});
+    // Its first `=/` would be taken for the end of the path that is answered.
+    let also = json!({"profile": {"ways": ways, "creds": ["odd=/auth.json"]}});
     Driver::install(&env, "one", 1, &[], also);
     let _daemon = daemon(&env);
     let mut client = RpcClient::connect(&env.sock());
@@ -533,33 +534,25 @@ fn a_sign_in_is_handed_back_to_run_at_a_terminal() {
 #[test]
 fn a_sign_in_writes_into_the_account() {
     let env = IsolatedEnv::new();
-    settings(&env, "");
+    let coganchor = env.tmp.path().join("coganchor");
+    script(&coganchor, "exit 1");
+    settings(
+        &env,
+        &format!("coganchor = {:?}\n", coganchor.display().to_string()),
+    );
     let ways = json!([{"name": "sign-in", "about": "", "argv": ["one", "login", "{HOW}"],
                        "asks": [{"env": "HOW", "about": "", "fixed": "device"}]}]);
     let creds = json!(["auth.json", "~/.one.json", "config/one/token"]);
     let also = json!({"profile": {"ways": ways, "creds": creds}});
     Driver::install(&env, "one", 1, &[], also);
-    // An interpreter that says it has Humanize's packages, whose own drivers are none.
-    let python = env.tmp.path().join("python3");
-    let none = env.tmp.path().join("none").display().to_string();
-    let said = json!({
-        "hmz.flows": none, "hmz.drivers": none, "hmz.harnessdrivers": none,
-        "hmz.envdrivers": none, "version": "3.12.0", "implementation": "cpython",
-        "platform": "linux-x86_64",
-    });
-    script(&python, &format!("echo '{said}'"));
-    let mut command = env.cmd();
-    command.env("HMZ_PYTHON", &python);
-    let _daemon = env.spawns(command);
+    // No interpreter is asked for.
+    let _daemon = daemon(&env);
     let mut client = RpcClient::connect(&env.sock());
     client.hello();
 
     let asked = json!({"cli": "one", "name": "me", "way": "sign-in"});
     let said = client.does("accounts.login", asked);
     let argv: Vec<String> = serde_json::from_value(said["argv"].clone()).unwrap();
-    let python = python.display().to_string();
-    assert_eq!(argv[..3], [python.as_str(), "-Pm", "hmz.coganchor.launch"]);
-    let held: Value = serde_json::from_str(&argv[3]).unwrap();
     let kept = env.data.join("hmz/providers/one/me");
     let home = env.tmp.path();
     let pairs = [
@@ -569,17 +562,83 @@ fn a_sign_in_writes_into_the_account() {
     ];
     let mut map: Vec<_> = pairs
         .iter()
-        .map(|(at, under)| json!([at, kept.join(under)]))
+        .map(|(at, under)| {
+            (
+                at.display().to_string(),
+                kept.join(under).display().to_string(),
+            )
+        })
         .collect();
-    map.sort_by_key(|one| std::cmp::Reverse(one[0].as_str().unwrap().len()));
-    let whole = json!({
-        "cog": null, "argv": ["one", "login", "device"], "cred": {"map": map, "keep": []},
-        "fence": null, "callbacks": null, "machine": env.runtime().join("hmz"),
-    });
-    assert_eq!(held, whole);
+    map.sort_by_key(|one| std::cmp::Reverse(one.0.len()));
+    let maps = map
+        .iter()
+        .flat_map(|(at, to)| ["--map".to_owned(), format!("{at}={to}")]);
+    let whole = [
+        vec![
+            coganchor.display().to_string(),
+            "cog".to_owned(),
+            "--plain".to_owned(),
+        ],
+        maps.collect(),
+        ["--", "one", "login", "device"].map(str::to_owned).to_vec(),
+    ];
+    assert_eq!(argv, whole.concat());
     for one in ["home", "user", "config/one"] {
         assert_eq!(mode(&kept.join(one)), 0o700, "{one}");
     }
+}
+
+/// One whose sign-in is, or is in, a link that a session on it left is not signed in again: the new
+/// one would be written into the account that leads to.
+/// However the directory of all accounts is named.
+#[test]
+fn a_sign_in_is_not_written_through_a_link() {
+    for named in ["data", "state/../data"] {
+        not_written_through_a_link(named);
+    }
+}
+
+fn not_written_through_a_link(data: &str) {
+    let mut env = IsolatedEnv::new();
+    env.data = env.tmp.path().join(data);
+    let coganchor = env.tmp.path().join("coganchor");
+    script(&coganchor, "exit 1");
+    settings(
+        &env,
+        &format!("coganchor = {:?}\n", coganchor.display().to_string()),
+    );
+    let ways = json!([{"name": "sign-in", "about": "", "argv": ["one", "login"]}]);
+    let also = json!({"profile": {"ways": ways, "creds": ["auth.json"]}});
+    Driver::install(&env, "one", 1, &[], also);
+    let _daemon = daemon(&env);
+    let mut client = RpcClient::connect(&env.sock());
+    client.hello();
+    let accounts = env.data.join("hmz/providers/one");
+    let theirs = accounts.join("personal/home");
+    std::fs::create_dir_all(&theirs).unwrap();
+    std::fs::write(theirs.join("auth.json"), "theirs").unwrap();
+    let asked = json!({"cli": "one", "name": "work", "way": "sign-in"});
+    client.does("accounts.login", asked.clone());
+    let home = accounts.join("work/home");
+    for (at, to) in [
+        (home.join("auth.json"), "../../personal/home/auth.json"),
+        (home.clone(), "../personal/home"),
+    ] {
+        std::os::unix::fs::symlink(to, &at).unwrap();
+        let said = client.call("accounts.login", asked.clone());
+        assert_eq!(said["error"]["code"], 400, "{said}");
+        let why = said["error"]["message"].as_str().unwrap();
+        let linked = "data/hmz/providers/one/work/home/auth.json";
+        let linked = env.tmp.path().join(linked).display().to_string();
+        assert!(why.contains(&linked), "{why}");
+        std::fs::remove_file(&at).unwrap();
+        client.does("accounts.login", asked.clone());
+        std::fs::remove_dir(&home).unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(theirs.join("auth.json")).unwrap(),
+        "theirs"
+    );
 }
 
 /// `accounts.remove`: gone with its credentials and what it was said to run.

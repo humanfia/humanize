@@ -15,8 +15,8 @@
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
 # {route:tmpdir} is TMPDIR or /tmp on the destination of the ssh or WSL stdio carrier
 # in asyncapi.yaml. Its csh login file is unlinked before any exports are written.
-# {python} is the Python interpreter of hmz-daemon(1), "FINDING PYTHON", and {python:site} the
-# directory its packages are in; {env:argv} a command a flow or a person runs in a `local` env.
+# {python} is the Python of the environment for driver hosts, "PYTHON" in hmz-daemon(1), and {python:base}
+# the one it is made on; {env:argv} a command a flow or a person runs in a `local` env.
 # This process and its runners load no driver and no flow. Those run in processes of their own,
 # whose effects are in the manifests of their units: protocol/envdriver/effects.yaml,
 # protocol/harnessdriver/effects.yaml and protocol/flow/effects.yaml. What reaches another
@@ -27,6 +27,9 @@
 # {harness:env} a variable it sets there. {client:sig} is the signal it asks for by process.signal, and
 # {home:made} what `makes` of its home.write names, a path under {harness:home}.
 # {python:flows} is the Python a flow worker runs on.
+# {checkout} is, for a build of version 0.0.0, the checkout its program lies in the `target` of or, where there is none,
+# the one it was built in.
+# {harness:state} is each directory a harness keeps its state in.
 version: 1
 unit: daemon
 
@@ -36,18 +39,14 @@ filesystem:
     - /etc/passwd  # the home, name and login shell of a user
     - /bin/env  # serve locates the system env utility before querying the login shell
     - /usr/bin/env
-    - ${HOME}/.cache/humanize/{litellm,shadows}/**  # migration planning
+    - ${HOME}/.cache/humanize/{litellm,shadows}/  # whether it is there, to keep it from agents
     - ${HOME}/.config/systemd/user/{hmz-daemon.service,default.target.wants/hmz-daemon.service}
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # the login service, by `service`; on Linux the unit above
-    - ${HOME}/Library/{Application Support,Logs,WebKit,Caches}/ai.humanfia.humanize/
-    - ${HOME}/Library/Application Support/ai.humanfia.humanize/**
     - ${HOME}/Library/Application Support/ai.humanfia.hmz/
     - ${HOME}/Library/Application Support/ai.humanfia.hmz/config.json  # metadata for the fence
     - ${HOME}/Library/{WebKit,Caches}/ai.humanfia.hmz/  # likewise
     - "{sdk:original-tmpdir}/hmz-{uid}/"  # ownership check before excluding the SDK caller's machine store
-    - ${TMPDIR}/hmz-????????/
-    - ${TMPDIR}/humanize-{uid}/nofolder/
     - ${XDG_CONFIG_HOME}/hmz/**
     - ${XDG_DATA_HOME}/hmz/**
     - ${XDG_STATE_HOME}/hmz/**
@@ -56,8 +55,8 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
-    - ${HUMANIZE_HOME}/**  # read when checking for earlier homes
-    - ${HOME}/.hmz/**
+    - ${HUMANIZE_HOME}/  # whether it is there, to keep it from agents
+    - ${HOME}/.hmz/  # the same
     - "{harness:home}/**"  # each harness's real home: the session logs an epic's directory links to, read for a bundle or a backup; what `reads` of a harness driver's home.open names
     - "{harness:runtime}"  # each harness's program: whether it is there, and where its links lead
     - "{workspace}/**"
@@ -67,10 +66,10 @@ filesystem:
     - "{ref:url}/**"  # a flow, an env driver or a harness driver, or an archive of one, a ref names by its path
     - "{import:archive}"  # a .hmzepic a client uploads
     - bin/*/coganchor  # the builds beside this program
-    - "{python:site}/hmz/{envdrivers,harnessdrivers}/builtin/*/hmz.toml"  # the manifests of Humanize's own drivers, in the package hmz-drivers
+    - "{checkout}/packages/hmz-drivers/**"  # Humanize's own drivers, for a build of version 0.0.0; a release's are under ${XDG_DATA_HOME}/hmz/drivers/
     - /etc/machine-id  # which machine this is: the name of its directory under ${XDG_DATA_HOME}/hmz/ai/
     - /dev/tty  # whether `run` has a terminal; opened, never read
-    - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, making the environment of a flow worker, on its machine, through coganchor where that is another
+    - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, making the environment of the driver hosts, here, or of a flow worker, on its machine, through coganchor where that is another
     - ${XDG_CONFIG_HOME}/pip/pip.conf  # by `pip`, the same where there is no `uv`
     - ${HOME}/.pip/pip.conf  # the same
     - ${HOME}/Library/Application Support/pip/pip.conf  # the same, on a Mac
@@ -101,7 +100,7 @@ filesystem:
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `service install` and `service uninstall`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # the same
     - ${XDG_DATA_HOME}/hmz/**
-    - ${XDG_STATE_HOME}/hmz/**  # includes the one migration check and its status
+    - ${XDG_STATE_HOME}/hmz/**
     - ${XDG_RUNTIME_DIR}/hmz/**
     - ${TMPDIR}/hmz-{uid}/**
     - ${TMPDIR}/hmz.*/**
@@ -134,6 +133,8 @@ filesystem:
     - "{env:path:ancestor}/"  # each directory missing above it, made by mkdir -p
     - "{env:path:parent}/.*.hmz-tmp"  # the temporary beside it
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
+    - "{harness:state}/"  # each directory a harness keeps its state in, made before a fenced turn so that the fence grants it
+    - "{harness:runtime}/"  # an empty store of the harness's program its CLI fills on its first run, made so that the fence keeps it to reading
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist  # `service install` and `service uninstall`
     - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # the same
     - "{settings:backup}/**"  # by git: a backup target that is a repository on this machine
@@ -168,6 +169,8 @@ network:
     - https://o4511914126344192.ingest.us.sentry.io:443
     - git+https://github.com:443/humanfia/flowverse  # the official flowverse: git ls-remote, clone, fetch
     - https://github.com:443/{owner}/{repo}  # a flow's repository
+    - git+https://github.com:443/humanfia/humanize  # Humanize's own drivers, at the tag of this release: a shallow fetch, by git
+    - https://codeload.github.com:443/humanfia/humanize/tar.gz/refs/tags/*  # the same, where git cannot
     - "https://{role:skill}"  # by git: a skill a role names, cloned shallow, fetched
     - "ssh://{role:skill}"
     - "git+https://{flowverse:url}"  # git+<repository> (ls-remote, shallow clone, fetch) or an https:// archive, downloaded through no proxy
@@ -184,7 +187,7 @@ network:
     - "git+https://{harness-driver:source}"  # the same, for `harnessdrivers.install`
     - "git+ssh://{harness-driver:source}"
     - "https://{harness-driver:source}"
-    - https://pypi.org:443/simple/**  # by `uv` or `pip`, for the environment of a flow worker
+    - https://pypi.org:443/simple/**  # by `uv` or `pip`, for the environment of the driver hosts and of a flow worker
     - https://files.pythonhosted.org:443/**  # the same
     - https://github.com:443/astral-sh/python-build-standalone/releases/download/**  # by `uv`, where the machine of such an environment lacks that Python
     - "https://{uv:index}"  # by `uv` or `pip`: an index its own configuration names
@@ -227,7 +230,7 @@ env:
     - WSL_DISTRO_NAME
     - GIT_SSH_COMMAND
     - GIT_SSH
-    - HMZ_PYTHON  # the interpreter flows and drivers run on, as the user names it
+    - HMZ_PYTHON  # the Python the user names: the driver hosts' environment is made on it, and flows here run on it where it has hmz-flowrt
     - HMZ_PYTHON_FOUND  # the same, as the client that starts this daemon, or this daemon for a runner, fills it in
     - UV_INDEX_URL  # by `uv`
     # dynamic env var pattern: PIP_{option} # by `pip`: an option of its own configuration
@@ -316,7 +319,7 @@ env:
 
 subprocess:
   exec:
-    - systemctl  # --user show-environment, to locate an earlier default-path service; and by `service`: daemon-reload, enable, disable, restart, show
+    - systemctl  # by `service`, with --user: show-environment, daemon-reload, enable, disable, restart, show
     - launchctl  # by `service`, on macOS: bootstrap, bootout, print-disabled, list
     - hmz-connector  # by `serve`: one for each listener; and `--version`, of one on PATH
     - ${SHELL}  # sh-family: -ilc for serve, -lc on a stdio destination; csh/tcsh: -l with a command on stdin
@@ -325,20 +328,21 @@ subprocess:
     - rm  # unlink that file on its destination; by a script: its temporary files, a temporary clone no longer wanted, and what a person removes in its panels
     - getconf  # its PATH query supplies the standard search path on a csh/tcsh stdio destination; by a script, _NPROCESSORS_ONLN: how many processors another machine has, where it has no nproc
     - hmz-daemon  # itself: the detached daemon, each `runner`, in a session of its own, and `run` under `serve`
-    - "{python}"  # `-Pm hmz.drivers`, the host of a format 0 or built-in driver; and `-Pc` or `-BPc`, asking the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
+    - "{python}"  # `-EPm hmz.drivers`, the host of a format 0 driver; and `-Pc` or `-BPc`, asking the version, implementation and platform `requires-python` and a driver's `site` go by, and to read a time in any wording dateparser reads
     - "{python:flows}"  # through the coganchor controller, on the machine of the worker: `-Pm hmz.flows.worker`, for an epic, to ask what a flow declares, or ahead of either (REQ-DAEMON-072); and, of HMZ_PYTHON, `-BPc`, whether it has hmz-flowrt
+    - "{python:base}"  # asked its version; and `-m venv` and its pip with `--no-cache-dir`, where there is no `uv`
     - "{plugin:exec}"  # the [exec].command of a format 1 env driver, harness driver or flow
     - "{plugin:setup}"  # the [exec].setup of a format 1 package, as it is installed, in the copy that is installed
     - "{env:argv}"  # in a `local` env: what a flow or a person runs there
     - coganchor  # the controller, for every program a harness driver asks for, every other machine, every flow worker and every fence
-    - "{harness:program}"  # `--version` alone, for a bundle's manifest; its driver's host starts it for a turn
+    - "{harness:program}"  # `--version`, for a bundle's manifest
     - "{harness:argv}"  # through the controller: the CLI of a turn, and what else a harness driver asks for
     - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell; and, on a machine a turn runs on, `env pwd -P`, where a directory leads
     - getent  # Linux: `getent passwd <name or uid>`, for a user /etc/passwd does not have
     - git
     - ssh  # by `git`, for a repository or backup target reached over ssh
     - "{git:helper}"  # by git: what the user's own configuration names: a credential helper, a filter such as git-lfs, and for a backup a hook, never one held in the tree that is backed up
-    - uv  # `uv venv` and `uv pip install`, for a flow worker, on its machine, through coganchor where that is another
+    - uv  # `uv venv` and `uv pip install`, for the driver hosts, here, and for a flow worker, on its machine, through coganchor where that is another
     - python3  # `-m venv` and its pip with `--no-cache-dir`, the same where that machine has no uv
     - nvidia-smi  # this machine's GPUs, where an environment here is asked for them; and by a script, another machine's
     - wslpath  # a Windows path given to runs.import inside WSL

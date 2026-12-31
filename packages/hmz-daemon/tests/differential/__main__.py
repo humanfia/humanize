@@ -13,10 +13,11 @@
 
 `rust` is `target/debug/hmz-daemon`, or what `HMZ_DAEMON` names, on the interpreter `HMZ_PYTHON`
 names or that of this repository's `.venv`. A case is a function of `cases/`, given one
-:class:`sides.Side`. Everything it asks, everything it is told and every file left under the
-config and data directories is compared, once ids, times and paths are replaced by which one they
-are; nothing is left out. What is meant to differ is named by the case, with why, and with what
-is said there instead; so is what is meant to be told in another order.
+:class:`sides.Side`. Everything it asks, everything it is told and every file left under the config
+and data directories is compared, once ids, times and paths are replaced by which one they are;
+nothing is left out but the Python environment that drivers are hosted in. What is meant to differ
+is named by the case, with why, and with what is said there instead; so is what is meant to be told
+in another order.
 
 A case that needs what this machine has not is said to be skipped, and is not recorded there. One
 that is recorded nowhere says why.

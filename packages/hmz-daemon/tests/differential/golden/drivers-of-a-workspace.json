@@ -39,7 +39,7 @@
       "installed": null,
       "loads": true,
       "name": "Agent Client Protocol",
-      "object": "hmz.harnessdrivers.builtin.acp.acp_driver:AcpDriver",
+      "object": "acp_driver:AcpDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -65,7 +65,7 @@
       "installed": null,
       "loads": true,
       "name": "Antigravity",
-      "object": "hmz.harnessdrivers.builtin.agy.agy_driver:AgyDriver",
+      "object": "agy_driver:AgyDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -102,7 +102,7 @@
       "installed": null,
       "loads": true,
       "name": "Claude Code",
-      "object": "hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver",
+      "object": "claude_driver:ClaudeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -135,7 +135,7 @@
       "installed": null,
       "loads": true,
       "name": "Codex",
-      "object": "hmz.harnessdrivers.builtin.codex.codex_driver:CodexDriver",
+      "object": "codex_driver:CodexDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -164,7 +164,7 @@
       "installed": null,
       "loads": true,
       "name": "Cursor CLI",
-      "object": "hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver:CursorAgentDriver",
+      "object": "cursor_agent_driver:CursorAgentDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -190,7 +190,7 @@
       "installed": null,
       "loads": true,
       "name": "Devin CLI",
-      "object": "hmz.harnessdrivers.builtin.devin.devin_driver:DevinDriver",
+      "object": "devin_driver:DevinDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -221,7 +221,7 @@
       "installed": null,
       "loads": true,
       "name": "DeepSeek Harness",
-      "object": "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver",
+      "object": "dsh_driver:DshDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -251,7 +251,7 @@
       "installed": null,
       "loads": true,
       "name": "Grok Build",
-      "object": "hmz.harnessdrivers.builtin.grok.grok_driver:GrokDriver",
+      "object": "grok_driver:GrokDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -285,7 +285,7 @@
       "installed": null,
       "loads": true,
       "name": "Kimi Code",
-      "object": "hmz.harnessdrivers.builtin.kimi.kimi_driver:KimiDriver",
+      "object": "kimi_driver:KimiDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -314,7 +314,7 @@
       "installed": null,
       "loads": true,
       "name": "LiteLLM",
-      "object": "hmz.harnessdrivers.builtin.litellm.litellm_driver:LiteLLMDriver",
+      "object": "litellm_driver:LiteLLMDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -343,7 +343,7 @@
       "installed": null,
       "loads": true,
       "name": "MiniMax Code",
-      "object": "hmz.harnessdrivers.builtin.mcode.mcode_driver:McodeDriver",
+      "object": "mcode_driver:McodeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -372,7 +372,7 @@
       "installed": null,
       "loads": true,
       "name": "MiMo Code",
-      "object": "hmz.harnessdrivers.builtin.mimo.mimo_driver:MimoDriver",
+      "object": "mimo_driver:MimoDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -402,7 +402,7 @@
       "installed": null,
       "loads": true,
       "name": "Oh My Pi",
-      "object": "hmz.harnessdrivers.builtin.omp.omp_driver:OmpDriver",
+      "object": "omp_driver:OmpDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -428,7 +428,7 @@
       "installed": null,
       "loads": true,
       "name": "OpenCode",
-      "object": "hmz.harnessdrivers.builtin.opencode.opencode_driver:OpencodeDriver",
+      "object": "opencode_driver:OpencodeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -456,7 +456,7 @@
       "installed": null,
       "loads": true,
       "name": "Pi",
-      "object": "hmz.harnessdrivers.builtin.pi.pi_driver:PiDriver",
+      "object": "pi_driver:PiDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -486,7 +486,7 @@
       "installed": null,
       "loads": true,
       "name": "Qwen Code",
-      "object": "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver",
+      "object": "qwen_driver:QwenDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -525,7 +525,7 @@
       "installed": null,
       "loads": true,
       "name": "Agent Client Protocol",
-      "object": "hmz.harnessdrivers.builtin.acp.acp_driver:AcpDriver",
+      "object": "acp_driver:AcpDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -551,7 +551,7 @@
       "installed": null,
       "loads": true,
       "name": "Antigravity",
-      "object": "hmz.harnessdrivers.builtin.agy.agy_driver:AgyDriver",
+      "object": "agy_driver:AgyDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -588,7 +588,7 @@
       "installed": null,
       "loads": true,
       "name": "Claude Code",
-      "object": "hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver",
+      "object": "claude_driver:ClaudeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -621,7 +621,7 @@
       "installed": null,
       "loads": true,
       "name": "Codex",
-      "object": "hmz.harnessdrivers.builtin.codex.codex_driver:CodexDriver",
+      "object": "codex_driver:CodexDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -650,7 +650,7 @@
       "installed": null,
       "loads": true,
       "name": "Cursor CLI",
-      "object": "hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver:CursorAgentDriver",
+      "object": "cursor_agent_driver:CursorAgentDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -676,7 +676,7 @@
       "installed": null,
       "loads": true,
       "name": "Devin CLI",
-      "object": "hmz.harnessdrivers.builtin.devin.devin_driver:DevinDriver",
+      "object": "devin_driver:DevinDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -707,7 +707,7 @@
       "installed": null,
       "loads": true,
       "name": "DeepSeek Harness",
-      "object": "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver",
+      "object": "dsh_driver:DshDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -737,7 +737,7 @@
       "installed": null,
       "loads": true,
       "name": "Grok Build",
-      "object": "hmz.harnessdrivers.builtin.grok.grok_driver:GrokDriver",
+      "object": "grok_driver:GrokDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -771,7 +771,7 @@
       "installed": null,
       "loads": true,
       "name": "Kimi Code",
-      "object": "hmz.harnessdrivers.builtin.kimi.kimi_driver:KimiDriver",
+      "object": "kimi_driver:KimiDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -800,7 +800,7 @@
       "installed": null,
       "loads": true,
       "name": "LiteLLM",
-      "object": "hmz.harnessdrivers.builtin.litellm.litellm_driver:LiteLLMDriver",
+      "object": "litellm_driver:LiteLLMDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -829,7 +829,7 @@
       "installed": null,
       "loads": true,
       "name": "MiniMax Code",
-      "object": "hmz.harnessdrivers.builtin.mcode.mcode_driver:McodeDriver",
+      "object": "mcode_driver:McodeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -858,7 +858,7 @@
       "installed": null,
       "loads": true,
       "name": "MiMo Code",
-      "object": "hmz.harnessdrivers.builtin.mimo.mimo_driver:MimoDriver",
+      "object": "mimo_driver:MimoDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -888,7 +888,7 @@
       "installed": null,
       "loads": true,
       "name": "Oh My Pi",
-      "object": "hmz.harnessdrivers.builtin.omp.omp_driver:OmpDriver",
+      "object": "omp_driver:OmpDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -914,7 +914,7 @@
       "installed": null,
       "loads": true,
       "name": "OpenCode",
-      "object": "hmz.harnessdrivers.builtin.opencode.opencode_driver:OpencodeDriver",
+      "object": "opencode_driver:OpencodeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -942,7 +942,7 @@
       "installed": null,
       "loads": true,
       "name": "Pi",
-      "object": "hmz.harnessdrivers.builtin.pi.pi_driver:PiDriver",
+      "object": "pi_driver:PiDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -972,7 +972,7 @@
       "installed": null,
       "loads": true,
       "name": "Qwen Code",
-      "object": "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver",
+      "object": "qwen_driver:QwenDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1055,7 +1055,7 @@
       "id": "apple-container",
       "installed": null,
       "name": "Apple container",
-      "object": "hmz.envdrivers.builtin.apple_container.apple_container_driver:AppleContainerDriver",
+      "object": "apple_container_driver:AppleContainerDriver",
       "origin": "builtin",
       "pool": "compute",
       "ready": true,
@@ -1078,7 +1078,7 @@
       "id": "docker",
       "installed": null,
       "name": "Docker",
-      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "object": "docker_driver:DockerDriver",
       "origin": "builtin",
       "pool": "accelerated",
       "ready": true,
@@ -1101,7 +1101,7 @@
       "id": "local",
       "installed": null,
       "name": "This machine",
-      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "object": "local_driver:LocalDriver",
       "origin": "builtin",
       "pool": "none",
       "ready": true,
@@ -1147,7 +1147,7 @@
       "id": "slurm",
       "installed": null,
       "name": "Slurm",
-      "object": "hmz.envdrivers.builtin.slurm.slurm_driver:SlurmDriver",
+      "object": "slurm_driver:SlurmDriver",
       "origin": "builtin",
       "pool": "accelerated",
       "ready": true,
@@ -1170,7 +1170,7 @@
       "id": "ssh",
       "installed": null,
       "name": "SSH",
-      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "object": "ssh_driver:SSHDriver",
       "origin": "builtin",
       "pool": "accelerated",
       "ready": true,
@@ -1193,7 +1193,7 @@
       "id": "swarm",
       "installed": null,
       "name": "Docker swarm",
-      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "object": "swarm_driver:SwarmDriver",
       "origin": "builtin",
       "pool": "accelerated",
       "ready": true,
@@ -1299,7 +1299,7 @@
       "installed": null,
       "loads": true,
       "name": "Agent Client Protocol",
-      "object": "hmz.harnessdrivers.builtin.acp.acp_driver:AcpDriver",
+      "object": "acp_driver:AcpDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1325,7 +1325,7 @@
       "installed": null,
       "loads": true,
       "name": "Antigravity",
-      "object": "hmz.harnessdrivers.builtin.agy.agy_driver:AgyDriver",
+      "object": "agy_driver:AgyDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1362,7 +1362,7 @@
       "installed": null,
       "loads": true,
       "name": "Claude Code",
-      "object": "hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver",
+      "object": "claude_driver:ClaudeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1395,7 +1395,7 @@
       "installed": null,
       "loads": true,
       "name": "Codex",
-      "object": "hmz.harnessdrivers.builtin.codex.codex_driver:CodexDriver",
+      "object": "codex_driver:CodexDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1424,7 +1424,7 @@
       "installed": null,
       "loads": true,
       "name": "Cursor CLI",
-      "object": "hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver:CursorAgentDriver",
+      "object": "cursor_agent_driver:CursorAgentDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1450,7 +1450,7 @@
       "installed": null,
       "loads": true,
       "name": "Devin CLI",
-      "object": "hmz.harnessdrivers.builtin.devin.devin_driver:DevinDriver",
+      "object": "devin_driver:DevinDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1481,7 +1481,7 @@
       "installed": null,
       "loads": true,
       "name": "DeepSeek Harness",
-      "object": "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver",
+      "object": "dsh_driver:DshDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1511,7 +1511,7 @@
       "installed": null,
       "loads": true,
       "name": "Grok Build",
-      "object": "hmz.harnessdrivers.builtin.grok.grok_driver:GrokDriver",
+      "object": "grok_driver:GrokDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1545,7 +1545,7 @@
       "installed": null,
       "loads": true,
       "name": "Kimi Code",
-      "object": "hmz.harnessdrivers.builtin.kimi.kimi_driver:KimiDriver",
+      "object": "kimi_driver:KimiDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1574,7 +1574,7 @@
       "installed": null,
       "loads": true,
       "name": "LiteLLM",
-      "object": "hmz.harnessdrivers.builtin.litellm.litellm_driver:LiteLLMDriver",
+      "object": "litellm_driver:LiteLLMDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1603,7 +1603,7 @@
       "installed": null,
       "loads": true,
       "name": "MiniMax Code",
-      "object": "hmz.harnessdrivers.builtin.mcode.mcode_driver:McodeDriver",
+      "object": "mcode_driver:McodeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1632,7 +1632,7 @@
       "installed": null,
       "loads": true,
       "name": "MiMo Code",
-      "object": "hmz.harnessdrivers.builtin.mimo.mimo_driver:MimoDriver",
+      "object": "mimo_driver:MimoDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1662,7 +1662,7 @@
       "installed": null,
       "loads": true,
       "name": "Oh My Pi",
-      "object": "hmz.harnessdrivers.builtin.omp.omp_driver:OmpDriver",
+      "object": "omp_driver:OmpDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1688,7 +1688,7 @@
       "installed": null,
       "loads": true,
       "name": "OpenCode",
-      "object": "hmz.harnessdrivers.builtin.opencode.opencode_driver:OpencodeDriver",
+      "object": "opencode_driver:OpencodeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1716,7 +1716,7 @@
       "installed": null,
       "loads": true,
       "name": "Pi",
-      "object": "hmz.harnessdrivers.builtin.pi.pi_driver:PiDriver",
+      "object": "pi_driver:PiDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1746,7 +1746,7 @@
       "installed": null,
       "loads": true,
       "name": "Qwen Code",
-      "object": "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver",
+      "object": "qwen_driver:QwenDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1899,7 +1899,7 @@
       "installed": null,
       "loads": true,
       "name": "Agent Client Protocol",
-      "object": "hmz.harnessdrivers.builtin.acp.acp_driver:AcpDriver",
+      "object": "acp_driver:AcpDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1925,7 +1925,7 @@
       "installed": null,
       "loads": true,
       "name": "Antigravity",
-      "object": "hmz.harnessdrivers.builtin.agy.agy_driver:AgyDriver",
+      "object": "agy_driver:AgyDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1962,7 +1962,7 @@
       "installed": null,
       "loads": true,
       "name": "Claude Code",
-      "object": "hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver",
+      "object": "claude_driver:ClaudeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -1995,7 +1995,7 @@
       "installed": null,
       "loads": true,
       "name": "Codex",
-      "object": "hmz.harnessdrivers.builtin.codex.codex_driver:CodexDriver",
+      "object": "codex_driver:CodexDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2024,7 +2024,7 @@
       "installed": null,
       "loads": true,
       "name": "Cursor CLI",
-      "object": "hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver:CursorAgentDriver",
+      "object": "cursor_agent_driver:CursorAgentDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2050,7 +2050,7 @@
       "installed": null,
       "loads": true,
       "name": "Devin CLI",
-      "object": "hmz.harnessdrivers.builtin.devin.devin_driver:DevinDriver",
+      "object": "devin_driver:DevinDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2081,7 +2081,7 @@
       "installed": null,
       "loads": true,
       "name": "DeepSeek Harness",
-      "object": "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver",
+      "object": "dsh_driver:DshDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2111,7 +2111,7 @@
       "installed": null,
       "loads": true,
       "name": "Grok Build",
-      "object": "hmz.harnessdrivers.builtin.grok.grok_driver:GrokDriver",
+      "object": "grok_driver:GrokDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2145,7 +2145,7 @@
       "installed": null,
       "loads": true,
       "name": "Kimi Code",
-      "object": "hmz.harnessdrivers.builtin.kimi.kimi_driver:KimiDriver",
+      "object": "kimi_driver:KimiDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2174,7 +2174,7 @@
       "installed": null,
       "loads": true,
       "name": "LiteLLM",
-      "object": "hmz.harnessdrivers.builtin.litellm.litellm_driver:LiteLLMDriver",
+      "object": "litellm_driver:LiteLLMDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2203,7 +2203,7 @@
       "installed": null,
       "loads": true,
       "name": "MiniMax Code",
-      "object": "hmz.harnessdrivers.builtin.mcode.mcode_driver:McodeDriver",
+      "object": "mcode_driver:McodeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2232,7 +2232,7 @@
       "installed": null,
       "loads": true,
       "name": "MiMo Code",
-      "object": "hmz.harnessdrivers.builtin.mimo.mimo_driver:MimoDriver",
+      "object": "mimo_driver:MimoDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2262,7 +2262,7 @@
       "installed": null,
       "loads": true,
       "name": "Oh My Pi",
-      "object": "hmz.harnessdrivers.builtin.omp.omp_driver:OmpDriver",
+      "object": "omp_driver:OmpDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2288,7 +2288,7 @@
       "installed": null,
       "loads": true,
       "name": "OpenCode",
-      "object": "hmz.harnessdrivers.builtin.opencode.opencode_driver:OpencodeDriver",
+      "object": "opencode_driver:OpencodeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2316,7 +2316,7 @@
       "installed": null,
       "loads": true,
       "name": "Pi",
-      "object": "hmz.harnessdrivers.builtin.pi.pi_driver:PiDriver",
+      "object": "pi_driver:PiDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2346,7 +2346,7 @@
       "installed": null,
       "loads": true,
       "name": "Qwen Code",
-      "object": "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver",
+      "object": "qwen_driver:QwenDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2458,7 +2458,7 @@
       "installed": null,
       "loads": true,
       "name": "Agent Client Protocol",
-      "object": "hmz.harnessdrivers.builtin.acp.acp_driver:AcpDriver",
+      "object": "acp_driver:AcpDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2484,7 +2484,7 @@
       "installed": null,
       "loads": true,
       "name": "Antigravity",
-      "object": "hmz.harnessdrivers.builtin.agy.agy_driver:AgyDriver",
+      "object": "agy_driver:AgyDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2521,7 +2521,7 @@
       "installed": null,
       "loads": true,
       "name": "Claude Code",
-      "object": "hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver",
+      "object": "claude_driver:ClaudeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2554,7 +2554,7 @@
       "installed": null,
       "loads": true,
       "name": "Codex",
-      "object": "hmz.harnessdrivers.builtin.codex.codex_driver:CodexDriver",
+      "object": "codex_driver:CodexDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2583,7 +2583,7 @@
       "installed": null,
       "loads": true,
       "name": "Cursor CLI",
-      "object": "hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver:CursorAgentDriver",
+      "object": "cursor_agent_driver:CursorAgentDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2609,7 +2609,7 @@
       "installed": null,
       "loads": true,
       "name": "Devin CLI",
-      "object": "hmz.harnessdrivers.builtin.devin.devin_driver:DevinDriver",
+      "object": "devin_driver:DevinDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2640,7 +2640,7 @@
       "installed": null,
       "loads": true,
       "name": "DeepSeek Harness",
-      "object": "hmz.harnessdrivers.builtin.dsh.dsh_driver:DshDriver",
+      "object": "dsh_driver:DshDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2670,7 +2670,7 @@
       "installed": null,
       "loads": true,
       "name": "Grok Build",
-      "object": "hmz.harnessdrivers.builtin.grok.grok_driver:GrokDriver",
+      "object": "grok_driver:GrokDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2704,7 +2704,7 @@
       "installed": null,
       "loads": true,
       "name": "Kimi Code",
-      "object": "hmz.harnessdrivers.builtin.kimi.kimi_driver:KimiDriver",
+      "object": "kimi_driver:KimiDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2733,7 +2733,7 @@
       "installed": null,
       "loads": true,
       "name": "LiteLLM",
-      "object": "hmz.harnessdrivers.builtin.litellm.litellm_driver:LiteLLMDriver",
+      "object": "litellm_driver:LiteLLMDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2762,7 +2762,7 @@
       "installed": null,
       "loads": true,
       "name": "MiniMax Code",
-      "object": "hmz.harnessdrivers.builtin.mcode.mcode_driver:McodeDriver",
+      "object": "mcode_driver:McodeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2791,7 +2791,7 @@
       "installed": null,
       "loads": true,
       "name": "MiMo Code",
-      "object": "hmz.harnessdrivers.builtin.mimo.mimo_driver:MimoDriver",
+      "object": "mimo_driver:MimoDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2821,7 +2821,7 @@
       "installed": null,
       "loads": true,
       "name": "Oh My Pi",
-      "object": "hmz.harnessdrivers.builtin.omp.omp_driver:OmpDriver",
+      "object": "omp_driver:OmpDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2847,7 +2847,7 @@
       "installed": null,
       "loads": true,
       "name": "OpenCode",
-      "object": "hmz.harnessdrivers.builtin.opencode.opencode_driver:OpencodeDriver",
+      "object": "opencode_driver:OpencodeDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2875,7 +2875,7 @@
       "installed": null,
       "loads": true,
       "name": "Pi",
-      "object": "hmz.harnessdrivers.builtin.pi.pi_driver:PiDriver",
+      "object": "pi_driver:PiDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2905,7 +2905,7 @@
       "installed": null,
       "loads": true,
       "name": "Qwen Code",
-      "object": "hmz.harnessdrivers.builtin.qwen.qwen_driver:QwenDriver",
+      "object": "qwen_driver:QwenDriver",
       "origin": "builtin",
       "ready": true,
       "reflective": [
@@ -2951,7 +2951,7 @@
       "id": "apple-container",
       "installed": null,
       "name": "Apple container",
-      "object": "hmz.envdrivers.builtin.apple_container.apple_container_driver:AppleContainerDriver",
+      "object": "apple_container_driver:AppleContainerDriver",
       "origin": "builtin",
       "pool": "compute",
       "ready": true,
@@ -2974,7 +2974,7 @@
       "id": "docker",
       "installed": null,
       "name": "Docker",
-      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "object": "docker_driver:DockerDriver",
       "origin": "builtin",
       "pool": "accelerated",
       "ready": true,
@@ -2997,7 +2997,7 @@
       "id": "local",
       "installed": null,
       "name": "This machine",
-      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "object": "local_driver:LocalDriver",
       "origin": "builtin",
       "pool": "none",
       "ready": true,
@@ -3020,7 +3020,7 @@
       "id": "slurm",
       "installed": null,
       "name": "Slurm",
-      "object": "hmz.envdrivers.builtin.slurm.slurm_driver:SlurmDriver",
+      "object": "slurm_driver:SlurmDriver",
       "origin": "builtin",
       "pool": "accelerated",
       "ready": true,
@@ -3043,7 +3043,7 @@
       "id": "ssh",
       "installed": null,
       "name": "SSH",
-      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "object": "ssh_driver:SSHDriver",
       "origin": "builtin",
       "pool": "accelerated",
       "ready": true,
@@ -3066,7 +3066,7 @@
       "id": "swarm",
       "installed": null,
       "name": "Docker swarm",
-      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "object": "swarm_driver:SwarmDriver",
       "origin": "builtin",
       "pool": "accelerated",
       "ready": true,
@@ -3103,7 +3103,7 @@
       "id": "apple-container",
       "installed": null,
       "name": "Apple container",
-      "object": "hmz.envdrivers.builtin.apple_container.apple_container_driver:AppleContainerDriver",
+      "object": "apple_container_driver:AppleContainerDriver",
       "origin": "builtin",
       "pool": "compute",
       "ready": true,
@@ -3126,7 +3126,7 @@
       "id": "docker",
       "installed": null,
       "name": "Docker",
-      "object": "hmz.envdrivers.builtin.docker.docker_driver:DockerDriver",
+      "object": "docker_driver:DockerDriver",
       "origin": "builtin",
       "pool": "accelerated",
       "ready": true,
@@ -3149,7 +3149,7 @@
       "id": "local",
       "installed": null,
       "name": "This machine",
-      "object": "hmz.envdrivers.builtin.local.local_driver:LocalDriver",
+      "object": "local_driver:LocalDriver",
       "origin": "builtin",
       "pool": "none",
       "ready": true,
@@ -3172,7 +3172,7 @@
       "id": "slurm",
       "installed": null,
       "name": "Slurm",
-      "object": "hmz.envdrivers.builtin.slurm.slurm_driver:SlurmDriver",
+      "object": "slurm_driver:SlurmDriver",
       "origin": "builtin",
       "pool": "accelerated",
       "ready": true,
@@ -3195,7 +3195,7 @@
       "id": "ssh",
       "installed": null,
       "name": "SSH",
-      "object": "hmz.envdrivers.builtin.ssh.ssh_driver:SSHDriver",
+      "object": "ssh_driver:SSHDriver",
       "origin": "builtin",
       "pool": "accelerated",
       "ready": true,
@@ -3218,7 +3218,7 @@
       "id": "swarm",
       "installed": null,
       "name": "Docker swarm",
-      "object": "hmz.envdrivers.builtin.swarm.swarm_driver:SwarmDriver",
+      "object": "swarm_driver:SwarmDriver",
       "origin": "builtin",
       "pool": "accelerated",
       "ready": true,

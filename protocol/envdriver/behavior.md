@@ -420,4 +420,4 @@ The env drivers of Humanize's own SHALL start through their own shell scripts, o
 - **Category:** `security`
 - **Verification:** `contract`
 
-The driver host SHALL leave compiled Python modules only beside the modules of Humanize, of the standard library and of the packages of the Python it runs on, and none beside a driver from elsewhere, what such a driver depends on, or a flow.
+The driver host SHALL leave compiled Python modules only beside the modules of Humanize, of the standard library and of the packages of the Python it runs on, and none beside a driver, what a driver depends on, or a flow.

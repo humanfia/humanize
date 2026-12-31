@@ -274,7 +274,7 @@ WHEN `hmz-daemon` is invoked, the executable SHALL take the commands and options
 
 ### Requirement: REQ-DAEMON-016 Out-of-process driver execution
 
-WHEN the daemon uses an env driver or a harness driver, the daemon SHALL reach it through a child process speaking `protocol/envdriver/openrpc.json` or `protocol/harnessdriver/openrpc.json`, which is the `[exec].command` of a format 1 package and the `hmz-drivers` Python host for a format 0 or built-in package.
+WHEN the daemon uses an env driver or a harness driver, the daemon SHALL reach it through a child process speaking `protocol/envdriver/openrpc.json` or `protocol/harnessdriver/openrpc.json`, which is the `[exec].command` of a format 1 package and Humanize's Python driver host for a format 0 package, Humanize's own drivers among them.
 
 #### Scenario: Using a format 0 driver
 - **GIVEN** an installed driver whose `hmz.toml` says `format = "0"` and names a `[driver] object`
@@ -329,6 +329,16 @@ WHEN the daemon uses an env driver or a harness driver, the daemon SHALL reach i
 - **WHEN** its epic is stopped
 - **THEN** the call is cancelled, and a sandbox it had opened already is closed
 
+#### Scenario: Listing Humanize's own drivers
+- **GIVEN** the drivers of the daemon's release fetched
+- **WHEN** a client calls `envdrivers.list` and `harnessdrivers.list`
+- **THEN** each of them is listed once, by the call of its type, with `origin` `builtin`, and the other call has it neither listed nor `skipped`
+
+#### Scenario: One of the user's by the same id
+- **GIVEN** an installed harness driver of the user's with the id `claude`
+- **WHEN** a client calls `harnessdrivers.get` with `claude`
+- **THEN** the user's is answered, and Humanize's own is among `shadowed`
+
 ### Requirement: REQ-DAEMON-017 Flow worker environment provisioning
 
 WHEN the daemon starts the worker of a format 0 flow, the daemon SHALL run it in a Python virtual environment kept on the worker's machine under `~/.cache/hmz/flow-workers/<digest>/`, holding `hmz-flowrt` of the daemon's release and what the `dependencies` of the flow's `hmz.toml` name, where `<digest>` is derived from the Python version, that release and those `dependencies`.
@@ -358,38 +368,42 @@ WHEN the daemon starts the worker of a format 0 flow, the daemon SHALL run it in
 - **WHEN** the epic starts
 - **THEN** the start is aborted with a structured error saying why, no worker is left running, and the incomplete environment is not taken for a complete one later
 
-### Requirement: REQ-DAEMON-018 Python interpreter for flows and drivers
+### Requirement: REQ-DAEMON-018 Python environment for driver hosts
 
-The daemon SHALL run every Python flow worker and driver host of this machine on the interpreter `HMZ_PYTHON` names, where it is unset on the one `HMZ_PYTHON_FOUND` names or, where both are, on the first having `hmz-flowrt` and `hmz-drivers` installed out of the one beside the `hmz-daemon` executable and the one beside the `hmz` found on `PATH`, symbolic links followed.
+The daemon SHALL run every driver host of a format 0 driver in a Python virtual environment it keeps under `${XDG_DATA_HOME}/hmz/python/<digest>/`, holding what the lock file of its release's drivers names, on a base Python of version 3.13 or later: the one `HMZ_PYTHON` names or, where it is unset, the one `uv` answers or, where there is no `uv`, the first `python3` on `PATH`.
 
-#### Scenario: Installed as a uv tool
-- **GIVEN** `HMZ_PYTHON` and `HMZ_PYTHON_FOUND` unset and an `hmz` on `PATH` that is a link into the environment `hmz` is installed in
-- **WHEN** a built-in driver is used
-- **THEN** its host runs on the interpreter of that environment
+#### Scenario: A machine with uv alone
+- **GIVEN** `uv` on `PATH`, no Python of 3.13 or later, and `HMZ_PYTHON` unset
+- **WHEN** a driver of format 0 is used
+- **THEN** `uv` fetches a Python, the environment is made on it, and the driver's host runs in it
 
-#### Scenario: Named by whoever starts the daemon
-- **GIVEN** `HMZ_PYTHON` names an interpreter with both packages
-- **WHEN** the daemon starts a runner
-- **THEN** that runner's flow workers and driver hosts run on it
+#### Scenario: A machine without uv
+- **GIVEN** no `uv`, and a `python3` of 3.13 on `PATH`
+- **WHEN** a driver of format 0 is used
+- **THEN** the environment is made with `python3 -m venv` and its `pip`, and the driver's host runs in it
 
-#### Scenario: Named by the client that starts the daemon
-- **GIVEN** `HMZ_PYTHON` unset and `HMZ_PYTHON_FOUND` naming an interpreter with both packages
-- **WHEN** the daemon starts a runner
-- **THEN** that runner's flow workers and driver hosts run on it
+#### Scenario: Named by the user
+- **GIVEN** `HMZ_PYTHON` naming a Python of 3.13 that has none of Humanize's packages
+- **WHEN** a driver of format 0 is used
+- **THEN** its host runs in an environment made on that Python, and nothing is installed into that Python itself
 
-#### Scenario: Named by the user as well
-- **GIVEN** `HMZ_PYTHON` and `HMZ_PYTHON_FOUND` naming two interpreters, each with both packages
-- **WHEN** the daemon starts a runner
-- **THEN** that runner's flow workers and driver hosts run on the one `HMZ_PYTHON` names
+#### Scenario: Made already
+- **GIVEN** a complete environment of the same digest
+- **WHEN** a daemon starts and a driver is used
+- **THEN** nothing is installed
 
-#### Scenario: No usable interpreter
-- **GIVEN** no interpreter with both packages is found
+#### Scenario: Two at once
+- **WHEN** a daemon and a runner make the environment at the same time
+- **THEN** both use one complete environment
+
+#### Scenario: No usable Python
+- **GIVEN** no `uv`, and no Python of 3.13 or later
 - **WHEN** a client completes `session.hello` and calls `machines.drivers`
-- **THEN** both are answered, each format 0 or built-in driver with `schema` null and an `error` saying which interpreters were tried
+- **THEN** both are answered, each format 0 driver with `schema` null and an `error` saying which Pythons were tried
 - **AND** `machines.discover` for one of them is refused `503`
 
 #### Scenario: A driver for another Python
-- **GIVEN** a format 0 driver whose `requires-python` excludes the interpreter found
+- **GIVEN** a format 0 driver whose `requires-python` excludes that environment's Python
 - **WHEN** a client calls `envdrivers.list`
 - **THEN** it is among `skipped` with why
 
@@ -1309,19 +1323,14 @@ WHILE another daemon of this machine holds `daemon.lock` and takes no connection
 - **WHEN** `hmz-daemon run` starts
 - **THEN** it writes the pid of that process to standard error and exits with status `1` once the time is over
 
-### Requirement: REQ-DAEMON-057 Python filled in kept from what runs under the daemon
+### Requirement: REQ-DAEMON-057 Python named by the user alone
 
-The daemon SHALL start no process with an `HMZ_PYTHON` that neither whoever started the daemon nor the user's login shell set, and none but its runners with `HMZ_PYTHON_FOUND`.
+The daemon SHALL start no process with an `HMZ_PYTHON` that neither whoever started the daemon nor the user's login shell set.
 
 #### Scenario: A coding agent, no Python named by the user
-- **GIVEN** a daemon started with `HMZ_PYTHON_FOUND` set and `HMZ_PYTHON` unset
+- **GIVEN** a daemon started with `HMZ_PYTHON` unset
 - **WHEN** a turn starts a coding agent's CLI
-- **THEN** its environment holds neither variable
-
-#### Scenario: A Python the daemon found itself
-- **GIVEN** a daemon started with neither variable set, and an `hmz` on `PATH` whose Python has both packages
-- **WHEN** a turn starts a coding agent's CLI
-- **THEN** its environment holds neither variable
+- **THEN** its environment holds no `HMZ_PYTHON`, and its `PATH` names no directory of the daemon's Python environment
 
 #### Scenario: A Python named by the user
 - **GIVEN** a daemon started with `HMZ_PYTHON` set
@@ -1329,9 +1338,9 @@ The daemon SHALL start no process with an `HMZ_PYTHON` that neither whoever star
 - **THEN** its environment holds `HMZ_PYTHON` as the daemon was started with it
 
 #### Scenario: What a user runs beside the agent
-- **GIVEN** a daemon started with `HMZ_PYTHON_FOUND` set and `HMZ_PYTHON` unset
+- **GIVEN** a daemon started with `HMZ_PYTHON` unset
 - **WHEN** a client opens a terminal on this machine, or runs a `!` command in a chat
-- **THEN** the environment of that program holds neither variable
+- **THEN** the environment of that program holds no `HMZ_PYTHON`
 
 ### Requirement: REQ-DAEMON-067 Users of a directory service
 
@@ -1653,9 +1662,9 @@ WHEN `hmz-daemon service install` is run, `hmz-daemon` SHALL write, enable and s
 - **THEN** `hmz-daemon.service` is enabled and active, its daemon keeps its data in `/srv/data/hmz`, and `hmz-daemon service: installed <path>` is written to standard output
 
 #### Scenario: Another service is there
-- **GIVEN** an active service that runs `hmz serve`, with an epic going
+- **GIVEN** an active service, installed by an `hmz-daemon` in another place, with an epic going
 - **WHEN** `hmz-daemon service install` is run
-- **THEN** the service runs `hmz-daemon serve`, and that epic goes on
+- **THEN** the service runs `serve` of the program that was run, and that epic goes on
 
 #### Scenario: A location that cannot be written down
 - **GIVEN** a control character in `XDG_DATA_HOME`, on Linux
@@ -1680,6 +1689,144 @@ WHEN `hmz-daemon service uninstall` is run, `hmz-daemon` SHALL stop, disable and
 - **GIVEN** no login service
 - **WHEN** `hmz-daemon service uninstall` is run
 - **THEN** it says so on standard error and exits with status `1`
+
+### Requirement: REQ-DAEMON-085 Humanize's own drivers fetched
+
+WHEN the daemon starts, and when a call needs a driver of Humanize's own, the daemon SHALL fetch `packages/hmz-drivers/` of `https://github.com/humanfia/humanize` at the tag `v<version>` of its own version into `${XDG_DATA_HOME}/hmz/drivers/<version>/`, where that directory is not there, and put it in place by one rename.
+
+#### Scenario: The first start
+- **GIVEN** a released daemon and no `drivers/` directory
+- **WHEN** it starts
+- **THEN** it answers `session.hello` without waiting, and `drivers/<version>/claude/hmz.toml` is there once the fetch is over
+
+#### Scenario: A call while it is fetched
+- **GIVEN** a fetch under way
+- **WHEN** a client calls `harnessdrivers.list`
+- **THEN** it is answered once the fetch is over, with Humanize's own drivers
+
+#### Scenario: Fetched already
+- **GIVEN** `drivers/<version>/` in place
+- **WHEN** the daemon starts
+- **THEN** nothing is asked of `github.com` for it
+
+#### Scenario: Two at once
+- **WHEN** two processes of one release fetch at the same time
+- **THEN** both find one complete directory, and nothing half fetched is left
+
+#### Scenario: Killed half way
+- **GIVEN** a daemon killed during a fetch
+- **WHEN** the next one starts
+- **THEN** it takes nothing half fetched for complete, and fetches again
+
+#### Scenario: No sign-in handed on
+- **GIVEN** a daemon with `GIT_ASKPASS` and `GH_TOKEN` in its environment
+- **WHEN** it starts `git` for this fetch
+- **THEN** that `git` has neither
+
+### Requirement: REQ-DAEMON-086 Drivers that are not the release's
+
+IF the names, modes and bytes of the files fetched do not have the SHA-256 that the daemon was built with, THEN the daemon SHALL put none of them in place and run none of them.
+
+#### Scenario: A tag that was moved
+- **GIVEN** a tag `v<version>` that names another tree than the one released
+- **WHEN** a call needs a driver of Humanize's own
+- **THEN** it is refused with a message that says the drivers fetched are not those of the release, and `drivers/<version>/` is not there
+
+### Requirement: REQ-DAEMON-087 Drivers fetched without git
+
+IF there is no `git` or it cannot fetch the drivers, THEN the daemon SHALL download `https://codeload.github.com/humanfia/humanize/tar.gz/refs/tags/v<version>` and take `packages/hmz-drivers/` out of it.
+
+#### Scenario: A machine without git
+- **GIVEN** no `git` on `PATH`
+- **WHEN** a call needs a driver of Humanize's own
+- **THEN** the drivers are in place, checked as REQ-DAEMON-086 says, and nothing else of the archive is kept
+
+### Requirement: REQ-DAEMON-088 Drivers that cannot be fetched
+
+IF Humanize's own drivers cannot be fetched, THEN the daemon SHALL go on serving and refuse only what needs one of them or Humanize's Python driver host, saying why.
+
+#### Scenario: No network
+- **GIVEN** no `drivers/<version>/` and no network
+- **WHEN** a client calls `machines.drivers`
+- **THEN** it is answered with each of Humanize's own env drivers but `local`, `schema` null and why in `error`
+- **AND** `machines.discover` for one of them is refused `503`
+
+#### Scenario: A format 1 driver
+- **GIVEN** the same machine and an installed format 1 harness driver
+- **WHEN** a client calls `harnessdrivers.list`
+- **THEN** that driver has `loads` true
+
+#### Scenario: The network is back
+- **GIVEN** a fetch that failed more than 10 seconds ago
+- **WHEN** a call needs a driver of Humanize's own
+- **THEN** it is fetched again
+
+### Requirement: REQ-DAEMON-089 Drivers of a checkout
+
+WHERE the version of the daemon is `0.0.0`, the daemon SHALL use `packages/hmz-drivers/` of the checkout its program lies in the `target` of, unless another user than its own and root may write there, or, where there is none, of the checkout it was built in, and fetch no drivers.
+
+#### Scenario: A driver edited in the checkout
+- **GIVEN** a daemon built in a checkout
+- **WHEN** the manifest of a driver there is changed and a client calls `harnessdrivers.get` for it
+- **THEN** the answer has the change, and nothing was asked of `github.com` for it
+
+#### Scenario: A program in the `target` of another checkout
+- **GIVEN** a program built in checkout A that lies in `target/debug/` of checkout B
+- **WHEN** `hmz-daemon fetch` of that program is run, with `HMZ_PYTHON` naming the Python of B's environment
+- **THEN** it writes `packages/hmz-drivers` of B and exits with status `0`
+
+#### Scenario: A program in the `target` of none
+- **GIVEN** a program built in checkout A that lies in a directory outside the `target` of every checkout
+- **WHEN** `hmz-daemon fetch` of that program is run, with `HMZ_PYTHON` naming the Python of A's environment
+- **THEN** it writes `packages/hmz-drivers` of A and exits with status `0`
+
+#### Scenario: A checkout another user may write in
+- **GIVEN** a program built in checkout A that lies in `target/debug/` of checkout B, whose `packages/hmz-drivers` every user may write in
+- **WHEN** `hmz-daemon fetch` of that program is run, with `HMZ_PYTHON` naming the Python of A's environment
+- **THEN** it writes `packages/hmz-drivers` of A and exits with status `0`
+
+### Requirement: REQ-DAEMON-090 Drivers of earlier releases
+
+WHEN the daemon has put the drivers of its release in place, the daemon SHALL remove those of every other release but the one fetched last before it and those that a running daemon or runner of that release uses.
+
+#### Scenario: The third release
+- **GIVEN** the drivers of releases A and B, fetched in that order, and no runner of A
+- **WHEN** those of C are fetched
+- **THEN** those of B and C are there and those of A are not
+
+#### Scenario: A runner of an earlier release
+- **GIVEN** the same, and a runner of A with an epic going
+- **WHEN** those of C are fetched
+- **THEN** those of A are there as well
+
+### Requirement: REQ-DAEMON-091 Fetching on demand
+
+WHEN `hmz-daemon fetch` is run, `hmz-daemon` SHALL bring Humanize's own drivers, the Python environment of REQ-DAEMON-018 and that of a flow without `dependencies` where they are not there, and write the directory of the drivers to standard output.
+
+#### Scenario: Before the network is gone
+- **GIVEN** `hmz-daemon fetch` exited with status `0`
+- **WHEN** the machine has no network and a client calls `machines.drivers`
+- **THEN** each of Humanize's own env drivers without dependencies has a `schema`
+- **AND** an epic of a format 0 flow without `dependencies` starts on this machine
+
+#### Scenario: It fails
+- **GIVEN** no network and no `drivers/<version>/`
+- **WHEN** `hmz-daemon fetch` is run
+- **THEN** it says why on standard error and exits with status `1`
+
+#### Scenario: In a checkout
+- **GIVEN** a daemon built in a checkout, and `HMZ_PYTHON` naming the Python of the checkout's environment
+- **WHEN** `hmz-daemon fetch` is run
+- **THEN** it writes the checkout's `packages/hmz-drivers` and exits with status `0`
+
+### Requirement: REQ-DAEMON-092 Python environments of earlier releases
+
+WHEN the daemon has removed drivers as REQ-DAEMON-090 says, the daemon SHALL remove every environment under `${XDG_DATA_HOME}/hmz/python/` that was made from the lock file of no drivers left there.
+
+#### Scenario: An environment two releases share
+- **GIVEN** releases A, B and C, of which A and C have the same lock file
+- **WHEN** the drivers of A are removed as those of C are fetched
+- **THEN** the environment that A and C share is there
 
 ### Requirement: REQ-DAEMON-093 A Python of the user's for flows
 
@@ -1723,6 +1870,67 @@ WHEN the daemon installs the `dependencies` of a flow, the daemon SHALL start th
 - **WHEN** an epic of it starts
 - **THEN** the start is aborted saying why, and that server got no token
 
+### Requirement: REQ-DAEMON-098 Programs of a harness driver started by the daemon
+
+WHEN a harness driver calls `process.start` or `process.run`, the daemon SHALL start that program through the coganchor controller, where the session it names is placed or, where it names none, on this machine.
+
+#### Scenario: A turn on this machine
+- **GIVEN** a session placed on this machine, and an epic started with `profile_environment` true
+- **WHEN** its driver asks for the CLI and the CLI runs a program that lasts a second
+- **THEN** the CLI runs in the session's working directory, and the epic's profile names that program
+
+#### Scenario: Asking for models
+- **GIVEN** no session
+- **WHEN** a driver answers `models.list` by running its CLI
+- **THEN** the CLI runs on this machine under the account the call named
+
+#### Scenario: A program that is missing
+- **WHEN** a driver asks for a program that is not there
+- **THEN** its call is refused `HarnessNotInstalled` naming the program
+
+#### Scenario: A driver that dials coganchor itself
+- **GIVEN** a format 1 harness driver written for protocol 1.1.0
+- **WHEN** a session is opened on it
+- **THEN** its `placement.anchor` is given as before, and its turns run
+
+### Requirement: REQ-DAEMON-099 Permission of a session held by the daemon
+
+WHEN it starts a program a harness driver asked for in a session, the daemon SHALL hold it to the session's permission, widened by nothing but the state directories, programs and hosts the harness's profile names, the files of the session's account, the skills and tools the session was opened with, the directory of the run's sessions, the home of the call, and what `needs` of the call names within REQ-HRNDRV-052.
+
+#### Scenario: A write outside the workspace
+- **GIVEN** a session whose permission is `workspace-write`
+- **WHEN** its CLI writes a file in the user's home outside its own state
+- **THEN** the write fails
+
+#### Scenario: A sign-in refreshed in a turn
+- **GIVEN** a session under an account whose token the CLI refreshes
+- **WHEN** the turn ends
+- **THEN** the account holds the new token
+
+#### Scenario: Nothing can hold it
+- **GIVEN** a machine on which no fence can be put up
+- **WHEN** a driver asks for the CLI of a session held to a permission there
+- **THEN** its call is refused `HarnessSandboxed` saying why, and nothing was started
+
+#### Scenario: Held by the CLI's own sandbox
+- **GIVEN** a harness that the setting `sandbox.native` names, and a permission that its own sandbox holds
+- **WHEN** its CLI is started
+- **THEN** the epic's record names the holder `native`
+
+### Requirement: REQ-DAEMON-100 Machine of a CLI recorded
+
+WHERE a session's work is on another machine and no `harness_env` was given, the daemon SHALL decide by REQ-FLOW-004 and REQ-HRNDRV-049 on which machine its CLI runs before it starts the first program of that session, and write in the epic's record whether that is the machine of the work or this one.
+
+#### Scenario: The CLI is installed on the machine of the work
+- **GIVEN** a session placed so on a machine where its CLI is installed and can be fenced
+- **WHEN** its first turn names the conversation
+- **THEN** the session's `harness` in the record is `env`
+
+#### Scenario: The CLI is only here
+- **GIVEN** a session placed so on a machine without its CLI
+- **WHEN** its first turn names the conversation
+- **THEN** the session's `harness` in the record is `local`
+
 ### Requirement: REQ-DAEMON-101 Project settings that would act elsewhere
 
 IF the CLI of a session is to run on another machine than its work, and a file of the project sets what the `launchers` of the harness's profile name, THEN the daemon SHALL start nothing and refuse the session, naming each such file and setting.
@@ -1731,6 +1939,34 @@ IF the CLI of a session is to run on another machine than its work, and a file o
 - **GIVEN** a project on another machine whose settings give the CLI a hook, and that CLI installed on this machine alone
 - **WHEN** a session is opened on it
 - **THEN** it is refused `UnsupportedOperation` naming that file and `hooks`, and the hook ran nowhere
+
+### Requirement: REQ-DAEMON-102 Account of a CLI set by the daemon
+
+WHEN it starts a program under an account, the daemon SHALL give it the variables of that account, and out of its own environment none of the other variables that the ways in of that harness name.
+
+#### Scenario: Another key in the daemon's environment
+- **GIVEN** a daemon with `ANTHROPIC_API_KEY` set, and an account of `claude` that signs in by a token
+- **WHEN** a turn runs under that account
+- **THEN** the environment of its CLI has that token and no `ANTHROPIC_API_KEY`
+
+#### Scenario: No account
+- **GIVEN** the same daemon and an agent on no account
+- **WHEN** a turn runs
+- **THEN** the environment of its CLI has `ANTHROPIC_API_KEY` as the daemon has it
+
+### Requirement: REQ-DAEMON-103 Home of an agent's CLI
+
+WHEN a harness driver calls `home.open`, the daemon SHALL have a home made for that agent's CLI alone, laid over the harness's real home, and remove it once `home.close` is called or its session or the driver process has ended.
+
+#### Scenario: A file written for the CLI
+- **GIVEN** a home opened for a session, and a file written into it by `home.write`
+- **WHEN** the CLI is started with that home
+- **THEN** the CLI reads that file, and the harness's real home has no such file
+
+#### Scenario: The driver dies
+- **GIVEN** a driver process with an open home
+- **WHEN** it is killed
+- **THEN** that home is removed, and the real home is as it was
 
 ### Requirement: REQ-DAEMON-104 Callbacks of a CLI
 
@@ -1769,6 +2005,15 @@ WHILE the CLI of a session runs on another machine than this, the daemon SHALL c
 - **GIVEN** a machine that cannot be reached any more
 - **WHEN** the daemon copies
 - **THEN** the epic's `host.log` says so once, and no turn fails for it
+
+### Requirement: REQ-DAEMON-106 Packages that are not the lock file's
+
+WHEN it makes the environment of REQ-DAEMON-018, the daemon SHALL install only archives whose SHA-256 is one the lock file states for that package, whether `uv` or `pip` installs them, and build none from source.
+
+#### Scenario: An index with another archive
+- **GIVEN** an index that serves another archive for a locked version
+- **WHEN** the environment is made
+- **THEN** making it fails naming that package, and no environment of that digest is there
 
 ### Requirement: REQ-DAEMON-134 Snapshots of a line
 

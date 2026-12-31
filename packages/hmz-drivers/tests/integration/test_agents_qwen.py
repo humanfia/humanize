@@ -21,7 +21,7 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.agents.hooks import UNTABLED, Moment
 from hmz.coganchor.machines import AnchoredConfig
-from hmz.harnessdrivers.builtin.qwen.qwen_driver.qwen_agent import (
+from qwen_driver.qwen_agent import (
     QwenCodeAgent,
     QwenCodeAgentConfig,
 )

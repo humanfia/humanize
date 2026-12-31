@@ -11,8 +11,10 @@ use serde_json::{Value, json};
 
 use common::flows::{self, hears, leaves, offered, tasked, waits};
 use common::processes::{children, runs};
-use common::pythons::{as_this_one, installed, python, ran, script, works};
-use common::{IsolatedEnv, RpcClient, listener};
+use common::pythons::{
+    as_this_one, checked_out, installed, python, ran, script, started_as, works,
+};
+use common::{IsolatedEnv, RpcClient, built, listener};
 
 /// Where an epic is kept, by its name.
 fn kept(env: &IsolatedEnv, name: &str) -> PathBuf {
@@ -91,7 +93,7 @@ fn why_an_epic_failed_is_in_its_log() {
     let env = IsolatedEnv::new();
     // What one kind of machine takes to be brought up.
     let python = concat!(env!("CARGO_MANIFEST_DIR"), "/../../.venv/bin/python");
-    let mut command = env.cmd();
+    let mut command = started_as(built().as_ref(), &env.cmd());
     command.env("HMZ_PYTHON", python);
     let _daemon = env.spawns(command);
     let mut client = RpcClient::connect(&env.sock());
@@ -1321,7 +1323,8 @@ fn a_runner_asks_for_python_as_it_comes_up() {
     let env = IsolatedEnv::new();
     let (python, asked) = (env.tmp.path().join("python3"), env.tmp.path().join("asked"));
     script(&python, &format!("{}\nexit 1", notes("python", &asked)));
-    let mut command = env.cmd();
+    let checkout = env.tmp.path().join("checkout");
+    let (mut command, _) = checked_out(&checkout, &env.cmd());
     command.env("HMZ_PYTHON", &python);
     let daemon = env.spawns(command);
     let mut client = RpcClient::connect(&env.sock());

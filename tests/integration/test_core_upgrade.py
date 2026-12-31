@@ -153,15 +153,18 @@ def _ours(into: Path, version: str) -> None:
                 needs.append(f"{one}{pin}{marker}")
             elif marker:  # Of others, which only the name of the extra is wanted of.
                 needs.append(f"hmz-flowrt=={version}{marker}")
+        held = at.parent / ("_kit" if project["name"] == "hmz-drivers" else "src")
+        parts = [
+            one.name
+            for one in sorted((held / "hmz").glob("*"))
+            if one.name != "__pycache__"
+        ]
+        assert parts, f"{held} has nothing of {project['name']}"
         _wheel(
             into,
             project["name"],
             version,
-            [
-                one.name
-                for one in sorted((at.parent / "src/hmz").glob("*"))
-                if one.name != "__pycache__"
-            ],
+            parts,
             needs,
             project.get("scripts", {}).get("hmz", ""),
         )
