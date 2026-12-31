@@ -57,7 +57,7 @@ pub use going::{
     Alone, Liveness, Unsettled, alone, going, liveness, note, settled, settles, still_held,
 };
 pub use json::{DEEPEST, loads, text, why_not};
-pub use lineage::{ACCOUNTING, certified, first, line, outlay, predecessor};
+pub use lineage::{ACCOUNTING, certified, first, line, origin, outlay, predecessor};
 pub use listing::{
     ENDINGS, RUNNING, UNFINISHED, attempted, chats, chatted, ending, epics, every, find_chat,
     folded, found, looked_up, newest, resumed,

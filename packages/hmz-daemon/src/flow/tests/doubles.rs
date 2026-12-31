@@ -180,6 +180,7 @@ impl Dir {
         if let Some(waits) = waits {
             waits.cancelled().await;
         }
+        let id = &id.replace('/', "-");
         let key = format!("{kind} {id}");
         let mut made = lock(&self.shared.made);
         let one = made.entry(key).or_insert_with(|| {
@@ -194,6 +195,7 @@ impl Dir {
         if let Some(holds) = holds {
             holds.cancelled().await;
         }
+        let id = &id.replace('/', "-");
         lock(&self.shared.made).remove(&format!("{kind} {id}"));
         self.says("destroyed", &format!("{kind} {id}"));
         Ok(())

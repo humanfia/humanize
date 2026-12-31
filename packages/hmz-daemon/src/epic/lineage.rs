@@ -126,6 +126,22 @@ pub fn line(epic: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
+/// The name of the first epic of the line one is of: the oldest that is named by those going on
+/// from it, be it that it is no longer there or cannot be read.
+pub fn origin(epic: &Path) -> String {
+    let mut known = vec![name_of(epic)];
+    let mut at = epic.to_owned();
+    while let Ok(Some(began)) = first(&at) {
+        let before = picked_up(&began);
+        if before.is_empty() || known.iter().any(|one| one == before) {
+            break;
+        }
+        at.set_file_name(before);
+        known.push(before.to_owned());
+    }
+    known.pop().unwrap_or_default()
+}
+
 /// The `began` of every epic kept beside one, it among them, of the workspace it ran in, by name.
 /// One that cannot be read is left out.
 fn beside(epic: &Path) -> HashMap<String, Event> {
