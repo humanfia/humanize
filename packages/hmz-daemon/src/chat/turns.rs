@@ -116,6 +116,7 @@ impl Chat {
         driver: &Arc<dyn AgentDriver>,
         kept: Option<Kept>,
         permission: &str,
+        regain: bool,
     ) -> Result<Arc<dyn AgentSession>, Failure> {
         let gone = || Failure::new("SessionError", "This chat has ended.");
         let (local, record, told) = {
@@ -150,7 +151,12 @@ impl Chat {
             watch: told,
             record,
         };
-        let mut opened = Opened(Some(driver.open(opening).await?));
+        let session = if regain {
+            driver.reopen(opening).await?
+        } else {
+            driver.open(opening).await?
+        };
+        let mut opened = Opened(Some(session));
         let session = opened.0.clone().expect("just opened");
         let natives = session.natives().await;
         opened.0 = None;
@@ -169,16 +175,21 @@ impl Chat {
         kept: Option<Kept>,
         says: String,
         permission: &str,
+        regain: bool,
     ) -> Result<Conversation, Failure> {
         let driver = lock(&self.state).driver.clone();
         let driver = driver.ok_or_else(|| Failure::new("SessionError", "This chat has ended."))?;
         let carries = kept.is_some();
-        let (session, says, carries) = match self.opens(&driver, kept, permission).await {
+        let (session, says, carries) = match self.opens(&driver, kept, permission, regain).await {
             Ok(session) => (session, says, carries),
             Err(why) if !carries => return Err(why),
             Err(why) => {
                 let says = ahead(&says, &restarted(&why.message));
-                (self.opens(&driver, None, permission).await?, says, false)
+                (
+                    self.opens(&driver, None, permission, false).await?,
+                    says,
+                    false,
+                )
             }
         };
         Ok(Conversation {
@@ -191,7 +202,9 @@ impl Chat {
     /// Opens a new conversation in place of one that could not be carried on.
     pub(super) async fn goes_anew(&self) -> Result<Arc<dyn AgentSession>, Failure> {
         let permission = lock(&self.state).permission.clone();
-        let opened = self.carries_on(None, String::new(), &permission).await;
+        let opened = self
+            .carries_on(None, String::new(), &permission, false)
+            .await;
         Ok(opened?.session)
     }
 
@@ -204,7 +217,8 @@ impl Chat {
     ) -> Result<Conversation, Failure> {
         let (kept, why) = self.kept(record);
         let permission = lock(&self.state).permission.clone();
-        self.carries_on(kept, ahead(says, &why), &permission).await
+        self.carries_on(kept, ahead(says, &why), &permission, false)
+            .await
     }
 
     pub(super) fn kept(&self, record: &Arc<dyn Record>) -> (Option<Kept>, String) {
@@ -347,7 +361,21 @@ impl Chat {
                 if again {
                     self.drives_wanted().await?;
                 }
-                self.carries_on(kept.clone(), why.clone(), &permission)
+                // Only the original local chat owns this session. Moves, changes of
+                // agent or permission and copies from other records still need a fork.
+                let regain = role.is_none()
+                    && before.as_ref().is_some_and(|had| {
+                        let state = lock(&self.state);
+                        had.env.is_empty()
+                            && state.env.is_empty()
+                            && super::keeping::recorded(had) == permission
+                            && had.agents.last() == Some(&state.agent)
+                            && kept.as_ref().is_some_and(|one| {
+                                record.path().join(SESSIONS).join(&one.harness)
+                                    == std::path::Path::new(&one.at)
+                            })
+                    });
+                self.carries_on(kept.clone(), why.clone(), &permission, regain)
                     .await
             };
             let (opened, says) = match self.unless_stopped(opens).await {

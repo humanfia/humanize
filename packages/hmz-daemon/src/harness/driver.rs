@@ -203,7 +203,31 @@ impl AgentDriver for Driver {
         })
     }
 
-    async fn open(&self, mut opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
+    async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
+        self.starts_session(opening, false).await
+    }
+
+    async fn reopen(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
+        // Codex validates fork sources against the current temporary home.
+        // Its own persisted thread can be resumed directly.
+        let regain = !self.who.own.forks() || self.who.own.harness == "codex";
+        self.starts_session(opening, regain).await
+    }
+
+    async fn close(&self) {
+        let open = lock(&self.open).take().unwrap_or_default();
+        for one in open.iter().filter_map(Weak::upgrade) {
+            one.close().await;
+        }
+    }
+}
+
+impl Driver {
+    async fn starts_session(
+        &self,
+        mut opening: Opening,
+        regain: bool,
+    ) -> Result<Arc<dyn AgentSession>, Failure> {
         let own = &self.who.own;
         let harness = own.id();
         let closed = || session_error("the agent's driver is closed");
@@ -224,8 +248,8 @@ impl AgentDriver for Driver {
                 let why = format!("{harness} cannot carry on a conversation {other} kept");
                 return Err(unserved(why));
             }
-            // What it goes on with is a copy: whoever kept the first may go on with it too.
-            if !own.forks() {
+            // Only a closed chat can give us its own conversation exclusively.
+            if !regain && !own.forks() {
                 return Err(unserved(format!("{harness} cannot fork a session")));
             }
             // As its driver is told of the agent itself.
@@ -250,7 +274,11 @@ impl AgentDriver for Driver {
         };
         let there = super::kept(&opening.sessions).map(|one| one.join(&own.harness));
         let watch = opening.watch.clone();
+        let original = regain.then(|| opening.carry_on.take()).flatten();
         let talk = Talk::new(self.who.clone(), opening, of);
+        if let Some(kept) = original {
+            talk.current().restore(kept.id);
+        }
         talk.current().opens().await?;
         let held = lock(&self.open).as_mut().map(|open| {
             open.retain(|one| one.strong_count() > 0);
@@ -287,12 +315,5 @@ impl AgentDriver for Driver {
         let session: Arc<dyn AgentSession> = talk;
         watch.opened(&session, &about);
         Ok(session)
-    }
-
-    async fn close(&self) {
-        let open = lock(&self.open).take().unwrap_or_default();
-        for one in open.iter().filter_map(Weak::upgrade) {
-            one.close().await;
-        }
     }
 }
