@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 import sys
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final
 
 from hmz.cli._internal.words import t
 from hmz.cli.tree import (
@@ -538,21 +538,6 @@ def _status(call: Call) -> None:
     status = call.client.hosts.status(workspace(call), call.slot)
     pending: list[dict[str, Any]] = status.get("pending") or []
     said = {key: status.get(key) for key in _STATUS}
-    if said["usage"] is not None and "cost_complete" not in status:
-        # A host of an earlier Humanize, which says nothing of it: true, as the SDK reads it.
-        said["cost_complete"] = True
-    if said["usage"] is not None and "cost_accounted" not in status:
-        # One that says nothing accounted, which counted nothing so: as `cost_complete` says.
-        said["cost_accounted"] = said["cost_complete"]
-    if said["usage"] is not None and "api_equivalent" not in status:
-        # One that says nothing API-equivalent, which told no subscription apart.
-        said["api_equivalent"] = 0.0
-    if isinstance(said["calls"], list):
-        # One that says nothing of how far along its calls are: none reported, as null.
-        said["calls"] = [
-            {"done": None, "total": None, **one}
-            for one in cast("list[dict[str, Any]]", said["calls"])
-        ]
     call.answers(
         said,
         [

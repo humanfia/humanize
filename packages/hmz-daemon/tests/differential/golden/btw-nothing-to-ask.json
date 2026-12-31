@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -201,7 +201,7 @@
   {
    "error": {
     "code": 409,
-    "message": "copied was copied as history by hmz migrate."
+    "message": "copied was copied as history from an earlier release."
    },
    "method": "btw.ask",
    "params": {

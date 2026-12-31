@@ -1646,6 +1646,77 @@ fn a_callback_is_given_up_with_its_connection() {
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
 
+/// What asks one thing after another on one connection, and says so where that is closed on it.
+const ASKS: &str = r#"
+import json, os, socket
+token, at = os.environ["HMZ_FLOW_CALLBACK"].split(":", 1)
+one = socket.socket(socket.AF_UNIX)
+one.connect(at)
+hello = {"jsonrpc": "2.0", "method": "callback.hello", "params": {"token": token}}
+one.sendall(json.dumps(hello).encode() + b"\n")
+said = one.makefile("rb")
+print("up", flush=True)
+while True:
+    try:
+        one.sendall(b"more\n")
+        answered = said.readline()
+    except OSError:
+        answered = b""
+    if not answered:
+        os.write(1, b"cut off\n")
+        break
+"#;
+
+/// A worker that is stopped is answered for as long as it is there: its session may have it go by
+/// itself meanwhile, and it takes no session for gone that only stops it.
+#[test]
+fn a_worker_that_is_stopped_is_answered_until_it_is_gone() {
+    let machine = Machine::new();
+    let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
+    let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
+    let mut client = RpcClient::connect(&started.socket);
+    client.hello();
+    let callbacks = client.ok("callbacks.open", json!({}))["callbacks"].clone();
+    for round in 0..10 {
+        let flow = client.ok(
+            "flows.start",
+            json!({
+                "target": "local",
+                "argv": ["python3", "-c", ASKS],
+                "fence": {},
+                "callbacks": callbacks,
+            }),
+        );
+        let sub = flow["sub"].as_str().unwrap();
+        // What it asks is answered at once, up to the answer that it was stopped.
+        let (mut asked, stops) = (0, format!("stops {round}"));
+        loop {
+            let said = client.hear();
+            if said["id"] == *stops && said.get("method").is_none() {
+                assert!(said.get("error").is_none(), "{said}");
+                break;
+            }
+            if said["method"] != "flows.callback" {
+                client.told.push(said);
+                continue;
+            }
+            let answer = json!({"jsonrpc": "2.0", "id": said["id"], "result": {"line": "yes"}});
+            let mut lines = format!("{answer}\n");
+            asked += 1;
+            if asked == 20 {
+                let params = json!({"flow": flow["flow"]});
+                let stop = json!({
+                    "jsonrpc": "2.0", "id": stops, "method": "flows.stop", "params": params,
+                });
+                lines += &format!("{stop}\n");
+            }
+            client.writer.write_all(lines.as_bytes()).unwrap();
+        }
+        assert_eq!(written(&mut client, sub, 2), "up\n", "round {round}");
+    }
+    client.ok("callbacks.close", json!({"callbacks": callbacks}));
+}
+
 /// Lets the process `pid` open files below the number `most`, and says what it was let before.
 #[cfg(target_os = "linux")]
 fn may_open(pid: i32, most: libc::rlim_t) -> libc::rlim_t {

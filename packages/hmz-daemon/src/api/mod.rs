@@ -51,7 +51,6 @@ mod paths;
 mod runners;
 pub(crate) mod runs;
 mod runs_trace;
-mod runtimes;
 mod secrets;
 mod session;
 mod settings;
@@ -130,7 +129,6 @@ const FAMILIES: &[&[(&str, Handler)]] = &[
     runners::METHODS,
     runs::METHODS,
     runs_trace::METHODS,
-    runtimes::METHODS,
     secrets::METHODS,
     session::METHODS,
     settings::METHODS,

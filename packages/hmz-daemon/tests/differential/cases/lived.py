@@ -326,8 +326,6 @@ def read(on: Side) -> None:
         ("nous.list", {}),
         ("machines.list", {}),
         ("machines.drivers", {}),
-        ("runtimes.list", {}),
-        ("runtimes.drivers", {}),
         ("notices.list", {}),
         ("harnesses.skills", {}),
         ("harnessdrivers.list", {}),
@@ -428,7 +426,7 @@ def keeps(on: Side) -> None:
         ),
         ("machines.remove", {"driver": "docker", "name": "box"}),
         ("machines.check", {"driver": "skybox", "name": "sky"}),
-        ("runtimes.remove", {"driver": "ssh", "name": "lab"}),
+        ("machines.remove", {"driver": "ssh", "name": "lab"}),
         ("machines.list", {}),
         ("settings.set", {"details": False, "look": {"appearance": "light"}}),
         (

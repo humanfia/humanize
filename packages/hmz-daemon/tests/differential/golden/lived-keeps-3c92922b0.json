@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -17535,7 +17535,7 @@
    "session": "test"
   },
   {
-   "method": "runtimes.remove",
+   "method": "machines.remove",
    "params": {
     "driver": "ssh",
     "name": "lab"
@@ -17548,8 +17548,9 @@
      "memory": "<int>",
      "system": "Linux"
     },
-    "runtimes": [
+    "machines": [
      {
+      "auto": false,
       "config": {
        "api_key": "key-of-nobody",
        "endpoint": "<root>/srv/platform"
@@ -17560,6 +17561,7 @@
       "workdir": ""
      },
      {
+      "auto": false,
       "config": {
        "host": "gpu.example"
       },
@@ -17569,6 +17571,7 @@
       "workdir": ""
      },
      {
+      "auto": false,
       "config": {
        "host": "n.example"
       },

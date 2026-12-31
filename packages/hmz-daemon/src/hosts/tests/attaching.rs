@@ -19,7 +19,7 @@ async fn a_folderless_workspace_is_its_hosts() {
 
     let (session, far, _asked) = daemon.session(None);
     let said = json!({
-        "workspace": at, "slot": "chat:0a", "pid": 1, "started": "", "protocol": "4.16.0",
+        "workspace": at, "slot": "chat:0a", "pid": 1, "started": "", "protocol": "5.0.0",
         "version": "9999.0",
     });
     hosts.hello(&session, &said).unwrap();
@@ -103,7 +103,7 @@ async fn req_daemon_025_an_answer_lost_is_said_apart() {
     let mute = Arc::new(Mute(Mutex::default()));
     let far = Peer::new(from, to, PeerConfig::SESSION, mute.clone());
     let said = json!({
-        "workspace": "/work", "slot": "", "pid": 1, "started": "", "protocol": "4.16.0",
+        "workspace": "/work", "slot": "", "pid": 1, "started": "", "protocol": "5.0.0",
         "version": "9999.0",
     });
     daemon.hosts().hello(&admitted, &said).unwrap();
@@ -170,7 +170,7 @@ async fn a_slot_goes_with_the_host_that_holds_it() {
         let (_, to) = tokio::io::duplex(1 << 16);
         let session = Sessions::admit(&daemon.app, (from, to), Carried::local(), || true);
         let said = json!({
-            "workspace": "/work", "slot": slot, "pid": 1, "started": "", "protocol": "4.16.0",
+            "workspace": "/work", "slot": slot, "pid": 1, "started": "", "protocol": "5.0.0",
             "version": "9999.0",
         });
         hosts.hello(&session.unwrap(), &said).unwrap();

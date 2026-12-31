@@ -1,4 +1,4 @@
-//! `machines.*`, its deprecated alias `runtimes.*`, over an env driver in a process of its own.
+//! `machines.*`, over an env driver in a process of its own.
 
 mod common;
 
@@ -418,26 +418,31 @@ fn a_machine_is_removed() {
     assert_eq!(lab.kept(), kept);
 }
 
-/// The deprecated methods `runtimes.*` are of the same machines, which they answer
-/// under their own name with no `auto`, and save where `machines.*` does.
+/// openrpc.json: machines are asked of by `machines.*` alone. What `runtimes.*` said and changed
+/// before 5.0.0 is no method any more, declared or not.
 #[test]
-fn the_deprecated_methods_are_of_the_same_machines() {
+fn there_is_no_method_of_the_name_machines_went_by() {
     let mut lab = lab(HAND);
-    let set = lab.client.does(
-        "runtimes.set",
-        json!({ "driver": "ssh", "name": "legacy-box", "config": { "host": "h" } }),
-    );
-    assert_eq!(names(&set, "runtimes"), ["ssh:lab", "ssh:legacy-box"]);
-    assert!(set["runtimes"][0].get("auto").is_none(), "{set}");
-    let held: toml::Value = lab.kept().parse().unwrap();
-    assert!(held.get("runtimes").is_none(), "{held}");
-    let ssh = &held["machines"]["ssh"];
-    assert_eq!(ssh["lab"]["host"].as_str(), Some("lab.example"));
-    assert_eq!(ssh["legacy-box"]["host"].as_str(), Some("h"));
-    let gone = lab
-        .client
-        .does("runtimes.remove", json!({ "driver": "ssh", "name": "lab" }));
-    assert_eq!(names(&gone, "runtimes"), ["ssh:legacy-box"]);
+    let declared = lab.client.does("rpc.discover", json!({}));
+    let declared = declared["methods"].as_array().unwrap().iter();
+    let mut names = declared.map(|one| one["name"].as_str().unwrap());
+    assert!(names.all(|one| !one.starts_with("runtimes.")));
+    let saved = json!({ "driver": "ssh", "name": "lab" });
+    for (method, params) in [
+        ("runtimes.list", json!({})),
+        ("runtimes.drivers", json!({})),
+        (
+            "runtimes.set",
+            json!({ "driver": "ssh", "name": "lab", "config": {}, "replace": true }),
+        ),
+        ("runtimes.remove", saved.clone()),
+        ("runtimes.check", saved),
+        ("runtimes.discover", json!({ "driver": "ssh" })),
+    ] {
+        let none = format!("There is no method {method}.");
+        assert_eq!(lab.refused(method, params), (-32601, none));
+    }
+    assert_eq!(lab.kept(), HAND);
 }
 
 /// settings.schema.json (`spelling`): a write that saves a machine leaves the environments there
@@ -534,13 +539,12 @@ fn a_machine_is_checked() {
             with(&nothing, json!({ "said": "broken broke" })),
         ),
     ] {
-        for method in ["machines.check", "runtimes.check"] {
-            let mut params = json!({ "driver": "ssh", "name": "offline" });
-            if let Some(host) = config {
-                params["config"] = json!({ "host": host });
-            }
-            assert_eq!(lab.client.does(method, params), expected, "{config:?}");
+        let mut params = json!({ "driver": "ssh", "name": "offline" });
+        if let Some(host) = config {
+            params["config"] = json!({ "host": host });
         }
+        let said = lab.client.does("machines.check", params);
+        assert_eq!(said, expected, "{config:?}");
     }
     let gone = with(&nothing, json!({ "said": "there is no env driver gone" }));
     let gone_box = json!({ "driver": "gone", "name": "box" });
@@ -590,12 +594,9 @@ fn machines_are_discovered() {
         { "name": "new", "config": { "host": "new.example" }, "saved": false },
     ] });
     assert_eq!(found, expected);
-    // By its old name as well, which ones are kept already among them.
-    let said = json!({ "driver": "ssh" });
-    assert_eq!(lab.client.does("runtimes.discover", said), expected);
     let none = json!({ "driver": "ssh", "source": "none" });
     assert_eq!(
-        lab.client.does("runtimes.discover", none),
+        lab.client.does("machines.discover", none),
         json!({ "found": [] })
     );
     // One that says it looks for none is not asked to.
@@ -634,10 +635,9 @@ fn a_driver_not_installed_says_how_it_is() {
     let none = "there is no env driver mine";
     let box_ = json!({ "driver": "mine", "name": "box" });
     let here = json!({ "driver": "mine", "name": "box", "workspace": lab.env.workspace });
-    for method in ["machines.check", "runtimes.check"] {
-        assert_eq!(lab.client.does(method, box_.clone())["said"], none);
-        assert_eq!(lab.client.does(method, here.clone())["said"], why);
-    }
+    assert_eq!(lab.client.does("machines.check", box_)["said"], none);
+    let said = lab.client.does("machines.check", here.clone());
+    assert_eq!(said["said"], why);
     let mut described = here.clone();
     described["config"] = json!({});
     assert_eq!(lab.refused("machines.set", described), (400, why.clone()));
@@ -682,7 +682,6 @@ fn drivers_are_described() {
         }
     }
     assert!(all.iter().all(|one| one["id"] != "local"));
-    assert_eq!(lab.client.does("runtimes.drivers", json!({})), said);
 }
 
 /// What a driver said it is is answered on without another process

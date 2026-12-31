@@ -124,7 +124,7 @@ mod tests {
             let theirs = tokio::io::split(theirs);
             Sessions::admit(app, theirs, Carried::local(), || true).unwrap();
             let mut client = Self(BufReader::new(ours));
-            let hello = json!({"protocol": "4.16.0", "client": {"name": "x", "kind": kind}});
+            let hello = json!({"protocol": "5.0.0", "client": {"name": "x", "kind": kind}});
             client.call("session.hello", hello).await;
             client
         }
@@ -143,7 +143,7 @@ mod tests {
             let mut runner = Self::new(app, "runner").await;
             let said = json!({
                 "workspace": "/w", "slot": slot, "pid": 1, "started": "now",
-                "protocol": "4.16.0", "version": "0.0.0",
+                "protocol": "5.0.0", "version": "0.0.0",
             });
             runner.call("runners.hello", said).await;
             runner

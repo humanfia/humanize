@@ -265,6 +265,12 @@ async fn forget(ask: Ask) -> RpcResult {
     if host.as_ref().is_some_and(|one| !ask.app.hosts.closes(one)) {
         return Err(unforgotten("the daemon is going".to_owned()));
     }
+    let of = |name| store::text(&one, name);
+    let kept_from = || ask.app.hosts.kept_from(of("workspace"), of("slot"));
+    if let Some(why) = host.is_none().then(kept_from).flatten() {
+        let why = format!("It cannot be forgotten: {}", why.message);
+        return Err(RpcError::internal(why));
+    }
     let (kept, slot) = (aichan::kept(&ask.app), store::text(&one, "slot").to_owned());
     // With the directory it worked in, which may hold much.
     let forgot = workspace::aside(move || kept.forgot(&slot, &record)).await;

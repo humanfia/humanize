@@ -196,7 +196,7 @@ How the epic ends determines `raised`:
 | Failed otherwise, or crashed | `RuntimeError` with the reason |
 | The daemon was lost | `RuntimeError("the daemon went away")` |
 
-The exception carries the reason as its message, and `own` (of a spent budget) and `returncode` (of an `EnvCommandFailed`) as the flow's exception had them; a command's `stdout` and `stderr` are not carried. The epic's record keeps the class's name (`Ran.error`). An ending of an older runner names none: a spent budget then raises `BudgetExceeded`. Catch `hmz.flows.FlowException` before `OSError`: some of its classes are `OSError`s too, as `DurationExceeded` is a `TimeoutError`.
+The exception carries the reason as its message, and `own` (of a spent budget) and `returncode` (of an `EnvCommandFailed`) as the flow's exception had them; a command's `stdout` and `stderr` are not carried. The epic's record keeps the class's name (`Ran.error`). Catch `hmz.flows.FlowException` before `OSError`: some of its classes are `OSError`s too, as `DurationExceeded` is a `TimeoutError`.
 
 A start the daemon refuses, or that cannot reach the daemon, ends the run at once: `running` is `False`, and `raised` is what `start()` raised. Where the epic's end came before the answer to its start did, that end stands and `start()` returns.
 

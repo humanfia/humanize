@@ -406,7 +406,7 @@ def reached(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         return SimpleNamespace(route=str(route), close=lambda: None)
 
     def hello(*_: object, **__: object) -> dict[str, str]:
-        return {"version": "9.9.9", "protocol": "4.0.0", "device": "local"}
+        return {"version": "9.9.9", "protocol": "5.0.0", "device": "local"}
 
     _Peer.ANSWERS, _Peer.made = {}, []
     monkeypatch.setattr(_hmz_reach, "dial", dial)
@@ -444,7 +444,7 @@ def test_a_daemon_is_reached_and_its_client_called(
         assert remotes.state("box") == {"state": UP, "detail": "", "version": "9.9.9"}
         assert (client.version, client.protocol, client.device) == (
             "9.9.9",
-            "4.0.0",
+            "5.0.0",
             "local",
         )
         assert not hasattr(client, "daemon_id")

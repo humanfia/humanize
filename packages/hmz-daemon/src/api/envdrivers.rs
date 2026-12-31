@@ -146,7 +146,7 @@ async fn idle(ask: &Ask, kind: Kind) -> Result<(), RpcError> {
         let why = format!("An epic is running: {what}s change once none is.");
         return Err(RpcError::conflict(why));
     }
-    Ok(())
+    ask.app.hosts.kept_from_any(|_| true).map_or(Ok(()), Err)
 }
 
 pub async fn installed(ask: &Ask, kind: Kind) -> RpcResult {

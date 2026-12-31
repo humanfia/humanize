@@ -8,8 +8,8 @@
 # {label:pid}: the humanize.pid label of a machine
 # {driver:dependency}: a URL that the dependencies of a driver name
 # {uv:index}: a package index that uv's or pip's own configuration names
-# {rpc:source}, {rpc:runtime}: the source env.discover is given, and an unsaved machine to check
-# {settings:runtimes}: the endpoint of a machine in settings.toml
+# {rpc:source}, {rpc:machine}: the source env.discover is given, and an unsaved machine to check
+# {settings:machines}: the endpoint of a machine in settings.toml
 # {python}, {python:site}, {python:stdlib}: the Python this runs on, its packages, its library
 # {python:hmz}: where Humanize's own Python packages are imported from
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
@@ -102,10 +102,10 @@ network:
     - "git+https://{driver:dependency}"
     - "git+ssh://{driver:dependency}"
     - "https://{driver:dependency}"
-    - "docker://{settings:runtimes}"  # [docker, swarm] by `docker`, and the nodes of a swarm
+    - "docker://{settings:machines}"  # [docker, swarm] by `docker`, and the nodes of a swarm
     # [ssh] to check a machine:
-    - ssh://{settings:runtimes}:*
-    - ssh://{rpc:runtime}:*
+    - ssh://{settings:machines}:*
+    - ssh://{rpc:machine}:*
   listen: []
 
 env:

@@ -134,7 +134,7 @@ async fn what_was_never_there_is_refused() {
             "coder/1",
             "history",
             Err(RpcError::conflict(
-                "history was copied as history by hmz migrate.",
+                "history was copied as history from an earlier release.",
             )),
         ),
     ] {

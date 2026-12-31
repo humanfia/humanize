@@ -52,7 +52,7 @@ fn is_answered(env: &IsolatedEnv) -> bool {
     };
     let hello = json!({
         "jsonrpc": "2.0", "id": 1, "method": "session.hello",
-        "params": {"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}},
+        "params": {"protocol": "5.0.0", "client": {"name": "x", "kind": "cli"}},
     });
     let _ = client.write_all(format!("{hello}\n").as_bytes());
     let mut said = String::new();

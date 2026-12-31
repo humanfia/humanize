@@ -341,8 +341,8 @@ class Run:
         where under strict cost caps a turn spent what could not be counted -- where its
         ending names one, made as `failed`'s is.
         `budget`: the `BudgetExceeded` for the limit its ending names (`DurationExceeded`,
-        `CostExceeded`, `OutputTokensExceeded`), or `BudgetExceeded` where it names none,
-        as an older runner's does. `failed`: the SDK's standalone protocol exception
+        `CostExceeded`, `OutputTokensExceeded`), or `BudgetExceeded` where it names none.
+        `failed`: the SDK's standalone protocol exception
         matching the flow error class outside `BudgetExceeded` its ending names
         (`HarnessThrottled`, `EnvCommandFailed`, `FlowCancelled`, ...).
         Either is made with the ending's `why` as its message, `own` and `returncode` set

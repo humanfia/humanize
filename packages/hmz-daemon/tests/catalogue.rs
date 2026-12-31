@@ -253,7 +253,7 @@ fn the_newest_release_is_learned_from_the_source_the_settings_name() {
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     let client_is = json!({"name": "t", "kind": "cli"});
-    let said = json!({"protocol": "4.16.0", "client": client_is, "newest": true});
+    let said = json!({"protocol": "5.0.0", "client": client_is, "newest": true});
     let answer = client.call("session.hello", said);
     // This build is of a source tree, which is behind no release.
     assert_eq!(answer["result"]["newer"], "", "{answer}");
@@ -366,7 +366,7 @@ fn a_release_that_may_not_be_asked_for_is_not() {
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
     let client_is = json!({"name": "t", "kind": "cli"});
-    let said = json!({"protocol": "4.16.0", "client": client_is, "newest": true});
+    let said = json!({"protocol": "5.0.0", "client": client_is, "newest": true});
     assert_eq!(client.call("session.hello", said)["result"]["newer"], "");
     assert!(!kept.exists());
 }

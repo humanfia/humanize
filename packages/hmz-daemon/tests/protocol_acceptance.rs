@@ -39,17 +39,17 @@ fn cli_discover_and_strict_dispatch() {
         panic!("{rec}: {why}");
     }
     assert!(rec["pid"].as_i64().unwrap_or(0) > 0);
-    assert_eq!(rec["protocol"].as_str(), Some("4.16.0"));
+    assert_eq!(rec["protocol"].as_str(), Some("5.0.0"));
 
     // rpc.discover returns canonical OpenRPC doc
     let disc = client.call("rpc.discover", json!({}));
     let stated = include_str!("../../../protocol/daemon/openrpc.json");
     let stated: Value = serde_json::from_str(stated).unwrap();
     assert!(disc["result"] == stated, "it answers another document");
-    assert_eq!(disc["result"]["info"]["version"].as_str(), Some("4.16.0"));
+    assert_eq!(disc["result"]["info"]["version"].as_str(), Some("5.0.0"));
     assert_eq!(
         disc["result"]["methods"].as_array().map(Vec::len),
-        Some(165)
+        Some(159)
     );
 
     // Undeclared method -> -32601
@@ -114,7 +114,7 @@ fn ingress_downgrade_preamble() {
 
     // Missing preamble -> daemon closes connection without executing RPC
     let mut raw = RpcClient::connect(&env.ingress_sock());
-    raw.send_raw(r#"{"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"protocol":"4.16.0","client":{"name":"x","kind":"cli"}}}"#);
+    raw.send_raw(r#"{"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"protocol":"5.0.0","client":{"name":"x","kind":"cli"}}}"#);
     let mut buf = String::new();
     let n = raw.reader.read_line(&mut buf).unwrap_or(0);
     assert_eq!(
@@ -145,9 +145,9 @@ fn find_entry<'a>(arr: &'a Value, driver: &str, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("entry {driver}:{name} not found in {arr}"))
 }
 
-/// Machines settings storage, `auto` false where it is left out & alias forwarding.
+/// Machines settings storage, and `auto` false where it is left out.
 #[test]
-fn machines_and_runtimes() {
+fn machines_are_kept_in_the_settings() {
     let env = IsolatedEnv::new();
     std::fs::create_dir_all(env.config.join("hmz")).unwrap();
     std::fs::write(
@@ -189,11 +189,6 @@ fn machines_and_runtimes() {
         json!({ "driver": "ssh", "name": "missing" }),
     );
     assert_eq!(rm["error"]["code"].as_i64(), Some(404));
-
-    // Deprecated runtimes.list forwards to machines
-    let legacy = client.call("runtimes.list", json!({}));
-    let lab_rt = find_entry(&legacy["result"]["runtimes"], "ssh", "lab");
-    assert_eq!(lab_rt["name"].as_str(), Some("lab"));
 }
 
 /// A malformed `flow_env` is refused with 400.

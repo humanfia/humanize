@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::IsolatedEnv;
 
-pub const PROTOCOL: &str = "4.16.0";
+pub const PROTOCOL: &str = "5.0.0";
 
 /// A runner a test plays: what it answers of each call, by the method.
 #[derive(Clone)]

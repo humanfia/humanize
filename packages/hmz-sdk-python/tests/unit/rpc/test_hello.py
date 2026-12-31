@@ -18,7 +18,7 @@ from hmz.sdk._internal.rpc import (
 )
 
 
-@pytest.mark.parametrize("theirs", [PROTOCOL, "4.0.9", "4.0.0-rc.1"])
+@pytest.mark.parametrize("theirs", [PROTOCOL, "5.0.9", "5.0.0-rc.1"])
 def test_a_client_of_the_same_major_and_no_newer_minor_is_admitted(theirs: str) -> None:
     admit(theirs)
 
@@ -29,7 +29,7 @@ def test_an_older_minor_is_admitted() -> None:
 
 def test_an_older_client_is_told_a_newer_humanize_reads_it() -> None:
     with pytest.raises(RpcError) as refused:
-        admit("3.9.0")
+        admit("4.16.0")
     assert refused.value.code == Code.PROTOCOL_MISMATCH == 426
     assert refused.value.message == (
         "held for frontends by a newer Humanize; `hmz` of it reads it"
@@ -105,6 +105,6 @@ def test_hello_from_another_major_is_refused_426(
 ) -> None:
     client, _ = daemon
     with pytest.raises(RpcError) as refused:
-        hello(client, "laptop", "cli", protocol="5.0.0", timeout=5)
+        hello(client, "laptop", "cli", protocol="4.16.0", timeout=5)
     assert refused.value.code == 426
     assert refused.value.data == {"protocol": PROTOCOL}
