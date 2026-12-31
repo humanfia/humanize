@@ -32,7 +32,11 @@ fn ran(far: &FakeController) -> Vec<Value> {
     let started = started
         .filter(|one| one.0 == "turns.start")
         .map(|one| one.1);
-    let is_asking = |one: &Value| ["/bin/sh", "true"].iter().any(|word| one["argv"][0] == *word);
+    let is_asking = |one: &Value| {
+        ["/bin/sh", "true"]
+            .iter()
+            .any(|word| one["argv"][0] == *word)
+    };
     started.filter(|one| !is_asking(one)).collect()
 }
 
@@ -338,19 +342,24 @@ async fn req_daemon_101_a_setting_made_since_the_session_opened_stops_its_progra
         ..bench.opening()
     };
     let session = agent.open(opening).await.unwrap();
-    let starts = async || {
-        let steps = json!([
-            {"owner": "process.start", "params": {"argv": ["cat"], "callbacks": false}},
-        ]);
-        let said = bench.turn(&session, &does(steps)).await.unwrap().text();
-        serde_json::from_str::<Value>(&said).unwrap()
-    };
-    let said = starts().await;
-    assert!(said["process"].is_string(), "{said}");
+    let starts = json!({
+        "owner": "process.start", "params": {"argv": ["cat"], "callbacks": false},
+    });
+    let steps = does(json!([starts, {"wait": 1}, starts]));
+    let taken = bench.takes(&session, asks(&steps), "text").await;
+    // Made as the turn is in flight, and so after what it began with was looked at.
     hangs_one(&far);
-    let said = starts().await;
-    assert_eq!(said["refused"], "UnsupportedOperation", "{said}");
+    session.steer("on", true).await.unwrap();
+    let said = taken.await.unwrap().unwrap().text();
+    let said: Vec<Value> = said
+        .lines()
+        .map(|one| serde_json::from_str(one).unwrap())
+        .collect();
+    assert!(said[0]["process"].is_string(), "{said:?}");
+    assert_eq!(said[1]["refused"], "UnsupportedOperation", "{said:?}");
     assert_eq!(ran(&far).len(), 1);
+    let refused = bench.turn(&session, "hi").await.unwrap_err();
+    assert!(is_named(&refused), "{refused:?}");
 }
 
 /// REQ-DAEMON-104, REQ-HRNDRV-059, REQ-HRNDRV-049: what the CLI of an open session calls back by the
