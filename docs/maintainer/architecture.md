@@ -18,7 +18,7 @@ have the rest.
 | `packages/` | All 10 packages, flat under `packages/`. Python, sharing the PEP 420 namespace `hmz`: `hmz`, `hmz-web`, `hmz-sdk-python` (PyPI `hmz-sdk`), `hmz-flowrt` and `hmz-drivers`. Rust: `coganchor`, `hmz-daemon` and `hmz-connector`. And `hmz-sdk-javascript` (`@humanfia/hmz-sdk`) and `hmz-desktop` |
 | `packages/hmz-daemon/` | The daemon and its runner, as the one program `hmz-daemon` (`run`, `daemon`, `runner`). It serves every method of `protocol/daemon/openrpc.json`, which it embeds as it is built, on Unix sockets alone, and runs each flow and driver in a process of its own. The lines it speaks with its clients, its runners, flows and drivers are in `src/wire/`: JSON-RPC over NDJSON, and the messages of `protocol/{flow,envdriver,harnessdriver}`. A release has it on GitHub alone |
 | `packages/hmz-flowrt/` | What a Python flow imports, `hmz.flows`, and the worker that runs one, `python -m hmz.flows.worker` |
-| `packages/hmz-drivers/` | What a Python driver imports, `hmz.envdrivers` and `hmz.harnessdrivers`; every driver Humanize ships; the process that runs one, apart from the daemon, `python -Pm hmz.drivers`; and `hmz.coganchor`, which drivers are written with and which starts the program `coganchor` and speaks to it |
+| `packages/hmz-drivers/` | What a Python driver imports, `hmz.envdrivers` and `hmz.harnessdrivers`; every driver Humanize ships; the process that runs one, apart from the daemon, `python -Pm hmz.drivers`; and `hmz.coganchor`, which drivers are written with and which starts the program `coganchor` and speaks to it. What a driver imports and what runs one are in `_kit/`, with the lock file of the Python they run on |
 | `packages/hmz-connector/` | The program `hmz-connector` (`stdio`, `tcp`, `p2p`), which carries clients to the daemon from outside its machine |
 | `packages/coganchor/` | The program `coganchor` (`controller`, `node`, `cog`, `anchor`), which `hmz-daemon` reaches over `coganchor.sock` |
 | `packages/hmz-web/` | The web interface, the program `hmz-web` (`command.py`): Python HTTP/WS bridge (`site.py`, `bridge.py`), its static frontend in `packages/hmz-web/src/hmz/web/static/` (also embedded by the desktop app), its JS tests in `packages/hmz-web/tests/`, and its third-party bundle build in `packages/hmz-web/vendor/` |
@@ -262,7 +262,7 @@ become that program for one minor release more (`REQ-CLI-021`, `REQ-CLI-023`).
 | `hmz-web` | `packages/hmz-web/` | `web` and the page |
 | `hmz-sdk` | `packages/hmz-sdk-python/` | `sdk` |
 | `hmz-flowrt` | `packages/hmz-flowrt/` | `flows` |
-| `hmz-drivers` | `packages/hmz-drivers/` | `drivers`, `envdrivers`, `harnessdrivers`, `coganchor`; and it depends on `dateparser`, which the daemon reads times with on the Python that has the drivers |
+| `hmz-drivers` | `packages/hmz-drivers/` | `drivers`, `envdrivers`, `harnessdrivers`, `coganchor`: `_kit/` alone. The daemon fetches that with the drivers and takes nothing from the wheel, but for the names in its `dependencies`, which the lock file is of; `dateparser` is among them, which the daemon reads times with on the Python of the drivers |
 | `hmz-daemon` | `packages/hmz-daemon/` | the `hmz-daemon` program, on GitHub Releases alone: an archive for each platform, with the `hmz-connector` of that platform and the `coganchor` program of every platform in it, as the daemon ships one to each machine it reaches |
 | `hmz-connector` | `packages/hmz-connector/` | the `hmz-connector` program, on GitHub Releases alone: a tarball of its own for each platform, and in the archive of `hmz-daemon` |
 
@@ -272,9 +272,18 @@ holds an archive to the sha256 that `hmz-sdk` was released with before anything 
 and keeps those that a daemon, a flow runner or the login service uses. `hmz.cli.programs` has it do
 so as a command needs them. A client starts the daemon of its own version: the one there, then the
 one in the checkout's `target/`, then the one on `PATH`; `_internal/reach/daemon.py` in `sdk`, whose
-answer `cli`, `tui` and `web` take. The daemon runs its flows and drivers on the Python the
-client that starts it runs on, where that has `hmz-flowrt` and `hmz-drivers`, or else on one it
-finds itself (`REQ-DAEMON-018`).
+answer `cli`, `tui` and `web` take.
+
+The drivers of a release come by no package index: `hmz-daemon` fetches `packages/hmz-drivers/`, but
+for its tests and its `pyproject.toml`, at the tag of its release into
+`${XDG_DATA_HOME}/hmz/drivers/<version>/` (`REQ-DAEMON-085`). `packages/hmz-daemon/build.rs` puts two
+things of them into the program: the SHA-256 of the tree, which what is fetched is held to before any
+of it is in place, and the `hmz.toml` of each, by which the daemon knows them all while there is
+none. So a tag must be of the very commit its programs were built from. It hosts drivers in an
+environment of its own under `${XDG_DATA_HOME}/hmz/python/`, with what
+`packages/hmz-drivers/_kit/requirements.lock` names (`REQ-DAEMON-018`). A build of a checkout,
+`0.0.0`, runs the drivers of the checkout its program is in (`REQ-DAEMON-089`), and on the Python that
+`HMZ_PYTHON` names where that has all of the lock file.
 
 pip upgrades a release's distributions one by one, what is depended on first, and takes the old
 one's files away as it comes to it. So a distribution that takes a file over from another must
@@ -343,8 +352,8 @@ found as `builtin`:
    and `hmz.coganchor.types`, as any harness driver may, and nothing else of hmz's but
    `hmz.harnessdrivers._shared`: no driver imports another, so what two of them need goes
    there or in the engine. The Python packages it needs
-   are its `dependencies`, imported only as they are needed, and the same in the extra of its id:
-   `hmz-drivers[<id>]`, which `hmz[<id>]` hands on.
+   are its `dependencies`, imported only as they are needed, and the same in the extra of its id,
+   `hmz-drivers[<id>]`, for the tests.
 2. **Offer it to flows.** A constant of `HarnessKind` in `flows/_internal/kinds.py`, and a protocol
    carrying exactly the mixins its `agent-mixins` names and a row of `HARNESS_AGENTS`, in
    `flows/agents.py`; export the protocol from `flows/__init__.py` and state both in

@@ -13,7 +13,7 @@ use crate::plugins::drivers::Drivers;
 use crate::plugins::finding::{Driver, Found, drivers, project};
 use crate::plugins::installing::{self, Wanted};
 use crate::plugins::site::site;
-use crate::plugins::{Kind, Python, python};
+use crate::plugins::{Hosting, Kind, Python, python};
 use crate::rpc::{RpcError, RpcResult};
 
 methods! {
@@ -52,7 +52,7 @@ struct Looked {
     found: Found,
     /// Those in the workspace's own sources, or those of them that a name is answered by.
     project: Vec<Skipped>,
-    python: Result<Python, String>,
+    python: Hosting,
 }
 
 async fn looked(ask: &Ask, kind: Kind, name: Option<&str>) -> Result<Looked, RpcError> {
@@ -60,10 +60,12 @@ async fn looked(ask: &Ask, kind: Kind, name: Option<&str>) -> Result<Looked, Rpc
     let name = name.map(str::to_owned);
     let looks = offloaded(&ask.cancelled, move || {
         let Catalog { places, workspace } = &catalog;
+        // Before the drivers are looked for: one that does not run on it is passed over.
+        let python = Hosting::Found(python(places));
         Ok(Looked {
             found: drivers(places, kind),
             project: project(workspace, kind, name.as_deref()),
-            python: python(),
+            python,
         })
     });
     looks.await.map_err(RpcError::internal)
@@ -142,8 +144,8 @@ pub async fn installed(ask: &Ask, kind: Kind) -> RpcResult {
             _ => json!(format!("installed {called} {version}")),
         },
     );
-    let python = offloaded(&ask.cancelled, || Ok(python())).await;
-    let python = python.map_err(RpcError::internal)?;
+    let places = ask.app.places.clone();
+    let python = Hosting::Brought(places);
     said.insert("touched".into(), described(&ask.app, &one, &python).await);
     Ok(Value::Object(said))
 }
@@ -174,8 +176,8 @@ pub async fn removed(ask: &Ask, kind: Kind) -> RpcResult {
 
 /// One driver, as every method answers it. A harness driver is loaded, in a process of its own,
 /// to say whether it can be.
-async fn described(app: &DaemonApp, one: &Driver, python: &Result<Python, String>) -> Value {
-    let mut said = declared(&app.places, one, python);
+async fn described(app: &DaemonApp, one: &Driver, python: &Hosting) -> Value {
+    let mut said = declared(&app.places, one, python.python(one).await.ok().as_ref());
     if one.plugin.manifest.kind == Kind::Harness.as_str() {
         let pool = app.part::<Drivers>();
         // Whoever mended it looks here for whether that was enough.
@@ -188,7 +190,7 @@ async fn described(app: &DaemonApp, one: &Driver, python: &Result<Python, String
 }
 
 /// What the manifest of a driver and where it is say of it.
-fn declared(places: &Places, one: &Driver, python: &Result<Python, String>) -> Value {
+fn declared(places: &Places, one: &Driver, python: Option<&Python>) -> Value {
     let manifest = &one.plugin.manifest;
     let mut said = json!({
         "id": one.id(),
@@ -210,8 +212,7 @@ fn declared(places: &Places, one: &Driver, python: &Result<Python, String>) -> V
         said["pool"] = json!(manifest.pool());
         said["here_default"] = json!(manifest.here_default());
     }
-    let known = python.as_ref().ok();
-    let site = known.and_then(|python| site(places, one, python));
+    let site = python.and_then(|python| site(places, one, python));
     said["dependencies"] = json!(manifest.dependencies);
     said["requires_python"] = json!(manifest.requires_python.as_deref().unwrap_or(""));
     said["url"] = json!(plain(manifest.url.as_deref().unwrap_or("")));

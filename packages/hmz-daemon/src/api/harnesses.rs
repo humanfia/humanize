@@ -16,7 +16,7 @@ use crate::harness::added::all;
 use crate::lifecycle::logs;
 use crate::plugins::drivers::Drivers;
 use crate::plugins::finding::{Driver, drivers};
-use crate::plugins::{Kind, python};
+use crate::plugins::{Hosting, Kind, python};
 use crate::rpc::{RpcError, RpcResult};
 use crate::store::settings::read_settings_json;
 
@@ -71,7 +71,8 @@ pub async fn profiled(
 ) -> Result<(Vec<Profile>, HashSet<String>), RpcError> {
     let places = app.places.clone();
     let looks = offloaded(cancelled, move || {
-        Ok((drivers(&places, Kind::Harness), python()))
+        let python = Hosting::Found(python(&places));
+        Ok((drivers(&places, Kind::Harness), python))
     });
     let (found, python) = looks.await.map_err(RpcError::internal)?;
     let pool = app.part::<Drivers>();

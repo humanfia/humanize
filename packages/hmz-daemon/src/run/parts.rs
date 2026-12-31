@@ -205,7 +205,7 @@ impl Checks for Asked {
     async fn readies(&self, role: &str, at: Route) {
         // One whose dependencies are not there yet would install them for this, which is tried but
         // once.
-        if self.harnesses.is_unprepared(&at.harness) {
+        if self.harnesses.is_unprepared(&at.harness).await {
             return;
         }
         // Whatever it is held to: the answer is let go of, and most of the time goes into what the

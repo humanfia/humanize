@@ -259,11 +259,10 @@ see [A driver that is a program](#a-driver-that-is-a-program).
 - Its top-level module is imported from its own directory, and that directory and the site its
   `dependencies` are installed into go last on the module path, after hmz's own: nothing a
   driver ships hides a module hmz imports. Name your modules after the driver
-  (`sandbox_driver`, not `driver`). hmz's own drivers, modules of hmz named whole, put nothing
-  on it.
+  (`sandbox_driver`, not `driver`).
 - `dependencies` are installed with `uv pip install --target` into a site of the driver's own
   under `~/.cache/hmz/envdrivers/<id>/`, once per set of requirements and Python. Where the
-  daemon's `PATH` has no `uv`, the `pip` of the daemon's Python installs them. `hmz driver env install` prepares them. If missing, they are
+  daemon's `PATH` has no `uv`, the `pip` of the Python that hosts drivers installs them. `hmz driver env install` prepares them. If missing, they are
   installed when the active package is first loaded.
 - One instance of your class lives in each such process, and every one of its methods is
   called on one event loop of hmz's, on a thread of its own: a lock or a subprocess your

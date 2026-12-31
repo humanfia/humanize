@@ -23,6 +23,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 
 use crate::lifecycle::logs;
+use crate::places::Places;
 use crate::plugins::{DiscoveredPlugin, Process};
 use crate::seam::Failure;
 use crate::session::lock;
@@ -261,6 +262,7 @@ impl Drop for Driving {
 impl Driving {
     /// Starts the process of a driver, and says hello to it once `follows` has taken it.
     pub async fn start(
+        places: &Places,
         plugin: &DiscoveredPlugin,
         owner: &Owner,
         follows: impl FnOnce(Arc<Process>) -> Result<(), Failure>,
@@ -271,7 +273,8 @@ impl Driving {
             blobs: blobs.clone(),
             routes: routes.clone(),
         };
-        let process = Process::start(plugin, Arc::new(owning)).map_err(|one| {
+        let process = Process::start(places, plugin, Arc::new(owning)).await;
+        let process = process.map_err(|one| {
             let kind = if one.passes {
                 ErrorKind::HarnessDropped
             } else {

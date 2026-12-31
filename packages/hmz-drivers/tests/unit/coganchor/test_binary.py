@@ -138,6 +138,36 @@ def built(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return program
 
 
+@pytest.fixture
+def fetched(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], None]]:
+    """Has the daemon have fetched this from the tag of a release: no package is installed."""
+
+    def none(name: str) -> str:
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    def at(version: str) -> None:
+        kit = data() / "drivers" / version / "_kit"
+        monkeypatch.setattr(binary, "__file__", str(kit / "hmz/coganchor/binary.py"))
+        monkeypatch.setattr(importlib.metadata, "version", none)
+        binary.release.cache_clear()
+
+    yield at
+    binary.release.cache_clear()
+
+
+@pytest.mark.parametrize("version", ["0.6.0", "0.6.0-beta.1"])
+def test_drivers_fetched_for_a_release_have_the_programs_of_it(
+    checkout: Path, fetched: Callable[[str], None], version: str
+) -> None:
+    """REQ-DAEMON-085: they are in `hmz/drivers/<version>/`, and no index has a package of them."""
+    del checkout
+    fetched(version)
+    kept = _puts(data() / "programs" / version / "bin/linux-x86_64/coganchor")
+    assert binary.release() == version
+    assert binary.found() == kept
+    assert "hmz update --programs" in binary.hint()
+
+
 @pytest.mark.parametrize(
     ("version", "release"),
     [

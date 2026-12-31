@@ -72,6 +72,7 @@ impl Serve for Nothing {
 pub struct Drivers(Arc<Pool>);
 
 struct Pool {
+    places: Places,
     owner: Owner,
     held: Mutex<HashMap<PathBuf, Arc<Slot>>>,
     /// Every process of a harness driver that was started and may not have ended, held in a slot
@@ -155,7 +156,7 @@ struct Slot {
 
 impl Part for Drivers {
     fn new(app: &DaemonApp) -> Self {
-        Self::keeping(owner(&app.places), Some(IDLE), Some(KNOWN))
+        Self::keeping(&app.places, owner(&app.places), Some(IDLE), Some(KNOWN))
     }
 }
 
@@ -310,13 +311,19 @@ async fn calls<T: DeserializeOwned>(
 
 impl Drivers {
     /// Those of one process of Humanize's, which is their `owner`.
-    pub fn of(owner: Owner, idle: Option<Duration>) -> Self {
-        Self::keeping(owner, idle, idle)
+    pub fn of(places: &Places, owner: Owner, idle: Option<Duration>) -> Self {
+        Self::keeping(places, owner, idle, idle)
     }
 
     /// As [`Self::of`] does, `known` being how long one that was only asked what it is is kept.
-    fn keeping(owner: Owner, idle: Option<Duration>, known: Option<Duration>) -> Self {
+    fn keeping(
+        places: &Places,
+        owner: Owner,
+        idle: Option<Duration>,
+        known: Option<Duration>,
+    ) -> Self {
         Self(Arc::new(Pool {
+            places: places.clone(),
             owner,
             held: Mutex::default(),
             started: Mutex::default(),
@@ -335,7 +342,7 @@ impl Drivers {
         }))
     }
 
-    /// Those of the process a test runs in.
+    /// Those of the process a test runs in, none of which is hosted.
     #[cfg(test)]
     pub fn own() -> Self {
         let owner = Owner {
@@ -343,7 +350,7 @@ impl Drivers {
             started: "20260101000000000000".into(),
             run: None,
         };
-        Self::of(owner, None)
+        Self::of(&Places::nowhere(), owner, None)
     }
 
     /// The process of a package: the one there is, or a new one where there is none, it ended, or
@@ -381,7 +388,12 @@ impl Drivers {
                 let process = tokio::select! {
                     biased;
                     () = self.0.over.cancelled() => return Err(is_over()),
-                    process = Driving::start(plugin, &self.0.owner, |one| self.0.follows(one)) => {
+                    process = Driving::start(
+                        &self.0.places,
+                        plugin,
+                        &self.0.owner,
+                        |one| self.0.follows(one),
+                    ) => {
                         Arc::new(process?)
                     }
                 };
@@ -423,7 +435,7 @@ impl Drivers {
         plugin: &DiscoveredPlugin,
         cancelled: &CancellationToken,
     ) -> Result<(), String> {
-        let process = Arc::new(Process::start(plugin, Arc::new(Nothing))?);
+        let process = Arc::new(Process::start(&self.0.places, plugin, Arc::new(Nothing)).await?);
         // One of an env has the time it takes, whatever becomes of who asked.
         if plugin.manifest.kind == Kind::Harness.as_str() {
             let followed = self.0.follows(process.clone());

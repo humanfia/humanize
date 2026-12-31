@@ -538,10 +538,13 @@ def _ours() -> tuple[str, ...]:
     The interpreter is named as it is run as well as where it leads: a venv's `python` can
     lead through links outside every prefix -- uv's, through the link it keeps for each minor
     version -- and bubblewrap makes again only the links on the way to a path a fence names.
+    Its packages may be outside every prefix too: the daemon runs drivers in an environment that has
+    no more than the way to them, for each release to have its own beside.
     Resolved once, for the first fence this process draws, which is before any agent of it
     has run: a link an agent changes later, in a directory it may write, leads nowhere new.
     """
     executable = Path(sys.executable).resolve()
+    imported = Path(__file__).resolve().parents[3]
     return (
         sys.executable,
         sys.prefix,
@@ -550,9 +553,10 @@ def _ours() -> tuple[str, ...]:
         sys.base_exec_prefix,
         str(executable.parent.parent),
         # The directory `hmz` is imported from, not `hmz` alone: Python has to list it
-        # to find the package, and a checkout installed in place is on `sys.path` as
-        # its `src`.
-        str(Path(__file__).resolve().parents[3]),
+        # to find the package. Where the drivers lie beside it, those too: a driver hands
+        # its CLI files of its own, as omp's does.
+        str(imported.parent if imported.name == "_kit" else imported),
+        *(one for one in sys.path if Path(one).name == "site-packages"),
     )
 
 

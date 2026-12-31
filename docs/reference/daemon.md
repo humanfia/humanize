@@ -164,16 +164,27 @@ A line longer than 33 554 432 bytes closes the session. A line that is not JSON 
 
 A flow of format `"0"` runs in a virtual environment the daemon keeps under `~/.cache/hmz/flow-workers/`, on whichever machine it runs: it holds `hmz-flowrt` of the daemon's release and what the flow lists as [`dependencies`](hmz-toml.md#flow). The daemon makes it with [uv](https://docs.astral.sh/uv/), or with `venv` and `pip` where there is no uv, the first time such a flow runs, which takes a network. On the daemon's machine, a Python you name with `HMZ_PYTHON` that has `hmz-flowrt` is used as it is instead, and nothing is installed.
 
-Python drivers, and asking a Python flow what it declares, need a Python on the daemon's machine that has `hmz-flowrt` and `hmz-drivers`, which installing `hmz` installs. The daemon uses the first that has both:
+The drivers Humanize ships are fetched from [its repository](https://github.com/humanfia/humanize), at the tag of the daemon's release, into `~/.local/share/hmz/drivers/<version>/`. The daemon fetches them in the background the first time it starts, with `git`, or as an archive where `git` cannot. It keeps them only where they have the SHA-256 it was built with, and gives up after 15 minutes. Those of the release before, and of any that still runs, are kept.
 
-1. The interpreter `HMZ_PYTHON` names. Where it is set, no other is tried. It is yours to set: Humanize never does.
-2. The interpreter `HMZ_PYTHON_FOUND` names. Where it is set, no other is tried. A command, an app or a program of the Python SDK that starts `hmz-daemon` sets it to its own Python, where that Python has both packages and `HMZ_PYTHON` is unset.
-3. `python3` in the directory `hmz-daemon` is in.
-4. `python3` in the directory `hmz` is in, following symbolic links, where `hmz` is on `PATH`.
+A Python driver, and so each that Humanize ships, runs in a virtual environment under `~/.local/share/hmz/python/`. The daemon makes it the first time a driver is used, with uv, or with `venv` and `pip` where there is no uv, from archives whose SHA-256 it knows. It stands on a Python of 3.13 or later, the first of:
+
+1. The one `HMZ_PYTHON` names. Nothing is installed into it. It is yours to set: Humanize never does.
+2. One that uv has, or downloads.
+3. The first `python3` on `PATH`.
+
+To have the drivers and both environments before the network is gone, run:
+
+```sh
+hmz-daemon fetch
+```
+
+It prints the directory of the drivers, or says what failed and exits with `1`. A flow with `dependencies` still needs a network the first time it runs.
+
+Without a network or such a Python, the daemon starts all the same. It refuses only what needs a driver it could not fetch or run, and says why. A fetch that failed is tried again by the next call that needs a driver, once 10 seconds have passed.
+
+A Python flow is asked what it declares on a Python that has `hmz-flowrt`: the one `HMZ_PYTHON` names, that of the `hmz` that started the daemon, or `python3` beside `hmz-daemon` or beside the `hmz` on `PATH`. Where none has it, the flow is asked in the environment it would run in.
 
 Coding agents, terminals and `!` commands are told of a Python only where you set `HMZ_PYTHON`.
-
-Where there is none, the daemon starts all the same, and refuses only what needs it, naming the interpreters it tried.
 
 The worker of a flow on the daemon's machine, in any language, has the environment variables of the daemon. If the host of a flow is killed, its worker is ended before the run is listed as failed.
 

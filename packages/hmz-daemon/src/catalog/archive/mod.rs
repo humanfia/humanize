@@ -89,6 +89,12 @@ pub fn opened(places: &Places, path: &Path) -> Result<PathBuf, String> {
     ))
 }
 
+/// Unpacks one directory of the only one an archive in the `tar` format holds, as one of a
+/// repository is, but for what is `without` of it, and nothing else. There is nothing yet at `into`.
+pub fn directory(path: &Path, within: &str, without: &[&str], into: &Path) -> Result<(), String> {
+    tarred::directory(path, within, without, into).map_err(|why| told(path, why))
+}
+
 /// The `hmz.toml` an archive holds, read without unpacking the rest, or None where it has none
 /// that [`opened`] would find.
 pub fn peeked(path: &Path) -> Result<Option<String>, String> {

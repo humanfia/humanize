@@ -90,6 +90,10 @@ def release() -> str:
     Returns:
       It, or `0.0.0` for a checkout, and for a package installed nowhere.
     """
+    # As the daemon fetched it, `drivers/<version>/_kit/hmz/coganchor/`: no package is installed.
+    kept = Path(__file__).resolve().parents[3]
+    if kept.parent.name == "drivers" and kept.name[:1].isdigit():
+        return kept.name
     import importlib.metadata
 
     try:

@@ -150,13 +150,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
   + Never sent by a driver that says starts.
   ```
 
-- `components.schemas.Plugin.properties.object.description` (unit 17)
-
-  ```diff
-  - as hmz.toml says it: a module under root, or for one of Humanize's own drivers a module of hmz named whole. Sent for format 0 alone.
-  + as hmz.toml says it: a module under root. Sent for format 0 alone.
-  ```
-
 ### `protocol/harnessdriver/openrpc.json`: new schemas and methods (unit 14)
 
 Each schema below is a closed object (`additionalProperties` false) of `components.schemas` with `x-since` `1.2.0`. A field that is required is so marked under "Req.".
@@ -248,31 +241,8 @@ A process id stays known until `process.exited` is answered and, after it, for `
   + where a program other than the driver and its owner started it.
   ```
 
-- `servers.stdio.description` (unit 17)
-
-  ```diff
-  - the package's directory; for a format 0 package, and for each of Humanize's own drivers,
-  -       `<python> -Pm hmz.drivers`, <python> being the interpreter hmz-drivers is installed for,
-  -       started in its owner's working directory.
-  + the package's directory; for a format 0 package, `<python> -Pm hmz.drivers`, <python>
-  +       being the one the daemon keeps for driver hosts, started in its owner's working directory.
-  ```
-
 The new calls are of the message `Call`; no message is added.
 ### `protocol/harnessdriver/schemas/harness-driver.schema.json`
-
-- `id`, `description` (unit 17)
-
-  ```diff
-  - over hmz's own (hmz.harnessdrivers.builtin).
-  + over hmz's own.
-  ```
-
-- `[driver] object`, `description`, delete (unit 17)
-
-  ```diff
-  -  (hmz's own: from hmz's, as hmz.harnessdrivers.builtin.<pkg>.<pkg>_driver:<Name>Driver, <pkg> the id with - written _)
-  ```
 
 ### `protocol/harnessdriver/sdk/hmz/harnessdrivers/engine.pyi`
 
@@ -518,13 +488,6 @@ The new calls are of the message `Call`; no message is added.
 ## Outbound Effects Diff
 
 ### `protocol/harnessdriver/effects.yaml`
-
-- The comment at the head of the file (unit 17)
-
-  ```diff
-  - or hmz's own harnessdrivers/builtin)
-  + or ${XDG_DATA_HOME}/hmz/drivers/<version>/<id>)
-  ```
 
 - The comment at the head of the file (unit 20)
 
@@ -1190,14 +1153,6 @@ The owner SHALL send each byte a process writes to a stream exactly once in `pro
 - **Verification:** `pbt`
 
 The owner SHALL have at most 1048576 bytes of a process's output sent and not acknowledged, both streams together, and SHALL lose none of what the process writes meanwhile.
-
-## MODIFIED Invariants
-
-### Invariant: INV-HRNDRV-006 Where compiled modules are left (unit 17)
-- **Category:** `security`
-- **Verification:** `contract`
-
-The driver host SHALL leave compiled Python modules only beside the modules of Humanize, of the standard library and of the packages of the Python it runs on, and none beside a driver, what a driver depends on, or a flow.
 
 ## REMOVED Invariants
 

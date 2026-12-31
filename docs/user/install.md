@@ -74,15 +74,9 @@ With `pipx` or `pip`, use Python 3.13 or newer; on an older Python they install 
 
 `hmz` is the command line, [the terminal interface](terminal.md) and the Python SDK. The first command that needs the daemon fetches [the daemon's programs](#programs).
 
-Install optional extras for agents packaged in Python, or for the colours of code:
+Install the `[tui]` extra for the colours of code: syntax highlighting where the terminal interface edits a file, e.g. `uv tool install --python '>=3.13' 'hmz[tui]'`. Without it, the file is edited in one colour. What it needs has no ready-made package for Alpine on ARM64. Updates keep the extras you installed.
 
-- Coding agents: `[dsh]`, `[kimi]`, `[litellm]` (see [Coding agents](agents.md)).
-- `[tui]`: syntax highlighting where the terminal interface edits a file. Without it, the file is edited in one colour.
-- `[all]` for every extra above, e.g. `uv tool install --python '>=3.13' 'hmz[all]'`.
-
-What some extras need has no ready-made package for every Linux: there is none for `[dsh]` on Alpine or with glibc older than 2.28, for `[litellm]` with glibc older than 2.28, and for `[tui]` on Alpine on ARM64. There, leave out that extra and `[all]`, and install the others by name.
-
-Updates keep the extras you installed.
+What the agents packaged in Python need takes no extra: Humanize [installs it itself](agents.md).
 
 Verify the installation:
 
@@ -101,8 +95,6 @@ If the shell says `hmz: command not found`, run `uv tool update-shell` (or `pipx
 ```sh
 uv tool install --python '>=3.13' hmz-web
 ```
-
-Flows and drivers written in Python do need it: a daemon that `hmz-web` started runs them on the Python of the `hmz` on your `PATH`, or on the one [`HMZ_PYTHON`](../reference/environment.md) names.
 
 `pipx install hmz-web` and `pip install hmz-web` work as well. Update it as you installed it, such as with `uv tool upgrade hmz-web`, when you update `hmz`: `hmz update` leaves it alone.
 

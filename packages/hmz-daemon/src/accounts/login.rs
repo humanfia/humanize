@@ -96,7 +96,10 @@ pub fn signing(
             "cog": null, "argv": argv, "cred": {"map": map, "keep": []}, "fence": null,
             "callbacks": null, "machine": store.places().machine,
         });
-        let python = waited(python)?.program.to_string_lossy().into_owned();
+        let python = waited(|| python(store.places()))?
+            .program
+            .to_string_lossy()
+            .into_owned();
         let held = dumps(&held, Style::DEFAULT);
         let runs = ["-Pm", "hmz.coganchor.launch"].map(str::to_owned);
         [vec![python], runs.into(), vec![held]].concat()

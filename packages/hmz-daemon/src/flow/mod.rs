@@ -53,6 +53,7 @@ pub use loading::Epics;
 pub use ready::{Printed, Ready};
 pub use socket::left as sockets_left;
 pub use spare::After;
+pub use worker::prepared;
 pub use workers::{DAEMON, Workers};
 
 #[cfg(test)]

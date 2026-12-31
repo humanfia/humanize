@@ -1,6 +1,6 @@
 //! Times as a record writes them, and as a person says them.
 //!
-//! What a person says is read by `dateparser`, on the interpreter the drivers run on: "in any
+//! What a person says is read by `dateparser`, on the Python the drivers run on: "in any
 //! wording it reads" can be held to by asking it alone. A time written out whole is read here, so
 //! that a program asking for one needs no interpreter.
 
@@ -16,6 +16,7 @@ use regex::Regex;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
+use crate::places::Places;
 use crate::plugins::python;
 use crate::seam::reach::{Clock, SystemClock};
 use crate::session::lock;
@@ -108,20 +109,21 @@ impl Interpreter {
 
 /// Reads times on an interpreter, which it keeps for a while.
 pub struct Reader {
+    places: Places,
     clock: Arc<dyn Clock>,
     /// The one that answered last, and how many had been kept before it.
     kept: Arc<Mutex<(u64, Option<Interpreter>)>>,
 }
 
-impl Default for Reader {
-    fn default() -> Self {
-        Self::by(Arc::new(SystemClock))
-    }
-}
-
 impl Reader {
-    fn by(clock: Arc<dyn Clock>) -> Self {
+    /// One on the Python the drivers of this home run on.
+    pub fn of(places: &Places) -> Self {
+        Self::by(places, Arc::new(SystemClock))
+    }
+
+    fn by(places: &Places, clock: Arc<dyn Clock>) -> Self {
         Self {
+            places: places.clone(),
             clock,
             kept: Arc::default(),
         }
@@ -135,8 +137,10 @@ impl Reader {
         if read.iter().all(Option::is_some) {
             return Ok(read);
         }
-        let python = tokio::task::spawn_blocking(python).await;
-        let python = python.map_err(|why| why.to_string())??;
+        let places = self.places.clone();
+        let python = tokio::task::spawn_blocking(move || python(&places)).await;
+        let python = python.map_err(|why| why.to_string())?;
+        let python = python.map_err(|lacks| lacks.why)?;
         self.read_on(&python.program, said).await
     }
 
@@ -239,7 +243,7 @@ def parse(text, settings=None):
             let says = format!("#!/bin/sh\nPYTHONPATH={beside} exec python3 \"$@\"\n");
             lays(&home.path().join("python3"), &says);
             let clock = FakeClock::new(false);
-            let reader = Arc::new(Reader::by(clock.clone()));
+            let reader = Arc::new(Reader::by(&Places::under(home.path()), clock.clone()));
             Self {
                 home,
                 clock,
@@ -401,7 +405,7 @@ def parse(text, settings=None):
         for line in READ.lines() {
             let (said, expected) = line.split_once('\t').unwrap();
             assert!(WHOLE.is_match(said), "{said} is not read here");
-            let read = Reader::default().read(&[said]).await.unwrap();
+            let read = Reader::of(&Places::nowhere()).read(&[said]).await.unwrap();
             assert_eq!(read, [expected.parse::<f64>().ok()], "{said}");
         }
     }

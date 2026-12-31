@@ -243,7 +243,7 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
 | --- | --- | --- |
 | `user` | `~/.local/share/hmz/harnessdrivers/` | `hmz driver harness install` of a path or URL. |
 | `flowverse` | `~/.local/share/hmz/flowverses/<verse>/harnessdrivers/` | Not yet: flowverses do not list harness drivers. |
-| `builtin` | hmz's own, `packages/hmz-drivers/` of its sources | Shipped with it. |
+| `builtin` | hmz's own, `~/.local/share/hmz/drivers/<version>/`; for a build of a checkout, its `packages/hmz-drivers/` | [Fetched by the daemon](../reference/daemon.md#flows-and-drivers) from the tag of its release. |
 
 - A name is an id or an alias. A driver naming one a nearer or earlier driver already answers
   to is skipped, with why; so is one that cannot be read or does not run on this Python.
@@ -259,12 +259,11 @@ says `type = "harness-driver"`. Of two drivers of one id, the nearer wins:
   `dependencies` are installed into (with `uv pip install --target`, under
   `~/.cache/hmz/harnessdrivers/<id>/`) go last on the module path, after hmz's own: nothing a
   driver ships hides a module hmz imports. Where the daemon's `PATH` has no `uv`, the `pip` of
-  the daemon's Python installs them.
+  the Python that hosts drivers installs them.
   `hmz driver harness install` prepares dependencies. The first turn of an active driver
   installs any missing dependencies. Listing alone never installs them. A driver of hmz's own
-  gets its `dependencies` the same way, but where the daemon's Python has them already, as the
-  extra of hmz named after it installs them (DeepSeek Harness's is `hmz[dsh]`). Until then what
-  is missing is said where the harness is offered, with a line that adds it.
+  gets its `dependencies` the same way. Until then what is missing is said where the harness is
+  offered.
 - A driver that loaded is kept for as long as its process runs. Edit it, or install it again,
   and a run or a chat under way goes on with the driver as it was.
 - A driver that will not load -- a module that will not import, an object that is no driver,

@@ -141,7 +141,7 @@ programs_wheel() {
 
 # On Linux x86-64, which this runs on, in `$RUNNER_TEMP/installed`.
 installed() {
-  local env="$RUNNER_TEMP/installed" programs platform status
+  local env="$RUNNER_TEMP/installed" programs repository drivers platform status
   uv venv --python 3.13 "$env"
   uv pip install --python "$env" --find-links dist "hmz==$PEP440"
   export HOME="$RUNNER_TEMP/home"
@@ -158,6 +158,16 @@ installed() {
   for platform in "${platforms[@]}"; do
     [[ -x "$programs/bin/$platform/coganchor" ]]
   done
+  # There is no tag yet for the daemon to fetch the drivers at, and no `hmz-flowrt` of VERSION on
+  # PyPI for a flow: this commit stands in for it, and what is in dist/. So what the tag will have is
+  # held to the SHA-256 the daemon was built with before there is one.
+  repository="$RUNNER_TEMP/repository"
+  git init --quiet --bare "$repository"
+  git -C "$repository" config receive.shallowUpdate true
+  git push --quiet "$repository" "HEAD:refs/tags/v$VERSION"
+  git config --global "url.file://$repository.insteadOf" https://github.com/humanfia/humanize
+  drivers="$XDG_DATA_HOME/hmz/drivers/$VERSION"
+  [[ "$(UV_FIND_LINKS="$PWD/dist" "$programs/hmz-daemon" fetch)" == "$drivers" ]]
   # What needs the daemon starts it, detached: this one, which says its version.
   "$env/bin/hmz" doctor
   status="$("$programs/hmz-daemon" status --json)"

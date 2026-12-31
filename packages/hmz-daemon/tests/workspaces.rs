@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use common::flows::{hears, leaves, tasked, waits};
-use common::pythons::{installed_alone, script, started_as};
+use common::pythons::{answer, installed_alone, script, started_as};
 use common::{IsolatedEnv, RpcClient};
 use hmz_daemon::coganchor::program::platform;
 use serde_json::{Value, json};
@@ -419,11 +419,7 @@ fn a_daemon_runs_no_coganchor_of_a_python_package() {
     let env = IsolatedEnv::new();
     let package = env.tmp.path().join("site/hmz");
     shelves(&package.join("coganchor/bin"), "of the package");
-    let answer = json!({
-        "hmz.flows": "/x", "hmz.drivers": "/x", "hmz.envdrivers": "/x",
-        "hmz.harnessdrivers": package.join("harnessdrivers"), "path": [],
-        "version": "3.13.0", "implementation": "cpython", "platform": "linux-x86_64",
-    });
+    let answer = answer(&json!({ "hmz.flows": "/x", "path": [package.parent()] }));
     let python = env.tmp.path().join("python3");
     script(&python, &format!("echo '{answer}'"));
     let mut daemon = installed_alone(&env.tmp.path().join("alone"), &env.cmd());

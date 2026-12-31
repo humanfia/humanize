@@ -260,3 +260,25 @@ def test_each_program_of_the_archive_finds_the_other(installed: Installed) -> No
             running = Path(f"/proc/{status['pid']}/exe").resolve()
             assert running == (installed.programs / "hmz-daemon").resolve()
         carries.communicate(timeout=20)
+
+
+def test_the_drivers_have_a_lock_file_of_what_uv_lock_has() -> None:
+    """REQ-DAEMON-018, REQ-DAEMON-106: with the hash of every archive, and nothing of a checkout."""
+    at = ROOT / "packages/hmz-drivers/_kit/requirements.lock"
+    lines = at.read_text().splitlines()
+    (command,) = [one[1:].strip() for one in lines[:2] if "uv export" in one]
+    words = command.split()
+    assert UV is not None
+    assert (words[0], words[-2]) == ("uv", "-o")
+    assert ROOT / words[-1] == at
+    exported = subprocess.run(
+        [UV, *words[1:-2]], cwd=ROOT, capture_output=True, text=True, check=True
+    ).stdout
+
+    def said(text: list[str]) -> list[str]:
+        return [one for one in text if not one.lstrip().startswith("#")]
+
+    assert said(lines) == said(exported.splitlines()), f"write it again: {command}"
+    named = [one for one in said(lines) if not one.startswith(" ")]
+    assert named
+    assert all("==" in one and one.endswith("\\") for one in named)

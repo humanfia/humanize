@@ -76,8 +76,8 @@ class Hmz:
 | `read(argv)` | `Line` | Parses an `hmz run` argument list (without `run`). Loads no flow. The daemon reads `-a` and `-e` for this workspace, and is started if none runs; a line with neither reaches no daemon. Raises `SystemExit(2)` if argparse rejects the line or an `-a`, `-e` or `-p` value cannot be read, and `OSError` if the daemon cannot be reached. |
 | `exec(argv)` | what the flow returned | Calls `read(argv)`, `run(...)`, then `Run.run()`. Draws nothing and installs no signal handlers. |
 | `installed()` | dict of name to tuple of `Model` | Backends installed on the daemon's machine, mapped to the models they last reported for its own sign-in: an empty tuple for a backend never queried. |
-| `installable()` | dict of name to tuple of `Model` | Optional backends with an installed binary but a missing Python extra on the daemon's machine. |
-| `adding(backend)` | `str` | What the daemon's machine is missing for a backend and the command to add it. Raises `ValueError` for a backend Humanize does not drive. |
+| `installable()` | dict of name to tuple of `Model` | Backends whose Python packages the daemon has yet to install on its machine, which it does as an agent of one is first driven. |
+| `adding(backend)` | `str` | What the daemon's machine is missing for a backend or, where the daemon does not install it itself, how to install its CLI. Raises `ValueError` for a backend Humanize does not drive. |
 | `ready_to_open(backend)` | `bool` | Whether a backend installed on the daemon's machine can be auto-selected: never `litellm`, and `dsh` only once its account there is configured. |
 | `reports()` | `bool` | Starts error reporting if previously enabled. Returns whether reporting is active. Never prompts. |
 

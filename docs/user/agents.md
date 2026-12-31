@@ -20,20 +20,20 @@ Humanize names an agent by its installed command and offers it when that command
 | `agy` | Antigravity | `antigravity` | from its vendor |
 | `cursor-agent` | Cursor CLI | `cursor-cli` | `curl https://cursor.com/install -fsS \| bash` |
 | `devin` | Devin CLI | `devin-cli` | `curl -fsSL https://cli.devin.ai/install.sh \| bash` |
-| `dsh` | DeepSeek Harness | `deepseek-harness` | the `hmz[dsh]` extra |
+| `dsh` | DeepSeek Harness | `deepseek-harness` | none: Humanize installs it |
 | `grok` | Grok Build | `grok-build`, `grokbuild` | `npm i -g @xai-official/grok` |
-| `kimi` | Kimi Code | `kimi-code` | `npm i -g @moonshot-ai/kimi-code`, and the `hmz[kimi]` extra |
+| `kimi` | Kimi Code | `kimi-code` | `npm i -g @moonshot-ai/kimi-code` |
 | `mcode` | MiniMax Code | `minimax`, `minimax-code` | `npm i -g @minimax-ai/code` |
 | `mimo` | MiMo Code | `mimocode`, `mimo-code` | `npm i -g @mimo-ai/cli && mimo --version` |
 | `omp` | Oh My Pi | `oh-my-pi` | `curl -fsSL https://omp.sh/install \| sh` |
 | `opencode` | OpenCode | | `npm i -g opencode-ai` |
 | `pi` | Pi | | `npm i -g @earendil-works/pi-coding-agent` |
 | `qwen` | Qwen Code | `qwen-code` | `npm i -g @qwen-code/qwen-code` |
-| `litellm` | LiteLLM | | the `hmz[litellm]` extra |
+| `litellm` | LiteLLM | | none: Humanize installs it |
 
 Cursor became Grok Build in late 2026. `cursor-agent` runs either Cursor's own CLI or the `cursor-agent` command Grok Build installs (its installer from 2.0.9 on, or `cursor-agent update --channel grok`); Humanize tells them apart by where the command resolves to. With Grok Build's, the sign-in and sessions live in `~/.grok` and efforts are sent with `--effort`.
 
-`dsh` and `litellm` are Python packages, not standalone programs. Humanize installs the packages `dsh`, `kimi` and `litellm` need with `uv` or `pip` the first time one of them runs a turn. To install them beforehand, add the `hmz` package extra; while they are missing, the terminal agent list shows the exact command. A turn whose packages cannot be installed fails with `HarnessNotInstalled`, as one of a CLI that is not installed does.
+`dsh` and `litellm` are Python packages, not standalone programs. Humanize installs the packages `dsh`, `kimi` and `litellm` need with `uv` or `pip` the first time one of them runs a turn. There is no ready-made package of what `dsh` needs for Alpine, nor of what `dsh` or `litellm` needs for glibc older than 2.28. A turn whose packages cannot be installed fails with `HarnessNotInstalled`, as one of a CLI that is not installed does.
 
 `kimi` needs Kimi Code 2.7.0 or later (tested with 2.9.1). With an older version, the first turn fails with a message that gives the command to upgrade.
 

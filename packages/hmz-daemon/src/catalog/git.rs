@@ -9,7 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use super::digest::blake2b;
 use super::names::{plain, signed_out};
@@ -118,6 +118,9 @@ enum By<'a> {
     User,
     /// Somebody else, by this URL; and what says that a git is at work in the clone of it.
     Author(&'a str, Option<BorrowedFd<'a>>),
+    /// Humanize itself (REQ-DAEMON-085): it is told no more than of an author's that is none of
+    /// GitHub's, as nobody signs in to it.
+    Humanize,
 }
 
 impl<'a> By<'a> {
@@ -132,7 +135,7 @@ impl<'a> By<'a> {
     /// it holds it.
     fn url(self) -> Option<&'a str> {
         match self {
-            Self::User => None,
+            Self::User | Self::Humanize => None,
             Self::Author(url, _) => Some(url),
         }
     }
@@ -184,14 +187,14 @@ impl<'a> By<'a> {
         match self {
             Self::User => names.extend(GITHUB.iter().chain(&ANSWERS).chain(&ASKS)),
             Self::Author(url, _) if signs_github(url) => names.extend(GITHUB),
-            Self::Author(..) => {}
+            Self::Author(..) | Self::Humanize => {}
         }
         // Never a prompt for a password nobody is there to type.
         told(&mut command, &names).env("GIT_TERMINAL_PROMPT", "0");
         match self {
             Self::User => command.envs(settings()),
             // A program to ask that the user's settings name answers whatever host asks as well.
-            Self::Author(..) => command.args(["-c", "core.askPass="]),
+            Self::Author(..) | Self::Humanize => command.args(["-c", "core.askPass="]),
         };
         command
     }
@@ -469,8 +472,8 @@ pub fn is_theirs(why: &str) -> bool {
     why.starts_with(IN_THE_WAY) || why.contains(".lock': File exists")
 }
 
-fn words<'a>(all: &'a [&'a str]) -> Vec<&'a OsStr> {
-    all.iter().map(OsStr::new).collect()
+fn words<'a>(all: &[&'a str]) -> Vec<&'a OsStr> {
+    all.iter().map(|one| OsStr::new(*one)).collect()
 }
 
 fn at<'a>(repository: &'a Path, all: &'a [&'a str]) -> Vec<&'a OsStr> {
@@ -835,6 +838,66 @@ fn cloned(by: By<'_>, url: &str, to: &Path, of: Option<&str>) -> Result<(), Stri
         return Ok(());
     }
     put(&made, to)
+}
+
+/// Fetches what a repository of Humanize's own has in one directory at a tag, but for what is
+/// `without` of it, and answers where that is in `made`, which is not there yet. No more is asked of
+/// it than those files, where its host can tell them apart. They are as they were committed, whatever
+/// the user's settings or the repository would have git make of them.
+pub fn directory(
+    url: &str,
+    tag: &str,
+    (within, without): (&str, &[&str]),
+    made: &Path,
+    until: Instant,
+) -> Result<PathBuf, String> {
+    let by = By::Humanize;
+    let left = || {
+        let left = until.saturating_duration_since(Instant::now());
+        match left.is_zero() {
+            true => Err("there was no time left for it".to_owned()),
+            false => Ok(left),
+        }
+    };
+    let clones = [
+        "clone",
+        "--quiet",
+        "--no-checkout",
+        "--depth=1",
+        "--filter=blob:none",
+        "--branch",
+        tag,
+    ];
+    let mut clones = words(&clones);
+    for one in &WHOLLY {
+        clones.extend(words(&["-c", one]));
+    }
+    clones.extend(words(&["--", url]));
+    clones.push(made.as_os_str());
+    said(by, left()?, &clones)?;
+    let told = |name: &str, text: String| {
+        let info = made.join(".git/info");
+        let done = fs::create_dir_all(&info).and_then(|()| fs::write(info.join(name), text));
+        done.map_err(|why| whole(&why, &info))
+    };
+    // Before what the repository and its user say of any file.
+    let raw = "* -text -eol -ident -filter -working-tree-encoding\n";
+    told("attributes", raw.to_owned())?;
+    let mut only = format!("/{within}/\n");
+    for one in without {
+        only.push_str(&format!("!/{within}/{one}\n"));
+    }
+    told("sparse-checkout", only)?;
+    let sparse = [
+        "-c",
+        "core.sparseCheckout=true",
+        "-c",
+        "core.sparseCheckoutCone=false",
+    ];
+    let mut takes = at(made, &sparse);
+    takes.extend(words(&["checkout", "--quiet", "--detach", "HEAD"]));
+    said(by, left()?, &takes)?;
+    Ok(made.join(within))
 }
 
 /// Every tag of a repository, by name, and the commit each is at.

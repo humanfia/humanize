@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 use common::drivers::{Driver, daemon, settings};
-use common::pythons::script;
+use common::pythons::{answer, script};
 use common::{DaemonGuard, IsolatedEnv, RpcClient};
 
 const KEY: &str = "sk-a-secret-nobody-reads";
@@ -539,15 +539,8 @@ fn a_sign_in_writes_into_the_account() {
     let creds = json!(["auth.json", "~/.one.json", "config/one/token"]);
     let also = json!({"profile": {"ways": ways, "creds": creds}});
     Driver::install(&env, "one", 1, &[], also);
-    // An interpreter that says it has Humanize's packages, whose own drivers are none.
     let python = env.tmp.path().join("python3");
-    let none = env.tmp.path().join("none").display().to_string();
-    let said = json!({
-        "hmz.flows": none, "hmz.drivers": none, "hmz.harnessdrivers": none,
-        "hmz.envdrivers": none, "version": "3.12.0", "implementation": "cpython",
-        "platform": "linux-x86_64",
-    });
-    script(&python, &format!("echo '{said}'"));
+    script(&python, &format!("echo '{}'", answer(&json!({}))));
     let mut command = env.cmd();
     command.env("HMZ_PYTHON", &python);
     let _daemon = env.spawns(command);
@@ -557,8 +550,9 @@ fn a_sign_in_writes_into_the_account() {
     let asked = json!({"cli": "one", "name": "me", "way": "sign-in"});
     let said = client.does("accounts.login", asked);
     let argv: Vec<String> = serde_json::from_value(said["argv"].clone()).unwrap();
-    let python = python.display().to_string();
-    assert_eq!(argv[..3], [python.as_str(), "-Pm", "hmz.coganchor.launch"]);
+    let kept = env.data.join("hmz/python");
+    assert!(Path::new(&argv[0]).starts_with(kept), "{argv:?}");
+    assert_eq!(argv[1..3], ["-Pm", "hmz.coganchor.launch"]);
     let held: Value = serde_json::from_str(&argv[3]).unwrap();
     let kept = env.data.join("hmz/providers/one/me");
     let home = env.tmp.path();

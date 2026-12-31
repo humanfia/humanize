@@ -57,8 +57,8 @@ def __getattr__(name: str) -> object:
     """Hands through what this package offers, out of the module it is written in.
 
     And the version, out of the installed package's metadata -- which is where the one copy of
-    it, in `hmz/pyproject.toml`, ends up -- kept here once it is read. The archive a target runs
-    carries a copy of that metadata, so that the same question has the same answer there.
+    it, in `hmz/pyproject.toml`, ends up -- or else that of the release this was fetched for, kept
+    here once it is read.
 
     Args:
       name: What was asked for.
@@ -77,8 +77,12 @@ def __getattr__(name: str) -> object:
         try:
             found = version("hmz")
         except PackageNotFoundError:
-            # A source tree run without being installed, which has a version nowhere to read.
-            found = "unknown"
+            from hmz.coganchor.binary import release
+
+            # As the daemon fetched it, or a source tree run without being installed, which has a
+            # version nowhere to read.
+            found = release()
+            found = "unknown" if found == "0.0.0" else found
         globals()[name] = found
         return found
     from importlib import import_module

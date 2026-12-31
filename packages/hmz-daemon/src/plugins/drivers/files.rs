@@ -119,7 +119,7 @@ impl Drivers {
     async fn asks_apart(&self, plugin: &DiscoveredPlugin) -> Result<DriverInfo, Failure> {
         let turn = self.0.loading.acquire().await.expect("never closed");
         let follows = |process| self.0.follows(process);
-        let process = Driving::start(plugin, &self.0.owner, follows).await?;
+        let process = Driving::start(&self.0.places, plugin, &self.0.owner, follows).await?;
         let nothing = json!({});
         let asked = async {
             let mut asked = process.ask(method::DRIVER_INFO, &nothing).await?;

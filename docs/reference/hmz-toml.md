@@ -294,7 +294,7 @@ references. The data directory itself may be a symlink. Reinstall after editing
 the source and restart processes that already loaded the old copy.
 
 `hmz driver env install` installs `dependencies` with `uv pip install --target` for the Python
-Humanize runs on, into `~/.cache/hmz/envdrivers/<id>/<digest>/site/`, where `<digest>` is of the
+Humanize runs drivers on, into `~/.cache/hmz/envdrivers/<id>/<digest>/site/`, where `<digest>` is of the
 requirements and that Python. They are installed before the driver is copied into place; if
 that fails, nothing is installed. Where the daemon's `PATH` has no `uv`, `pip install --target` of
 that Python installs them; with neither, the driver is refused. A driver of format `"1"`
@@ -367,8 +367,7 @@ instead; one that will not load hides nothing, the next of its id being driven i
 `hmz driver harness install` installs `dependencies` as an env driver's are, into
 `~/.cache/hmz/harnessdrivers/<id>/<digest>/site/`, which goes last on the module path of the
 driver's process. Those of a driver built into Humanize are installed there the first time an
-agent of it is driven, unless that Python has them already, as Humanize's extra of its id
-(`hmz[dsh]`) installs them.
+agent of it is driven.
 
 ## Where each type is taken
 

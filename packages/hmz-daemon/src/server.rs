@@ -88,6 +88,7 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
     atomic_write(&places.daemon_json(), record.as_bytes(), 0o600)?;
 
     let app = DaemonApp::new(places.clone());
+    crate::plugins::own::ahead(&places);
     for begins in BEGUN {
         begins(&app);
     }

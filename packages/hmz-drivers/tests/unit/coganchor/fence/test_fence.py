@@ -234,6 +234,34 @@ def test_the_minimum_is_granted_however_little_else_is(
     assert fence.allows(sys.executable)
 
 
+def test_the_packages_of_a_python_that_has_them_elsewhere_may_be_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # As the daemon hosts a driver: its environment has nothing but the way to them.
+    packages = "/elsewhere/lib/python3.13/site-packages"
+    monkeypatch.setattr(sys, "path", [*sys.path, "/elsewhere/hosts", packages])
+    # Not the answer this process keeps.
+    ours = fencing._ours  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    monkeypatch.setattr(fencing, "_ours", ours.__wrapped__)
+
+    fence = drawn(*scoped(NONE, NONE, NONE))
+
+    assert fence.allows(f"{packages}/pydantic/main.py")
+    assert not fence.allows(packages, write=True)
+    assert not fence.allows("/elsewhere/hosts")
+
+
+def test_a_file_a_driver_hands_its_cli_may_be_read() -> None:
+    # Which lies beside what the drivers share, and not in it.
+    handed = Path(fencing.__file__).parents[4] / "omp/omp_driver/forgetting.yml"
+    assert handed.is_file()
+
+    fence = drawn(*scoped(NONE, NONE, NONE))
+
+    assert fence.allows(handed)
+    assert not fence.allows(handed, write=True)
+
+
 def test_the_minimum_is_granted_beneath_a_rule_that_denies_its_root() -> None:
     fence = drawn(("/", WRITE), ("/usr", NONE), ("/dev", NONE))
 

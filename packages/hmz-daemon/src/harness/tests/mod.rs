@@ -272,7 +272,7 @@ impl Bench {
             record: FakeRecord::at("/run"),
             hooks: Arc::default(),
             spent: Arc::default(),
-            drivers: Drivers::of(owner, None),
+            drivers: Drivers::of(&Places::nowhere(), owner, None),
             held: Mutex::default(),
         };
         for one in ["work", "beside", "nowhere", "unfenced"] {

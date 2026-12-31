@@ -2485,7 +2485,7 @@
           },
           "object": {
             "type": "string",
-            "description": "[driver] object, `<module>:<attr>`, as hmz.toml says it: a module under root, or for one of Humanize's own drivers a module of hmz named whole. Sent for format 0 alone."
+            "description": "[driver] object, `<module>:<attr>`, as hmz.toml says it: a module under root. Sent for format 0 alone."
           }
         },
         "if": {
