@@ -162,6 +162,7 @@ impl Admission {
         };
         let given = object(said.get("envs"));
         let (flow_env, mut others) = binding.flow_env(said.get("flow_env"), &given)?;
+        let beside: Vec<EnvSpec> = flow_env.iter().chain(&others).cloned().collect();
         let agents = binding.agents(&object(said.get("agents"))).await?;
         let (envs, more) = binding.envs(&given)?;
         others.extend(more);
@@ -205,7 +206,8 @@ impl Admission {
         let backup = backup(&settings.held, targets.as_deref())?;
 
         let there = grounds.drivers.envs();
-        let reach = reach(workspace, &spec, &envs, &there, &machines, &*grounds.checks).await;
+        let checks = &*grounds.checks;
+        let reach = reach(workspace, &spec, &envs, &beside, &there, &machines, checks).await;
         let mut own = Vec::new();
         for (_, role, agent) in labelled(&agents, &spec) {
             let check = Check {

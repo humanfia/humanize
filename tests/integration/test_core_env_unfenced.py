@@ -86,6 +86,25 @@ async def elsewhere(task, *, agents, envs, params, ctx):
     return await worker.run(task, session=await worker.spawn(), env=envs["there"])
 """
 
+#: A flow whose one agent works where the flow itself runs.
+BESIDE = """
+from hmz.flows import Agent, AgentCollection, EnvCollection, FlowParams, LocalEnv, flow
+
+
+class Agents(AgentCollection):
+    worker: Agent
+
+
+class Envs(EnvCollection):
+    workspace: LocalEnv
+
+
+@flow(agents=Agents, envs=Envs, params=FlowParams)
+async def beside(task, *, agents, envs, params, ctx):
+    worker = agents["worker"]
+    return await worker.run(task, session=await worker.spawn(), env=envs["workspace"])
+"""
+
 
 @pytest.fixture
 def opened(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -203,3 +222,54 @@ def test_a_run_whose_place_elsewhere_falls_back_to_one_that_says_nothing_starts(
     finally:
         run.close()
     assert opened.exists()
+
+
+def test_a_run_whose_flow_env_may_hold_it_starts(tmp_path: Path, opened: Path) -> None:
+    """A session may work in the `flow_env`, which this machine does not decide."""
+    # A machine that cannot fence: no Landlock, no bubblewrap.
+    cannot_fence()
+    project = tmp_path / "project"
+    flow = write_flow(tmp_path / "flows", "beside", BESIDE)
+    run = Hmz(project).run(
+        flow,
+        "work",
+        agents={"worker": AGENT},
+        flow_env=f"bare@back{project}",
+        budget={"cost": 1},
+    )
+
+    assert run.holders == {"worker": (Predicted(f"{AGENT} (via worker)", "placement"),)}
+    # Started, and its environment asked for: nothing refused it before.
+    run.start()
+    try:
+        assert run.wait(60)
+    finally:
+        run.close()
+    assert opened.exists()
+
+
+def test_a_run_neither_here_nor_its_flow_env_holds_is_refused(
+    tmp_path: Path, opened: Path
+) -> None:
+    """A `flow_env` that says it cannot fence is counted as what it says."""
+    cannot_fence()
+    project = tmp_path / "project"
+    flow = write_flow(tmp_path / "flows", "beside", BESIDE)
+    run = Hmz(project).run(
+        flow,
+        "work",
+        agents={"worker": AGENT},
+        flow_env=f"bare@none{project}",
+        budget={"cost": 1},
+    )
+
+    assert run.holders == {"worker": (Predicted(f"{AGENT} (via worker)", "start"),)}
+    with pytest.raises(Refused) as refused:
+        run.start()
+
+    assert refused.value.code == 409
+    assert "every runtime it may be put on says its machines cannot fence" in str(
+        refused.value
+    )
+    assert not opened.exists()
+    assert started(tmp_path) == []
