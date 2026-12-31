@@ -375,10 +375,10 @@ async fn req_hrndrv_048_what_is_asked_ahead_of_hello_waits_for_it() {
     }
 }
 
-/// Nothing holds a program to the permission of a session yet: none is started, and no home is
-/// opened, for one.
+/// Nothing says what a program of a session nobody has is held to: none is started, and no home
+/// is opened, for one.
 #[tokio::test]
-async fn what_names_a_session_is_refused() {
+async fn what_names_a_session_there_is_not_is_refused() {
     let pair = Pair::new(Some(true), Takes::AtOnce, echoes);
     for (method, mut params) in calls() {
         let takes = ["process.start", "process.run", "home.open", "work.read"];
@@ -388,7 +388,7 @@ async fn what_names_a_session_is_refused() {
         params["session_id"] = "s".into();
         params.as_object_mut().unwrap().remove("account");
         let refused = pair.asks(method, params).await;
-        assert_eq!(refused.unwrap_err(), "UnsupportedOperation", "{method}");
+        assert_eq!(refused.unwrap_err(), "NotFound", "{method}");
     }
     assert_eq!(pair.far.calls(), []);
 }

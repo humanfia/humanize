@@ -33,6 +33,7 @@ impl World {
         }
         let mut said = json!({
             "name": "x", "aliases": ["x"], "home_var": "X_HOME", "home_dir": ".x", "logs": [],
+            "efforts": [],
         });
         let also = also.as_object().unwrap().clone();
         said.as_object_mut().unwrap().extend(also);
@@ -56,7 +57,8 @@ impl World {
             "kind": "auto", "env_vars": {"HOME": self.at("home"), "X_HOME": null},
         });
         let placed = json!({
-            "driver": "local", "provider": "", "workdir": self.at("work"), "harness": own,
+            "driver": "local", "provider": "", "workdir": self.at("work"), "anchor": null,
+            "harness": own,
         });
         let mut opened = Opened {
             places: &self.places,
