@@ -20,7 +20,7 @@ import pytest
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import expect
 
-from hmz.web._internal.places import data
+from hmz.sdk._internal.places import data
 from tests.e2e.web.doubles_browser import (
     ENGINES,
     Wire,

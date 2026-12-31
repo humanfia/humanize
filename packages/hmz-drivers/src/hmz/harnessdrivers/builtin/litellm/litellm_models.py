@@ -21,7 +21,8 @@ if TYPE_CHECKING:
 __all__ = ["LITELLM_SDK", "catalogue"]
 
 #: The litellm the `[litellm]` extra installs, written the way somebody installing it by hand
-#: has to write it. It MUST be kept in step with `hmz/pyproject.toml`, the copy that binds.
+#: has to write it. It MUST be kept in step with the `dependencies` of this driver's `hmz.toml`,
+#: and with the `litellm` extra of `hmz-drivers`.
 LITELLM_SDK = "litellm>=1.105"
 
 #: The providers litellm's own catalogue is read for: the ones its ways in give an account of.

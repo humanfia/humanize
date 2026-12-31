@@ -22,8 +22,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from hmz.cli._internal.reach import daemon as daemon_bin
 from hmz.sdk._internal import where
+from hmz.sdk._internal.reach import daemon as daemon_bin
 from hmz.sdk._internal.reach import local
 from tests.support import records
 from tests.support.doubles_daemon import SAYS, Heard, hosting, project, until, written

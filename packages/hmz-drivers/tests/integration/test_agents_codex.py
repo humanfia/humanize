@@ -26,10 +26,11 @@ from hmz.coganchor.agents import (
     Moment,
     Occasion,
     Question,
+    ReflectiveCommand,
+    ReflectiveTool,
     Verdict,
 )
 from hmz.coganchor.fence import READ, WRITE, Fence
-from hmz.drivers._internal.model.reflective import ReflectiveCommand, ReflectiveTool
 from hmz.drivers._internal.places import config
 from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
 from tests.support.daemon.agents_helpers import CODEX_CONFIG as CONFIG

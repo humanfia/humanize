@@ -24,7 +24,7 @@ mod opening;
 mod outworlders;
 mod permission;
 mod pools;
-
+mod provisioning;
 mod ready;
 mod remote;
 mod resolving;

@@ -14,6 +14,8 @@ pub struct Package {
     pub format: String,
     /// `[exec].command` of format 1.
     pub exec: Option<Vec<String>>,
+    /// What it imports beside `hmz.flows`, as PEP 508 requirements.
+    pub dependencies: Vec<String>,
     /// Each entry point's own line, by key. Format 1 may declare none, and has one called "".
     pub entries: BTreeMap<String, String>,
 }
@@ -46,6 +48,7 @@ impl From<PluginManifest> for Package {
             description: said.description,
             format: said.format,
             exec: said.exec.map(|one| one.command),
+            dependencies: said.dependencies,
             entries,
         }
     }

@@ -26,13 +26,21 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from hmz.drivers.manifest import Driver, HarnessDriverTable
 
-__all__ = ["forget_modules", "imported", "put_last"]
+__all__ = ["forget_modules", "imported", "put_first", "put_last"]
 
 
 def put_last(at: str) -> None:
     """Puts a directory last on the module path, with what its `.pth` files add after it."""
     if at not in sys.path:
         site.addsitedir(at)
+
+
+def put_first(at: str) -> None:
+    """Puts a directory first on the module path, with what its `.pth` files add after it."""
+    if at not in sys.path:
+        had = len(sys.path)
+        site.addsitedir(at)
+        sys.path[:] = [*sys.path[had:], *sys.path[:had]]
 
 
 def imported(

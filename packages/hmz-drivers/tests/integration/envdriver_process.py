@@ -138,7 +138,17 @@ class Owner:
         pid: int | None = None,
         env: Mapping[str, str] | None = None,
         prints_to: int | None = None,
+        before: str = "",
     ) -> None:
+        """Starts it.
+
+        Args:
+          log: What its standard error goes to.
+          pid: Whom it is told it is owned by, or this process.
+          env: Variables of its environment, besides this test's.
+          prints_to: The descriptor its standard error goes to instead.
+          before: Python it runs first.
+        """
         self.pid = os.getpid() if pid is None else pid
         self.faults: list[str] = []
         self._over = False
@@ -148,9 +158,13 @@ class Owner:
         self._lock = threading.Lock()
         self._waiting: dict[int | str, Asked] = {}
         self._unnamed: list[dict[str, Any]] = []
+        started = ["-Pm", "hmz.drivers"]
+        if before:
+            runs = "import runpy; runpy.run_module('hmz.drivers', run_name='__main__')"
+            started = ["-Pc", f"{before}\n{runs}"]
         with log.open("ab") as errors:
             self.process = subprocess.Popen(
-                [sys.executable, "-Pm", "hmz.drivers"],
+                [sys.executable, *started],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=errors if prints_to is None else prints_to,

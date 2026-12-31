@@ -22,14 +22,15 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path, PurePosixPath
-from types import ModuleType
-from typing import Any, ClassVar, NamedTuple, Protocol, type_check_only
+from types import ModuleType, TracebackType
+from typing import Any, ClassVar, Literal, NamedTuple, Protocol, Self, type_check_only
 
 import pydantic
 
 __all__ = [
     "Accounts",
     "Ask",
+    "Client",
     "EnvDrivers",
     "Epics",
     "Flows",
@@ -39,6 +40,8 @@ __all__ = [
     "Machines",
     "NousBook",
     "Refused",
+    "Remotes",
+    "Route",
     "Run",
     "Runtimes",
 ]
@@ -1141,6 +1144,246 @@ class Epics:
             OSError: `archive` cannot be read.
         """
 
+class Client:
+    """One session with one daemon; a context manager, closed to end it.
+
+    Made by `local`, `named` and `Remotes.client`, never by its constructor.
+
+    `call` makes any call of `protocol/daemon/openrpc.json`. Each attribute that is `Any`
+    here makes the calls of one group of those methods under Python names. Those names and
+    what they answer are for Humanize's own clients of the same version, and may change in
+    any release; any other program uses `call`, or `Hmz`.
+    """
+
+    standing: str
+    """Why what was reached on the machine of `named` is not of this version, or `""`."""
+
+    @classmethod
+    def local(
+        cls,
+        *,
+        name: str = "",
+        kind: Literal["sdk", "cli", "tui", "web", "ai-chan"] = "sdk",
+        newest: bool = False,
+        start: bool = True,
+        seconds: float = 10.0,
+    ) -> Client:
+        """A session with this machine's daemon, started where none runs unless not `start`.
+
+        It downloads nothing. `name` is what the client is called, `""` for this machine's
+        host name. `ai-chan` goes over the link `HUMANIZE_AICHAN_LINK` names, and starts
+        none. `newest` has the daemon learn the newest release first, for `newer`.
+        `seconds` is how long the daemon is given to answer.
+
+        Raises:
+            OSError: It cannot be reached or started, there is no `hmz-daemon` to start, or
+                it speaks another protocol (`errno.EADDRINUSE`).
+        """
+
+    @classmethod
+    def named(
+        cls,
+        name: str,
+        *,
+        kind: Literal["sdk", "cli", "tui", "web"] = "sdk",
+        install: bool = False,
+        update: bool = True,
+    ) -> Client:
+        """A session with the daemon registered as `name`, over the first route that answers.
+
+        `install` and `update` are as for `Remotes`. It waits until the daemon is reached
+        or has failed.
+
+        Raises:
+            LookupError: No daemon is registered by that name.
+            OSError: It cannot be reached, saying why; it speaks another protocol
+                (`errno.EADDRINUSE`).
+        """
+
+    @property
+    def version(self) -> str:
+        """The daemon's version."""
+
+    @property
+    def protocol(self) -> str:
+        """The daemon's protocol version."""
+
+    @property
+    def newer(self) -> str:
+        """A release newer than the daemon's, as it last learned of one, or `""`."""
+
+    @property
+    def device(self) -> str:
+        """The name of the secret this session was let in by; `local` on a trusted route."""
+
+    @property
+    def daemon(self) -> str:
+        """Which daemon this is, as `session.hello` says it, or `""`."""
+
+    def call(
+        self,
+        method: str,
+        params: Mapping[str, Any] | None = None,
+        *,
+        idem: str | None = None,
+        seconds: float | None = None,
+    ) -> Any:
+        """Make one call and return its result; `idem` is the key a write is made once under.
+
+        Raises:
+            Refused: The daemon's error; or code 503 where the session has ended, with
+                `data` `{"lost": True}` where the call may have been carried out.
+            TimeoutError: No answer within `seconds`.
+        """
+
+    def heard(self, listener: Callable[[str, dict[str, Any]], None]) -> None:
+        """Call `listener(method, params)` with every notification, in order, on a thread.
+
+        Raises:
+            RuntimeError: This client has a listener already.
+        """
+
+    def wait(self, timeout: float | None = None) -> bool:
+        """Wait for the session to end; return whether it has."""
+
+    def close(self) -> None:
+        """Let go of the session; every epic goes on."""
+
+    def __enter__(self) -> Self: ...
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        why: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None: ...
+    @property
+    def accounts(self) -> Any: ...
+    @property
+    def aichan(self) -> Any: ...
+    @property
+    def backups(self) -> Any: ...
+    @property
+    def btw(self) -> Any: ...
+    @property
+    def chats(self) -> Any: ...
+    @property
+    def envdrivers(self) -> Any: ...
+    @property
+    def envs(self) -> Any: ...
+    @property
+    def epics(self) -> Any: ...
+    @property
+    def files(self) -> Any: ...
+    @property
+    def flows(self) -> Any: ...
+    @property
+    def flowverses(self) -> Any: ...
+    @property
+    def harnessdrivers(self) -> Any: ...
+    @property
+    def harnesses(self) -> Any: ...
+    @property
+    def hosts(self) -> Any: ...
+    @property
+    def machines(self) -> Any: ...
+    @property
+    def notices(self) -> Any: ...
+    @property
+    def nous(self) -> Any: ...
+    @property
+    def paths(self) -> Any: ...
+    @property
+    def runs(self) -> Any: ...
+    @property
+    def runtimes(self) -> Any: ...
+    @property
+    def secrets(self) -> Any: ...
+    @property
+    def settings(self) -> Any: ...
+    @property
+    def workspaces(self) -> Any: ...
+
+@dataclass(frozen=True, slots=True)
+class Route:
+    """One way to reach a daemon; `str()` writes what `parse` reads back as the same route.
+
+    `kind` is `unix`, `tcp`, `ssh`, `wsl` or `p2p`. `host` and `port` are of `tcp` and
+    `ssh`, `user` and `options` (ssh keyword, value) of `ssh`, `path` of `unix`, and `name`
+    is the distribution of `wsl`; each is empty where the route names none.
+    """
+
+    kind: str
+    host: str = ""
+    port: int | None = None
+    user: str = ""
+    path: str = ""
+    name: str = ""
+    options: tuple[tuple[str, str], ...] = ()
+
+    @classmethod
+    def parse(cls, text: str) -> Route:
+        """Read a route.
+
+        Raises:
+            ValueError: `<text> is not a route.`
+        """
+
+    @property
+    def trusted(self) -> bool:
+        """Whether it takes no secret: `unix`, `ssh` and `wsl`."""
+
+class Remotes:
+    """The registered daemons of other machines, each reached as it is first asked for.
+
+    One that is lost is reached again, after 1 second at first and 60 at most.
+
+    `install` is what is done where a machine has no program of Humanize: `False` puts
+    nothing there, `True` provisions it, and `None` has the daemon `asking` until `answer`.
+    `update` is whether a machine of another release is provisioned with this one's
+    programs. `kind` is what `session.hello` says this client is.
+    """
+
+    def __init__(
+        self,
+        *,
+        install: bool | None = False,
+        update: bool = True,
+        kind: Literal["sdk", "cli", "tui", "web"] = "sdk",
+    ) -> None: ...
+    def state(self, name: str) -> dict[str, str]:
+        """`{state, detail, version}` of a daemon.
+
+        `state` is `idle`, `connecting`, `asking`, `installing`, `up` or `failed`; `local`
+        is always `up`.
+        """
+
+    def connect(self, name: str) -> dict[str, str]:
+        """Start reaching a daemon, at once where it had failed; return its `state`.
+
+        Raises:
+            LookupError: No daemon is registered by that name.
+            RuntimeError: These were closed.
+        """
+
+    def answer(self, name: str, install: bool) -> dict[str, str]:
+        """Answer a daemon that is `asking`; return its `state`.
+
+        `True` holds until these are closed or its routes change. `False` fails it until
+        `connect`. A daemon that is not `asking` is left as it is.
+        """
+
+    def client(self, name: str) -> Client:
+        """A client of the one session to a daemon, reached first; closing it keeps the session.
+
+        Raises:
+            LookupError: No daemon is registered by that name.
+            RuntimeError: It is not up within 30 seconds, is `asking`, or failed; `state`
+                says which.
+        """
+
+    def close(self) -> None:
+        """End every session and every process started for one."""
+
 # Returned types: not offered names, and not importable from here.
 
 @type_check_only
@@ -1390,6 +1633,15 @@ class Daemons:
             LookupError: A host the config does not name.
             OSError: The config cannot be read or the file written.
         """
+
+    def remotes(
+        self,
+        *,
+        install: bool | None = False,
+        update: bool = True,
+        kind: Literal["sdk", "cli", "tui", "web"] = "sdk",
+    ) -> Remotes:
+        """`Remotes(install=install, update=update, kind=kind)`; reaches nothing yet."""
 
 @type_check_only
 class Line(NamedTuple):

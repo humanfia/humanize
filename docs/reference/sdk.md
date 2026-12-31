@@ -5,7 +5,7 @@ description: Look up every public name of hmz.sdk, with its signature, what it r
 
 # SDK
 
-Import `hmz.sdk` to drive Humanize from Python. The module exports thirteen names. A daemon runs every epic you start, so epics outlive the calling process.
+Import `hmz.sdk` to drive Humanize from Python. The module exports sixteen names. A daemon runs every epic you start, so epics outlive the calling process.
 
 ```python
 from hmz.sdk import Hmz, Run, Ask, Refused
@@ -30,6 +30,9 @@ For a walkthrough, read [The Python SDK](../builder/sdk.md) or [Drive Humanize f
 | `HarnessDrivers` | class | Harness drivers and installing them. `Hmz().harness_drivers`. |
 | `NousBook` | class | Every nous. `Hmz().nous`. |
 | `Epics` | class | Past and running epics in a workspace. `Hmz().epics`. |
+| `Client` | class | One session with one daemon, for any call of its protocol. |
+| `Remotes` | class | Sessions with the daemons of other machines. `Hmz().daemons.remotes()`. |
+| `Route` | frozen dataclass | One way to reach a daemon. |
 
 Module rules:
 
@@ -62,7 +65,7 @@ class Hmz:
 | `nous` | `NousBook` | [NousBook](#nousbook). |
 | `epics` | `Epics` | [Epics](#epics) of this workspace. |
 | `backups` | `Backups` | [Backup targets](#backups). Internal type. |
-| `daemons` | `Registry` | Recorded remote daemons: `all()`, `find(name)`, `write(name, fields, replace=False)`, `remove(name)`, `offered()`, `imported(wanted)`. Internal type. |
+| `daemons` | `Registry` | Recorded remote daemons: `all()`, `find(name)`, `write(name, fields, replace=False)`, `remove(name)`, `offered()`, `imported(wanted)`, and `remotes(*, install=False, update=True, kind="sdk")`, which returns [`Remotes`](#remotes). Internal type. |
 
 `workspace` and `home` are computed on each access. The remaining properties are created on first access and cached.
 
@@ -330,7 +333,7 @@ raises `Refused`.
 | --- | --- | --- |
 | `all()` | list of `EnvDriverRecord` | The driver each id is answered by, by id. |
 | `find(id)` | `EnvDriverRecord` or `None` | The driver `id` is answered by. |
-| `install(source, version="")` | `EnvDriverRecord` | Installs `@<verse>/<id>` out of a fetched flowverse at `version` (`""` for the default), or a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no env driver there, a `version` with a source that is no flowverse's, a `requires-python` excluding the daemon's Python, `uv` missing, or a failed fetch or install, and (409) while an epic runs. |
+| `install(source, version="")` | `EnvDriverRecord` | Installs `@<verse>/<id>` out of a fetched flowverse at `version` (`""` for the default), or a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no env driver there, a `version` with a source that is no flowverse's, a `requires-python` excluding the daemon's Python, `uv` and `pip` both missing, or a failed fetch or install, and (409) while an epic runs. |
 | `remove(id)` | `bool` | Removes the nearest installed copy of `id`, or `@<verse>/<id>`'s. Raises `Refused` for a project source, a driver without an install record, or an active epic (409). |
 
 An `EnvDriverRecord` has `id`, `name`, `description`, `origin` (`user`, `flowverse` or
@@ -354,7 +357,7 @@ reached; what the daemon refuses raises `Refused`.
 | --- | --- | --- |
 | `all()` | list of `HarnessDriverPackage` | The package each id is answered by, by id. |
 | `find(id)` | `HarnessDriverPackage` or `None` | The driver `id`, its id or an alias, is answered by. |
-| `install(source)` | `HarnessDriverPackage` | Installs a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no harness driver there, `@<verse>/<id>`, a `requires-python` excluding the daemon's Python, `uv` missing, or a failed fetch or install, and (409) while an epic runs. |
+| `install(source)` | `HarnessDriverPackage` | Installs a directory or archive given by an absolute path, a `git+` URL or an `https://` archive URL, and the Python packages its `dependencies` name. Raises `Refused` for no harness driver there, `@<verse>/<id>`, a `requires-python` excluding the daemon's Python, `uv` and `pip` both missing, or a failed fetch or install, and (409) while an epic runs. |
 | `remove(id)` | `bool` | Removes the user's installed copy of `id`. Raises `Refused` for a project source, a driver without an install record, or an active epic (409). |
 
 A `HarnessDriverPackage` has `id`, `name` (the product it drives), `description`, `origin`
@@ -479,6 +482,51 @@ Access via `Hmz().backups`. The daemon does every backup and fetch. See [Back up
 | `state(epic)` | `dict` | Status of the last backup per target: `at`, `ok`, `error`, `why`. |
 | `listed(name)` | list of `Stored` | Has the daemon fetch a target and list every epic and chat it holds, oldest first. Blocks. Raises `OSError` if the target is unreachable. |
 | `pulled(name, key)` | `str` | Has the daemon download a stored epic, and returns its name. |
+
+## Client {#client}
+
+One session with one daemon, for any call of [the daemon's protocol](daemon.md). Use it as a context manager, or call `close()`.
+
+```python
+from hmz.sdk import Client
+
+with Client.local() as client:
+    print(client.version, client.call("hosts.list"))
+```
+
+| Constructor | What it does |
+| --- | --- |
+| `Client.local(*, name="", kind="sdk", newest=False, start=True, seconds=10.0)` | Opens a session with this machine's daemon, and starts it if none runs, unless `start` is `False`. `seconds` is how long it is given to answer. `newest=True` has the daemon learn the newest release first. Raises `OSError` if the daemon cannot be reached or started. |
+| `Client.named(name, *, kind="sdk", install=False, update=True)` | Opens a session with a [recorded daemon](../user/daemons.md). `install` and `update` are as for [`Remotes`](#remotes). Waits until the daemon is reached or has failed. Raises `LookupError` for an unknown name and `OSError` if it cannot be reached. |
+
+| Member | What it is |
+| --- | --- |
+| `call(method, params=None, *, idem=None, seconds=None)` | Makes one call and returns its result. `idem` is the key a write is made once under. Raises `Refused` with the daemon's error, or with code 503 if the session has ended, and `TimeoutError` after `seconds`. |
+| `heard(listener)` | Calls `listener(method, params)` with every notification, in order, on a thread. A client takes one listener. |
+| `wait(timeout=None)` | Waits for the session to end, and returns whether it has. |
+| `close()` | Ends the session. Every epic goes on. |
+| `version`, `protocol`, `newer`, `device`, `daemon` | The daemon's version and protocol version, a newer release it knows of or `""`, the name of the secret the session was let in by (`local` on a trusted route), and which daemon it is. |
+| `standing` | Why what `named` reached is not of this version, or `""`. |
+
+The other attributes group calls for Humanize's own clients and may change in any release. Use `call`.
+
+## Remotes {#remotes}
+
+`Remotes(*, install=False, update=True, kind="sdk")` holds one session with each [recorded daemon](../user/daemons.md). It reaches a daemon when you first ask for it, and again if the session is lost.
+
+`install` says what to do on a machine without Humanize: `False` puts nothing there, `True` installs it, and `None` waits for `answer`. `update` says whether to replace another version of Humanize there with this one.
+
+| Method | What it does |
+| --- | --- |
+| `client(name)` | Returns a [`Client`](#client) of the daemon's session. Closing it keeps the session. Raises `LookupError` for an unknown name, and `RuntimeError` if the daemon is not up within 30 seconds, is `asking`, or failed. |
+| `state(name)` | Returns `state`, `detail` and `version`. `state` is `idle`, `connecting`, `asking`, `installing`, `up` or `failed`. |
+| `connect(name)` | Starts reaching a daemon, at once if it had failed. Returns its state. |
+| `answer(name, install)` | Answers a daemon that is `asking`. Returns its state. |
+| `close()` | Ends every session, and every process started for one. |
+
+## Route {#route}
+
+`Route.parse(text)` reads a [route](daemon.md), and raises `ValueError` for text that is none. `str(route)` writes it back. A route has `kind` (`unix`, `tcp`, `ssh`, `wsl` or `p2p`), `host`, `port`, `user`, `path`, `name` and `options`, each empty where the route has none. `trusted` is whether it needs no secret: `unix`, `ssh` and `wsl`.
 
 ## Returned types {#returned-types}
 

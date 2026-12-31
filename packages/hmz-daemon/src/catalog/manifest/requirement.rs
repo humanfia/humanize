@@ -10,7 +10,7 @@ use regex::Regex;
 pub fn check(said: &str) -> Result<(), String> {
     // Without what signs its URL, also where what is wrong with it repeats it.
     let plain = crate::catalog::names::plain(said);
-    let shown = super::quoted(&plain);
+    let shown = shown(said);
     let url = requirement(said).map_err(|why| {
         let why = why.replace(said, &plain);
         format!("{shown} is no PEP 508 requirement: {why}")
@@ -25,6 +25,49 @@ pub fn check(said: &str) -> Result<(), String> {
         return Err(format!("{shown} refers to a local dependency"));
     }
     Ok(())
+}
+
+/// Refuses what a flow may not depend on: also what names a file here or a variable of the
+/// environment, and any URL but of a host asked over https (REQ-DAEMON-094).
+pub fn check_flows(said: &str) -> Result<(), String> {
+    // As `flow.schema.json` has it.
+    static WRITTEN: LazyLock<Regex> = LazyLock::new(|| {
+        let whole = r"\A[A-Za-z0-9][^@\x00-\x1f]*(?:@ *(?:git\+)?https://[^\x00-\x1f$]*)?\z";
+        Regex::new(whole).expect("a pattern")
+    });
+    check(said)?;
+    let url = url(said);
+    let is_over_https = ["https://", "git+https://"]
+        .iter()
+        .any(|one| url.as_ref().is_none_or(|url| url.starts_with(one)));
+    let why = if !is_over_https {
+        "names a URL that is neither https:// nor git+https://"
+    } else if url.is_some_and(|url| url.contains('$')) {
+        "may name no variable of the environment: its URL holds a $"
+    } else if !WRITTEN.is_match(said) {
+        "begins with a blank, or holds a character none may"
+    } else {
+        return Ok(());
+    };
+    Err(format!("{} {why}", shown(said)))
+}
+
+/// A requirement as a message shows it: without what signs its URL in.
+pub fn shown(said: &str) -> String {
+    super::quoted(&crate::catalog::names::plain(said))
+}
+
+/// The URL a requirement names its package by, or None for one an index has.
+pub fn url(said: &str) -> Option<String> {
+    requirement(said).ok().flatten()
+}
+
+/// The same requirement, its name written so that neither `uv` nor `pip` takes it for that of a
+/// file, as `dep.zip` is: a `.` and a `-` in a name are one (PEP 503).
+pub fn unlike_a_file(said: &str) -> String {
+    let is_named = |one: char| one.is_ascii_alphanumeric() || "._-".contains(one);
+    let end = said.find(|one| !is_named(one)).unwrap_or(said.len());
+    said[..end].replace('.', "-") + &said[end..]
 }
 
 /// Reads a PEP 440 version specifier, "" for any version.
@@ -348,6 +391,70 @@ mod tests {
             check("x@").unwrap_err(),
             "'x@' is no PEP 508 requirement: Expected URL after @\n    x@\n      ^"
         );
+    }
+
+    /// REQ-FLOW-012, REQ-DAEMON-094.
+    #[test]
+    fn a_flow_depends_on_an_index_or_on_a_host_asked_over_https() {
+        for said in [
+            "httpx>=0.28",
+            "hmz-sdk",
+            "a[b] ; os_name == '$'",
+            "dep @ git+https://example.com/dep@v1",
+            "dep@https://user:token@example.com/dep-1-py3-none-any.whl ; os_name == 'nt'",
+        ] {
+            check_flows(said).unwrap_or_else(|why| panic!("{said:?}: {why}"));
+        }
+        for (said, why) in [
+            (
+                "--index-url=https://example.com",
+                "is no PEP 508 requirement",
+            ),
+            ("-r x", "is no PEP 508 requirement"),
+            ("./dep", "is no PEP 508 requirement"),
+            ("dep.whl/", "is no PEP 508 requirement"),
+            ("", "is no PEP 508 requirement"),
+            ("a\n--index-url=x", "is no PEP 508 requirement"),
+            ("dep @ file:///srv/dep", "refers to a local dependency"),
+            ("dep @ ./dep", "refers to a local dependency"),
+            (
+                "dep @ https://example.com/${HOME}/dep.whl",
+                "may name no variable",
+            ),
+            ("dep @ git+https://$HOST/dep", "may name no variable"),
+            (
+                "dep @ http://example.com/dep.whl",
+                "neither https:// nor git+https://",
+            ),
+            (
+                "dep @ git+ssh://git@example.com/dep",
+                "neither https:// nor git+https://",
+            ),
+            (
+                "dep @ git+http://example.com/dep",
+                "neither https:// nor git+https://",
+            ),
+            (" httpx", "begins with a blank"),
+        ] {
+            let refused = check_flows(said).unwrap_err();
+            assert!(refused.contains(why), "{said:?}: {refused}");
+        }
+        let signed = check_flows("dep @ http://user:token@example.com/dep").unwrap_err();
+        assert!(!signed.contains("token"), "{signed}");
+    }
+
+    /// REQ-DAEMON-017: `pip` would install a file of this name, and `uv` too.
+    #[test]
+    fn a_name_is_never_that_of_a_file() {
+        for (said, written) in [
+            ("dep.zip", "dep-zip"),
+            ("zope.interface[x.y]>=1.2", "zope-interface[x.y]>=1.2"),
+            ("a.b @ https://h/a.b.whl", "a-b @ https://h/a.b.whl"),
+            ("a.b@https://h/a.b.whl", "a-b@https://h/a.b.whl"),
+            ("a==1.0", "a==1.0"),
+        ] {
+            assert_eq!(unlike_a_file(said), written);
+        }
     }
 
     #[test]

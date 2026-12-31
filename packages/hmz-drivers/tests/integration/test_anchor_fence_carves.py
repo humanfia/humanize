@@ -237,7 +237,7 @@ def test_a_fenced_cli_reads_its_sign_in_and_sessions_but_no_other_accounts_or_ru
     from hmz.coganchor import launch, providers
     from hmz.drivers._internal.places import config, data, machine, state
     from hmz.drivers.harnessdriving.fencing import fenced
-    from hmz.flows import Permission
+    from hmz.drivers.harnessdriving.params import Permission
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
     from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 
@@ -268,7 +268,7 @@ def test_a_fenced_cli_reads_its_sign_in_and_sessions_but_no_other_accounts_or_ru
         [providers.at(selected) / "provider.json", config() / "settings.toml"]
     )
     fence = fenced(
-        Permission("workspace-write"),
+        Permission(preset="workspace-write", network=True),
         # Both XDG stores are two levels below this writable workdir.
         workdir=str(config().parent.parent),
         home=str(home.parent),
@@ -378,7 +378,7 @@ def test_a_process_reaches_its_own_virtual_home_and_no_other(
     from hmz.coganchor import launch
     from hmz.coganchor.homes import GIVEN, STAGED, UNPACKED
     from hmz.drivers.harnessdriving.fencing import fenced
-    from hmz.flows import Permission
+    from hmz.drivers.harnessdriving.params import Permission
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
     from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 
@@ -390,7 +390,7 @@ def test_a_process_reaches_its_own_virtual_home_and_no_other(
     work = tmp_path / "work"
     work.mkdir()
     fence = fenced(
-        Permission("workspace-write"),
+        Permission(preset="workspace-write", network=True),
         workdir=str(work),
         home=str(home),
         profile=None,
@@ -486,7 +486,7 @@ def test_what_is_given_an_agents_cli_is_read_by_that_agent_alone(
     from hmz.coganchor import fence as fencing
     from hmz.coganchor import launch
     from hmz.drivers.harnessdriving.fencing import fenced
-    from hmz.flows import Permission
+    from hmz.drivers.harnessdriving.params import Permission
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
     from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 
@@ -497,7 +497,7 @@ def test_what_is_given_an_agents_cli_is_read_by_that_agent_alone(
     work = tmp_path / "work"
     work.mkdir()
     fence = fenced(
-        Permission("workspace-write"),
+        Permission(preset="workspace-write", network=True),
         workdir=str(work),
         home=str(home),
         profile=None,
@@ -624,7 +624,7 @@ def test_a_staged_credential_is_read_by_its_own_agent_alone(
 
     from hmz.coganchor import fence as fencing
     from hmz.drivers.harnessdriving.fencing import fenced
-    from hmz.flows import Permission
+    from hmz.drivers.harnessdriving.params import Permission
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
     from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 
@@ -634,7 +634,7 @@ def test_a_staged_credential_is_read_by_its_own_agent_alone(
     work = tmp_path / "work"
     work.mkdir()
     fence = fenced(
-        Permission("workspace-write"),
+        Permission(preset="workspace-write", network=True),
         workdir=str(work),
         home=str(home.parent),
         profile=None,
@@ -680,7 +680,7 @@ def test_a_credential_staged_for_a_turn_in_no_wall_is_kept_where_no_fence_reache
     from hmz.coganchor import fence as fencing
     from hmz.drivers._internal.places import machine
     from hmz.drivers.harnessdriving.fencing import fenced
-    from hmz.flows import Permission
+    from hmz.drivers.harnessdriving.params import Permission
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
     from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 
@@ -695,7 +695,7 @@ def test_a_credential_staged_for_a_turn_in_no_wall_is_kept_where_no_fence_reache
             model="m",
             effort="",
             fence=fenced(
-                Permission("workspace-write"),
+                Permission(preset="workspace-write", network=True),
                 workdir=str(work),
                 home=str(home.parent),
                 profile=None,
@@ -741,7 +741,7 @@ def test_a_fence_naming_no_directory_for_copies_keeps_them_in_its_scratch(
     from hmz.coganchor import fence as fencing
     from hmz.coganchor.agents.config import Unfenced
     from hmz.drivers.harnessdriving.fencing import fenced
-    from hmz.flows import Permission
+    from hmz.drivers.harnessdriving.params import Permission
     from hmz.harnessdrivers.builtin.codex.agent import CodexAgent
     from hmz.harnessdrivers.builtin.codex.config import CodexAgentConfig
 
@@ -759,7 +759,7 @@ def test_a_fence_naming_no_directory_for_copies_keeps_them_in_its_scratch(
         effort="",
         provider=account,
         fence=fenced(
-            Permission("workspace-write"),
+            Permission(preset="workspace-write", network=True),
             workdir=str(work),
             home=str(home.parent),
             profile=None,

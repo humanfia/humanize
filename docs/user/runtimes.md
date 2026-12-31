@@ -175,7 +175,7 @@ hmz driver env rm e2b
 same id, a user driver takes precedence over a flowverse driver, then a built-in. Project
 sources are listed as skipped. Run `hmz driver env install ./.hmz/envdrivers/ID` before
 asking for a schema or adding a runtime. Reinstall after editing the source. `hmz driver env install` also installs the
-Python packages the driver depends on, with `uv`. See
+Python packages the driver depends on, with `uv`, or with `pip` without it. See
 [env-driver](../reference/hmz-toml.md#env-driver) and the
 [CLI reference](../reference/cli.md#hmz-driver-env).
 

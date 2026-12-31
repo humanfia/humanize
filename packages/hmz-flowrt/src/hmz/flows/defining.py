@@ -427,6 +427,10 @@ def load(ref: str) -> Flow:
     A resumed flow's subflows resume too, where they are called with the same task, agents,
     environments and params as before.
 
+    The flow runs in the worker of the one your run started with, and so in its Python
+    environment: that one's `hmz.toml` lists under `dependencies` whatever the `hmz.toml` of a
+    flow loaded lists there, written the same.
+
     Args:
       ref: The ref.
 
@@ -437,7 +441,8 @@ def load(ref: str) -> Flow:
       FlowRefError: If `ref` is not a ref, or is relative with no flow to be relative to.
       FlowNotFound: If it names no flow.
       FlowLoadConflict: If loading it would replace a module another flow of the run uses.
-      FlowDefinitionError: If what it names is written wrong.
+      FlowDefinitionError: If what it names is written wrong, or lists a dependency that the
+        flow of this worker does not.
     """
     caller_globals, _ = _caller(1)
     return registered().load_flow(ref, caller_globals=caller_globals)

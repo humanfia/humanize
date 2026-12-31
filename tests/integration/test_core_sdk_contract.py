@@ -20,8 +20,8 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 import yaml
 
-from hmz.cli._internal.reach import daemon as daemon_bin
 from hmz.sdk import families
+from hmz.sdk._internal.reach import daemon as daemon_bin
 from hmz.sdk.families import Family, envs
 from tests.support.core.machine import PATIENCE, Machine
 

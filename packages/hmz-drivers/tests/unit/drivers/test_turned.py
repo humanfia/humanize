@@ -12,10 +12,10 @@ from hmz.coganchor.agents.config import Unserved
 from hmz.coganchor.types import Strictness
 from hmz.drivers._internal.peer import Cancelled
 from hmz.drivers._internal.steering import NotOpenError
+from hmz.drivers._internal.wire import Fault
 from hmz.drivers.harnessdriving import params
 from hmz.drivers.harnessdriving import turn as turning
 from hmz.drivers.harnessdriving.turn import Turn
-from hmz.flows.wire import Fault
 
 from ...support.harness_talk import agent, steps
 from .harness_here import Host, lacking, refusal, scripted, serving

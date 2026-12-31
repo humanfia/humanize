@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from hmz.coganchor.fence import Fence
     from hmz.coganchor.machines import AnchoredConfig, MachineConfig
     from hmz.drivers._internal.peer import Cancelled
-    from hmz.flows.wire import Fault
+    from hmz.drivers._internal.wire import Fault
 
     from .asking import Machines
     from .configuring import Agent

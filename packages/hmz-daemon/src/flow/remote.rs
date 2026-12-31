@@ -18,6 +18,7 @@ use tokio::sync::{Mutex, OnceCell, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::failing::failure;
+use super::provisioning::{MAKES, PROVISIONING, Provision, SWEEPS, random};
 use super::talk::{Dispatch, Speaker, Talk};
 use super::there::{Opened, There, followed, opens};
 use super::worker::{PYTHON, Prints, STARTING, Worker, command, unstarted};
@@ -28,11 +29,7 @@ use crate::seam::flow::Found;
 use crate::seam::reach::{Answers, Asked, Clock, Controller};
 use crate::walking::{unwalkable, walk};
 
-/// The Python a flow written in it runs on there, and the release of its package.
-const VERSION: &str = "3.13";
-const RELEASE: &str = env!("CARGO_PKG_VERSION");
-/// How long making a Python there may take, and copying a few files.
-const PROVISIONING: Duration = Duration::from_secs(900);
+/// How long copying a few files there may take.
 const COPYING: Duration = Duration::from_secs(120);
 /// How long an answer takes to reach the machine of a worker, as far as anybody here can tell.
 const RELAYING: Duration = Duration::from_millis(100);
@@ -45,43 +42,10 @@ const REMOVING: Duration = Duration::from_secs(5);
 /// Names the directory everything is kept in there.
 const ROOT: &str = r#"root="${XDG_CACHE_HOME:-$HOME/.cache}/hmz/flow-workers""#;
 
-/// Takes away what was being put there and never was, as where whoever put it was killed, or lost
-/// the machine: a day old, which nothing being put there still is.
-const SWEEPS: &str = r#"
-find "$root" -mindepth 1 -maxdepth 1 -type d -name '.*.*' -mtime +0 -exec rm -rf {} + 2>/dev/null || :
-find "$root/flows" -mindepth 1 -maxdepth 1 -type d -name '*.*' -mtime +0 -exec rm -rf {} + 2>/dev/null || :
-"#;
-
 /// Finds the option `base64` decodes by there: BusyBox's knows `-d` alone, and an older Mac's does
 /// not, which may be another there. So it is told by what comes of it.
 const DECODES: &str = r#"
 if [ "$(printf aA== | base64 -d 2>/dev/null)" = h ]; then decodes=-d; else decodes=--decode; fi
-"#;
-
-/// Makes the environment of a worker beside where it is to be, and puts it there whole: another
-/// doing the same meanwhile finds one of the two, never half of one.
-const PROVISIONS: &str = r#"
-venv="$root/$1"
-whole() { test -x "$venv/bin/python" && test -f "$venv/.hmz-ready"; }
-if whole; then printf '%s\n' "$root"; exit 0; fi
-mkdir -p "$root"
-making="$root/$4"
-mkdir -m 700 "$making"
-trap 'rm -rf "$making"' EXIT
-if command -v uv >/dev/null 2>&1; then
-  uv venv --python "$2" "$making/venv" >&2
-  uv pip install --python "$making/venv/bin/python" "$3" >&2
-else
-  python3 -m venv "$making/venv" >&2
-  "$making/venv/bin/python" -m pip install --no-input "$3" >&2
-fi
-touch "$making/venv/.hmz-ready"
-if ! whole; then
-  if test -e "$venv"; then mv "$venv" "$making/broken" 2>/dev/null || true; fi
-  "$making/venv/bin/python" -c 'import os, sys; os.rename(*sys.argv[1:])' \
-    "$making/venv" "$venv" 2>/dev/null || whole
-fi
-printf '%s\n' "$root"
 "#;
 
 /// The machine a worker is on, where that is another than this one.
@@ -159,17 +123,6 @@ async fn carries(
     Err(Failure::new("FlowRuntimeError", said))
 }
 
-/// A name no other of its kind has.
-fn random() -> String {
-    hex::encode(rand::random::<[u8; 6]>())
-}
-
-/// The name of the environment of a worker, by the Python it is of and what is in it.
-fn digest() -> String {
-    let of = json!([VERSION, format!("hmz-flowrt=={RELEASE}")]).to_string();
-    hex::encode(Sha256::digest(of))[..24].to_owned()
-}
-
 fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
@@ -209,20 +162,20 @@ impl Far {
         }
     }
 
-    /// The Python of the worker there, made where that machine has none yet.
-    pub async fn python(&self) -> Result<String, Failure> {
-        let digest = digest();
-        let package = format!("hmz-flowrt=={RELEASE}");
-        let beside = format!(".{digest}.{}", random());
-        let args = [digest.as_str(), VERSION, &package, &beside];
-        let made = self.does(format!("{SWEEPS}{PROVISIONS}"), &args, PROVISIONING);
-        let made = self.beside(format!("\"$root/{beside}\"")).holds(made);
-        let made = made
-            .await
-            .map_err(|why| unstarted(format!("remote flow_env bootstrap failed: {why}")))?;
-        // Whatever a login shell greets with comes before it.
-        let root = made.trim_end().lines().last().unwrap_or("");
-        Ok(format!("{root}/{digest}/bin/python"))
+    /// The Python of the worker there of a flow that depends on this much, made where that machine
+    /// has none yet.
+    pub async fn python(&self, dependencies: &[String]) -> Result<String, Failure> {
+        let provision = Provision::of(dependencies);
+        let args = provision.args(MAKES);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let made = self.does(provision.script(), &args, PROVISIONING);
+        let beside = &provision.beside;
+        let beside = format!("\"$root/{beside}\"");
+        let made = self.beside(beside).holds(made).await.map_err(|why| {
+            let why = provision.failed(&why.message);
+            unstarted(format!("remote flow_env bootstrap failed: {why}"))
+        })?;
+        Ok(provision.python(&made))
     }
 
     async fn root(&self) -> Result<&str, Failure> {
@@ -410,7 +363,7 @@ impl Worker {
             ))
         })?;
         let (argv, cwd) = if flow.format == "0" {
-            let python = far.python().await?;
+            let python = far.python(&flow.dependencies).await?;
             let argv = std::iter::once(python).chain(PYTHON.map(str::to_owned));
             (argv.collect(), far.env.workdir().to_owned())
         } else {

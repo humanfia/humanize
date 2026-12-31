@@ -310,6 +310,10 @@ impl Catalog {
         };
         let Some(listed) = all.into_iter().find(|one| one.id == id) else {
             let why = index.unlisted.get(&(kind != Kind::Flow, id.to_owned()));
+            // One whose `hmz.toml` cannot be read is known by the directory it is in alone.
+            let is_it = |one: &&Skipped| one.at.file_name().is_some_and(|name| name == id);
+            let skipped = || index.skipped.iter().find(is_it).map(|one| &one.why);
+            let why = why.or_else(skipped);
             let why = why.map(|why| format!(": {why}")).unwrap_or_default();
             return Err(format!("{verse} lists no {what} called {id}{why}"));
         };

@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-import hmz.flows
 from hmz.coganchor import backends
 from hmz.coganchor import fence as coganchor_fence
 from hmz.coganchor.agents import (
@@ -26,11 +25,11 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.anchor import NotInstalled
 from hmz.coganchor.types import Billing, Counting
 from hmz.drivers._internal.peer import Cancelled
+from hmz.drivers._internal.wire import Fault
 from hmz.drivers.harnessdriving import faults, fencing, params
 from hmz.drivers.harnessdriving.channel import Channel
 from hmz.drivers.harnessdriving.moments import Moments
 from hmz.drivers.harnessdriving.waiting import Late, Turnstile, waited
-from hmz.flows.wire import Fault
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -71,7 +70,6 @@ def test_a_failure_of_the_engine_s_is_answered_as_its_harness_error(
 
     assert said.kind == kind
     assert str(said)
-    assert issubclass(getattr(hmz.flows, kind), Exception)
 
 
 def test_a_failure_the_engine_did_not_classify_is_read_off_what_the_cli_wrote(

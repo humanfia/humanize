@@ -3,7 +3,8 @@
 REQ-CLI-016, REQ-SDK-010, REQ-TUI-006, REQ-WEB-007: the one in the programs directory of the
 client's version, else the one its checkout built, else the one on `PATH` where that says it is
 of this version. What lies beside the Python is some earlier release's, which pip put there.
-Each client keeps a copy of its own of how it is found, and all of them say the same.
+A client keeps a copy of its own of how it is found, or takes the SDK's, and all of them say the
+same.
 """
 
 from __future__ import annotations
@@ -18,8 +19,12 @@ from typing import Any
 
 import pytest
 
-#: Every client that starts this machine's daemon where none runs.
-CLIENTS = ("cli", "sdk", "tui", "web")
+from tests.support.core.copies import CLIENTS, copies
+
+#: The clients that find the daemon, and that start it, by a copy of their own: every other that
+#: starts this machine's daemon where none runs does by the SDK's.
+FINDING = copies("reach/daemon")
+STARTING = copies("reach/local")
 
 #: What `hmz-daemon --version` writes for one of a version, as hmz-daemon(1) has it.
 _SAYS = "echo 'hmz-daemon {} (protocol 4.16.0)'"
@@ -60,7 +65,7 @@ def _installs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, version: str) -> 
     monkeypatch.setattr(sys, "path", [str(packages), *sys.path])
 
 
-@pytest.fixture(params=CLIENTS)
+@pytest.fixture(params=FINDING)
 def finding(request: pytest.FixtureRequest) -> Any:
     return importlib.import_module(f"hmz.{request.param}._internal.reach.daemon")
 
@@ -325,7 +330,7 @@ def test_none_at_all_is_said_with_what_builds_it_in_a_checkout(
 
 def test_every_client_finds_it_the_same_way() -> None:
     said = set[str]()
-    for client in CLIENTS:
+    for client in FINDING:
         at = importlib.import_module(f"hmz.{client}._internal.reach.daemon").__file__
         assert at is not None
         said.add(Path(at).read_text())
@@ -396,7 +401,7 @@ _PROGRAMS = ".local/share/hmz/programs/0.6.0-beta.1"
 _ON_PATH = "path"
 
 
-@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize("client", STARTING)
 @pytest.mark.parametrize("where", [_PROGRAMS, _ON_PATH])
 @pytest.mark.parametrize(
     ("named", "runs", "without", "told"),
@@ -436,7 +441,7 @@ def test_the_daemon_is_handed_the_python_its_client_runs_on(
     assert (tmp_path / "handed").read_text() == repr(said)
 
 
-@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize("client", STARTING)
 def test_the_daemon_of_another_version_on_path_is_not_the_one_started(
     tmp_path: Path, client: str
 ) -> None:
@@ -449,7 +454,7 @@ def test_the_daemon_of_another_version_on_path_is_not_the_one_started(
     assert (tmp_path / "handed").read_text() == repr(said)
 
 
-@pytest.mark.parametrize("client", CLIENTS)
+@pytest.mark.parametrize("client", STARTING)
 def test_the_daemon_of_another_version_alone_is_not_started(
     tmp_path: Path, client: str
 ) -> None:

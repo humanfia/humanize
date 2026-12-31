@@ -2315,6 +2315,10 @@ def load(ref: str) -> Flow:
     names are Python identifiers. Both forms import the same module. `ATTR` must be a
     function decorated with `flow`; the `ref` of a flow so loaded is `id:KEY`.
 
+    A `dependencies` list in `hmz.toml` names, as PEP 508 requirements, what the flow imports
+    beyond the standard library and `hmz.flows`. A flow runs in its caller's worker, so a
+    caller lists what the flows it loads list.
+
     Outside a flow worker, a ref other than `:KEY` is answered with a `Flow` that holds it,
     a path made absolute, and nothing is looked for: `hmz.sdk.Hmz.run` takes it, and has
     the daemon find the flow. Reading what it declares finds it on this machine, with the
@@ -2328,7 +2332,8 @@ def load(ref: str) -> Flow:
         FlowNotFound: Nothing is found, or a repository cannot be fetched.
         FlowLoadConflict: Importing would replace a module a running epic uses.
         FlowDefinitionError: The flow is written wrong, its `hmz.toml` is missing or
-            invalid, an entry point names no `flow`, or its module raises.
+            invalid, an entry point names no `flow`, its module raises, or it lists a
+            dependency its caller does not.
     """
 
 # Exceptions

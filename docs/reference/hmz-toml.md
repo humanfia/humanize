@@ -71,6 +71,7 @@ description = "The task again and again, a fresh session every round."
 | `name` | string | format `"0"` | What the flow is shown as. |
 | `description` | string | no | One line about the flow. Default `""`. |
 | `url` | string | no | Where the flow is published: a [git or archive URL](#urls), not a path. |
+| `dependencies` | array of strings | no | [PEP 508](https://peps.python.org/pep-0508/) requirements: what a flow of format `"0"` imports beyond the standard library, `hmz.flows` and what `hmz-flowrt` depends on, `hmz-sdk` for `hmz.sdk` among them. A URL in one is `https://` or `git+https://`, and holds no `$`. Checked in format `"1"` too, and not installed for it. Default `[]`. See [Use other Python packages](../builder/flow.md#use-other-python-packages). |
 | `exec` | table | format `"1"` | [The program that runs it](#the-two-formats). |
 | `entries` | table | format `"0"` | The entry points, at least one, each a table `[entries.<key>]`. |
 
@@ -295,7 +296,8 @@ the source and restart processes that already loaded the old copy.
 `hmz driver env install` installs `dependencies` with `uv pip install --target` for the Python
 Humanize runs on, into `~/.cache/hmz/envdrivers/<id>/<digest>/site/`, where `<digest>` is of the
 requirements and that Python. They are installed before the driver is copied into place; if
-that fails, nothing is installed. `uv` must be on the daemon's `PATH`. A driver of format `"1"`
+that fails, nothing is installed. Where the daemon's `PATH` has no `uv`, `pip install --target` of
+that Python installs them; with neither, the driver is refused. A driver of format `"1"`
 names none: its `setup` prepares what it needs.
 
 ## `harness-driver`
@@ -364,9 +366,9 @@ instead; one that will not load hides nothing, the next of its id being driven i
 
 `hmz driver harness install` installs `dependencies` as an env driver's are, into
 `~/.cache/hmz/harnessdrivers/<id>/<digest>/site/`, which goes last on the module path of the
-driver's process. A driver built into Humanize is the exception: its
-`dependencies` are Humanize's extra of its id (`hmz[dsh]`), installed with Humanize and never
-into a site of their own.
+driver's process. Those of a driver built into Humanize are installed there the first time an
+agent of it is driven, unless that Python has them already, as Humanize's extra of its id
+(`hmz[dsh]`) installs them.
 
 ## Where each type is taken
 

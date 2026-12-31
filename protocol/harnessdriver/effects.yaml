@@ -22,7 +22,7 @@
 # run keeps its sessions in, {rpc:account} the directory of an account, {rpc:kept} a conversation
 # kept, {rpc:skill} a skill a session is given. {harness:kept-paths} is what a harness's profile
 # names of its home as its sessions, {harness:state} each directory it keeps its state in, and
-# {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names.
+# {uv:index} a package index uv's or pip's own configuration (uv.toml, pip.conf, UV_INDEX_URL, PIP_INDEX_URL) names.
 # {python:hmz} is each directory Humanize's own Python packages are imported from, {python:site}
 # the one the packages of the Python this process runs on are installed in, and {python:stdlib}
 # the one of its standard library.
@@ -45,6 +45,10 @@ filesystem:
     - "{driver:root}/**"  # the driver's modules, imported
     - "{driver:site}/**"  # what it depends on, imported, and the .pth files there
     - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, installing a driver's dependencies
+    - ${XDG_CONFIG_HOME}/pip/pip.conf  # by `pip`, the same where there is no `uv`
+    - ${HOME}/.pip/pip.conf  # the same
+    - ${HOME}/Library/Application Support/pip/pip.conf  # the same, on a Mac
+    - /etc/pip.conf  # the same
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # the engine: which fence backend this machine uses, how long a CLI may be silent, and the CLIs added by hand
     - ${XDG_DATA_HOME}/hmz/programs/*/bin/*/coganchor  # the engine: the builds of its version
@@ -133,7 +137,7 @@ filesystem:
     - "{codex:package}"  # used by hmz's built-in codex driver: whether its program and what runs beside it are there; never read past that
     - "{prompt:path}"  # used by hmz's built-in codex, opencode and mimo drivers: whether it is there; never read past that
   write:
-    - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a driver's dependencies, by `uv`
+    - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a driver's dependencies, by `uv` or `pip`
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache
     - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
     - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on, as Python leaves it, where this user may write there
@@ -157,7 +161,7 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
   create:
-    - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a driver's dependencies, by `uv`
+    - ${XDG_CACHE_HOME}/hmz/harnessdrivers/**  # a driver's dependencies, by `uv` or `pip`
     - ${XDG_CACHE_HOME}/uv/**  # by `uv`: its own cache
     - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module of Humanize's own, for the next process; never of a driver's from elsewhere
     - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on, as Python leaves it, where this user may write there
@@ -224,17 +228,17 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/reported/hmz.*
     - ${XDG_RUNTIME_DIR}/hmz/sdk/hmz.*/reported/hmz.*
     - "{sdk:original-tmpdir}/hmz-{uid}/sdk/hmz.*/reported/hmz.*"
-  tmpdir: true  # used by hmz's built-in agy driver: its ~hmz.* callback plugins, removed with the session; the engine: hmz.*, what a fenced agent may write as its temporary directory, removed with the agent
+  tmpdir: true  # used by hmz's built-in agy driver: its ~hmz.* callback plugins, removed with the session; the engine: hmz.*, what a fenced agent may write as its temporary directory, removed with the agent; and `pip`, installing a driver's dependencies
 
 network:
   outbound:
     - https://{account:provider}:443  # used by hmz's built-in litellm driver: a turn, a completion called from this process
     - https://{account:endpoint}  # the engine: which models a gateway serves, asked with the account's own key, no redirect followed to another host
     - http://{account:endpoint}  # the same, where the account names one without TLS
-    - https://pypi.org:443/simple/**  # by `uv`, for a driver's dependencies
-    - https://files.pythonhosted.org:443/**  # by `uv`
-    - "https://{uv:index}"  # by `uv`: an index its own configuration names
-    - "git+https://{driver:dependency}"  # by `uv`: a dependency of a driver that names a repository or an archive
+    - https://pypi.org:443/simple/**  # by `uv` or `pip`, for a driver's dependencies
+    - https://files.pythonhosted.org:443/**  # by `uv` or `pip`
+    - "https://{uv:index}"  # by `uv` or `pip`: an index its own configuration names
+    - "git+https://{driver:dependency}"  # by `uv` or `pip`: a dependency of a driver that names a repository or an archive
     - "git+ssh://{driver:dependency}"
     - "https://{driver:dependency}"
     - "https://{litellm:endpoint}"  # used by hmz's built-in litellm driver: a turn under no account
@@ -249,6 +253,7 @@ env:
     - XDG_CACHE_HOME  # where a driver's dependencies are installed
     - XDG_RUNTIME_DIR  # the engine: the machine directory
     - UV_INDEX_URL  # by `uv`
+    # dynamic env var pattern: PIP_{option} # by `pip`: an option of its own configuration
     # dynamic env var pattern: {login:variable} # the engine: this process's whole environment, which a CLI is given less what its account hushes
     # dynamic env var pattern: {account:variables} # the engine: the variables the ways in of each harness name
     - PROGRAMDATA  # used by hmz's built-in agy and devin drivers: where Windows keeps their admin settings
@@ -356,8 +361,8 @@ env:
     - AWS_ENDPOINT_URL_STS  # used by hmz's built-in litellm driver, by boto3: where the role that an AWS profile names is taken on
     - USE_LITELLM_PROXY  # used by hmz's built-in litellm driver: under an account, whether it is `true`, for the turn to be refused; under none, by litellm
   write:
-    - GIT_ASKPASS  # empty, for the git that `uv` starts for a driver's dependencies: whatever its version, it asks no program
-    - GIT_CONFIG_COUNT  # for the git that `uv` starts for a driver's dependencies: one setting, in place of any given so
+    - GIT_ASKPASS  # empty, for the git that `uv` or `pip` starts for a driver's dependencies: whatever its version, it asks no program
+    - GIT_CONFIG_COUNT  # for the git that `uv` or `pip` starts for a driver's dependencies: one setting, in place of any given so
     - GIT_CONFIG_KEY_0  # core.askPass
     - GIT_CONFIG_VALUE_0  # empty
     # dynamic env var pattern: {account:variables} # the engine: set in a CLI from its account; every other of its kind removed
@@ -452,7 +457,7 @@ subprocess:
     - "{dsh:runtime}"  # used by hmz's built-in dsh driver: the runtime the DeepSeek Harness SDK bundles
     - "{settings:acp}"  # used by hmz's built-in acp driver: a CLI added by hand, its command verbatim
     - env  # used by hmz's built-in dsh driver: `env -u ...`, the runtime without the credentials its account does not name; the engine: `env -u DOCKER_HOST ... docker`, for a daemon other than the default, and, on a machine a turn runs on, `env pwd -P`, where a directory leads
-    - "{python}"  # used by hmz's built-in dsh driver, through the engine: `-Pm hmz.coganchor.launch`, which the SDK starts in place of the runtime and which has the controller start it
+    - "{python}"  # used by hmz's built-in dsh driver, through the engine: `-Pm hmz.coganchor.launch`, which the SDK starts in place of the runtime and which has the controller start it; and `-m pip install --no-cache-dir --target`, for a driver's dependencies, where there is no `uv`
     # What the engine starts to follow the sessions a CLI logs on another machine, as the turn's target says it is reached:
     - ssh  # the engine: an ssh:// target; and `ssh -G`, which connection sharing reads
     - docker  # the engine: a docker:// target, by `docker exec`
@@ -471,7 +476,7 @@ subprocess:
     - unix://${TMPDIR}/hmz-{uid}/coganchor.sock
     - signal://0  # the engine: whether the process group of a CLI it started is still there, nothing sent
     - signal://SIGTERM  # the engine: to a CLI or its process group, as its turn or session ends
-    - signal://SIGKILL  # the engine: to the same, where it has not gone; the driver host: to the process group of the uv that driver.prepare started: given up, over 900 s, or, on Linux, by the kernel as the driver process ends
+    - signal://SIGKILL  # the engine: to the same, where it has not gone; the driver host: to the process group of the installer that driver.prepare started: given up, over 900 s, or, on Linux, by the kernel as the driver process ends
 
 system:
   clock: true  # the engine: how long a CLI has been silent, a hook has waited, and an end is waited for

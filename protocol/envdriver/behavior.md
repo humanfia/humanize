@@ -140,7 +140,7 @@ WHEN the daemon or a flow runner starts an env-driver process, it SHALL send `dr
 WHERE an env driver's manifest has `format = "0"`, the daemon and its flow runners SHALL run the driver only in a separate Python driver host process speaking `protocol/envdriver/openrpc.json`.
 
 #### Scenario: Running an existing format 0 package unchanged
-- **GIVEN** an installed format 0 package that worked with hmz at 3c92922b0
+- **GIVEN** an installed format 0 package that worked with hmz at 3c92922b0 and imports nothing of Humanize's but `hmz.envdrivers`
 - **WHEN** a run opens an environment on it
 - **THEN** its `open` runs in a Python driver host process and the environment is brought up
 
@@ -170,7 +170,12 @@ WHEN `driver.prepare` is called, the driver host SHALL install what the package'
 - **AND** `envdrivers.list` answers that directory as `site`, with `ready` true
 
 #### Scenario: uv is missing
-- **GIVEN** a package naming a dependency that is not installed, and no `uv` on `PATH`
+- **GIVEN** a package naming a dependency that is not installed, no `uv` on `PATH`, and a host's Python that has `pip`
+- **WHEN** `driver.prepare` is called
+- **THEN** the dependency is installed in the same `site` directory
+
+#### Scenario: Nothing to install with
+- **GIVEN** the same package, no `uv` on `PATH` and a host's Python without `pip`
 - **WHEN** `driver.prepare` is called
 - **THEN** it is answered with `data.kind` `EnvUnavailable`, and no site directory is left behind
 
@@ -369,6 +374,15 @@ WHEN the `open` of a format 0 driver answers a sandbox with target `exec`, the d
 - **GIVEN** a format 0 driver without an `exec` method
 - **WHEN** its `open` answers target `exec`
 - **THEN** `env.open` is answered with `data.kind` `EnvError`
+
+### Requirement: REQ-ENVDRV-026 The env driver API alone
+
+WHEN a driver imports `hmz.envdrivers`, the package SHALL import no other module of Humanize's.
+
+#### Scenario: Without the flow library
+- **GIVEN** a Python with `pydantic` and without `hmz-flowrt`
+- **WHEN** `hmz.envdrivers` and `hmz.envdrivers.sharing` are imported
+- **THEN** both are imported, and `EnvError` is defined in `hmz.envdrivers`
 
 ## Invariants
 

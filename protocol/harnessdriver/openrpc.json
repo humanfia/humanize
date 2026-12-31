@@ -78,7 +78,7 @@
     {
       "name": "driver.prepare",
       "summary": "Install what the package's `dependencies` name, where they are not installed yet.",
-      "description": "Called while a package is installed, before it is moved into place. Imports none of the driver's code. A package naming no dependencies answers at once. Refused HarnessUnrecoverable, saying why, where `uv` is missing or cannot install them. Every method below that needs the driver does the same on its own before it loads it. They are installed in `${XDG_CACHE_HOME}/hmz/harnessdrivers/<id>/<digest>/site`, the `site` of harnessdrivers.list, there whole or not at all, digest being made as driver.prepare of protocol/envdriver/openrpc.json states.",
+      "description": "Called while a package is installed, before it is moved into place. Imports none of the driver's code. A package naming no dependencies answers at once. Refused HarnessUnrecoverable, saying why, where neither `uv` nor `pip` of the host's Python can install them. Every method below that needs the driver does the same on its own before it loads it. They are installed in `${XDG_CACHE_HOME}/hmz/harnessdrivers/<id>/<digest>/site`, the `site` of harnessdrivers.list, there whole or not at all, digest being made as driver.prepare of protocol/envdriver/openrpc.json states.",
       "paramStructure": "by-name",
       "params": [],
       "result": {

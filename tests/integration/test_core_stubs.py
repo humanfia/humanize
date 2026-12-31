@@ -58,6 +58,45 @@ def test_the_runtime_is_what_its_stub_states(package: str, tmp_path: Path) -> No
     _held(package, tmp_path, allowlist if allowlist.exists() else None)
 
 
+def _reexported() -> dict[str, ast.ClassDef]:
+    """What `hmz.sdk.frontend` offers of the types `hmz.sdk` states and has under no name."""
+    stubs = ROOT / "protocol" / "sdk" / "sdk" / "hmz" / "sdk"
+    there, stated = (
+        ast.parse((stubs / f"{module}.pyi").read_text(encoding="utf-8")).body
+        for module in ("frontend", "__init__")
+    )
+    names = {
+        one.name
+        for line in there
+        if isinstance(line, ast.ImportFrom) and line.module == "hmz.sdk"
+        for one in line.names
+        if one.asname
+    }
+    return {
+        one.name: one
+        for one in stated
+        if isinstance(one, ast.ClassDef) and one.name in names
+    }
+
+
+@pytest.mark.parametrize("name", sorted(_reexported()))
+def test_a_type_the_frontend_offers_has_what_the_sdk_states_of_it(name: str) -> None:
+    """REQ-SDK-001: stubtest looks into no class that one stub imports out of another."""
+    frontend = importlib.import_module("hmz.sdk.frontend")
+    offered = getattr(frontend, name)
+    has = set(dir(offered))
+    for base in offered.__mro__:
+        has |= set(getattr(base, "__annotations__", {}))
+    stated = {
+        one.target.id
+        if isinstance(one, ast.AnnAssign) and isinstance(one.target, ast.Name)
+        else getattr(one, "name", "")
+        for one in _reexported()[name].body
+        if isinstance(one, ast.AnnAssign | ast.FunctionDef)
+    }
+    assert stated <= has
+
+
 @pytest.mark.parametrize("module", ["__init__", "engine", "profile"])
 def test_a_harness_driver_is_handed_the_names_its_stub_lists(module: str) -> None:
     """REQ-HRNDRV-001: the allowlist says nothing of the engine's names to stubtest."""

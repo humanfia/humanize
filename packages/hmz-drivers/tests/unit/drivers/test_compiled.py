@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -193,32 +192,20 @@ def test_an_installation_within_a_driver_from_elsewhere_is_one(
     assert len(compiled(root)) == len(kept)
 
 
-def test_a_worker_after_a_driver_s_process_compiles_nothing(
+def test_a_driver_s_process_compiles_nothing_for_the_worker_of_a_flow(
     installation: Installation, tmp_path: Path
 ) -> None:
-    """INV-HRNDRV-006, INV-ENVDRV-006: it is kept "for the next process", which keeps nothing."""
-    for kind in ("harness-driver", "env-driver"):
-        ran(installation, "hmz.drivers", said=asked(package(tmp_path / kind, kind)))
-        # Whichever comes first, nothing is left to the other to keep.
-        said = worker(installation, tmp_path)
-        assert "the daemon is gone" in said
-        assert "code object from" in said
-        assert from_source(said) == [], kind
-        for at in installation.library.rglob("__pycache__"):
-            shutil.rmtree(at)
+    """The library of flows is none of a driver's, which runs where it is not installed."""
+    flows = installation.site / "hmz" / "flows"
+    ran(installation, "hmz.drivers", said=asked(package(tmp_path / "a", "env-driver")))
+    assert compiled(flows) == set()
+    shutil.rmtree(flows)
 
+    said = ran(
+        installation, "hmz.drivers", said=asked(package(tmp_path / "b", "env-driver"))
+    )
 
-def worker(installation: Installation, at: Path) -> str:
-    """All the worker of a flow says that no daemon is there for, with what it imported."""
-    callback = {"HMZ_FLOW_CALLBACK": f"token:{at / 'nobody'}", "PYTHONVERBOSE": "1"}
-    return ran(installation, "hmz.flows.worker", env=callback)
-
-
-def from_source(said: str) -> list[str]:
-    """The modules a verbose Python says it compiled."""
-    every = re.findall(r"^# code object from '?([^'\n]+?\.py)'?$", said, re.MULTILINE)
-    # Python takes the one it runs from its source each time.
-    return [one for one in every if not one.endswith("hmz/flows/worker.py")]
+    assert "Box" in said
 
 
 def test_a_driver_s_process_leaves_an_installation_nobody_may_write_to(
@@ -269,41 +256,13 @@ def test_a_driver_s_process_keeps_what_it_compiled_of_humanize_alone(
     assert compiled(root) == set()
 
 
-def test_a_driver_s_process_keeps_what_the_workers_of_flows_import(
-    humanize: Path, tmp_path: Path
-) -> None:
-    """effects.yaml: what Python compiled is "for the next process", whichever that is."""
-    ran(humanize, "hmz.drivers", said=asked(package(tmp_path / "box", "env-driver")))
-    kept = compiled(humanize)
-    imports = (
-        "import sys\n"
-        "from hmz.flows import worker\n"
-        "from hmz.flows._internal import client, engine, link, serving\n"
-        "print(*(n for n in sys.modules if n.startswith('hmz.')))"
-    )
-
-    said = subprocess.run(
-        [sys.executable, "-Pc", imports],
-        env={**os.environ, "PYTHONPATH": str(humanize)},
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout.split()
-
-    assert "hmz.flows._internal.serving" in said
-    named = {one.replace(".", "/") for one in said}
-    assert {one for one in named if one not in kept} == {
-        one for one in named if f"{one}/__init__" in kept
-    }
-
-
 def test_what_is_kept_of_another_source_is_kept_anew(
     humanize: Path, tmp_path: Path
 ) -> None:
     root = package(tmp_path / "box", "env-driver")
     ran(humanize, "hmz.drivers", said=asked(root))
-    source = humanize / "hmz" / "flows" / "worker.py"
-    (kept,) = (source.parent / "__pycache__").glob("worker.*.pyc")
+    source = humanize / "hmz" / "drivers" / "manifest.py"
+    (kept,) = (source.parent / "__pycache__").glob("manifest.*.pyc")
     was = kept.stat().st_mtime_ns
     ran(humanize, "hmz.drivers", said=asked(root))
     assert kept.stat().st_mtime_ns == was
@@ -312,52 +271,6 @@ def test_what_is_kept_of_another_source_is_kept_anew(
     ran(humanize, "hmz.drivers", said=asked(root))
 
     assert kept.stat().st_mtime_ns != was
-
-
-@pytest.mark.parametrize("where", ["its own", "elsewhere", "nowhere"])
-def test_nothing_is_compiled_for_workers_where_it_cannot_be_kept(
-    humanize: Path, tmp_path: Path, where: str
-) -> None:
-    """Whoever ends a driver's process waits for it."""
-    keeps = (
-        "from importlib.machinery import SourceFileLoader\n"
-        "from hmz.drivers._internal import compiled\n"
-        "compiled.keeps_own()\n"
-        "was, made = SourceFileLoader.source_to_code, []\n"
-        "def counts(self, data, path, *more, **named):\n"
-        "    made.append(path)\n"
-        "    return was(self, data, path, *more, **named)\n"
-        "SourceFileLoader.source_to_code = counts\n"
-        "compiled.keeps_workers()\n"
-        "print(len(made))"
-    )
-    env = {
-        name: value
-        for name, value in os.environ.items()
-        if name not in {"PYTHONDONTWRITEBYTECODE", "PYTHONPYCACHEPREFIX"}
-    }
-    if where == "elsewhere":
-        env["PYTHONPYCACHEPREFIX"] = str(tmp_path / "kept")
-    at = humanize / "hmz" / "flows"
-    every = [one for one in (at, *at.rglob("*")) if one.is_dir()]
-    if where == "nowhere":
-        for one in every:
-            one.chmod(0o555)
-        if os.access(at, os.W_OK):
-            pytest.skip("whoever runs this may write anywhere")
-    try:
-        said = subprocess.run(
-            [sys.executable, "-Pc", keeps],
-            env={**env, "PYTHONPATH": str(humanize)},
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout
-    finally:
-        for one in every:
-            one.chmod(0o755)
-
-    assert (int(said) > 0) == (where == "its own")
 
 
 def test_a_bridge_leaves_nothing_beside_its_driver(

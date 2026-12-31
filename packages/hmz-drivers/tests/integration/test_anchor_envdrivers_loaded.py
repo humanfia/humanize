@@ -25,18 +25,7 @@ from hmz.drivers._internal import settings
 from hmz.drivers.envdriving import loaded, user
 from hmz.drivers.envdriving.finding import named
 from hmz.drivers.envdriving.hosting import hosted
-from hmz.flows import (
-    CPUEnvMixin,
-    CPUEnvPoolMixin,
-    Env,
-    EnvCollection,
-    EnvError,
-    EnvPool,
-    EnvPoolCollection,
-    EnvUnavailable,
-    FilesEnvMixin,
-    ShellEnvMixin,
-)
+from hmz.envdrivers import EnvError, EnvUnavailable
 
 from .placing import placed
 
@@ -194,23 +183,6 @@ class FakeDriver:
 """
 
 
-class Box(Env, ShellEnvMixin, FilesEnvMixin, CPUEnvMixin):
-    _cpu_count = 2
-
-
-class Boxes(EnvPool[Box], CPUEnvPoolMixin):
-    max_cpu_count = 2
-    total_cpu_count = 2
-
-
-class Envs(EnvCollection):
-    box: Box
-
-
-class Pools(EnvPoolCollection):
-    boxes: Boxes
-
-
 @pytest.fixture
 def workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A workspace whose `.hmz/envdrivers/fake` is the driver, the test working in it."""
@@ -332,8 +304,6 @@ async def test_a_driver_discovers_where_it_is_told_to_look(workspace: Path) -> N
 async def test_a_drivers_config_reads_settings_reaching_nothing(
     workspace: Path,
 ) -> None:
-    from hmz.flows import EnvUnavailable
-
     found = named("fake")
     assert found is not None
     host = hosted(found)

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hmz.sdk._internal import settings
-from hmz.tui._internal.model.agents import Runs, read_back, written
+from hmz.sdk._internal.model.agents import Runs, read_back, written
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence

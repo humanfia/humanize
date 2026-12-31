@@ -84,6 +84,8 @@ class Served:
         self._table: Mapping[str, Described] = MappingProxyType({})
         self._made: Driver | None = None
         self._installing: _Install | None = None
+        #: Whether the last installing failed.
+        self._lacks = False
 
     # ------------------------------------------------------------------- the package
 
@@ -154,6 +156,7 @@ class Served:
             if last:
                 one.given_up.set()
                 one.over.wait(_GOING)
+        self._lacks = one.failed is not None
         if one.failed is not None:
             why = str(one.failed) or type(one.failed).__name__
             raise Unprepared(why) from one.failed
@@ -161,28 +164,48 @@ class Served:
     def readies(self, cancelled: Cancelled) -> Driver:
         """The driver, as :meth:`driver` has it, waited for until its call is given up.
 
+        One of Humanize's own is driven without what cannot be installed for it, and says itself
+        that it is missing, as a CLI that is not installed is: whoever drives it may go on to
+        another. That is tried once, and again as `driver.prepare` asks for it.
+
         Raises:
           Fault: That it cannot be loaded, and why; Cancelled, where the call was given up.
         """
-        if self._made is not None:
+        if self._made is not None and not self.own:
             # What it says of itself it holds already, whether or not that is still on disk.
             return self._made
-        try:
-            self.prepares(cancelled)
-        except Unprepared as why:
-            raise self.refusal(why) from why
-        return waited(self.driver, cancelled)
+        if not (self.own and self._lacks):
+            try:
+                self.prepares(cancelled)
+            except Unprepared as why:
+                if not self.own:
+                    raise self.refusal(why) from why
+        return waited(self._loads, cancelled)
+
+    def knows(self, cancelled: Cancelled) -> Driver:
+        """The driver, as :meth:`readies` has it, for a call that drives no agent.
+
+        One of Humanize's own is loaded without what it depends on, and says itself what that
+        call wants of it: a daemon asks each of them what it is, and downloads none of it for
+        whoever never drives it.
+        """
+        if not self.own:
+            return self.readies(cancelled)
+        return waited(self._loads, cancelled)
 
     def driver(self) -> Driver:
-        """The driver, loaded once and what it depends on installed first.
+        """The driver, loaded once and, but for one of Humanize's own, with what it depends on.
 
         Raises:
           Fault: That it cannot be loaded, and why.
         """
-        if self._made is None:
+        return self._made or self._loads()
+
+    def _loads(self) -> Driver:
+        if self._made is None or self.own:
             package = self.package()
             try:
-                self._made = loaded(package, prepare=True)
+                self._made = loaded(package, prepare=not self.own)
             except (OSError, ValueError) as why:
                 raise self.refusal(why) from why
         return self._made

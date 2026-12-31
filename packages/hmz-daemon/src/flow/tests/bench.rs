@@ -132,6 +132,7 @@ impl Bench {
             entry: "FLOW".to_owned(),
             format: "1".to_owned(),
             exec: Some(["/bin/sh", "-c", STANDS].map(str::to_owned).into()),
+            ..Found::default()
         };
         let envs = spec.envs.iter().filter(|one| one.required && !one.local);
         let envs = envs.map(|one| (one.name.clone(), one.name.clone()));

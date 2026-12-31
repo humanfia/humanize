@@ -125,7 +125,8 @@ impl Drivers {
     }
 
     /// What a harness says it is, with what it depends on installed first where an agent is to be
-    /// driven, which none of its code is loaded for.
+    /// driven, which none of its code is loaded for. One of Humanize's own is driven without what
+    /// cannot be installed for it, and says itself what is missing, as it does of a CLI.
     async fn looked(
         &self,
         places: &Places,
@@ -135,8 +136,17 @@ impl Drivers {
     ) -> Result<Arc<DriverInfo>, Unusable> {
         if wanted == Wanted::Driven && is_unprepared(places, one, python) {
             let (does, nothing) = (method::DRIVER_PREPARE, json!({}));
-            let done = self.call::<Value>(&one.plugin, does, &nothing, PREPARING);
-            done.await.map_err(|mut why| {
+            let done = self
+                .call::<Value>(&one.plugin, does, &nothing, PREPARING)
+                .await;
+            if one.is_builtin() {
+                if let Err(why) = done {
+                    let (id, why) = (one.id(), &why.message);
+                    logs(format_args!("the harness driver {id} goes without: {why}"));
+                }
+                return self.profiled(places, one, python).await;
+            }
+            done.map_err(|mut why| {
                 if why.kind != ErrorKind::HarnessUnrecoverable.as_str() {
                     // Its process went, or took too long: the next that is started may install them.
                     return Unusable::Unready(why.message);
@@ -151,7 +161,8 @@ impl Drivers {
     }
 
     /// What a harness says it is, once it is known to be the one its package says. One whose
-    /// dependencies are not installed is not loaded, which would install them.
+    /// dependencies are not installed is not loaded, which would install them: but one of
+    /// Humanize's own, which says what it is without them.
     ///
     /// `python` is what it would run on, or why there is none.
     pub async fn profiled(
@@ -164,7 +175,7 @@ impl Drivers {
         if let (Err(why), "0") = (python, manifest.format.as_str()) {
             return Err(Unusable::Refused(why.clone()));
         }
-        if is_unprepared(places, one, python) {
+        if !one.is_builtin() && is_unprepared(places, one, python) {
             let id = &manifest.id;
             let wanted: Vec<_> = manifest.dependencies.iter().map(|one| plain(one)).collect();
             let wanted = wanted.join(", ");

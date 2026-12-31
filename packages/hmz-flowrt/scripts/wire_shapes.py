@@ -15,6 +15,9 @@ with `holds` where it may be a string as well; `as` names one of `shapes`, which
 within itself. A place that is left out is JSON of no stated shape,
 or a value never worth moving. `packages/hmz-flowrt/src/hmz/flows/wire.py` reads this, and
 `tests/integration/test_core_wire_shapes.py` holds the copies to what this writes.
+
+The process of a driver speaks the same lines on a Python that may have no `hmz-flowrt`, so
+`hmz-drivers` ships a copy of that module, which this writes from it as well.
 """
 
 from __future__ import annotations
@@ -33,6 +36,15 @@ COPIES = {
         "packages/hmz-drivers/src/hmz/drivers/_internal/shapes.json"
     ),
 }
+
+#: The module that reads them, the copy of it, and what the copy says of itself where the other
+#: says how it stands to a flow.
+CODEC = (
+    "packages/hmz-flowrt/src/hmz/flows/wire.py",
+    "packages/hmz-drivers/src/hmz/drivers/_internal/wire.py",
+    "Not part of what a flow imports: `hmz.flows` does not re-export these.\n",
+    "Written by `packages/hmz-flowrt/scripts/wire_shapes.py` from the copy `hmz-flowrt` ships.\n",
+)
 
 _GROUPS = ("methods", "x-notifications", "x-calls", "x-call-notifications")
 
@@ -143,17 +155,28 @@ def written(contract: str) -> str:
     return json.dumps(_Contract(said).shapes(), indent=1, sort_keys=True) + "\n"
 
 
+def codec() -> str:
+    """What the copy of the module that reads the shapes is to say."""
+    of, _, said, instead = CODEC
+    source = (ROOT / of).read_text(encoding="utf-8")
+    if source.count(said) != 1:
+        raise ValueError(f"{of} no longer says once: {said!r}")
+    return source.replace(said, instead)
+
+
+def copies() -> dict[str, str]:
+    """What each copy is to say, by where it is."""
+    shapes = {copy: written(contract) for contract, copy in COPIES.items()}
+    return shapes | {CODEC[1]: codec()}
+
+
 def stale() -> list[str]:
-    """The copies that do not say what their contract does."""
+    """The copies that do not say what they are written from does."""
 
     def read(at: Path) -> str:
         return at.read_text(encoding="utf-8") if at.exists() else ""
 
-    return [
-        copy
-        for contract, copy in COPIES.items()
-        if read(ROOT / copy) != written(contract)
-    ]
+    return [copy for copy, said in copies().items() if read(ROOT / copy) != said]
 
 
 def main(argv: list[str]) -> int:
@@ -163,10 +186,10 @@ def main(argv: list[str]) -> int:
         for copy in behind:
             print(f"stale: {copy}")
         return 1 if behind else 0
-    for contract, copy in COPIES.items():
-        if copy in behind:
-            (ROOT / copy).write_text(written(contract), encoding="utf-8")
-            print(f"wrote {copy}")
+    said = copies()
+    for copy in behind:
+        (ROOT / copy).write_text(said[copy], encoding="utf-8")
+        print(f"wrote {copy}")
     return 0
 
 

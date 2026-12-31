@@ -11,9 +11,6 @@ import pytest
 from hmz.coganchor import homes
 from hmz.coganchor.agents import Unserved
 from hmz.coganchor.fence import Fence
-from hmz.flows import (
-    HarnessKind,
-)
 from hmz.harnessdrivers.builtin.agy.agy_agent import (
     AntigravityCLIAgent,
     AntigravityCLIAgentConfig,
@@ -38,21 +35,6 @@ from hmz.harnessdrivers.builtin.qwen.qwen_agent import (
     QwenCodeAgent,
     QwenCodeAgentConfig,
 )
-
-# ------------------------------------------------------------------ capability & mixin matrix
-
-MEMORY_HARNESSES = frozenset(
-    {
-        HarnessKind.CLAUDE,
-        HarnessKind.CODEX,
-        HarnessKind.GROK,
-        HarnessKind.QWEN,
-    }
-)
-
-
-# ----------------------------------------------------------- flow-level capability & scoping
-
 
 # ----------------------------------------------------------- default-off across chat & flow
 

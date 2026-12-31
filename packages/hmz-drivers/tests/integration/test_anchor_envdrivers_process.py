@@ -1177,6 +1177,14 @@ if os.environ.get("UV_WAITS"):
 """
 
 
+#: Has a driver's process find no `pip`, which the Python of a test may have.
+NO_PIP = """
+import importlib.util as util
+finds = util.find_spec
+util.find_spec = lambda name, *more: None if name == "pip" else finds(name, *more)
+"""
+
+
 class Uv:
     """A `uv` that installs a module, alone on `PATH`."""
 
@@ -1192,6 +1200,15 @@ class Uv:
             "UV_LOG": str(self.log),
             "XDG_CACHE_HOME": str(self.cache),
         }
+
+    def is_pip(self) -> dict[str, str]:
+        """The environment in which `pip` of this Python, and no `uv`, does the same."""
+        (self.bin / "uv").unlink()
+        at = self.bin.parent / "python"
+        at.mkdir()
+        # A module of this name before the packages of this Python, where it may have one.
+        (at / "pip.py").write_text(UV.format(python=sys.executable))
+        return {**self.env, "PYTHONPATH": str(at)}
 
     def runs(self) -> list[list[Any]]:
         if not self.log.exists():
@@ -1255,10 +1272,10 @@ def test_a_driver_is_prepared_as_it_is_first_asked(toy: Toy, uv: Uv) -> None:
 def test_what_cannot_be_installed_is_unavailable(toy: Toy, uv: Uv) -> None:
     """REQ-ENVDRV-009."""
     toy.package(NEEDY, dependencies=["toy-needs"])
-    with toy.owner(env={**uv.env, "PATH": "/nowhere"}) as owner:
+    with toy.owner(env={**uv.env, "PATH": "/nowhere"}, before=NO_PIP) as owner:
         refused = owner.refused("driver.prepare")
         assert refused.kind == "EnvUnavailable"
-        assert "uv, which is not on PATH" in refused.message
+        assert "uv, which is not on PATH, or pip, which" in refused.message
         assert owner.refused("driver.info").message.startswith(
             "the env driver toy cannot be loaded: toy depends on toy-needs"
         )
@@ -1270,6 +1287,47 @@ def test_what_cannot_be_installed_is_unavailable(toy: Toy, uv: Uv) -> None:
         assert "error: no such package" in refused.message
         assert uv.left() == []
     assert toy.did() == []
+
+
+def test_where_there_is_no_uv_the_pip_of_this_python_installs(toy: Toy, uv: Uv) -> None:
+    """REQ-ENVDRV-009 (uv is missing)."""
+    toy.package(NEEDY, dependencies=["toy-needs>=1.5"])
+    env = uv.is_pip()
+    with toy.owner(env={**env, "UV_FAILS": "1"}) as owner:
+        refused = owner.refused("driver.prepare")
+        assert refused.kind == "EnvUnavailable"
+        assert refused.message == (
+            "pip could not install what toy depends on: error: no such package"
+        )
+        assert uv.left() == []
+    with toy.owner(env=env) as owner:
+        assert owner.call("driver.prepare") == {}
+        (digest,) = uv.left()
+        site = uv.cache / "hmz" / "envdrivers" / "toy" / digest / "site"
+        assert (site / "toy_needs.py").is_file()
+        assert toy.did() == []
+        assert owner.call("env.check", config=HERE)["ok"] is True
+    (_, *failed), (_, *asked) = uv.runs()
+    assert failed[0] == asked[0] == "install"
+    assert "--no-cache-dir" in asked
+    # INV-ENVDRV-006: nothing is compiled beside what a driver depends on.
+    assert "--no-compile" in asked
+    # No option its user set for every install has it go elsewhere.
+    assert {"--no-user", "--root=/", "--prefix="} <= set(asked)
+    assert asked[-3] == "--target"
+    assert asked[-1] == "toy-needs>=1.5"
+
+
+def test_where_there_is_uv_no_pip_mends_what_it_fails_at(toy: Toy, uv: Uv) -> None:
+    """REQ-ENVDRV-009."""
+    toy.package(NEEDY, dependencies=["toy-needs"])
+    at = uv.bin.parent / "python"
+    at.mkdir()
+    (at / "pip.py").write_text("raise SystemExit('asked')\n")
+    env = {**uv.env, "PYTHONPATH": str(at), "UV_FAILS": "1"}
+    with toy.owner(env=env) as owner:
+        said = owner.refused("driver.prepare").message
+    assert said == "uv could not install what toy depends on: error: no such package"
 
 
 def test_what_its_author_named_is_fetched_by_no_sign_in_for_any_host(
@@ -1361,7 +1419,7 @@ def test_what_signs_the_url_of_a_dependency_is_not_shown(toy: Toy, uv: Uv) -> No
             "toy-needs @ https://me:hunter@elsewhere.example/toy_needs-1-py3-none-any.whl"
         ],
     )
-    with toy.owner(env={**uv.env, "PATH": "/nowhere"}) as owner:
+    with toy.owner(env={**uv.env, "PATH": "/nowhere"}, before=NO_PIP) as owner:
         said = owner.refused("driver.prepare").message
     assert "toy-needs @ https://***@elsewhere.example/" in said
     assert "hunter" not in said

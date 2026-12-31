@@ -277,6 +277,8 @@ See [Trace a run](../user/tracing.md), [Export and import](../user/export.md), a
 
 `hmz.daemons` holds the daemons of other machines that this one knows: `all()`, `find(name)`, `write(name, fields, replace=False)`, `remove(name)`, `offered()` for the SSH hosts not yet written, and `imported(wanted)` to write some of them. See [Daemons](../user/daemons.md).
 
+Use `Client.named(name)` for a session with one of them, and `Client.local()` for one with this machine's daemon. `client.call(method, params)` makes any call of [the daemon's protocol](../reference/daemon.md). To hold sessions with several daemons, use `hmz.daemons.remotes()`. See [Client](../reference/sdk.md#client).
+
 ## Run a project flow
 
 Use `@local/` to select a flow from your project. This example runs the flow in

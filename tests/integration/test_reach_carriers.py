@@ -33,6 +33,7 @@ from hmz.sdk._internal.reach import (
     race,
 )
 from tests.support import doubles_ssh
+from tests.support.core.copies import copies
 from tests.support.homes import setting
 
 if TYPE_CHECKING:
@@ -234,7 +235,7 @@ def test_ssh_preserves_arguments_read_by_the_account_shell(
         assert said.stdout == b"".join(os.fsencode(word) + b"\0" for word in words)
 
 
-@pytest.mark.parametrize("package", ["cli", "coganchor", "sdk", "tui", "web"])
+@pytest.mark.parametrize("package", ["coganchor", *copies("reach/ssh")])
 @pytest.mark.parametrize(
     ("key", "value", "read"),
     [

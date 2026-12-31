@@ -887,6 +887,7 @@ source = { editable = "packages/hmz" }
 dependencies = [
     { name = "hmz-cli" },
     { name = "hmz-drivers" },
+    { name = "hmz-flowrt" },
 ]
 
 [package.optional-dependencies]
@@ -919,6 +920,7 @@ requires-dist = [
     { name = "hmz-drivers", extras = ["dsh"], marker = "extra == 'dsh'", editable = "packages/hmz-drivers" },
     { name = "hmz-drivers", extras = ["kimi"], marker = "extra == 'kimi'", editable = "packages/hmz-drivers" },
     { name = "hmz-drivers", extras = ["litellm"], marker = "extra == 'litellm'", editable = "packages/hmz-drivers" },
+    { name = "hmz-flowrt", editable = "packages/hmz-flowrt" },
     { name = "hmz-tui", marker = "extra == 'tui'", editable = "packages/hmz-tui" },
     { name = "hmz-web", marker = "extra == 'web'", editable = "packages/hmz-web" },
 ]
@@ -961,7 +963,6 @@ version = "0.0.0"
 source = { editable = "packages/hmz-drivers" }
 dependencies = [
     { name = "dateparser" },
-    { name = "hmz-flowrt" },
     { name = "json5" },
     { name = "markdown-it-py" },
     { name = "packaging" },
@@ -991,7 +992,6 @@ requires-dist = [
     { name = "boto3", marker = "extra == 'litellm'", specifier = ">=1.43.1,<2" },
     { name = "dateparser", specifier = ">=1.4.3" },
     { name = "deepseek-harness-sdk", marker = "extra == 'dsh'", specifier = ">=0.2.3a3,<0.2.4" },
-    { name = "hmz-flowrt", editable = "packages/hmz-flowrt" },
     { name = "json5", specifier = ">=0.12" },
     { name = "litellm", marker = "extra == 'litellm'", specifier = ">=1.105" },
     { name = "markdown-it-py", specifier = ">=4.2" },
@@ -1053,6 +1053,7 @@ version = "0.0.0"
 source = { editable = "packages/hmz-tui" }
 dependencies = [
     { name = "cryptography" },
+    { name = "hmz-sdk" },
     { name = "pydantic" },
     { name = "pyfiglet" },
     { name = "pyte" },
@@ -1068,6 +1069,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "cryptography", specifier = ">=49" },
+    { name = "hmz-sdk", editable = "packages/hmz-sdk-python" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pyfiglet", specifier = ">=1.0" },
     { name = "pyte", specifier = ">=0.8.2" },
@@ -1086,6 +1088,7 @@ version = "0.0.0"
 source = { editable = "packages/hmz-web" }
 dependencies = [
     { name = "cryptography" },
+    { name = "hmz-sdk" },
     { name = "pydantic" },
     { name = "pyyaml" },
     { name = "semver" },
@@ -1097,6 +1100,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "cryptography", specifier = ">=49" },
+    { name = "hmz-sdk", editable = "packages/hmz-sdk-python" },
     { name = "pydantic", specifier = ">=2.13.5" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "semver", specifier = ">=3.0.4" },

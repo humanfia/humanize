@@ -84,6 +84,7 @@ env:
     - HUMANIZE_AICHAN_LINK
     - HMZ_PYTHON  # where it is set already, handed on as it is
     - XDG_CONFIG_HOME
+    - XDG_CACHE_HOME
     - XDG_DATA_HOME
     - XDG_STATE_HOME
     - XDG_RUNTIME_DIR

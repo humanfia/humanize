@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import pytest
 
+import hmz.sdk
 from hmz.sdk._internal.model import Refused
 from hmz.sdk._internal.reach.daemons import (
     ASKING,
@@ -304,13 +305,13 @@ def test_what_is_done_where_no_hmz_is_found_is_said_as_remotes_are_made(
 
     monkeypatch.setattr("hmz.sdk._internal.reach.daemons.Remotes", Made)
     assert ASKING == "asking"
-    assert isinstance(Daemons().remotes("1.2.3", install=install), Made)
-    assert isinstance(Daemons().remotes(), Made)
-    assert isinstance(Daemons().remotes(replace=False), Made)
+    assert isinstance(Daemons().remotes(install=install), hmz.sdk.Remotes)
+    assert isinstance(Daemons().remotes(), hmz.sdk.Remotes)
+    assert isinstance(Daemons().remotes(update=False, kind="tui"), hmz.sdk.Remotes)
     assert made == [
-        ("1.2.3", {"install": install, "replace": True, "kind": "sdk"}),
+        (None, {"install": install, "replace": True, "kind": "sdk"}),
         (None, {"install": False, "replace": True, "kind": "sdk"}),
-        (None, {"install": False, "replace": False, "kind": "sdk"}),
+        (None, {"install": False, "replace": False, "kind": "tui"}),
     ]
 
 
@@ -491,7 +492,7 @@ def test_a_daemon_is_reached_as_the_kind_of_client_asked_for_and_held_as_its_cla
 
     monkeypatch.setattr(_hmz_rpc, "hello", hello)
     Daemons().write("box", {"routes": ["unix:/run/box.sock"]})
-    remotes = Daemons().remotes(kind="cli")
+    remotes = Remotes(kind="cli")
     try:
         client = remotes.client("box", Mine)
         assert type(client) is Mine
@@ -649,6 +650,102 @@ def test_a_daemon_not_reached_fails_saying_why_and_waits_longer_each_time(
         assert unreached.value.seen["state"] == FAILED
     finally:
         remotes.close()
+
+
+def test_a_daemon_connected_to_and_asked_for_at_once_is_reached_once(
+    held: dict[str, Any], reached: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asked for again while it is reached the first time: it has not moved since."""
+    from hmz.sdk._internal import settings
+
+    reaching = threading.Event()
+
+    def reads(*_: object, **__: object) -> dict[str, Any]:
+        """The settings, which what reaches it does not get to read before it is let."""
+        if threading.current_thread() is not threading.main_thread():
+            reaching.wait(5)
+        return copy.deepcopy(held)
+
+    monkeypatch.setattr(settings, "read", reads)
+    Daemons().write("box", {"routes": ["unix:/run/box.sock"]})
+    remotes = Remotes(version="1.2.3")
+    try:
+        # Being reached from the first, whatever has been done of it.
+        assert remotes.connect("box")["state"] == "connecting"
+        assert remotes.connect("box")["state"] == "connecting"
+        reaching.set()
+        remotes.client("box")
+        # Longer than its session is looked at for whether to be reached again.
+        time.sleep(0.6)
+        assert [one.closed for one in _Peer.made] == [False]
+        assert reached == ["unix:/run/box.sock"]
+    finally:
+        reaching.set()
+        remotes.close()
+
+
+def test_a_daemon_that_failed_and_is_connected_to_again_is_connecting(
+    held: dict[str, Any], reached: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import hmz.sdk._internal.reach as _hmz_reach
+
+    good = _hmz_reach.dial
+
+    def refused(*_: object, **__: object) -> object:
+        raise ConnectionRefusedError("refused")
+
+    monkeypatch.setattr(_hmz_reach, "dial", refused)
+    Daemons().write("box", {"routes": ["unix:/run/box.sock"]})
+    remotes = Remotes(version="1.2.3")
+    try:
+        remotes.connect("box")
+        _stands(remotes, "box", FAILED)
+        monkeypatch.setattr(_hmz_reach, "dial", good)
+        assert remotes.connect("box")["state"] != FAILED
+        # Not how it failed before it was asked for again.
+        assert remotes.client("box").version == "9.9.9"
+    finally:
+        remotes.close()
+
+
+def _untold(state: str, detail: str) -> None:
+    """Told how a route stands, and does nothing of it."""
+
+
+def test_a_route_let_go_of_before_it_opens_starts_nothing(reached: list[str]) -> None:
+    from hmz.sdk._internal.reach import Route
+
+    dialing = Dialing(Route.parse("unix:"), "", _untold, version="1.2.3")
+    dialing.close()
+    with pytest.raises(Exception, match=r"Closed\."):
+        dialing.opens()
+    assert reached == []
+
+
+def test_a_dialed_route_waits_for_a_daemon_that_is_going(
+    reached: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One going still holds the machine: started again until it has let go."""
+    import hmz.sdk._internal.reach as _hmz_reach
+    from hmz.sdk._internal.reach import Route, local
+
+    tried: list[float] = []
+
+    def start(seconds: float = 0) -> None:
+        tried.append(seconds)
+        if len(tried) < 3:
+            raise OSError("another daemon holds this machine")
+
+    def dial(route: object, *, start: Callable[[], object], **_: object) -> object:
+        start()
+        return SimpleNamespace(route=str(route), close=lambda: None)
+
+    monkeypatch.setattr(local, "start", start)
+    monkeypatch.setattr(_hmz_reach, "dial", dial)
+    dialing = Dialing(Route.parse("unix:"), "", _untold, version="1.2.3")
+    dialing.opens()
+    dialing.close()
+    assert len(tried) == 3
 
 
 def _graph(*names: str) -> dict[str, Any]:

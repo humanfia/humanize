@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 
 from tests.support.core.constants import Source, read
+from tests.support.core.copies import CLIENTS, copies
 from tests.support.core.machine import Machine
 from tests.support.core.variables import ROOT, built, sources
 from tests.support.kept_lock import PATIENCE, Writer
@@ -34,18 +35,17 @@ KEEPS = {
 #: takes `.settings.toml.lock` first; one that is new here is to be tried with a `Writer` too.
 HOLD = {
     **{
-        f"packages/hmz-{package}/src/hmz/{name}/_internal/settings.py": (
+        f"packages/{package}/src/hmz/{name}/_internal/settings.py": (
             "writes in `changes`, under the lock"
         )
         for package, name in (
-            ("cli", "cli"),
-            ("drivers", "coganchor"),
-            ("drivers", "drivers"),
-            ("sdk-python", "sdk"),
-            ("tui", "tui"),
-            ("web", "web"),
+            ("hmz-drivers", "coganchor"),
+            ("hmz-drivers", "drivers"),
+            # A client without a copy writes by the SDK's.
+            *((CLIENTS[client], client) for client in copies("settings")),
         )
     },
+    "packages/hmz-sdk-python/src/hmz/sdk/frontend.py": "says it, in `settings_file`",
     "packages/hmz-cli/src/hmz/cli/_internal/migration/__init__.py": (
         "puts converted settings in place, under the lock: `test_core_migration.py`"
     ),
@@ -142,7 +142,7 @@ def test_the_first_write_of_the_settings_leaves_them_and_their_lock(
     assert tomllib.loads((kept / "settings.toml").read_text())["daemons"] == KEPT
 
 
-@pytest.mark.parametrize("unit", ["cli", "sdk", "tui"])
+@pytest.mark.parametrize("unit", copies("reach/daemons", "cli", "sdk", "tui"))
 def test_a_writer_that_has_stopped_is_waited_for_no_longer_than_30_seconds(
     unit: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -189,9 +189,17 @@ def _asks(source: Source) -> bool:
             case _:
                 pass
     return any(
-        isinstance(node, ast.Attribute)
-        and node.attr == "where"
-        and ast.unparse(node.value) in called
+        (
+            isinstance(node, ast.Attribute)
+            and node.attr == "where"
+            and ast.unparse(node.value) in called
+        )
+        # Or by `hmz.sdk.frontend`, whose name for it is no other's.
+        or (isinstance(node, ast.Attribute) and node.attr == "settings_file")
+        or (
+            isinstance(node, ast.ImportFrom)
+            and any(one.name == "settings_file" for one in node.names)
+        )
         for node in source.nodes
     )
 
@@ -262,10 +270,13 @@ def test_a_python_source_that_asks_for_the_path_of_the_settings_is_seen() -> Non
         "import hmz.tui._internal.settings\nhmz.tui._internal.settings.where()",
         "from hmz.tui._internal.settings import where\nwhere()",
         "from hmz.tui._internal.settings import where as at\nat()",
+        "from hmz.sdk import frontend\nfrontend.settings_file()",
+        "from hmz.sdk.frontend import settings_file as at\nat()",
     ):
         assert _asks(Source(said)), said
     for said in (
         "from hmz.tui._internal import where\nwhere.where()",
         "from hmz.tui._internal.settings import changes\nchanges()",
+        "from hmz.sdk.frontend import change_settings\nchange_settings(does)",
     ):
         assert not _asks(Source(said)), said

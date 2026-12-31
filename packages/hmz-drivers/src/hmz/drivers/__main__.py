@@ -19,7 +19,7 @@ import sys
 import tomllib
 from typing import IO, TYPE_CHECKING, Any, Protocol, override
 
-from hmz.flows.wire import (
+from hmz.drivers._internal.wire import (
     INTERNAL,
     INVALID_PARAMS,
     INVALID_REQUEST,
@@ -27,7 +27,7 @@ from hmz.flows.wire import (
     Fault,
 )
 
-from ._internal.compiled import keeps_none_of, keeps_own, keeps_workers
+from ._internal.compiled import keeps_none_of, keeps_own
 from ._internal.peer import Peer
 
 if TYPE_CHECKING:
@@ -182,8 +182,6 @@ def main() -> int:
         if _is_unread():
             _prints_nowhere()
         host.served.ends()
-        # Now that it has nothing else to do.
-        keeps_workers()
     return 0
 
 

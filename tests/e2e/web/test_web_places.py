@@ -15,8 +15,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from playwright.sync_api import expect
 
-import hmz.web._internal.places as _hmz_places
-from hmz.web._internal.rpc import RpcError
+import hmz.sdk._internal.places as _hmz_places
+from hmz.sdk._internal.rpc import RpcError
 from tests.e2e.web.doubles_browser import ENGINES, Wire, chatted, go, opened, stop
 from tests.support.doubles_core import install, write_flow
 from tests.support.doubles_web import Browser, Session, served

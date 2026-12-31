@@ -9,8 +9,10 @@ from typing import Any
 
 import pytest
 
+from tests.support.core.copies import copies
 
-@pytest.fixture(params=["cli", "sdk", "tui"])
+
+@pytest.fixture(params=copies("model/budget", "cli", "sdk", "tui"))
 def model(request: pytest.FixtureRequest) -> Any:
     return importlib.import_module(f"hmz.{request.param}._internal.model")
 
