@@ -70,6 +70,9 @@ pub(super) use starting::OURS;
 pub(super) use tailing::SAYS;
 use tree::Tree;
 
+/// A program, and what its first line names.
+type Beside = (String, Vec<String>);
+
 /// The variable every program is told by, and all it starts: what a command under it reaches its
 /// turn by where that has callbacks. Nothing answers at the one said here.
 pub(super) const MARK: &str = "HMZ_CALLBACK";
@@ -185,7 +188,7 @@ pub(super) struct Programs {
     session: OnceCell<Arc<dyn ControllerSession>>,
     about: OnceCell<Arc<DriverInfo>>,
     /// The programs its CLI runs beside one, by that and what its first line names.
-    beside: Mutex<HashMap<(String, Vec<String>), Vec<String>>>,
+    beside: Mutex<HashMap<Beside, Vec<String>>>,
     state: Mutex<State>,
     tasks: Tasks,
     /// What the mark of each of its programs without callbacks begins with.

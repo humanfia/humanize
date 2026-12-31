@@ -261,7 +261,7 @@ mod tests {
         let shut = |at: &Path| {
             std::fs::create_dir_all(at.join("a/b")).unwrap();
             for one in [at.join("a"), at.to_owned()] {
-                let none = std::os::unix::fs::PermissionsExt::from_mode(0);
+                let none = std::os::unix::fs::PermissionsExt::from_mode(0o0);
                 std::fs::set_permissions(one, none).unwrap();
             }
         };

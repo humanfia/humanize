@@ -70,7 +70,7 @@ pub fn reached(path: &Path, written: Option<&HashSet<Entry>>) -> Option<PathBuf>
         let mut above = above.filter_map(entry);
         is_theirs |= written.is_some_and(|all| above.any(|one| all.contains(&one)));
     });
-    Some(at).filter(|_| !is_theirs)
+    (!is_theirs).then_some(at)
 }
 
 /// Every link on the way to a path, the path itself among them, as each is reached.

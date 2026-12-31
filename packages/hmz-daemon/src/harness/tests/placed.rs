@@ -10,6 +10,9 @@ use super::*;
 use crate::coganchor::fake::{Asks, Does, FakeController};
 use crate::seam::agent::Admission;
 
+/// What a machine does of what it is asked to run.
+type Script = fn(&Asks) -> Does;
+
 /// A machine that has the CLI, in a home of its user's.
 fn has(asks: &Asks) -> Does {
     match asks.argv.first().map(String::as_str) {
@@ -99,7 +102,7 @@ async fn req_daemon_100_where_a_cli_runs_is_decided_and_recorded() {
         "hostname": "far", "platform": "linux", "pid": 1, "machine_id": "far", "uid": 1000,
         "exports": [], "fence": {"fs": false, "net": false},
     });
-    let machines: [(fn(&Asks) -> Does, bool, _, _); 3] = [
+    let machines: [(Script, bool, _, _); 3] = [
         (has, true, "there", "env"),
         (lacks, true, "here", "local"),
         // One that has it and could hold it to nothing.
@@ -184,7 +187,7 @@ async fn req_daemon_100_a_conversation_goes_on_where_its_cli_ran() {
 /// on this machine has nothing to be copied, wherever its work is.
 #[tokio::test]
 async fn req_daemon_105_what_a_cli_keeps_elsewhere_is_known_by_where_it_runs() {
-    let machines: [(fn(&Asks) -> Does, bool); 2] = [(has, true), (lacks, false)];
+    let machines: [(Script, bool); 2] = [(has, true), (lacks, false)];
     for (script, is_there) in machines {
         let far = FakeController::new(script);
         let bench = owned(&[], &far);

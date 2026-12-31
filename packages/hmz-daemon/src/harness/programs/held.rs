@@ -83,7 +83,7 @@ impl Asked {
         // By the PATH that is the session's, a program's own being its driver's to say.
         let path = env.get("PATH").cloned();
         env.extend(self.env);
-        let at = composer.from_there(self.cwd.as_deref().unwrap_or_default());
+        let at = composer.named_there(self.cwd.as_deref().unwrap_or_default());
         let named = composer.starts_in(&at)?;
         if composer.place == Place::Here && !Path::new(&at).is_dir() {
             let why = format!("{at} is no directory to start a program in");
@@ -161,7 +161,7 @@ impl Asked {
         Ok(Held {
             taking: Taking {
                 argv,
-                cwd: Some(at).filter(|_| composer.place == Place::Here),
+                cwd: (composer.place == Place::Here).then_some(at),
                 env: Some(env),
                 cog: wrapped.cog,
                 fence: wrapped.fence,

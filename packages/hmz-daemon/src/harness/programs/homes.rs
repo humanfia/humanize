@@ -817,10 +817,10 @@ impl Home {
             }
         }
         // Those of a session alone: there are none to put in the home of any other.
-        let lodges = of.lodges.clone().unwrap_or_default();
-        let lodges =
-            Some(lodges).filter(|_| composer.is_some() && self.asked.lodges != Some(false));
-        let lodges = lodges.unwrap_or_default();
+        let lodges = match composer.is_some() && self.asked.lodges != Some(false) {
+            true => of.lodges.clone().unwrap_or_default(),
+            false => String::new(),
+        };
         let skills = composer.filter(|_| !lodges.is_empty());
         let skills: Vec<_> = skills.into_iter().flat_map(|one| one.skills()).collect();
         // Where nothing answers for the paths of a conversation, they are links to where it is kept.

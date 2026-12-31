@@ -385,9 +385,7 @@ impl Composer {
             .machines
             .holds(controller, &named, self.target(), self.permission.network);
         held.await.map_err(|why| {
-            let kind = ErrorKind::ALL
-                .into_iter()
-                .find(|one| one.as_str() == why.kind);
+            let kind = ErrorKind::ALL.iter().find(|one| one.as_str() == why.kind);
             let kind = kind.copied().unwrap_or(ErrorKind::HarnessSandboxed);
             kind.fault(why.message)
         })
@@ -616,7 +614,7 @@ impl Composer {
     }
 
     /// A path of the machine its CLI is on, as said by one from the directory it works in.
-    pub fn from_there(&self, path: &str) -> String {
+    pub fn named_there(&self, path: &str) -> String {
         paths::normal(&paths::join(&self.runs.cwd, path))
     }
 

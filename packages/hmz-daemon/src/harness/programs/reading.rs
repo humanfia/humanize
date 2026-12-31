@@ -94,7 +94,7 @@ impl Programs {
         if path.is_empty() || path.contains('\0') {
             return Err(ErrorKind::InvalidParams.fault(format!("{path:?} is no path")));
         }
-        let at = of.composer.from_there(&path);
+        let at = of.composer.named_there(&path);
         let held = if of.composer.placement.anchor.is_some() {
             self.reads_there(&of, &at).await?
         } else {

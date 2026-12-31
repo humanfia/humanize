@@ -235,7 +235,7 @@ impl Recorded {
                 name: "note".to_owned(),
                 at: self.at(skill),
             }],
-            kept: Some(kept).filter(|_| case.variant != "not kept"),
+            kept: (case.variant != "not kept").then_some(kept),
             memory: (case.variant == "memory").then(|| self.root.join("memory")),
             sandbox: "auto".to_owned(),
             put: self.put(case.place),
