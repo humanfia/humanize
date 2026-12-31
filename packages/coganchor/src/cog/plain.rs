@@ -28,8 +28,7 @@
 //!
 //! `cog --plain` stands for its program with this process's own environment and directory, or
 //! with those a pipe hands it (`--seat`), which is how `procs.run` starts it: from `/` and with
-//! no environment but what names the stores of whoever starts it ([`seat::naming`]), the cog
-//! taking what it reads of its own from the handed one ([`owned`]).
+//! no environment, the cog taking what it reads of its own from the handed one ([`owned`]).
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -238,16 +237,11 @@ pub fn main(mode: &CogMode) -> i32 {
     // The program's environment and directory, where a pipe hands them over: what the cog
     // reads of an environment and a directory while it sets the program up is then the
     // program's, as a turn's is.
-    let told = seat::naming();
-    let is_handed = mode.seat.is_some();
-    let seat = match mode.seat.map(seat::handed).transpose() {
-        Ok(handed) => handed.map_or_else(Seat::own, |(env, cwd)| {
+    let mut beside = seat::Beside::Own;
+    let seat = match mode.seat.map(seat::handed_beside).transpose() {
+        Ok(handed) => handed.map_or_else(Seat::own, |(env, cwd, naming)| {
             let cwd = physical(cwd);
-            for (name, _) in &told {
-                // Said for what the fence keeps out alone.
-                // SAFETY: as below.
-                unsafe { std::env::remove_var(name) };
-            }
+            beside = seat::Beside::Told(naming);
             // What the cog reads of its own environment -- the `PATH` it looks the program and
             // `bwrap` up on, where it makes its scratch -- is then the program's too.
             for (name, value) in owned(&env) {
@@ -269,11 +263,6 @@ pub fn main(mode: &CogMode) -> i32 {
             eprintln!("hmz: cannot take the program's environment: {why}");
             return exit::FAILED;
         }
-    };
-    let beside = if is_handed {
-        seat::Beside::Told(told)
-    } else {
-        seat::Beside::Own
     };
     let _held = seat::hold_beside(seat.env.clone(), seat.cwd.clone(), beside);
     let args = match args_of(mode) {

@@ -328,7 +328,7 @@ pub type Env = Vec<(OsString, OsString)>;
 pub enum Beside {
     /// This process's own.
     Own,
-    /// What of its starter's this process was told, its own being its program's ([`naming`]).
+    /// What of its starter's this process was told, its own being its program's ([`handed_beside`]).
     Told(Env),
 }
 
@@ -386,14 +386,6 @@ const NAMING: [&str; 10] = [
     "TMP",
     "HUMANIZE_HOME",
 ];
-
-/// What of this process's environment names where a user's stores are: what a helper that is
-/// handed its program's ([`hand`]) is started with, to keep the program out of both.
-pub fn naming() -> Env {
-    let all = NAMING.iter();
-    all.filter_map(|name| Some(((*name).into(), std::env::var_os(name)?)))
-        .collect()
-}
 
 /// An environment and working directory held for this thread.
 pub struct Holding(Option<Held>);
@@ -491,6 +483,34 @@ pub fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
 /// Where a name, a value or the directory holds a NUL, as starting a program with it fails,
 /// or no thread can be had.
 pub fn hand(to: OwnedFd, env: &[(OsString, OsString)], cwd: &Path) -> io::Result<()> {
+    hands(to, framed(env, cwd)?)
+}
+
+/// [`hand`], and after that, in the same way, what of this process's own environment names where
+/// its user's stores are ([`NAMING`]): what the helper keeps the program out of besides, which is
+/// no more of its own environment than the program's is ([`handed_beside`]).
+///
+/// # Errors
+/// As [`hand`].
+pub fn hand_beside(to: OwnedFd, env: &[(OsString, OsString)], cwd: &Path) -> io::Result<()> {
+    let all = NAMING.iter();
+    let naming = all.filter_map(|name| Some(((*name).into(), std::env::var_os(name)?)));
+    let naming: Env = naming.collect();
+    hands(
+        to,
+        [framed(env, cwd)?, framed(&naming, Path::new("/"))?].concat(),
+    )
+}
+
+fn hands(to: OwnedFd, framed: Vec<u8>) -> io::Result<()> {
+    std::thread::Builder::new()
+        .name("hmz-seat".into())
+        .spawn(move || written(to, &framed))?;
+    Ok(())
+}
+
+/// What [`hand`] writes of an environment and a directory.
+fn framed(env: &[(OsString, OsString)], cwd: &Path) -> io::Result<Vec<u8>> {
     /// A name as the reader takes it: what comes before the first `=` of `NAME=VALUE`.
     fn named(name: &OsStr) -> &[u8] {
         let name = name.as_bytes();
@@ -531,10 +551,7 @@ pub fn hand(to: OwnedFd, env: &[(OsString, OsString)], cwd: &Path) -> io::Result
     }
     let mut framed = (said.len() as u64).to_be_bytes().to_vec();
     framed.extend_from_slice(&said);
-    std::thread::Builder::new()
-        .name("hmz-seat".into())
-        .spawn(move || written(to, &framed))?;
-    Ok(())
+    Ok(framed)
 }
 
 /// Hands `env` and `cwd` ([`hand`]) to the helper `command` starts, which alone inherits the end
@@ -609,7 +626,23 @@ fn written(to: OwnedFd, said: &[u8]) {
 ///
 /// # Errors
 /// Where `fd` is no such pipe, or what it says is not what [`hand`] writes.
-pub fn handed(fd: RawFd) -> io::Result<(Vec<(OsString, OsString)>, PathBuf)> {
+pub fn handed(fd: RawFd) -> io::Result<(Env, PathBuf)> {
+    let (env, cwd) = unframed(&mut piped(fd)?)?;
+    Ok((kept(env), cwd))
+}
+
+/// The same of what [`hand_beside`] wrote, with what names the stores of whoever wrote it.
+///
+/// # Errors
+/// As [`handed`].
+pub fn handed_beside(fd: RawFd) -> io::Result<(Env, PathBuf, Env)> {
+    let mut file = piped(fd)?;
+    let (env, cwd) = unframed(&mut file)?;
+    let (naming, _) = unframed(&mut file)?;
+    Ok((kept(env), cwd, naming))
+}
+
+fn piped(fd: RawFd) -> io::Result<File> {
     let mut held = std::mem::MaybeUninit::<libc::stat>::uninit();
     // SAFETY: fstat only writes what it says of the descriptor into `held`.
     let piped = fd > libc::STDERR_FILENO
@@ -622,7 +655,10 @@ pub fn handed(fd: RawFd) -> io::Result<(Vec<(OsString, OsString)>, PathBuf)> {
         )));
     }
     // SAFETY: an open pipe handed to this process for this alone, owned from here on.
-    let mut file = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    Ok(File::from(unsafe { OwnedFd::from_raw_fd(fd) }))
+}
+
+fn unframed(file: &mut File) -> io::Result<(Env, PathBuf)> {
     let unlike = || io::Error::new(io::ErrorKind::InvalidData, "what --seat says is no seat");
     let mut length = [0u8; 8];
     file.read_exact(&mut length)?;
@@ -639,7 +675,7 @@ pub fn handed(fd: RawFd) -> io::Result<(Vec<(OsString, OsString)>, PathBuf)> {
         .map(|cwd| PathBuf::from(OsStr::from_bytes(cwd)))
         .filter(|cwd| cwd.is_absolute())
         .ok_or_else(unlike)?;
-    let mut env: Vec<(OsString, OsString)> = Vec::new();
+    let mut env = Env::new();
     let mut named = std::collections::HashSet::new();
     for word in words {
         let at = word
@@ -656,12 +692,17 @@ pub fn handed(fd: RawFd) -> io::Result<(Vec<(OsString, OsString)>, PathBuf)> {
             OsStr::from_bytes(&word[at + 1..]).to_owned(),
         ));
     }
+    Ok((env, cwd))
+}
+
+/// An environment with its `PATH` kept as every mode keeps its own.
+fn kept(mut env: Env) -> Env {
     let kept = crate::cog::statepaths::kept_absolute;
     match env.iter_mut().find(|(name, _)| name == "PATH") {
         Some(slot) => slot.1 = kept(&slot.1),
         None => env.push(("PATH".into(), kept(OsStr::new("")))),
     }
-    Ok((env, cwd))
+    env
 }
 
 /// Run in a helper's child last, as the helper is started: from `/`, leaving the directory it

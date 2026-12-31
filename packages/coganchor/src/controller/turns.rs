@@ -1271,10 +1271,10 @@ fn not_started(line: &[OsString], error: &std::io::Error) -> Fault {
 }
 
 /// A plain cog's command for `argv`, `cog` its command line up to the program: the cog
-/// started from `/` ([`crate::fence::seat::rooted`]) with no environment but what names the
-/// stores its fence keeps out ([`crate::fence::seat::naming`]), and handed the
+/// started from `/` ([`crate::fence::seat::rooted`]) with no environment, and handed the
 /// program's whole environment -- the call's `env`, or the controller's -- and its directory
-/// `cwd` on a pipe of its own (`--seat`), that end the cog's alone; the cog takes what it reads
+/// `cwd` on a pipe of its own (`--seat`), that end the cog's alone, with what names the stores of
+/// this process's user, which its fence keeps out as well; the cog takes what it reads
 /// of its own environment from that (`crate::cog::plain`). The cog runs outside every fence, and
 /// nothing meant for the program, a loader's variable among it, reaches it. It is started in
 /// `cwd` first, so that a directory the program cannot start in is refused as it always was, and
@@ -1300,13 +1300,12 @@ fn seated(
     line.push(format!("--seat={fd}").into());
     line.push("--".into());
     line.extend(argv);
-    seat::hand(ours, &env, &cwd).map_err(|e| not_started(&line, &e))?;
+    seat::hand_beside(ours, &env, &cwd).map_err(|e| not_started(&line, &e))?;
     let mut command = Command::new(&line[0]);
     command
         .args(&line[1..])
         .kill_on_drop(false)
         .env_clear()
-        .envs(seat::naming())
         .current_dir(&cwd);
     // SAFETY: chdir and fcntl are async-signal-safe, on a literal path and a descriptor this
     // process holds open until the cog is started.
