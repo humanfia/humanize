@@ -668,12 +668,14 @@ def opens(
             print(f"hmz tui: {why}", file=sys.stderr)
             return REFUSED
     held = "the runs held here" if afar is None else target
-    if afar is None:
-        try:
+    try:
+        if afar is None:
             programs.brings(quiet=quiet)
-        except programs.Unfetched as why:
-            print(f"hmz tui: the controller cannot be reached: {why}", file=sys.stderr)
-            return UNREACHED
+        else:
+            programs.dials(target, quiet=quiet)
+    except programs.Unfetched as why:
+        print(f"hmz tui: the controller cannot be reached: {why}", file=sys.stderr)
+        return UNREACHED
     try:
         with Out() as out:
             out.spins(lambda: f"connecting to {held}")

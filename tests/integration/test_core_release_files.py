@@ -35,7 +35,7 @@ SCRIPTS = ROOT / ".github/scripts"
 #: Found before a test's own `PATH` is set, which has none of what the suite is run with.
 JQ = shutil.which("jq")
 
-#: The steps that read or write what `hmz-cli` states of the programs.
+#: The steps that read or write what `hmz-sdk` states of the programs.
 stating = pytest.mark.skipif(
     sys.platform != "linux" or JQ is None,
     reason="the steps run on Linux, with GNU's tools and jq",
@@ -308,6 +308,7 @@ def test_a_linux_program_is_checked_before_it_is_kept(
         (tmp_path / told).write_text((ROOT / told).read_text())
     if program == "hmz-daemon":
         _coganchors(tmp_path)
+        _connector(tmp_path)
     (scripts / "release-build.sh").symlink_to(SCRIPTS / "release-build.sh")
     for tool, does in (
         (
@@ -365,6 +366,7 @@ echo it > "target/$TARGET/release/{program}\"""",
         # and leave it none to put on a machine of another platform.
         assert packed == {
             "hmz-daemon": (0o755, b"it\n"),
+            "hmz-connector": (0o755, b"the connector"),
             **{
                 f"bin/{platform}/coganchor": (0o755, platform.encode())
                 for platform in UNIX
@@ -381,16 +383,33 @@ def _coganchors(at: Path, platforms: Iterable[str] = UNIX) -> None:
         built.chmod(0o644)
 
 
-def test_the_daemon_is_packed_with_what_the_coganchor_job_built() -> None:
-    assert "coganchor" in _needs("daemon")
-    (download,) = (
+def _connector(at: Path, platform: str = "linux-x86_64") -> None:
+    """The tarball of `hmz-connector` for a platform, as the `daemon` job downloads it."""
+    (at / "connectors").mkdir()
+    name = f"hmz-connector-{VERSION}-{platform}.tar.gz"
+    with tarfile.open(at / "connectors" / name, "w:gz") as packs:
+        member = tarfile.TarInfo("hmz-connector")
+        member.size, member.mode = len(b"the connector"), 0o755
+        packs.addfile(member, io.BytesIO(b"the connector"))
+
+
+def test_the_daemon_is_packed_with_what_the_other_jobs_built() -> None:
+    """Each `coganchor`, and the `hmz-connector` of its platform (REQ-SDK-016)."""
+    assert {"coganchor", "connector"} <= _needs("daemon")
+    coganchors, connector = (
         one["with"]
         for one in _jobs()["daemon"]["steps"]
         if "download-artifact" in one.get("uses", "")
     )
-    assert download["pattern"] == "coganchor-*"
-    assert download["merge-multiple"] is True
-    assert download["path"] == "coganchors/"
+    assert coganchors["pattern"] == "coganchor-*"
+    assert coganchors["merge-multiple"] is True
+    assert coganchors["path"] == "coganchors/"
+    (kept,) = (
+        one["with"]
+        for one in _jobs()["connector"]["steps"]
+        if "upload-artifact" in one.get("uses", "")
+    )
+    assert connector == {"name": kept["name"], "path": "connectors/"}
 
 
 #: What `nm` says of a program's allocator: musl's own, the one Zig puts in its place from 0.16
@@ -476,8 +495,8 @@ def _states(archives: Mapping[str, bytes], version: str = VERSION) -> str:
     )
 
 
-#: Where `hmz-cli` says which programs are its release's, in its wheel.
-PROGRAMS = "hmz/cli/programs.json"
+#: Where `hmz-sdk` says which programs are its release's, in its wheel.
+PROGRAMS = "hmz/sdk/programs.json"
 
 
 class _Directory(tarfile.TarInfo):
@@ -513,7 +532,7 @@ def _distributions(
                 sdist.addfile(member, io.BytesIO(text.encode()))
 
 
-CLI = f"hmz_cli-{PEP440}-py3-none-any.whl"
+SDK = f"hmz_sdk-{PEP440}-py3-none-any.whl"
 
 #: What stands for each archive of `hmz-daemon` in these tests.
 PACKED = {platform: name.encode() for platform, name in ARCHIVES.items()}
@@ -527,7 +546,7 @@ def _with_jq(first: str = "") -> str:
 
 @stating
 class TestThePrograms:
-    """`hmz-cli` states the programs of its release, and no package carries one."""
+    """`hmz-sdk` states the programs of its release, and no package carries one."""
 
     def _run(self, at: Path, step: str) -> subprocess.CompletedProcess[str]:
         if not (at / "daemons").exists():
@@ -550,27 +569,27 @@ class TestThePrograms:
         )
 
     def _builds(self, at: Path) -> subprocess.CompletedProcess[str]:
-        """The step that builds, with a `uv` that writes down what `hmz-cli` states as it does."""
+        """The step that builds, with a `uv` that writes down what `hmz-sdk` states as it does."""
         (at / ".github").symlink_to(ROOT / ".github")
         for one in (ROOT / "packages").glob("*/pyproject.toml"):
             package = at / one.parent.relative_to(ROOT)
             package.mkdir(parents=True)
             (package / one.name).write_text(one.read_text())
-        (at / "packages/hmz-cli/src/hmz/cli").mkdir(parents=True)
+        (at / "packages/hmz-sdk-python/src/hmz/sdk").mkdir(parents=True)
         (at / "bin").mkdir()
         (at / "bin/uv").write_text(
-            '#!/bin/sh\ncat "packages/hmz-cli/src/$STATED" >>"built-$3" || exit 1\n'
+            '#!/bin/sh\ncat "packages/hmz-sdk-python/src/$STATED" >>"built-$3" || exit 1\n'
             'echo "$@" >>built\n'.replace("$STATED", PROGRAMS)
         )
         (at / "bin/uv").chmod(0o755)
         return self._run(at, "Build the wheels and the sdists")
 
-    def test_hmz_cli_is_built_with_the_sha256_of_each_archive(
+    def test_hmz_sdk_is_built_with_the_sha256_of_each_archive(
         self, tmp_path: Path
     ) -> None:
         done = self._builds(tmp_path)
         assert done.returncode == 0, done.stdout + done.stderr
-        stated = json.loads((tmp_path / "built-hmz-cli").read_text())
+        stated = json.loads((tmp_path / "built-hmz-sdk").read_text())
         assert stated == json.loads(_states(PACKED))
         built = {
             line.split()[2] for line in (tmp_path / "built").read_text().splitlines()
@@ -589,7 +608,7 @@ class TestThePrograms:
         assert not (tmp_path / "built").exists()
 
     def test_a_checkout_states_no_programs_and_git_keeps_none(self) -> None:
-        stated = f"packages/hmz-cli/src/{PROGRAMS}"
+        stated = f"packages/hmz-sdk-python/src/{PROGRAMS}"
         assert not (ROOT / stated).exists()
         ignored = subprocess.run(
             ["git", "check-ignore", "-q", "--no-index", stated],
@@ -605,27 +624,27 @@ class TestThePrograms:
         (at / ".github").symlink_to(ROOT / ".github")
         _distributions(at / "dist", DISTRIBUTIONS, held)
         return self._run(
-            at, "The programs are stated by hmz-cli, and are in no package"
+            at, "The programs are stated by hmz-sdk, and are in no package"
         )
 
-    def test_the_wheel_of_hmz_cli_alone_states_them(self, tmp_path: Path) -> None:
-        sdist = f"hmz_cli-{PEP440}.tar.gz"
+    def test_the_wheel_of_hmz_sdk_alone_states_them(self, tmp_path: Path) -> None:
+        sdist = f"hmz_sdk-{PEP440}.tar.gz"
         states = {PROGRAMS: _states(PACKED)}
-        done = self._looks(tmp_path, {CLI: states, sdist: states})
+        done = self._looks(tmp_path, {SDK: states, sdist: states})
         assert done.returncode == 0, done.stdout + done.stderr
 
     @pytest.mark.parametrize(
         "held",
         [
             {},
-            {CLI: {PROGRAMS: _states({**PACKED, "linux-x86_64": b"another"})}},
-            {CLI: {PROGRAMS: _states(PACKED, version=PEP440)}},
+            {SDK: {PROGRAMS: _states({**PACKED, "linux-x86_64": b"another"})}},
+            {SDK: {PROGRAMS: _states(PACKED, version=PEP440)}},
             {
-                CLI: {PROGRAMS: _states(PACKED)},
-                f"hmz_sdk-{PEP440}-py3-none-any.whl": {PROGRAMS: _states(PACKED)},
+                SDK: {PROGRAMS: _states(PACKED)},
+                f"hmz_cli-{PEP440}-py3-none-any.whl": {PROGRAMS: _states(PACKED)},
             },
             *(
-                {CLI: {PROGRAMS: _states(PACKED)}, package: {program: "a program"}}
+                {SDK: {PROGRAMS: _states(PACKED)}, package: {program: "a program"}}
                 for package in (
                     f"hmz_drivers-{PEP440}-py3-none-any.whl",
                     f"hmz_drivers-{PEP440}.tar.gz",
@@ -660,9 +679,9 @@ def _checked(
 ) -> subprocess.CompletedProcess[str]:
     """The step that checks a release's files, run where these are the ones built.
 
-    `changed` is an archive that is another than the one `hmz-cli` states.
+    `changed` is an archive that is another than the one `hmz-sdk` states.
     """
-    _distributions(tmp_path / "dist", dist, {CLI: {PROGRAMS: _states(PACKED)}})
+    _distributions(tmp_path / "dist", dist, {SDK: {PROGRAMS: _states(PACKED)}})
     (tmp_path / "release").mkdir()
     for name in assets:
         (tmp_path / "release" / name).write_text(name + "!" * (name == changed))
@@ -725,7 +744,7 @@ class TestTheFilesOfARelease:
     ) -> None:
         checked = _checked(tmp_path, DISTRIBUTIONS, ASSETS, changed=ARCHIVES[platform])
         assert checked.returncode == 1
-        assert "::error::hmz-cli does not state" in checked.stdout
+        assert "::error::hmz-sdk does not state" in checked.stdout
 
 
 @pytest.mark.skipif(

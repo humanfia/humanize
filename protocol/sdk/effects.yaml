@@ -12,6 +12,7 @@
 # the one the packages of the Python this process runs on are installed in, and {python:stdlib}
 # the one of its standard library.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
+# {pid} is the process that a daemon.json or the record of a runner (hosts/*.json) names.
 version: 1
 unit: sdk
 
@@ -20,7 +21,13 @@ filesystem:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock
     - ${XDG_DATA_HOME}/hmz/providers/**
-    - ${XDG_DATA_HOME}/hmz/programs/*/hmz-daemon
+    - "${XDG_DATA_HOME}/hmz/programs/**"  # which programs are there
+    - /proc/{pid}/exe  # which programs the daemon or a runner that runs was started from
+    - ${XDG_RUNTIME_DIR}/hmz/hosts/*.json  # which runners run
+    - ${TMPDIR}/hmz-{uid}/hosts/*.json
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # which programs the login service names
+    - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
+    - ${HOME}/.local/bin/{hmz-daemon,hmz-connector}  # whether each is a link into the programs directory, and to which programs
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ${TMPDIR}/hmz-{uid}/daemon.json
     - ${HOME}/.ssh/config  # and the files it includes
@@ -35,8 +42,8 @@ filesystem:
     - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe: whether a daemon runs there
     - ssh:{route:tmp}/hmz-{uid}/daemon.json
     - ssh:{route:tmp}/humanize-{uid}/daemon.json
-    - "{tls:ca}"  # by sentry-sdk, for a report
-    - ${CLIENT_CERT_FILE}  # the same
+    - "{tls:ca}"  # by sentry-sdk, for a report; and to fetch the programs of its release
+    - ${CLIENT_CERT_FILE}  # by sentry-sdk, for a report
     - ${CLIENT_KEY_FILE}
   write:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, `workspaces`, under its lock
@@ -50,6 +57,9 @@ filesystem:
   create:
     - ${XDG_CONFIG_HOME}/hmz/
     - ${XDG_DATA_HOME}/hmz/
+    - "${XDG_DATA_HOME}/hmz/programs/**"  # Programs.provision: the programs of its own release, first beside where they are put
+    - ${HOME}/.local/bin/{hmz-daemon,hmz-connector}  # links to them, where nothing else is by that name
+    - ${HOME}/.local/bin/  # where there is none, for those links
     - ${XDG_RUNTIME_DIR}/hmz/
     - ${TMPDIR}/hmz-{uid}/
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
@@ -66,6 +76,8 @@ filesystem:
   delete:
     - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # where writing it fails
+    - "${XDG_DATA_HOME}/hmz/programs/**"  # those of earlier releases, and what a fetch that did not end well left
+    - ${HOME}/.local/bin/{hmz-daemon,hmz-connector}  # such a link alone, as one to other programs takes its place
   tmpdir: true
 
 network:
@@ -74,8 +86,8 @@ network:
     - tcp://{route:host}:{route:port}  # TLS 1.3, the daemon's secret as external PSK
     - ssh://{route:host}:*  # a route; a probe; a replacement
     - https://astral.sh:443/uv/0.13.17/install.sh  # fetched by the ssh host, replacing an hmz of another version there
-    - https://github.com:443/humanfia/humanize/releases/download/*  # fetched by the ssh host, installing hmz there
-    - "https://{proxy:url}"  # by sentry-sdk, for a report
+    - https://github.com:443/humanfia/humanize/releases/download/*  # the programs of its own release, and where GitHub redirects them; also fetched by the ssh host, installing hmz there
+    - "https://{proxy:url}"  # by sentry-sdk, for a report; and to fetch the programs of its release
     - "http://{proxy:url}"
   listen: []
 
@@ -95,12 +107,12 @@ env:
     - PATH
     - SHELL  # on the far side of a stdio carrier: the login shell its profile is read by
     - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
-    - HTTP_PROXY  # by Python's urllib, for sentry-sdk: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
+    - HTTP_PROXY  # by Python's urllib, for sentry-sdk and to fetch the programs of its release: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
     - HTTPS_PROXY
     - ALL_PROXY
     - NO_PROXY
     - REQUEST_METHOD  # by Python's urllib, beside those
-    - SSL_CERT_FILE  # by sentry-sdk
+    - SSL_CERT_FILE  # by sentry-sdk, and to fetch the programs of its release
     - REQUESTS_CA_BUNDLE  # the same, where SSL_CERT_FILE is not set
     - CLIENT_CERT_FILE  # by sentry-sdk: a certificate of its own to show, and the key of it
     - CLIENT_KEY_FILE
@@ -120,7 +132,7 @@ env:
 
 subprocess:
   exec:
-    - hmz-daemon  # this machine's daemon, where none is present
+    - hmz-daemon  # this machine's daemon, where none is present; and `--version`: whether the one of its release runs here
     - hmz-connector  # a `p2p` route; and `--version`
     - "{harness:sign-in}"  # Accounts.sign_in: what accounts.login says the sign-in runs
     - /bin/sh  # Accounts.sign_in: a key a sign-in reads off its standard input, piped; on an ssh host: probing it, replacing an hmz of another version with curl or wget and uv; there, or in a WSL distribution: the carrier of a route
@@ -136,7 +148,7 @@ subprocess:
     - hmz  # the probe: which version is there, and whether it has a connector; the install: whether the new one has, and `hmz update --programs`; in that carrier: `hmz connector stdio`
     - id  # the probe: who the user is there
     - mktemp  # in that carrier: a private file, for csh and tcsh
-    - ps  # the probe: whether the daemon it found still runs
+    - ps  # the probe: whether the daemon it found still runs; and here, where there is no /proc, what the daemon or a runner was started from
     - rm  # in that carrier: that file
     - sed  # the probe
     - sh  # the probe and the install, by this name; and uv's installer, piped to it
@@ -151,7 +163,7 @@ subprocess:
     - unix://{route:path}  # a daemon's socket a `unix:` route names
     - signal://SIGTERM  # to an ssh carrier, probe or replacement it lets go of, on POSIX
     - signal://SIGKILL  # to the same where it is not gone after that, and at once to a probe or replacement that outlived its time
-    - signal://0  # whether a daemon's process is alive, nothing sent: the one this machine's daemon.json names; on an ssh host, by its probe, the one there
+    - signal://0  # whether a daemon's process is alive, nothing sent: the one this machine's daemon.json names; the same of a runner its record names; on an ssh host, by its probe, the one there
 
 system:
   clock: true

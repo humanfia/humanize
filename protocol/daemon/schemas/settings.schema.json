@@ -92,7 +92,7 @@
       }
     },
     "connector": {
-      "description": "The path of the `hmz-connector` program the hmz programs of this machine run, `~` read as the home directory. Absent, or naming no file: the one on PATH.",
+      "description": "The path of the `hmz-connector` program the hmz programs of this machine run, `~` read as the home directory. Absent, or naming no file: the one beside the program, else the one of its own version in `${XDG_DATA_HOME}/hmz/programs/<version>/`, else the first of its own version on PATH.",
       "type": "string"
     },
     "ice_servers": {

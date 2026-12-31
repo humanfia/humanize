@@ -4,9 +4,10 @@
 #   release-build.sh toolchain          what builds the programs for TARGET
 #   release-build.sh program PROGRAM    `coganchor`, `hmz-connector` or `hmz-daemon` of VERSION for TARGET,
 #                                       kept for PLATFORM under $RUNNER_TEMP; `hmz-daemon` with each
-#                                       coganchor of coganchors/
+#                                       coganchor of coganchors/, and the `hmz-connector` packed for
+#                                       PLATFORM in connectors/
 #   release-build.sh wheels             every wheel and sdist of VERSION, PEP440 to Python, in dist/, that of
-#                                       `hmz-cli` stating the archives of `hmz-daemon` in daemons/
+#                                       `hmz-sdk` stating the archives of `hmz-daemon` in daemons/
 #   release-build.sh programs-wheel     that wheel states them, no other does, and none has a program in it
 #   release-build.sh installed          `hmz` installs from dist/, and runs the daemon of daemons/ unpacked
 #                                       where the programs of VERSION go, in a home of its own
@@ -20,8 +21,8 @@ set -euo pipefail
 # What the programs are built for, as `uname` names each.
 platforms=(linux-x86_64 linux-aarch64 darwin-x86_64 darwin-aarch64)
 
-# Where `hmz-cli` states the programs of its release, beside its modules.
-stated=hmz/cli/programs.json
+# Where `hmz-sdk` states the programs of its release, beside its modules.
+stated=hmz/sdk/programs.json
 
 # On Linux Zig too, from PyPI, by which what is built there is for any distribution. By hash, of the
 # wheels for x86_64 and then aarch64, as PyPI lists them: another version has others.
@@ -47,6 +48,7 @@ EOF
 # release has `hmz-connector` and `hmz-daemon` as tarballs, and `coganchor` in the latter's: that of
 # every platform, as `bin/<platform>/coganchor`, since the daemon puts one on each machine it reaches.
 # None is beside `hmz-daemon` itself, where it would find it first, and look no further for the others.
+# Beside it is `hmz-connector`, the very one its own tarball has: each starts the other there.
 program() {
   local program="$1" kept built platform
   local manifest="packages/$program/Cargo.toml"
@@ -68,6 +70,8 @@ program() {
   built="target/$TARGET/release"
   local -a packed=("$program")
   if [[ "$program" == hmz-daemon ]]; then
+    tar -C "$built" -xzf "connectors/hmz-connector-$version-$PLATFORM.tar.gz" hmz-connector
+    packed+=(hmz-connector)
     for platform in "${platforms[@]}"; do
       mkdir -p "$built/bin/$platform"
       cp "coganchors/$platform/coganchor" "$built/bin/$platform/coganchor"
@@ -82,7 +86,7 @@ program() {
   COPYFILE_DISABLE=1 tar -C "$built" -czf "$kept/$program-$version-$PLATFORM.tar.gz" "${packed[@]}"
 }
 
-# What `hmz-cli` states of its release's programs, given the directory their archives are in: by it an
+# What `hmz-sdk` states of its release's programs, given the directory their archives are in: by it an
 # `hmz` knows the archive it fetches from the GitHub release for the one built with it.
 programs() {
   local platform sum
@@ -94,26 +98,26 @@ programs() {
   jq -n '{version: $ENV.VERSION, sha256: $ARGS.named}' "${sums[@]}"
 }
 
-# Whether the wheel of `hmz-cli` states the archives in the directory $1, and nothing else.
+# Whether the wheel of `hmz-sdk` states the archives in the directory $1, and nothing else.
 states() {
   local said held
-  said="$(unzip -p dist/hmz_cli-*.whl "$stated" | jq -cS .)" || said=""
+  said="$(unzip -p dist/hmz_sdk-*.whl "$stated" | jq -cS .)" || said=""
   held="$(programs "$1" | jq -cS .)"
   if [[ -z "$said" || "$said" != "$held" ]]; then
-    echo "::error::hmz-cli does not state the archives of hmz-daemon: ${said:-nothing}, not $held"
+    echo "::error::hmz-sdk does not state the archives of hmz-daemon: ${said:-nothing}, not $held"
     exit 1
   fi
 }
 
 wheels() {
   .github/scripts/release-stamp.py
-  programs daemons > "packages/hmz-cli/src/$stated"
+  programs daemons > "packages/hmz-sdk-python/src/$stated"
   for pkg in hmz hmz-flowrt hmz-drivers hmz-cli hmz-tui hmz-sdk hmz-web; do
     uv build --package "$pkg" --no-sources --out-dir dist
   done
 }
 
-# PyPI gets Python alone. The programs are in the GitHub release, which `hmz-cli` tells `hmz` how to
+# PyPI gets Python alone. The programs are in the GitHub release, which `hmz-sdk` tells `hmz` how to
 # know: in its sdist too, as what is installed from one is an `hmz` of the release all the same.
 programs_wheel() {
   local one listed
@@ -128,8 +132,8 @@ programs_wheel() {
       echo "::error::$one has a program in it."
       exit 1
     fi
-    if [[ "$one" != dist/hmz_cli-* ]] && grep "$stated\$" <<< "$listed"; then
-      echo "::error::$one states programs, as hmz-cli alone does."
+    if [[ "$one" != dist/hmz_sdk-* ]] && grep "$stated\$" <<< "$listed"; then
+      echo "::error::$one states programs, as hmz-sdk alone does."
       exit 1
     fi
   done
@@ -151,6 +155,7 @@ installed() {
   mkdir -p "$programs"
   tar -C "$programs" -xzf "daemons/hmz-daemon-$VERSION-linux-x86_64.tar.gz"
   [[ "$("$programs/hmz-daemon" --version)" == "hmz-daemon $VERSION "* ]]
+  [[ "$("$programs/hmz-connector" --version)" == "hmz-connector $VERSION" ]]
   for platform in "${platforms[@]}"; do
     [[ -x "$programs/bin/$platform/coganchor" ]]
   done

@@ -233,11 +233,20 @@ def serve(argv: list[str]) -> int:
         if spec not in (*explicit_specs, *config_specs):
             config_specs.append(spec)
 
-    binary = frontend.connector()
+    unfetched: programs.Unfetched | None = None
+    try:
+        # Fetched where something listens, and not for a controller alone.
+        binary = (
+            programs.connector(quiet=args.quiet)
+            if explicit_specs or config_specs
+            else None
+        )
+    except programs.Unfetched as why:
+        binary, unfetched = None, why
 
     # Explicit --listen specs require the standalone `hmz-connector` binary.
     if explicit_specs and binary is None:
-        return missing_connector("serve")
+        return missing_connector("serve", why=unfetched)
 
     active_specs: list[str] = list(explicit_specs)
     for spec in config_specs:
@@ -247,7 +256,7 @@ def serve(argv: list[str]) -> int:
             print(
                 f"hmz serve: skipping configured listener {spec!r}: "
                 "`hmz-connector` binary is not installed "
-                f"({frontend.CONNECTOR_HINT} {_SERVICE_HINT})",
+                f"({unfetched or frontend.CONNECTOR_HINT} {_SERVICE_HINT})",
                 file=sys.stderr,
             )
 
@@ -295,13 +304,11 @@ def serve(argv: list[str]) -> int:
         # Ignored rather than handled, so that the connectors started here ignore it too.
         signal.signal(signal.SIGHUP, signal.SIG_IGN)
 
-    # A connector starts a daemon by the `hmz` this Python has. The daemon runs flows and drivers
-    # on the one it is told of, which this is only where it has them.
-    connector_env, daemon_env = dict(os.environ), dict(os.environ)
-    if not os.environ.get("HMZ_PYTHON"):
-        connector_env["HMZ_PYTHON_FOUND"] = sys.executable
-        if (python := frontend.daemon_python()) is not None:
-            daemon_env["HMZ_PYTHON_FOUND"] = python
+    # A connector that starts a daemon hands it the Python it is told of. The daemon runs flows and
+    # drivers on that one, which this is only where it has them.
+    env = dict(os.environ)
+    if not env.get("HMZ_PYTHON") and (python := frontend.daemon_python()) is not None:
+        env["HMZ_PYTHON_FOUND"] = python
 
     try:
         while not stopping:
@@ -349,11 +356,9 @@ def serve(argv: list[str]) -> int:
                         try:
                             is_connector = child.name.startswith("connector-")
                             if not is_connector:
-                                child.proc = subprocess.Popen(
-                                    child.argv, env=daemon_env
-                                )
+                                child.proc = subprocess.Popen(child.argv, env=env)
                             else:
-                                child.proc = _connects(child.argv, connector_env)
+                                child.proc = _connects(child.argv, env)
                                 threading.Thread(
                                     target=_forward_announced,
                                     args=(child.proc,),

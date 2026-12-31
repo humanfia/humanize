@@ -22,8 +22,9 @@ a development checkout's Cargo *target/* directory). Each connector runs in its
 own independent process and bridges external clients to this machine's
 Unix-only controller (*hmz ctl*), surviving controller restarts.
 
-Where the *hmz-connector* binary is not installed, *hmz connector* writes an
-actionable GitHub Release install hint to standard error and exits 4.
+Where there is no *hmz-connector* of its version, a released *hmz* first fetches
+the programs of its release, as *hmz update --programs* does; where that fails,
+*hmz connector* writes an install hint to standard error and exits 4.
 
 *list*
 	Lists the built-in connector kinds (*stdio*, *tcp*, *p2p*) and whether the

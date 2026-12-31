@@ -359,7 +359,7 @@ def _installed() -> tuple[str, str]:
     return now.strip(), mends.strip()
 
 
-#: Asked of the release that was just installed, whose programs its own `programs.json` names.
+#: Asked of the release that was just installed, whose own SDK knows its programs.
 #: How far it is goes to standard error, and why it failed to standard output.
 _FETCHES = """
 import sys

@@ -253,6 +253,7 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
     assert said["names"] == [
         "Accounts",
         "Ask",
+        "Channel",
         "Client",
         "EnvDrivers",
         "Epics",
@@ -262,11 +263,17 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
         "Hmz",
         "Machines",
         "NousBook",
+        "Programs",
+        "ProvisionError",
         "Refused",
         "Remotes",
         "Route",
         "Run",
         "Runtimes",
+        "Unfetched",
+        "Unreachable",
+        "Unsupported",
+        "Untrusted",
     ]
     assert not said["has_fakes"]
     assert not said["submodule"]

@@ -1,7 +1,4 @@
-"""Where systemd looks for the daemon's unit, and where an earlier release put its workspaces.
-
-And this machine's daemon as :mod:`hmz.cli.programs` looks whether it runs: through the SDK.
-"""
+"""Where systemd looks for the daemon's unit, and where an earlier release put its workspaces."""
 
 from __future__ import annotations
 
@@ -20,9 +17,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "UNIT",
-    "at",
     "configured",
-    "connects",
     "earlier_folderless",
     "earlier_unit",
     "legacy_folderless",
@@ -36,28 +31,6 @@ UNIT = "hmz-daemon.service"
 #: The directory 0.2 made for an epic or a chat of no folder, straight in the system's
 #: temporary directory.
 _WAS_NOFOLDER = re.compile(r"hmz-(?![0-9]{8}\Z)[a-z0-9_]{8}")
-
-
-class _LetGo:
-    """A connection that was made and is closed already."""
-
-    def close(self) -> None:
-        """Nothing is left to close."""
-
-
-def at() -> Path:
-    """This machine's directory, which the daemon listens in: :func:`frontend.machine`."""
-    return frontend.machine()
-
-
-def connects(_where: Path, seconds: float) -> _LetGo:
-    """Whether this machine's daemon accepts a connection, by what is raised where it does not.
-
-    Raises:
-      OSError: As :func:`frontend.knock` does.
-    """
-    frontend.knock(seconds)
-    return _LetGo()
 
 
 def unit_path(config: Path) -> Path:

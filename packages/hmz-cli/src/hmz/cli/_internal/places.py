@@ -12,7 +12,7 @@ import tempfile
 
 from hmz.sdk import frontend
 
-__all__ = ["data", "former_homes", "location_environment"]
+__all__ = ["former_homes", "location_environment"]
 
 #: The home directory of every release up to 0.3.0, and the variable that moved it.
 _NAME = ".hmz"
@@ -23,11 +23,6 @@ _RUNTIME = "XDG_RUNTIME_DIR"
 
 #: What moves each of the directories that the SDK says.
 _BASES = ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME")
-
-
-def data() -> pathlib.Path:
-    """The data directory, as the SDK says it."""
-    return frontend.directories().data
 
 
 def former_homes() -> tuple[pathlib.Path, ...]:

@@ -1,9 +1,10 @@
 """Humanize as a release installs it: `hmz` from its wheels, and its programs from their archive.
 
 No wheel carries a program. `hmz-daemon` is in the archive of a GitHub release, with the
-`coganchor` of every platform under its `bin/`, and the archive is unpacked into the directory
-the programs of that version are in, `${XDG_DATA_HOME}/hmz/programs/<version>/`. The archive here
-is the one `.github/scripts/release-build.sh` packs, of this checkout's own builds.
+`hmz-connector` of its platform beside it and the `coganchor` of every platform under its `bin/`,
+and the archive is unpacked into the directory the programs of that version are in,
+`${XDG_DATA_HOME}/hmz/programs/<version>/`. The archive here is the one
+`.github/scripts/release-build.sh` packs, of this checkout's own builds.
 """
 
 from __future__ import annotations
@@ -58,6 +59,12 @@ def archive(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The archive of `hmz-daemon` for this machine, as the release packs what is built."""
     at = tmp_path_factory.mktemp("packed")
     daemon, coganchor = _built("hmz-daemon"), _built("coganchor")
+    connectors = at / "connectors"
+    connectors.mkdir()
+    with tarfile.open(
+        connectors / f"hmz-connector-{VERSION}-{HERE}.tar.gz", "w:gz", compresslevel=1
+    ) as packs:
+        packs.add(_built("hmz-connector"), "hmz-connector")
     for one in (Path("Cargo.lock"), Path("packages/hmz-daemon/Cargo.toml")):
         (at / one).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / one, at / one)
@@ -96,6 +103,7 @@ def archive(tmp_path_factory: pytest.TempPathFactory) -> Path:
     )
     # A debug build is hundreds of megabytes, and is in the archive now.
     shutil.rmtree(at / "target")
+    shutil.rmtree(connectors)
     return at / f"temp/daemon-dist/hmz-daemon-{VERSION}-{HERE}.tar.gz"
 
 
@@ -164,11 +172,17 @@ def installed(environment: Path, archive: Path) -> Iterator[Installed]:
         there.ran("ctl", "stop")
 
 
-def test_the_archive_holds_the_daemon_and_every_coganchor(archive: Path) -> None:
+def test_the_archive_holds_the_daemon_the_connector_and_every_coganchor(
+    archive: Path,
+) -> None:
     with tarfile.open(archive) as read:
         held = {one.name: one.mode for one in read}
     assert held == dict.fromkeys(
-        ("hmz-daemon", *(f"bin/{one}/coganchor" for one in PLATFORMS)), 0o755
+        (
+            *("hmz-daemon", "hmz-connector"),
+            *(f"bin/{one}/coganchor" for one in PLATFORMS),
+        ),
+        0o755,
     )
 
 
@@ -212,3 +226,26 @@ def test_hmz_starts_the_daemon_of_the_archive_unpacked(installed: Installed) -> 
     while installed.status()["running"] and time.monotonic() < until:
         time.sleep(0.05)
     assert installed.ran("ctl", "status").returncode == 3
+
+
+def test_each_program_of_the_archive_finds_the_other(installed: Installed) -> None:
+    # REQ-CON-009, REQ-SDK-011: with no Python and no `hmz` of this version on `PATH`
+    listed = json.loads(installed.ran("connector", "list", "--json").stdout)
+    connector = installed.programs / "hmz-connector"
+    assert {one["binary"] for one in listed["connectors"]} == {str(connector)}
+
+    assert not installed.status()["running"]
+    with subprocess.Popen(
+        [connector, "stdio"],
+        env={**os.environ, "PATH": "/usr/bin:/bin"},
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as carries:
+        assert carries.stdout is not None
+        assert json.loads(carries.stdout.readline()) == {"hmz": "stdio/1"}
+        status = installed.status()
+        assert status["running"]
+        if sys.platform == "linux":
+            running = Path(f"/proc/{status['pid']}/exe").resolve()
+            assert running == (installed.programs / "hmz-daemon").resolve()
+        carries.communicate(timeout=20)

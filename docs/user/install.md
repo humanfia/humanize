@@ -26,8 +26,8 @@ Requires macOS 11 or later on Apple silicon or Intel.
    xattr -dr com.apple.quarantine "/Applications/Humanize Desktop.app"
    ```
 
-3. [Install the CLI](#install-the-cli) and [the connector](#install-the-connector). On macOS, the app installs nothing else.
-4. Run `hmz update --programs` in a terminal, so that the app need not wait for [the daemon's programs](#programs) when it first opens.
+3. [Install the CLI](#install-the-cli). On macOS, the app installs nothing else.
+4. Run `hmz update --programs` in a terminal, so that the app need not wait for [the daemon's programs](#programs), [the connector](#install-the-connector) it needs among them, when it first opens.
 
 ### Windows
 
@@ -46,7 +46,7 @@ The installer adds Humanize Desktop to the Start menu and registers `.hmzepic` f
 
 Check the box on the final page to add a desktop shortcut; it starts unchecked. Silent and passive installs skip the desktop shortcut, and updates preserve your current shortcut choice.
 
-On first launch, the app installs its matching version of `hmz` into your default WSL distribution, with [the daemon's programs](#programs), fetching uv and Python if needed. You do not install the CLI by hand, but the app also needs [the connector](#install-the-connector) in that distribution: put it there first, from a WSL terminal.
+On first launch, the app installs its matching version of `hmz` into your default WSL distribution, with [the daemon's programs](#programs), fetching uv and Python if needed. You install neither the CLI nor [the connector](#install-the-connector) by hand.
 
 ![The launch window on Windows goes from Starting to Installing Humanize CLI, step by step](/shots/user-install-first-launch.svg)
 
@@ -96,7 +96,9 @@ If the shell says `hmz: command not found`, run `uv tool update-shell` (or `pipx
 
 ## The daemon's programs {#programs}
 
-The daemon, `hmz-daemon`, and `coganchor`, which runs the agents, are ready-made programs. The first command that needs the daemon, where none runs yet, fetches both, about 49 MB, from the GitHub release of the same version as `hmz`. It checks them against the SHA-256 that `hmz` was released with, and keeps them in `~/.local/share/hmz/programs/<version>/`. The programs of the two releases fetched last are kept, and older ones removed.
+The daemon, `hmz-daemon`, `hmz-connector`, which carries clients to it from outside its machine, and `coganchor`, which runs the agents, are ready-made programs. The first command that needs one of them fetches them all, some tens of megabytes, from the GitHub release of the same version as `hmz`. It checks them against the SHA-256 that `hmz` was released with, and keeps them in `~/.local/share/hmz/programs/<version>/`. The programs of the two releases fetched last are kept, with those that a daemon, a running flow or the login service still uses, and older ones removed. A shell on Linux that has no `XDG_RUNTIME_DIR`, such as that of a cron job, cannot tell which those are, and removes none.
+
+`hmz-daemon` and `hmz-connector` are also linked into `~/.local/bin`, unless something else of yours is there by that name.
 
 There are programs for:
 
@@ -115,7 +117,7 @@ This fetches the programs of the installed `hmz` where they are not there yet, a
 
 - while you build a container image, or to fill a CI cache of `~/.local/share/hmz/programs`
 - before you go offline
-- before a Python program uses Humanize, since the Python SDK fetches nothing
+- before a Python program uses Humanize, since the Python SDK fetches nothing [unless the program asks it to](../builder/sdk.md#fetch-the-programs)
 - when something says that there is no `hmz-daemon`, as in a Python project that pins an older `hmz`, whose programs were removed since
 
 The download goes through the proxy that `HTTPS_PROXY` names. It trusts the public certificate authorities, not the ones added to your system. **Where your network's proxy re-signs TLS**, set `SSL_CERT_FILE` to a PEM file that holds the proxy's certificate authority.
@@ -141,25 +143,21 @@ The `umask` keeps `~/.local/share/hmz`, which also holds your epics and chats, t
 
 ## Install the connector
 
-`hmz-connector` carries clients to the daemon from outside the machine it runs on. It is a program of its own, which installing `hmz` does not install. You need it on a machine that:
+`hmz-connector` carries clients to the daemon from outside the machine it runs on. It comes with [the daemon's programs](#programs): `hmz` fetches it where it is not there yet, and there is nothing to do. It is used on a machine that:
 
 - runs Humanize Desktop for macOS
 - is reached over SSH or WSL
 - listens for TCP or P2P routes, with `hmz serve --listen`
 
-Download `hmz-connector-<version>-<platform>.tar.gz` for that machine from the [releases](https://github.com/humanfia/humanize/releases), and put the program in it on your `PATH`:
-
-```sh
-tar -xzf hmz-connector-<version>-<platform>.tar.gz -C ~/.local/bin
-```
-
-To keep it elsewhere, set [`connector`](../reference/settings.md) to its path. Check that `hmz` finds it:
+Check that `hmz` finds it:
 
 ```sh
 hmz connector list
 ```
 
-The login service looks on the `PATH` of the shell where you ran `hmz service install`. If the program is in a directory that was not on it, set `connector`, or uninstall and install the service again.
+`hmz` runs the one of its own version: among the programs it fetched, or else on your `PATH`. To run another, set [`connector`](../reference/settings.md) to its path. It is also on the [releases](https://github.com/humanfia/humanize/releases) page by itself, as `hmz-connector-<version>-<platform>.tar.gz`, for a machine that is to have nothing else of Humanize.
+
+The login service looks on the `PATH` of the shell where you ran `hmz service install`, after the programs it fetched. If the program is only in a directory that was not on it, set `connector`, or uninstall and install the service again.
 
 **A service installed by 0.5.0-beta.1 or earlier recorded no `PATH`**, on Linux and macOS, and skips its listeners after you upgrade even if your shell finds the program. [Install it again](daemon.md#run-it-at-login).
 
