@@ -29,7 +29,9 @@ from pathlib import Path
 _at = Path(__file__).parent.parent
 _host = (_at / "host").read_text() if (_at / "host").exists() else ""
 _by = ["any"]
-if _host in (str(os.getpid()), str(os.getppid())):
+# Of a host whose flows the controller starts, it is the node on this machine that did.
+_is_nodes = _host and "coganchor node " in os.popen(f"ps -o command= -p {os.getppid()}").read()
+if _is_nodes or _host in (str(os.getpid()), str(os.getppid())):
     _by.append("host")
 while any((_at / f"held-{one}").exists() for one in _by):
     (_at / "asked").touch()

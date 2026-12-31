@@ -23,6 +23,9 @@ uv run pre-commit install
   build OpenSSL from source, so they need a C compiler, `perl` and `make`. Build a program again
   after changing its crate. A new `git worktree` has no build of its own: build one there.
   `pytest` says so over its run where it finds no `coganchor`.
+- To run Python flows with what you built, `export HMZ_PYTHON="$PWD/.venv/bin/python"`. Without
+  it, the daemon makes an environment for each flow with the `hmz-flowrt` of its own version, and
+  no package index has that of a checkout, `0.0.0`. The tests set it themselves.
 - `pre-commit install` runs the hooks on each commit.
 
 Run tools through `uv run`, not `uvx`, so that you get the versions `uv.lock` pins. Check the

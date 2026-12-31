@@ -232,7 +232,12 @@ WHEN the daemon describes or runs a flow, it SHALL do so through a flow worker p
 #### Scenario: Worker on another machine
 - **GIVEN** a flow whose `flow_env` is another machine
 - **WHEN** an epic of it starts
-- **THEN** the worker there exchanges the same lines, relayed by coganchor, and opens no connection to `hmz-daemon`
+- **THEN** the worker there exchanges its lines with a socket of coganchor's on that machine, and opens no connection to `hmz-daemon`
+
+#### Scenario: Worker on this machine
+- **GIVEN** a flow whose `flow_env` is the machine of the daemon
+- **WHEN** an epic of it starts
+- **THEN** the worker exchanges the same lines with a socket of coganchor's on this machine, and opens no connection to `hmz-daemon`
 
 #### Scenario: Worker that prints
 - **GIVEN** a flow that calls `print("hello")`

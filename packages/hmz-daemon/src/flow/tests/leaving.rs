@@ -1,8 +1,7 @@
-//! What is left once a call, an epic or its runner has gone: nothing that runs, nothing half
+//! What is left once a call or an epic has gone: nothing that runs, nothing half
 //! written, and no more kept than what may still be asked for.
 
-use std::os::unix::process::CommandExt;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,10 +14,6 @@ use crate::seam::fake::FakeAgent;
 use crate::seam::record::Ending;
 use crate::seam::run::Outcome;
 use crate::session::lock;
-
-/// What makes a directory for temporary files that of the flow of
-/// [`a_runner_that_is_to_be_killed`].
-const RUNNER: &str = "to-be-killed";
 
 /// A worker that never looks at its socket again, and a program it started.
 const BLOCKS: &str = "
@@ -47,62 +42,6 @@ os.execvp('sleep', ['sleep', '600'])";
 
 fn numbered(at: &std::path::Path) -> i32 {
     std::fs::read_to_string(at).unwrap().trim().parse().unwrap()
-}
-
-/// No test of its own: what the next one runs in a process it kills.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_runner_that_is_to_be_killed() {
-    let at = std::env::temp_dir();
-    if !at.join(RUNNER).exists() {
-        return;
-    }
-    let mut bench = Bench::new(json!({}));
-    bench.launch.flow.exec = Some(["/bin/sh", "-c", BLOCKS].map(str::to_owned).into());
-    bench.launch.flow.at = at;
-    let _ = bench.loads().await.unwrap().run(bench.told.clone()).await;
-}
-
-/// REQ-DAEMON-026: what settles a runner that died kills its process group, the flow worker and
-/// all it started among them, whether or not the worker sees that its socket closed.
-#[tokio::test]
-async fn a_worker_goes_with_the_process_group_of_its_runner() {
-    let home = tempfile::Builder::new().prefix("hr").tempdir().unwrap();
-    std::fs::write(home.path().join(RUNNER), "").unwrap();
-    let mut runner = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "flow::tests::leaving::a_runner_that_is_to_be_killed",
-        ])
-        .env("TMPDIR", home.path())
-        .stdout(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .unwrap();
-    until("the worker is up", || home.path().join("up").exists()).await;
-    let worker = numbered(&home.path().join("up"));
-    let child = numbered(&home.path().join("child"));
-    let group = i32::try_from(runner.id()).unwrap();
-    runner.kill().unwrap();
-    runner.wait().unwrap();
-    assert!(
-        runs(worker) && runs(child),
-        "nothing tells them that it died"
-    );
-    // SAFETY: a plain system call on the group of a process started here.
-    unsafe { libc::killpg(group, libc::SIGKILL) };
-    let gone = async {
-        while runs(worker) || runs(child) {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    };
-    let gone = tokio::time::timeout(Duration::from_secs(5), gone).await;
-    if gone.is_err() {
-        for one in [worker, child] {
-            // SAFETY: a plain system call on what was started here.
-            unsafe { libc::kill(one, libc::SIGKILL) };
-        }
-        panic!("the worker outlived its runner's group");
-    }
 }
 
 /// REQ-DAEMON-014: the end of a worker that does not go is the end of what it started, and of
@@ -142,7 +81,7 @@ async fn a_worker_that_is_killed_takes_what_it_started_with_it() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_in_a_group_of_its_own_is_killed() {
     for leaves in [IN_A_SESSION, IN_A_GROUP] {
-        let mut bench = Bench::new(json!({}));
+        let mut bench = Bench::new(json!({})).on_sockets();
         // `python3` by itself is the daemon's own.
         let runs_it = ["/usr/bin/env", "python3", "-c", leaves];
         let exec = runs_it.into_iter().chain(["/bin/sh", "-c", BLOCKS]);

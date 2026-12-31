@@ -1,6 +1,7 @@
 //! The Python environment of the worker of a format 0 flow (REQ-DAEMON-017): made by one script,
 //! which runs on whichever machine the worker is to run on.
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -16,12 +17,20 @@ use crate::catalog::names::{plain, signed_out};
 use crate::catalog::offloaded;
 use crate::catalog::program::run_whole;
 use crate::lifecycle::apart;
+use crate::plugins::for_flows::{Base, FlowPython};
 use crate::plugins::python;
 use crate::seam::Failure;
 
 /// The Python a flow written in it runs on there, and the release of its package.
 const VERSION: &str = "3.13";
 const RELEASE: &str = env!("CARGO_PKG_VERSION");
+/// Why one that is first made may well not be, beyond what was tried says.
+const FIRST: &str = match RELEASE.as_bytes() {
+    b"0.0.0" => {
+        "as no index has the hmz-flowrt of a checkout: have HMZ_PYTHON name a Python that has it"
+    }
+    _ => "which takes a network where a release is first used",
+};
 /// The one that makes it on another machine, where that has no `uv`.
 pub const MAKES: &str = "python3";
 /// How long making one may take.
@@ -67,11 +76,21 @@ mkdir "$making/empty"
 cd "$making/empty"
 if command -v uv >/dev/null 2>&1; then
   uv venv --python "$python" "$making/venv" --quiet >&2
-  # The worker keeps nothing it compiles, and would compile all of it each time it starts.
+  # The worker keeps nothing it compiles, and would compile all of it each time it starts: also
+  # what it takes of a Python that uv downloaded, which comes with nothing compiled.
   uv pip install --quiet --compile-bytecode --python "$making/venv/bin/python" "$@" >&2
+  "$making/venv/bin/python" -c '
+import os, py_compile, sys
+import hmz.flows.worker
+if "/uv/python/" in sys.base_prefix:
+    for one in list(sys.modules.values()):
+        at, kept = getattr(one, "__file__", None), getattr(one, "__cached__", None)
+        if at and kept and at.startswith(sys.base_prefix) and not os.path.exists(kept):
+            py_compile.compile(at, kept)
+' >/dev/null 2>&1 || :
 else
   "$makes" -m venv "$making/venv" >&2
-  "$making/venv/bin/python" -m pip install --no-input "$@" >&2
+  "$making/venv/bin/python" -m pip install --no-input --no-cache-dir "$@" >&2
 fi
 cd "$root"
 # What starts a program that was installed names the Python where it was made.
@@ -105,6 +124,8 @@ pub fn random() -> String {
 /// An environment to be had, for a flow that depends on this much.
 pub struct Provision {
     dependencies: Vec<String>,
+    /// The Python it is made on, where that is one the user names.
+    base: Option<Base>,
     digest: String,
     /// What it is made in, under the same directory.
     pub beside: String,
@@ -112,13 +133,23 @@ pub struct Provision {
 
 impl Provision {
     pub fn of(dependencies: &[String]) -> Self {
-        let mut of = vec![VERSION.to_owned(), package()];
+        Self::on(dependencies, None)
+    }
+
+    /// The same, made on one Python alone where it is given: an environment of its own.
+    fn on(dependencies: &[String], base: Option<Base>) -> Self {
+        let python = base.as_ref().map_or_else(
+            || VERSION.to_owned(),
+            |one| format!("{} {}", one.version, one.program.display()),
+        );
+        let mut of = vec![python, package()];
         of.extend_from_slice(dependencies);
         let digest = hex::encode(Sha256::digest(json!(of).to_string()))[..24].to_owned();
         Self {
             dependencies: dependencies.to_vec(),
             beside: format!(".{digest}.{}", random()),
             digest,
+            base,
         }
     }
 
@@ -135,7 +166,12 @@ impl Provision {
 
     /// What that script is given: also the Python that makes it on a machine that has no `uv`.
     pub fn args(&self, makes: &str) -> Vec<String> {
-        let names = [&self.digest, &self.beside, VERSION, makes].map(str::to_owned);
+        let named = self.base.as_ref().map(|one| one.program.to_string_lossy());
+        let (python, makes) = match named.as_deref() {
+            Some(named) => (named, named),
+            None => (VERSION, makes),
+        };
+        let names = [&self.digest, &self.beside, python, makes].map(str::to_owned);
         let needed = self.dependencies.iter();
         let needed = needed.map(|one| requirement::unlike_a_file(one));
         names.into_iter().chain([package()]).chain(needed).collect()
@@ -170,8 +206,23 @@ impl Provision {
         Fetching::of(self.urls().iter().map(String::as_str))
     }
 
-    /// Makes it on this machine, under `root`, and answers its Python.
-    fn made(&self, root: &Path) -> Result<PathBuf, String> {
+    /// The Python of it on this machine, where it is whole there, as can be told without a program
+    /// being started: whether its Python is of the version it was made for is told by the name of
+    /// the file that is.
+    fn stands(&self, root: &Path) -> Option<FlowPython> {
+        let venv = root.join(&self.digest);
+        let version = fs::read_to_string(venv.join(".hmz-ready")).ok()?;
+        let program = venv.join("bin/python");
+        let runs = program.canonicalize().ok()?;
+        let is_same = runs.file_name()?.to_str()? == format!("python{}", version.trim());
+        is_same.then(|| found(program, &venv, version.trim()))
+    }
+
+    /// Makes it on this machine, under `root`, where it is not whole there, and answers its Python.
+    fn made(&self, root: &Path) -> Result<FlowPython, String> {
+        if let Some(stands) = self.stands(root) {
+            return Ok(stands);
+        }
         let mut command = Command::new("/bin/sh");
         apart(&mut command);
         let script = self.script();
@@ -183,10 +234,15 @@ impl Provision {
         command.args(self.args(&makes.to_string_lossy()));
         let ran = run_whole(&mut command, PROVISIONING);
         // The script does as much itself, unless it was killed.
-        let _ = std::fs::remove_dir_all(root.join(&self.beside));
+        let _ = fs::remove_dir_all(root.join(&self.beside));
         let ran = ran.map_err(|why| reason(&why))?;
         match ran.well {
-            Some(true) => Ok(root.join(&self.digest).join("bin/python")),
+            Some(true) => {
+                let venv = root.join(&self.digest);
+                // Of one that an earlier release made it is not said.
+                let version = fs::read_to_string(venv.join(".hmz-ready")).unwrap_or_default();
+                Ok(found(venv.join("bin/python"), &venv, version.trim()))
+            }
             Some(false) => {
                 let said = [&ran.err, &ran.out].map(|one| one.trim());
                 let said = said.into_iter().find(|one| !one.is_empty());
@@ -195,6 +251,16 @@ impl Provision {
             }
             None => Err(self.failed(&format!("it took over {} s", PROVISIONING.as_secs()))),
         }
+    }
+}
+
+/// The Python of an environment here, by where one of its version keeps its packages.
+fn found(program: PathBuf, venv: &Path, version: &str) -> FlowPython {
+    let site = venv.join(format!("lib/python{version}/site-packages"));
+    FlowPython {
+        program,
+        flows: site.join("hmz/flows"),
+        path: vec![site],
     }
 }
 
@@ -213,16 +279,20 @@ fn shortened(said: &str) -> String {
 }
 
 /// The Python of a worker on this machine for a flow that depends on this much, under the `cache`
-/// directory of Humanize's: made where there is none yet, which is given up where nobody waits for
-/// it any more.
-pub async fn here(cache: &Path, dependencies: &[String]) -> Result<PathBuf, Failure> {
-    let (provision, root) = (Provision::of(dependencies), cache.join(DIRECTORY));
+/// directory of Humanize's: made where there is none yet, on the `base` the user names where they
+/// do, which is given up where nobody waits for it any more.
+pub async fn here(
+    cache: &Path,
+    dependencies: &[String],
+    base: Option<Base>,
+) -> Result<FlowPython, Failure> {
+    let (provision, root) = (Provision::on(dependencies, base), cache.join(DIRECTORY));
     let over = CancellationToken::new();
     let _gives_up = over.clone().drop_guard();
     let made = offloaded(&over, move || provision.made(&root)).await;
     made.map_err(|why| {
         unstarted(format!(
-            "the Python environment of the flow's worker could not be made: {why}"
+            "the Python environment of the flow's worker could not be made, {FIRST}: {why}"
         ))
     })
 }

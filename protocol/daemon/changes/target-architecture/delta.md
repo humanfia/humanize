@@ -19,79 +19,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ### `protocol/daemon/hmz-daemon.1.scd`
 
-- `DESCRIPTION`, the item of a format 0 flow (unit 15)
-
-````diff
- - a flow of *format = "0"*: the Python worker *hmz.flows.worker* of
--  *hmz-flowrt*;
-+  *hmz-flowrt*, started through the coganchor controller on this machine as on
-+  any other;
-````
-
-- `FINDING PYTHON`, its first sentence (unit 15)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-````diff
--Flows of *format = "0"*, and the drivers the Python host runs, need a Python
-+What a flow of *format = "0"* declares is asked, and the drivers the Python host
-+runs are run, on a Python
- interpreter with both *hmz-flowrt* and *hmz-drivers* installed. *hmz-daemon*
-````
-
-- `FINDING PYTHON`, at its end (unit 15)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-````diff
- driver is refused, saying which interpreters were tried.
-
-+A flow of *format = "0"* runs in an environment of its own under
-+_~/.cache/hmz/flow-workers/_, on the machine of its _flow_env_, with *hmz-flowrt*
-+of this release and what the flow's _dependencies_ name. On this machine, an
-+*HMZ_PYTHON* that has *hmz-flowrt* is used for it as it is.
-+
- # OPTIONS
-````
-
-- `ENVIRONMENT`, *HOME*, *PATH* (unit 15)
-
-````diff
--	locating *coganchor*, *hmz-connector*, *git*, *hmz* and *format = "1"* plugin
--	executables.
-+	locating *coganchor*, *hmz-connector*, *git*, *hmz*, *uv*, *python3* and
-+	*format = "1"* plugin executables.
-````
-
-- `FILES`, _MDIR_/flow-\*.sock (unit 15)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-````diff
--	Mode-0600 socket for one flow worker on this machine, removed with it: a
--	runner's for an epic, the daemon's to ask what a flow declares, or of one
--	started ahead.
-+	Mode-0600 socket for one flow worker on this machine, removed with it: the
-+	daemon's to ask what a flow declares, or of one started ahead.
-````
-
-- `FILES`, _MDIR_/coganchor.sock (unit 15)
-
-````diff
--	The *coganchor controller* every other machine and every fence is reached
--	through; started where none runs.
-+	The *coganchor controller* every other machine, every fence and every flow
-+	worker is reached through; started where none runs.
-````
-
-- `FILES`, ~/.cache/hmz/flow-workers/_DIGEST_/ (unit 15)
-
-````diff
--	On the machine of a remote _flow_env_: the Python environment of its flow
--	workers, kept for the next one with the same digest, and beside it the files
--	of the flows they run.
-+	On the machine of a _flow_env_, this one or another: the Python environment
-+	of its flow workers, kept for the next one with the same digest, and beside
-+	it, on another machine, the files of the flows they run.
-````
-
 - `SYNOPSIS`, after `service` (unit 17)
 
 ````diff
@@ -272,102 +199,6 @@ Texts of descriptions alone.
 
 ### `protocol/daemon/effects.yaml`
 
-- header, `{uv:index}` (unit 15)
-  <!-- beyond the plan; approved with pull request 1827 -->
-  <!-- the part: `PIP_INDEX_URL` -->
-
-````diff
--# {uv:index} a package index uv's own configuration (uv.toml, UV_INDEX_URL) names.
-+# {uv:index} a package index uv's or pip's own configuration (uv.toml, pip.conf, UV_INDEX_URL, PIP_INDEX_URL) names.
-````
-
-- header, at its end (unit 15)
-
-````diff
-+# {python:flows} is the Python a flow worker runs on.
- version: 1
-````
-
-- `filesystem.read` (unit 15)
-
-````diff
--    - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, making the environment of a remote flow worker: there, through coganchor
-+    - ${XDG_CONFIG_HOME}/uv/uv.toml  # by `uv`, making the environment of a flow worker, on its machine, through coganchor where that is another
-+    - ${XDG_CONFIG_HOME}/pip/pip.conf  # by `pip`, the same where there is no `uv`
-+    - ${HOME}/.pip/pip.conf  # the same
-+    - ${HOME}/Library/Application Support/pip/pip.conf  # the same, on a Mac
-+    - /etc/pip.conf  # the same
-````
-
-- `filesystem.read`, `write` and `create`, the comment of `${XDG_DATA_HOME}/uv/python/**`: replace `` # by `uv`: a Python it downloads for a remote flow worker, there `` by `` # by `uv`: a Python it has or downloads for an environment it makes `` (unit 15)
-
-- `filesystem.write` and `delete`, the comment of `${XDG_CACHE_HOME}/hmz/flow-workers/**`: replace `# the environment of a remote flow worker and the files of its flow, on its machine, through coganchor` by `# the environment of a flow worker, on its machine, and on another machine the files of its flow, through coganchor` (unit 15)
-
-- `network.outbound` (unit 15)
-
-````diff
--    - https://pypi.org:443/simple/**  # by `uv` or `pip`, for the environment of a remote flow worker
-+    - https://pypi.org:443/simple/**  # by `uv` or `pip`, for the environment of a flow worker
-````
-
-- `network.outbound`, the comment of `python-build-standalone`: replace `` # by `uv venv --python`, where the machine of a remote flow worker lacks that Python `` by `` # by `uv`, where the machine of such an environment lacks that Python `` (unit 15)
-
-- `network.outbound` (unit 15)
-
-````diff
--    - "https://{uv:index}"  # by `uv`: an index its own configuration names
-+    - "https://{uv:index}"  # by `uv` or `pip`: an index its own configuration names
-````
-
-- `network.listen`, the comment of `flow-*.sock`: replace `a runner's for an epic or this process's to ask what a flow declares, or of one started ahead` by `this process's to ask what a flow declares, or of one started ahead` (unit 15)
-
-- `env.read` (unit 15)
-  <!-- beyond the plan; approved with pull request 1827 -->
-  <!-- the part: the line of `PIP_{option}` -->
-  <!-- beyond the plan; approved with pull request 1827 -->
-  <!-- the part: the line of `UV_INDEX_URL` -->
-
-````diff
-+    - UV_INDEX_URL  # by `uv`
-+    # dynamic env var pattern: PIP_{option} # by `pip`: an option of its own configuration
-     - NO_PROXY
-````
-
-- `env.read` (unit 15)
-
-````diff
-     # dynamic env var pattern: {account:variables} # the variables the ways in of each harness name, an account's `env`
-+    # dynamic env var pattern: {self:variable} # this process's whole environment, which a flow worker on this machine is given whole
-````
-
-- `subprocess.exec`, the comment of `{python}`: delete `` `-Pm hmz.flows.worker`, for an epic, to ask what a flow declares, or ahead of either (REQ-DAEMON-072); `` (unit 15)
-
-- `subprocess.exec` (unit 15)
-
-````diff
-+    - "{python:flows}"  # `-Pm hmz.flows.worker`: for an epic, through the coganchor controller, on the machine of the worker; here, to ask what a flow declares, or ahead of that (REQ-DAEMON-072); and, of HMZ_PYTHON, `-BPc`, whether it has hmz-flowrt
-     - "{plugin:exec}"  # the [exec].command of a format 1 env driver, harness driver or flow
-````
-
-- `subprocess.exec`, the comment of `coganchor`: replace `every other machine and every fence` at the end of the line by `every other machine, every flow worker and every fence` (unit 15)
-
-- `subprocess.exec` (unit 15)
-
-````diff
--    - uv  # `uv venv` and `uv pip install`, for a remote flow worker: there, through coganchor
--    - python3  # `-m venv` and its pip, the same where that machine has no uv
-+    - uv  # `uv venv` and `uv pip install`, for a flow worker, on its machine, through coganchor where that is another
-+    - python3  # `-m venv` and its pip with `--no-cache-dir`, the same where that machine has no uv
-````
-
-- `subprocess.ipc` (unit 15)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-````diff
-     - unix://${XDG_RUNTIME_DIR}/hmz/coganchor.sock
-+    - unix://${TMPDIR}/hmz-{uid}/coganchor.sock  # the same, where the machine directory is there
-````
-
 - header, `{python}` (unit 17)
 
 ````diff
@@ -533,11 +364,11 @@ Texts of descriptions alone.
 
 ## MODIFIED Requirements
 
-### Requirement: REQ-DAEMON-014 Flow worker execution (unit 15)
+### Requirement: REQ-DAEMON-014 Flow worker execution (unit 21)
 <!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the comment on the order of the units -->
 
-<!-- Unit 15 moves the workers of epics. A worker that is only asked what a flow declares, or that is started ahead, moves with unit 21, as INV-DAEMON-006 does; until then it is started here as it was, on its own socket. -->
+<!-- The scenarios are live, and the sentence for the workers of epics. A worker that is only asked what a flow declares, or that is started ahead, moves with unit 21, as INV-DAEMON-006 does; until then it is started here as it was, on its own socket. -->
 
 WHEN an epic starts, or a call needs what only a flow's code says, the daemon SHALL start a worker process for the flow through the coganchor controller alone, the `[exec].command` of a format 1 flow or the `hmz-flowrt` worker of a format 0 flow, on the resolved `flow_env` for an epic and on this machine otherwise, and exchange every message of `protocol/flow/openrpc.json` with it over the socket and token `HMZ_FLOW_CALLBACK` names.
 
@@ -694,32 +525,6 @@ The daemon SHALL run every driver host of a format 0 driver in a Python virtual 
 - **WHEN** a client calls `envdrivers.list`
 - **THEN** it is among `skipped` with why
 
-### Requirement: REQ-DAEMON-026 Dead runner settled (unit 15)
-
-IF a runner ends without having closed what it held, THEN the daemon SHALL end what is left of its process group, wait until no flow worker and no CLI it had started on this machine is left, 10 seconds at most, then write each epic and chat it left without an end as ended `failed`, with a line saying so in that one's `host.log`, and then remove the runner's record.
-
-#### Scenario: A runner is killed
-- **GIVEN** a runner with an epic running
-- **WHEN** it is killed
-- **THEN** the epic is listed as ended `failed` and its clients are told
-- **AND** `epic.start` with `resume` can carry it on where it saved progress
-
-#### Scenario: What a killed runner had started
-- **GIVEN** a runner with a flow worker, a CLI in a turn, and a driver process holding a container
-- **WHEN** the runner is killed
-- **THEN** the flow worker and the CLI are gone before the epic is listed as ended
-- **AND** the driver process, in a session of its own, is not killed: it takes the container down as its standard input ends
-
-#### Scenario: It died while no daemon ran
-- **GIVEN** a runner killed after the daemon ended
-- **WHEN** the next daemon starts
-- **THEN** it settles that runner's epics in the same way
-
-#### Scenario: A runner that does not close
-- **GIVEN** `hosts.stop` was called on a runner that is still there 20 seconds later
-- **WHEN** that time is over
-- **THEN** its process group is sent `SIGTERM`, and `SIGKILL` 20 seconds after that
-
 ### Requirement: REQ-DAEMON-057 Python named by the user alone (unit 17)
 <!-- beyond the plan; approved with pull request 1827 -->
 <!-- the part: the comment on the order of the units -->
@@ -869,20 +674,6 @@ WHEN the daemon has removed drivers as REQ-DAEMON-090 says, the daemon SHALL rem
 - **GIVEN** releases A, B and C, of which A and C have the same lock file
 - **WHEN** the drivers of A are removed as those of C are fetched
 - **THEN** the environment that A and C share is there
-
-### Requirement: REQ-DAEMON-093 A Python of the user's for flows (unit 15)
-
-WHERE `HMZ_PYTHON` names an interpreter that has `hmz-flowrt`, the daemon SHALL run each worker of a format 0 flow on this machine on that interpreter as it is, and install nothing for it.
-
-#### Scenario: A checkout
-- **GIVEN** `HMZ_PYTHON` naming the Python of a checkout's environment
-- **WHEN** an epic of a format 0 flow starts on this machine
-- **THEN** its worker runs on that Python, and no directory is made under `flow-workers/`
-
-#### Scenario: One without the package
-- **GIVEN** `HMZ_PYTHON` naming an interpreter without `hmz-flowrt`
-- **WHEN** an epic of a format 0 flow starts on this machine
-- **THEN** its worker runs in the environment of REQ-DAEMON-017, made on that interpreter
 
 ### Requirement: REQ-DAEMON-098 Programs of a harness driver started by the daemon (unit 18)
 

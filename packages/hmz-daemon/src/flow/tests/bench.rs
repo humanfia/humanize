@@ -10,6 +10,7 @@ use tempfile::TempDir;
 
 use super::doubles::{Envs, Installed, Kept, Opened, Opens};
 use super::ending::until;
+use super::nearby::Nearby;
 pub use super::wire::{Said, Wire};
 pub use crate::flow::descent::is_running as runs;
 use crate::flow::running::Flowing;
@@ -66,6 +67,8 @@ pub struct Bench {
     /// What opens its agents instead of `agent`.
     pub agents: Option<Arc<dyn Agents>>,
     pub workers: Arc<Workers>,
+    /// What starts its workers on this machine.
+    pub nearby: Nearby,
     /// Where its record is made instead of in `kept`.
     pub records: Option<Arc<dyn Records>>,
 }
@@ -156,6 +159,7 @@ impl Bench {
             admitted: Admitted::default(),
             spec,
         };
+        let nearby = Nearby::default();
         Self {
             clock: FakeClock::new(false),
             agent,
@@ -170,10 +174,18 @@ impl Bench {
             launch,
             controller: None,
             agents: None,
-            workers: Arc::default(),
+            workers: Arc::new(Workers::through(Arc::new(nearby.clone()))),
+            nearby,
             records: None,
             home,
         }
+    }
+
+    /// The same, its workers started without the controller, each on a socket of its own: as those of
+    /// a daemon are, which only asks what flows declare.
+    pub fn on_sockets(mut self) -> Self {
+        self.workers = Arc::default();
+        self
     }
 
     /// The process of the worker.
