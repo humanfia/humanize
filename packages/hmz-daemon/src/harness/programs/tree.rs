@@ -249,7 +249,9 @@ fn holds(environ: &[u8], mark: &str) -> bool {
 /// Why the environment of a process is not to be told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Hidden {
-    /// It shows none now, as one that is just becoming another program does.
+    /// It shows none now, as one that is just becoming another program does. So does, on a Mac, a
+    /// program that comes with the system, for as long as it is that one: a shell that becomes a
+    /// CLI shows what that has from then on.
     Yet,
     /// It is another user's, which it was started as, or became by a program that makes it so.
     Always,
@@ -265,7 +267,9 @@ fn environ(pid: i32) -> Result<Vec<u8>, Hidden> {
     }
 }
 
-/// The same on a Mac, which shows none either of a program that comes with the system.
+/// The same on a Mac, which shows none either of a program that comes with the system. Of another
+/// user's process it says `EINVAL`, as of one that is gone or is just becoming another program
+/// (`sysctl_procargsx` in bsd/kern/kern_sysctl.c of XNU): whose it is tells them apart.
 #[cfg(target_os = "macos")]
 fn environ(pid: i32) -> Result<Vec<u8>, Hidden> {
     let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
@@ -278,12 +282,29 @@ fn environ(pid: i32) -> Result<Vec<u8>, Hidden> {
         };
         (got == 0).then_some(())
     };
-    asks(std::ptr::null_mut(), &mut size).ok_or(Hidden::Yet)?;
+    let hidden = || match is_anothers(pid) {
+        true => Hidden::Always,
+        false => Hidden::Yet,
+    };
+    asks(std::ptr::null_mut(), &mut size).ok_or_else(hidden)?;
     let mut held = vec![0_u8; size];
-    asks(held.as_mut_ptr().cast(), &mut size).ok_or(Hidden::Yet)?;
+    asks(held.as_mut_ptr().cast(), &mut size).ok_or_else(hidden)?;
     held.truncate(size);
     let environ = after_arguments(&held).filter(|one| !one.is_empty());
     environ.map(<[u8]>::to_vec).ok_or(Hidden::Yet)
+}
+
+/// Whether a process is there and another user's, which a Mac says of any.
+#[cfg(target_os = "macos")]
+fn is_anothers(pid: i32) -> bool {
+    // SAFETY: plain numbers alone, and at most `size` bytes are written to them.
+    unsafe {
+        let mut said: libc::proc_bsdshortinfo = std::mem::zeroed();
+        let size = size_of_val(&said) as i32;
+        let into = (&raw mut said).cast();
+        let filled = libc::proc_pidinfo(pid, libc::PROC_PIDT_SHORTBSDINFO, 0, into, size);
+        filled == size && said.pbsi_uid != libc::geteuid()
+    }
 }
 
 /// The environment in what a Mac says a process was started with: how many arguments it has, the
@@ -392,6 +413,27 @@ mod tests {
         assert_eq!(swept(&other), 0);
         assert_eq!(swept(&mark), 1);
         within("it ends", &mut || finds.looks().is_empty());
+    }
+
+    /// Another user's process never shows its environment, and one that shows none now may yet: a
+    /// program of the system, as it becomes another, or one that is not there.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_never_shows_the_environment_of_another_users_process() {
+        // SAFETY: a plain system call that reads who this is.
+        if unsafe { libc::geteuid() } != 0 {
+            assert_eq!(environ(1), Err(Hidden::Always));
+            assert_eq!(marks(1, "ab"), Some(false));
+        }
+        let mut sleeps = std::process::Command::new("/bin/sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let shown = environ(sleeps.id().cast_signed());
+        sleeps.kill().unwrap();
+        sleeps.wait().unwrap();
+        assert_eq!(shown, Err(Hidden::Yet));
+        assert_eq!(environ(i32::MAX), Err(Hidden::Yet));
     }
 
     #[test]
