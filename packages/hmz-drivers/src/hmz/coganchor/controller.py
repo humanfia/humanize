@@ -1520,12 +1520,22 @@ class _Running:
         Raises:
           subprocess.TimeoutExpired: If `timeout` passed first.
         """
-        if input:
-            with contextlib.suppress(BrokenPipeError):
-                self.stdin.write(input)
-        with contextlib.suppress(OSError):
-            self.stdin.close()
         read: dict[str, Any] = {}
+        wrong: list[Exception] = []
+
+        def writes() -> None:
+            # Beside what reads: a write waits until the process took it, which one that is
+            # waited for only so long may never do.
+            try:
+                if input:
+                    with contextlib.suppress(BrokenPipeError):
+                        self.stdin.write(input)
+            except Exception as why:  # noqa: BLE001 -- raised where it was asked for
+                wrong.append(why)
+            finally:
+                # Whatever came of the write, for nothing to wait for more of it.
+                with contextlib.suppress(OSError):
+                    self.stdin.close()
 
         def reads(name: str, stream: IO[Any]) -> None:
             try:
@@ -1540,14 +1550,20 @@ class _Running:
             for name, stream in (("out", self.stdout), ("err", self.stderr))
             if stream is not None
         ]
-        for reader in readers:
-            reader.start()
+        writer = threading.Thread(target=writes, daemon=True)
+        for one in (*readers, writer):
+            one.start()
         ends = None if timeout is None else time.monotonic() + timeout
         for reader in readers:
             reader.join(None if ends is None else max(ends - time.monotonic(), 0.0))
             if reader.is_alive():
+                if wrong:
+                    raise wrong[0]
                 raise subprocess.TimeoutExpired(self.args, timeout or 0.0)
         self.wait(None if ends is None else max(ends - time.monotonic(), 0.0))
+        writer.join()
+        if wrong:
+            raise wrong[0]
         return read.get("out"), read.get("err")
 
     def send_signal(self, sig: int) -> None:

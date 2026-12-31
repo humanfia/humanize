@@ -22,7 +22,7 @@ from typing import (
     ClassVar,
 )
 
-from hmz.coganchor.launch import Carried, popen
+from hmz.coganchor.launch import Carried, feeds, popen
 
 from . import stderr
 from .background import BackgroundWait
@@ -273,6 +273,7 @@ class CommandSessionBase(SessionBase):
             # them the turn has let go. Both made before the command is, so that nothing stands
             # between the command starting and what lets go of it.
             pumps: dict[threading.Thread, IO[str]] = {}
+            fed: dict[threading.Thread, IO[str]] = {}
             gone = threading.Event()
             with _dropped(home):
                 # Not held as a `with`: what `Popen` closes on its way out is the pipes, under
@@ -344,15 +345,6 @@ class CommandSessionBase(SessionBase):
                     pumps[hearing] = proc.stderr
                     for pump in pumps:
                         pump.start()
-                    if stdin is not None:
-                        assert proc.stdin is not None  # noqa: S101
-                        # An agent that exits before reading the prompt is a failed turn,
-                        # reported by its exit status rather than as a broken pipe here.
-                        with contextlib.suppress(BrokenPipeError):
-                            try:
-                                proc.stdin.write(stdin)
-                            finally:
-                                proc.stdin.close()
                     # Said as it arrives, from whichever stream got there first, until both
                     # have ended -- one None apiece, which is the only thing that ends this
                     # turn. Under a clock, since that is the one thing this loop cannot see for
@@ -360,6 +352,15 @@ class CommandSessionBase(SessionBase):
                     # will never put there, and the watchdog is what ends the process and so
                     # the wait.
                     with Watchdog(self, riding=lambda: proc) as watch:
+                        wrong: list[Exception] = []
+                        if stdin is not None:
+                            assert proc.stdin is not None  # noqa: S101
+                            # Beside the reading, which one that speaks before it has read all
+                            # of its prompt, or never reads it, is owed all the same. An agent
+                            # that exits before reading it is a failed turn, reported by its
+                            # exit status rather than as a broken pipe here.
+                            feeding, wrong = feeds(proc.stdin, stdin)
+                            fed[feeding] = proc.stdin
                         for _ in pumps:
                             while (got := said.get()) is not None:
                                 line, error = got
@@ -385,6 +386,8 @@ class CommandSessionBase(SessionBase):
                                             say(event.text, sys.stderr)
                                         yield event
                         status = proc.wait()
+                        if wrong:
+                            raise wrong[0]
                         if (
                             status == 0
                             and pgid
@@ -396,7 +399,7 @@ class CommandSessionBase(SessionBase):
                     # However the turn is leaving, the reader having let go of it included:
                     # nothing of it is left running, and there is nothing left to cut off.
                     self._underway = None
-                    _let_go(proc, pumps, gone)
+                    _let_go(proc, pumps | fed, gone)
                     if pgid:
                         BackgroundWait.cleanup_process_group(pgid)
 
@@ -537,13 +540,6 @@ class StreamSessionBase(SessionBase):
                 if type(self).background_children
                 else frozenset()
             )
-            try:
-                self._say(prompt)
-            except RuntimeError as gone:
-                # The process was up a moment ago and is not now. A turn that could not even
-                # be said is a failed turn, and it says so the way every other one does --
-                # so that a flow catches turns rather than transports.
-                raise Failed(proc.poll() or 1, argv, "", str(gone)) from gone
             said = cut = ""
             spent: Counter[str] = Counter()
             costing = Usage()
@@ -556,8 +552,16 @@ class StreamSessionBase(SessionBase):
             # writing to it again is neither an answer nor an exit, and the `for` waits
             # on it for as long as anybody leaves the flow running. What the watchdog
             # ends is the process, which is what gives this the EOF it is owed -- and
-            # the failure it then says instead of `exit status -15`.
+            # the failure it then says instead of `exit status -15`. The prompt is written
+            # under it too, since one that is never read is a write that never ends.
             with Watchdog(self, riding=lambda: self._proc) as watch:
+                try:
+                    self._say(prompt)
+                except RuntimeError as gone:
+                    # The process was up a moment ago and is not now. A turn that could not even
+                    # be said is a failed turn, and it says so the way every other one does --
+                    # so that a flow catches turns rather than transports.
+                    raise Failed(proc.poll() or 1, argv, "", str(gone)) from gone
                 for line in proc.stdout:
                     # Every line, whether or not it turns into anything: a backend writing
                     # protocol nobody shows is a backend that has not wedged.
@@ -723,10 +727,18 @@ class StreamSessionBase(SessionBase):
         # `_shut` is what a stop reaches, and a stop that left that command running would be
         # the gap this class's own `_shut` was written to close, reopened for two backends.
         self._ends_command()
-        with self._writing:
+        if not self._writing.acquire(timeout=1):
+            # Held by whoever is writing to a process that does not read, for as long as it
+            # does not: ended first, which ends the write.
+            if (stuck := self._proc) is not None:
+                _ended(stuck)
+            self._writing.acquire()
+        try:
             # Taken together, so that nothing is written to a process on its way out and no
             # answer is left owed by one that is gone.
             proc, self._proc, self._owed, self._folded = self._proc, None, 0, 0
+        finally:
+            self._writing.release()
         if proc is None:
             return
         with contextlib.suppress(OSError, ValueError):

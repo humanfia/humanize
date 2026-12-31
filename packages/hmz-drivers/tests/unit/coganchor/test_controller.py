@@ -9,6 +9,8 @@ import json
 import os
 import signal
 import subprocess
+import threading
+import time
 from concurrent.futures import Future
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -433,6 +435,81 @@ def test_communicate_writes_reads_and_waits() -> None:
     assert (out, err, running.returncode) == (b"echoed", b"", 0)
     running.hold(held=True)
     assert dial.peer.calls[-1] == ("exec.hold", {"exec": "e1", "held": True})
+
+
+def unread(
+    ends: Callable[[FakePeer, dict[str, Any]], None],
+) -> tuple[controller.Controller, Dialer]:
+    """A controller whose turn never reads its input: answered only once it is killed."""
+    taken = threading.Event()
+
+    def typed(_peer: FakePeer, _params: dict[str, Any]) -> None:
+        assert taken.wait(30)
+
+    def signalled(peer: FakePeer, params: dict[str, Any]) -> None:
+        ends(peer, params)
+        taken.set()
+
+    return opened(turns_start=started, turns_stdin=typed, turns_signal=signalled)
+
+
+def killed(peer: FakePeer, params: dict[str, Any]) -> None:
+    peer.tell("turns.output", sub="s1", stream=1, data=b64(b"so far"))
+    peer.tell("turns.exited", sub="s1", signal=params["sig"])
+
+
+def test_communicate_runs_out_though_nothing_reads_what_it_writes() -> None:
+    held, _ = unread(killed)
+    turn = held.start_turn({}, ["a"])
+    began = time.monotonic()
+    with pytest.raises(subprocess.TimeoutExpired):
+        turn.communicate(b"in", timeout=0.05)
+    assert time.monotonic() - began < 15
+    turn.kill()
+    assert turn.wait(timeout=5) == -signal.SIGKILL
+
+
+def test_a_launch_runs_out_though_nothing_reads_what_it_is_told(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from hmz.coganchor.launch import Launch, popen
+
+    held, _ = unread(killed)
+    monkeypatch.setattr(controller, "shared", lambda: held)
+    process = popen(
+        Launch(["a"], cog={"harness": "claude"}),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    )
+    with pytest.raises(subprocess.TimeoutExpired) as expired:
+        process.communicate(b"in", timeout=0.05)
+    assert expired.value.output == b"so far"
+    assert process.wait(timeout=5) == -signal.SIGKILL
+
+
+def finished(peer: FakePeer, params: dict[str, Any]) -> None:
+    """The input of a turn that runs until that ends."""
+    if params.get("eof"):
+        peer.tell("turns.exited", sub="s1", exit_code=0)
+
+
+def test_what_cannot_be_written_is_said_and_ends_the_input() -> None:
+    from hmz.coganchor.launch import Launch, popen
+
+    text: Any = "no bytes"
+    held, _ = opened(turns_start=started, turns_stdin=finished)
+    with pytest.raises(TypeError):
+        held.start_turn({}, ["cat"]).communicate(text, timeout=20)
+    held, _ = opened(turns_start=started, turns_stdin=finished)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(controller, "shared", lambda: held)
+        process = popen(
+            Launch(["cat"], cog={"harness": "claude"}),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+        )
+        with pytest.raises(TypeError):
+            process.communicate(text, timeout=20)
 
 
 def test_a_tunnel_reads_until_its_far_end_closes() -> None:

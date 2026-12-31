@@ -11,6 +11,7 @@ import json
 import os
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -857,3 +858,36 @@ def test_fenced_lets_the_declared_state_be_written(
     assert held is not None
     assert str(state) in held.write
     assert _agent().fenced() is None
+
+
+def test_an_agent_that_reads_nothing_is_stopped_under_whoever_writes_to_it() -> None:
+    link = AcpConnection([sys.executable, "-c", "import time; time.sleep(60)"])
+    link.start()
+    told: list[BaseException] = []
+
+    def writes() -> None:
+        # More than any pipe holds.
+        try:
+            link.send("session/prompt", {"text": "x" * (1 << 20)})
+        except Exception as why:  # noqa: BLE001 -- whatever it is, it is told
+            told.append(why)
+
+    writer = threading.Thread(target=writes, daemon=True)
+    writer.start()
+    while not link.writing.locked():
+        time.sleep(0.01)
+    # Nor does the word that cuts its turn off wait for that.
+    session = _agent().new()
+    session._link, session._id = link, "s"  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    cutter = threading.Thread(target=session._cuts, daemon=True)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    cutter.start()
+    cutter.join(30)
+    assert not cutter.is_alive()
+    assert writer.is_alive()
+    stopper = threading.Thread(target=link.stop, daemon=True)
+    stopper.start()
+    stopper.join(30)
+    assert not stopper.is_alive()
+    writer.join(30)
+    assert not writer.is_alive()
+    assert len(told) == 1
