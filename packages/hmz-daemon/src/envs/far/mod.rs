@@ -193,7 +193,9 @@ impl Link {
         let anchor = opened.map_err(|why| {
             let said = why.to_string();
             let nowhere = ["Could not resolve hostname", "Name or service not known"];
-            if nowhere.iter().any(|one| said.contains(one)) {
+            // Another's host, such as that of a container's daemon, is none the user named.
+            let is_host = self.target.starts_with("ssh://");
+            if is_host && nowhere.iter().any(|one| said.contains(one)) {
                 return unavailable(format!("there is no ssh host {}: {said}", self.provider));
             }
             unreached(&why)

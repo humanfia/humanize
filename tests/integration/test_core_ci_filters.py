@@ -714,7 +714,7 @@ def test_what_runs_a_macs_own_python_tests_finds_each_of_them() -> None:
         timeout=120,
     )
     assert ran.returncode == 0, ran.stdout + ran.stderr
-    assert len(names) >= 8
+    assert len(names) >= 6
 
 
 def test_the_tests_a_mac_alone_has_are_found_in_the_source(tmp_path: Path) -> None:

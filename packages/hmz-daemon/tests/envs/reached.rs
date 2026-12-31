@@ -12,14 +12,16 @@ use serde_json::Value;
 use crate::controller::{Double, Over, gone};
 use crate::home::{Home, need, soon};
 
-/// `m` is brought up by its driver, and so is `f`, which has a machine to fall back to; `b` is
-/// there whoever opens it.
+/// `m` is brought up by its driver, and so are `t`, on a node of a swarm, and `f`, which has a
+/// machine to fall back to; `b` is there whoever opens it.
 const MACHINES: &str = r#"
 [machines.double.m.sandbox]
 target = "ssh://box"
 [machines.double.b.sandbox]
 target = "ssh://box"
 managed = false
+[machines.double.t.sandbox]
+target = "docker://task@ssh://node"
 [machines.double.f]
 fallback = ["double:here"]
 [machines.double.f.sandbox]
@@ -58,6 +60,21 @@ async fn a_machine_brought_up_that_is_out_of_reach_is_closed_once() {
     assert_eq!(closed["sandbox"]["handle"], *name);
     assert!(is_untouched(&double));
     assert_eq!(double.open(), 0);
+}
+
+/// REQ-ENVDRV-024: the host its container runs on is no machine anybody named.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_node_whose_host_is_not_found_is_out_of_reach() {
+    let (home, double) = machines();
+    let nowhere = "ssh: Could not resolve hostname node: Name or service not known";
+    *double.refuses.lock().unwrap() = Some(gone(nowhere));
+
+    let why = home.refuses(&home.spec("t")).await;
+
+    assert_eq!(why.kind, "EnvConnectionError");
+    let said = format!("could not reach t over the double driver: {nowhere}");
+    assert_eq!(why.message, said);
+    assert_eq!(home.heard("env.close").len(), 1);
 }
 
 /// REQ-ENVDRV-024, REQ-ENVDRV-025.
