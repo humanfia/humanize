@@ -328,7 +328,7 @@ mod tests {
         })
     }
 
-    /// REQ-DAEMON-026, REQ-ENVDRV-020: a driver that still takes down what it opened when others
+    /// REQ-DAEMON-026: a driver that still takes down what it opened when others
     /// have been given long enough for it has the time it takes, where that is machines, and is
     /// ended where it is a harness.
     #[tokio::test(start_paused = true)]
@@ -345,10 +345,10 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-056: what is left of the time a driver has counts from when its input ended,
+    /// What is left of the time a driver has counts from when its input ended,
     /// whoever ended that: a daemon that stops waits no longer for one it had end before.
     #[tokio::test]
-    async fn req_daemon_056_the_time_one_has_counts_from_the_end_of_its_input() {
+    async fn the_time_one_has_counts_from_the_end_of_its_input() {
         let at = tempfile::tempdir().unwrap();
         let process = driver(at.path(), Kind::Harness, "trap '' TERM; exec sleep 600").await;
         process.peer.close();
@@ -364,10 +364,10 @@ mod tests {
         assert!(process.has_ended());
     }
 
-    /// REQ-DAEMON-016: a driver that is killed takes with it what it started in its process group:
+    /// A driver that is killed takes with it what it started in its process group:
     /// another would take up the same conversation beside it.
     #[tokio::test]
-    async fn req_daemon_016_what_a_killed_driver_started_goes_with_it() {
+    async fn what_a_killed_driver_started_goes_with_it() {
         let at = tempfile::tempdir().unwrap();
         let script = "sh -c 'sleep 600 & echo $! > child; echo $$ > cli; wait' &\ncat";
         let process = driver(at.path(), Kind::Harness, script).await;

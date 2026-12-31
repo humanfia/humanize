@@ -210,10 +210,10 @@ fn a_turn_taken_between_two_looks_is_told_by_what_it_spent() {
     assert!(watched.looks(&next).is_empty());
 }
 
-/// REQ-DAEMON-039: a look may find a turn done and nothing waiting yet, as the chat is about to
+/// A look may find a turn done and nothing waiting yet, as the chat is about to
 /// ask for its next line, or has been given an empty one and is closing.
 #[test]
-fn req_daemon_039_a_turn_done_is_told_though_a_look_found_nothing_waiting() {
+fn a_turn_done_is_told_though_a_look_found_nothing_waiting() {
     let named = json!({"flow": "", "epic": "", "chat": "c1"});
     let ended = json!({"ended": with(over("stopped", 5_000.0, ""), named)});
     for (first, later) in [("PT1S", "PT2S"), ("PT2S", "PT2S")] {
@@ -233,10 +233,10 @@ fn req_daemon_039_a_turn_done_is_told_though_a_look_found_nothing_waiting() {
     }
 }
 
-/// REQ-DAEMON-039: a turn that a chat took and ended with since it was last looked at is told, and
+/// A turn that a chat took and ended with since it was last looked at is told, and
 /// not what its last turn is only now said to have spent.
 #[test]
-fn req_daemon_039_a_chat_that_ends_is_told_of_a_turn_and_not_of_late_spending() {
+fn a_chat_that_ends_is_told_of_a_turn_and_not_of_late_spending() {
     let named = json!({"flow": "", "epic": "", "chat": "c1"});
     let ended = json!({"ended": with(over("stopped", 5_000.0, ""), named)});
     let turns = |status: Value, turns: Value| match turns {
@@ -343,13 +343,13 @@ type Moment = (Value, u64, bool);
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(400))]
 
-    /// REQ-DAEMON-039: whichever moments of a chat are looked at, a look that finds it waiting or
+    /// Whichever moments of a chat are looked at, a look that finds it waiting or
     /// ended tells that a turn is done where one has ended since the last that did, and once; and
     /// no other tells of anything. Of a runner that does not count them, a turn that a chat ended
     /// with may be missed where no look fell in it, one first seen when it has ended is taken to
     /// have ended in a turn, and none is told twice.
     #[test]
-    fn req_daemon_039_every_turn_of_a_chat_is_told_whenever_it_is_looked_at(
+    fn every_turn_of_a_chat_is_told_whenever_it_is_looked_at(
         carried in any::<bool>(),
         does in prop::collection::vec(prop_oneof![Just(Does::Turn), Just(Does::Command)], 0..5),
         looked in prop::collection::vec(0_usize..3, 64),
@@ -477,7 +477,7 @@ fn a_host_that_would_not_answer_is_not_taken_for_one_that_went() {
     assert!(watched.looks(&asks).is_empty());
 }
 
-/// REQ-DAEMON-039: a host of the daemon before, back or answering only after the first look, is
+/// A host of the daemon before, back or answering only after the first look, is
 /// told of from there on, and of what ended since.
 #[test]
 fn a_host_left_running_is_no_news_whenever_it_comes_back() {
@@ -496,7 +496,7 @@ fn a_host_left_running_is_no_news_whenever_it_comes_back() {
     assert_eq!(watched.at_slot("exec:1", &new).len(), 1);
 }
 
-/// REQ-DAEMON-039: a question a host left running asked, or a turn it ended, once the daemon had
+/// A question a host left running asked, or a turn it ended, once the daemon had
 /// started is told of, though the host first answers later.
 #[test]
 fn what_a_host_left_running_came_to_meanwhile_is_told() {
@@ -522,7 +522,7 @@ fn what_a_host_left_running_came_to_meanwhile_is_told() {
     assert_eq!(Watched::new().kinds(&old(asks(BEGAN + 0.5))), ["asked"]);
 }
 
-/// REQ-DAEMON-039, "Starting a daemon": a host may have started in the second the daemon did, which
+/// A host may have started in the second the daemon did, which
 /// is all that is said of when, and what it says it asked before the daemon is no news still.
 #[test]
 fn a_question_open_before_a_daemon_of_the_same_second_is_no_news() {
@@ -547,7 +547,7 @@ fn a_question_open_before_a_daemon_of_the_same_second_is_no_news() {
     assert_eq!(asks("listen", 1_000.7), ["done"]);
 }
 
-/// REQ-DAEMON-039: how a host stood is held for as long as it runs, its link down or not, and no
+/// How a host stood is held for as long as it runs, its link down or not, and no
 /// longer: a daemon that runs for months sees a host for every chat.
 #[test]
 fn a_host_that_has_gone_is_forgotten_and_one_that_dials_again_is_no_news() {
@@ -634,7 +634,7 @@ fn the_latest_two_hundred_are_kept_and_read_after_an_id() {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(200))]
 
-    /// REQ-DAEMON-039: whatever the clock does, an id is higher than every one before it.
+    /// Whatever the clock does, an id is higher than every one before it.
     #[test]
     fn ids_only_grow(looks in prop::collection::vec((0u64..3_000_000, 0usize..5), 1..40)) {
         let watched = Watched::at(&idle());
@@ -680,7 +680,7 @@ fn every_kind_is_wanted_where_the_settings_do_not_say() {
     assert_eq!(read["system"], false);
 }
 
-// REQ-DAEMON-039: an id is higher than every earlier one, those of the daemon before included,
+// An id is higher than every earlier one, those of the daemon before included,
 // also where the clock was set back since: `after` misses none.
 #[test]
 fn ids_go_on_from_the_daemon_before_however_the_clock_was_set() {

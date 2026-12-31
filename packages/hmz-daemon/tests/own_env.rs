@@ -177,7 +177,7 @@ fn itself(placed: &Value) -> PathBuf {
     Path::new(at).canonicalize().unwrap()
 }
 
-/// REQ-DAEMON-013, REQ-FLOW-009: a `LocalEnv` role given an environment works there, and the flow
+/// REQ-DAEMON-013: a `LocalEnv` role given an environment works there, and the flow
 /// itself and every other such role where they did.
 #[test]
 fn req_daemon_013_a_local_env_role_works_where_it_is_given() {
@@ -261,11 +261,11 @@ fn req_daemon_013_a_local_env_role_is_held_to_what_it_declares() {
     leaves(&home.env, &mut home.client);
 }
 
-/// REQ-DAEMON-010, INV-CLI-004: a role is given one environment, of the same grammar as a
+/// A role is given one environment, of the same grammar as a
 /// `flow_env`. What reads as several is refused, as a check and as a start, and none is dropped; a
 /// directory whose name holds a comma is one.
 #[test]
-fn req_daemon_010_a_role_given_several_environments_is_refused() {
+fn a_role_given_several_environments_is_refused() {
     let mut home = Home::new();
     let there = home.directory("a,b[lr,seed=3]");
     let at = there.display().to_string();
@@ -332,11 +332,11 @@ fn req_daemon_013_a_machine_given_serves_every_machine_mixin_of_its_role() {
     leaves(&home.env, &mut home.client);
 }
 
-/// REQ-ENVDRV-008 (Running an existing format 0 package unchanged), REQ-DAEMON-012: a package of
+/// REQ-DAEMON-012: a package of
 /// Python that does not say what of a machine it serves is taken where somebody names it, or the
 /// flow does, and is never what a role that declares any of it comes to by itself.
 #[test]
-fn req_envdrv_008_a_package_of_python_that_does_not_say_is_taken_where_it_is_named() {
+fn a_package_of_python_that_does_not_say_is_taken_where_it_is_named() {
     let mut home = Home::new();
     let at = home.directory("there").display().to_string();
     let settings = home.env.config.join("hmz/settings.toml");
@@ -395,11 +395,11 @@ fn called(flow_env: Option<&Value>, envs: &[Value], given: &Value) -> Value {
     call
 }
 
-/// REQ-DAEMON-011, INV-FLOW-005, REQ-FLOW-021: a flow that is called is held to the machine mixins
+/// REQ-DAEMON-011: a flow that is called is held to the machine mixins
 /// it declares as one that is started is, wherever it comes to be: nothing of it begins where the
 /// driver does not serve them.
 #[test]
-fn inv_flow_005_a_flow_called_is_held_to_its_machine_mixins() {
+fn a_flow_called_is_held_to_its_machine_mixins() {
     let mut home = Home::new();
     let at = home.directory("there").display().to_string();
     let own = [
@@ -463,10 +463,10 @@ fn inv_flow_005_a_flow_called_is_held_to_its_machine_mixins() {
     leaves(&home.env, &mut home.client);
 }
 
-/// REQ-FLOW-011 (Subflow rejects incompatible explicit `flow_env` override): a machine with less
+/// A machine with less
 /// than a flow that is called asks for is `ResourceUnmet`, though its driver lists no such mixin.
 #[test]
-fn req_flow_011_a_flow_called_where_there_are_too_few_gpus_is_unmet() {
+fn a_flow_called_where_there_are_too_few_gpus_is_unmet() {
     let mut home = Home::new();
     let at = home.directory("there").display().to_string();
     let wants = json!({"capabilities": ["GPUEnvMixin"], "amounts": {"gpu_count": 64}});
@@ -495,7 +495,7 @@ fn req_flow_011_a_flow_called_where_there_are_too_few_gpus_is_unmet() {
     leaves(&home.env, &mut home.client);
 }
 
-/// REQ-DAEMON-011, REQ-FLOW-009: a `LocalEnv` role nobody gives an environment works where the
+/// REQ-DAEMON-011: a `LocalEnv` role nobody gives an environment works where the
 /// flow does, and so holds that to what it declares; one that is given its own does not.
 #[test]
 fn req_daemon_011_where_a_flow_is_put_serves_the_roles_left_to_it() {

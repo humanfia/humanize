@@ -733,7 +733,7 @@ mod tests {
 
     use super::*;
 
-    /// REQ-HRNDRV-056, REQ-HRNDRV-063: a link the CLI may have put in the place of what its fence
+    /// A link the CLI may have put in the place of what its fence
     /// grants leads nowhere, and one the user has there where that leads.
     #[test]
     fn a_grant_is_followed_through_no_link_of_the_fenced() {

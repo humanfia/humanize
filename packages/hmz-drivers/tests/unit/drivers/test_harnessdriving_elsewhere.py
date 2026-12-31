@@ -211,7 +211,6 @@ def test_a_hook_that_gates_tools_refuses_a_harness_asked_to_run_on_its_env(
 def test_a_machine_without_the_cli_is_refused_where_it_was_asked_for(
     host: Host, asking: Asking
 ) -> None:
-    """REQ-FLOW-005."""
     asking.returncode = 69
 
     said = refusal(lambda: host.opens(SHADOW, ENV), "HarnessNotInstalled")
@@ -312,7 +311,7 @@ ONE = {"machine_id": "4f1c", "uid": 1000}
 def test_a_harness_asked_for_where_the_work_is_runs_there_or_not_at_all(
     host: Host, asking: Asking, known: dict[str, Any]
 ) -> None:
-    """REQ-FLOW-005: named as the daemon names it, by the environment itself."""
+    """Named as the daemon names it, by the environment itself."""
     named = {"kind": "env", "on": {**there(SHADOW), **known}}
 
     assert runs(host.opens(SHADOW, named, where=known)) == NATIVE
@@ -333,7 +332,7 @@ def test_a_harness_asked_for_where_the_work_is_runs_there_or_not_at_all(
 def test_a_workspace_is_mirrored_unless_both_are_one_machine(
     host: Host, asking: Asking, other: dict[str, Any], landed: object
 ) -> None:
-    """REQ-FLOW-007: by the machine's own identity, not by the way it is reached."""
+    """By the machine's own identity, not by the way it is reached."""
     named = {**GPU, "on": {**GPU["on"], **other}}
 
     assert runs(host.opens(SHADOW, named, where=ONE)) == landed
@@ -342,7 +341,7 @@ def test_a_workspace_is_mirrored_unless_both_are_one_machine(
 def test_a_harness_is_put_on_another_environment_s_machine(
     host: Host, tmp_path: Path
 ) -> None:
-    """REQ-FLOW-006, INV-FLOW-004: no mirror is asked for where that environment works."""
+    """INV-FLOW-004: no mirror is asked for where that environment works."""
     beside = tmp_path / "beside"
     beside.mkdir()
     (beside / "keep.txt").write_text("untouched", encoding="utf-8")
@@ -561,7 +560,6 @@ def test_a_cli_apart_from_its_work_is_refused_such_a_project(
 def test_a_cli_beside_its_work_is_not_asked_about_its_project(
     host: Host, asking: Asking, written: list[str], tmp_path: Path
 ) -> None:
-    """REQ-FLOW-005."""
     del asking, written
     assert runs(host.opens(SHADOW, ENV)) == NATIVE
     here = host.opens(None, workdir=str(tmp_path))
@@ -739,7 +737,7 @@ def test_a_kept_conversation_is_refused_to_a_cli_on_another_machine(
 def test_a_conversation_had_here_goes_on_here_once_its_session_works_elsewhere(
     host: Host, asking: Asking, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-017: its run's own, which nothing says was had where the work is now."""
+    """Its run's own, which nothing says was had where the work is now."""
     at = tmp_path / "run" / "scripted"
     at.mkdir(parents=True)
     (at / "told").write_text(json.dumps(["papaya"]))
@@ -774,7 +772,6 @@ def said_of_harness(host: Host) -> list[object]:
 def test_a_harness_placed_by_its_driver_is_said_where(
     host: Host, asking: Asking, returncode: int, said: str
 ) -> None:
-    """REQ-HRNDRV-031."""
     asking.returncode = returncode
     session = host.opens(SHADOW)
     assert said_of_harness(host) == []
@@ -793,7 +790,6 @@ def test_a_harness_placed_by_its_driver_is_said_where(
 def test_a_harness_placed_by_its_owner_is_not_said_where(
     host: Host, asking: Asking, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-031."""
     del asking
     for anchor, asked in ((SHADOW, ENV), (SHADOW, HERE), (SHADOW, GPU), (None, AUTO)):
         at = str(tmp_path) if anchor is None else "/w/desk"
@@ -853,7 +849,7 @@ def test_a_lost_conversation_goes_on_in_its_place(
     asked: dict[str, Any],
     forks: bool,
 ) -> None:
-    """REQ-HRNDRV-028: whether or not its harness makes copies."""
+    """Whether or not its harness makes copies."""
     if not forks:
         _traitless(package, "forks")
 
@@ -879,7 +875,7 @@ def test_a_lost_conversation_goes_on_where_its_owner_says_whatever_is_here(
     runs_there: object,
     copied: str,
 ) -> None:
-    """REQ-HRNDRV-028: with its log copied to the run, or one home seen by both machines."""
+    """With its log copied to the run, or one home seen by both machines."""
     del asking
     if copied == "home":
         own = tmp_path / "me" / ".scripted"
@@ -903,7 +899,7 @@ def test_a_lost_conversation_its_cli_keeps_itself_goes_on_here(
     monkeypatch: pytest.MonkeyPatch,
     how: str,
 ) -> None:
-    """REQ-HRNDRV-028: where the CLI has its home here, though none is kept with the run."""
+    """Where the CLI has its home here, though none is kept with the run."""
     own = tmp_path / "me" / ".scripted"
     own.mkdir(parents=True)
     (own / "told").write_text(json.dumps(["papaya"]))
@@ -938,7 +934,7 @@ def test_a_lost_conversation_goes_on_where_its_cli_ran(
     runs_there: object,
     forks: bool,
 ) -> None:
-    """REQ-HRNDRV-028: in the CLI on another machine, put there as its session was."""
+    """In the CLI on another machine, put there as its session was."""
     del asking
     if not forks:
         _traitless(package, "forks")
@@ -953,7 +949,7 @@ def test_a_lost_conversation_goes_on_where_its_cli_ran(
 def test_a_lost_conversation_that_is_not_at_its_place_is_refused(
     host: Host, lost: dict[str, Any], tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-028: as those of others, which are there, do not stand for it."""
+    """As those of others, which are there, do not stand for it."""
 
     def regains(**over: Any) -> Callable[[], object]:
         kept: dict[str, Any] = {**lost["carry_on"], **over}
@@ -970,7 +966,6 @@ def test_a_lost_conversation_that_is_not_at_its_place_is_refused(
 def test_a_cli_that_takes_no_conversation_up_again_regains_none(
     package: Path, host: Host, lost: dict[str, Any]
 ) -> None:
-    """REQ-HRNDRV-028."""
     _traitless(package, "resumes")
 
     said = refusal(lambda: host.opens(SHADOW, HERE, **lost), "UnsupportedOperation")
@@ -981,7 +976,6 @@ def test_a_cli_that_takes_no_conversation_up_again_regains_none(
 def test_nothing_is_regained_without_the_conversation_it_is_of(
     host: Host, lost: dict[str, Any]
 ) -> None:
-    """REQ-HRNDRV-028."""
     del lost["carry_on"]
 
     with pytest.raises(ValueError, match="regain is only with carry_on"):
@@ -1010,7 +1004,7 @@ def test_a_lost_conversation_its_cli_withholds_is_a_session_error(
     said: str,
     gone: bool,
 ) -> None:
-    """REQ-HRNDRV-028: which only a CLI on another machine can say, in its first turn."""
+    """Which only a CLI on another machine can say, in its first turn."""
     del asking
     withheld = json.dumps([["fail", 1, said]])
     session = host.opens(SHADOW, ENV, **lost_there)
@@ -1041,7 +1035,7 @@ def test_a_lost_conversation_its_cli_withholds_is_a_session_error(
 def test_a_turn_that_did_anything_lost_no_conversation(
     host: Host, asking: Asking, lost_there: dict[str, Any], did: list[Any]
 ) -> None:
-    """REQ-HRNDRV-028: its prompt was sent, whatever its CLI says as it goes."""
+    """Its prompt was sent, whatever its CLI says as it goes."""
     del asking
     session = host.opens(SHADOW, ENV, **lost_there)
     steps = [did, ["fail", 1, "failed to record: thread told not found"]]
@@ -1057,7 +1051,7 @@ def test_a_turn_that_did_anything_lost_no_conversation(
 def test_a_fork_of_a_conversation_its_cli_withholds_is_a_session_error(
     host: Host, asking: Asking, lost_there: dict[str, Any], said: str
 ) -> None:
-    """REQ-HRNDRV-017, REQ-HRNDRV-028: until it has one of its own."""
+    """Until it has one of its own."""
     del asking
     withheld = json.dumps([["fail", 1, said]])
     session = host.opens(SHADOW, ENV, **lost_there)
@@ -1081,7 +1075,7 @@ def test_a_fork_of_a_conversation_its_cli_withholds_is_a_session_error(
 def test_a_lost_conversation_is_forked_before_its_next_turn(
     host: Host, asking: Asking, lost_there: dict[str, Any], asked: dict[str, Any]
 ) -> None:
-    """REQ-HRNDRV-028, REQ-HRNDRV-017: wherever its CLI runs."""
+    """Wherever its CLI runs."""
     del asking
     session = host.opens(SHADOW, asked, **lost_there)
     cast("Any", session.conversation).said = ["papaya"]  # what its CLI there has of it
@@ -1102,7 +1096,7 @@ def test_a_lost_conversation_is_forked_before_its_next_turn(
 def test_a_lost_conversation_moves_before_its_next_turn(
     host: Host, asking: Asking, lost_there: dict[str, Any], asked: dict[str, Any]
 ) -> None:
-    """REQ-HRNDRV-028: and once more before it has taken one."""
+    """And once more before it has taken one."""
     del asking
     session = host.opens(SHADOW, asked, **lost_there)
     was = runs(session)
@@ -1125,7 +1119,7 @@ def test_a_lost_conversation_moves_before_its_next_turn(
 def test_a_harness_that_makes_no_copies_moves_no_lost_conversation(
     package: Path, host: Host, asking: Asking, lost_there: dict[str, Any]
 ) -> None:
-    """REQ-HRNDRV-028: it is left where it was, and goes on there."""
+    """It is left where it was, and goes on there."""
     del asking
     _traitless(package, "forks")
     session = host.opens(SHADOW, ENV, **lost_there)

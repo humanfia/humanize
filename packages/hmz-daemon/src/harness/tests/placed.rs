@@ -72,11 +72,11 @@ fn heard(bench: &Bench) -> Vec<String> {
     whither.collect()
 }
 
-/// REQ-HRNDRV-049, REQ-DAEMON-100: a CLI its driver reaches over this machine's loopback alone runs
+/// A CLI its driver reaches over this machine's loopback alone runs
 /// here where that was left to its owner, and is recorded so; where the flow placed it there,
 /// opening the session fails.
 #[tokio::test]
-async fn req_hrndrv_049_a_harness_that_cannot_run_there_runs_here() {
+async fn a_harness_that_cannot_run_there_runs_here() {
     let far = FakeController::new(has);
     let bench = owned(&["loopback"], &far);
     let agent = bench.agent("double/m").await;
@@ -94,10 +94,10 @@ async fn req_hrndrv_049_a_harness_that_cannot_run_there_runs_here() {
     assert_eq!(heard(&bench), ["there", "here", "there"]);
 }
 
-/// REQ-DAEMON-100: where the CLI runs is decided before a program is started, by whether the
+/// Where the CLI runs is decided before a program is started, by whether the
 /// machine of the work has it, and is recorded as the conversation is named.
 #[tokio::test]
-async fn req_daemon_100_where_a_cli_runs_is_decided_and_recorded() {
+async fn where_a_cli_runs_is_decided_and_recorded() {
     let cannot = json!({
         "hostname": "far", "platform": "linux", "pid": 1, "machine_id": "far", "uid": 1000,
         "exports": [], "fence": {"fs": false, "net": false},
@@ -126,10 +126,10 @@ async fn req_daemon_100_where_a_cli_runs_is_decided_and_recorded() {
     }
 }
 
-/// REQ-DAEMON-098, REQ-DAEMON-100: a program of a session runs where that was put, and once it
+/// A program of a session runs where that was put, and once it
 /// moves, where it is by then; its driver is told so each time.
 #[tokio::test]
-async fn req_daemon_098_programs_follow_the_session_as_it_moves() {
+async fn programs_follow_the_session_as_it_moves() {
     let far = FakeController::new(has);
     let bench = owned(&[], &far);
     let session = bench.session().await;
@@ -164,9 +164,9 @@ async fn req_daemon_098_programs_follow_the_session_as_it_moves() {
     );
 }
 
-/// REQ-DAEMON-100: a conversation goes on where its CLI ran, once its driver's process is lost.
+/// A conversation goes on where its CLI ran, once its driver's process is lost.
 #[tokio::test]
-async fn req_daemon_100_a_conversation_goes_on_where_its_cli_ran() {
+async fn a_conversation_goes_on_where_its_cli_ran() {
     let far = FakeController::new(has);
     let bench = owned(&["afar"], &far);
     let agent = bench.agent("double/m").await;
@@ -182,11 +182,11 @@ async fn req_daemon_100_a_conversation_goes_on_where_its_cli_ran() {
     assert_eq!(heard(&bench), ["there", "there"]);
 }
 
-/// REQ-DAEMON-105: what the CLI of an open session keeps on another machine is looked for in its home
+/// What the CLI of an open session keeps on another machine is looked for in its home
 /// there, by what its conversation is called, for the directory its run keeps it in; one that runs
 /// on this machine has nothing to be copied, wherever its work is.
 #[tokio::test]
-async fn req_daemon_105_what_a_cli_keeps_elsewhere_is_known_by_where_it_runs() {
+async fn what_a_cli_keeps_elsewhere_is_known_by_where_it_runs() {
     let machines: [(Script, bool); 2] = [(has, true), (lacks, false)];
     for (script, is_there) in machines {
         let far = FakeController::new(script);
@@ -250,10 +250,10 @@ async fn what_a_run_does_not_keep_is_in_the_home_of_its_cli() {
     }
 }
 
-/// REQ-HRNDRV-065: an agent that neither a fence nor its CLI's own sandbox can hold is refused
+/// An agent that neither a fence nor its CLI's own sandbox can hold is refused
 /// before anything is opened for it, with why; one that holds itself, or is held to nothing, is not.
 #[tokio::test]
-async fn req_hrndrv_065_an_agent_nothing_can_hold_is_refused_at_admission() {
+async fn an_agent_nothing_can_hold_is_refused_at_admission() {
     let none = json!({"fs": false, "net": false, "unheld": "no Landlock here", "why": ""});
     let cases = [
         (Preset::WorkspaceWrite, true, "", Some("no Landlock here")),
@@ -302,10 +302,10 @@ async fn req_hrndrv_065_an_agent_nothing_can_hold_is_refused_at_admission() {
     }
 }
 
-/// REQ-HRNDRV-065: whether it can be held is asked of what is to put its fence up: its own where it
+/// Whether it can be held is asked of what is to put its fence up: its own where it
 /// says one, and else the one of the settings.
 #[tokio::test]
-async fn req_hrndrv_065_admission_asks_of_what_an_agent_is_fenced_by() {
+async fn admission_asks_of_what_an_agent_is_fenced_by() {
     for (own, asked) in [("bwrap", "bwrap"), ("", "auto")] {
         let far = FakeController::new(has);
         let bench = owned(&[], &far);
@@ -437,11 +437,11 @@ async fn req_daemon_101_a_setting_made_since_the_session_opened_stops_its_progra
     assert!(is_named(&refused), "{refused:?}");
 }
 
-/// REQ-DAEMON-104, REQ-HRNDRV-059, REQ-HRNDRV-049: what the CLI of an open session calls back by the
+/// REQ-HRNDRV-059: what the CLI of an open session calls back by the
 /// commands its driver was told in `runs` reaches the tools and the hooks of that session, for as
 /// long as its turn is in flight.
 #[tokio::test]
-async fn req_daemon_104_a_cli_of_an_open_session_reaches_its_tools_and_hooks() {
+async fn a_cli_of_an_open_session_reaches_its_tools_and_hooks() {
     let far = FakeController::new(has);
     let bench = owned(&[], &far);
     bench.hangs(HookKind::PreToolUse, |asked| {

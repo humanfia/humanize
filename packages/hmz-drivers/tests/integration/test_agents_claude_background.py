@@ -1158,7 +1158,7 @@ def _spent(owner: Owner, turn: str) -> float:
 def test_a_turn_is_answered_in_its_shape_once_its_background_work_is_over(
     flow: Callable[..., Owner], tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-008: an answer that comes in no shape is given as it was said."""
+    """An answer that comes in no shape is given as it was said."""
     shape = {
         "type": "object",
         "properties": {"value": {"type": "string"}},
@@ -1175,7 +1175,6 @@ def test_a_turn_is_answered_in_its_shape_once_its_background_work_is_over(
 def test_what_is_spent_is_told_while_a_turn_waits_and_the_wait_can_be_given_up(
     flow: Callable[..., Owner], claude: Standins, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-014, REQ-HRNDRV-029."""
     with flow(40) as owner:
         talk = Talk(owner, tmp_path, agent=WORKER)
         waits = talk.start(prompt="cut")
@@ -1189,7 +1188,7 @@ def test_what_is_spent_is_told_while_a_turn_waits_and_the_wait_can_be_given_up(
 def test_a_turn_that_goes_on_keeps_the_deadline_of_the_wait_before(
     flow: Callable[..., Owner], claude: Standins, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-008: a word or a Stop hook of the flow's sends it on, not a new turn."""
+    """A word or a Stop hook of the flow's sends it on, not a new turn."""
     with flow(0.15) as owner:
         talk = Talk(owner, tmp_path, agent=WORKER)
         assert talk.turn(prompt="grace")["text"] == "stopped"

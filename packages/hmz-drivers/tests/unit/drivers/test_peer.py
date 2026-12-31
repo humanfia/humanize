@@ -1,7 +1,6 @@
 """One end of a driver process's conversation, against another end in the same process.
 
-REQ-HRNDRV-008, REQ-HRNDRV-023, INV-HRNDRV-003, INV-HRNDRV-004, REQ-ENVDRV-012 and
-INV-ENVDRV-003, as far as they are the wire's and no driver's.
+As far as they are the wire's and no driver's.
 """
 
 from __future__ import annotations

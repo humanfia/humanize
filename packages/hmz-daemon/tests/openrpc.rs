@@ -154,7 +154,7 @@ fn every_method_is_called_by_name_and_named_once() {
     }
 }
 
-/// openrpc.json, `x-hmz-reach` and `x-hmz-writes`; REQ-DAEMON-003: every method says what a call
+/// openrpc.json, `x-hmz-reach` and `x-hmz-writes`: every method says what a call
 /// of it reaches, by parameters it has, and whether it writes; and what takes an `idem` does. One
 /// that left the first out would be out of nobody's reach, and one that left the second out
 /// carried out twice under one key.

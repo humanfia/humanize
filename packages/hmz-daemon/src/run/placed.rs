@@ -99,7 +99,7 @@ async fn a_role_given_nothing_goes_to_a_machine_opted_in() {
     assert_eq!(others(&launch), [("many", left)]);
 }
 
-/// REQ-DAEMON-012, INV-DAEMON-005: a machine nobody opted in is never gone to, and one opted in
+/// REQ-DAEMON-012: a machine nobody opted in is never gone to, and one opted in
 /// that cannot hold the role says why.
 #[tokio::test]
 async fn a_role_given_nothing_goes_to_no_other_machine() {
@@ -142,7 +142,7 @@ async fn a_role_given_a_machine_keeps_it() {
     assert_eq!(others(&launch), []);
 }
 
-/// REQ-DAEMON-012, REQ-FLOW-009: a flow that says what it runs in goes to a machine opted in, and
+/// REQ-DAEMON-012: a flow that says what it runs in goes to a machine opted in, and
 /// runs here where there is none. One that says nothing of it runs here.
 #[tokio::test]
 async fn a_flow_given_no_environment_goes_where_it_says() {
@@ -163,7 +163,7 @@ async fn a_flow_given_no_environment_goes_where_it_says() {
     assert_eq!(place(launch.unwrap()), "");
 }
 
-/// REQ-DAEMON-013, REQ-FLOW-009: a `LocalEnv` role is where the flow runs, and is never gone from
+/// REQ-DAEMON-013: a `LocalEnv` role is where the flow runs, and is never gone from
 /// there to a machine opted in; one given is taken, and held to its driver, as any other role is.
 #[tokio::test]
 async fn a_role_of_the_flows_own_environment_is_moved_by_who_starts_it_alone() {

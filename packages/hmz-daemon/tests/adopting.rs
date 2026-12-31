@@ -46,10 +46,10 @@ fn chats(home: &Home) -> (Value, bool) {
     )
 }
 
-/// REQ-DAEMON-001: a session is made no chat where a copy of it could not be gone on with: one that
+/// A session is made no chat where a copy of it could not be gone on with: one that
 /// does not say its model where no agent is named, and one whose files are gone. No chat is left.
 #[test]
-fn req_daemon_001_a_session_that_could_not_go_on_is_made_no_chat() {
+fn a_session_that_could_not_go_on_is_made_no_chat() {
     let home = Home::new();
     home.logs("talker", "own-1", json!({}), &["echo before"]);
     let gone = json!({"ident": "own-9", "model": "m"});
@@ -61,10 +61,10 @@ fn req_daemon_001_a_session_that_could_not_go_on_is_made_no_chat() {
     assert_eq!(chats(&home), (json!(0), false));
 }
 
-/// REQ-DAEMON-001: a session whose own log is a link is made no chat, whatever else of it is there:
+/// A session whose own log is a link is made no chat, whatever else of it is there:
 /// what the link leads to is not its harness's.
 #[test]
-fn req_daemon_001_a_session_whose_log_is_a_link_is_made_no_chat() {
+fn a_session_whose_log_is_a_link_is_made_no_chat() {
     let home = Home::new();
     let log = home.logs("talker", "own-1", json!({"model": "m"}), &["echo before"]);
     let beside = log.with_file_name("own-1");
@@ -85,10 +85,10 @@ fn req_daemon_001_a_session_whose_log_is_a_link_is_made_no_chat() {
     assert!(adopts(&home, "own-1", "")["result"]["chat"].is_string());
 }
 
-/// REQ-DAEMON-001: a session is gone on with by another model and effort of its harness, and by no
+/// A session is gone on with by another model and effort of its harness, and by no
 /// other harness.
 #[test]
-fn req_daemon_001_a_session_is_gone_on_with_by_an_agent_of_its_harness() {
+fn a_session_is_gone_on_with_by_an_agent_of_its_harness() {
     let home = Home::new();
     home.installs("other", |said| said);
     home.logs("talker", "own-1", json!({"model": "m"}), &["echo before"]);
@@ -109,10 +109,10 @@ fn req_daemon_001_a_session_is_gone_on_with_by_an_agent_of_its_harness() {
     );
 }
 
-/// REQ-DAEMON-001: the sessions of a harness that copies none are listed, said not to be
+/// The sessions of a harness that copies none are listed, said not to be
 /// continuable, and made no chat.
 #[test]
-fn req_daemon_001_the_sessions_of_a_harness_that_copies_none_are_listed() {
+fn the_sessions_of_a_harness_that_copies_none_are_listed() {
     let home = Home::new();
     home.told("sole");
     home.renews();
@@ -128,19 +128,19 @@ fn req_daemon_001_the_sessions_of_a_harness_that_copies_none_are_listed() {
     assert_eq!(chats(&home), (json!(0), false));
 }
 
-/// REQ-DAEMON-001: a session with no title of its own is titled by its id, as a chat.
+/// A session with no title of its own is titled by its id, as a chat.
 #[test]
-fn req_daemon_001_a_session_with_no_title_is_titled_by_its_id() {
+fn a_session_with_no_title_is_titled_by_its_id() {
     let home = Home::new();
     home.logs("talker", "own-1", json!({"model": "m"}), &[]);
     let chat = adopts(&home, "own-1", "")["result"]["chat"].clone();
     assert_eq!(home.get(chat.as_str().unwrap())["title"], json!("own-1"));
 }
 
-/// REQ-DAEMON-001: the sessions of every harness are listed together, the last written first, and
+/// The sessions of every harness are listed together, the last written first, and
 /// one that cannot say what it had keeps none of the others' from being listed.
 #[test]
-fn req_daemon_001_the_sessions_of_every_harness_are_listed_together() {
+fn the_sessions_of_every_harness_are_listed_together() {
     let home = Home::new();
     home.installs("other", |said| said);
     let now = SystemTime::now();
@@ -169,10 +169,10 @@ fn req_daemon_001_the_sessions_of_every_harness_are_listed_together() {
     assert_eq!(listed(&home), [second]);
 }
 
-/// REQ-DAEMON-001: the sessions a harness had are told a page at a time, with how many there are of
+/// The sessions a harness had are told a page at a time, with how many there are of
 /// all; and one made a chat is no longer among them.
 #[test]
-fn req_daemon_001_the_sessions_of_harnesses_are_listed_a_page_at_a_time() {
+fn the_sessions_of_harnesses_are_listed_a_page_at_a_time() {
     let home = Home::new();
     let now = SystemTime::now();
     for (ident, ago) in [("own-1", 30), ("own-2", 20), ("own-3", 10)] {
@@ -200,10 +200,10 @@ fn req_daemon_001_the_sessions_of_harnesses_are_listed_a_page_at_a_time() {
     assert_eq!(page(json!({})), json!([["own-3", "own-1"], 2, 0, 50]));
 }
 
-/// REQ-DAEMON-001: a harness of a package has no program to look for, and its sessions are listed
+/// A harness of a package has no program to look for, and its sessions are listed
 /// until what it needs is gone.
 #[test]
-fn req_daemon_001_a_harness_of_a_package_is_listed_without_a_program() {
+fn a_harness_of_a_package_is_listed_without_a_program() {
     let home = Home::new();
     home.logs("talker", "own-1", json!({"model": "m"}), &[]);
     let cli = home.told("cli");
@@ -218,10 +218,10 @@ fn req_daemon_001_a_harness_of_a_package_is_listed_without_a_program() {
     assert_eq!(listed(&home), []);
 }
 
-/// REQ-DAEMON-001: a harness whose home is within Humanize's own data keeps there what Humanize
+/// A harness whose home is within Humanize's own data keeps there what Humanize
 /// had of it, which is no session of its own.
 #[test]
-fn req_daemon_001_a_harness_kept_in_humanizes_data_has_no_sessions_of_its_own() {
+fn a_harness_kept_in_humanizes_data_has_no_sessions_of_its_own() {
     let mut home = Home::new();
     let log = home.logs("talker", "own-1", json!({"model": "m"}), &[]);
     let moved = |home: &mut Home, to: &std::path::Path| {
@@ -240,10 +240,10 @@ fn req_daemon_001_a_harness_kept_in_humanizes_data_has_no_sessions_of_its_own() 
     assert_eq!(listed(&home), []);
 }
 
-/// REQ-DAEMON-001: a session an epic, a chat of another workspace or Ai-chan opened is none its
+/// A session an epic, a chat of another workspace or Ai-chan opened is none its
 /// harness had of its own, though another harness has one of the same id that is.
 #[test]
-fn req_daemon_001_what_humanize_opened_is_no_session_of_a_harnesss_own() {
+fn what_humanize_opened_is_no_session_of_a_harnesss_own() {
     let home = Home::new();
     home.installs("other", |said| said);
     let there = home.env.tmp.path().join("there");

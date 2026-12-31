@@ -194,7 +194,7 @@
     {
       "name": "secrets.list",
       "summary": "The daemon's secrets, by name, without their values.",
-      "description": "Served only on a trusted carrier with no reach, else 403 `Secrets are managed over a trusted route.` (all secrets.*). Each secret, in name order: name, created (made or last rotated), used (when a session was last admitted under it, recorded at most once a minute, or null); never its value.",
+      "description": "Served only on a trusted carrier with no reach, else 403 `Secrets are managed over a trusted route.` (all secrets.*). Each secret, in name order: name, created (made or last rotated), used (when a session was last admitted under it, recorded at most once a minute, or null); never its value. -32603, naming the file, where `secrets.json` cannot be read.",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -1069,7 +1069,8 @@
               "string",
               "null"
             ]
-          }
+          },
+          "description": "Where the flow itself runs: an env, as -e spells one after <role>=. Null: chosen for it."
         },
         {
           "name": "params",
@@ -2532,7 +2533,8 @@
           "name": "glob",
           "schema": {
             "type": "string"
-          }
+          },
+          "description": "Narrows the files searched, adding none that git ignores."
         },
         {
           "name": "limit",
@@ -2933,7 +2935,7 @@
     {
       "name": "env.term.open",
       "summary": "Open a terminal in an environment, or attach to one again.",
-      "description": "Without term: starts a terminal in the workdir, answering term, shell (argv or null for the login shell) and replay ``. With term: resizes that terminal and answers its kept output as replay. Output goes to each viewing client as `term` {term, data} (<= 64 KiB each, in order) and its end as `term_exit` {term, status}; neither is kept or replayed. At most 1 MiB unacknowledged per client per terminal. Over a secret-admitted session refused unless settings envs.paired_terminals is true. A terminal outlives its viewers.",
+      "description": "Without term: starts a terminal in the workdir, answering term, shell (argv or null for the login shell) and replay ``. With term: resizes that terminal and answers its kept output as replay. Output goes to each viewing client as `term` {term, data} (<= 64 KiB each, in order) and its end as `term_exit` {term, status}; neither is kept or replayed. At most 1 MiB unacknowledged per client per terminal. Over a secret-admitted session refused unless settings envs.paired_terminals is true. A terminal outlives its viewers, with the last 256 KiB of its output, until nobody has looked at it for 600 s or its environment or host closes.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3514,7 +3516,7 @@
     {
       "name": "env.git.diff",
       "summary": "Both sides of one file's change.",
-      "description": "old and new sides (index vs worktree, or with staged HEAD vs index), each null where absent, and binary.",
+      "description": "old and new sides (index vs worktree, or with staged HEAD vs index), each null where absent, and binary. 409 where a partial clone left a side out: nothing is fetched.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -3860,7 +3862,7 @@
     {
       "name": "env.git.discard",
       "summary": "Throw away the worktree's changes to paths.",
-      "description": "Resets the worktree of paths to the index and removes untracked ones; answers {}.",
+      "description": "Resets the worktree of paths to the index and removes untracked ones; answers {}. 409, naming the files and changing nothing, where a partial clone left out what it needs.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4084,7 +4086,7 @@
     {
       "name": "env.git.rewind",
       "summary": "Rewind an environment to a snapshot.",
-      "description": "Restores commit, index and files to the snapshot, removing files neither in it nor ignored, leaving ignored files and every `.hmz/` of the working tree, in whichever directory. Refused while a session working there has a turn open.",
+      "description": "Restores commit, index and files to the snapshot, removing files neither in it nor ignored, leaving ignored files and every `.hmz/` of the working tree, in whichever directory. Refused while a session working there has a turn open; and 409, naming the files and changing nothing, where a partial clone left out what it needs.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -4486,7 +4488,7 @@
     {
       "name": "aichan.list",
       "summary": "Every Ai-chan conversation, newest first.",
-      "description": "conversations, newest first: id, title, scope, workspace, epic, nous, preset, slot, state (running|waiting|folded), created (UTC `YYYY-MM-DDTHH:MM:SSZ`), latest (last thing said, whitespace collapsed, cut at 120) and updated. Starts no host.",
+      "description": "conversations, newest first: id, title, scope, workspace, epic, nous, preset, slot, state (running|waiting|folded), created (UTC `YYYY-MM-DDTHH:MM:SSZ`), latest (last thing said, whitespace collapsed, cut at 120) and updated. Starts no host. -32603, saying why, where what is kept cannot be read (as `aichan.rename` and `aichan.forget`).",
       "paramStructure": "by-name",
       "params": [],
       "result": {
@@ -6488,7 +6490,8 @@
               "string",
               "null"
             ]
-          }
+          },
+          "description": "Where the flow itself runs: an env, as -e spells one after <role>=. Null: chosen for it."
         },
         {
           "name": "params",
@@ -7631,7 +7634,7 @@
     {
       "name": "envdrivers.list",
       "summary": "Every env driver.",
-      "description": "env_drivers (the driver each id is answered by, by id: the nearest of user, flowverse, builtin), shadowed (every driver a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not an env-driver, repeats an id within its place, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name, description, origin: `user` (envdrivers/ of the data directory), `flowverse` (flowverses/<verse>/envdrivers/ of the data directory) or `builtin` (Humanize's own, drivers/<version>/ of the data directory, or packages/hmz-drivers/ of a checkout; a harness driver there is passed over unsaid), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [driver], env_mixins, pool: `accelerated`, `compute` or `none`, here_default, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/envdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there}. Only manifests are read from `.hmz/envdrivers` under workspace (default home). Project sources are skipped with an install command.",
+      "description": "env_drivers (the driver each id is answered by, by id: the nearest of user, flowverse, builtin), shadowed (every driver a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not an env-driver, repeats an id within its place, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name, description, origin: `user` (envdrivers/ of the data directory), `flowverse` (flowverses/<verse>/envdrivers/ of the data directory) or `builtin` (Humanize's own, drivers/<version>/ of the data directory, or packages/hmz-drivers/ of a checkout; a harness driver there is passed over unsaid), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [driver], or `` for one of format 1, env_mixins, pool: `accelerated`, `compute` or `none`, here_default, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/envdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there}. Only manifests are read from `.hmz/envdrivers` under workspace (default home). Project sources are skipped with an install command.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -8117,7 +8120,7 @@
     {
       "name": "harnessdrivers.list",
       "summary": "Every harness driver.",
-      "description": "harness_drivers (the harness driver package each id is answered by, the nearest of user, flowverse, builtin, by id), shadowed (every package a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not a harness-driver, repeats a name within its place or one a nearer driver answers to, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name: the product it drives, description, origin: `user` (harnessdrivers/ of the data directory), `flowverse` (flowverses/<verse>/harnessdrivers/ of the data directory), or `builtin` (Humanize's own, drivers/<version>/ of the data directory, or packages/hmz-drivers/ of a checkout; an env driver there is passed over unsaid), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [driver], aliases: every other name `-a` may call it, agent_mixins: the agent mixins it serves as agent-mixins spells them, reflective: the modes of reflective tool it takes, `cli` and `mcp`, environment: whether its turns work in an environment, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/harnessdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there, loads: whether its object imports and is a harness driver whose profile is called its id and answers its every name, error: why it does not load, or ``}. Listing attempts to load active and shadowed packages, including in install and remove responses. Only manifests are read from `.hmz/harnessdrivers` under workspace (default home). Project sources are skipped with an install command.",
+      "description": "harness_drivers (the harness driver package each id is answered by, the nearest of user, flowverse, builtin, by id), shadowed (every package a nearer place hides), skipped [{at, why}]: every directory or archive in those places whose hmz.toml cannot be read, is not a harness-driver, repeats a name within its place or one a nearer driver answers to, cannot be unpacked, or whose requires-python excludes the daemon's Python. A driver is {id, name: the product it drives, description, origin: `user` (harnessdrivers/ of the data directory), `flowverse` (flowverses/<verse>/harnessdrivers/ of the data directory), or `builtin` (Humanize's own, drivers/<version>/ of the data directory, or packages/hmz-drivers/ of a checkout; an env driver there is passed over unsaid), verse: the flowverse it was installed out of or ``, at: its directory or archive, object: `<module>:<attr>` of [driver], or `` for one of format 1, aliases: every other name `-a` may call it, agent_mixins: the agent mixins it serves as agent-mixins spells them, reflective: the modes of reflective tool it takes, `cli` and `mcp`, environment: whether its turns work in an environment, dependencies: the PEP 508 requirements as written, requires_python or ``, url without credentials or ``, installed: null, or {version, commit, url without credentials, path} as its .installed.json says, site: the directory its dependencies are installed in, `${XDG_CACHE_HOME}/hmz/harnessdrivers/<id>/<digest>/site`, or `` for none, ready: whether site is `` or there, loads: whether its object imports and is a harness driver whose profile is called its id and answers its every name, error: why it does not load, or ``}. Listing attempts to load active and shadowed packages, including in install and remove responses. Only manifests are read from `.hmz/harnessdrivers` under workspace (default home). Project sources are skipped with an install command.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -9716,7 +9719,7 @@
     {
       "name": "machines.drivers",
       "summary": "Every env driver a machine may be written down for.",
-      "description": "env_drivers: every env driver found but local, by id (id, name, description, source, env_mixins, pool, here_default, schema, discovers, addresses, error), each host asked for its Config's JSON Schema; one whose host cannot be started is listed with schema null and error saying why.",
+      "description": "env_drivers: every env driver found but local, by id (id, name, description, source, env_mixins, pool, here_default, schema, discovers, addresses, error), each host asked for its Config's JSON Schema; one whose host cannot be started, or does not answer, is listed with schema null and error saying why.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -10141,7 +10144,7 @@
       "name": "runtimes.drivers",
       "deprecated": true,
       "summary": "Every env driver a runtime may be written down for (deprecated alias for machines.drivers).",
-      "description": "env_drivers: every env driver found but local, by id (id, name, description, source, env_mixins, pool, here_default, schema, discovers, addresses, error), each host asked for its Config's JSON Schema; one whose host cannot be started is listed with schema null and error saying why.",
+      "description": "env_drivers: every env driver found but local, by id (id, name, description, source, env_mixins, pool, here_default, schema, discovers, addresses, error), each host asked for its Config's JSON Schema; one whose host cannot be started, or does not answer, is listed with schema null and error saying why.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -12759,7 +12762,7 @@
             }
           }
         ],
-        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event (spent tokens by kind; cost, US dollars they came to, each model's at its own price, at the price list the agent's epic read as it started, or null where it spent none, not every token of them could be priced, the turn names several models without telling apart what each spent, or the agent does not report every token at the model that served it; money, the cost as a line says it, what was priced followed by `+` where not every token could be, `$?` where the price list is unreadable and `` where nothing could be priced), asked, answered, withdrawn (why away|over), shown, said, unsaid, refused, unheld, dropped (because stopped|ended), shell, printed (text, one line: what a flow printed, or a CLI wrote to its standard error, credentials struck out of the latter), notice, stopping, ended (how, why, error and fields, as Ending states them; mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls (each row as Status states its calls, `since` for `seconds`), waiting (queued items carry id, text, by, client, to; given items carry id, agent, text, by, client), pending, usage (at most 1/s; run, budget, usage, cost_complete, cost_accounted and api_equivalent, as Status states the last five), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
+        "description": "One message of an epic subscription, named by type. Order on attach: welcome {client, name, kind, workspace, slot, pid, protocol, epoch (fresh per host life)}; history records; snapshots; live {seq (of the last record), elided}. History records carry seq (+1 per record over the host's life) and, but printed, run; kept up to 32 MiB per epic, oldest dropped first: started, opened, event (spent tokens by kind; cost, US dollars they came to, each model's at its own price, at the price list the agent's epic read as it started, or null where it spent none, not every token of them could be priced, the turn names several models without telling apart what each spent, or the agent does not report every token at the model that served it; money, the cost as a line says it, what was priced followed by `+` where not every token could be, `$?` where the price list is unreadable and `` where nothing could be priced), asked, answered, withdrawn (why away|over), shown, said, unsaid, refused, unheld, dropped (because stopped|ended), shell, printed (text, one line: what a flow printed, or a CLI wrote to its standard error, credentials struck out of the latter), notice, stopping, ended (once per epic: how, why, error and fields, as Ending states them; mono, result), env_used. Snapshots carry no seq; the latest of each is sent on attach and on each change: clients, claims, away, run, sessions, calls (each row as Status states its calls, `since` for `seconds`), waiting (queued items carry id, text, by, client, to; given items carry id, agent, text, by, client), pending, usage (at most 1/s; run, budget, usage, cost_complete, cost_accounted and api_equivalent, as Status states the last five), board, envs. Also figures (when attached with figures), term and term_exit (only to viewers, never kept), and gone {why: `let go` | `the host was closed` | `too far behind; attach again` | `the host went away` | `out of Ai-chan's scope`}, the last message, ending the subscription. A text over 262144 characters is cut with `... (<n> more characters)`, except schema and context. A question's context blocks have kind markdown|code|diff|table|image|json|chart and at most 16777216 bytes in all."
       },
       "Ending": {
         "type": "object",

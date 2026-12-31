@@ -368,7 +368,6 @@ BOX = MachineRecord("ssh", "box", {"host": "h", "port": 22}, "/srv", ())
 
 
 def test_machines_are_listed_built_and_saved(calls: mock.Mock) -> None:
-    """REQ-SDK-005."""
     machines = Machines()
 
     assert machines.kinds() == ["local", "ssh", "docker"]
@@ -428,7 +427,6 @@ def test_removing_a_machine_says_whether_there_was_one(
 def test_what_a_driver_finds_is_the_daemons(
     calls: mock.Mock, said: dict[str, Any]
 ) -> None:
-    """REQ-SDK-005."""
     machines = Machines()
 
     (found,) = machines.discover("ssh", "/etc/ssh_config")
@@ -449,7 +447,6 @@ def test_what_a_driver_finds_is_the_daemons(
 def test_a_machine_is_checked_as_given_and_never_raises(
     calls: mock.Mock, said: dict[str, Any]
 ) -> None:
-    """REQ-SDK-005."""
     machines = Machines()
 
     checked = machines.check(BOX, seconds=5)

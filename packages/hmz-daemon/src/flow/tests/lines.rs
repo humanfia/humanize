@@ -16,7 +16,7 @@ fn done(value: Value) -> Outcome {
     Outcome::Done(value)
 }
 
-/// REQ-FLOW-014, REQ-FLOW-017: a worker need not hold open the connection it gives a call up on.
+/// REQ-FLOW-014: a worker need not hold open the connection it gives a call up on.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_was_said_by_one_that_has_hung_up_is_heard() {
     let bench = Bench::with(
@@ -55,7 +55,7 @@ async fn what_was_said_by_one_that_has_hung_up_is_heard() {
     assert_eq!(ran.await.unwrap(), done(Value::Null));
 }
 
-/// REQ-FLOW-014, REQ-FLOW-017.
+/// REQ-FLOW-014.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_given_up_is_answered_so_and_its_id_is_no_other_calls() {
     let bench = Bench::with(
@@ -103,7 +103,6 @@ async fn a_call_given_up_is_answered_so_and_its_id_is_no_other_calls() {
     assert_eq!(prompts, ["wait", "goes"]);
 }
 
-/// REQ-FLOW-015.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_is_handed_out_is_answered_once() {
     let bench = Bench::new(json!({}));
@@ -128,7 +127,7 @@ async fn what_is_handed_out_is_answered_once() {
     assert_eq!(ran.await.unwrap(), done(json!([1, 2])));
 }
 
-/// REQ-FLOW-015: one `worker.take` at a time. Not over a socket, where nothing says when the
+/// One `worker.take` at a time. Not over a socket, where nothing says when the
 /// first is under way.
 #[tokio::test]
 async fn a_second_take_is_refused_while_one_waits() {
@@ -156,7 +155,7 @@ async fn a_second_take_is_refused_while_one_waits() {
     );
 }
 
-/// REQ-FLOW-015: with nothing to do it is answered so once its time is up, and not before.
+/// With nothing to do it is answered so once its time is up, and not before.
 #[tokio::test]
 async fn a_take_with_nothing_to_take_is_answered_as_its_time_is_up() {
     let talk = crate::flow::talk::Talk::new();
@@ -174,7 +173,6 @@ async fn a_take_with_nothing_to_take_is_answered_as_its_time_is_up() {
     assert!(began.elapsed() >= Duration::from_millis(990));
 }
 
-/// REQ-FLOW-018, INV-FLOW-006, INV-FLOW-009.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_line_too_long_closes_its_connection_and_a_blob_carries_what_no_line_does() {
     let bench = Bench::new(json!({
@@ -219,7 +217,7 @@ async fn a_line_too_long_closes_its_connection_and_a_blob_carries_what_no_line_d
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-018: a blob not written to its end, or not the bytes it was said to be, is taken by no
+/// A blob not written to its end, or not the bytes it was said to be, is taken by no
 /// call: what names it is refused, and does nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_blob_that_is_not_whole_is_taken_by_no_call() {
@@ -280,7 +278,7 @@ impl crate::flow::talk::Dispatch for Echoes {
     }
 }
 
-/// REQ-FLOW-018: while a worker neither reads nor closes any of as much as is kept for it, a call
+/// While a worker neither reads nor closes any of as much as is kept for it, a call
 /// whose answer may be long is refused as `TooLarge` before anything is done. One that gives
 /// something back is not, nor is one the worker may do nothing else meanwhile.
 #[tokio::test(start_paused = true)]
@@ -314,7 +312,7 @@ async fn a_worker_that_reads_nothing_is_refused_before_anything_is_done() {
     assert_eq!(done[2..], ["call.end", "agent.derive", "agent.run"]);
 }
 
-/// REQ-FLOW-018: one that goes on reading what it was answered has its calls wait for that, not
+/// One that goes on reading what it was answered has its calls wait for that, not
 /// refused.
 #[tokio::test(start_paused = true)]
 async fn a_worker_that_is_still_reading_has_its_calls_wait() {
@@ -341,7 +339,7 @@ async fn a_worker_that_is_still_reading_has_its_calls_wait() {
     assert!(said["result"]["text"]["$blob"].is_object(), "{said}");
 }
 
-/// REQ-FLOW-018: nor is a call refused once there is room, however that came to be.
+/// Nor is a call refused once there is room, however that came to be.
 #[tokio::test(start_paused = true)]
 async fn a_call_waits_for_what_is_given_up_too() {
     use crate::wire::flow::{FlowDescribeParams, WorkerCall};
@@ -361,7 +359,7 @@ async fn a_call_waits_for_what_is_given_up_too() {
     assert!(began.elapsed() < Duration::from_secs(6));
 }
 
-/// REQ-FLOW-015: a `worker.take` whose own id leaves no room for the next call is told so, and the
+/// A `worker.take` whose own id leaves no room for the next call is told so, and the
 /// call is there for the one after it.
 #[tokio::test]
 async fn a_call_there_is_no_room_for_is_not_lost() {
@@ -385,7 +383,7 @@ async fn a_call_there_is_no_room_for_is_not_lost() {
     assert_eq!(said["result"]["calls"].as_array().unwrap().len(), 1);
 }
 
-/// REQ-FLOW-018: what the worker never hears of is not kept: that of a call given up before it was
+/// What the worker never hears of is not kept: that of a call given up before it was
 /// handed out, and of an answer that is too long even so.
 #[tokio::test]
 async fn nothing_is_kept_of_what_is_never_said() {
@@ -419,7 +417,7 @@ async fn nothing_is_kept_of_what_is_never_said() {
     talk.blobs.has_room().unwrap();
 }
 
-/// REQ-FLOW-015, REQ-FLOW-018: as many calls go as one line carries, and one it does not carry
+/// As many calls go as one line carries, and one it does not carry
 /// goes with the next, whatever the size they come to.
 #[tokio::test]
 async fn calls_that_nearly_fill_a_line_are_all_handed_out() {
@@ -448,7 +446,7 @@ async fn calls_that_nearly_fill_a_line_are_all_handed_out() {
     }
 }
 
-/// REQ-FLOW-018: what a blob holds is not searched for others, so a call handed out names its own
+/// What a blob holds is not searched for others, so a call handed out names its own
 /// where they stand, and is whole once those are read.
 #[tokio::test]
 async fn a_long_call_names_its_blobs_where_they_stand() {
@@ -473,7 +471,7 @@ async fn a_long_call_names_its_blobs_where_they_stand() {
     talk.blobs.has_room().unwrap();
 }
 
-/// REQ-FLOW-017: a call is given up once, whoever gives it up again: what a flow does to end
+/// A call is given up once, whoever gives it up again: what a flow does to end
 /// would be given up too.
 #[tokio::test]
 async fn a_call_is_given_up_once() {
@@ -511,7 +509,7 @@ async fn a_call_is_given_up_once() {
     assert_eq!(takes("3").await, json!([]));
 }
 
-/// REQ-FLOW-016: `stop` waits for whatever was handed out.
+/// `stop` waits for whatever was handed out.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_is_told_to_stop_once_it_answered_all_it_was_handed() {
     let talk = crate::flow::talk::Talk::new();
@@ -603,7 +601,7 @@ async fn holds(
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
-    /// INV-FLOW-006: whatever comes, a line answered is at most 65536 bytes, and whole JSON.
+    /// Whatever comes, a line answered is at most 65536 bytes, and whole JSON.
     #[test]
     fn no_line_answered_is_longer_than_one_may_be(
         id in "\\PC{0,64}",
@@ -633,7 +631,7 @@ proptest! {
         });
     }
 
-    /// INV-FLOW-006: nor is one that hands out calls, however much they carry, which come whole and
+    /// Nor is one that hands out calls, however much they carry, which come whole and
     /// in order.
     #[test]
     fn no_line_handed_out_is_longer_than_one_may_be(
@@ -685,7 +683,7 @@ proptest! {
         prop_assert!(came == entries);
     }
 
-    /// INV-FLOW-009: a blob stands for its bytes only where their number and their SHA-256 are
+    /// A blob stands for its bytes only where their number and their SHA-256 are
     /// those it was made with and named by, and a call that names another does nothing.
     #[test]
     fn a_blob_is_used_only_as_the_bytes_it_is_named_for(

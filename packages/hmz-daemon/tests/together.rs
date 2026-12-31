@@ -27,9 +27,9 @@ fn holds(first: u32, only: &str) {
     assert!(ran.status.success(), "{said}\n{why}");
 }
 
-/// REQ-DAEMON-033: whoever looks at a terminal, leaves it and comes back is told all it prints.
+/// Whoever looks at a terminal, leaves it and comes back is told all it prints.
 #[test]
-fn req_daemon_033_terminals_are_told_whole_to_everybody() {
+fn terminals_are_told_whole_to_everybody() {
     holds(1, "screens");
 }
 

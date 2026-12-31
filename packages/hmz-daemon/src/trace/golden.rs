@@ -221,7 +221,7 @@ fn called_by(epic: &std::path::Path) -> Vec<Value> {
     tree(epic).iter().map(said).collect()
 }
 
-/// REQ-DAEMON-038: byte for byte.
+/// Byte for byte.
 #[test]
 fn documents_are_drawn_as_python_drew_them() {
     for (at, case) in cases("traces.jsonl").iter().enumerate() {
@@ -256,7 +256,7 @@ fn documents_are_drawn_as_python_drew_them() {
     }
 }
 
-/// REQ-DAEMON-038: a pid is given out again, and a program is of whichever held its parent's as it
+/// A pid is given out again, and a program is of whichever held its parent's as it
 /// was started.
 #[test]
 fn a_program_hangs_from_who_held_its_parents_pid_then() {
@@ -297,7 +297,7 @@ const COMPACT: Style = Style {
     ..Style::DEFAULT
 };
 
-/// REQ-DAEMON-038: an epic of many sessions is one document a client can hold, and need not wait
+/// An epic of many sessions is one document a client can hold, and need not wait
 /// for.
 #[test]
 fn fifty_thousand_spans_are_laid_out_quickly_and_compactly() {

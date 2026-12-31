@@ -23,7 +23,6 @@ fn calls(
     tokio::spawn(async move { session.call(method, params).await })
 }
 
-// REQ-COGANCHOR-001
 #[tokio::test]
 async fn a_session_says_what_it_is_and_what_it_speaks() {
     let far = Scripted::new();
@@ -43,7 +42,7 @@ async fn a_session_says_what_it_is_and_what_it_speaks() {
     assert_eq!(wire.next().await, None);
 }
 
-// REQ-COGANCHOR-001, REQ-DAEMON-014: a controller admits the minor versions up to its own. One of
+// A controller admits the minor versions up to its own. One of
 // 2.7.0, which an older Humanize left running, is used as it is. One before it is not: that cannot
 // start the flow of an epic here, or does not say that all a worker started is gone.
 #[tokio::test]
@@ -189,7 +188,6 @@ async fn what_is_told_early_is_followed_from_its_first() {
 
 // Another controller counts its names from the start again: what an older one named is refused,
 // and never taken for what the newer one named the same.
-// REQ-COGANCHOR-012
 #[tokio::test]
 async fn a_handle_ends_with_its_connection() {
     let far = Scripted::new();
@@ -265,7 +263,7 @@ impl Answers for Echoes {
     }
 }
 
-// REQ-COGANCHOR-013, INV-COGANCHOR-005
+// INV-COGANCHOR-005
 #[tokio::test]
 async fn a_line_sent_back_is_answered_by_whoever_opened_its_handle() {
     let far = Scripted::new();
@@ -463,7 +461,7 @@ async fn settings_that_cannot_be_read_keep_none_from_starting() {
     assert!(!why.message.contains(settings.to_str().unwrap()), "{why}");
 }
 
-// REQ-COGANCHOR-001: what is told on standard input, and which options go before the mode.
+// What is told on standard input, and which options go before the mode.
 #[tokio::test]
 async fn one_is_started_as_the_settings_say() {
     let home = Home::new();

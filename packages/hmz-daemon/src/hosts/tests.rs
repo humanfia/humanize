@@ -512,11 +512,11 @@ fn req_daemon_025_a_record_replaced_as_it_is_listed_is_found() {
     assert_eq!(starting::records(whole.map(|one| one.path())), found);
 }
 
-/// REQ-DAEMON-049, schemas/runner-record.schema.json: the record of a dead runner says that its
+/// schemas/runner-record.schema.json: the record of a dead runner says that its
 /// group was killed for as long as its runs are not settled, and nothing is sent to the group of
 /// one that says so, whose runs are settled all the same.
 #[tokio::test]
-async fn req_daemon_049_the_group_of_a_dead_runner_is_killed_once() {
+async fn the_group_of_a_dead_runner_is_killed_once() {
     let schema = include_str!("../../../../protocol/daemon/schemas/runner-record.schema.json");
     let schema = serde_json::from_str(schema).unwrap();
     let daemon = Daemon::new();
@@ -878,9 +878,9 @@ async fn req_daemon_025_a_conversation_that_cannot_begin() {
     assert_eq!(asked.recv().await.unwrap().0, "close");
 }
 
-/// REQ-DAEMON-019: what an epic-scoped Ai-chan follows ends once another epic than hers starts.
+/// What an epic-scoped Ai-chan follows ends once another epic than hers starts.
 #[tokio::test]
-async fn req_daemon_019_another_epic_ends_a_scoped_subscription() {
+async fn another_epic_ends_a_scoped_subscription() {
     let daemon = Daemon::new();
     let (_runner, _asked) = daemon.dials("", "9999.0");
     let hosted = daemon.hosts().get("/work", "").unwrap();
@@ -915,10 +915,10 @@ async fn req_daemon_019_another_epic_ends_a_scoped_subscription() {
     assert!(told.try_recv().is_err());
 }
 
-/// REQ-DAEMON-019: a start is let go of with the subscription that reserved it, but not while it
+/// A start is let go of with the subscription that reserved it, but not while it
 /// is handed to its host.
 #[tokio::test]
-async fn req_daemon_019_a_reservation_goes_with_its_subscription() {
+async fn a_reservation_goes_with_its_subscription() {
     let daemon = Daemon::new();
     let hosts = daemon.hosts();
     let (_runner, _asked) = daemon.dials("", "9999.0");
@@ -946,10 +946,10 @@ async fn req_daemon_019_a_reservation_goes_with_its_subscription() {
     assert_eq!(why.message, "This frontend has gone.");
 }
 
-/// REQ-DAEMON-019: a name reserved again, once a start of it was refused, is not let go of with
+/// A name reserved again, once a start of it was refused, is not let go of with
 /// whoever reserved it first.
 #[tokio::test]
-async fn req_daemon_019_a_reservation_is_its_own_subscriptions() {
+async fn a_reservation_is_its_own_subscriptions() {
     let daemon = Daemon::new();
     let hosts = daemon.hosts();
     let (_runner, _asked) = daemon.dials("", "9999.0");
@@ -985,10 +985,10 @@ async fn waits(mut until: impl FnMut() -> bool) {
     within.await.expect("it never came to be");
 }
 
-/// REQ-DAEMON-019: one whose host goes, or lets it go, while its start is still being reserved is
+/// One whose host goes, or lets it go, while its start is still being reserved is
 /// refused, and never hears of a subscription it was not answered with.
 #[tokio::test]
-async fn req_daemon_019_one_that_ends_as_it_attaches_is_refused() {
+async fn one_that_ends_as_it_attaches_is_refused() {
     ends_as_it_attaches(false).await;
     ends_as_it_attaches(true).await;
 }
@@ -1046,9 +1046,9 @@ async fn ends_as_it_attaches(let_go: bool) {
     assert!(!hosts.attempted("/work", "attempt-1"));
 }
 
-/// REQ-DAEMON-019: what ends a subscription before its `sub` is answered is told after it, last.
+/// What ends a subscription before its `sub` is answered is told after it, last.
 #[tokio::test]
-async fn req_daemon_019_an_end_waits_for_the_answer() {
+async fn an_end_waits_for_the_answer() {
     let daemon = Daemon::new();
     let (_runner, _asked) = daemon.dials("", "9999.0");
     let hosted = daemon.hosts().get("/work", "").unwrap();
@@ -1073,10 +1073,10 @@ async fn req_daemon_019_an_end_waits_for_the_answer() {
     assert!(told.try_recv().is_err());
 }
 
-/// REQ-DAEMON-019: a host that lets a frontend go before its `sub` is answered has ended it, and
+/// A host that lets a frontend go before its `sub` is answered has ended it, and
 /// its link closing after ends it no second time.
 #[tokio::test]
-async fn req_daemon_019_a_host_ends_one_not_answered_yet_once() {
+async fn a_host_ends_one_not_answered_yet_once() {
     let gone = |why: &str| json!({"type": "gone", "why": why});
     for host_first in [true, false] {
         let daemon = Daemon::new();
@@ -1664,10 +1664,10 @@ async fn req_daemon_025_a_host_that_refuses_and_one_whose_link_closed() {
     assert!(lock(&hosted.subs).is_empty());
 }
 
-/// REQ-DAEMON-019: the frontend a host holds for a subscription is let go of once that ends, its
+/// The frontend a host holds for a subscription is let go of once that ends, its
 /// session closes, or it had ended by the time the host held one.
 #[tokio::test]
-async fn req_daemon_019_a_frontend_is_let_go_with_its_subscription() {
+async fn a_frontend_is_let_go_with_its_subscription() {
     let daemon = Daemon::new();
     let (asks, mut asked) = mpsc::unbounded_channel();
     let (_runner, hosted) = daemon.serves("/work", Arc::new(Asks(asks)));
@@ -1908,10 +1908,10 @@ async fn req_daemon_034_a_runner_not_heard_of_may_be_working() {
     assert_eq!(rewinding.unwrap().working.as_array().unwrap().len(), 1);
 }
 
-/// REQ-DAEMON-019: a client that went, and a host that did, are let go of whole; and what a host
+/// A client that went, and a host that did, are let go of whole; and what a host
 /// still says to a client that went reaches no other, though its session took the place of that one.
 #[tokio::test]
-async fn req_daemon_019_who_went_is_let_go_of_and_is_mistaken_for_nobody() {
+async fn who_went_is_let_go_of_and_is_mistaken_for_nobody() {
     let daemon = Daemon::new();
     let (runner, mut asked) = daemon.dials("", "9999.0");
     let hosted = Arc::downgrade(&daemon.hosts().get("/work", "").unwrap());

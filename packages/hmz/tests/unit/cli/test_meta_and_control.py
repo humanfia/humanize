@@ -602,7 +602,7 @@ def _program(home: Any) -> Any:
 def test_the_daemon_hmz_starts_runs_drivers_on_the_python_hmz_runs_on(
     tmp_path: Any, named: str, without: str
 ) -> None:
-    """REQ-CLI-011: there is no `python3` beside `hmz-daemon` in its programs directory."""
+    """There is no `python3` beside `hmz-daemon` in its programs directory."""
     python = tmp_path / "bin" / "python3"
     python.parent.mkdir()
     python.symlink_to(sys.executable)

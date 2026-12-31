@@ -16,11 +16,11 @@ use chatting::aichan::{epic, hers, made, no};
 use chatting::{Chat, Home, eventually};
 use common::played::{Answers, Played, hello, idle};
 
-/// REQ-DAEMON-001: her harness is held by bubblewrap whatever the settings choose, to her scope at
+/// Her harness is held by bubblewrap whatever the settings choose, to her scope at
 /// her preset and never to the machine directory, and she is told both, and that what she observes
 /// is data.
 #[test]
-fn req_daemon_001_her_harness_is_held_to_her_scope_and_she_is_told_it() {
+fn her_harness_is_held_to_her_scope_and_she_is_told_it() {
     let home = Home::set("[chat]\ntitles = false\n[sandbox]\nbackend = \"auto\"\n");
     let mine = home.workspace();
     home.had(&["echo one"]);
@@ -89,10 +89,10 @@ fn req_daemon_001_her_harness_is_held_to_her_scope_and_she_is_told_it() {
     }
 }
 
-/// REQ-DAEMON-001: with the scope of an epic, a call over a subscription is let through where its
+/// With the scope of an epic, a call over a subscription is let through where its
 /// host holds that epic, and refused once it holds another.
 #[test]
-fn req_daemon_001_an_epic_is_said_to_where_its_host_holds_it() {
+fn an_epic_is_said_to_where_its_host_holds_it() {
     let home = Home::new();
     let mine = home.workspace();
     epic(&home, &mine, "old");
@@ -126,10 +126,10 @@ fn req_daemon_001_an_epic_is_said_to_where_its_host_holds_it() {
     assert_eq!(runner.every("ask").len(), 1);
 }
 
-/// REQ-DAEMON-001 REQ-DAEMON-039: with the scope of one chat, the notices and the runs she is
+/// With the scope of one chat, the notices and the runs she is
 /// listed are of the host that holds it.
 #[test]
-fn req_daemon_001_notices_and_runs_are_cut_to_her_epic() {
+fn notices_and_runs_are_cut_to_her_epic() {
     let home = Home::new();
     home.client().does("notices.list", json!({}));
     // What stood as it was first looked at is no news: the look comes before the chats.

@@ -1248,7 +1248,7 @@ def test_a_word_put_in_before_the_turn_is_open_is_the_next_one_s(
     tmp_path: Path,
     asked: str,
 ) -> None:
-    """REQ-HRNDRV-015: nothing of it is sent, and it can be put in once the turn is open."""
+    """Nothing of it is sent, and it can be put in once the turn is open."""
     del server
     session = made().new(tmp_path)
     early: list[str] = []
@@ -1275,7 +1275,7 @@ def test_a_word_put_in_while_a_conversation_is_compacted_is_refused(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """REQ-HRNDRV-015: not as one that comes too early, which would be put in again."""
+    """Not as one that comes too early, which would be put in again."""
     del server
     session = made().new(tmp_path)
     _turn(session, "hi")

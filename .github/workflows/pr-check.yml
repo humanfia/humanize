@@ -254,6 +254,7 @@ jobs:
               - "**/{pyproject,pytest,.pytest}.toml"
               - "**/{pytest,.pytest,tox}.ini"
               - "**/setup.cfg"
+              - .agents/skills/protocol-coding/scripts/protocol_validate.py
               - protocol/*/behavior.md
               - protocol/cli/**
               - protocol/daemon/schemas/settings.schema.json

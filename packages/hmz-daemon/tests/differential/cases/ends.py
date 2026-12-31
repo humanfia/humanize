@@ -191,7 +191,7 @@ def at_a_price(on: Side) -> None:
 
 def instead(at: str, was: object, now: object) -> dict[str, Meant]:
     """That what is told there is that one thing, where Python tells this other one."""
-    why = "REQ-DAEMON-044: a turn is cancelled as it reports what cannot be priced"
+    why = "a turn is cancelled as it reports what cannot be priced"
     return {rf"/told/0/records/{at}": (why, lambda mine: now if mine == was else None)}
 
 

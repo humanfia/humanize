@@ -89,7 +89,7 @@ def _saved(home: Path, key: str) -> None:
 def test_a_saved_key_is_sent_to_the_address_of_the_dsh_home_env_file(
     endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-033 (The user's own file)."""
+    """The user's own file."""
     monkeypatch.delenv("DEEPSEEK_BASE_URL")
     monkeypatch.delenv("DEEPSEEK_API_KEY")
     _saved(tmp_path / "dsh", "sk-saved")
@@ -103,7 +103,7 @@ def test_a_saved_key_is_sent_to_the_address_of_the_dsh_home_env_file(
 def test_a_saved_key_is_never_sent_to_an_address_of_a_project_env_file(
     endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-033 (A project that names an address).
+    """A project that names an address.
 
     Nor by the runtime, which reads the `.env` where it is started itself.
     """
@@ -142,7 +142,7 @@ print(sys.modules["litellm"].__file__)
 def test_a_litellm_turn_before_it_changes_nothing_of_where_a_saved_key_is_sent(
     endpoint: Endpoint, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-033 (A project that names an address).
+    """A project that names an address.
 
     Nor where the packages of this Python are within the project itself.
     """

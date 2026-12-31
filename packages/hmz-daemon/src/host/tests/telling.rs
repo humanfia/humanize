@@ -17,7 +17,7 @@ fn members_of(said: &Value, names: &[&str]) -> Value {
         .into()
 }
 
-/// REQ-DAEMON-019: what a run came to spend is told ahead of its end, however soon that is, and the
+/// What a run came to spend is told ahead of its end, however soon that is, and the
 /// status says which run ended last, of which flow and with what to do.
 #[tokio::test(start_paused = true)]
 async fn what_a_run_spent_is_told_before_it_is_over() {
@@ -51,7 +51,7 @@ async fn what_a_run_spent_is_told_before_it_is_over() {
     );
 }
 
-/// REQ-DAEMON-019, REQ-DAEMON-027: who stopped a run is told, an end somebody asked for is kept
+/// Who stopped a run is told, an end somebody asked for is kept
 /// for nobody, and a frontend attached keeps a host with nothing going.
 #[tokio::test(start_paused = true)]
 async fn a_run_that_was_stopped_leaves_its_host_idle() {
@@ -74,7 +74,7 @@ async fn a_run_that_was_stopped_leaves_its_host_idle() {
     assert!(held.host.is_idle());
 }
 
-/// REQ-DAEMON-025, REQ-DAEMON-028: an end the daemon had no time to pass on before it went is kept
+/// REQ-DAEMON-025: an end the daemon had no time to pass on before it went is kept
 /// for whoever comes first by the next, who is told of it as of all it missed. If that daemon goes
 /// as soon, it is kept again.
 #[tokio::test(start_paused = true)]
@@ -107,7 +107,7 @@ async fn an_end_the_daemon_took_with_it_is_kept() {
     assert!(held.host.is_idle());
 }
 
-/// REQ-DAEMON-019: an end that was told, or that nobody is to be told of, keeps no host for
+/// An end that was told, or that nobody is to be told of, keeps no host for
 /// anybody as its daemon goes.
 #[tokio::test(start_paused = true)]
 async fn an_end_that_was_told_keeps_no_host() {
@@ -138,7 +138,7 @@ async fn an_end_that_was_told_keeps_no_host() {
     }
 }
 
-/// REQ-DAEMON-019: a text too long to carry is cut at the limit, and what more there was is counted
+/// A text too long to carry is cut at the limit, and what more there was is counted
 /// in characters, whatever each takes to write.
 #[tokio::test(start_paused = true)]
 async fn what_is_too_long_to_carry_is_cut_and_counted() {
@@ -183,10 +183,10 @@ fn printed(told: &Told_) -> Vec<Value> {
     lines.map(|one| one["text"].clone()).collect()
 }
 
-/// REQ-DAEMON-054: a CLI that outlives its epic is heard of until another starts, and not as of
+/// A CLI that outlives its epic is heard of until another starts, and not as of
 /// that one.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_054_no_line_of_an_epic_is_told_of_the_next() {
+async fn no_line_of_an_epic_is_told_of_the_next() {
     let (one, two) = (flow("attempt-1", true), flow("attempt-2", true));
     let held = held("", [one.clone(), two.clone()]);
     let (client, told) = held.attach(None);
@@ -207,9 +207,9 @@ async fn req_daemon_054_no_line_of_an_epic_is_told_of_the_next() {
     assert_eq!(printed(&told), ["starting", "killed", "its own"]);
 }
 
-/// REQ-DAEMON-054: nor where the next starts while the one stopped has not ended yet.
+/// Nor where the next starts while the one stopped has not ended yet.
 #[tokio::test(start_paused = true)]
-async fn req_daemon_054_no_line_of_an_epic_still_stopping_is_told_of_the_next() {
+async fn no_line_of_an_epic_still_stopping_is_told_of_the_next() {
     let (one, two) = (flow("attempt-1", false), flow("attempt-2", true));
     let held = held("", [one.clone(), two.clone()]);
     let (client, told) = held.attach(None);
@@ -229,7 +229,7 @@ async fn req_daemon_054_no_line_of_an_epic_still_stopping_is_told_of_the_next() 
     assert_eq!(printed(&later), ["its own"]);
 }
 
-/// REQ-DAEMON-019: the status says how long each call has been going, in seconds to three places.
+/// The status says how long each call has been going, in seconds to three places.
 #[tokio::test(start_paused = true)]
 async fn each_call_says_how_long_it_has_been_going() {
     let one = flow("attempt-1", true);
@@ -252,7 +252,7 @@ async fn each_call_says_how_long_it_has_been_going() {
     }
 }
 
-/// REQ-DAEMON-019: a frontend that gives no name goes by whose it is and its kind, and each other
+/// A frontend that gives no name goes by whose it is and its kind, and each other
 /// of a name by a number too, one given up being free again.
 #[tokio::test(start_paused = true)]
 async fn the_same_name_twice_is_told_apart() {

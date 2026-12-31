@@ -42,10 +42,10 @@ fn bench(root: &'static str, steps: &[Step], found: &str) -> Bench {
     bench
 }
 
-/// REQ-HRNDRV-027, REQ-HRNDRV-028: a conversation that is not at its place any more is refused each
+/// A conversation that is not at its place any more is refused each
 /// time, as its driver says it.
 #[tokio::test]
-async fn req_hrndrv_028_a_conversation_that_is_not_at_its_place_is_refused() {
+async fn a_conversation_that_is_not_at_its_place_is_refused() {
     let bench = Bench::new();
     bench.installs("plain", |said| said);
     loses(&bench, "sole");
@@ -68,10 +68,10 @@ async fn req_hrndrv_028_a_conversation_that_is_not_at_its_place_is_refused() {
     assert_eq!(bench.prompts("plain").len(), 3);
 }
 
-/// REQ-HRNDRV-028: one its CLI says that it does not have, which on another machine it alone can say,
+/// One its CLI says that it does not have, which on another machine it alone can say,
 /// is lost as well, and the turn was sent to nobody.
 #[tokio::test]
-async fn req_hrndrv_028_a_conversation_its_cli_does_not_have_is_lost() {
+async fn a_conversation_its_cli_does_not_have_is_lost() {
     let bench = Bench::new();
     bench.installs("plain", |said| said);
     loses(&bench, "missing");
@@ -100,10 +100,10 @@ async fn req_hrndrv_028_a_conversation_its_cli_does_not_have_is_lost() {
     assert_eq!(bench.record.sessions().len(), written);
 }
 
-/// REQ-DAEMON-043, REQ-HRNDRV-027: a turn that is tried again fails with what its last attempt did,
+/// A turn that is tried again fails with what its last attempt did,
 /// and not with the refusal of its conversation, which is asked for once.
 #[tokio::test]
-async fn req_daemon_043_a_turn_lost_with_its_process_says_that_it_was() {
+async fn a_turn_lost_with_its_process_says_that_it_was() {
     for found in FOUND {
         let bench = bench(PLAIN, &vec![take(PLAIN); 4], found);
         let agent = bench.agent(PLAIN).await;
@@ -119,10 +119,10 @@ async fn req_daemon_043_a_turn_lost_with_its_process_says_that_it_was() {
     }
 }
 
-/// REQ-DAEMON-043: a turn an agent had fails with what that failed with where its conversation is
+/// A turn an agent had fails with what that failed with where its conversation is
 /// then found open elsewhere, which is not lost; and it is told apart from one that nobody had.
 #[tokio::test]
-async fn req_daemon_043_a_turn_says_whether_an_agent_had_it() {
+async fn a_turn_says_whether_an_agent_had_it() {
     for (attempts, prompt, kind, asked) in [
         (2, "die", "HarnessDropped", true),
         (1, "echo b", "SessionError", false),
@@ -161,9 +161,9 @@ async fn req_daemon_043_a_turn_says_whether_an_agent_had_it() {
     assert_eq!((&*failed.message, failed.asked), ("It is odd.", true));
 }
 
-/// REQ-HRNDRV-027: every call a process leaves unanswered as it ends fails, whoever made it.
+/// Every call a process leaves unanswered as it ends fails, whoever made it.
 #[tokio::test]
-async fn req_hrndrv_027_every_turn_of_a_process_that_ends_fails() {
+async fn every_turn_of_a_process_that_ends_fails() {
     let bench = Bench::new();
     bench.serving("plain", "[]");
     let agent = bench.agent("plain/m").await;
@@ -191,10 +191,10 @@ async fn req_hrndrv_027_every_turn_of_a_process_that_ends_fails() {
     }
 }
 
-/// REQ-DAEMON-043: a turn whose conversation is lost goes on at the next route, and the next turn
+/// A turn whose conversation is lost goes on at the next route, and the next turn
 /// begins anew where its nous does, which is said.
 #[tokio::test]
-async fn req_daemon_043_a_turn_goes_on_where_its_conversation_is_lost() {
+async fn a_turn_goes_on_where_its_conversation_is_lost() {
     let there = "other/n:low";
     // Whichever it is told by, the route begins anew once.
     for (found, carries) in [
@@ -234,11 +234,11 @@ async fn req_daemon_043_a_turn_goes_on_where_its_conversation_is_lost() {
     }
 }
 
-/// REQ-HRNDRV-028, REQ-DAEMON-043: a conversation is lost with its process where the harness says of
+/// A conversation is lost with its process where the harness says of
 /// itself that it goes on with none, whatever it refuses it as: the turn goes on at the next route,
 /// and a route the turns come back to begins anew.
 #[tokio::test]
-async fn req_daemon_043_a_harness_that_goes_on_with_none_begins_anew() {
+async fn a_harness_that_goes_on_with_none_begins_anew() {
     let steps = [take(PLAIN), take(PLAIN), take("other/n:low")];
     let bench = bench(PLAIN, &steps, "profile.json");
     for id in ["plain", "other"] {
@@ -276,10 +276,10 @@ async fn req_daemon_043_a_harness_that_goes_on_with_none_begins_anew() {
     assert_ne!(session.id(), there);
 }
 
-/// REQ-DAEMON-043: a route that begins anew within a turn is the one the turn is at already, which
+/// A route that begins anew within a turn is the one the turn is at already, which
 /// is said to go on there once, as it comes to it.
 #[tokio::test]
-async fn req_daemon_043_a_route_begun_anew_is_come_to_once() {
+async fn a_route_begun_anew_is_come_to_once() {
     let steps = [take("double/m:high"), take(PLAIN), wait(0), take(PLAIN)];
     let bench = bench("double/m:high", &steps, "missing");
     let agent = bench.agent("double/m:high").await;
@@ -319,10 +319,10 @@ async fn req_daemon_043_a_route_begun_anew_is_come_to_once() {
     assert!(anew.ends_with("; beginning anew there"), "{anew}");
 }
 
-/// REQ-DAEMON-043, REQ-DAEMON-032: one lost between turns fails the next, wherever it was had, and
+/// One lost between turns fails the next, wherever it was had, and
 /// no other route answers it with nothing of what was said.
 #[tokio::test]
-async fn req_daemon_043_a_turn_with_nothing_tried_fails_where_its_conversation_is_lost() {
+async fn a_turn_with_nothing_tried_fails_where_its_conversation_is_lost() {
     let there = "other/n:low";
     for root in [
         &[take(PLAIN), take(there)][..],
@@ -351,10 +351,10 @@ async fn req_daemon_043_a_turn_with_nothing_tried_fails_where_its_conversation_i
     }
 }
 
-/// REQ-HRNDRV-017, REQ-DAEMON-043: a fork of a conversation its CLI does not have fails, and no
+/// A fork of a conversation its CLI does not have fails, and no
 /// other route answers it with nothing of what was said.
 #[tokio::test]
-async fn req_hrndrv_017_a_fork_of_a_lost_conversation_fails() {
+async fn a_fork_of_a_lost_conversation_fails() {
     let bench = bench(PLAIN, &[take(PLAIN), take("other/n:low")], "missing");
     let agent = bench.agent(PLAIN).await;
     let session = agent.open(bench.opening()).await.unwrap();
@@ -378,10 +378,10 @@ async fn req_hrndrv_017_a_fork_of_a_lost_conversation_fails() {
     assert_eq!(bench.prompts("other"), Vec::<String>::new());
 }
 
-/// REQ-HRNDRV-011, REQ-DAEMON-043: words that cut a turn off while a route begins anew go to the
+/// Words that cut a turn off while a route begins anew go to the
 /// agent with what the turn was to go on with there, which none has had.
 #[tokio::test]
-async fn req_hrndrv_011_a_prompt_nobody_had_goes_on_with_the_words() {
+async fn a_prompt_nobody_had_goes_on_with_the_words() {
     let bench = bench(PLAIN, &[take(PLAIN), take("other/n:low")], "missing");
     // From when the conversation is found to be lost on, until it is let to.
     let held = bench.package("plain").join("held");

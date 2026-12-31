@@ -47,7 +47,6 @@ pub fn afar(bench: &mut Bench) -> PathBuf {
     there
 }
 
-/// REQ-DAEMON-017, INV-DAEMON-006, REQ-FLOW-009.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_on_another_machine_runs_as_one_here_does() {
     let mine = env("mine", &["ShellEnvMixin"], json!({"local": true}));
@@ -121,7 +120,7 @@ async fn a_worker_on_another_machine_runs_as_one_here_does() {
             named.len() >= 16 && named.bytes().all(|one| one.is_ascii_hexdigit()),
             "{python}"
         );
-        // INV-DAEMON-006: nothing it is started with says where a daemon answers.
+        // Nothing it is started with says where a daemon answers.
         let told = started.to_string();
         for never in ["HMZ_DAEMON", "DAEMON_SOCK", "daemon.sock", "ingress.sock"] {
             assert!(!told.contains(never), "{never}: {told}");
@@ -150,7 +149,7 @@ async fn a_worker_on_another_machine_runs_as_one_here_does() {
     assert!(asked.lines().nth(1).unwrap().ends_with(&package));
 }
 
-/// REQ-DAEMON-014: nor is what a worker there prints as it loads its flow told again, which may come
+/// Nor is what a worker there prints as it loads its flow told again, which may come
 /// after the answer it gave then. Whatever the flow prints from its call on is told, though it be
 /// what was printed as it was loaded here and was not there.
 #[tokio::test(flavor = "multi_thread")]
@@ -207,7 +206,7 @@ async fn what_a_worker_there_prints_as_it_loads_its_flow_is_not_told_again() {
     );
 }
 
-/// REQ-DAEMON-017: two flows whose files are the same are two directories there.
+/// Two flows whose files are the same are two directories there.
 #[tokio::test(flavor = "multi_thread")]
 async fn flows_of_the_same_files_are_told_apart_by_name() {
     let mut bench = Bench::new(json!({}));
@@ -232,7 +231,7 @@ async fn flows_of_the_same_files_are_told_apart_by_name() {
     assert_eq!(put[0], put[2]);
 }
 
-/// REQ-DAEMON-017: a flow is put on a machine whichever option its `base64` decodes by: BusyBox's
+/// A flow is put on a machine whichever option its `base64` decodes by: BusyBox's
 /// knows `-d` alone, an older Mac's not that one, which may be another there.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_flow_is_put_on_a_machine_however_it_decodes() {
@@ -265,7 +264,7 @@ async fn a_flow_is_put_on_a_machine_however_it_decodes() {
     }
 }
 
-/// REQ-DAEMON-017: a link of a flow leads there where it does here, though what it leads to reads
+/// A link of a flow leads there where it does here, though what it leads to reads
 /// as an option of the program that makes it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_link_is_put_there_whatever_it_leads_to() {
@@ -287,7 +286,7 @@ async fn a_link_is_put_there_whatever_it_leads_to() {
     assert!(names(&put.join("tt")).is_empty());
 }
 
-/// REQ-DAEMON-014, REQ-DAEMON-017: a stop does not wait for what takes minutes there.
+/// A stop does not wait for what takes minutes there.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_cuts_short_what_is_put_there() {
     let mut bench = Bench::new(json!({}));
@@ -312,7 +311,7 @@ async fn a_stop_cuts_short_what_is_put_there() {
     assert_eq!(names(&there.join(".cache/hmz/flow-workers")), ["flows"]);
 }
 
-/// REQ-DAEMON-014: nor for a machine that answers nothing any more to have what was half made there
+/// Nor for a machine that answers nothing any more to have what was half made there
 /// taken away, which it is a day after.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_waits_for_no_machine_that_stalls() {
@@ -346,7 +345,7 @@ fn names(at: &Path) -> Vec<String> {
     names
 }
 
-/// REQ-DAEMON-017: a copy nobody waits for any more leaves nothing there, as where a worker gives
+/// A copy nobody waits for any more leaves nothing there, as where a worker gives
 /// up what it asked for; and what a copy left whose process was killed is gone a day after.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_copy_given_up_leaves_nothing_there() {
@@ -415,7 +414,7 @@ async fn a_copy_given_up_leaves_nothing_there() {
     assert_eq!(names(above), [".d.new", "flows", "kept"]);
 }
 
-/// REQ-DAEMON-014: a machine that answers nothing any more holds no epic up.
+/// A machine that answers nothing any more holds no epic up.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_whose_machine_hangs_is_given_up() {
     let mut bench = Bench::new(json!({}));
@@ -449,7 +448,6 @@ pip) ;;
 esac
 "#;
 
-/// REQ-DAEMON-017.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_without_uv_makes_it_with_its_python() {
     let mut bench = Bench::new(json!({}));
@@ -493,7 +491,7 @@ async fn two_workers_at_once_make_one_python_there() {
     assert_eq!(under.count(), 1);
 }
 
-/// REQ-DAEMON-017 (A flow with dependencies), REQ-DAEMON-095: what a flow depends on is installed
+/// What a flow depends on is installed
 /// in an environment of its own, by what is told no sign-in that answers any question; half of one
 /// is none; and why there is none names it, without what signs in to it.
 #[tokio::test(flavor = "multi_thread")]
@@ -596,7 +594,7 @@ async fn what_a_flow_depends_on_is_installed_there() {
     assert_eq!(left(), was);
 }
 
-/// REQ-DAEMON-017: what keeps a worker from starting there, said as it is.
+/// What keeps a worker from starting there, said as it is.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_no_worker_starts_on_refuses_the_epic() {
     let mut bench = Bench::new(json!({}));
@@ -643,7 +641,7 @@ async fn a_machine_no_worker_starts_on_refuses_the_epic() {
     assert!(lock(&bench.kept.made).is_empty());
 }
 
-/// REQ-DAEMON-014: one that does not go is stopped there 20 s after, and one whose machine is
+/// One that does not go is stopped there 20 s after, and one whose machine is
 /// lost fails its epic.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_there_is_stopped_or_lost() {

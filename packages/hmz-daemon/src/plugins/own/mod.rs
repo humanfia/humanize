@@ -1,6 +1,5 @@
 //! Humanize's own drivers, and what hosts every driver of format 0 with them: a tree of the
-//! repository at the tag of this release, or that of the checkout this was built in (REQ-DAEMON-085,
-//! REQ-DAEMON-089).
+//! repository at the tag of this release, or that of the checkout this was built in.
 //!
 //! What each of them is, is known of every release from its build on: only what runs one, or its
 //! host, waits for them to be there.
@@ -85,7 +84,7 @@ pub fn at(places: &Places) -> PathBuf {
 }
 
 /// The drivers of the checkout its program lies in the `target/` of, or else of the one it was built
-/// in (REQ-DAEMON-089).
+/// in.
 fn checkout() -> PathBuf {
     let program = std::env::current_exe().and_then(|one| one.canonicalize());
     program

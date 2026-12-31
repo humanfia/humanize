@@ -194,7 +194,7 @@ impl Drop for Session {
     }
 }
 
-/// REQ-DAEMON-014: the worker of an epic here is started by the controller, with the environment of
+/// The worker of an epic here is started by the controller, with the environment of
 /// whoever starts it but for how that itself calls back.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_worker_of_an_epic_here_is_started_by_the_controller() {
@@ -211,7 +211,7 @@ async fn the_worker_of_an_epic_here_is_started_by_the_controller() {
     assert!(one["env"].get("HMZ_FLOW_CALLBACK").is_none());
 }
 
-/// REQ-DAEMON-014: what one that is stopped printed last is told where it had an end alone, which is
+/// What one that is stopped printed last is told where it had an end alone, which is
 /// what is cut off of a line whoever starts it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_here_that_is_stopped_is_cut_off_in_a_line_that_had_no_end() {

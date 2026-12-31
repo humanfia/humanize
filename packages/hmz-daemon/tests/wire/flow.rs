@@ -1,5 +1,4 @@
 //! The types of the flow worker wire against `protocol/flow/openrpc.json` and `asyncapi.yaml`:
-//! INV-FLOW-007, INV-FLOW-008, REQ-FLOW-019.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -1342,7 +1341,6 @@ fn a_connection_begins_with_its_token() {
     }
 }
 
-/// INV-FLOW-008
 #[test]
 fn every_kind_has_its_code() {
     let codes = DOCUMENT["x-codes"].as_object().unwrap();
@@ -1361,7 +1359,6 @@ fn every_kind_has_its_code() {
     "Oops".parse::<ErrorKind>().unwrap_err();
 }
 
-/// REQ-FLOW-019
 #[test]
 fn an_error_keeps_the_members_of_its_class() {
     let data = ErrorData {
@@ -1374,7 +1371,7 @@ fn an_error_keeps_the_members_of_its_class() {
         json!({"code": 409, "message": "spent", "data": {"kind": "CostExceeded", "own": true}})
     );
     assert_eq!(ErrorData::try_from(&fault).unwrap(), data);
-    // REQ-FLOW-034: and what a refusal a flow ended by was raised from, told from there being none.
+    // And what a refusal a flow ended by was raised from, told from there being none.
     for refused in ["", "HarnessThrottled"] {
         let said = json!({"kind": "Raised", "refused": refused});
         let read: ErrorData = serde_json::from_value(said.clone()).unwrap();
@@ -1443,7 +1440,7 @@ fn a_whole_number_is_a_number() {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(200))]
 
-    /// INV-FLOW-007: a state keeps its texts, and the order of its keys.
+    /// A state keeps its texts, and the order of its keys.
     #[test]
     fn a_state_comes_back_as_it_was(texts in prop::collection::vec(any::<(String, String)>(), 0..8)) {
         let state: Members<JsonText> = texts.iter().cloned().collect();
@@ -1458,7 +1455,7 @@ proptest! {
         prop_assert_eq!(back.iter().count(), keys.len());
     }
 
-    /// REQ-FLOW-019: no message is lost to the limit on its length.
+    /// No message is lost to the limit on its length.
     #[test]
     fn a_long_message_is_kept_whole(letter in any::<char>(), over in 0usize..3, more in any::<String>()) {
         let whole = letter.to_string().repeat(LONGEST_MESSAGE - 1 + over) + &more;

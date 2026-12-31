@@ -1,7 +1,6 @@
-//! Virtual homes of the controller's turns, as `protocol/coganchor/` states them: beside a fence
-//! (`REQ-COGANCHOR-021` to `023`), with the keys `own`, `copies`, `scoped` and `files`
-//! (`REQ-COGANCHOR-024` to `027`), and kept between turns (`REQ-COGANCHOR-034`, `036` to `038`).
-//! Each drives a controller as a client does.
+//! Virtual homes of the controller's turns, as `protocol/coganchor/` states them: beside a fence,
+//! with the keys `own`, `copies`, `scoped` and `files`, and kept between turns. Each drives a
+//! controller as a client does.
 
 use std::fs;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
@@ -43,12 +42,12 @@ fn aged(at: &Path, seconds: u64) {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-021 to 023: a home beside a fence
+// A home beside a fence
 // ---------------------------------------------------------------------------
 
-/// REQ-COGANCHOR-021: without a fence a plain turn has its home too, which goes with it.
+/// Without a fence a plain turn has its home too, which goes with it.
 #[test]
-fn req_coganchor_021_a_plain_turn_has_a_home() {
+fn a_plain_turn_has_a_home() {
     let machine = Machine::new();
     machine.has("a.json", "the user's");
     let said = homed(
@@ -66,9 +65,9 @@ fn req_coganchor_021_a_plain_turn_has_a_home() {
     assert_eq!(tree(&machine.cli()).len(), 1);
 }
 
-/// REQ-COGANCHOR-021: a flag that names the home comes right after the program's name.
+/// A flag that names the home comes right after the program's name.
 #[test]
-fn req_coganchor_021_a_flag_moves_the_home_of_a_plain_turn() {
+fn a_flag_moves_the_home_of_a_plain_turn() {
     let machine = Machine::new();
     machine.has("a.json", "a");
     let mut keys = home(json!({"flag": "--home-dir"}));
@@ -89,9 +88,9 @@ fn req_coganchor_021_a_flag_moves_the_home_of_a_plain_turn() {
     nothing_left(&machine);
 }
 
-/// REQ-COGANCHOR-021: the home is built, and the fence lets the program read and write it.
+/// The home is built, and the fence lets the program read and write it.
 #[test]
-fn req_coganchor_021_a_home_is_read_and_written_inside_the_fence() {
+fn a_home_is_read_and_written_inside_the_fence() {
     if !fences() {
         return;
     }
@@ -121,9 +120,9 @@ fn req_coganchor_021_a_home_is_read_and_written_inside_the_fence() {
     nothing_left(&machine);
 }
 
-/// REQ-COGANCHOR-021: no other fence lets a program see the home of a turn.
+/// No other fence lets a program see the home of a turn.
 #[test]
-fn req_coganchor_021_the_home_of_another_turn_is_out_of_reach() {
+fn the_home_of_another_turn_is_out_of_reach() {
     if !fences() {
         return;
     }
@@ -154,9 +153,9 @@ fn req_coganchor_021_the_home_of_another_turn_is_out_of_reach() {
     client.ended(&first["sub"]);
 }
 
-/// REQ-COGANCHOR-021: a home is said once, beside `cog` or in it.
+/// A home is said once, beside `cog` or in it.
 #[test]
-fn req_coganchor_021_a_home_beside_a_cog_is_refused() {
+fn a_home_beside_a_cog_is_refused() {
     let machine = Machine::new();
     let more =
         json!({"cog": {"target": "local", "workspace": machine.root}, "home": home(json!({}))});
@@ -166,13 +165,13 @@ fn req_coganchor_021_a_home_beside_a_cog_is_refused() {
     assert_eq!(refused.0, -32602, "{refused:?}");
 }
 
-/// REQ-COGANCHOR-021: a supervised turn takes a home and a fence together.
+/// A supervised turn takes a home and a fence together.
 #[cfg(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_021_a_supervised_turn_has_a_home_inside_its_fence() {
+fn a_supervised_turn_has_a_home_inside_its_fence() {
     if !fences() {
         return;
     }
@@ -261,9 +260,9 @@ fn req_coganchor_022_the_names_of_what_cannot_be_listed_are_kept() {
     assert!(!said.text().contains("hidden-name"), "{said:?}");
 }
 
-/// REQ-COGANCHOR-023: a file goes back only where the program could have written it.
+/// A file goes back only where the program could have written it.
 #[test]
-fn req_coganchor_023_nothing_is_written_back_past_the_fence() {
+fn nothing_is_written_back_past_the_fence() {
     if !fences() {
         return;
     }
@@ -304,10 +303,10 @@ fn req_coganchor_023_nothing_is_written_back_past_the_fence() {
     assert_eq!(fs::read_to_string(&led).unwrap(), "the user's");
 }
 
-/// REQ-COGANCHOR-023: a link the program puts in its home, in place of a file or of a directory,
+/// A link the program puts in its home, in place of a file or of a directory,
 /// is never followed as the home is written back: neither to read nor to write.
 #[test]
-fn req_coganchor_023_no_link_a_program_makes_leads_the_write_back() {
+fn no_link_a_program_makes_leads_the_write_back() {
     if !fences() {
         return;
     }
@@ -337,10 +336,10 @@ fn req_coganchor_023_no_link_a_program_makes_leads_the_write_back() {
     assert_eq!(tree(&secret).len(), 1);
 }
 
-/// REQ-COGANCHOR-022, REQ-COGANCHOR-023: a file swapped for a link again and again, by a program
+/// REQ-COGANCHOR-022: a file swapped for a link again and again, by a program
 /// of another turn that may write there, is never read or written where the link leads.
 #[test]
-fn req_coganchor_022_023_a_file_swapped_between_check_and_use_leads_nowhere() {
+fn req_coganchor_022_a_file_swapped_between_check_and_use_leads_nowhere() {
     if !fences() {
         return;
     }
@@ -388,12 +387,12 @@ fn req_coganchor_022_023_a_file_swapped_between_check_and_use_leads_nowhere() {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-024: files
+// Files
 // ---------------------------------------------------------------------------
 
-/// REQ-COGANCHOR-024: over a copy, with its mode, and 0600 where there is none; and never back.
+/// Over a copy, with its mode, and 0600 where there is none; and never back.
 #[test]
-fn req_coganchor_024_files_are_written_last_and_never_back() {
+fn files_are_written_last_and_never_back() {
     let machine = Machine::new();
     let theirs = machine.has("settings.json", "the user's");
     fs::set_permissions(&theirs, fs::Permissions::from_mode(0o640)).unwrap();
@@ -420,10 +419,10 @@ fn req_coganchor_024_files_are_written_last_and_never_back() {
     assert_eq!(tree(&machine.cli()).len(), 2);
 }
 
-/// REQ-COGANCHOR-024: a file beneath a directory of the user's that no key makes the home's own
+/// A file beneath a directory of the user's that no key makes the home's own
 /// cannot be given: the turn ends before its program, with status 1.
 #[test]
-fn req_coganchor_024_a_file_beneath_a_link_ends_the_turn() {
+fn a_file_beneath_a_link_ends_the_turn() {
     let machine = Machine::new();
     machine.has("agents/mine.md", "mine");
     let elsewhere = machine.root.join("elsewhere");
@@ -454,12 +453,11 @@ fn req_coganchor_024_a_file_beneath_a_link_ends_the_turn() {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-025: directories of a home's own
+// Directories of a home's own
 // ---------------------------------------------------------------------------
 
-/// REQ-COGANCHOR-025.
 #[test]
-fn req_coganchor_025_an_own_directory_holds_links_to_the_users() {
+fn an_own_directory_holds_links_to_the_users() {
     let machine = Machine::new();
     machine.has("rules/mine.rules", "mine");
     machine.has("rules/secret.key", "key");
@@ -483,9 +481,9 @@ fn req_coganchor_025_an_own_directory_holds_links_to_the_users() {
     assert_eq!(user.len(), 5, "{user:?}");
 }
 
-/// REQ-COGANCHOR-025: `*` matches one name, of a directory that is no link.
+/// `*` matches one name, of a directory that is no link.
 #[test]
-fn req_coganchor_025_a_pattern_matches_directories_that_are_no_links() {
+fn a_pattern_matches_directories_that_are_no_links() {
     let machine = Machine::new();
     for path in ["s/a/x", "s/b/y", "elsewhere/z", "s/file"] {
         machine.has(path, path);
@@ -505,10 +503,10 @@ fn req_coganchor_025_a_pattern_matches_directories_that_are_no_links() {
     );
 }
 
-/// REQ-COGANCHOR-025: a directory `own` names that the program may not read ends the turn; one
+/// A directory `own` names that the program may not read ends the turn; one
 /// that only a pattern matches is left as it was.
 #[test]
-fn req_coganchor_025_an_own_directory_out_of_reach_ends_the_turn() {
+fn an_own_directory_out_of_reach_ends_the_turn() {
     if !fences() {
         return;
     }
@@ -535,9 +533,9 @@ fn req_coganchor_025_an_own_directory_out_of_reach_ends_the_turn() {
     assert_eq!(said.text(), "x\nran\n", "{said:?}");
 }
 
-/// REQ-COGANCHOR-025: a path of `made` below an `own` is made in the user's, and linked.
+/// A path of `made` below an `own` is made in the user's, and linked.
 #[test]
-fn req_coganchor_025_what_is_made_below_an_own_directory_is_the_users() {
+fn what_is_made_below_an_own_directory_is_the_users() {
     let machine = Machine::new();
     machine.has("s/x", "x");
     let said = homed(
@@ -550,9 +548,9 @@ fn req_coganchor_025_what_is_made_below_an_own_directory_is_the_users() {
     assert_eq!(tree(&machine.cli())[Path::new("s/log/y")], "y\n");
 }
 
-/// REQ-COGANCHOR-025: a name that is a link to a directory of the driver's, made where missing.
+/// A name that is a link to a directory of the driver's, made where missing.
 #[test]
-fn req_coganchor_025_a_scoped_name_leads_to_the_directory_it_names() {
+fn a_scoped_name_leads_to_the_directory_it_names() {
     let machine = Machine::new();
     machine.has("sessions/theirs", "x");
     let kept = machine.root.join("kept/of/one");
@@ -567,10 +565,10 @@ fn req_coganchor_025_a_scoped_name_leads_to_the_directory_it_names() {
     assert_eq!(tree(&machine.cli()).len(), 2);
 }
 
-/// REQ-COGANCHOR-025: a home whose keys break what coganchor.1 says of them is refused, and
+/// A home whose keys break what coganchor.1 says of them is refused, and
 /// nothing is started.
 #[test]
-fn req_coganchor_025_a_home_that_breaks_its_rules_is_refused() {
+fn a_home_that_breaks_its_rules_is_refused() {
     let machine = Machine::new();
     machine.has("s/x", "x");
     let mut client = machine.client();
@@ -612,12 +610,11 @@ fn req_coganchor_025_a_home_that_breaks_its_rules_is_refused() {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-026: copies
+// Copies
 // ---------------------------------------------------------------------------
 
-/// REQ-COGANCHOR-026.
 #[test]
-fn req_coganchor_026_copies_take_the_place_of_links() {
+fn copies_take_the_place_of_links() {
     let machine = Machine::new();
     let one = machine.has("s/one/deep/f", "f");
     fs::set_permissions(&one, fs::Permissions::from_mode(0o640)).unwrap();
@@ -648,9 +645,9 @@ fn req_coganchor_026_copies_take_the_place_of_links() {
     );
 }
 
-/// REQ-COGANCHOR-026: neither a socket nor a pipe stops a directory from being copied.
+/// Neither a socket nor a pipe stops a directory from being copied.
 #[test]
-fn req_coganchor_026_what_is_no_file_is_left_out_of_a_copy() {
+fn what_is_no_file_is_left_out_of_a_copy() {
     let machine = Machine::new();
     machine.has("d/f", "f");
     nix::unistd::mkfifo(&machine.cli().join("d/pipe"), nix::sys::stat::Mode::S_IRWXU).unwrap();
@@ -662,14 +659,14 @@ fn req_coganchor_026_what_is_no_file_is_left_out_of_a_copy() {
     );
 }
 
-/// REQ-COGANCHOR-026: a file that `cred` answers is copied from what answers it, and goes back
+/// A file that `cred` answers is copied from what answers it, and goes back
 /// there.
 #[cfg(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_026_a_file_cred_answers_is_copied_from_and_back_to_what_answers_it() {
+fn a_file_cred_answers_is_copied_from_and_back_to_what_answers_it() {
     let machine = Machine::new();
     let theirs = machine.has("s/creds", "the user's");
     let other = machine.root.join("provider");
@@ -717,7 +714,7 @@ fn accounts(machine: &Machine) -> [PathBuf; 2] {
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_021_what_cred_answers_is_answered_in_the_home_too() {
+fn what_cred_answers_is_answered_in_the_home_too() {
     let machine = Machine::new();
     let creds = machine.has("creds", "the user's\n");
     let deep = machine.has("s/creds", "the user's\n");
@@ -756,7 +753,7 @@ fn req_coganchor_021_what_cred_answers_is_answered_in_the_home_too() {
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_026_what_is_saved_over_a_path_cred_answers_reaches_what_answers_it() {
+fn what_is_saved_over_a_path_cred_answers_reaches_what_answers_it() {
     let machine = Machine::new();
     let creds = machine.has("creds", "the user's\n");
     let deep = machine.has("s/creds", "the user's\n");
@@ -786,7 +783,7 @@ fn req_coganchor_026_what_is_saved_over_a_path_cred_answers_reaches_what_answers
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_021_a_pair_answers_the_home_however_it_names_the_path() {
+fn a_pair_answers_the_home_however_it_names_the_path() {
     let machine = Machine::new();
     machine.has("creds", "the user's\n");
     machine.has("s/a/creds", "the user's\n");
@@ -847,7 +844,7 @@ fn req_coganchor_021_a_pair_answers_the_home_however_it_names_the_path() {
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_026_a_copy_of_what_cred_answers_is_the_homes_own() {
+fn a_copy_of_what_cred_answers_is_the_homes_own() {
     let machine = Machine::new();
     let account = machine.root.join("account");
     let scoped = machine.root.join("scoped");
@@ -903,14 +900,14 @@ fn req_coganchor_026_a_copy_of_what_cred_answers_is_the_homes_own() {
     }
 }
 
-/// `Cred`, REQ-COGANCHOR-026: each file in a directory that `copies` names is taken from what
+/// `Cred`: each file in a directory that `copies` names is taken from what
 /// answers it, and one that only the account has is there too.
 #[cfg(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_026_a_copied_directory_holds_what_cred_answers_in_it() {
+fn a_copied_directory_holds_what_cred_answers_in_it() {
     let machine = Machine::new();
     let creds = machine.has("d/in/creds", "the user's\n");
     machine.has("d/open", "open\n");
@@ -935,7 +932,7 @@ fn req_coganchor_026_a_copied_directory_holds_what_cred_answers_in_it() {
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_021_a_supervised_turns_home_is_answered_too() {
+fn a_supervised_turns_home_is_answered_too() {
     let machine = Machine::new();
     let creds = machine.has("creds", "the user's\n");
     let deep = machine.has("s/creds", "the user's\n");
@@ -1036,9 +1033,9 @@ fn req_coganchor_027_what_a_merger_wrote_goes_nowhere() {
     assert_eq!(user[Path::new("rules/new")], "n\n");
 }
 
-/// REQ-COGANCHOR-026: what `kept` names is the user's where `keeps` says, to copy too.
+/// What `kept` names is the user's where `keeps` says, to copy too.
 #[test]
-fn req_coganchor_026_a_copy_is_of_what_is_kept_elsewhere() {
+fn a_copy_is_of_what_is_kept_elsewhere() {
     let machine = Machine::new();
     machine.has("state_1.db", "of the home\n");
     let keeps = machine.root.join("keeps");
@@ -1055,11 +1052,11 @@ fn req_coganchor_026_a_copy_is_of_what_is_kept_elsewhere() {
     assert_eq!(kept, "kept\n");
 }
 
-/// REQ-COGANCHOR-025, REQ-COGANCHOR-026, REQ-COGANCHOR-027: whatever the user has and whatever
+/// REQ-COGANCHOR-027: whatever the user has and whatever
 /// is made the home's own or copied, a program that changes everything it can reach through no
 /// link changes nothing of the user's but below an `own` with `back`.
 #[test]
-fn req_coganchor_025_026_027_the_users_own_stays_whatever_a_home_names() {
+fn req_coganchor_027_the_users_own_stays_whatever_a_home_names() {
     let machine = Machine::new();
     let mut client = machine.client();
     let mut dice = StdRng::seed_from_u64(6);
@@ -1144,7 +1141,7 @@ fn req_coganchor_025_026_027_the_users_own_stays_whatever_a_home_names() {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-034, 036, 037: a home kept between turns
+// A home kept between turns
 // ---------------------------------------------------------------------------
 
 /// A directory `homes.open` answered to the client: its handle and it.
@@ -1155,9 +1152,8 @@ fn opened(client: &mut Client) -> (Value, PathBuf) {
     (said["home"].clone(), at)
 }
 
-/// REQ-COGANCHOR-034.
 #[test]
-fn req_coganchor_034_two_programs_have_one_home_until_it_is_closed() {
+fn two_programs_have_one_home_until_it_is_closed() {
     let machine = Machine::new();
     machine.has("s/one", "a\n");
     let mut client = machine.client();
@@ -1204,10 +1200,10 @@ fn req_coganchor_034_two_programs_have_one_home_until_it_is_closed() {
     assert!(!at.exists());
 }
 
-/// REQ-COGANCHOR-034: as the session ends, a home is written back and removed, a turn that still
+/// As the session ends, a home is written back and removed, a turn that still
 /// runs in it killed first.
 #[test]
-fn req_coganchor_034_a_home_goes_with_its_session() {
+fn a_home_goes_with_its_session() {
     let machine = Machine::new();
     machine.has("s/one", "a\n");
     for during in [false, true] {
@@ -1290,9 +1286,9 @@ fn req_coganchor_038_a_write_back_once_begun_is_finished() {
     assert!(caught > 0, "nothing was caught being written back");
 }
 
-/// REQ-COGANCHOR-034, REQ-COGANCHOR-036: neither closed nor given to another turn while one runs.
+/// Neither closed nor given to another turn while one runs.
 #[test]
-fn req_coganchor_034_036_a_home_is_one_turns_at_a_time() {
+fn a_home_is_one_turns_at_a_time() {
     let machine = Machine::new();
     let mut client = machine.client();
     let (handle, at) = opened(&mut client);
@@ -1321,9 +1317,8 @@ fn req_coganchor_034_036_a_home_is_one_turns_at_a_time() {
     assert!(!at.exists());
 }
 
-/// REQ-COGANCHOR-036.
 #[test]
-fn req_coganchor_036_only_a_directory_answered_to_the_session_is_a_home() {
+fn only_a_directory_answered_to_the_session_is_a_home() {
     let machine = Machine::new();
     let mut client = machine.client();
     let (handle, at) = opened(&mut client);
@@ -1370,9 +1365,9 @@ fn req_coganchor_036_only_a_directory_answered_to_the_session_is_a_home() {
     client.ok("homes.close", json!({"home": handle}));
 }
 
-/// REQ-COGANCHOR-037: what the first turn's fence let into a home is no other fence's to give.
+/// What the first turn's fence let into a home is no other fence's to give.
 #[test]
-fn req_coganchor_037_a_kept_home_has_one_fence() {
+fn a_kept_home_has_one_fence() {
     if !fences() {
         return;
     }
@@ -1406,10 +1401,10 @@ fn req_coganchor_037_a_kept_home_has_one_fence() {
     client.ok("homes.close", json!({"home": handle}));
 }
 
-/// REQ-COGANCHOR-034, REQ-COGANCHOR-023: what a kept home is written back is judged by the fence
+/// What a kept home is written back is judged by the fence
 /// its turns ran with.
 #[test]
-fn req_coganchor_034_023_a_kept_home_goes_back_within_its_fence() {
+fn a_kept_home_goes_back_within_its_fence() {
     if !fences() {
         return;
     }
@@ -1433,9 +1428,9 @@ fn req_coganchor_034_023_a_kept_home_goes_back_within_its_fence() {
     assert!(!machine.cli().join("t/new").exists());
 }
 
-/// REQ-COGANCHOR-034: a home whose first turn could not build it is as it was answered.
+/// A home whose first turn could not build it is as it was answered.
 #[test]
-fn req_coganchor_034_a_home_that_could_not_be_built_is_still_there_to_close() {
+fn a_home_that_could_not_be_built_is_still_there_to_close() {
     let machine = Machine::new();
     machine.has("agents/mine.md", "mine");
     let mut client = machine.client();
@@ -1449,10 +1444,10 @@ fn req_coganchor_034_a_home_that_could_not_be_built_is_still_there_to_close() {
     nothing_left(&machine);
 }
 
-/// REQ-COGANCHOR-034, REQ-COGANCHOR-027: whatever modes a program leaves its home with, it goes
+/// REQ-COGANCHOR-027: whatever modes a program leaves its home with, it goes
 /// back and goes.
 #[test]
-fn req_coganchor_034_a_home_shut_by_its_program_is_closed() {
+fn a_home_shut_by_its_program_is_closed() {
     let machine = Machine::new();
     machine.has("s/one", "a\n");
     let mut client = machine.client();
@@ -1477,9 +1472,9 @@ fn req_coganchor_034_a_home_shut_by_its_program_is_closed() {
     nothing_left(&machine);
 }
 
-/// REQ-COGANCHOR-034: a home that could not be removed is the client's still, to close again.
+/// A home that could not be removed is the client's still, to close again.
 #[test]
-fn req_coganchor_034_a_home_that_does_not_go_can_be_closed_again() {
+fn a_home_that_does_not_go_can_be_closed_again() {
     let machine = Machine::new();
     machine.has("s/one", "a\n");
     let mut client = machine.client();
@@ -1501,7 +1496,7 @@ fn req_coganchor_034_a_home_that_does_not_go_can_be_closed_again() {
     nothing_left(&machine);
 }
 
-/// REQ-COGANCHOR-027, REQ-COGANCHOR-034: a database that goes back out of an `own` names what
+/// REQ-COGANCHOR-027: a database that goes back out of an `own` names what
 /// went back with it where the user has it.
 #[test]
 fn req_coganchor_027_a_database_that_goes_back_names_the_users_files() {
@@ -1547,7 +1542,7 @@ fn req_coganchor_027_a_database_that_goes_back_names_the_users_files() {
 /// `turns.start`: a cog whose `home` says nothing, however it does, has none, and one in a list of
 /// one is that one.
 #[test]
-fn req_coganchor_021_a_cog_whose_home_says_nothing_has_none() {
+fn a_cog_whose_home_says_nothing_has_none() {
     let machine = Machine::new();
     machine.has("a.json", "a\n");
     let work = machine.root.join("work");
@@ -1582,14 +1577,14 @@ fn req_coganchor_021_a_cog_whose_home_says_nothing_has_none() {
     }
 }
 
-/// `turns.start`, REQ-COGANCHOR-034: in a home that is kept, what a turn's `cred` answers is of
+/// `turns.start`: in a home that is kept, what a turn's `cred` answers is of
 /// that turn: a copy is taken anew from what answers it now, and all else stays.
 #[cfg(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_034_a_kept_home_has_the_copies_of_each_turns_cred() {
+fn a_kept_home_has_the_copies_of_each_turns_cred() {
     let machine = Machine::new();
     let creds = machine.has("creds", "the user's\n");
     let deep = machine.has("s/creds", "the user's\n");
@@ -1651,14 +1646,14 @@ fn req_coganchor_034_a_kept_home_has_the_copies_of_each_turns_cred() {
     nothing_left(&machine);
 }
 
-/// `turns.start`, REQ-COGANCHOR-034: what a program saved in a kept home goes back to what
+/// `turns.start`: what a program saved in a kept home goes back to what
 /// answered it as it ran, whatever answers it by the time the home is closed.
 #[cfg(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_034_each_turns_sign_in_goes_back_to_its_own_account() {
+fn each_turns_sign_in_goes_back_to_its_own_account() {
     let machine = Machine::new();
     let creds = machine.has("creds", "the user's\n");
     machine.has("s/creds", "the user's\n");
@@ -1746,14 +1741,14 @@ fn req_coganchor_034_each_turns_sign_in_goes_back_to_its_own_account() {
     nothing_left(&machine);
 }
 
-/// `turns.start`, REQ-COGANCHOR-034: a copy that a program made beside a sign-in, by a name that
+/// `turns.start`: a copy that a program made beside a sign-in, by a name that
 /// `cred` answers otherwise for the next, is not there for that one; what it made by any other is.
 #[cfg(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_034_what_was_made_beside_a_sign_in_is_not_there_for_another() {
+fn what_was_made_beside_a_sign_in_is_not_there_for_another() {
     let machine = Machine::new();
     let creds = machine.has("creds", "the user's\n");
     machine.has("s/creds", "the user's\n");
@@ -1809,14 +1804,14 @@ fn req_coganchor_034_what_was_made_beside_a_sign_in_is_not_there_for_another() {
     }
 }
 
-/// REQ-COGANCHOR-034, REQ-COGANCHOR-036: a cog killed as a kept home goes from one account to
+/// A cog killed as a kept home goes from one account to
 /// another touches no file of either, and nothing runs in that home any more.
 #[cfg(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_034_a_cog_killed_between_two_accounts_leaves_both_as_they_were() {
+fn a_cog_killed_between_two_accounts_leaves_both_as_they_were() {
     let machine = Machine::new();
     let creds = machine.has("creds", "the user's\n");
     for number in 0..400 {
@@ -1889,14 +1884,14 @@ fn req_coganchor_034_a_cog_killed_between_two_accounts_leaves_both_as_they_were(
     assert_eq!(said.text(), "");
 }
 
-/// REQ-COGANCHOR-025, REQ-COGANCHOR-027: what answers a directory of the user's need not be there
+/// REQ-COGANCHOR-027: what answers a directory of the user's need not be there
 /// yet: it is made once something goes back to it.
 #[cfg(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_025_what_answers_an_own_directory_may_be_yet_to_be_made() {
+fn what_answers_an_own_directory_may_be_yet_to_be_made() {
     let machine = Machine::new();
     machine.has("s/old", "the user's\n");
     let account = machine.root.join("account");
@@ -1913,14 +1908,14 @@ fn req_coganchor_025_what_answers_an_own_directory_may_be_yet_to_be_made() {
     assert_eq!(tree(&machine.cli().join("s")).len(), 1);
 }
 
-/// REQ-COGANCHOR-034: a kept home stands for the home of the user it was built for, whatever
+/// A kept home stands for the home of the user it was built for, whatever
 /// `HOME` a later turn has and whatever answers that one.
 #[cfg(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_034_a_kept_home_stays_that_of_the_first_turns_user() {
+fn a_kept_home_stays_that_of_the_first_turns_user() {
     let machine = Machine::new();
     machine.has("creds", "the user's\n");
     let other = machine.root.join("other");
@@ -1946,14 +1941,14 @@ fn req_coganchor_034_a_kept_home_stays_that_of_the_first_turns_user() {
     nothing_left(&machine);
 }
 
-/// REQ-COGANCHOR-034: a turn that cannot start in a kept home takes nothing from the next one: what
+/// A turn that cannot start in a kept home takes nothing from the next one: what
 /// the CLI made to keep is there still, and what it says there afterwards the user's.
 #[cfg(all(
     target_os = "linux",
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 #[test]
-fn req_coganchor_034_a_turn_that_cannot_start_leaves_a_kept_home_as_it_was() {
+fn a_turn_that_cannot_start_leaves_a_kept_home_as_it_was() {
     let machine = Machine::new();
     machine.has("s/old", "a\n");
     let mut client = machine.client();
@@ -2041,11 +2036,11 @@ fn req_coganchor_027_a_path_beside_much_else_is_said_again() {
     nothing_left(&machine);
 }
 
-/// REQ-COGANCHOR-023, REQ-COGANCHOR-027, REQ-COGANCHOR-034: a program in a fence that leaves a
+/// REQ-COGANCHOR-027: a program in a fence that leaves a
 /// database which never ends to read, or which would have more done as it is written, neither
 /// keeps its home from being closed nor has any of it done.
 #[test]
-fn req_coganchor_034_no_database_a_program_leaves_keeps_its_home() {
+fn no_database_a_program_leaves_keeps_its_home() {
     let machine = Machine::new();
     machine.has("s/old", "a\n");
     let secret = machine.root.join("secret");
@@ -2135,12 +2130,12 @@ fn req_coganchor_034_no_database_a_program_leaves_keeps_its_home() {
     nothing_left(&machine);
 }
 
-/// REQ-COGANCHOR-023, REQ-COGANCHOR-034: nor do the files SQLite looks for beside a database: a
+/// Nor do the files SQLite looks for beside a database: a
 /// pipe is not waited on, a link not followed, and a file outside the fence that a journal names
 /// not removed.
 #[cfg(target_os = "linux")]
 #[test]
-fn req_coganchor_034_what_a_program_leaves_beside_a_database_leads_nowhere() {
+fn what_a_program_leaves_beside_a_database_leads_nowhere() {
     if !fences() {
         return;
     }
@@ -2213,11 +2208,11 @@ fn req_coganchor_034_what_a_program_leaves_beside_a_database_leads_nowhere() {
     nothing_left(&machine);
 }
 
-/// REQ-COGANCHOR-021, REQ-COGANCHOR-034: a program that cuts short what SQLite has mapped of a
+/// A program that cuts short what SQLite has mapped of a
 /// database, as it is read for a home, ends no turn: neither that of the home, nor another
 /// session's.
 #[test]
-fn req_coganchor_034_a_database_cut_short_as_it_is_read_ends_no_turn() {
+fn a_database_cut_short_as_it_is_read_ends_no_turn() {
     let machine = Machine::new();
     machine.has("s/old", "a\n");
     let made = machine.cli().join("state.db");
@@ -2282,7 +2277,7 @@ fn req_coganchor_034_a_database_cut_short_as_it_is_read_ends_no_turn() {
     nothing_left(&machine);
 }
 
-/// REQ-COGANCHOR-034, REQ-COGANCHOR-027: every path of a table is said again, however many it has.
+/// REQ-COGANCHOR-027: every path of a table is said again, however many it has.
 #[test]
 fn req_coganchor_027_every_row_of_a_database_is_said_again() {
     let machine = Machine::new();
@@ -2327,10 +2322,10 @@ fn req_coganchor_027_every_row_of_a_database_is_said_again() {
     assert_eq!(said, wanted);
 }
 
-/// REQ-COGANCHOR-021, REQ-COGANCHOR-034: however deep a program makes its home, nothing of it
+/// However deep a program makes its home, nothing of it
 /// stays, a copy of a sign-in least of all.
 #[test]
-fn req_coganchor_034_a_home_goes_however_deep_it_is() {
+fn a_home_goes_however_deep_it_is() {
     let machine = Machine::holding(Some(256));
     machine.has("creds", "secret\n");
     machine.has("s/creds", "secret\n");

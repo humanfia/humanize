@@ -36,30 +36,35 @@ Every external surface MUST use the mainstream industry standard for its categor
 - **Machine-Validatable First:** Whenever an Inbound format supports schema validation (OpenAPI, AsyncAPI, OpenRPC, JSON Schema, Protobuf, type stubs), the spec MUST pass its standard validator cleanly.
 
 ## 4. Behavioral Specification Rules (`protocol/behavior.md`)
-`protocol/behavior.md` captures observable semantics that interface shapes alone cannot express (business rules, state transitions, idempotency, error semantics, invariants, and negative boundaries).
+`protocol/behavior.md` holds a clause only for a promise that the other side of the interface relies on and that no schema, man page, stub or `effects.yaml` can say. Where one of those can say it, it is said there, in half a sentence, and gets no clause.
+
+- **Not a clause:** mechanisms, timings, retries, orders of clean-up, mended faults, names of files nobody else reads. They belong to the code and its ordinary tests, and need no approval. A longer description in a schema is no place for them either.
+- **Not a clause:** that a program is what its interface files say, or keeps to `effects.yaml`. Those files bind by themselves.
+- **No clause at all** is what a unit has whose interface files say everything. `## Requirements` then says so in a sentence.
+- **Ids stay.** A clause keeps its id for good, and the id of a clause that was removed is never given to another: `git log -S<id> -- protocol` says whether one was ever taken.
 
 ### Required Sections
 1. `## Purpose`: Concise external responsibility (zero internal architecture references).
 2. `## Out of Scope`: At least one explicit `- `OOS-001`: ...` entry stating what the unit MUST NOT do.
-3. `## Requirements`: Atomic behavioral rules (`### Requirement: REQ-<DOMAIN>-<NNN> <Title>`).
-4. `## Invariants`: Universal properties (`### Invariant: INV-<DOMAIN>-<NNN> <Title>`).
+3. `## Requirements`: Atomic behavioral rules (`### Requirement: REQ-<DOMAIN>-<NNN> <Title>`), or a sentence that there are none.
+4. `## Invariants`: Universal properties (`### Invariant: INV-<DOMAIN>-<NNN> <Title>`), where there are any.
 
 ### Strict EARS + RFC 2119 Grammar
 Every requirement and invariant normative statement MUST:
 - Use an RFC 2119 hard keyword (`SHALL` / `SHALL NOT` / `MUST` / `MUST NOT`; avoid vague `SHOULD`/`MAY`).
 - Match one of the 5 **EARS** patterns:
-  - **Ubiquitous:** `The <unit> SHALL <response>.`
+  - **Ubiquitous:** `The <unit> SHALL <response>.`, without `The` for Humanize and for a program called by its name in backticks.
   - **Event-driven:** `WHEN <trigger>, the <unit> SHALL <response>.`
   - **State-driven:** `WHILE <state>, the <unit> SHALL <response>.`
   - **Unwanted behavior:** `IF <condition>, THEN the <unit> SHALL <response>.`
   - **Optional feature:** `WHERE <feature>, the <unit> SHALL <response>.`
-- State **one atomic observable behavior** in ≤ 500 characters. Split compound requirements.
+- State **one atomic observable behavior** in one sentence of about 200 characters at most.
 - Contain **zero ambiguous/unverifiable terms** (`gracefully`, `properly`, `fast`, `efficiently`, `user-friendly`, `etc.`, `and/or`, `TBD`, `TODO`).
 
 ### Mandatory Scenarios (`GIVEN / WHEN / THEN`)
 - Every `### Requirement:` MUST have at least one `#### Scenario: <Title>` (exact 4 `#`s).
 - Every Scenario MUST include at least one `- **WHEN**` (and optional `- **GIVEN**`) step and at least one `- **THEN**` verifiable outcome (`- **AND**` for additional clauses).
-- Cover error, empty, and boundary cases—not only the happy path.
+- One scenario is enough for a clause, and two are the most. Other cases are ordinary tests.
 
 ### Formal Invariants & PBT Binding
 Every `### Invariant: INV-<DOMAIN>-<NNN> <Title>` MUST declare:
@@ -92,7 +97,7 @@ If user intent leaves any of these ambiguous, **STOP and ask clarifying question
 NEVER edit existing `protocol/` specs directly without approval. Propose every contract change via `protocol/changes/<change-id>/delta.md` containing:
 1. `## Compatibility`: `- **Level:**` (`non-breaking` | `additive` | `breaking`) and `- **Migration:**` (mandatory non-empty caller guidance when `breaking`).
 2. `## Inbound Contract Diff` and `## Outbound Effects Diff`.
-3. Structured delta sections (include only what changes):
+3. Structured delta sections (include only what changes; none where no clause does):
    - `## ADDED Requirements` / `## ADDED Invariants` (new unique IDs)
    - `## MODIFIED Requirements` / `## MODIFIED Invariants` (existing IDs with FULL updated text & scenarios)
    - `## REMOVED Requirements` / `## REMOVED Invariants` (existing IDs with `- **Reason:**` and migration)
@@ -111,11 +116,12 @@ Execute these 5 gates in strict order for every task:
 
 2. **Gate 2 — Boundary Feasibility & Delta Gate:**
    - Verify the task can be satisfied strictly within `protocol/`.
-   - **Stop on Breach:** If fulfilling the task requires changing an Inbound contract, adding/modifying/removing behavior, or touching an unwhitelisted external resource, **STOP IMMEDIATELY.** Write `protocol/changes/<change-id>/delta.md`, validate it (`python3 <skill-dir>/scripts/protocol_validate.py protocol/ --delta ...`), and wait for explicit user approval.
+   - **Not a breach:** What changes inside a unit, and no Inbound contract, effect or promise of a clause with it, needs neither a stop nor a delta.
+   - **Stop on Breach:** If fulfilling the task requires changing an Inbound contract, making, changing or dropping a promise that a clause holds or would have to hold, or touching an unwhitelisted external resource, **STOP IMMEDIATELY.** Write `protocol/changes/<change-id>/delta.md`, validate it (`python3 <skill-dir>/scripts/protocol_validate.py protocol/ --delta ...`), and wait for explicit user approval.
 
 3. **Gate 3 — Failing-Test-First Black-Box Gate (Information Hiding):**
    - **BEFORE writing or modifying implementation code**, author black-box acceptance tests derived **solely from `protocol/`** (never mirror internal implementation structure):
-     - Tag every test case with the exact `REQ-*` ID(s) it verifies.
+     - Tag each test of a clause with the exact `REQ-*` ID(s) it verifies. Every clause has one; a test of anything else names no ID.
      - For every `INV-*` marked `Verification: pbt`, write a Property-Based Test exercising randomized bounded inputs (target ≥ 100 trials per property) tagged with `INV-*`.
    - Run the newly added/updated black-box tests and confirm they **fail** for the expected missing/changed behavior before implementing.
 
@@ -127,7 +133,7 @@ Execute these 5 gates in strict order for every task:
    - Run Inbound contract validators (OpenAPI, Protobuf, man, typecheck, etc.).
    - Run `python3 <skill-dir>/scripts/protocol_validate.py protocol/ --tests <blackbox-tests-dir>` and require **100% `REQ-*` / `INV-*` traceability** and **0 orphan trace tags**.
    - Run the full black-box acceptance + PBT test suite and require 100% pass.
-   - Run a **Reverse-Gap Check**: confirm no public endpoint, CLI flag, output field, or behavior exists in code without a corresponding entry in `protocol/`.
+   - Run a **Reverse-Gap Check**: confirm no public endpoint, CLI flag, output field, or effect exists in code without a corresponding entry in `protocol/`.
    - Report concrete verification evidence (commands executed, pass/fail counts, and traceability coverage) when finishing.
 
 ## 8. Hard Prohibitions

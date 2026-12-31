@@ -166,11 +166,12 @@ class Sandbox(pydantic.BaseModel):
     (this machine, reached without coganchor), `ssh://`, `docker://`, `apple-container://`,
     `slurm://`, `exec://` -- or, from a driver that is a `CanExec`, `exec` alone: the machine
     reached through `python -EPm hmz.envdrivers.bridge`, whose `exec://` target hmz spells and
-    answers in its place. `workdir`: absolute or `~/...` on the machine; an absolute one
-    answering a `~/...` request says where `~` is, every path under the request's taken to be
-    under it. `resources`: what it was given (default `Resources()`); an amount the driver
-    leaves unset (absent from `model_dump(exclude_unset=True)` of what `open` answered) is
-    what hmz finds the machine to have once reached. `managed`: whether `close` takes it
+    answers in its place; from any other driver it is an `EnvError`. `workdir`: absolute or
+    `~/...` on the machine; an absolute one answering a `~/...` request says where `~` is, every
+    path under the request's taken to be under it. `resources`: what it was given (default
+    `Resources()`); an amount the driver leaves unset (absent from
+    `model_dump(exclude_unset=True)` of what `open` answered) is what hmz finds the machine to
+    have once reached. `managed`: whether `close` takes it
     down (default True); an agent anchored to a managed machine works in a mirror of its
     own, kept with the environment under `${XDG_STATE_HOME}/hmz/envs/mirrors/` and deleted with it.
     `mirrored`: whether an agent anchored to an unmanaged machine works in such a mirror too,

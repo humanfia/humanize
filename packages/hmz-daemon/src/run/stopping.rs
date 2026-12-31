@@ -118,7 +118,7 @@ async fn loads(epics: &Epics, workspace: &Path) -> Arc<dyn Running> {
     run.await.unwrap()
 }
 
-/// REQ-DAEMON-028: an epic waiting for the price list as it is stopped or forced has nothing of
+/// An epic waiting for the price list as it is stopped or forced has nothing of
 /// it begin, whichever thread goes first.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn nothing_begins_after_a_stop() {

@@ -282,10 +282,10 @@ fn whole(all: &[(u8, Vec<u8>)]) -> [Vec<u8>; 2] {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
-    /// INV-HRNDRV-007, INV-HRNDRV-008, REQ-HRNDRV-057: all a program writes reaches its driver once
+    /// INV-HRNDRV-007: all a program writes reaches its driver once
     /// and in order, a mebibyte at most of it unacknowledged, and then how it ended.
     #[test]
-    fn inv_hrndrv_007_008_output_is_whole_in_order_and_held(
+    fn inv_hrndrv_007_output_is_whole_in_order_and_held(
         all in pieces(), takes in takes(), code in 0_i32..256,
     ) {
         runs(async move {
@@ -304,10 +304,10 @@ proptest! {
         })?;
     }
 
-    /// INV-HRNDRV-007, INV-HRNDRV-008: one stopped amid what it writes is told of in order up to
+    /// INV-HRNDRV-007: one stopped amid what it writes is told of in order up to
     /// there, with no gap, and its end last.
     #[test]
-    fn inv_hrndrv_007_008_output_cut_short_has_no_gap(
+    fn inv_hrndrv_007_output_cut_short_has_no_gap(
         all in pieces(), takes in takes(), after in 0_usize..400_000,
     ) {
         runs(async move {
@@ -374,9 +374,9 @@ fn calls() -> [(&'static str, Value); 10] {
     ]
 }
 
-/// REQ-HRNDRV-048: a driver that does not say `starts` has nothing started for it.
+/// A driver that does not say `starts` has nothing started for it.
 #[tokio::test]
-async fn req_hrndrv_048_a_driver_of_before_is_refused_what_is_new() {
+async fn a_driver_of_before_is_refused_what_is_new() {
     let pair = Pair::new(Some(false), Takes::AtOnce, echoes);
     for (method, params) in calls() {
         let refused = pair.asks(method, params).await;
@@ -385,9 +385,9 @@ async fn req_hrndrv_048_a_driver_of_before_is_refused_what_is_new() {
     assert_eq!(pair.far.calls(), []);
 }
 
-/// REQ-HRNDRV-048: what is asked ahead of the answer to a hello waits for what that says.
+/// What is asked ahead of the answer to a hello waits for what that says.
 #[tokio::test]
-async fn req_hrndrv_048_what_is_asked_ahead_of_hello_waits_for_it() {
+async fn what_is_asked_ahead_of_hello_waits_for_it() {
     for says in [true, false] {
         let pair = Pair::new(None, Takes::AtOnce, echoes);
         let asked = pair.asks("process.start", program());
@@ -606,9 +606,9 @@ async fn nothing_is_left_of_a_driver_that_is_gone() {
     assert_eq!(pair.far.called("homes.close"), 1);
 }
 
-/// REQ-HRNDRV-053, REQ-HRNDRV-054: what a home is said to be is what the controller is to build.
+/// What a home is said to be is what the controller is to build.
 #[tokio::test]
-async fn req_hrndrv_053_a_home_is_built_of_what_was_said_of_it() {
+async fn a_home_is_built_of_what_was_said_of_it() {
     let pair = Pair::new(Some(true), Takes::AtOnce, echoes);
     let asked = json!({
         "account": null, "rewrites": ["mcp.json"], "without": ["*.db"],
@@ -671,10 +671,10 @@ async fn req_hrndrv_053_a_home_is_built_of_what_was_said_of_it() {
     assert_eq!(refused.unwrap_err(), "NotFound");
 }
 
-/// REQ-HRNDRV-056, REQ-DAEMON-102: for a home of no session, the sign-in of the account it was
+/// REQ-DAEMON-102: for a home of no session, the sign-in of the account it was
 /// asked for is read, and nothing that a link in the place of that, or in it, leads to.
 #[tokio::test]
-async fn req_hrndrv_056_a_home_of_no_session_shows_no_sign_in_of_another() {
+async fn a_home_of_no_session_shows_no_sign_in_of_another() {
     let at = tempfile::tempdir().unwrap();
     let root = at.path().canonicalize().unwrap();
     let also = json!({"creds": ["auth.json", "credentials"]});

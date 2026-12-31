@@ -192,7 +192,7 @@ mod system {
 mod tests {
     use super::*;
 
-    /// REQ-DAEMON-067, REQ-DAEMON-068: a service that did not say who its user is, is asked again
+    /// A service that did not say who its user is, is asked again
     /// a minute later and not before, and one that did is not.
     #[test]
     fn who_is_not_known_is_asked_again_after_a_minute() {

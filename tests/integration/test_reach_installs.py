@@ -91,7 +91,7 @@ def test_every_step_is_told(host: Host) -> None:
 
 
 def test_a_machine_is_provisioned_by_its_route(host: Host) -> None:
-    """REQ-SDK-015: the caller of `Programs` said so."""
+    """The caller of `Programs` said so."""
     programs = Programs(BOX)
 
     assert programs.probe().versions == ()
@@ -109,7 +109,7 @@ def test_a_machine_is_provisioned_by_its_route(host: Host) -> None:
 
 
 def test_one_byte_changed_is_refused(host: Host) -> None:
-    """REQ-SDK-018: what was there stays, and nothing else is left behind."""
+    """What was there stays, and nothing else is left behind."""
     archive = host.home.parent / "archive"
     held = bytearray(archive.read_bytes())
     held[len(held) // 2] ^= 1
@@ -136,7 +136,7 @@ def test_nobody_said_to_install(host: Host) -> None:
 def test_an_hmz_of_this_release_alone_carries_no_route(
     host: Host, monkeypatch: pytest.MonkeyPatch, version: str, said: str
 ) -> None:
-    """REQ-SDK-013, REQ-SDK-022: with nothing put there, a beta neither, and named by its tag."""
+    """With nothing put there, a beta neither, and named by its tag."""
     host.releases(monkeypatch, version)
     host.has_hmz(said)
     why = f"hmz {version} on box has no hmz-connector, which a connection needs."
@@ -152,7 +152,7 @@ def test_an_hmz_of_this_release_alone_carries_no_route(
 def test_an_hmz_of_this_release_alone_is_joined_by_its_programs(
     host: Host, monkeypatch: pytest.MonkeyPatch, version: str, said: str
 ) -> None:
-    """REQ-SDK-015, REQ-SDK-022: put there, and nobody is asked."""
+    """Put there, and nobody is asked."""
     host.releases(monkeypatch, version)
     host.has_hmz(said)
     with contextlib.suppress(OSError):
@@ -266,7 +266,7 @@ def test_one_script_is_in_every_client() -> None:
 def test_every_client_sends_the_same_of_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-CON-011: what a mode takes of the script is chosen alike in Python and in Rust."""
+    """What a mode takes of the script is chosen alike in Python and in Rust."""
     host = faked(tmp_path, monkeypatch)
     subprocess.run(
         [connector_bin.here(), "stdio", "--route", BOX],
@@ -280,7 +280,7 @@ def test_every_client_sends_the_same_of_it(
 
 
 def test_no_client_installs_uv_or_a_package() -> None:
-    """REQ-DESKTOP-003, REQ-SDK-017: neither uv nor a Python package is put anywhere."""
+    """REQ-DESKTOP-003: neither uv nor a Python package is put anywhere."""
     listed = subprocess.run(
         [
             *("git", "grep", "-lE", "astral\\.sh|UV_NO_MODIFY_PATH|uv tool install"),

@@ -1,6 +1,5 @@
 //! The harness-driver messages against `protocol/harnessdriver/openrpc.json`: every shape the
 //! document states is read and written back as it says, and what it does not allow is refused.
-//! REQ-HRNDRV-008, REQ-HRNDRV-010, REQ-HRNDRV-015.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
@@ -1584,7 +1583,6 @@ fn every_error_is_as_the_document_has_it() {
     }
 }
 
-/// REQ-HRNDRV-010.
 #[test]
 fn a_fault_gives_the_kind_the_document_says() {
     let said = DOCUMENT["components"]["schemas"]["ErrorData"]["properties"]["fault"]["description"]
@@ -1615,7 +1613,6 @@ fn a_fault_gives_the_kind_the_document_says() {
     assert_eq!(told, Trouble::ALL.iter().map(|one| one.as_str()).collect());
 }
 
-/// REQ-HRNDRV-010, REQ-HRNDRV-015.
 #[test]
 fn error_data_goes_into_a_fault_and_comes_back() {
     let data = ErrorData {

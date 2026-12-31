@@ -180,7 +180,6 @@ def before_the_answer(owner: Owner, turn_id: str) -> bool:
 
 
 def test_a_line_of_a_turn_is_told_as_it_comes(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-034."""
     cli = Cli(owner, work)
     going = cli.begins()
     cli.writes(b"warn: no such setting\n")
@@ -193,7 +192,7 @@ def test_a_line_of_a_turn_is_told_as_it_comes(owner: Owner, work: Path) -> None:
 
 
 def test_lines_are_told_whole_and_in_their_order(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-034: without their ends, however they came, and an empty one too."""
+    """Without their ends, however they came, and an empty one too."""
     cli = Cli(owner, work)
     going = cli.begins()
     cli.writes(
@@ -214,7 +213,6 @@ def test_lines_are_told_whole_and_in_their_order(owner: Owner, work: Path) -> No
 
 
 def test_a_line_between_two_turns_is_of_none(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-034, REQ-HRNDRV-035."""
     cli = Cli(owner, work)
     cli.turn(b"in it\n")
     cli.writes(b"after it\n")
@@ -225,7 +223,6 @@ def test_a_line_between_two_turns_is_of_none(owner: Owner, work: Path) -> None:
 
 
 def test_a_last_line_without_its_end_is_told(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-034."""
     talk = Talk(owner, work, agent=claude())
     dies = "printf gone > /proc/$PPID/fd/2; kill -9 $PPID"
     talk.start(prompt=f"run: {json.dumps([['/bin/sh', '-c', dies]])}").refused()
@@ -236,7 +233,7 @@ def test_a_last_line_without_its_end_is_told(owner: Owner, work: Path) -> None:
 def test_a_driver_that_tells_none_is_answered_the_same(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-034: one whose program has the standard error of the driver itself."""
+    """One whose program has the standard error of the driver itself."""
     work = homed(tmp_path, monkeypatch, "scripted")
     with Owner(SCRIPTED) as owner:
         said = ["/bin/sh", "-c", "echo of its program >&2"]
@@ -247,7 +244,6 @@ def test_a_driver_that_tells_none_is_answered_the_same(
 
 
 def test_what_the_driver_logs_itself_is_not_told(work: Path, tmp_path: Path) -> None:
-    """REQ-HRNDRV-034."""
     logs = (
         "import sys\n"
         "from hmz.drivers.harnessdriving import turn\n"
@@ -267,7 +263,7 @@ def test_what_the_driver_logs_itself_is_not_told(work: Path, tmp_path: Path) -> 
 def test_what_a_cli_started_for_no_session_writes_is_not_told(
     owner: Owner, work: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-034: as one that is asked for its models."""
+    """As one that is asked for its models."""
     beside = tmp_path / "bin"
     (beside / "models-held").touch()
     listing = owner.start("models.list", account=None)
@@ -280,7 +276,6 @@ def test_what_a_cli_started_for_no_session_writes_is_not_told(
 
 
 def test_each_line_is_told_of_the_session_of_its_cli(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-034."""
     one = Cli(owner, work)
     one.turn(b"of the first\n")
     owner.call("session.close", session_id="s1")
@@ -330,7 +325,7 @@ def test_a_cli_of_any_shape_is_told(
     body: str,
     asked: dict[str, Any],
 ) -> None:
-    """REQ-HRNDRV-034: a server of its own, a command a turn, a protocol over its pipes."""
+    """A server of its own, a command a turn, a protocol over its pipes."""
     held = doubles_agents.standins(tmp_path, monkeypatch)
     held.install(program, body)
     work = tmp_path / "project"
@@ -347,7 +342,7 @@ def test_a_cli_of_any_shape_is_told(
 def test_what_a_cli_that_does_not_start_writes_is_told(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness: str
 ) -> None:
-    """REQ-HRNDRV-034: before it answered the first it was asked, and as why its turn failed."""
+    """Before it answered the first it was asked, and as why its turn failed."""
     held = doubles_agents.standins(tmp_path, monkeypatch)
     dies = """
 if sys.stdin.readline():
@@ -372,7 +367,6 @@ if sys.stdin.readline():
 
 
 def test_lines_that_wait_are_told_before_the_answer(itself: Owner, work: Path) -> None:
-    """REQ-HRNDRV-035."""
     owner = itself
     cli = Cli(owner, work)
     going = cli.begins()
@@ -387,7 +381,7 @@ def test_lines_that_wait_are_told_before_the_answer(itself: Owner, work: Path) -
 
 
 def test_no_line_names_a_turn_once_it_is_answered(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-035: of a CLI that writes on as its turn ends."""
+    """Of a CLI that writes on as its turn ends."""
     cli = Cli(owner, work)
     going = cli.begins()
     stops = threading.Event()
@@ -425,14 +419,12 @@ def test_no_line_names_a_turn_once_it_is_answered(owner: Owner, work: Path) -> N
 
 
 def test_the_key_of_the_account_is_struck(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-036."""
     cli = Cli(owner, work, account=account(ANTHROPIC_AUTH_TOKEN=KEY))
     cli.turn(b"401 for my-own-gateway-key\n")
     assert cli.printed() == [("s1-t1", "401 for [redacted]")]
 
 
 def test_a_key_of_nobody_s_account_is_struck(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-036."""
     cli = Cli(owner, work)
     cli.turn(b"using ghp_" + b"aBcDeF" * 6 + b"\n")
     assert cli.printed() == [("s1-t1", "using [redacted]")]
@@ -441,7 +433,6 @@ def test_a_key_of_nobody_s_account_is_struck(owner: Owner, work: Path) -> None:
 def test_a_credential_where_the_line_is_cut_is_struck_whole(
     owner: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-036, REQ-HRNDRV-037."""
     cli = Cli(owner, work, account=account(ANTHROPIC_AUTH_TOKEN=KEY))
     line = "x" * 65529 + " " + KEY
     cli.turn((line + " " * (70000 - len(line))).encode() + b"\n")
@@ -483,7 +474,7 @@ def _noise(by: random.Random, least: int, most: int) -> str:
 
 
 def test_no_credential_is_told_wherever_it_stands(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-036: at any place of a line, however the line comes, and where it is cut."""
+    """At any place of a line, however the line comes, and where it is cut."""
     by = random.Random(54)  # noqa: S311 -- the same again each time
     cli = Cli(owner, work, account=account(**VALUES))
     going = cli.begins()
@@ -522,7 +513,6 @@ def test_no_credential_is_told_wherever_it_stands(owner: Owner, work: Path) -> N
 
 
 def test_a_line_longer_than_the_bound_is_cut(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-037."""
     cli = Cli(owner, work)
     cli.turn(b"x" * 70000 + b"\n")
     cut = "x" * LINE + "... (4464 more characters)"
@@ -530,7 +520,7 @@ def test_a_line_longer_than_the_bound_is_cut(owner: Owner, work: Path) -> None:
 
 
 def test_a_line_as_long_as_the_bound_is_whole(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-037: in characters, whatever each takes."""
+    """In characters, whatever each takes."""
     cli = Cli(owner, work)
     cli.turn(b"x" * LINE + b"\n" + "\u4e2d".encode() * LINE + b"\n")
     assert [text for _, text in cli.printed()] == ["x" * LINE, "\u4e2d" * LINE]
@@ -544,7 +534,6 @@ def test_a_line_as_long_as_the_bound_is_whole(owner: Owner, work: Path) -> None:
 def test_the_oldest_of_too_many_lines_that_wait_are_left_out(
     itself: Owner, work: Path, line: str, count: int, kept: int
 ) -> None:
-    """REQ-HRNDRV-038."""
     owner = itself
     cli = Cli(owner, work)
     going = cli.begins()
@@ -569,7 +558,6 @@ def _within(does: Callable[[], object], seconds: float) -> None:
 
 
 def test_a_cli_is_never_kept_waiting(itself: Owner, work: Path) -> None:
-    """REQ-HRNDRV-039."""
     owner = itself
     cli = Cli(owner, work)
     going = cli.begins()
@@ -590,7 +578,7 @@ def test_a_cli_is_never_kept_waiting(itself: Owner, work: Path) -> None:
 def test_a_session_that_closes_has_told_all_its_cli_wrote(
     owner: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-034: and none of a session comes once it is closed."""
+    """And none of a session comes once it is closed."""
     cli = Cli(owner, work)
     cli.turn(b"in it\n")
     cli.writes(b"%s" % os.linesep.join(str(n) for n in range(500)).encode())
@@ -602,7 +590,7 @@ def test_a_session_that_closes_has_told_all_its_cli_wrote(
 def test_an_owner_that_goes_leaves_no_driver_for_its_last_lines(
     itself: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-039: with lines that wait, and one the CLI left that may write more."""
+    """With lines that wait, and one the CLI left that may write more."""
     owner = itself
     cli = Cli(owner, work)
     lasts = "sleep 600 2>/proc/$PPID/fd/2 >/dev/null </dev/null & echo $! > left"
@@ -620,7 +608,7 @@ def test_an_owner_that_goes_leaves_no_driver_for_its_last_lines(
 
 
 def test_a_line_is_no_event_of_its_turn(owner: Owner, work: Path) -> None:
-    """REQ-HRNDRV-034: what is told so is told in no other way."""
+    """What is told so is told in no other way."""
     cli = Cli(owner, work)
     cli.turn(b"warned\n")
     assert not any("warned" in text for _, text in owner.events("s1-t1"))

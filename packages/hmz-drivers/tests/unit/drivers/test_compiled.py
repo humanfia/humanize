@@ -163,7 +163,6 @@ def depends(at: Path) -> tuple[Path, dict[str, str]]:
 def test_a_driver_s_process_keeps_what_it_compiled_of_an_installation_alone(
     installation: Installation, tmp_path: Path, kind: str
 ) -> None:
-    """INV-HRNDRV-006, INV-ENVDRV-006."""
     root = package(tmp_path / "box", kind)
     cache, env = depends(root)
 
@@ -187,7 +186,7 @@ def test_a_driver_s_process_keeps_what_it_compiled_of_an_installation_alone(
 def test_a_driver_from_elsewhere_is_so_among_the_packages_of_this_python(
     installation: Installation,
 ) -> None:
-    """INV-HRNDRV-006, INV-ENVDRV-006: whoever wrote it may have installed it there."""
+    """Whoever wrote it may have installed it there."""
     for kind in ("harness-driver", "env-driver"):
         root = package(installation.site / kind, kind)
         assert "Box" in ran(installation, "hmz.drivers", said=asked(root))
@@ -207,7 +206,7 @@ def test_a_driver_from_elsewhere_is_so_among_the_packages_of_this_python(
 def test_an_installation_within_a_driver_from_elsewhere_is_one(
     installation: Installation, tmp_path: Path, kind: str
 ) -> None:
-    """INV-HRNDRV-006, INV-ENVDRV-006: whoever writes a driver may have it beside its source."""
+    """Whoever writes a driver may have it beside its source."""
     root = package(tmp_path, kind)
 
     assert "Box" in ran(installation, "hmz.drivers", said=asked(root))
@@ -222,7 +221,6 @@ def test_an_installation_within_a_driver_from_elsewhere_is_one(
 def test_a_driver_of_humanizes_own_is_left_as_any_other(
     tmp_path: Path, own: str
 ) -> None:
-    """INV-HRNDRV-006, INV-ENVDRV-006."""
     drivers = tmp_path / "drivers"
     for one in ("_kit", own):
         shutil.copytree(
@@ -257,7 +255,7 @@ def test_a_driver_s_process_compiles_nothing_for_the_worker_of_a_flow(
 def test_a_driver_s_process_leaves_an_installation_nobody_may_write_to(
     installation: Installation, tmp_path: Path
 ) -> None:
-    """INV-HRNDRV-006, INV-ENVDRV-006: nothing is written, and nothing said of it."""
+    """Nothing is written, and nothing said of it."""
     root = package(tmp_path / "box", "env-driver")
     with installation.kept_from_writing():
         if os.access(installation.library, os.W_OK):
@@ -271,7 +269,6 @@ def test_a_driver_s_process_leaves_an_installation_nobody_may_write_to(
 def test_a_bridge_leaves_what_its_driver_depends_on(
     installation: Installation, tmp_path: Path
 ) -> None:
-    """INV-ENVDRV-006."""
     root = package(tmp_path / "box", "env-driver")
     (root / "box_more.py").write_text("import box_depends\n")
     site = tmp_path / "depended"
@@ -334,7 +331,7 @@ def test_a_bridge_leaves_nothing_beside_its_driver(
 def test_what_is_kept_is_what_it_is_whatever_a_variable_has_python_do(
     humanize: Path, tmp_path: Path, of: str
 ) -> None:
-    """INV-HRNDRV-006, INV-ENVDRV-006: those the user has set are for other programs."""
+    """Those the user has set are for other programs."""
     root = package(tmp_path / "box", "env-driver")
     line = [str(root), "-", "h", "--", "true"]
     argv, said = (["hmz.envdrivers.bridge", *line], "")

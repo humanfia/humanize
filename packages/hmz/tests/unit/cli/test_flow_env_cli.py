@@ -1,7 +1,4 @@
-"""Black-box acceptance tests for `--flow-env` and `-e` LocalEnv overrides on `hmz run`.
-
-Covers REQ-CLI-009, REQ-CLI-010, INV-CLI-004.
-"""
+"""Black-box acceptance tests for `--flow-env` and `-e` LocalEnv overrides on `hmz run`."""
 
 from __future__ import annotations
 
@@ -40,10 +37,10 @@ def _mock_streaming_runtime(monkeypatch: pytest.MonkeyPatch) -> mock.Mock:
     return held
 
 
-def test_req_cli_009_flow_env_saved_machine_streaming(
+def test_flow_env_saved_machine_streaming(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-009: `hmz run -f demo --flow-env ssh@gpu-box/srv/work` forwards flow_env."""
+    """`hmz run -f demo --flow-env ssh@gpu-box/srv/work` forwards flow_env."""
     held = _mock_streaming_runtime(monkeypatch)
     assert (
         main(["run", "-f", "demo", "--flow-env", "ssh@gpu-box/srv/work", "run task"])
@@ -54,10 +51,10 @@ def test_req_cli_009_flow_env_saved_machine_streaming(
     assert kwargs["flow_env"] == "ssh@gpu-box/srv/work"
 
 
-def test_req_cli_009_flow_env_adhoc_address_streaming(
+def test_flow_env_adhoc_address_streaming(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-009: `hmz run -f demo --flow-env ssh@[user@host:2222]/srv/work` forwards flow_env."""
+    """`hmz run -f demo --flow-env ssh@[user@host:2222]/srv/work` forwards flow_env."""
     held = _mock_streaming_runtime(monkeypatch)
     spec = "ssh@[user@host:2222]/srv/work"
     assert main(["run", "-f", "demo", "--flow-env", spec, "run task"]) == 0
@@ -66,10 +63,10 @@ def test_req_cli_009_flow_env_adhoc_address_streaming(
     assert kwargs["flow_env"] == spec
 
 
-def test_req_cli_009_flow_env_malformed_rejected_with_exit_2(
+def test_flow_env_malformed_rejected_with_exit_2(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-009: malformed `--flow-env` exits 2 with stderr diagnostic and no start RPC."""
+    """Malformed `--flow-env` exits 2 with stderr diagnostic and no start RPC."""
     held = _mock_streaming_runtime(monkeypatch)
     with pytest.raises(SystemExit) as raised:
         main(["run", "-f", "demo", "--flow-env", "://bad-spec", "run task"])
@@ -78,10 +75,10 @@ def test_req_cli_009_flow_env_malformed_rejected_with_exit_2(
     held.run.assert_not_called()
 
 
-def test_req_cli_009_flow_env_start_subcommand(
+def test_flow_env_start_subcommand(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-009: `hmz run start --flow-env` validates and forwards flow_env to epic.start."""
+    """`hmz run start --flow-env` validates and forwards flow_env to epic.start."""
     client = mock.Mock()
     attached = _mock_attached()
     client.epics.attach.return_value = attached
@@ -109,10 +106,10 @@ def test_req_cli_009_flow_env_start_subcommand(
     attached.start.assert_not_called()
 
 
-def test_req_cli_010_override_local_env_role_via_e(
+def test_override_local_env_role_via_e(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-010: `-e local=ssh@gpu-box/srv/work` forwards LocalEnv override without error."""
+    """`-e local=ssh@gpu-box/srv/work` forwards LocalEnv override without error."""
     client = mock.Mock()
     attached = _mock_attached()
     client.epics.attach.return_value = attached
@@ -136,10 +133,10 @@ def test_req_cli_010_override_local_env_role_via_e(
     assert capsys.readouterr().err == ""
 
 
-def test_req_cli_010_reject_duplicate_local_env_bindings(
+def test_reject_duplicate_local_env_bindings(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-010: duplicate `-e local=...` bindings exit 2 with stderr diagnostic."""
+    """Duplicate `-e local=...` bindings exit 2 with stderr diagnostic."""
     held = _mock_streaming_runtime(monkeypatch)
     with pytest.raises(SystemExit) as raised:
         main(
@@ -250,10 +247,10 @@ def _gen_spec(rng: random.Random, valid: bool) -> str:
     return rng.choice(bad_forms)
 
 
-def test_inv_cli_004_unified_env_spec_grammar_consistency_pbt(
+def test_unified_env_spec_grammar_consistency_pbt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """INV-CLI-004: PBT (>=100 trials) verifying `--flow-env SPEC` matches `-e ROLE=SPEC`."""
+    """PBT (>=100 trials) verifying `--flow-env SPEC` matches `-e ROLE=SPEC`."""
     rng = random.Random(20261224)  # noqa: S311 -- deterministic PBT seed
     for idx in range(120):
         valid = idx % 2 == 0

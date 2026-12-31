@@ -1,4 +1,4 @@
-//! When a detached daemon goes (REQ-DAEMON-027).
+//! When a detached daemon goes.
 
 use std::time::Duration;
 
@@ -189,15 +189,15 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-027: nobody ever came, for 60 seconds.
+    /// Nobody ever came, for 60 seconds.
     #[tokio::test(start_paused = true)]
-    async fn req_daemon_027_nobody_ever_came() {
+    async fn nobody_ever_came() {
         Home::new().goes_after(60.0).await;
     }
 
-    /// REQ-DAEMON-027: its last client left 2 seconds ago, whenever the first one did.
+    /// Its last client left 2 seconds ago, whenever the first one did.
     #[tokio::test(start_paused = true)]
-    async fn req_daemon_027_the_last_client_left() {
+    async fn the_last_client_left() {
         let mut home = Home::new();
         let first = Client::new(&home.app, "cli").await;
         let second = Client::new(&home.app, "cli").await;
@@ -208,9 +208,9 @@ mod tests {
         home.goes_after(2.0).await;
     }
 
-    /// REQ-DAEMON-027: what a client that left had asked for is still being given up.
+    /// What a client that left had asked for is still being given up.
     #[tokio::test(start_paused = true)]
-    async fn req_daemon_027_a_call_is_still_going() {
+    async fn a_call_is_still_going() {
         let mut home = Home::new();
         let going = home.app.part::<Going>().hold();
         drop(Client::new(&home.app, "cli").await);
@@ -219,11 +219,11 @@ mod tests {
         home.goes_after(2.0).await;
     }
 
-    /// REQ-DAEMON-027: the worker of a flow a client that left had asked is slow to go, which is
+    /// The worker of a flow a client that left had asked is slow to go, which is
     /// waited for while others are served, and the 2 seconds go by meanwhile; so it is with runners,
     /// and a later release installed.
     #[tokio::test(start_paused = true)]
-    async fn req_daemon_027_a_worker_is_still_there() {
+    async fn a_worker_is_still_there() {
         let mut home = Home::new();
         let workers = home.app.part::<Workers>();
         let worker = workers.hold().unwrap();
@@ -240,9 +240,9 @@ mod tests {
         home.goes_after(0.0).await;
     }
 
-    /// REQ-DAEMON-027: a client that came and went within the 2 seconds starts them again.
+    /// A client that came and went within the 2 seconds starts them again.
     #[tokio::test(start_paused = true)]
-    async fn req_daemon_027_somebody_came_back() {
+    async fn somebody_came_back() {
         let mut home = Home::new();
         drop(Client::new(&home.app, "cli").await);
         tokio::time::sleep(Duration::from_millis(1900)).await;
@@ -250,9 +250,9 @@ mod tests {
         home.goes_after(2.0).await;
     }
 
-    /// REQ-DAEMON-027: a runner keeps it, and it goes 2 seconds after the last one did.
+    /// A runner keeps it, and it goes 2 seconds after the last one did.
     #[tokio::test(start_paused = true)]
-    async fn req_daemon_027_the_last_runner_went() {
+    async fn the_last_runner_went() {
         let mut home = Home::new();
         let runner = Client::runner(&home.app, "").await;
         assert_eq!(home.goes().await, None);
@@ -260,10 +260,10 @@ mod tests {
         home.goes_after(2.0).await;
     }
 
-    /// REQ-DAEMON-027: with a later release installed it leaves its runners, but for Ai-chan's,
+    /// With a later release installed it leaves its runners, but for Ai-chan's,
     /// and not while anybody is served; and it asks now and then alone.
     #[tokio::test(start_paused = true)]
-    async fn req_daemon_027_a_later_release_was_installed() {
+    async fn a_later_release_was_installed() {
         let mut home = Home::new();
         let _runner = Client::runner(&home.app, "").await;
         assert_eq!(home.goes().await, None);
@@ -286,10 +286,10 @@ mod tests {
         home.goes_after(2.0).await;
     }
 
-    /// REQ-DAEMON-027: somebody who came while it was asked which release is installed is
+    /// Somebody who came while it was asked which release is installed is
     /// served.
     #[tokio::test(start_paused = true)]
-    async fn req_daemon_027_somebody_came_as_it_was_asked() {
+    async fn somebody_came_as_it_was_asked() {
         let home = Home::new();
         let _runner = Client::runner(&home.app, "").await;
         let came = tokio::sync::Mutex::new(None);

@@ -88,9 +88,9 @@ description = "Goes on until it is ended."
 
 
 #: Why Rust says of a flow that was forced what Python says of one that was stopped alone.
-STOPPING = "REQ-DAEMON-028: an epic is stopping until it has ended, forced or not"
+STOPPING = "an epic is stopping until it has ended, forced or not"
 #: Why there is no turn of the conversation that Python lets a forced flow open.
-NO_MORE = "REQ-DAEMON-028: whoever forces an epic wants no more spent, by any conversation of it"
+NO_MORE = "whoever forces an epic wants no more spent, by any conversation of it"
 _EPIC = r"/files/data/hmz/epics/<root>-project/<stamp 1>"
 _TALK = r"projects/<root>-project/<uuid 1>\.jsonl/text"
 

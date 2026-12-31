@@ -307,7 +307,7 @@ def parse(text, settings=None):
         panic!("never so: {what}");
     }
 
-    /// REQ-DAEMON-038, "A time that cannot be read": it is said to be none however slow the machine
+    /// It is said to be none however slow the machine
     /// is, where the interpreter takes minutes over it.
     #[tokio::test]
     async fn an_interpreter_that_takes_minutes_is_waited_for() {
@@ -322,7 +322,7 @@ def parse(text, settings=None):
         assert_eq!(asked.await.unwrap(), Ok(vec![None]));
     }
 
-    /// REQ-DAEMON-038: whoever asks hears of an interpreter that hangs, which is ended; and so is one
+    /// Whoever asks hears of an interpreter that hangs, which is ended; and so is one
     /// that nobody waits for any more. Neither answers for what is asked next.
     #[tokio::test]
     async fn one_that_hangs_or_is_given_up_is_ended() {
@@ -345,7 +345,7 @@ def parse(text, settings=None):
         assert_eq!(bench.reads("the epoch").await, Ok(vec![Some(0.0)]));
     }
 
-    /// REQ-DAEMON-038: what is asked soon after is read by the interpreter that answered, which ends
+    /// What is asked soon after is read by the interpreter that answered, which ends
     /// once nobody has asked for a minute.
     #[tokio::test]
     async fn an_interpreter_is_kept_for_what_is_asked_next() {
@@ -366,7 +366,7 @@ def parse(text, settings=None):
         assert_eq!(bench.reads("the epoch").await, Ok(vec![Some(0.0)]));
     }
 
-    /// REQ-DAEMON-038: one that ended since it was kept is no reason to read nothing; one that ends
+    /// One that ended since it was kept is no reason to read nothing; one that ends
     /// over what it is asked is.
     #[tokio::test]
     async fn one_that_ended_meanwhile_is_asked_anew() {
@@ -379,7 +379,7 @@ def parse(text, settings=None):
         assert!(why.ends_with("it ended with exit status: 3."), "{why}");
     }
 
-    /// REQ-DAEMON-038: two at once are each answered their own.
+    /// Two at once are each answered their own.
     #[tokio::test]
     async fn two_at_once_are_each_answered_their_own() {
         let bench = Bench::new();
@@ -396,7 +396,6 @@ def parse(text, settings=None):
     /// Times written out whole, and what dateparser makes of each, in epoch seconds.
     const READ: &str = include_str!("../../tests/golden/when.tsv");
 
-    /// REQ-DAEMON-038
     #[tokio::test]
     async fn a_time_written_out_whole_is_read_as_dateparser_reads_it() {
         for line in READ.lines() {

@@ -109,9 +109,10 @@ why and goes on.
 	node of the machine, the one listening on _node.sock_ in the machine
 	directory (see FILES), started where none of this build listens as
 	*coganchor node --cap* _caps_ *--listen unix:*_machine_*/node.sock*
-	*--record* _machine_*/node.json* *--idle* _seconds_. Serves *work*,
-	*harness*, and optionally *flow* capabilities to any number of control
-	channels at once. Under *--cap flow*, the
+	*--record* _machine_*/node.json* *--idle* _seconds_. A node of another
+	build that listens there is replaced, as under *attach anchor*. Serves
+	*work*, *harness*, and optionally *flow* capabilities to any number of
+	control channels at once. Under *--cap flow*, the
 	node launches and supervises fenced flow worker processes with per-flow
 	local Unix-domain sockets and ephemeral 128-bit tokens exported via
 	*HMZ_FLOW_CALLBACK*=<token>:<socket>, strictly isolated inside each
@@ -549,10 +550,12 @@ against the turn's *cwd* where it has one.
 	beneath a path with *back* is written back. Each path is a directory made
 	the home's own, holding a link to every entry of the user's directory
 	that no other key names, and empty where the user has none. A path with
-	*\** matches only directories that are no symbolic link. *copies*: files
+	*\** matches only directories that are no symbolic link; a directory named
+	without one that the program may not read cannot be built. *copies*: files
 	and directories copied in, with their modes and times, in place of a
 	link; a symbolic link beneath one is copied as a link, and what the
-	program may not read is left out. A path of *private* with a */* is
+	program may not read is left out, as is a path the user does not have. A
+	path of *private* with a */* is
 	neither linked nor copied there, and a path of *made* with a */*, in a
 	directory of *own*, is made in the user's where missing and then linked.
 	*files*: each a path and its bytes in base64, written last, with the mode
@@ -831,7 +834,8 @@ and by *anchor --listen* and *cog --listen* as they stop listening.
 	*attach* modes.
 
 *HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
-	Outbound proxy settings respected when connecting to external endpoints.
+	The proxy that a fence with a list of hosts reaches them by. Nothing
+	else *coganchor* connects to goes through it.
 
 *SSLKEYLOGFILE*
 	The file the TLS secrets of each connection between machines are

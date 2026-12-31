@@ -63,10 +63,10 @@ language = \"en\"   # and kept
 host = \"lab.example\"  # the lab
 ";
 
-/// REQ-DAEMON-006, REQ-DAEMON-008: a machine is kept as its driver's settings beside Humanize's
+/// A machine is kept as its driver's settings beside Humanize's
 /// own, and everything else of the file as somebody wrote it.
 #[test]
-fn req_daemon_006_a_machine_is_kept_and_answered() {
+fn a_machine_is_kept_and_answered() {
     let mut lab = lab(HAND);
     let mode = std::fs::Permissions::from_mode(0o640);
     std::fs::set_permissions(lab.env.settings_toml(), mode).unwrap();
@@ -127,10 +127,10 @@ auto = true
     assert_eq!(lab.refused("machines.remove", own).0, 404);
 }
 
-/// REQ-DAEMON-006: `harness` and `affinity` are what an older Humanize kept of a machine of its own
+/// `harness` and `affinity` are what an older Humanize kept of a machine of its own
 /// drivers, and are settings like any other of a driver somebody added.
 #[test]
-fn req_daemon_006_a_machine_keeps_what_its_own_driver_calls_harness() {
+fn a_machine_keeps_what_its_own_driver_calls_harness() {
     let hand = "\
 [machines.ssh.lab]
 host = \"h\"
@@ -170,9 +170,9 @@ affinity = \"y\"
     }
 }
 
-/// REQ-DAEMON-006: what is no machine is refused, saying why, and nothing is written.
+/// What is no machine is refused, saying why, and nothing is written.
 #[test]
-fn req_daemon_006_what_is_no_machine_is_refused() {
+fn what_is_no_machine_is_refused() {
     let mut lab = lab(HAND);
     for (said, code, why) in [
         (
@@ -267,7 +267,7 @@ fn req_daemon_006_what_is_no_machine_is_refused() {
 /// openrpc.json `machines.set`: "what is left out is the Config's default", and so is a config
 /// itself: a machine is replaced by what is said of it now, and keeps nothing it had.
 #[test]
-fn req_daemon_006_a_machine_replaced_keeps_no_setting() {
+fn a_machine_replaced_keeps_no_setting() {
     let mut lab = lab(HAND);
     let easy = lab.env.env_driver("easy").join("env_driver.py");
     let program = std::fs::read_to_string(&easy).unwrap();
@@ -283,9 +283,9 @@ fn req_daemon_006_a_machine_replaced_keeps_no_setting() {
     assert!(!lab.kept().contains("host = \"h\""), "{}", lab.kept());
 }
 
-/// REQ-DAEMON-006: a machine sent back as it was shown is the one there was, whatever its numbers.
+/// A machine sent back as it was shown is the one there was, whatever its numbers.
 #[test]
-fn req_daemon_006_a_machine_sent_back_keeps_its_numbers() {
+fn a_machine_sent_back_keeps_its_numbers() {
     let hand = "\
 [machines.ssh.lab]
 host = \"lab.example\"
@@ -325,10 +325,10 @@ odd = inf
 
 ";
 
-/// REQ-DAEMON-006, REQ-DAEMON-008, settings.schema.json: the table `runtimes` names no machine to
+/// settings.schema.json: the table `runtimes` names no machine to
 /// any method, and stays byte for byte what it was through every write.
 #[test]
-fn req_daemon_006_008_the_table_runtimes_is_kept_and_never_read() {
+fn the_table_runtimes_is_kept_and_never_read() {
     let mut lab = lab(&format!("{EARLIER}[machines.ssh.gpu]\nhost = \"g\"\n"));
     let listed = lab.client.does("machines.list", json!({}));
     assert_eq!(names(&listed, "machines"), ["ssh:gpu"]);
@@ -352,9 +352,9 @@ fn req_daemon_006_008_the_table_runtimes_is_kept_and_never_read() {
     assert!(lab.kept().contains(EARLIER), "{}", lab.kept());
 }
 
-/// REQ-DAEMON-006: a whole number past 64 bits is refused, never saved as the float nearest to it.
+/// A whole number past 64 bits is refused, never saved as the float nearest to it.
 #[test]
-fn req_daemon_006_a_number_past_64_bits_is_refused() {
+fn a_number_past_64_bits_is_refused() {
     let mut lab = lab(HAND);
     let sent = r#"{"jsonrpc":"2.0","id":77,"method":"machines.set","params":{"driver":"ssh","name":"n","config":{"host":"h","options":{"n":18446744073709551616}}}}"#;
     lab.client.send_raw(sent);
@@ -366,9 +366,9 @@ fn req_daemon_006_a_number_past_64_bits_is_refused() {
     );
 }
 
-/// REQ-DAEMON-006: what is saved is what was sent, a float to its last digit.
+/// What is saved is what was sent, a float to its last digit.
 #[test]
-fn req_daemon_006_a_float_is_kept_to_its_last_digit() {
+fn a_float_is_kept_to_its_last_digit() {
     let mut lab = lab(HAND);
     let sent = r#"{"jsonrpc":"2.0","id":77,"method":"machines.set","params":{"driver":"ssh","name":"n","config":{"host":"h","options":{"n":9.034667692057475}}}}"#;
     lab.client.send_raw(sent);
@@ -379,9 +379,9 @@ fn req_daemon_006_a_float_is_kept_to_its_last_digit() {
     assert!(kept.contains("9.034667692057475"), "{kept}");
 }
 
-/// REQ-DAEMON-008: of many who save a machine of one name at once, one does.
+/// Of many who save a machine of one name at once, one does.
 #[test]
-fn req_daemon_008_a_name_is_taken_once() {
+fn a_name_is_taken_once() {
     let lab = lab(HAND);
     let sock = lab.env.sock();
     let saves = &|n: usize| {
@@ -401,9 +401,9 @@ fn req_daemon_008_a_name_is_taken_once() {
     assert!(codes.contains(&None), "{codes:?}");
 }
 
-/// REQ-DAEMON-008: removing answers what is left, and refuses one there is none of.
+/// Removing answers what is left, and refuses one there is none of.
 #[test]
-fn req_daemon_008_a_machine_is_removed() {
+fn a_machine_is_removed() {
     let mut lab = lab(HAND);
     let why = lab.refused(
         "machines.remove",
@@ -418,10 +418,10 @@ fn req_daemon_008_a_machine_is_removed() {
     assert_eq!(lab.kept(), kept);
 }
 
-/// REQ-DAEMON-009: the deprecated methods `runtimes.*` are of the same machines, which they answer
+/// The deprecated methods `runtimes.*` are of the same machines, which they answer
 /// under their own name with no `auto`, and save where `machines.*` does.
 #[test]
-fn req_daemon_009_the_deprecated_methods_are_of_the_same_machines() {
+fn the_deprecated_methods_are_of_the_same_machines() {
     let mut lab = lab(HAND);
     let set = lab.client.does(
         "runtimes.set",
@@ -463,9 +463,9 @@ far = \"ssh@lab/x\"
     );
 }
 
-/// REQ-DAEMON-008: a check says what the machine has, or why it was not reached, never failing.
+/// A check says what the machine has, or why it was not reached, never failing.
 #[test]
-fn req_daemon_008_a_machine_is_checked() {
+fn a_machine_is_checked() {
     let hand = "[machines.ssh.offline]\nhost = \"offline.example\"\n\n[machines.gone.box]\n";
     let mut lab = lab(hand);
     let nothing = json!({
@@ -578,9 +578,9 @@ fn req_daemon_008_a_machine_is_checked() {
     assert_eq!(why, (404, "There is no ssh machine called none.".into()));
 }
 
-/// REQ-DAEMON-008: what a driver finds is offered as it would be saved, saying what is.
+/// What a driver finds is offered as it would be saved, saying what is.
 #[test]
-fn req_daemon_008_machines_are_discovered() {
+fn machines_are_discovered() {
     let mut lab = lab(HAND);
     let found = lab
         .client
@@ -617,10 +617,10 @@ fn req_daemon_008_machines_are_discovered() {
     assert_eq!(lab.refused("machines.discover", nope), (503, why.into()));
 }
 
-/// REQ-DAEMON-008: a driver that is only a source of the workspace is none that is used, which is
+/// A driver that is only a source of the workspace is none that is used, which is
 /// said with how it is installed.
 #[test]
-fn req_daemon_008_a_driver_not_installed_says_how_it_is() {
+fn a_driver_not_installed_says_how_it_is() {
     let mut lab = lab("[machines.mine.box]\n");
     let sources = lab.env.workspace.join(".hmz/envdrivers");
     std::fs::create_dir_all(&sources).unwrap();
@@ -646,9 +646,9 @@ fn req_daemon_008_a_driver_not_installed_says_how_it_is() {
     assert_eq!(lab.refused("machines.discover", here), (503, looked));
 }
 
-/// REQ-DAEMON-008: every driver is described, one that cannot be started saying why.
+/// Every driver is described, one that cannot be started saying why.
 #[test]
-fn req_daemon_008_drivers_are_described() {
+fn drivers_are_described() {
     let mut lab = lab("");
     let broken = lab.env.env_driver("broken");
     std::fs::write(broken.join("env_driver.py"), "raise SystemExit(3)\n").unwrap();
@@ -685,10 +685,10 @@ fn req_daemon_008_drivers_are_described() {
     assert_eq!(lab.client.does("runtimes.drivers", json!({})), said);
 }
 
-/// REQ-DAEMON-008, REQ-DAEMON-016: what a driver said it is is answered on without another process
+/// What a driver said it is is answered on without another process
 /// of it, until a file of its package is another; one that could not say is asked at every call.
 #[test]
-fn req_daemon_016_an_env_driver_is_asked_once_what_it_is() {
+fn an_env_driver_is_asked_once_what_it_is() {
     let env = IsolatedEnv::new();
     let (at, asked) = (
         env.data.join("hmz/envdrivers/toy"),
@@ -741,9 +741,9 @@ fn req_daemon_016_an_env_driver_is_asked_once_what_it_is() {
 proptest! {
     #![proptest_config(ProptestConfig { cases: 128, failure_persistence: None, ..ProptestConfig::default() })]
 
-    /// INV-DAEMON-004: only a machine whose `auto` is `true` is ever answered as opted in.
+    /// Only a machine whose `auto` is `true` is ever answered as opted in.
     #[test]
-    fn inv_daemon_004_only_true_opts_a_machine_in(
+    fn only_true_opts_a_machine_in(
         kept in proptest::collection::vec(0..7usize, 1..6),
     ) {
         thread_local! {

@@ -467,7 +467,7 @@ mod tests {
         assert_eq!(held.host.detach_all(), 0);
     }
 
-    /// REQ-DAEMON-025, REQ-DAEMON-028: an end kept for whoever comes first is not lost with a link
+    /// REQ-DAEMON-025: an end kept for whoever comes first is not lost with a link
     /// that goes as it attaches somebody, unless somebody else is there who was told of it.
     #[tokio::test]
     async fn an_end_is_kept_from_one_attached_down_a_link_that_closed() {

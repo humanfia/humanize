@@ -1,5 +1,5 @@
-//! The list fetched from a file and from a server of the test's own, and kept: REQ-DAEMON-044's
-//! prices, and `protocol/daemon/schemas/prices.schema.json`.
+//! The list fetched from a file and from a server of the test's own, and kept, as
+//! `protocol/daemon/schemas/prices.schema.json` states it.
 
 use std::path::PathBuf;
 
@@ -182,7 +182,7 @@ async fn a_source_that_cannot_be_read_leaves_what_is_kept() {
     assert_eq!(kept.input(), Some(5.0));
 }
 
-/// REQ-DAEMON-044: a session is priced by the list its driver was handed, whatever is fetched
+/// A session is priced by the list its driver was handed, whatever is fetched
 /// since, and one handed none is never said to be priced in full.
 #[tokio::test]
 async fn a_session_is_priced_by_the_list_it_was_opened_with() {

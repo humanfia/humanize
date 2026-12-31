@@ -289,7 +289,7 @@ fn every_flowverse_is_fetched_but_for_one_written_into() {
     assert!(!named(&held, "aside").fetched);
 }
 
-/// REQ-DAEMON-045 (No network): what somebody asks of a flowverse does not wait for the fetch of a
+/// REQ-DAEMON-045: what somebody asks of a flowverse does not wait for the fetch of a
 /// start, whose host does not answer.
 #[test]
 fn the_fetch_of_a_start_gives_way_to_what_is_asked() {

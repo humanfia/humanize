@@ -109,7 +109,7 @@ const PARAMETERS: &str = "GIT_CONFIG_PARAMETERS";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Named {
     ByUser,
-    /// By somebody else (REQ-DAEMON-070): the author of a flow, a flowverse or a driver, or a project.
+    /// By somebody else: the author of a flow, a flowverse or a driver, or a project.
     ByAuthor,
 }
 
@@ -119,7 +119,7 @@ enum By<'a> {
     User,
     /// Somebody else, by this URL; and what says that a git is at work in the clone of it.
     Author(&'a str, Option<BorrowedFd<'a>>),
-    /// Humanize itself (REQ-DAEMON-085): it is told no more than of an author's that is none of
+    /// Humanize itself: it is told no more than of an author's that is none of
     /// GitHub's, as nobody signs in to it. No file it writes may have over so many bytes.
     Humanize(u64),
 }
@@ -1127,7 +1127,7 @@ pub mod tests {
         }
     }
 
-    /// REQ-DAEMON-095: one process fetches all that a flow depends on.
+    /// One process fetches all that a flow depends on.
     #[test]
     fn a_fetcher_is_told_githubs_tokens_where_all_are_githubs() {
         for (urls, is_told) in [
@@ -1733,7 +1733,7 @@ pub mod tests {
 
     /// REQ-DAEMON-047: what is itself named by a scheme nothing protects is not asked, as an earlier
     /// release may have kept one that a flowverse is asked for the tags of. An address that the
-    /// user's own configuration made of a name (REQ-DAEMON-058) is another matter.
+    /// user's own configuration made of a name is another matter.
     #[test]
     fn a_name_nothing_protects_is_no_mirror() {
         let refused = "fatal: transport 'http' not allowed";

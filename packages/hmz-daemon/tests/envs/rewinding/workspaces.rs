@@ -1,4 +1,4 @@
-//! REQ-DAEMON-065, REQ-DAEMON-066: a repository of several workspaces, each with project flows of its
+//! A repository of several workspaces, each with project flows of its
 //! own, snapshotted and rewound in one of them.
 
 use super::*;
@@ -15,10 +15,10 @@ fn shared(tree: &Tree) {
     tree.commits();
 }
 
-/// REQ-DAEMON-065, REQ-DAEMON-066: flows somebody wrote in one workspace since a snapshot of another
+/// Flows somebody wrote in one workspace since a snapshot of another
 /// are in no snapshot, and there after a rewind to it.
 #[tokio::test]
-async fn req_daemon_065_flows_written_beside_since_a_snapshot_are_there() {
+async fn flows_written_beside_since_a_snapshot_are_there() {
     let tree = Tree::new();
     shared(&tree);
     let env = tree.home.envs.local(&tree.at.join("a")).await.unwrap();
@@ -40,10 +40,10 @@ async fn req_daemon_065_flows_written_beside_since_a_snapshot_are_there() {
     env.close().await;
 }
 
-/// REQ-DAEMON-065: one that git tracks is as it was, and the index has that of the commit: changed,
+/// One that git tracks is as it was, and the index has that of the commit: changed,
 /// staged, removed, and of a commit that has it not.
 #[tokio::test]
-async fn req_daemon_065_a_tracked_flow_of_another_workspace_is_as_it_was() {
+async fn a_tracked_flow_of_another_workspace_is_as_it_was() {
     for splits in [false, true] {
         for (now, stages) in [
             (Some("two\n"), false),
@@ -83,10 +83,10 @@ async fn req_daemon_065_a_tracked_flow_of_another_workspace_is_as_it_was() {
     }
 }
 
-/// REQ-DAEMON-066: of a `.hmz/` a snapshot has what the index has, and neither what was made nor what
+/// Of a `.hmz/` a snapshot has what the index has, and neither what was made nor what
 /// was changed or removed since.
 #[tokio::test]
-async fn req_daemon_066_a_snapshot_has_of_a_hmz_what_the_index_has() {
+async fn a_snapshot_has_of_a_hmz_what_the_index_has() {
     for from in ["", "a", "b", "b/.hmz"] {
         let tree = Tree::new();
         for name in ["a/x", "b/.hmz/changed", "b/.hmz/gone", "b/.hmz/staged"] {
@@ -126,10 +126,10 @@ async fn req_daemon_066_a_snapshot_has_of_a_hmz_what_the_index_has() {
     }
 }
 
-/// REQ-DAEMON-065: wherever one is and whatever is in it; and what is beside it goes, or is put back,
+/// Wherever one is and whatever is in it; and what is beside it goes, or is put back,
 /// but where it is in the way of a file of the commit.
 #[tokio::test]
-async fn req_daemon_065_a_hmz_is_left_wherever_and_whatever_it_is() {
+async fn a_hmz_is_left_wherever_and_whatever_it_is() {
     for is_busy in [false, true] {
         let afar = Afar::new().await;
         let tree = &afar.tree;
@@ -251,10 +251,10 @@ async fn req_daemon_065_a_hmz_is_left_wherever_and_whatever_it_is() {
     }
 }
 
-/// REQ-DAEMON-065, REQ-DAEMON-066: any spelling of the name is that name where a disk takes them for
+/// Any spelling of the name is that name where a disk takes them for
 /// one, wherever it is, and files as others are elsewhere.
 #[tokio::test]
-async fn req_daemon_065_a_hmz_of_another_workspace_is_left_by_any_spelling_that_is_the_same() {
+async fn a_hmz_of_another_workspace_is_left_by_any_spelling_that_is_the_same() {
     for folds in [true, false] {
         let tree = Tree::new();
         tree.puts("a/x", "one\n");
@@ -287,10 +287,10 @@ async fn req_daemon_065_a_hmz_of_another_workspace_is_left_by_any_spelling_that_
     }
 }
 
-/// REQ-DAEMON-065: of one that a sparse checkout leaves out git says no more after a rewind than it
+/// Of one that a sparse checkout leaves out git says no more after a rewind than it
 /// did, and of one it has that is gone it says so still.
 #[tokio::test]
-async fn req_daemon_065_a_hmz_a_sparse_checkout_leaves_out_is_left_out_after_a_rewind() {
+async fn a_hmz_a_sparse_checkout_leaves_out_is_left_out_after_a_rewind() {
     for way in [
         &["--cone", "a"][..],
         &["--cone", "--sparse-index", "a"],
@@ -329,10 +329,10 @@ async fn req_daemon_065_a_hmz_a_sparse_checkout_leaves_out_is_left_out_after_a_r
     }
 }
 
-/// REQ-DAEMON-034, REQ-DAEMON-065: a file of the name is no directory, nor is a link that leads to
+/// REQ-DAEMON-034: a file of the name is no directory, nor is a link that leads to
 /// none: it is recorded, put back and removed as any other, but at the top and in the workspace.
 #[tokio::test]
-async fn req_daemon_065_a_file_named_hmz_is_a_file_as_others_are_below_the_top() {
+async fn a_file_named_hmz_is_a_file_as_others_are_below_the_top() {
     let links = |tree: &Tree, name: &str, to: &str| {
         let _ = fs::remove_file(tree.at.join(name));
         std::os::unix::fs::symlink(to, tree.at.join(name)).unwrap();
@@ -402,10 +402,10 @@ async fn req_daemon_065_a_file_named_hmz_is_a_file_as_others_are_below_the_top()
     }
 }
 
-/// REQ-DAEMON-034, REQ-DAEMON-065: a rewind leaves a link of the name that leads to a directory as it
+/// REQ-DAEMON-034: a rewind leaves a link of the name that leads to a directory as it
 /// leads, one that git tracks too; a snapshot has it as any other link.
 #[tokio::test]
-async fn req_daemon_065_a_link_to_a_directory_named_hmz_is_left() {
+async fn a_link_to_a_directory_named_hmz_is_left() {
     let tree = Tree::new();
     let links = |name: &str, to: &str| {
         let _ = fs::remove_file(tree.at.join(name));
@@ -441,11 +441,11 @@ async fn req_daemon_065_a_link_to_a_directory_named_hmz_is_left() {
     env.close().await;
 }
 
-/// REQ-DAEMON-065, REQ-DAEMON-066: where the commit has a file of the name and there is a directory
+/// Where the commit has a file of the name and there is a directory
 /// now, that is left, and the file is not put there; and where it is the other way round, the file goes
 /// as any other, and nothing of the directory is written.
 #[tokio::test]
-async fn req_daemon_065_a_directory_named_hmz_is_not_written_over_by_a_file() {
+async fn a_directory_named_hmz_is_not_written_over_by_a_file() {
     for stages in [false, true] {
         let tree = Tree::new();
         for name in ["a/x", "file/.hmz", "void/.hmz", "dir/.hmz/f"] {
@@ -500,9 +500,9 @@ async fn req_daemon_065_a_directory_named_hmz_is_not_written_over_by_a_file() {
     }
 }
 
-/// REQ-DAEMON-065: one in a directory that git does not track, of one that it does, goes with that.
+/// One in a directory that git does not track, of one that it does, goes with that.
 #[tokio::test]
-async fn req_daemon_065_a_hmz_in_another_is_left_with_it() {
+async fn a_hmz_in_another_is_left_with_it() {
     let tree = Tree::new();
     let tracked = ["a/x", ".hmz/f", "b/.hmz/f"];
     let new = [".hmz/sub/.hmz/f", "b/.hmz/sub/.hmz/f", "b/.hmz/sub/x"];
@@ -522,10 +522,10 @@ async fn req_daemon_065_a_hmz_in_another_is_left_with_it() {
     env.close().await;
 }
 
-/// REQ-DAEMON-066: of one that git tracks, a snapshot has what the index has where a file is now that
+/// Of one that git tracks, a snapshot has what the index has where a file is now that
 /// is left alone, and a link where that is.
 #[tokio::test]
-async fn req_daemon_066_a_snapshot_has_what_was_tracked_where_a_file_is_now() {
+async fn a_snapshot_has_what_was_tracked_where_a_file_is_now() {
     let tree = Tree::new();
     let tracked = [".hmz/f", "a/.hmz/f", "b/.hmz/f", "b/.hmz/in/.hmz/f"];
     for name in tracked.iter().chain(&["a/x", "led/x"]) {
@@ -545,10 +545,10 @@ async fn req_daemon_066_a_snapshot_has_what_was_tracked_where_a_file_is_now() {
     env.close().await;
 }
 
-/// REQ-DAEMON-034, REQ-DAEMON-066: a link where a directory was that had one is a file as others
+/// REQ-DAEMON-034: a link where a directory was that had one is a file as others
 /// are, whatever is in the directory it leads to: a snapshot has it, and a rewind to that leaves it.
 #[tokio::test]
-async fn req_daemon_066_a_link_above_a_hmz_is_recorded_and_left() {
+async fn a_link_above_a_hmz_is_recorded_and_left() {
     for is_link in [false, true] {
         let tree = Tree::new();
         for name in ["a/x", "b/x", "shared/x"] {
@@ -587,9 +587,9 @@ async fn req_daemon_066_a_link_above_a_hmz_is_recorded_and_left() {
     }
 }
 
-/// REQ-DAEMON-066: a file that git was only told is to come is not in its index yet.
+/// A file that git was only told is to come is not in its index yet.
 #[tokio::test]
-async fn req_daemon_066_a_snapshot_has_nothing_of_a_file_only_marked_to_come() {
+async fn a_snapshot_has_nothing_of_a_file_only_marked_to_come() {
     let tree = Tree::new();
     tree.puts("a/x", "one\n");
     tree.puts("b/.hmz/f", "one\n");
@@ -705,7 +705,7 @@ async fn req_daemon_034_a_link_named_hmz_is_brought_back_at_the_top_and_in_the_w
     }
 }
 
-/// REQ-DAEMON-034, REQ-DAEMON-065: a link of the name that led to a directory as a rewind began is
+/// REQ-DAEMON-034: a link of the name that led to a directory as a rewind began is
 /// left by the next one too, where that one was killed once the directory was gone.
 #[tokio::test]
 async fn req_daemon_034_a_link_named_hmz_is_left_after_a_rewind_was_cut_off() {

@@ -309,7 +309,7 @@ def test_another_machines_controller_is_waited_for_while_hmz_is_installed_there(
 def test_a_daemon_is_reached_by_what_the_sdk_offers_and_no_other_way(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """REQ-CLI-020: where `Client.local` raises, a daemon that runs is told of nothing."""
+    """Where `Client.local` raises, a daemon that runs is told of nothing."""
     run = tmp_path / "run"
     (run / "hmz").mkdir(mode=0o700, parents=True)
     run.chmod(0o700)

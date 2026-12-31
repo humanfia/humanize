@@ -333,7 +333,6 @@ def test_json_puts_each_event_out_as_one_object(
     capsys: pytest.CaptureFixture[str],
     conforms: Callable[[Any, str], None],
 ) -> None:
-    """REQ-CLI-003."""
     with Out(as_json=True) as out, Shown(out) as shown:
         shown.heard(
             "alice",

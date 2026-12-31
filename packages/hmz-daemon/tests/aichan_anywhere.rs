@@ -10,9 +10,9 @@ use serde_json::{Value, json};
 use chatting::aichan::listed;
 use chatting::{Home, refused};
 
-/// REQ-DAEMON-001: a conversation is made only as it can be, and nothing is kept of one refused.
+/// A conversation is made only as it can be, and nothing is kept of one refused.
 #[test]
-fn req_daemon_001_a_conversation_said_wrongly_is_refused() {
+fn a_conversation_said_wrongly_is_refused() {
     let home = Home::new();
     let of = home.workspace();
     let asks = |more: Value| {
@@ -82,11 +82,11 @@ fn req_daemon_001_a_conversation_said_wrongly_is_refused() {
     );
 }
 
-/// REQ-DAEMON-024: a conversation and a chat that are to be remembered in a settings file that
+/// A conversation and a chat that are to be remembered in a settings file that
 /// cannot be read are refused, naming it, before anything of them is there; a chat that is not is
 /// started.
 #[test]
-fn req_daemon_024_nothing_is_started_that_cannot_be_remembered() {
+fn nothing_is_started_that_cannot_be_remembered() {
     let home = Home::new();
     let at = home.env.settings_toml();
     let broken = std::fs::read_to_string(&at).unwrap() + "details = [\n";
@@ -112,10 +112,10 @@ fn req_daemon_024_nothing_is_started_that_cannot_be_remembered() {
     assert_eq!(std::fs::read_to_string(&at).unwrap(), broken);
 }
 
-/// REQ-DAEMON-001: no conversation is made where nothing can hold her harness.
+/// No conversation is made where nothing can hold her harness.
 #[cfg(target_os = "macos")]
 #[test]
-fn req_daemon_001_a_mac_cannot_hold_her() {
+fn a_mac_cannot_hold_her() {
     let home = Home::new();
     let given = json!({"scope": "daemon", "nous": "talker/m", "task": "hi"});
     let refusal = refused(&home.client().call("aichan.create", given));

@@ -343,7 +343,7 @@ async fn a_machine_that_is_not_understood_is_let_go_of() {
     asks(&double, "anchors.close", opened).await;
 }
 
-/// REQ-ENVDRV-011: an environment its own machine holds stays there, and nothing is said of any
+/// An environment its own machine holds stays there, and nothing is said of any
 /// other.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_environment_its_machine_holds_falls_back_nowhere() {

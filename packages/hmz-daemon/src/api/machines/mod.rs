@@ -328,7 +328,7 @@ mod tests {
     use crate::places::Places;
     use crate::session::{Carried, Sessions};
 
-    /// REQ-DAEMON-008: a driver that never answers is given up after its time, and the check says
+    /// A driver that never answers is given up after its time, and the check says
     /// that it was. No time passes: with nothing else to do, the clock goes to the end of it.
     #[tokio::test(start_paused = true)]
     async fn a_check_says_that_a_driver_did_not_answer() {

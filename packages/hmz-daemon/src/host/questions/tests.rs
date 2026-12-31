@@ -95,7 +95,7 @@ async fn asked(client: &Client) -> String {
         .to_owned()
 }
 
-/// REQ-DAEMON-031, "An answer that does not fit": every way is said, and the question stays.
+/// REQ-DAEMON-031: every way is said, and the question stays.
 #[tokio::test(start_paused = true)]
 async fn an_answer_that_does_not_fit_is_refused_with_every_way_it_does_not() {
     let held = Held::new(Flows::default());
@@ -144,7 +144,7 @@ async fn an_answer_that_does_not_fit_is_refused_with_every_way_it_does_not() {
     assert!(!format!("{:?}", lock(&alice.heard)).contains("s3cret"));
 }
 
-/// REQ-FLOW-028, "Answer that does not fit": the flow's own model decides, not the schema alone.
+/// The flow's own model decides, not the schema alone.
 #[tokio::test(start_paused = true)]
 async fn an_answer_is_taken_once_the_flow_finds_nothing_wrong_with_it() {
     let held = Held::new(Flows::default());
@@ -178,7 +178,7 @@ async fn an_answer_is_taken_once_the_flow_finds_nothing_wrong_with_it() {
     assert_eq!(*lock(&checks.shown), [json!({"n": -1}), json!({"n": "2"})]);
 }
 
-/// REQ-FLOW-028: a check that fails takes nothing.
+/// A check that fails takes nothing.
 #[tokio::test(start_paused = true)]
 async fn a_check_that_fails_refuses_what_it_could_not_read() {
     let held = Held::new(Flows::default());
@@ -312,7 +312,7 @@ async fn an_answer_is_text_or_a_value() {
     assert_eq!(answer.await.unwrap().unwrap(), json!("red"));
 }
 
-/// REQ-DAEMON-031, "A role somebody else has claimed", and "The person is away".
+/// REQ-DAEMON-031, and "The person is away".
 #[tokio::test(start_paused = true)]
 async fn a_role_claimed_is_answered_by_its_claimant_and_nobody_answers_one_away() {
     let held = Held::new(Flows::default());
@@ -404,7 +404,7 @@ async fn a_face_is_named_by_its_question_and_read_by_its_hash() {
     assert_eq!(read, json!({"ok": false, "why": why, "code": 404}));
 }
 
-/// REQ-FLOW-017: a run is told to stop before what it asks is let go of, which it would else hear
+/// A run is told to stop before what it asks is let go of, which it would else hear
 /// of as nobody being there, and fail by it.
 #[tokio::test(start_paused = true)]
 async fn a_run_is_told_to_stop_before_its_question_is_let_go_of() {

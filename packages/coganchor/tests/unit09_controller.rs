@@ -254,7 +254,6 @@ impl Client {
     }
 }
 
-/// REQ-COGANCHOR-001.
 #[test]
 fn sessions_say_hello_first_and_errors_carry_their_codes() {
     let dir = short();
@@ -623,7 +622,7 @@ fn cog_turn(native: bool) {
     started.edges_on_unix();
 }
 
-/// A supervised turn takes a virtual home beside a fence (REQ-COGANCHOR-021). A native one, whose
+/// A supervised turn takes a virtual home beside a fence. A native one, whose
 /// home is built on the target, is refused what only this machine can give a home, before
 /// anything is started for it.
 #[test]
@@ -735,7 +734,6 @@ fn a_supervised_turns_own_directory_comes_before_its_paths() {
     started.edges_on_unix();
 }
 
-/// REQ-COGANCHOR-001.
 #[test]
 fn an_idle_controller_ends() {
     let dir = short();
@@ -761,7 +759,7 @@ fn free(record: &Path) -> bool {
     lock.try_lock().is_ok()
 }
 
-/// REQ-COGANCHOR-001: told to end, it leaves neither its socket nor its lock behind.
+/// Told to end, it leaves neither its socket nor its lock behind.
 #[test]
 fn a_controller_told_to_end_lets_go_of_its_socket_and_lock() {
     let dir = short();
@@ -775,7 +773,7 @@ fn a_controller_told_to_end_lets_go_of_its_socket_and_lock() {
     assert!(free(&started.record));
 }
 
-/// openrpc.json, `procs.run`, `turns.signal`; REQ-COGANCHOR-001: killed with its process group,
+/// openrpc.json, `procs.run`, `turns.signal`: killed with its process group,
 /// a program that goes on starting others leaves none of them, whatever it is killed for.
 #[test]
 fn nothing_is_left_of_a_program_that_goes_on_starting_others() {
@@ -841,7 +839,7 @@ fn nothing_is_left_of_a_program_that_goes_on_starting_others() {
     assert!(left.is_empty(), "{left:?}");
 }
 
-/// REQ-COGANCHOR-001: nor does a controller told to end leave any.
+/// Nor does a controller told to end leave any.
 #[test]
 fn nothing_is_left_of_what_a_controller_ran_once_it_ends() {
     let rounds = if cfg!(target_os = "linux") { 1 } else { 5 };

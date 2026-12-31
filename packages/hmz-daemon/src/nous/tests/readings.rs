@@ -233,11 +233,11 @@ async fn a_reading_asks_only_the_drivers_it_needs() {
     assert!(home.was_asked("two") && !home.was_asked("three"));
 }
 
-/// REQ-DAEMON-041: one whose driver is still getting ready is where a nous starts all the same,
+/// One whose driver is still getting ready is where a nous starts all the same,
 /// and may be come to, as one whose driver went before it said what it is may; one whose driver
 /// cannot be used is nowhere to go.
 #[tokio::test]
-async fn req_daemon_041_a_driver_that_is_getting_ready_is_not_one_that_is_not_there() {
+async fn a_driver_that_is_getting_ready_is_not_one_that_is_not_there() {
     let settings = "[nous.v]\ngraph = [\"one/m\", \"three/k\", \"two/n:high\"]\n\
                     [nous.w]\ngraph = [\"three/k\", \"two/n:high\"]\n";
     let home = Home::new(settings);

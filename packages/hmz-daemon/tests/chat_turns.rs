@@ -27,11 +27,11 @@ fn of(home: &Home, chat: &str, event: &str) -> Vec<Value> {
     written.filter(|one| one["event"] == event).collect()
 }
 
-/// REQ-DAEMON-016: a chat's assistant is opened in its workspace, held to the permission the chat
+/// A chat's assistant is opened in its workspace, held to the permission the chat
 /// was started with, with the web and with neither skills nor memory, which is written down only
 /// where it is another than every chat's; and its session is closed as the chat ends.
 #[test]
-fn req_daemon_016_an_assistant_is_held_to_the_chats_permission() {
+fn an_assistant_is_held_to_the_chats_permission() {
     let home = Home::new();
     for preset in ["", "read-only", "workspace-write", "danger-full-access"] {
         let mut given = json!({"agent": "talker/m:high", "task": "echo one"});
@@ -64,10 +64,10 @@ fn req_daemon_016_an_assistant_is_held_to_the_chats_permission() {
     }
 }
 
-/// REQ-DAEMON-032: a conversation carried on that its harness finds, as its first turn is taken,
+/// A conversation carried on that its harness finds, as its first turn is taken,
 /// cannot go on, is put down for a new one, which takes the same message and says why.
 #[test]
-fn req_daemon_032_a_first_turn_that_cannot_go_on_is_taken_in_a_new_conversation() {
+fn a_first_turn_that_cannot_go_on_is_taken_in_a_new_conversation() {
     let home = Home::new();
     let chat = home.had(&["echo one"]);
     let mut again = Chat::resume(&home, &chat, "lost there is none of it");
@@ -82,10 +82,10 @@ fn req_daemon_032_a_first_turn_that_cannot_go_on_is_taken_in_a_new_conversation(
     assert_eq!(again.ends()["how"], json!("stopped"));
 }
 
-/// REQ-DAEMON-001: a chat whose harness has no command to change its model by goes on, once it is
+/// A chat whose harness has no command to change its model by goes on, once it is
 /// given another, in its conversation opened again at that one.
 #[test]
-fn req_daemon_001_a_model_no_command_changes_is_had_in_the_conversation_opened_again() {
+fn a_model_no_command_changes_is_had_in_the_conversation_opened_again() {
     let home = Home::new();
     home.told("plain");
     let mut chat = Chat::start(&home, "echo one");
@@ -120,10 +120,10 @@ fn req_daemon_001_a_model_no_command_changes_is_had_in_the_conversation_opened_a
     assert_eq!(of(&home, &chat.chat, "set").len(), 1);
 }
 
-/// REQ-DAEMON-001: a chat whose harness carries no conversation on keeps its model and its effort,
+/// A chat whose harness carries no conversation on keeps its model and its effort,
 /// and says what to do instead.
 #[test]
-fn req_daemon_001_a_harness_that_forks_nothing_keeps_its_model() {
+fn a_harness_that_forks_nothing_keeps_its_model() {
     let home = Home::new();
     home.installs("other", |said| said.replace(", \"fork\"", ""));
     let given = json!({"agent": "other/m:high", "task": "echo one"});
@@ -143,10 +143,10 @@ fn req_daemon_001_a_harness_that_forks_nothing_keeps_its_model() {
     assert!(of(&home, &chat.chat, "set").is_empty());
 }
 
-/// REQ-DAEMON-001: so does one whose driver says it copies none, whatever its manifest names, both
+/// So does one whose driver says it copies none, whatever its manifest names, both
 /// while the chat is held and once it has ended.
 #[test]
-fn req_daemon_001_a_driver_that_copies_nothing_keeps_its_model() {
+fn a_driver_that_copies_nothing_keeps_its_model() {
     let home = Home::new();
     home.told("sole");
     home.renews();
@@ -168,10 +168,10 @@ fn req_daemon_001_a_driver_that_copies_nothing_keeps_its_model() {
     assert!(of(&home, &chat.chat, "set").is_empty());
 }
 
-/// REQ-DAEMON-016: a permission set before any turn was taken loses no conversation, there being
+/// A permission set before any turn was taken loses no conversation, there being
 /// none yet, and nothing is said of one.
 #[test]
-fn req_daemon_016_a_permission_set_before_a_turn_loses_no_conversation() {
+fn a_permission_set_before_a_turn_loses_no_conversation() {
     let home = Home::new();
     let mut chat = Chat::start(&home, "!true");
     chat.between();
@@ -186,10 +186,10 @@ fn req_daemon_016_a_permission_set_before_a_turn_loses_no_conversation() {
     assert_eq!(all[1]["permission"]["preset"], json!("danger-full-access"));
 }
 
-/// REQ-DAEMON-016: a conversation that cannot go on under the permission the chat is set to is a
+/// A conversation that cannot go on under the permission the chat is set to is a
 /// new one under that permission, saying why.
 #[test]
-fn req_daemon_016_a_permission_a_conversation_cannot_go_on_under_begins_a_new_one() {
+fn a_permission_a_conversation_cannot_go_on_under_begins_a_new_one() {
     let home = Home::new();
     let mut chat = Chat::start(&home, "echo one");
     chat.between();
@@ -206,10 +206,10 @@ fn req_daemon_016_a_permission_a_conversation_cannot_go_on_under_begins_a_new_on
     assert_eq!(chat.answered("recall"), "echo two");
 }
 
-/// REQ-DAEMON-001: a conversation that cannot go on where the chat is moved to is a new one there,
+/// A conversation that cannot go on where the chat is moved to is a new one there,
 /// which says why ahead of its first answer.
 #[test]
-fn req_daemon_001_a_conversation_that_cannot_go_where_a_chat_does_is_a_new_one() {
+fn a_conversation_that_cannot_go_where_a_chat_does_is_a_new_one() {
     let home = Home::new();
     let there = home.env.workspace.join("there");
     std::fs::create_dir(&there).unwrap();
@@ -225,10 +225,10 @@ fn req_daemon_001_a_conversation_that_cannot_go_where_a_chat_does_is_a_new_one()
     assert_eq!(home.get(&chat.chat)["env"], json!(env));
 }
 
-/// REQ-DAEMON-016: a chat set to what its record cannot say is refused so, 409, and set to it again
+/// A chat set to what its record cannot say is refused so, 409, and set to it again
 /// once its record can be written is written of: it is carried on held to it.
 #[test]
-fn req_daemon_016_what_a_record_could_not_say_it_says_once_it_can() {
+fn what_a_record_could_not_say_it_says_once_it_can() {
     let home = Home::new();
     let mut chat = Chat::start(&home, "echo one");
     chat.between();
@@ -252,10 +252,10 @@ fn req_daemon_016_what_a_record_could_not_say_it_says_once_it_can() {
     assert_eq!(home.get(&chat.chat)["permission"], json!("read-only"));
 }
 
-/// REQ-DAEMON-016: a chat refused a permission its record cannot say is not set to what it was to
+/// A chat refused a permission its record cannot say is not set to what it was to
 /// prefer with it; and once its record says it, it says both.
 #[test]
-fn req_daemon_016_a_permission_refused_leaves_the_preference() {
+fn a_permission_refused_leaves_the_preference() {
     let home = Home::new();
     let mut chat = Chat::start(&home, "echo one");
     chat.between();
@@ -281,10 +281,10 @@ fn req_daemon_016_a_permission_refused_leaves_the_preference() {
     assert_eq!(set[1]["prefer"], json!("flow"));
 }
 
-/// REQ-DAEMON-016: a chat set to the permission it has is changed in nothing: its record says no
+/// A chat set to the permission it has is changed in nothing: its record says no
 /// more, and its conversation goes on as it is.
 #[test]
-fn req_daemon_016_a_permission_set_to_what_it_is_changes_nothing() {
+fn a_permission_set_to_what_it_is_changes_nothing() {
     let home = Home::new();
     let mut chat = Chat::start(&home, "echo one");
     chat.between();
@@ -295,10 +295,10 @@ fn req_daemon_016_a_permission_set_to_what_it_is_changes_nothing() {
     assert!(of(&home, &chat.chat, "set").is_empty());
 }
 
-/// REQ-DAEMON-016: a model or an effort only asked after leaves a chat's agent as it was, one with
+/// A model or an effort only asked after leaves a chat's agent as it was, one with
 /// no effort too, and the agent its workspace's next chat is offered.
 #[test]
-fn req_daemon_016_a_model_asked_after_changes_nothing() {
+fn a_model_asked_after_changes_nothing() {
     let home = Home::new();
     let given = json!({"agent": "talker/m", "task": "echo one"});
     let mut chat = Chat::with(&home, given);
@@ -311,10 +311,10 @@ fn req_daemon_016_a_model_asked_after_changes_nothing() {
     assert!(!settings.contains("talker/m"), "{settings}");
 }
 
-/// REQ-DAEMON-032: a chat whose record kept no conversation is gone on with in a new one, which
+/// A chat whose record kept no conversation is gone on with in a new one, which
 /// says so.
 #[test]
-fn req_daemon_032_a_chat_with_no_conversation_kept_goes_on_in_a_new_one() {
+fn a_chat_with_no_conversation_kept_goes_on_in_a_new_one() {
     let home = Home::new();
     let chat = home.had(&["echo one"]);
     let record = home.record(&chat).join("chat.jsonl");
@@ -328,10 +328,10 @@ fn req_daemon_032_a_chat_with_no_conversation_kept_goes_on_in_a_new_one() {
     assert_eq!(again.between(), said);
 }
 
-/// REQ-DAEMON-032: a chat keeps what it prefers from where it is begun, and carried on; and what it
+/// A chat keeps what it prefers from where it is begun, and carried on; and what it
 /// spent is what every opening of it did.
 #[test]
-fn req_daemon_032_a_chat_carried_on_keeps_its_preference_and_what_it_spent() {
+fn a_chat_carried_on_keeps_its_preference_and_what_it_spent() {
     let home = Home::new();
     let given = json!({"agent": "talker/m:high", "task": "echo one", "prefer": "flow"});
     let mut chat = Chat::with(&home, given);
@@ -361,10 +361,10 @@ fn req_daemon_032_a_chat_carried_on_keeps_its_preference_and_what_it_spent() {
     assert!(of(&home, &chat.chat, "set").is_empty());
 }
 
-/// REQ-DAEMON-016: a `/model` said first is no turn by which a harness has listed all it takes: a
+/// A `/model` said first is no turn by which a harness has listed all it takes: a
 /// name it has not listed is said to it as words until one is.
 #[test]
-fn req_daemon_016_a_model_said_first_is_no_turn_to_list_commands_by() {
+fn a_model_said_first_is_no_turn_to_list_commands_by() {
     let home = Home::new();
     let mut chat = Chat::start(&home, "/model n");
     assert_eq!(chat.between(), "now n");
@@ -375,9 +375,9 @@ fn req_daemon_016_a_model_said_first_is_no_turn_to_list_commands_by() {
     assert_eq!(home.prompts(), ["/model n", "/nope now"]);
 }
 
-/// REQ-DAEMON-019: the conversation whose turn is open is told as working, and none once it ends.
+/// The conversation whose turn is open is told as working, and none once it ends.
 #[test]
-fn req_daemon_019_the_conversation_in_its_turn_is_told_as_working() {
+fn the_conversation_in_its_turn_is_told_as_working() {
     let home = Home::new();
     let mut chat = Chat::start(&home, "wait");
     let mut tells = |working: &dyn Fn(&Value) -> Value| {

@@ -26,9 +26,9 @@ fn wrote(tokens: u64) -> serde_json::Value {
     json!({"charge": {"m": {"output": tokens}}})
 }
 
-/// REQ-DAEMON-044: a turn is cut off at the limit it reaches, and one within them is not.
+/// A turn is cut off at the limit it reaches, and one within them is not.
 #[tokio::test]
-async fn req_daemon_044_a_turn_is_cut_off_at_its_limit() {
+async fn a_turn_is_cut_off_at_its_limit() {
     let bench = Bench::new();
     let session = bench.session().await;
     let script = does(json!([wrote(2), {"say": "two"}, wrote(3), {"wait": 1}]));
@@ -66,9 +66,9 @@ async fn req_daemon_044_a_turn_is_cut_off_at_its_limit() {
     assert_eq!(answer.await, text("all"));
 }
 
-/// REQ-DAEMON-044: a graceful limit lets the turn end, and nothing is sent for the next.
+/// A graceful limit lets the turn end, and nothing is sent for the next.
 #[tokio::test]
-async fn req_daemon_044_a_graceful_limit_lets_a_turn_end() {
+async fn a_graceful_limit_lets_a_turn_end() {
     let bench = Bench::new();
     let session = bench.session().await;
     let limits = Limits {
@@ -116,9 +116,9 @@ async fn req_daemon_044_a_graceful_limit_lets_a_turn_end() {
     assert_eq!(bench.prompts("double").len(), 1);
 }
 
-/// REQ-DAEMON-044: a turn past its deadline is cut off, and its hooks are not asked.
+/// A turn past its deadline is cut off, and its hooks are not asked.
 #[tokio::test]
-async fn req_daemon_044_a_turn_is_cut_off_at_its_deadline() {
+async fn a_turn_is_cut_off_at_its_deadline() {
     let bench = Bench::new().still();
     let stopped = bench.hangs(HookKind::Stop, |_| {
         Ok(Verdict::Stop {
@@ -145,9 +145,9 @@ async fn req_daemon_044_a_turn_is_cut_off_at_its_deadline() {
     assert_eq!(bench.spent().duration, 60.0);
 }
 
-/// REQ-DAEMON-044: a turn past its limit is not walked on, nor steered on.
+/// A turn past its limit is not walked on, nor steered on.
 #[tokio::test]
-async fn req_daemon_044_nothing_follows_a_limit() {
+async fn nothing_follows_a_limit() {
     let here = "double/m:high";
     let mut roots = HashMap::new();
     roots.insert(here, vec![take(here), take(here)]);
@@ -167,10 +167,10 @@ async fn req_daemon_044_nothing_follows_a_limit() {
     assert_eq!(bench.prompts("double").len(), 1);
 }
 
-/// REQ-HRNDRV-012, REQ-DAEMON-044: each attempt is charged at the model that served it, and a
+/// Each attempt is charged at the model that served it, and a
 /// report that comes late is still its own turn's.
 #[tokio::test]
-async fn req_hrndrv_012_every_attempt_is_charged() {
+async fn every_attempt_is_charged() {
     let here = "double/m:high";
     let mut roots = HashMap::new();
     roots.insert(here, vec![take(here), take("other/n")]);
@@ -201,9 +201,9 @@ async fn req_hrndrv_012_every_attempt_is_charged() {
     assert_eq!(session.usage().cost, 15.0);
 }
 
-/// REQ-HRNDRV-013: a harness is told whether a limit on money must hold its turn.
+/// A harness is told whether a limit on money must hold its turn.
 #[tokio::test]
-async fn req_hrndrv_013_a_strict_cap_is_told() {
+async fn a_strict_cap_is_told() {
     use crate::wire::harness::Strictness;
     let bench = Bench::new();
     let limits = |cost| Limits {
@@ -283,7 +283,7 @@ async fn a_turn_cut_off_here_is_told_of_with_what_it_was_for() {
     assert_eq!(last, Some(json!({})));
 }
 
-/// REQ-DAEMON-044, REQ-HRNDRV-014: a turn interrupted once its agent had said all it spent tells
+/// A turn interrupted once its agent had said all it spent tells
 /// it with its result, and one whose agent may have spent more tells nothing of it.
 #[tokio::test]
 async fn an_interrupted_turn_tells_what_it_spent_where_that_is_known() {
@@ -332,7 +332,7 @@ impl Watch for Held {
     }
 }
 
-/// REQ-DAEMON-044: a round cut off before its agent was asked anything spent nothing, whatever the
+/// A round cut off before its agent was asked anything spent nothing, whatever the
 /// one before it did.
 #[tokio::test]
 async fn a_round_no_agent_was_asked_for_spent_nothing() {

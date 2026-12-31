@@ -69,7 +69,6 @@ def lost(owner: Owner) -> None:
 def test_a_conversation_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
-    """REQ-HRNDRV-017, REQ-HRNDRV-027."""
     work, sessions = doubles_core.install(tmp_path, monkeypatch), tmp_path / "run"
     (tmp_path / "home").mkdir()
     over: dict[str, Any] = {
@@ -114,7 +113,6 @@ def test_a_conversation_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
 def test_a_harness_that_makes_no_copy_goes_on_only_in_the_lost_conversation_itself(
     tmp_path: Path, harness: str
 ) -> None:
-    """REQ-HRNDRV-017, REQ-HRNDRV-028."""
     work, sessions = tmp_path / "project", tmp_path / "run"
     over: dict[str, Any] = {
         "agent": agent(harness=harness, model="gemini-stand-in"),
@@ -151,7 +149,6 @@ def test_a_harness_that_makes_no_copy_goes_on_only_in_the_lost_conversation_itse
 
 @pytest.mark.usefixtures("held")
 def test_what_a_cli_says_in_its_journal_alone_tells_the_fault(tmp_path: Path) -> None:
-    """REQ-HRNDRV-010."""
     of = agent(harness="agy", model="gemini-stand-in")
     sessions = str(tmp_path / "run")
     with Owner(BUILTIN / "agy") as owner:
@@ -164,7 +161,6 @@ def test_what_a_cli_says_in_its_journal_alone_tells_the_fault(tmp_path: Path) ->
 def test_a_harness_that_makes_copies_makes_none_of_the_lost_conversation_it_regains(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-028."""
     work, sessions = doubles_core.install(tmp_path, monkeypatch), tmp_path / "run"
     (tmp_path / "home").mkdir()
     over: dict[str, Any] = {
@@ -193,7 +189,6 @@ def test_a_harness_that_makes_copies_makes_none_of_the_lost_conversation_it_rega
 def test_a_lost_conversation_is_forked_and_moves_before_its_next_turn(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-028."""
     work, sessions = doubles_core.install(tmp_path, monkeypatch), tmp_path / "run"
     (tmp_path / "home").mkdir()
     over: dict[str, Any] = {
@@ -234,7 +229,6 @@ def test_a_lost_conversation_is_forked_and_moves_before_its_next_turn(
 def test_a_cli_ends_with_its_driver_process_and_is_held_between_turns(
     held: Standins, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-027."""
     work = tmp_path / "project"
     owner = Owner(BUILTIN / "agy")
     talk = Talk(owner, work, agent=agent(harness="agy", model="gemini-stand-in"))

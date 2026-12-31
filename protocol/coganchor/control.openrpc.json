@@ -3237,7 +3237,7 @@
           "machine_id": {
             "type": "string",
             "minLength": 1,
-            "description": "Canonical runtime machine instance identifier combining a persisted node instance UUID with the OS namespace/user fingerprint."
+            "description": "Canonical runtime machine instance identifier combining a persisted node instance UUID with the OS namespace/user fingerprint. The same for every node of that user on that machine that has the same state directory."
           },
           "uid": {
             "type": "integer",
@@ -3388,7 +3388,7 @@
     {
       "name": "flow.callback",
       "summary": "Of the controller, by a node with `--cap flow`: one bounded control line from a flow worker (max 65536 bytes).",
-      "description": "Called by the node for each JSON control line sent by an authenticated flow worker over `HMZ_FLOW_CALLBACK`. Strictly bounded to 65536 bytes per line; lines exceeding 65536 bytes are rejected with error code 413 before forwarding.",
+      "description": "Called by the node for each JSON control line sent by an authenticated flow worker over `HMZ_FLOW_CALLBACK`. Strictly bounded to 65536 bytes per line; lines exceeding 65536 bytes are rejected with error code 413 before forwarding, and the callback connection is closed.",
       "paramStructure": "by-name",
       "params": [
         {

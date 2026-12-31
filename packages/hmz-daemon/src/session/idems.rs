@@ -117,7 +117,7 @@ mod tests {
         tokio::time::advance(Duration::from_secs(seconds)).await;
     }
 
-    /// REQ-DAEMON-003: an answer is kept 600 seconds and no longer, and a write that takes
+    /// An answer is kept 600 seconds and no longer, and a write that takes
     /// longer than that is not carried out beside itself.
     #[tokio::test(start_paused = true)]
     async fn an_answer_is_kept_for_ten_minutes() {
@@ -150,7 +150,7 @@ mod tests {
         assert_eq!((first, second), (Ok(json!(3)), Ok(json!(3))));
     }
 
-    /// REQ-DAEMON-003, REQ-DAEMON-022: a write given up was not carried out, so that whoever asks
+    /// A write given up was not carried out, so that whoever asks
     /// for it again, or waited for it, has it carried out; and that answer is kept.
     #[tokio::test(start_paused = true)]
     async fn one_given_up_is_carried_out_when_asked_for_again() {
@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(writes(0, Ok(json!(2))).await, Ok(json!(1)));
     }
 
-    /// REQ-DAEMON-003: a refusal is answered again with all it said, its data too.
+    /// A refusal is answered again with all it said, its data too.
     #[tokio::test(start_paused = true)]
     async fn a_refusal_is_answered_again_with_its_data() {
         let (idems, never) = (Idems::default(), CancellationToken::new());
@@ -182,7 +182,7 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-003: a write cut short may have been carried out: a repeat of it, whether it
+    /// A write cut short may have been carried out: a repeat of it, whether it
     /// waited already or comes later, is answered -32603, and does not wait for ever.
     #[tokio::test(start_paused = true)]
     async fn a_write_cut_short_is_not_waited_for() {
@@ -223,11 +223,11 @@ mod tests {
     proptest! {
         #![proptest_config(ProptestConfig { cases: 256, failure_persistence: None, ..Default::default() })]
 
-        /// INV-DAEMON-003: of the writes one device makes of one method under one key, at most
+        /// Of the writes one device makes of one method under one key, at most
         /// one within the window is carried out, and each is answered as that one was, refusals
         /// alike; what other devices, methods and keys do is their own.
         #[test]
-        fn inv_daemon_003_a_write_is_carried_out_once(
+        fn a_write_is_carried_out_once(
             calls in prop::collection::vec((0..2_u8, 0..3_u8, 0..2_u8, 0..400_u64, any::<bool>()), 1..40),
         ) {
             let threads = tokio::runtime::Builder::new_current_thread()

@@ -27,10 +27,10 @@ fn briefed(prompt: &str) -> (bool, &str) {
     (of, said.map_or(prompt, |one| one.1))
 }
 
-/// REQ-DAEMON-016: she is briefed with the first words said to her, and not with a command of her
+/// She is briefed with the first words said to her, and not with a command of her
 /// harness's own, which goes as it is.
 #[test]
-fn req_daemon_016_she_is_briefed_with_words_and_not_with_a_command() {
+fn she_is_briefed_with_words_and_not_with_a_command() {
     let home = Home::new();
     let mut chat = made(&home, "talker/m:high", "/echo hi");
     chat.say("hello");
@@ -44,10 +44,10 @@ fn req_daemon_016_she_is_briefed_with_words_and_not_with_a_command() {
     );
 }
 
-/// REQ-DAEMON-032: a conversation put in the place of one that cannot be carried on waits for what
+/// A conversation put in the place of one that cannot be carried on waits for what
 /// is said, taking no turn before, and is briefed with that.
 #[test]
-fn req_daemon_032_a_conversation_put_in_the_place_of_another_is_briefed() {
+fn a_conversation_put_in_the_place_of_another_is_briefed() {
     let home = Home::new();
     let chat = made(&home, "talker/m:high", "echo first");
     home.client().does("hosts.stop", chat.slot());
@@ -69,10 +69,10 @@ fn req_daemon_032_a_conversation_put_in_the_place_of_another_is_briefed() {
     assert_eq!(all[1..], [(true, "hello"), (false, "echo more")]);
 }
 
-/// REQ-DAEMON-016: she is offered her tools only as her harness takes them: as a program, over MCP,
+/// She is offered her tools only as her harness takes them: as a program, over MCP,
 /// or neither.
 #[test]
-fn req_daemon_016_she_is_offered_the_tools_her_harness_takes() {
+fn she_is_offered_the_tools_her_harness_takes() {
     let home = Home::new();
     let all: [(&str, &[&str]); 4] = [
         ("programs", &["cli"]),
@@ -102,9 +102,9 @@ fn req_daemon_016_she_is_offered_the_tools_her_harness_takes() {
     }
 }
 
-/// REQ-DAEMON-001: her conversation is given no other nous, by whatever its chat is called.
+/// Her conversation is given no other nous, by whatever its chat is called.
 #[test]
-fn req_daemon_001_her_conversation_is_given_no_other_nous() {
+fn her_conversation_is_given_no_other_nous() {
     let home = Home::new();
     let mut chat = made(&home, "talker/m:high", "hello");
     let status = home.client().does("hosts.status", chat.slot());

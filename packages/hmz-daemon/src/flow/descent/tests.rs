@@ -84,7 +84,7 @@ impl Drop for Ending {
     }
 }
 
-/// REQ-DAEMON-050: one is stopped only once each of its threads is, whatever is said of the first,
+/// One is stopped only once each of its threads is, whatever is said of the first,
 /// as another may be starting a process still.
 #[cfg(target_os = "linux")]
 #[test]
@@ -146,7 +146,7 @@ impl Machine for Timeless<'_> {
     }
 }
 
-/// REQ-DAEMON-050: a program that was killed is there until it is waited for, which is after this,
+/// A program that was killed is there until it is waited for, which is after this,
 /// and it is taken to have ended all the same: nobody is kept for as long as it might take.
 #[test]
 fn one_that_is_not_waited_for_yet_holds_nothing_up() {
@@ -164,7 +164,7 @@ fn one_that_is_not_waited_for_yet_holds_nothing_up() {
     }
 }
 
-/// REQ-DAEMON-050: a Mac says that a process is stopped while it is still starting another. It is
+/// A Mac says that a process is stopped while it is still starting another. It is
 /// taken to be only once no other comes of it.
 #[cfg(target_vendor = "apple")]
 #[test]

@@ -15,7 +15,6 @@ from functools import cache
 from pathlib import Path
 
 import pytest
-import yaml
 
 from tests.support.core.constants import Source, read
 from tests.support.core.variables import (
@@ -28,6 +27,7 @@ from tests.support.core.variables import (
     named_in_shell,
     sources,
 )
+from tests.support.manifests import manifest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -525,11 +525,9 @@ def _undeclared(package: str, *, handed: bool = False) -> frozenset[tuple[str, s
         *(one for units in PARTS.values() for one in units),
         *(one for units in ELSEWHERE.values() for one in units),
     }:
-        manifest = yaml.safe_load(
-            (ROOT / "protocol" / unit / "effects.yaml").read_text()
-        )
-        written[unit] = {*manifest["env"]["write"]}
-        declared[unit] = {*manifest["env"]["read"]} | written[unit]
+        env = manifest(unit)["env"]
+        written[unit] = {*env["write"]}
+        declared[unit] = {*env["read"]} | written[unit]
     found: set[tuple[str, str]] = set()
     passed = {} if handed else {ROOT / at: one for at, one in HANDED.items()}
     for path, held in named([*sources(package)], passed):
@@ -589,7 +587,7 @@ def _let_off(package: str) -> set[tuple[str, str]]:
 
 @pytest.mark.parametrize("package", PACKAGES)
 def test_a_program_names_no_variable_its_manifest_does_not(package: str) -> None:
-    """INV-DAEMON-001 and INV-SDK-001, of the environment."""
+    """Of the environment."""
     known = {(name, at) for at, names in KNOWN.items() for name in names}
     left = _undeclared(package) - known - _let_off(package)
     said = "\n".join(f"{name}: {at}" for name, at in sorted(left))
@@ -663,19 +661,19 @@ def test_a_program_a_rust_source_starts_is_found() -> None:
 
 
 def test_the_daemon_starts_no_program_its_manifest_does_not_name() -> None:
-    """INV-DAEMON-001, of the programs its Rust source starts by a name written out.
+    """Of the programs its Rust source starts by a name written out.
 
     One started by what a variable or a constant holds is not seen here. What the daemon's shell
     scripts start is held in `test_core_scripts.py`.
     """
-    manifest = yaml.safe_load((ROOT / "protocol/daemon/effects.yaml").read_text())
+    starts = manifest("daemon")["subprocess"]["exec"]
     started = {
         (program, path.relative_to(ROOT).as_posix())
         for path in sources("hmz-daemon")
         if path.suffix == ".rs"
         for program in _started(path.read_text())
     }
-    left = {one for one in started if one[0] not in manifest["subprocess"]["exec"]}
+    left = {one for one in started if one[0] not in starts}
 
     assert {"git", "getent", "wslpath"} <= {program for program, _ in started}
     assert not left, "\n".join(f"{program}: {at}" for program, at in sorted(left))

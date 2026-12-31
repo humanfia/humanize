@@ -317,10 +317,10 @@ mod tests {
         Tail::of(Copies::of(of.clone()), session, afar(kept), told, true)
     }
 
-    /// REQ-DAEMON-105: what a CLI keeps in a home that goes with its turn is brought back as that
+    /// What a CLI keeps in a home that goes with its turn is brought back as that
     /// ends, to where the CLI's own home lays it out, and nothing else that came with it.
     #[tokio::test]
-    async fn req_daemon_105_what_a_moved_home_kept_is_brought_back() {
+    async fn what_a_moved_home_kept_is_brought_back() {
         let at = tempfile::tempdir().unwrap();
         let (told, kept) = (Told::at_all(at.path().join("told")), at.path().join("kept"));
         let into = told.at().join("brought");
@@ -353,10 +353,10 @@ mod tests {
         assert_eq!(has("../auth.json"), None);
     }
 
-    /// REQ-DAEMON-105: the databases other CLIs work in, in the same directory of a run, are let be
+    /// The databases other CLIs work in, in the same directory of a run, are let be
     /// with all that is beside them, as the home of one that ends is brought back.
     #[tokio::test]
-    async fn req_daemon_105_what_is_brought_back_is_in_no_other_ones_way() {
+    async fn what_is_brought_back_is_in_no_other_ones_way() {
         for within in ["", "in"] {
             let at = tempfile::tempdir().unwrap();
             let (told, kept) = (Told::at_all(at.path().join("told")), at.path().join("kept"));
@@ -386,10 +386,10 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-105: what is brought back is not kept twice, so that each file needs room for
+    /// What is brought back is not kept twice, so that each file needs room for
     /// itself alone, and what does not fit is said and leaves the others be.
     #[tokio::test]
-    async fn req_daemon_105_what_is_brought_back_makes_room_for_what_comes_after_it() {
+    async fn what_is_brought_back_makes_room_for_what_comes_after_it() {
         let at = tempfile::tempdir().unwrap();
         let (told, kept) = (Told::at_all(at.path().join("told")), at.path().join("kept"));
         let of = profile("");
@@ -413,10 +413,10 @@ mod tests {
         assert!(said.any(|one| one.1.contains("200 bytes")));
     }
 
-    /// REQ-HRNDRV-064: a last copy that was stopped for a CLI that is not started, and cannot be made
+    /// A last copy that was stopped for a CLI that is not started, and cannot be made
     /// again as the home it was of is gone, is said not to have been made.
     #[tokio::test]
-    async fn req_hrndrv_064_a_copy_stopped_for_nothing_is_said() {
+    async fn a_copy_stopped_for_nothing_is_said() {
         let at = tempfile::tempdir().unwrap();
         let (told, kept) = (Told::at_all(at.path().join("told")), at.path().join("kept"));
         let of = profile("");
@@ -436,10 +436,10 @@ mod tests {
         drop(last);
     }
 
-    /// REQ-DAEMON-105: a database brought back by a CLI whose home is moved has nothing beside it of
+    /// A database brought back by a CLI whose home is moved has nothing beside it of
     /// the one that was here before, whoever puts it there.
     #[tokio::test]
-    async fn req_daemon_105_what_is_brought_back_has_nothing_of_an_older_beside_it() {
+    async fn what_is_brought_back_has_nothing_of_an_older_beside_it() {
         for within in ["", "in"] {
             let at = tempfile::tempdir().unwrap();
             let (told, kept) = (Told::at_all(at.path().join("told")), at.path().join("kept"));

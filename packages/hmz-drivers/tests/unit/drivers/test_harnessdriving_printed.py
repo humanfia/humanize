@@ -30,7 +30,6 @@ _EXAMPLES = (
 
 
 def test_the_shapes_are_those_the_daemon_strikes() -> None:
-    """REQ-HRNDRV-036."""
     examples = [
         json.loads(line) for line in _EXAMPLES.read_text(encoding="utf-8").splitlines()
     ]
@@ -41,7 +40,6 @@ def test_the_shapes_are_those_the_daemon_strikes() -> None:
 
 
 def test_values_that_overlap_leave_nothing_of_either() -> None:
-    """REQ-HRNDRV-036."""
     strikes = Strikes(
         ["alpha-bravo-charlie", "charlie-delta-echo", "ghp_begin", "true"]
     )
@@ -51,7 +49,7 @@ def test_values_that_overlap_leave_nothing_of_either() -> None:
 
 
 def test_a_value_is_struck_as_json_spells_it() -> None:
-    """REQ-HRNDRV-036: a CLI logs in JSON, or in JSON written into JSON."""
+    """A CLI logs in JSON, or in JSON written into JSON."""
     value = 'p@ss"word\\1x<\u5bc6&'
     strikes = Strikes([value])
     said = value
@@ -82,7 +80,7 @@ def test_a_value_is_struck_as_json_spells_it() -> None:
     ids=range(12),
 )
 def test_no_line_takes_the_square_of_its_length(line: str) -> None:
-    """REQ-HRNDRV-039: its CLI waits for whoever strikes it."""
+    """Its CLI waits for whoever strikes it."""
     strikes = Strikes(["a value of its account"])
 
     def took(line: str) -> float:
@@ -113,7 +111,7 @@ class _Peer:
 def test_the_oldest_of_too_many_go_and_the_rest_are_told_in_order(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """REQ-HRNDRV-038: whatever is written, in whatever turn, and whenever it is read."""
+    """Whatever is written, in whatever turn, and whenever it is read."""
     monkeypatch.setattr(printing, "LINES", 24)
     monkeypatch.setattr(printing, "WAITING", 600)
     drawn = random.Random(38)  # noqa: S311 - no secret

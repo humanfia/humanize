@@ -285,7 +285,7 @@ def test_two_first_turns_at_once_leave_the_environment_as_it_was(
 def test_litellm_puts_no_env_file_above_it_into_the_environment(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fails: bool
 ) -> None:
-    """REQ-HRNDRV-030 (An address in a file).
+    """REQ-HRNDRV-030.
 
     A litellm that loads one as it is imported unless it is told not to, as the real one does,
     and one that then fails to import: what told it is gone after both.

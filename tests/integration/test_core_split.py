@@ -270,7 +270,7 @@ def test_a_program_with_only_the_client_has_the_sdk_and_is_told_what_needs_the_d
 
 
 def test_hmz_with_only_the_client_answers_what_needs_no_program() -> None:
-    """REQ-CLI-001 and REQ-TUI-001, where no program of hmz's is."""
+    """Where no program of hmz's is."""
     # Whichever copy the command line looks for the programs with.
     finding = [
         f"hmz.{client}._internal.reach.{program}"
@@ -298,7 +298,7 @@ def test_hmz_with_only_the_client_answers_what_needs_no_program() -> None:
 def test_hmz_and_the_sdk_are_all_that_a_running_daemon_is_asked_with(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-CLI-020 (Installed with the SDK alone)."""
+    """Installed with the SDK alone."""
     project(tmp_path, monkeypatch)
     absent = sorted(
         root
@@ -332,7 +332,7 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
 
 
 def test_the_sdk_alone_reaches_a_daemon_over_ssh(host: Host) -> None:
-    """REQ-SDK-003: with no other package of Humanize, `Client.named` answers calls."""
+    """With no other package of Humanize, `Client.named` answers calls."""
     absent = sorted(
         root for part, roots in SPLIT.items() if part != "sdk" for root in roots
     )

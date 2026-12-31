@@ -297,8 +297,7 @@ def kept(on: Side) -> None:
 
 #: What a backup nowhere is refused with.
 UNTARGETED = (
-    "REQ-DAEMON-037: 409 where no target is set, whichever is named, where Python has 400 for "
-    "the name"
+    "409 where no target is set, whichever is named, where Python has 400 for the name"
 )
 
 

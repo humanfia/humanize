@@ -76,7 +76,6 @@ def _holds(made: Between, watch: Watch) -> None:
 def test_a_command_leaves_a_p2p_route_to_the_connector(
     between: tuple[Between, str],
 ) -> None:
-    """REQ-CLI-013."""
     made, workspace = between
     with Watch(made.second, made.asked) as watch:
         said = made.second.hmz("workspace", "list", "-t", "far", "--json")
@@ -87,7 +86,6 @@ def test_a_command_leaves_a_p2p_route_to_the_connector(
 def test_a_program_leaves_a_p2p_route_to_the_connector(
     between: tuple[Between, str],
 ) -> None:
-    """REQ-SDK-008."""
     made, workspace = between
     program = """
 from hmz.sdk.client import Client
@@ -103,7 +101,6 @@ with Client.named("far") as client:
 def test_the_terminal_interface_leaves_a_p2p_route_to_the_connector(
     between: tuple[Between, str],
 ) -> None:
-    """REQ-TUI-004."""
     made, workspace = between
     here, there = pty.openpty()
     fcntl.ioctl(there, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
@@ -130,7 +127,6 @@ def test_the_terminal_interface_leaves_a_p2p_route_to_the_connector(
 def test_the_web_interface_leaves_a_p2p_route_to_the_connector(
     between: tuple[Between, str],
 ) -> None:
-    """REQ-WEB-006."""
     made, workspace = between
     page = """
 import json, sys

@@ -150,7 +150,7 @@ fn leaves_none_by((way, on): (&str, &Here), kind: &str, runs: &[&str]) {
     assert!(many == 0, "{way}: {many} of {TIMES}: {}", left.join("; "));
 }
 
-/// REQ-DAEMON-050 (A hook that starts one program after another): nothing is left of one killed as
+/// Nothing is left of one killed as
 /// it starts others, and nothing is written any more, whatever starts them.
 #[test]
 fn a_shell_that_goes_on_starting_others_leaves_none() {

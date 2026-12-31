@@ -453,9 +453,9 @@ fn req_daemon_025_what_is_said_of_a_host() {
     );
 }
 
-/// REQ-DAEMON-019: what a frontend is told first, in order, however it asks to be.
+/// What a frontend is told first, in order, however it asks to be.
 #[test]
-fn req_daemon_019_the_order_of_attaching() {
+fn the_order_of_attaching() {
     let home = Home::with_double();
     let mut client = home.client();
     let workspace = home.workspace();
@@ -539,10 +539,10 @@ fn req_daemon_019_the_order_of_attaching() {
     assert_eq!(Some(&(one[0] - 1)), numbered.last());
 }
 
-/// REQ-DAEMON-020: a client that reads nothing is let go of once too much waits for it, and
+/// A client that reads nothing is let go of once too much waits for it, and
 /// nobody else misses a message.
 #[test]
-fn req_daemon_020_a_client_that_stops_reading() {
+fn a_client_that_stops_reading() {
     let home = Home::new();
     let tag: Arc<Mutex<Vec<Value>>> = Arc::default();
     let tags = tag.clone();
@@ -853,7 +853,7 @@ fn req_daemon_026_a_runner_is_killed() {
     assert_ne!(again["pid"], json!(pid));
 }
 
-/// REQ-DAEMON-026, INV-DAEMON-002: what a runner left while no daemon ran is found by the next.
+/// REQ-DAEMON-026: what a runner left while no daemon ran is found by the next.
 #[test]
 fn req_daemon_026_a_runner_ends_while_no_daemon_runs() {
     let mut home = Home::new();
@@ -880,10 +880,10 @@ fn req_daemon_026_a_runner_ends_while_no_daemon_runs() {
     waits("its record's removal", || home.records().len() == 1);
 }
 
-/// REQ-DAEMON-019: a start is reserved as its starter attaches, once and by nobody else, and let
+/// A start is reserved as its starter attaches, once and by nobody else, and let
 /// go of with it.
 #[test]
-fn req_daemon_019_a_start_is_reserved() {
+fn a_start_is_reserved() {
     let home = Home::new();
     let mut client = home.client();
     let workspace = home.workspace();
@@ -946,10 +946,10 @@ fn req_daemon_019_a_start_is_reserved() {
     client.does("epic.attach", at("", "attempt-2"));
 }
 
-/// REQ-DAEMON-019: a name another host of the workspace took, or an epic of it says, is no
+/// A name another host of the workspace took, or an epic of it says, is no
 /// longer to be had, nor is one on a host whose epics are kept elsewhere.
 #[test]
-fn req_daemon_019_a_start_taken_is_not_reserved() {
+fn a_start_taken_is_not_reserved() {
     let home = Home::new();
     let workspace = home.workspace();
     let took = idle(json!({"starting": ["attempt-took"], "slot": "exec:0a"}));
@@ -1053,10 +1053,10 @@ fn req_daemon_019_a_start_taken_is_not_reserved() {
     client.does("epic.attach", said("", "attempt-last"));
 }
 
-/// REQ-DAEMON-019: a start is handed to its host under the name its frontend reserved, by its
+/// A start is handed to its host under the name its frontend reserved, by its
 /// first start alone; a chat's host is given none.
 #[test]
-fn req_daemon_019_a_start_is_handed_to_its_host() {
+fn a_start_is_handed_to_its_host() {
     let home = Home::new();
     let workspace = home.workspace();
     let slot = "exec:0a";
@@ -1104,10 +1104,10 @@ fn req_daemon_019_a_start_is_handed_to_its_host() {
     );
 }
 
-/// REQ-DAEMON-019: claims and away are the host's: each change is told everybody, one claim goes
+/// Claims and away are the host's: each change is told everybody, one claim goes
 /// with its client, and away outlives it.
 #[test]
-fn req_daemon_019_claims_and_away() {
+fn claims_and_away() {
     let home = Home::new();
     let at = json!({"workspace": home.workspace()});
     let (mut one, mut two) = (home.client(), home.client());
@@ -1184,9 +1184,9 @@ fn a_face_is_read_of_whoever_holds_the_epic() {
     assert!(runner.was_asked("ask").is_some());
 }
 
-/// REQ-DAEMON-019: who asked for figures is told them as they change, and nobody else is.
+/// Who asked for figures is told them as they change, and nobody else is.
 #[test]
-fn req_daemon_019_figures_are_told_who_asked() {
+fn figures_are_told_who_asked() {
     let home = Home::new();
     let tags: Arc<Mutex<Vec<Value>>> = Arc::default();
     let kept = tags.clone();
@@ -1307,10 +1307,10 @@ fn req_daemon_025_a_runner_has_the_temporary_directory_of_its_daemon() {
     assert_eq!(said, Some(&format!("TMPDIR={}", temporary.display())));
 }
 
-/// REQ-DAEMON-015: no variable of the async runtime's is among those effects.yaml has read: neither
+/// No variable of the async runtime's is among those effects.yaml has read: neither
 /// a daemon nor its runner minds what one of them says, be it no number at all.
 #[test]
-fn req_daemon_015_a_variable_nobody_declared_is_not_read() {
+fn a_variable_nobody_declared_is_not_read() {
     let env = IsolatedEnv::new();
     let mut command = env.cmd();
     command.env("TOKIO_WORKER_THREADS", "none");
@@ -1321,11 +1321,11 @@ fn req_daemon_015_a_variable_nobody_declared_is_not_read() {
     assert!(said["result"]["pid"].is_number(), "{said}");
 }
 
-/// REQ-DAEMON-015: a runner has few threads, however many processors there are and whatever that
+/// A runner has few threads, however many processors there are and whatever that
 /// variable says. A machine has as many runners as hosts are open on it.
 #[cfg(target_os = "linux")]
 #[test]
-fn req_daemon_015_a_runner_has_few_threads() {
+fn a_runner_has_few_threads() {
     let env = IsolatedEnv::new();
     let mut command = env.cmd();
     command.env("TOKIO_WORKER_THREADS", "32");
@@ -1413,10 +1413,10 @@ fn spent_on(said: &Value, at: usize) -> [Value; 4] {
     ["model", "tokens", "dollars", "money"].map(|name| said["spending"][at][name].clone())
 }
 
-/// REQ-DAEMON-019: figures count what the logs of a run's sessions say was spent while a turn
+/// Figures count what the logs of a run's sessions say was spent while a turn
 /// still goes, whichever model it went on, and price it by the list this machine keeps.
 #[test]
-fn req_daemon_019_figures_are_read_of_the_logs_and_priced() {
+fn figures_are_read_of_the_logs_and_priced() {
     let rates = json!({"input": 100, "output": 1000, "cache_read": 10, "cache_write": 125});
     let row = |model: Value, request: &str| {
         json!({
@@ -1441,10 +1441,10 @@ fn req_daemon_019_figures_are_read_of_the_logs_and_priced() {
     assert!(tally.starts_with("$1.20+ \u{b7} "), "{said}");
 }
 
-/// REQ-DAEMON-019: figures price a request past a long-context line at that line's rates, a cache
+/// Figures price a request past a long-context line at that line's rates, a cache
 /// write kept for an hour at its own, and a request served fast at what that costs.
 #[test]
-fn req_daemon_019_figures_price_each_request_as_it_was_served() {
+fn figures_price_each_request_as_it_was_served() {
     let rates = json!({"input": 100, "output": 1000, "cache_read": 10, "cache_write": 125,
                        "cache_write_1h": 200});
     let past = json!({"input": 200, "output": 1500, "cache_read": 20, "cache_write": 250});
