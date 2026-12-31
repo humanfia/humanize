@@ -26,8 +26,10 @@ def taken(unit: str) -> tuple[str, dict[tuple[str, str], set[str]]] | None:
         return None
     but: dict[tuple[str, str], set[str]] = {}
     for line in lines:
-        if (found := _BUT.fullmatch(line)) is None:
+        if not line.startswith("#"):
             break
+        found = _BUT.fullmatch(line)
+        assert found, f"{unit}: no exception can be read of {line!r}"
         but.setdefault((found[1], found[2]), set()).update(found[3].split(", "))
     return other, but
 

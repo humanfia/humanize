@@ -53,7 +53,7 @@ Every external surface MUST use the mainstream industry standard for its categor
 Every requirement and invariant normative statement MUST:
 - Use an RFC 2119 hard keyword (`SHALL` / `SHALL NOT` / `MUST` / `MUST NOT`; avoid vague `SHOULD`/`MAY`).
 - Match one of the 5 **EARS** patterns:
-  - **Ubiquitous:** `The <unit> SHALL <response>.`
+  - **Ubiquitous:** `The <unit> SHALL <response>.`, without `The` for Humanize and for a program called by its name in backticks.
   - **Event-driven:** `WHEN <trigger>, the <unit> SHALL <response>.`
   - **State-driven:** `WHILE <state>, the <unit> SHALL <response>.`
   - **Unwanted behavior:** `IF <condition>, THEN the <unit> SHALL <response>.`

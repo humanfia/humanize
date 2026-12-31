@@ -46,9 +46,21 @@ INV_HEADER_RE = re.compile(r"^###\s+Invariant:\s*(\S+)\s+(.+?)\s*$")
 SCENARIO_HEADER_RE = re.compile(r"^####\s+Scenario:\s*(.+?)\s*$")
 BAD_SCENARIO_HEADER_RE = re.compile(r"^(#{1,3}|#{5,6})\s+Scenario:\s*(.+?)\s*$")
 
-NAMED_UNIT_RE = re.compile(r"(?:`[^`]+`|[A-Z]\w+) (?:SHALL|MUST)\b")
+NAMED_UNIT_RE = re.compile(r"(?:`[^`]+`|Humanize) (?:SHALL|MUST)\b")
 #: What a section of a delta says that has nothing to say.
-NOTHING = ("", "none", "none.", "n/a", "none required", "none required.")
+NOTHING = ("", "none", "none.", "no change", "no change.", "n/a", "none required", "none required.")
+#: The sections of a `behavior.md`, and of a delta.
+BEHAVIOR_SECTIONS = ("Purpose", "Out of Scope", "Requirements", "Invariants")
+DELTA_OPS = (
+    "ADDED Requirements",
+    "MODIFIED Requirements",
+    "REMOVED Requirements",
+    "RENAMED Requirements",
+    "ADDED Invariants",
+    "MODIFIED Invariants",
+    "REMOVED Invariants",
+)
+DELTA_SECTIONS = ("Inbound Contract Diff", "Outbound Effects Diff", *DELTA_OPS, "Compatibility")
 NORMATIVE_RE = re.compile(r"\b(SHALL NOT|SHALL|MUST NOT|MUST)\b")
 WEAK_KEYWORD_RE = re.compile(r"\b(SHOULD NOT|SHOULD|MAY)\b")
 VAGUE_TERMS_RE = re.compile(
@@ -415,6 +427,23 @@ def split_markdown_h2(text: str) -> list[tuple[str, int, list[tuple[int, str]]]]
     return sections
 
 
+def _known_sections(
+    sections: list[tuple[str, int, list[tuple[int, str]]]],
+    known: tuple[str, ...],
+    code: str,
+    rel: str,
+    report: ValidationReport,
+) -> None:
+    """Refuse a section that nothing reads: one of another name, or one stated twice."""
+    seen: set[str] = set()
+    for title, start, _ in sections:
+        if title not in known:
+            report.error(code, rel, f"Unknown section `## {title}`.", start)
+        elif title in seen:
+            report.error(code, rel, f"Section `## {title}` stands here twice.", start)
+        seen.add(title)
+
+
 def is_valid_ears(statement: str) -> tuple[bool, str]:
     """Validate that a requirement statement conforms to an EARS pattern + RFC 2119."""
     normalized = " ".join(statement.strip().split())
@@ -432,14 +461,14 @@ def is_valid_ears(statement: str) -> tuple[bool, str]:
         return True, "state-driven"
     if upper.startswith("WHERE "):
         return True, "optional-feature"
-    # A unit or a program called by its own name has no article.
+    # Humanize, or a program called by its own name, has no article.
     if upper.startswith("THE ") or NAMED_UNIT_RE.match(normalized):
         return True, "ubiquitous"
 
     return (
         False,
-        "Statement must match an EARS pattern starting with 'The ...', 'WHEN ...', "
-        "'WHILE ...', 'IF ... THEN ...', or 'WHERE ...'.",
+        "Statement must match an EARS pattern starting with 'The ...', 'Humanize ...', a program's "
+        "name in backticks, 'WHEN ...', 'WHILE ...', 'IF ... THEN ...', or 'WHERE ...'.",
     )
 
 
@@ -939,6 +968,7 @@ def validate_behavior(behavior_path: Path, report: ValidationReport) -> None:
     sections = split_markdown_h2(cleaned)
     by_title = {title: (start, lines) for title, start, lines in sections}
 
+    _known_sections(sections, BEHAVIOR_SECTIONS, "BEHAVIOR_UNKNOWN_SECTION", rel, report)
     for required in ("Purpose", "Out of Scope", "Requirements"):
         if required not in by_title:
             report.error("BEHAVIOR_MISSING_SECTION", rel, f"Missing required section `## {required}`.")
@@ -1027,18 +1057,10 @@ def validate_delta(
                     start,
                 )
 
-    delta_ops = [
-        "ADDED Requirements",
-        "MODIFIED Requirements",
-        "REMOVED Requirements",
-        "RENAMED Requirements",
-        "ADDED Invariants",
-        "MODIFIED Invariants",
-        "REMOVED Invariants",
-    ]
+    _known_sections(sections, DELTA_SECTIONS, "DELTA_UNKNOWN_SECTION", rel, report)
 
     active_ops = 0
-    for op in delta_ops:
+    for op in DELTA_OPS:
         if op not in by_title:
             continue
         start, lines = by_title[op]
@@ -1159,7 +1181,10 @@ def validate_delta(
 
     # One that changes an interface or an effect may change no clause.
     active_ops += sum(
-        any(line.strip(" \t-*").lower() not in NOTHING for _, line in by_title[diff][1])
+        any(
+            not line.startswith("#") and line.strip(" \t-*").lower() not in NOTHING
+            for _, line in by_title[diff][1]
+        )
         for diff in ("Inbound Contract Diff", "Outbound Effects Diff")
         if diff in by_title
     )
