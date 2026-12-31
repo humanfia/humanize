@@ -46,6 +46,7 @@ INV_HEADER_RE = re.compile(r"^###\s+Invariant:\s*(\S+)\s+(.+?)\s*$")
 SCENARIO_HEADER_RE = re.compile(r"^####\s+Scenario:\s*(.+?)\s*$")
 BAD_SCENARIO_HEADER_RE = re.compile(r"^(#{1,3}|#{5,6})\s+Scenario:\s*(.+?)\s*$")
 
+NAMED_UNIT_RE = re.compile(r"(?:`[^`]+`|[A-Z]\w+) (?:SHALL|MUST)\b")
 NORMATIVE_RE = re.compile(r"\b(SHALL NOT|SHALL|MUST NOT|MUST)\b")
 WEAK_KEYWORD_RE = re.compile(r"\b(SHOULD NOT|SHOULD|MAY)\b")
 VAGUE_TERMS_RE = re.compile(
@@ -429,7 +430,8 @@ def is_valid_ears(statement: str) -> tuple[bool, str]:
         return True, "state-driven"
     if upper.startswith("WHERE "):
         return True, "optional-feature"
-    if upper.startswith("THE "):
+    # A unit or a program called by its own name has no article.
+    if upper.startswith("THE ") or NAMED_UNIT_RE.match(normalized):
         return True, "ubiquitous"
 
     return (
@@ -746,11 +748,12 @@ def _validate_requirement_blocks(
                     stmt_line,
                 )
             modals = NORMATIVE_RE.findall(statement)
-            if len(modals) > 1:
+            # Two are what one promise takes: what is done, and what is not done in its stead.
+            if len(modals) > 2:
                 report.warn(
                     "BEHAVIOR_REQ_MULTI_SHALL",
                     rel_path,
-                    f"Requirement `{req_id}` contains {len(modals)} normative keywords; prefer one atomic SHALL/MUST per requirement.",
+                    f"Requirement `{req_id}` contains {len(modals)} normative keywords; state one promise per requirement.",
                     stmt_line,
                 )
             weak = WEAK_KEYWORD_RE.findall(strip_code_spans(statement))
