@@ -97,16 +97,28 @@ LOGGED = {
         "written",
     )
 }
-#: What a runner that has the controller start its flows leaves: what it started, which whoever
-#: finds it gone waits for, and the node there, which stays for whoever asks next.
-_NODE = "coganchor(1): the node on this machine starts the flows of epics here"
-STARTED = {
+#: What the controller leaves that started a worker of a flow here: the node of this machine, which
+#: stays for whoever asks next.
+_NODE = "coganchor(1): the node on this machine starts the workers of flows here"
+_NODES = {
+    r"/calls/\d+/found/run/hmz/node\.(json|json\.lock|log)": (_NODE, "new, -rw-------"),
+    r"/calls/\d+/found/run/hmz/node\.sock": (_NODE, "new, srw-------"),
+}
+#: What a runner leaves beside: what it started, which whoever finds it gone waits for.
+STARTED = _NODES | {
     r"/calls/\d+/found/run/hmz/hosts/\d+\.json\.lock": (
         "REQ-DAEMON-026: what a runner started is written down beside its lock",
         "written",
     ),
-    r"/calls/\d+/found/run/hmz/node\.(json|json\.lock|log)": (_NODE, "new, -rw-------"),
-    r"/calls/\d+/found/run/hmz/node\.sock": (_NODE, "new, srw-------"),
+}
+#: What a daemon leaves that asked what a flow declares, for which it had no controller before.
+_ASKED = "REQ-DAEMON-014: whoever asks what a flow declares has the controller start its worker"
+ASKED = _NODES | {
+    r"/calls/\d+/found/run/hmz/coganchor\.json": (_ASKED, "written"),
+    r"/calls/\d+/found/run/hmz/coganchor\.sock": (
+        _ASKED,
+        "srwxr-xr-x to srw-------",
+    ),
 }
 #: The same of a home that has none yet.
 IDENTIFIED = {r"/calls/\d+/found/state/hmz/machine-id": (_NODE, "new, -rw-------")}
@@ -590,21 +602,23 @@ def of(version: str, does: Callable[[Side], None]) -> Callable[[Side], None]:
 for _version in VERSIONS:
     # Its guide's driver imports `hmz.model`, which is no more.
     _unloaded, _missing = UNLOADED, MISSING
-    _started = STARTED | IDENTIFIED
+    _started, _asked = STARTED | IDENTIFIED, ASKED | IDENTIFIED
     if _version == "3c92922b0":
         _unloaded = _missing = {}
-        _started = STARTED
+        _started, _asked = STARTED, ASKED
     # Whoever held a run of 0.4.5 wrote its log beside the record of it already.
     _files, _found = OWNED, OWNED | MADE_OWNED
     if _version == "0.4.5":
         _files = _found = {}
     _left = _found | UNWRITTEN | UNCHANGED | CLOSED
     case(drives=True, differs=_left)(of(_version, idles))
-    case(drives=True, differs=_left | OWN | ADDING | KINDS | _unloaded)(
+    case(drives=True, differs=_left | OWN | ADDING | KINDS | _asked | _unloaded)(
         of(_version, read)
     )
     case(drives=True, differs=_left)(of(_version, keeps))
-    case(drives=True, differs=_found | OWN | PRIVATE | _unloaded)(of(_version, brings))
+    case(drives=True, differs=_found | OWN | PRIVATE | _asked | _unloaded)(
+        of(_version, brings)
+    )
     _over = _files | _left | NOTICED
     case(drives=True, differs=_over | LOGGED | _missing)(of(_version, talks))
     case(drives=True, differs=_over | MADE | _started)(of(_version, runs))

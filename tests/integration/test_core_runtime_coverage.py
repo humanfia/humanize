@@ -94,6 +94,14 @@ TESTS_ONLY = {
     "HUMANIZE_X": "a variable a `coganchor` test hands a session, to see it passed through",
 }
 
+#: The names a program spells that it neither reads nor sets for itself, and why it does.
+OF_OTHERS = {
+    "HMZ_FLOW_CALLBACK": (
+        ROOT / "packages" / "hmz-daemon" / "src",
+        "what coganchor tells a flow worker, by which one that a runner left is known",
+    ),
+}
+
 #: The sources whose URL literals are held to their manifests: hmz's, its page's and
 #: `coganchor`'s. The desktop application's destinations are stated in its manifest by hand.
 CONNECTING = SOURCES[:-1]
@@ -228,7 +236,9 @@ def test_every_variable_the_code_spells_is_listed() -> None:
         name: str(path.relative_to(ROOT))
         for path in _sources()
         for name in VARIABLE.findall(path.read_text(errors="replace"))
-        if name not in listed[_program(path)] and name not in TESTS_ONLY
+        if name not in listed[_program(path)]
+        and name not in TESTS_ONLY
+        and OF_OTHERS.get(name, (None,))[0] != _program(path)
     }
 
     assert not missing, (
