@@ -20,7 +20,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, cast
 
-from hmz.coganchor.types import Asked, Model, Way
 from hmz.harnessdrivers import (
     Adoption,
     Flowing,
@@ -31,7 +30,8 @@ from hmz.harnessdrivers import (
     Profile,
     Tallying,
 )
-from hmz.harnessdrivers.engine import loaded, mapping, rungs
+from hmz.harnessdrivers._shared.ways import Asked, Way
+from hmz.harnessdrivers.engine import Model, loaded, mapping, rungs
 
 from . import kimi_traces
 
@@ -423,6 +423,9 @@ def _configure(config: AgentConfig, hung: frozenset[str]) -> Mapping[str, Any]:
 
 class KimiDriver:
     """The harness driver its `hmz.toml` names: Kimi Code, and everything hmz asks of it."""
+
+    #: Its CLI is started by whoever started this process, held and placed there.
+    starts = "owner"
 
     profile = PROFILE
 

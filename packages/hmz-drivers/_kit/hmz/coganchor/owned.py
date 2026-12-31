@@ -30,6 +30,7 @@ import subprocess
 import threading
 from collections import deque
 from dataclasses import dataclass, field
+from pathlib import Path
 from types import MappingProxyType
 from typing import IO, TYPE_CHECKING, Any, NamedTuple, Protocol, cast
 
@@ -267,6 +268,16 @@ def _opening(edits: Edits) -> dict[str, Any]:
     return {name: value for name, value in asked.items() if value}
 
 
+def _refuses_unread(at: str | None, read: Mapping[str, str | None]) -> None:
+    """Fails where a file that a home at `at` has could not be read, for want of being text."""
+    from hmz.coganchor.agents.event import Unrecoverable
+
+    for name, text in read.items():
+        if text is None and at is not None and Path(at, name).exists():
+            why = f"the user's {name} cannot be read as text: mend that file"
+            raise Unrecoverable(1, [], "", why)
+
+
 def _writing(edits: Edits, read: Mapping[str, str | None]) -> dict[str, Any]:
     """What `home.write` is asked of it, or nothing where there is nothing to write."""
     files = edits.files(read) if callable(edits.files) else edits.files
@@ -485,11 +496,14 @@ class Owned:
 
         Raises:
           Refused: The CLI has no such home, or it could not be built.
+          Unrecoverable: A file that `edits` reads is there and cannot be read as text. It is
+            somebody's to mend, and never taken for one that is missing.
         """
         owner = self.owner
         opened = owner.asks("home.open", session_id=self.session, **_opening(edits))
         home = Housed(owner, opened["home"], opened["at"])
         try:
+            _refuses_unread(home.at, opened["files"])
             if asked := _writing(edits, opened["files"]):
                 owner.asks("home.write", home=home.id, **asked)
         except BaseException:

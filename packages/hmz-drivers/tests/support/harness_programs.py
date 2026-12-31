@@ -68,6 +68,7 @@ KEPT = {
         ("remote-settings.json",),
         "CLAUDE_SECURESTORAGE_CONFIG_DIR",
     ),
+    "kimi": Kept(".kimi-code", "KIMI_CODE_HOME", "sessions"),
 }
 
 
@@ -495,6 +496,8 @@ class Programs:
             if one["back"]:
                 held["own"].append(one["path"])
         for one in asked.get("files", []):
+            # In the place of a link, whose file is the user's own.
+            (at / one["path"]).unlink(missing_ok=True)
             (at / one["path"]).write_text(one["text"])
         return {}
 

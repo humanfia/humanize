@@ -69,7 +69,7 @@ OWN = {
 }
 #: Where the modules are that drivers share, and those of them that serve both kinds of driver.
 SHARED = "hmz.harnessdrivers._shared"
-BOTH = frozenset({"placed", "ways", "hooks", "host"})
+BOTH = frozenset({"alone", "placed", "ways", "hooks", "host"})
 _SHARED = BUILTIN / "_kit" / "hmz" / "harnessdrivers" / "_shared"
 
 

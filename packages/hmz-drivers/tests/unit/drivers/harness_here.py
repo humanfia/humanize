@@ -10,6 +10,7 @@ import contextlib
 import io
 import shutil
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -30,7 +31,6 @@ from ...support.harness_talk import opening
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping
-    from pathlib import Path
 
     from hmz.coganchor.owned import Owner
     from hmz.drivers.harnessdriving.cutting import Origin
@@ -178,6 +178,17 @@ def scripted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     (binaries / "scripted").write_text("#!/bin/sh\nexit 1\n")
     (binaries / "scripted").chmod(0o755)
     monkeypatch.setenv("PATH", f"{binaries}:/usr/bin:/bin")
+    return root
+
+
+def ours(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """The same, as one of Humanize's own that starts its CLI itself, as each package then is."""
+    root = scripted(tmp_path, monkeypatch)
+
+    def packages() -> Path:
+        return Path("/")
+
+    monkeypatch.setattr("hmz.drivers.harnessdriving.served.builtin", packages)
     return root
 
 

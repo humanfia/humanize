@@ -24,6 +24,7 @@ __all__ = [
     "is_online",
     "refuses_gate",
     "starts_in",
+    "stays",
     "work_of",
     "writes",
 ]
@@ -37,6 +38,19 @@ def is_here(agent: AgentBase) -> bool:
 
     anchor = agent.anchor
     return anchor is None or not (anchor.native or elsewhere(anchor))
+
+
+def stays(agent: AgentBase) -> None:
+    """Refuses a session whose owner runs its CLI on another machine, for a CLI only driven here.
+
+    Raises:
+      NotImplementedError: For such a session, which its owner may open again with the CLI here.
+    """
+    if agent.runs is not None and agent.runs.where != "here":
+        raise NotImplementedError(
+            f"{agent.backend} is driven only where it runs on this machine: leave where the "
+            "harness runs unsaid, or have it run here"
+        )
 
 
 def is_mirrored(agent: AgentBase) -> bool:

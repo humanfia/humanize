@@ -29,8 +29,8 @@ against a live 2.9.1 through an approval, a question, a goal, a steer and a comp
 daemon is refused as it starts (:class:`_AppServer`), by name, rather than failing every turn.
 
 What a person types at Kimi's own prompt reaches a chat here as far as that server reaches,
-and no further (:mod:`hmz.coganchor.agents.native`). Read off the routes 2.9.1 serves, which
-are what Kimi's own web client sends them as:
+and no further (:class:`~hmz.harnessdrivers.engine.NativeCommand`). Read off the routes 2.9.1
+serves, which are what Kimi's own web client sends them as:
 
 - `/<skill>` for every skill `GET /sessions/<id>/skills` lists that a person may activate is
   called, as the prompt's `skills` -- the activation the server renders the skill into, with
@@ -58,7 +58,6 @@ import importlib
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
 import threading
@@ -70,8 +69,10 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-from hmz.coganchor.types import accounts
-from hmz.harnessdrivers._shared.host import NotOpenError, named_merger
+from hmz.harnessdrivers._shared.alone import binding, ends, rewriting
+from hmz.harnessdrivers._shared.host import NotOpenError
+from hmz.harnessdrivers._shared.placed import is_online, stays, writes
+from hmz.harnessdrivers._shared.ways import AUTO, SWARM
 from hmz.harnessdrivers.engine import (
     BACKGROUND_CLEANUP as _DEFAULT_BACKGROUND_CLEANUP,
 )
@@ -83,31 +84,30 @@ from hmz.harnessdrivers.engine import (
     AgentBase,
     AgentConfig,
     BackgroundWait,
+    Edits,
     Event,
     Failed,
     Moment,
     NativeCommand,
+    Process,
     Question,
     SessionBase,
     Unrecoverable,
     Usage,
     Watchdog,
-    merged,
     popen,
     run,
     say,
-    signalled,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping
-    from pathlib import Path
     from types import ModuleType
 
     from pydantic import BaseModel
     from websockets.sync.client import ClientConnection
 
-    from hmz.harnessdrivers.engine import Fence, Home, Loaded, Virtual
+    from hmz.harnessdrivers.engine import Loaded
 
 #: Bounded background-work wait and teardown defaults for Kimi sessions reporting
 #: `activity == "background"`.
@@ -419,7 +419,7 @@ class _Updates:
 #: The four kinds a step or a turn reports its usage in, and what each is here. `input_other`
 #: is **not** the input: the CLI's own total input is `input_other + input_cache_read +
 #: input_cache_creation`, so `input_other` is the part of the input no cache served. That is
-#: exactly what :data:`hmz.coganchor.agents.event.KINDS` means by `input` -- the kinds there
+#: exactly what :data:`hmz.harnessdrivers.engine.KINDS` means by `input` -- the kinds there
 #: are counted so that adding them up is the whole of what crossed the wire, which they only
 #: are if the cached part is not also inside the input -- so the two line up kind for kind.
 #: Reading `input_other` as the whole input, or adding the caches into it, would report a turn
@@ -609,7 +609,7 @@ class _AppServer:
         self,
         argv: list[str],
         env: Mapping[str, str] | None = None,
-        home: Home | None = None,
+        home: Any = None,
     ) -> None:
         """Starts the daemon and waits for it to say where it is listening.
 
@@ -883,42 +883,27 @@ class _AppServer:
             if self._stopped:
                 return
             self._stopped = True
-            if os.name == "nt":
-                if self._proc.poll() is None:
-                    self._proc.terminate()
-                    try:
-                        self._proc.wait(timeout=_STOP_SECONDS)
-                    except subprocess.TimeoutExpired:
-                        self._proc.kill()
-                self._proc.wait()
-                if self.home is not None:
-                    self.home.drop()
-                return
-
-            # Provider wrappers and Kimi share this dedicated group. Taking down the group
-            # prevents a stopped flow from leaving either wrapper or daemon behind. And the
-            # rest of the tree after it: Kimi starts each command a tool runs in a session of
-            # its own, which the group does not reach, so a command a turn was in when its
-            # daemon went would otherwise run on to its end with nothing waiting for it.
-            import psutil
-
-            kin: list[psutil.Process] = []
-            if self._proc.poll() is None:
-                # Only while it is ours: the pid of one already gone and reaped is anybody's.
-                with contextlib.suppress(psutil.Error):
-                    kin = psutil.Process(self._proc.pid).children(recursive=True)
-            with contextlib.suppress(ProcessLookupError):
-                signalled(self._proc, signal.SIGTERM)
-            with contextlib.suppress(subprocess.TimeoutExpired):
-                self._proc.wait(timeout=_STOP_SECONDS)
-            with contextlib.suppress(ProcessLookupError):
-                signalled(self._proc, signal.SIGKILL)
-            self._proc.wait()
-            for one in kin:
-                with contextlib.suppress(psutil.Error):
-                    one.kill()
+            # Provider wrappers and Kimi go together, so that a stopped flow leaves neither
+            # behind. And the rest of the tree with them: Kimi starts each command a tool runs
+            # in a session of its own, so a command a turn was in when its daemon went would
+            # otherwise run on to its end with nothing waiting for it.
+            ends(self._proc, _STOP_SECONDS)
             if self.home is not None:
-                self.home.drop()
+                with contextlib.suppress(OSError):
+                    self.home.drop()
+
+    def forgets(self) -> None:
+        """Has the daemon taken down where whoever says so may be the collector.
+
+        Which runs on any thread at all, the one that reads what the owner says among them: one
+        the owner started is ended by another thread, and its home with it.
+        """
+        if not isinstance(self._proc, Process):
+            self.stop()
+        elif self.home is not None:
+            self.home.forgets()
+        else:
+            self._proc.forgets()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1360,7 +1345,7 @@ class KimiCodeCLISession(SessionBase):
         `rejected` with the hook's reason, which the daemon hands the model as a line saying
         the tool was not run: the turn goes on, having been refused, rather than ending or
         hanging. A hook can refuse what would have been granted and never more: a
-        :class:`~hmz.coganchor.agents.hooks.Verdict` refuses or says nothing.
+        :class:`~hmz.harnessdrivers.engine.Verdict` refuses or says nothing.
 
         Args:
           request: The approval's `request`: the tool, the one line the CLI would have shown
@@ -1382,7 +1367,7 @@ class KimiCodeCLISession(SessionBase):
                 "decision": refused,
                 "feedback": asking.because or "refused by a hook",
             }
-        if self._agent.config.fence is not None or tool in self._flows_own():
+        if writes(self._agent) is not None or tool in self._flows_own():
             return {"decision": allowed}
         return {"decision": refused, "feedback": "nothing said what this agent may do"}
 
@@ -1542,8 +1527,8 @@ class KimiCodeCLISession(SessionBase):
             and names no session -- which leaves this session unopened, so the next turn
             tries again.
         """
-        argv = self._agent.spawned(
-            ["kimi", "fork", whence, "--yes", "--cwd", self._workspace()], self.cwd
+        argv, environ, home = self._spawning(
+            ["kimi", "fork", whence, "--yes", "--cwd", self._workspace()]
         )
         try:
             ran = run(
@@ -1551,7 +1536,7 @@ class KimiCodeCLISession(SessionBase):
                 capture_output=True,
                 text=True,
                 check=False,
-                env=self._environ(),
+                env=environ,
                 # The same ceiling every call to this backend is under: a fork is one read
                 # and one write of a conversation, and a flow waiting forever on one is a
                 # flow that has stopped.
@@ -1568,6 +1553,10 @@ class KimiCodeCLISession(SessionBase):
             raise Failed(
                 1, argv, "", f"kimi fork took longer than {_CALL_SECONDS:.0f}s"
             ) from slow
+        finally:
+            if home is not None:
+                with contextlib.suppress(OSError):
+                    home.drop()
         found = _FORKED.search(ran.stdout)
         if ran.returncode != 0 or found is None:
             if found is not None:
@@ -1594,18 +1583,18 @@ class KimiCodeCLISession(SessionBase):
           The settings the profile takes, and beside them the ones only the prompt body has
           anywhere to put.
         """
-        config = self._agent.config
-        fence = config.fence
+        agent = self._agent
+        config, writable, online = agent.config, writes(agent), is_online(agent)
         effort = self.effort
-        level = effort.removeprefix(accounts.SWARM)
+        level = effort.removeprefix(SWARM)
         turn: dict[str, Any] = {
             "model": config.model,
             # A new session binds the chosen model at its default. An existing one needs
             # an explicit level to clear an override, even when changing models.
-            **({"thinking": level} if level and level != accounts.AUTO else {}),
-            "swarm_mode": effort.startswith(accounts.SWARM),
+            **({"thinking": level} if level and level != AUTO else {}),
+            "swarm_mode": effort.startswith(SWARM),
         }
-        if fence is not None:
+        if writable is not None:
             # Nothing put to approval and no plan mode, whatever the fence writes: see
             # :data:`_NEVER_ASK`. An agent nobody fenced sends neither key and is left wherever
             # this install's own `kimi web` leaves it.
@@ -1622,12 +1611,12 @@ class KimiCodeCLISession(SessionBase):
         # the model. So a search from inside the fence would get out through the one door that
         # was left. Saying the tools are disabled closes that door.
         searching = config.web_search
-        if fence is not None and not fence.online:
+        if not online:
             searching = False
-        if fence is None and searching is None:
+        if writable is None and searching is None:
             return turn, {}
         withheld = [
-            *(_WRITING_TOOLS if fence is not None and not fence.writes else ()),
+            *(_WRITING_TOOLS if writable is False else ()),
             *(_WEB_TOOLS if searching is False else ()),
         ]
         return turn, {"disabled_tools": withheld}
@@ -2187,40 +2176,27 @@ _MCP = "mcp.json"
 _MCP_PREFIX = "mcp__"
 
 
-@named_merger("kimi:servers")
-def _served(
-    home: Path,
-    servers: dict[str, Any],
-    readable: Callable[[str], bool],
-    writable: Callable[[str], bool],
-) -> None:
-    """Puts the flow's tools into a virtual home's copy of the user's `mcp.json`, as a server.
+def _served(text: str | bytes | None, servers: Any, at: str) -> str:
+    """The user's `mcp.json` with the flow's tools in it, as a server beside those they have.
 
     Kimi Code takes no MCP server on its command line or in a session's body. It reads them
     out of two files as a session opens: the user's `$KIMI_CODE_HOME/mcp.json` and the
     workspace's `.kimi-code/mcp.json`, the second of which is the project's and not a driver's
-    to write. The first is in the virtual home a daemon is started in, as a copy of the user's
-    own (:attr:`~hmz.coganchor.backends.Profile.rewrites`), so the bridge is written into that
-    copy and goes with the daemon; every server the user configured is kept beside it.
+    to write. The first is in the home its daemon is started in, where this is written in the
+    place of the user's own, and goes with the daemon.
 
     Args:
-      home: The virtual home, whose copy is not there for a user with no file of their own.
+      text: What the user's own says, or None for a user who has none.
       servers: The entries to add, by the name each is to have.
-      readable: What the agent may read, which this merge has no need to ask.
-      writable: What it may write, which it has no need to ask either.
+      at: Where that is.
 
     Raises:
-      Unrecoverable: If the file is there and is not a JSON object holding servers, which
-        Kimi Code would refuse too: it is somebody's to correct.
+      Unrecoverable: If it is there and is not a JSON object holding servers, which Kimi Code
+        would refuse too: it is somebody's to correct.
     """
-    del readable, writable
-    at = home / _MCP
-    said: Any = {}
     try:
-        said = json.loads(at.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        pass
-    except (ValueError, UnicodeDecodeError) as error:
+        said: Any = {} if text is None else json.loads(text)
+    except ValueError as error:
         why = f"{at} cannot be read as JSON ({error}): correct it"
         raise Unrecoverable(1, ["kimi"], "", why) from error
     whole = cast("dict[str, Any]", said) if isinstance(said, dict) else None
@@ -2229,13 +2205,17 @@ def _served(
         why = f"{at} is not an object with `mcpServers` in it: correct it"
         raise Unrecoverable(1, ["kimi"], "", why)
     whole["mcpServers"] = {**cast("dict[str, Any]", held), **servers}
-    at.write_text(json.dumps(whole, indent=2), encoding="utf-8")
+    return json.dumps(whole, indent=2)
+
+
+#: The same, for a copy of this driver.
+_serves = rewriting("kimi:servers", _MCP, _served)
 
 
 def _entries(config: Mapping[str, Any]) -> dict[str, Any]:
     """The flow's tools as the stdio entries Kimi Code's `mcp.json` documents.
 
-    What :meth:`~hmz.coganchor.agents.tools.Toolbox.config` hands every CLI, less the `type`
+    What :meth:`~hmz.harnessdrivers.engine.Toolbox.config` hands every CLI, less the `type`
     Kimi's own format has no key for: a stdio server there is the one with a `command`.
     """
     servers = cast("dict[str, dict[str, Any]]", config["mcpServers"])
@@ -2251,6 +2231,16 @@ class KimiCodeCLIAgent(AgentBase):
     Every moment a turn passes through, and one more: the daemon holds the tool it is about
     to run as an approval interaction until somebody resolves it, and that is the one place a
     hook here can say no to something and have the agent hear it.
+
+    Held from outside alone, on every machine: `native` is asked of no owner. Kimi Code has no
+    sandbox, in 2.9.1 as in 0.42. Its permission modes decide what is asked about rather than
+    what can be reached -- a session's `permission_rules` can only approve -- and the one guard
+    that reads paths, the workspace access policy its file tools consult, is a constant the CLI
+    does not let be configured and that neither `Bash` nor anything `Bash` starts ever passes
+    through.
+
+    Its daemon is reached over this machine's loopback, so its owner is to run it on this
+    machine: a session whose CLI is to run on another is refused as it opens.
     """
 
     #: Said of the backend and not of the mode, by the rule this repository settles the
@@ -2269,7 +2259,7 @@ class KimiCodeCLIAgent(AgentBase):
     #: tool is asked about and the answer is already no, so what a hook there gets is the sight
     #: of the tool and the chance to say why -- not the casting vote. It cannot turn that no
     #: into a yes, and should not be able to: a
-    #: :class:`~hmz.coganchor.agents.hooks.Verdict` can refuse or say nothing, and a hook that
+    #: :class:`~hmz.harnessdrivers.engine.Verdict` can refuse or say nothing, and a hook that
     #: only watches must never be the thing that widens a grant.
     moments: ClassVar[frozenset[Moment]] = EVERYWHERE | {Moment.PERMISSION_REQUEST}
 
@@ -2287,9 +2277,9 @@ class KimiCodeCLIAgent(AgentBase):
           config: The model and effort every session of this agent runs at.
           name: What to call this agent, defaulting to one nothing else answers to.
         """
-        #: The one port the daemon starting now was told to listen on inside a fence that
-        #: cuts the network, which :meth:`natively` hands the wrapper to let it bind. Set
-        #: before the base class is, which asks :meth:`natively` about the fence it is given.
+        #: The one port the daemon starting now was told to listen on where it is cut off from
+        #: the network, for :meth:`natively`. Set before the base class is, which asks that
+        #: about the fence it is given.
         self._listening: int | None = None
         super().__init__(config, name=name)
         self._server: _AppServer | None = None
@@ -2306,7 +2296,7 @@ class KimiCodeCLIAgent(AgentBase):
         self._server_as: (
             tuple[
                 str,
-                Fence | None,
+                object,
                 tuple[str, ...],
                 tuple[str, ...],
                 tuple[object, ...],
@@ -2318,31 +2308,12 @@ class KimiCodeCLIAgent(AgentBase):
         #: it starts and handed to :meth:`virtual` from there; None while none is starting.
         self._naming: dict[str, Any] | None = None
 
-    def natively(self, fence: Fence) -> Fence:
-        """None of the fence, which Kimi has no way of holding itself to; plus its port.
+    def natively(self, fence: Any) -> Any:
+        """A fence that a copy of this driver starts its daemon in, with the port that needs.
 
-        Kimi Code has no sandbox, in 2.9.1 as in 0.42. Its permission modes decide what is
-        asked about rather than what can be reached -- a session's `permission_rules` can only
-        approve -- and the
-        one guard that reads paths, the workspace access policy its file tools consult, is a
-        constant the CLI does not let be configured and that neither `Bash` nor anything
-        `Bash` starts ever passes through. So the whole fence is put around it from outside.
-
-        What the driver adds is the port. The daemon is reached over loopback, and a fence
-        that cuts the network governs what may be bound as well as what may be connected to,
-        so the one port :attr:`server` told it to listen on is granted to bind -- that port
-        and no other, and nothing where the network is left alone.
-
-        Args:
-          fence: The fence this agent is held to.
-
-        Returns:
-          `fence`, with the daemon's port to bind where the network is cut and one is
-          starting.
+        What an owner is asked for as what the daemon needs (:attr:`server`).
         """
-        if self._listening is None or fence.online:
-            return fence
-        return fence.granting(listen=[self._listening])
+        return binding(fence, self._listening)
 
     @property
     def server(self) -> _AppServer:
@@ -2350,16 +2321,15 @@ class KimiCodeCLIAgent(AgentBase):
 
         One per agent rather than one per session, so that a flow dropping a session a turn
         does not start a server a turn; it is taken down when the agent is collected, or at
-        exit for one held to the end. An anchored agent starts it through coganchor, which
-        leaves the server here, holding the conversation, and its work on the target -- the
-        same split the CLI ran under.
+        exit for one held to the end. It runs on this machine, holding the conversation, also
+        where the work is on another.
         """
         with (
             self._serving
         ):  # two sessions of one agent share the server rather than start two
             if self._server is not None and self._server_as != (
                 self.node().name,
-                self.config.fence,
+                self._held(),
                 self.shelf.names(),
                 tuple(one.name for one in self.loaded),
                 self._offered(),
@@ -2381,11 +2351,11 @@ class KimiCodeCLIAgent(AgentBase):
                 if not getattr(self.config, "open_browser", False):
                     argv.append("--no-open")
                 port: int = getattr(self.config, "port", 0)
-                fence = self.config.fence
-                if fence is not None and not fence.online:
-                    # A fence that cuts the network lets bind only the ports it names, and
-                    # "any" is not one of them: the port is chosen here, before the daemon is
-                    # spawned, so that the one it binds is the one the wrapper was told.
+                online = is_online(self)
+                if not online:
+                    # What cuts it off from the network lets bind only the ports it is told of,
+                    # and "any" is not one of them: the port is chosen here, before the daemon
+                    # is started, so that the one it binds is the one that was told.
                     port = port or _free()
                 argv += [
                     "--port",
@@ -2400,6 +2370,7 @@ class KimiCodeCLIAgent(AgentBase):
                 # into, and a server that believes it is already elsewhere is one nothing ever
                 # starts again.
                 account, pathed = self.node().name, self.shelf.names()
+                held = self._held()
                 lodged = tuple(one.name for one in self.loaded)
                 # Read once, and what the home is built naming: a session offering others on
                 # another thread in between would otherwise be a daemon recorded as naming
@@ -2416,13 +2387,18 @@ class KimiCodeCLIAgent(AgentBase):
                 offered = (names,) if names else ()
                 self._naming = _entries(self.toolbox.config()) if names else {}
                 self._listening = port or None
-                home: Home | None = None
+                home: Any = None
                 try:
                     # In a virtual home of its own, carrying every skill this agent was given
                     # -- the flow's own beside links to the user's, and none in the workspace
                     # -- and the flow's tools, which goes once the daemon is down.
-                    home = self.homed()
-                    spawned = self.spawned(argv, home=home)
+                    needs: dict[str, Any] = {}
+                    if self.owned is None:
+                        home = self.homed()
+                    else:
+                        home = self.housed(self._edits(self._naming))
+                        needs = {"needs": {} if online else {"listen": [port]}}
+                    spawned = self.spawned(argv, home=home, **needs)
                     environ = self._environ()
                     self._server = _AppServer(
                         spawned,
@@ -2431,29 +2407,45 @@ class KimiCodeCLIAgent(AgentBase):
                     )
                 except BaseException:
                     if home is not None:
-                        home.drop()
+                        with contextlib.suppress(OSError):
+                            home.drop()
                     raise
                 finally:
                     self._listening, self._naming = None, None
-                self._server_as = (account, fence, pathed, lodged, offered)
+                self._server_as = (account, held, pathed, lodged, offered)
                 # Held by the finalizer alone, which is what takes the daemon down: when the
                 # agent is collected, and at exit for one held to the end.
-                weakref.finalize(self, self._server.stop)
+                weakref.finalize(self, self._server.forgets)
             return self._server
+
+    def _held(self) -> object:
+        """What the daemon starting now is held to, for one held to something else to be another."""
+        return self.config.fence if self.permit is None else self.permit
+
+    def _edits(self, naming: Mapping[str, Any]) -> Edits | None:
+        """What is asked of the home the daemon is started in: its `mcp.json` naming those servers.
+
+        Which is the one place Kimi Code is told about an MCP server. The user's own is then
+        not linked there, so the bridge goes with the daemon; a daemon offering nothing has
+        nothing asked of its home.
+
+        Args:
+          naming: The flow's tools, as its entries.
+        """
+        if not naming:
+            return None
+        theirs = f"{self.runs and self.runs.home}/{_MCP}"
+        return Edits(
+            reads=(_MCP,),
+            files=lambda read: {_MCP: _served(read[_MCP], naming, theirs)},
+        )
 
     def virtual(
         self,
         skills: Iterable[Loaded] | None = None,
         merges: Iterable[tuple[str, str]] = (),
-    ) -> Virtual | None:
-        """The virtual home its daemon is started in, naming the flow's tools where any are.
-
-        Wherever the home is built -- here, or by the anchor supervising the CLI on a
-        harness's machine -- the bridge to the flow's callbacks is merged into its `mcp.json`
-        (:func:`_served`), which is the one place Kimi Code is told about an MCP server. That
-        file is then a copy of the user's rather than a link to it, so the bridge goes with the
-        daemon; a daemon offering nothing links the user's own as it links the rest.
-        """
+    ) -> Any:
+        """The home of the daemon as a copy of this driver has it built: as :meth:`_edits`."""
         naming = self._naming
         if naming is None:
             names = self.toolbox.names()
@@ -2466,7 +2458,7 @@ class KimiCodeCLIAgent(AgentBase):
         return replace(
             spec,
             rewrites=(*spec.rewrites, _MCP),
-            merges=(*spec.merges, merged(_served, naming)),
+            merges=(*spec.merges, _serves(naming)),
         )
 
     def _offered(self) -> tuple[object, ...]:
@@ -2487,5 +2479,10 @@ class KimiCodeCLIAgent(AgentBase):
             server.stop()
 
     def new(self, cwd: str | os.PathLike[str] | None = None) -> KimiCodeCLISession:
-        """Opens a new Kimi session, in the directory it is given or in this one."""
+        """Opens a new Kimi session, in the directory it is given or in this one.
+
+        Raises:
+          NotImplementedError: Its owner runs the CLI on another machine than this.
+        """
+        stays(self)
         return KimiCodeCLISession(self, cwd)
