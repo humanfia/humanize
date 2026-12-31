@@ -1,17 +1,24 @@
 //! One recorded case composed here, and how the two differ.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::world;
+use crate::coganchor::turns::Taking;
 use crate::harness::composing::account::environment;
 use crate::harness::composing::fence::{Fence, Machine, rules};
 use crate::harness::composing::install::{Own, found, placed};
-use crate::harness::composing::wrapping::{Beside, Far};
+use crate::harness::composing::wrapping::{Beside, Far, Wrapped};
 use crate::harness::composing::{Environment, Held, Made, Place, Rooms};
+use crate::harness::process::{Afar, Route};
+use crate::harness::programs::attended;
+use crate::harness::tests::callbacks::Side;
+use crate::session::lock;
 use crate::wire::Fault;
 use crate::wire::harness::{Access, Account, Mirroring, Needs, Permission, Profile};
 
@@ -89,6 +96,9 @@ impl Recorded {
         for one in [&rooms.given, &rooms.unpacked, &rooms.staged, &scratch] {
             std::fs::create_dir_all(one).unwrap();
         }
+        // As the daemon makes it, whatever this user's umask.
+        let own = std::fs::Permissions::from_mode(0o700);
+        std::fs::set_permissions(root.join("run/hmz"), own).unwrap();
         let at = |one: &Path| one.to_str().unwrap().to_owned();
         let mut names = vec![
             (at(&homes), "{homes}"),
@@ -190,6 +200,13 @@ impl Recorded {
             cwd: "/srv/project",
         };
         let wrapped = held.wraps(beside, &far, made, "auto")?;
+        let afar = (place == Place::There).then(|| Afar {
+            target: far.target.clone(),
+            home: "/home/there".to_owned(),
+            kept: held.kept.clone().unwrap(),
+            conversation: None,
+        });
+        let wrapped = self.attended(wrapped, afar)?;
         let set = env
             .iter()
             .filter(|(name, value)| own.get(*name) != Some(value));
@@ -201,6 +218,43 @@ impl Recorded {
             "cred": wrapped.cred,
             "cog": Some(wrapped.cog).filter(|one| !one.is_empty()),
         }))
+    }
+
+    /// The same once somebody answers and copies for it, as every program of a session is started.
+    fn attended(&self, wrapped: Wrapped, afar: Option<Afar>) -> Result<Wrapped, Fault> {
+        let mut taking = Taking {
+            cog: wrapped.cog,
+            fence: wrapped.fence,
+            cred: wrapped.cred,
+            home: wrapped.home,
+            ..Taking::default()
+        };
+        let side = Side::in_turn();
+        *lock(&side.afar) = afar;
+        let route: Arc<dyn Route> = Arc::new(side);
+        let profile = Arc::new(self.profile.clone());
+        let runtime = tokio::runtime::Builder::new_current_thread();
+        let runtime = { runtime }.enable_all().build().unwrap();
+        runtime.block_on(attended(&route, &profile, &mut taking))?;
+        assert!(taking.callbacks.is_some() && taking.clis == ["ask"]);
+        assert_eq!(
+            taking.preload,
+            self.profile.preloads.clone().filter(|one| !one.is_empty())
+        );
+        if let Some(told) = taking.cog.get_mut("tell") {
+            let machine = self.root.join("run/hmz/told");
+            assert!(
+                Path::new(told.as_str().unwrap()).starts_with(machine),
+                "{told}"
+            );
+            *told = "{told}".into();
+        }
+        Ok(Wrapped {
+            cog: taking.cog,
+            fence: taking.fence,
+            cred: taking.cred,
+            home: taking.home,
+        })
     }
 }
 

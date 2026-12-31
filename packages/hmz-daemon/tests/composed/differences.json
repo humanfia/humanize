@@ -65,15 +65,11 @@
     "why": "The programs that the driver of the CLI names as the CLI's own, for the same reason."
   },
   {
-    "of": "cog.tell",
-    "without": ["{told}"],
-    "places": ["there"],
-    "why": "Added where the conversation of a CLI on another machine is copied, not here."
-  },
-  {
     "of": "cog.bring",
-    "without": ["*={root}/epic/sessions/*"],
+    "without": ["GROK_HOME/agent-host/sessions/{ident}=*"],
+    "with": ["GROK_HOME/agent-host/sessions={root}/epic/sessions/grok"],
+    "drivers": ["grok"],
     "places": ["there"],
-    "why": "The same."
+    "why": "No wider fence: what is copied here once the CLI ended. The engine took {ident} for the name of a directory, which there is none of, and brought nothing. The home it is in was made there for this program alone."
   }
 ]

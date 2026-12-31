@@ -22,7 +22,7 @@ use crate::wire::harness::{
 
 /// A session of a flow's: what its CLI may call, and what that comes to.
 #[derive(Default)]
-pub(super) struct Side {
+pub(in crate::harness) struct Side {
     pub turning: Mutex<Option<Turning>>,
     pub afar: Mutex<Option<Afar>>,
     /// Why nothing is to be started for it.
@@ -32,7 +32,7 @@ pub(super) struct Side {
     gated: bool,
     /// What the flow was asked, each as its session, its turn and what it is.
     asked: Mutex<Vec<(String, String, Value)>>,
-    composer: OnceLock<(World, Arc<Composer>)>,
+    pub(super) composer: OnceLock<(World, Arc<Composer>)>,
 }
 
 impl Side {

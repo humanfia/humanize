@@ -68,6 +68,8 @@ pub struct FakeController {
     pub(super) files: Mutex<Files>,
     pub(super) calls: Mutex<Vec<(String, Value)>>,
     pub(super) failing: Mutex<HashMap<String, VecDeque<Failure>>>,
+    pub(super) unfenced: Mutex<bool>,
+    pub(super) saying: Mutex<HashMap<String, Value>>,
     pub(super) keeping: Mutex<HashMap<String, Arc<Semaphore>>>,
     pub(super) answering: Mutex<HashMap<String, Arc<dyn Answers>>>,
     sessions: Mutex<Vec<Weak<FakeSession>>>,
@@ -83,6 +85,8 @@ impl FakeController {
             files: Mutex::default(),
             calls: Mutex::default(),
             failing: Mutex::default(),
+            unfenced: Mutex::default(),
+            saying: Mutex::default(),
             keeping: Mutex::default(),
             answering: Mutex::default(),
             sessions: Mutex::default(),
@@ -122,6 +126,16 @@ impl FakeController {
     pub fn fails(&self, method: &str, why: Failure) {
         let mut failing = lock(&self.failing);
         failing.entry(method.to_owned()).or_default().push_back(why);
+    }
+
+    /// Answers a method so from now on, and does nothing for it.
+    pub fn says(&self, method: &str, answer: Value) {
+        lock(&self.saying).insert(method.to_owned(), answer);
+    }
+
+    /// Puts no fence up from now on around a turn that is to have one, and says so.
+    pub fn unfences(&self) {
+        *lock(&self.unfenced) = true;
     }
 
     /// Keeps the answers of a method to itself from now on, though what is asked is done: each is

@@ -133,6 +133,22 @@ fn moves(profile: &Profile, taking: &Taking) -> bool {
         })
 }
 
+/// Does all that to a program of a session of such a route.
+#[cfg(test)]
+pub(in crate::harness) async fn attended(
+    route: &Arc<dyn crate::harness::process::Route>,
+    profile: &Arc<Profile>,
+    taking: &mut Taking,
+) -> Result<(), Fault> {
+    use crate::coganchor::fake::{Does, FakeController};
+    use crate::wire::blob::Blobs;
+    let routes = Arc::<crate::harness::process::Routes>::default();
+    routes.holds("s", Arc::downgrade(route));
+    let far = FakeController::new(|_| Does::Echoes);
+    let programs = Programs::new(Some(far), Arc::new(Blobs::new(1 << 20)), routes);
+    programs.attends("s", true, profile, taking).await.map(drop)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;

@@ -286,6 +286,13 @@ impl FakeSession {
             said["pid"] = 1.into();
             said["backend"] = "open".into();
         }
+        if prefix == "turns" && params["cog"]["target"].is_null() {
+            // No process ever has it.
+            said["pid"] = i32::MAX.into();
+        }
+        if prefix == "turns" && !params["fence"].is_null() && !*lock(&self.far.unfenced) {
+            said["backend"] = "landlock".into();
+        }
         Ok(said)
     }
 
@@ -448,7 +455,8 @@ impl ControllerSession for FakeSession {
         if let Some(why) = failing.flatten() {
             return Err(why);
         }
-        let answer = self.carries(method, &params);
+        let said = lock(&self.far.saying).get(method).cloned();
+        let answer = said.map_or_else(|| self.carries(method, &params), Ok);
         let kept = lock(&self.far.keeping).get(method).cloned();
         if let Some(kept) = kept {
             kept.acquire().await.expect("never closed").forget();
