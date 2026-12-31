@@ -272,7 +272,10 @@ mod tests {
             let Ok(manifest) = load_manifest(&one.path(), Kind::Harness) else {
                 continue;
             };
-            let files = std::fs::read_dir(one.path()).unwrap().flatten();
+            // Beside its manifest a driver is one package, `<id>_driver`.
+            let name = one.file_name().into_string().unwrap();
+            let package = one.path().join(format!("{name}_driver"));
+            let files = std::fs::read_dir(package).unwrap().flatten();
             let says = |at: PathBuf| {
                 std::fs::read_to_string(at).is_ok_and(|it| it.contains("programless=True"))
             };

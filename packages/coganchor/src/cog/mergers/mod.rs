@@ -59,9 +59,7 @@ pub fn merge(
         "codex:rules" => none(codex::ruled(home, said)),
         "grok:model" => none(grok::entered(home, said)),
         "mcode:servers" => none(mcode::plugged(home, said)),
-        "mcode:state" => {
-            mcode::unlinked(home, said, readable, writable)
-        }
+        "mcode:state" => mcode::unlinked(home, said, readable, writable),
         "pi:provider" => none(pi::declare(home, said)),
         "qwen:settings" => none(qwen::merged(home, said)),
         _ => Err(io::Error::new(
