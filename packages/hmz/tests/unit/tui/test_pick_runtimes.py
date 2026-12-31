@@ -66,3 +66,71 @@ def test_a_machine_edited_stays_open_to_automatic_selection_or_not(
     form = _form(_box({"image": "a"}, auto=auto), schema)
     _types(form, "image", "b")
     assert _saved(form, monkeypatch) == _box({"image": "b"}, auto=auto)
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        pytest.param({"type": "array", "items": {"type": "string"}}, value, id=name)
+        for name, value in (("comma", ["a,b", "c"]), ("empty-word", ["", "a"]))
+    ]
+    + [
+        pytest.param({"type": "number", "default": 0.0}, 1234567.25, id="precise"),
+        pytest.param({"type": "string", "default": "ubuntu"}, "", id="emptied"),
+        pytest.param({"type": "string", "default": ""}, " a ", id="spaces"),
+        pytest.param({"type": ["boolean", "null"], "default": None}, None, id="unsaid"),
+        pytest.param({"type": ["string", "null"], "default": None}, None, id="none"),
+        *(
+            pytest.param(
+                {"type": "object", "additionalProperties": {"type": "string"}},
+                value,
+                id=name,
+            )
+            for name, value in (("valueless", {"A": ""}), ("pairs", {"A": "1, b=2"}))
+        ),
+    ],
+)
+def test_a_field_nobody_touched_is_written_back_as_it_was_saved(
+    field: dict[str, Any], value: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """However its row draws it, which not every value can be read back from."""
+    schema = _schema(held=field, image={"type": "string", "default": ""})
+    form = _form(_box({"held": value, "image": "a"}), schema)
+    _types(form, "image", "b")
+    assert _saved(form, monkeypatch) == _box({"held": value, "image": "b"})
+
+
+def test_a_switch_nobody_set_is_off_once_off_is_picked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Though its row says off either way."""
+    schema = _schema(fast={"type": ["boolean", "null"], "default": None})
+    form = _form(_box({"fast": None}), schema)
+    monkeypatch.setattr(form, "_fill", lambda: None)
+    form.dropped("fast", form.choices("fast")[1])
+    assert _saved(form, monkeypatch) == _box({"fast": False})
+
+
+def test_a_field_no_row_asks_is_written_back_as_it_was_saved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One the driver keeps to itself, and one its schema does not name."""
+    schema = _schema(
+        made={"type": "string", "readOnly": True}, image={"type": "string"}
+    )
+    form = _form(_box({"made": "imported", "odd": [1], "image": "a"}), schema)
+    _types(form, "image", "b")
+    kept = {"made": "imported", "odd": [1], "image": "b"}
+    assert _saved(form, monkeypatch) == _box(kept)
+
+
+def test_a_field_blanked_is_what_it_is_where_nothing_is_written(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    schema = _schema(
+        image={"type": "string", "default": "ubuntu"}, host={"type": "string"}
+    )
+    form = _form(_box({"image": "a", "host": "b"}), schema)
+    _types(form, "image", "")
+    _types(form, "host", "")
+    assert _saved(form, monkeypatch) == _box({"image": "ubuntu"})
