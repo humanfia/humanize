@@ -10,7 +10,7 @@ mod common;
 use std::fs;
 use std::io::Read;
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -555,7 +555,12 @@ fn req_daemon_069_everything_started_has_the_home_that_was_found() {
     let env = &system.env;
     let said = system.at("coganchor.home");
     let program = system.at("bin/coganchor");
-    let notes = format!("echo \"$1 HOME=$HOME\" >> '{}'\nexit 1", said.display());
+    let built = Path::new(common::daemon_bin()).with_file_name("coganchor");
+    let notes = format!(
+        "echo \"$1 HOME=$HOME\" >> '{}'\nexec '{}' \"$@\"",
+        said.display(),
+        built.display()
+    );
     script(&program, &notes);
     let mut settings = fs::read_to_string(env.settings_toml()).unwrap();
     settings += &format!("coganchor = {program:?}\n[runtimes.double.one]\n");

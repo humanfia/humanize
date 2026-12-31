@@ -26,7 +26,7 @@ use crate::epic::{HOST_LOG, Making};
 use crate::flow::{After, Workers};
 use crate::harness::{Harnesses, Means};
 use crate::host::Host;
-use crate::hosts::{holding, recorded, whose};
+use crate::hosts::{holding, recorded};
 use crate::lifecycle::{adds, logs, telemetry};
 use crate::places::{Places, atomic_write};
 use crate::plugins::drivers::{Drivers, IDLE};
@@ -40,6 +40,7 @@ use crate::seam::run::{
     ChatSpec, Chatting, EpicSpec, Outcome, Outworlder, Person, Running, Runs, Told,
 };
 use crate::store::secrets::stamp;
+use crate::trace::noted;
 
 use heir::Heir;
 
@@ -140,9 +141,14 @@ pub async fn holds(workspace: &Path, slot: &str, ready: impl FnOnce()) -> anyhow
         };
         bail!("{} is held by pid {pid}", record.display());
     };
-    // For as long as this process lasts, a panic that ends it and the report of that included: a
-    // daemon ends what is left of a runner whose record nobody holds.
-    std::mem::forget(held);
+    // Held for as long as this process lasts, a panic that ends it and the report of that included:
+    // a daemon ends what is left of a runner whose record nobody holds, and waits for what is noted
+    // there.
+    if let Err(why) = noted::goes_in(held) {
+        logs(format_args!(
+            "what an earlier runner had started stays noted beside this one's record: {why}"
+        ));
+    }
     // Read once: what it starts is given it as its record says it.
     let since = SystemTime::now();
     let started = since.duration_since(SystemTime::UNIX_EPOCH);
@@ -224,10 +230,10 @@ async fn carries(
     } else {
         After::Nothing
     };
-    let workers = Arc::new(Workers::of(&whose(record)).ahead_after(after));
-    let shelf = Shelf::new(places, drivers.clone(), workers.clone());
     let controller: Arc<dyn Controller> =
         Arc::new(CogAnchorClient::of(places.clone(), Kind::Worker));
+    let workers = Arc::new(Workers::through(controller.clone()).ahead_after(after));
+    let shelf = Shelf::new(places, drivers.clone(), workers.clone());
     let means = Means {
         controller: Some(controller.clone()),
         ..shelf.means()

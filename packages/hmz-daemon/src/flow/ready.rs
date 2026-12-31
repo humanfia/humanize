@@ -20,8 +20,29 @@ use crate::session::lock;
 /// How much of what is printed before an epic took the worker is kept for it, in bytes: what a
 /// host keeps of a run.
 const EARLY: usize = 32 << 20;
-/// How long a worker on another machine is to print nothing for all it printed to have come.
+/// How long a worker on another machine is to print nothing for all it printed to have come, and one
+/// here whose flow did not load: what it printed may say why.
 const QUIET: Duration = Duration::from_millis(200);
+/// The same of one that the controller started on this machine and that answered: what it printed
+/// before it did is on its way by then.
+const SOON: Duration = Duration::from_millis(20);
+
+/// How long one on this machine is to print nothing, by whether it answered what was asked.
+const fn moment(has_answered: bool) -> Duration {
+    if has_answered { SOON } else { QUIET }
+}
+
+/// Waits until nothing more is `heard` for as long as one wait takes.
+async fn quiets<Wait: Future<Output = ()>>(waits: impl Fn() -> Wait, heard: impl Fn() -> usize) {
+    let mut before = heard();
+    loop {
+        waits().await;
+        let was = std::mem::replace(&mut before, heard());
+        if was == before {
+            return;
+        }
+    }
+}
 
 /// What serves a worker: `loading` as it answers what its flow declares, and the epic from then
 /// on.
@@ -77,6 +98,8 @@ struct Lines {
     told: Option<Prints>,
     early: Vec<String>,
     size: usize,
+    /// How many were printed in all.
+    heard: usize,
     /// How many there was no room for.
     more: usize,
 }
@@ -96,6 +119,7 @@ impl Lines {
 impl Printed {
     pub fn prints(&self, line: &str) {
         let mut lines = lock(&self.0);
+        lines.heard += 1;
         let size = lines.size + size_of::<String>() + line.len();
         if let Some(told) = &lines.told {
             told(line);
@@ -105,6 +129,16 @@ impl Printed {
         } else {
             lines.more += 1;
             logs(line);
+        }
+    }
+
+    /// Waits until all that `worker` printed so far is here, as nearly as can be told of one that
+    /// the controller started: until it prints no more for a moment, which is longer where it did
+    /// not answer what it was asked.
+    pub(super) async fn catches_up(&self, worker: &Worker, has_answered: bool) {
+        if !worker.catches_up().await {
+            let sleeps = || tokio::time::sleep(moment(has_answered));
+            quiets(sleeps, || lock(&self.0).heard).await;
         }
     }
 
@@ -173,7 +207,7 @@ impl Reloads {
     }
 
     /// Has all that `worker` prints told from here on, once what it printed so far has come: of one
-    /// on another machine nothing tells when, which is waited for until it prints no more, a second
+    /// the controller started nothing tells when, which is waited for until it prints no more, a second
     /// at the most. What it printed otherwise than before is told too where the flow `is_loaded`
     /// not, and may say why.
     pub async fn ends(&self, worker: &Worker, clock: &dyn Clock, is_loaded: bool) {
@@ -181,13 +215,10 @@ impl Reloads {
             if worker.catches_up().await {
                 return;
             }
-            let mut heard = self.heard();
-            loop {
-                clock.sleep(QUIET).await;
-                let was = std::mem::replace(&mut heard, self.heard());
-                if was == heard {
-                    return;
-                }
+            if worker.is_here() {
+                quiets(|| tokio::time::sleep(moment(is_loaded)), || self.heard()).await;
+            } else {
+                quiets(|| clock.sleep(QUIET), || self.heard()).await;
             }
         };
         tokio::select! {

@@ -196,8 +196,9 @@ impl Workers {
             (places, clock.clone()),
             (talk.clone(), hands.clone()),
             Arc::new(move |line: &str| prints.prints(line)),
-            (&self.whose, held),
-        )?;
+            (self, held),
+        )
+        .await?;
         let (ready, asked) = Ready::new();
         *lock(&self.ahead.waits) = Some(Spare {
             launch,
