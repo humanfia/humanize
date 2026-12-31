@@ -127,6 +127,68 @@ async fn req_hrndrv_050_a_program_is_held_to_the_permission_of_its_session() {
     assert_eq!(all, least);
 }
 
+/// A directory its driver says that it writes is made first, as no fence lets that be made which it
+/// was not put up around: but no file, nor anything for a program that nothing holds.
+#[tokio::test]
+async fn what_a_program_needs_to_write_is_made_first() {
+    let free = json!({"preset": "danger-full-access", "network": true});
+    for (permission, is_made) in [(written(), true), (free, false)] {
+        let one = One::of(permission, |_, _| {});
+        let (state, file) = (one.at("home/.state/deep"), one.at("home/kept.json"));
+        let needs = json!({"needs": {"write": [state, file]}});
+        one.starts(needs).await.unwrap();
+        assert_eq!(Path::new(&state).is_dir(), is_made);
+        assert!(!Path::new(&file).exists());
+    }
+}
+
+/// The CLI's own program is not let be changed for being where its driver says that it writes, as it
+/// is not in the state that is known of it: but where the rules themselves name it.
+#[tokio::test]
+async fn a_cli_never_changes_itself_where_its_driver_says_it_writes() {
+    use std::os::unix::fs::PermissionsExt as _;
+    for by_rule in [false, true] {
+        let world = World::new(acme());
+        let (state, bin) = (world.at("home/.mine"), world.at("home/.mine/bin"));
+        let program = world.at("home/.mine/bin/x");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(&program, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut permission = written();
+        if by_rule {
+            permission["granular"] = json!([{"path": bin, "access": "write"}]);
+        }
+        let named = program.clone();
+        let is_that = move |_: &World, opened: &mut Opened| opened.program = named;
+        let one = One::over(world, acme(), permission, echoes, is_that);
+        for argv in [json!([program]), json!(["sh"])] {
+            let asked = json!({"argv": argv, "needs": {"write": [state]}});
+            let turn = one.starts(asked).await.unwrap();
+            assert!(listed(&policy(&turn), "write").contains(&state));
+            let keep = listed(&policy(&turn), "keep");
+            assert_eq!(keep.contains(&program), !by_rule, "{keep:?}");
+            assert_eq!(keep.contains(&bin), !by_rule, "{keep:?}");
+        }
+    }
+}
+
+/// What its driver says that it writes is let through in what the rules carve out of all of the
+/// machine too, and is not said again where they let it be written.
+#[tokio::test]
+async fn what_a_program_needs_to_write_is_let_through_what_is_carved_out() {
+    let at = World::new(acme());
+    let carved = json!([{"path": at.at("home"), "access": "read"}]);
+    let all = json!({"preset": "danger-full-access", "network": true, "granular": carved});
+    let one = One::over(at, acme(), all, echoes, |_, _| {});
+    let (state, beside) = (one.at("home/.mine"), one.at("beside"));
+    let needs = json!({"needs": {"write": [state, beside]}});
+    let turn = one.starts(needs).await.unwrap();
+    let writes = listed(&policy(&turn), "write");
+    assert!(writes.contains(&"/".to_owned()), "{writes:?}");
+    assert!(writes.contains(&state), "{writes:?}");
+    assert!(!writes.contains(&beside), "{writes:?}");
+}
+
 /// REQ-HRNDRV-050: the CLI's own sandbox holds a program only where that was chosen.
 #[tokio::test]
 async fn req_hrndrv_050_a_sandbox_of_the_clis_own_holds_only_where_it_was_chosen() {

@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use crate::accounts::profile::{credentials, directory};
 use crate::places::Places;
 use crate::wire::Fault;
-use crate::wire::harness::{Account, ErrorKind, Needs, Profile};
+use crate::wire::harness::{Access, Account, ErrorKind, Needs, Profile};
 use fence::{Fence, Machine};
 use install::{Installed, Own};
 use paths::{text, under};
@@ -78,7 +78,7 @@ pub struct Held<'a> {
     pub places: &'a Places,
     pub accounts: &'a Path,
     /// Its permission, and whether that leaves it the network.
-    pub rules: &'a [(String, crate::wire::harness::Access)],
+    pub rules: &'a [(String, Access)],
     pub online: bool,
     pub place: Place,
     /// Where it works on the machine its CLI is on, which for a mirror is here.
@@ -212,16 +212,27 @@ impl Held<'_> {
         fence: &mut Fence,
         needs: &Needs,
         program: Option<&Installed>,
-        own: &Own,
+        made: Made,
     ) -> Result<(), Fault> {
         let listed = |all: &Option<Vec<String>>| all.clone().unwrap_or_default();
-        fence.grants(&listed(&needs.read), &listed(&needs.write));
+        fence.grants(&listed(&needs.read), &[]);
+        // One that lets all of this machine be written has those already, but for what is carved
+        // out of it: where another machine draws its rules anew, they would let through there what
+        // its rules do not.
+        let is_all = fence.write.iter().any(|one| one == "/");
+        let mut writes = listed(&needs.write);
+        writes.retain(|one| !is_all || fence.level(one) != Access::Write);
+        // What the CLI is made of stays as it is there too, as in the state that is known of it.
+        let here = (self.place.is_here(), self.machine);
+        let kept = install::kept(made.cli, made.own, &writes, fence, here)?;
+        fence.grants(&[], &writes);
+        fence.keeps(&kept);
         fence.reaches(
             &listed(&needs.hosts),
             needs.listen.as_deref().unwrap_or_default(),
         );
         if let Some(program) = program.filter(|_| self.place.is_here()) {
-            let read = install::read(program, own, fence, self.machine)?;
+            let read = install::read(program, made.own, fence, self.machine)?;
             fence.grants(&read, &[]);
         }
         Ok(())
@@ -264,7 +275,7 @@ impl Held<'_> {
         if (self.place == Place::Here || is_all) && fence.is_open() {
             return Ok(None);
         }
-        self.widens(&mut fence, needs, program, made.own)?;
+        self.widens(&mut fence, needs, program, made)?;
         if self.place == Place::There {
             // What its rules come to is that machine's to say, beside what its CLI writes there.
             fence.read.clear();

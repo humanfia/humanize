@@ -562,12 +562,12 @@ impl Composer {
         if !self.place.is_here() {
             return Ok(Some(fence));
         }
-        self.makes(own, &fence)?;
+        self.makes(own, wants.needs, &fence)?;
         // Drawn again, by what is there now.
         settle()
     }
 
-    fn makes(&self, own: &Own, fence: &Fence) -> Result<(), Fault> {
+    fn makes(&self, own: &Own, needs: &Needs, fence: &Fence) -> Result<(), Fault> {
         let written = fence.write.iter().map(String::as_str);
         let written = match fence.write.iter().any(|one| one == "/") {
             true => None,
@@ -583,7 +583,10 @@ impl Composer {
         };
         let home = self.runs.home.iter().map(PathBuf::from);
         let signs = credentials(&self.profile).into_iter().map(|one| one.0);
-        let state = own.state.iter().cloned().chain(home).chain(signs);
+        // Where its driver says that it writes besides, as a CLI that a person added does.
+        let needed = needs.write.iter().flatten().map(PathBuf::from);
+        let state = own.state.iter().cloned();
+        let state = state.chain(home).chain(signs).chain(needed);
         let state: Vec<_> = state.collect();
         for one in state
             .iter()
