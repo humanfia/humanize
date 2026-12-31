@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use super::MARK;
 use super::homes::{Environment, Home};
-use crate::accounts::profile::{credentials, hushes, program_on};
+use crate::accounts::profile::{credentials, hushes, installed, program_on};
 use crate::coganchor::turns::Taking;
 use crate::wire::Fault;
 use crate::wire::harness::{Account, ErrorKind, ProcessRunParams, ProcessStartParams, Profile};
@@ -188,19 +188,17 @@ fn text(path: &Path) -> Result<String, Fault> {
 
 /// The program of a command, as one started in `cwd` with that PATH finds it.
 fn found(command: &str, cwd: &Path, path: Option<&String>) -> Result<PathBuf, Fault> {
-    let at = match command.contains('/') {
-        true => cwd.join(command).to_string_lossy().into_owned(),
-        false => command.to_owned(),
+    let is = |at: PathBuf| program_on(at.to_str()?, OsStr::new(""));
+    let found = if command.contains('/') {
+        is(cwd.join(command))
+    } else {
+        // What is relative there, or empty, is so to where the program is started: never to where
+        // this process stands, which may be anybody's repository.
+        let named = path.into_iter().flat_map(std::env::split_paths);
+        let mut named = named.map(|one| cwd.join(one).join(command));
+        named.find_map(is).or_else(|| installed(command))
     };
-    // What is relative there, or empty, is so to where the program is started.
-    let named = path.filter(|_| !command.contains('/')).into_iter();
-    let mut named = named.flat_map(|path| std::env::split_paths(path).collect::<Vec<_>>());
-    let nowhere = OsStr::new("");
-    let found = named.find_map(|one| {
-        let at = cwd.join(one).join(command);
-        program_on(at.to_str()?, nowhere)
-    });
-    found.or_else(|| program_on(&at, nowhere)).ok_or_else(|| {
+    found.ok_or_else(|| {
         let why = format!("{command} is not installed on this machine.");
         ErrorKind::HarnessNotInstalled.fault(why)
     })
@@ -229,4 +227,60 @@ fn mapped(account: &Account, profile: &Profile) -> Result<Vec<Value>, Fault> {
         }
     }
     Ok(held)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    /// Where this process stands is nowhere a program is looked for: the directory may be anybody's
+    /// repository. Looked for by a process of its own, which stands in one that has such programs.
+    #[test]
+    fn a_program_is_not_looked_for_where_this_process_stands() {
+        const HOME: &str = "HMZ_TEST_STANDS_BESIDE";
+        if let Some(home) = std::env::var_os(HOME) {
+            let nowhere = "/nonexistent".to_owned();
+            let at = |command: &str| found(command, Path::new("/"), Some(&nowhere));
+            let acme = Path::new(&home).join(".local/bin/acme");
+            assert_eq!(at("acme").unwrap(), acme);
+            assert!(at("env").unwrap().is_absolute());
+            assert_eq!(at("theirs").unwrap_err().kind(), "HarnessNotInstalled");
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let (home, stands) = (root.path().join("home"), root.path().join("stands"));
+        let bin = home.join(".local/bin");
+        for (at, names) in [(&bin, &["acme"][..]), (&stands, &["acme", "env", "theirs"])] {
+            std::fs::create_dir_all(at).unwrap();
+            for name in names {
+                std::fs::write(at.join(name), "#!/bin/sh\n").unwrap();
+                let runs = std::fs::Permissions::from_mode(0o755);
+                std::fs::set_permissions(at.join(name), runs).unwrap();
+            }
+        }
+        let ran = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture"])
+            .arg(
+                concat!(
+                    module_path!(),
+                    "::a_program_is_not_looked_for_where_this_process_stands"
+                )
+                .split_once("::")
+                .unwrap()
+                .1,
+            )
+            .current_dir(&stands)
+            .env("HOME", &home)
+            .env(HOME, &home)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ran.stdout);
+        assert!(
+            said.contains("1 passed"),
+            "{said}{}",
+            String::from_utf8_lossy(&ran.stderr)
+        );
+    }
 }

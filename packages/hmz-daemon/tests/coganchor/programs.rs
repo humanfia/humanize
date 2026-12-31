@@ -277,7 +277,6 @@ async fn req_hrndrv_057_all_a_program_wrote_comes_ahead_of_its_end() {
     let (id, _) = driver.starts(does).await;
     let ended = json!({"process": id, "code": 7, "signal": null});
     assert_eq!(driver.exits(&id).await, ended);
-    let told = driver.told.lock().unwrap();
     let out: Vec<u8> = (0..3_u32 << 10)
         .flat_map(|one| one.to_be_bytes().repeat(256))
         .collect();
@@ -285,11 +284,13 @@ async fn req_hrndrv_057_all_a_program_wrote_comes_ahead_of_its_end() {
         .filter(|one| one % 7 == 0)
         .flat_map(u32::to_be_bytes)
         .collect();
-    assert!(told.said[&format!("{id} stdout")] == out);
-    assert!(told.said[&format!("{id} stderr")] == err);
-    assert_eq!(told.early, 0);
-    assert!(told.most[&id] <= MOST, "{} at once", told.most[&id]);
-    drop(told);
+    {
+        let told = driver.told.lock().unwrap();
+        assert!(told.said[&format!("{id} stdout")] == out);
+        assert!(told.said[&format!("{id} stderr")] == err);
+        assert_eq!(told.early, 0);
+        assert!(told.most[&id] <= MOST, "{} at once", told.most[&id]);
+    }
     driver.ends().await;
 }
 
@@ -311,16 +312,78 @@ async fn inv_hrndrv_008_a_flood_waits_for_its_reader() {
     until("much more", || read() >= 64 * MOST).await;
     let stops = json!({"process": id, "grace_ms": 0});
     let how = driver.does("process.stop", stops).await;
-    assert_eq!(how, json!({"code": null, "signal": 9}));
+    assert!([json!(15), json!(9)].contains(&how["signal"]), "{how}");
     driver.exits(&id).await;
     let said = driver.said(&id);
     let whole = "0123456\n".repeat(said.len() / 8 + 1);
     assert!(whole.starts_with(&said), "of {}", said.len());
-    let told = driver.told.lock().unwrap();
-    assert!(told.most[&id] <= MOST, "{} at once", told.most[&id]);
-    assert_eq!(told.early, 0);
-    drop(told);
+    {
+        let told = driver.told.lock().unwrap();
+        assert!(told.most[&id] <= MOST, "{} at once", told.most[&id]);
+        assert_eq!(told.early, 0);
+    }
     driver.ends().await;
+}
+
+/// INV-HRNDRV-008: several floods at once each wait for their reader, none loses anything, and what
+/// else the driver has started goes on beside them.
+#[tokio::test(flavor = "multi_thread")]
+async fn inv_hrndrv_008_several_floods_wait_beside_a_quiet_program() {
+    let driver = Driver::of(json!({}), Duration::from_millis(20)).await;
+    let (quiet, _) = driver.starts("while read x; do echo \"$x\"; done").await;
+    let mut floods = Vec::new();
+    for nth in 0..3 {
+        floods.push(driver.starts(&format!("yes 012345{nth}")).await.0);
+    }
+    let read = |id: &str| {
+        let told = driver.told.lock().unwrap();
+        told.said.get(&format!("{id} stdout")).map_or(0, Vec::len)
+    };
+    // More of them all than the controller lets wait for this end before it gives a session up.
+    for (nth, most) in [8, 16, 24, 32].into_iter().enumerate() {
+        until("much more of each", || {
+            floods.iter().all(|id| read(id) >= most * MOST)
+        })
+        .await;
+        let typed = json!({"process": quiet, "data": STANDARD.encode(format!("{nth}\n"))});
+        let said = driver.does("process.write", typed).await;
+        assert_eq!(said, json!({"open": true}));
+        assert_eq!(driver.numbers(&quiet, nth + 1).await[nth], nth as i32);
+    }
+    assert_eq!(driver.told.lock().unwrap().exited, Vec::<Value>::new());
+    for (nth, id) in floods.iter().enumerate() {
+        let stops = json!({"process": id, "grace_ms": 0});
+        let how = driver.does("process.stop", stops).await;
+        assert!([json!(15), json!(9)].contains(&how["signal"]), "{how}");
+        driver.exits(id).await;
+        let said = driver.said(id);
+        let whole = format!("012345{nth}\n").repeat(said.len() / 8 + 1);
+        assert!(whole.starts_with(&said), "of {}", said.len());
+        let told = driver.told.lock().unwrap();
+        assert!(told.most[id] <= MOST, "{} at once", told.most[id]);
+        assert_eq!(told.early, 0);
+    }
+    driver.ends().await;
+}
+
+/// REQ-HRNDRV-057: the end of a program is told though something it left behind, in a session of its
+/// own, goes on writing where it wrote.
+#[tokio::test(flavor = "multi_thread")]
+async fn req_hrndrv_057_what_is_left_writing_does_not_keep_the_end() {
+    let driver = Driver::new().await;
+    let writes = "import os, time; os.setsid(); print(os.getpid(), flush=True); \
+                  [(os.write(1, b\"0\\n\" * 32768), time.sleep(.02)) for _ in range(5000)]";
+    let does = format!("python3 -c '{writes}' & read x; exit 7");
+    let (id, _) = driver.starts(&does).await;
+    // Told once it writes, for that to be what is left.
+    let left = driver.numbers(&id, 9).await[0];
+    let typed = json!({"process": id, "data": STANDARD.encode("\n")});
+    driver.does("process.write", typed).await;
+    let ended = json!({"process": id, "code": 7, "signal": null});
+    assert_eq!(driver.exits(&id).await, ended);
+    assert!(processes::runs(left));
+    driver.ends().await;
+    until("the end of what was left", || !processes::runs(left)).await;
 }
 
 /// REQ-HRNDRV-058 (A child that ignores the signal, Stopped twice): the child is in a session of
@@ -361,6 +424,58 @@ async fn req_hrndrv_058_a_program_that_is_stopped_ends_by_itself_where_it_does()
     assert_eq!(said, json!({"code": 9, "signal": null}));
     driver.exits(&id).await;
     assert_eq!(driver.numbers(&id, 2).await[1], 0);
+    driver.ends().await;
+}
+
+/// REQ-HRNDRV-058: what a program started is asked to end as it is, and has its time to.
+#[tokio::test(flavor = "multi_thread")]
+async fn req_hrndrv_058_what_a_program_started_ends_by_itself_where_it_does() {
+    let driver = Driver::new().await;
+    let child = "trap \"echo 0; exit\" TERM; echo $$; while :; do sleep 0.05; done";
+    let does = format!("{APART} sh -c '{child}' & wait");
+    let (id, _) = driver.starts(&does).await;
+    // Which it says once it hears the signal.
+    let child = driver.numbers(&id, 1).await[0];
+    let since = std::time::Instant::now();
+    let stops = json!({"process": id, "grace_ms": 15000});
+    let said = driver.does("process.stop", stops).await;
+    assert_eq!(said, json!({"code": null, "signal": 15}));
+    assert!(since.elapsed() < Duration::from_secs(14));
+    driver.exits(&id).await;
+    assert_eq!(driver.numbers(&id, 2).await, [child, 0]);
+    driver.ends().await;
+}
+
+/// REQ-HRNDRV-058: with no time to end at all, a program is still asked to first.
+#[tokio::test(flavor = "multi_thread")]
+async fn req_hrndrv_058_one_with_no_time_to_end_is_asked_to_first() {
+    let driver = Driver::new().await;
+    let (id, _) = driver.starts("echo 1; exec sleep 60").await;
+    driver.numbers(&id, 1).await;
+    let stops = json!({"process": id, "grace_ms": 0});
+    let said = driver.does("process.stop", stops).await;
+    // The first signal is what it ends by where nothing keeps it from that.
+    assert_eq!(said, json!({"code": null, "signal": 15}));
+    driver.ends().await;
+}
+
+/// REQ-HRNDRV-058: one whose parent ended before anybody looked, in a session of its own, is the
+/// program's as well, told by nothing but what it was started with. It is no program that comes with
+/// the system, of which a Mac does not say that.
+#[tokio::test(flavor = "multi_thread")]
+async fn req_hrndrv_058_an_orphan_in_a_session_of_its_own_is_stopped_too() {
+    let driver = Driver::new().await;
+    let orphan = "import os, sys, time\n\
+                  if os.fork(): sys.exit()\n\
+                  os.setsid()\n\
+                  if os.fork(): sys.exit()\n\
+                  print(os.getpid(), flush=True); time.sleep(60)";
+    let does = format!("python3 -c '{orphan}'; while :; do sleep 0.05; done");
+    let (id, _) = driver.starts(&does).await;
+    let orphan = driver.numbers(&id, 1).await[0];
+    assert!(processes::runs(orphan));
+    driver.does("process.stop", json!({"process": id})).await;
+    assert!(!processes::runs(orphan));
     driver.ends().await;
 }
 
@@ -702,7 +817,31 @@ async fn a_program_whose_home_cannot_be_made_was_not_started() {
         assert!(refused.contains("plugins"), "{refused}");
     }
     assert!(driver.told.lock().unwrap().exited.is_empty());
+    // It is what is said of it still, for none was started there.
+    fs::remove_file(driver.user.join("plugins")).unwrap();
+    let files = json!([{"path": "said.txt", "text": "said"}]);
+    let writes = json!({"home": home, "files": files});
+    driver.does("home.write", writes.clone()).await;
+    let said = driver.runs_in(&home, "cat \"$ACME_HOME/said.txt\"").await;
+    assert_eq!(said, "said");
+    let refused = driver.asks("home.write", writes).await.unwrap_err();
+    assert!(refused.starts_with("Conflict"), "{refused}");
     driver.does("home.close", json!({"home": home})).await;
+    driver.ends().await;
+}
+
+/// What a home is asked to answer of its files is as much in all as one of them may be, each
+/// counted once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_home_answers_so_much_of_its_files_in_all() {
+    let driver = Driver::new().await;
+    for name in ["one.log", "other.log"] {
+        driver.writes(name, &"x".repeat(40 << 20));
+    }
+    let both = json!({"account": driver.account(), "reads": ["one.log", "other.log"]});
+    let refused = driver.asks("home.open", both).await.unwrap_err();
+    assert!(refused.starts_with("TooLarge"), "{refused}");
+    driver.opens(json!({"reads": ["one.log", "one.log"]})).await;
     driver.ends().await;
 }
 

@@ -118,8 +118,16 @@ pub(super) fn swept(mark: &str) -> usize {
     all.len()
 }
 
+/// Whether an environment, as the system says one, holds a mark.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+fn holds(environ: &[u8], mark: &str) -> bool {
+    let mark = format!("{}={mark}", super::MARK);
+    let mut held = environ.split(|one| *one == 0);
+    held.any(|one| one.starts_with(mark.as_bytes()))
+}
+
 /// Whether the environment a process was started with holds a mark, or None where that is not to be
-/// told: one that is just becoming another program shows none. Only Linux says it.
+/// told: one that is just becoming another program shows none.
 #[cfg(target_os = "linux")]
 fn marks(pid: i32, mark: &str) -> Option<bool> {
     let held = match std::fs::read(format!("/proc/{pid}/environ")) {
@@ -128,12 +136,82 @@ fn marks(pid: i32, mark: &str) -> Option<bool> {
         // Another user's, which it was started as, or became by a program that makes it so.
         Err(why) => return (why.kind() == std::io::ErrorKind::PermissionDenied).then_some(false),
     };
-    let mark = format!("{}={mark}", super::MARK);
-    let mut held = held.split(|one| *one == 0);
-    Some(held.any(|one| one.starts_with(mark.as_bytes())))
+    Some(holds(&held, mark))
 }
 
-#[cfg(not(target_os = "linux"))]
+/// The same on a Mac, which shows none either of a program that comes with the system.
+#[cfg(target_os = "macos")]
+fn marks(pid: i32, mark: &str) -> Option<bool> {
+    let mut name = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut size: libc::size_t = 0;
+    let mut asks = |into: *mut libc::c_void, size: &mut libc::size_t| {
+        // SAFETY: at most `size` bytes are written to `into`, and none where that is null.
+        let got = unsafe {
+            let none = std::ptr::null_mut();
+            libc::sysctl(name.as_mut_ptr(), 3, into, size, none, 0)
+        };
+        (got == 0).then_some(())
+    };
+    asks(std::ptr::null_mut(), &mut size)?;
+    let mut held = vec![0_u8; size];
+    asks(held.as_mut_ptr().cast(), &mut size)?;
+    held.truncate(size);
+    let environ = after_arguments(&held).filter(|one| !one.is_empty())?;
+    Some(holds(environ, mark))
+}
+
+/// The environment in what a Mac says a process was started with: how many arguments it has, the
+/// path of its program, zeros up to the next multiple of 8, those arguments and the environment.
+#[cfg(any(target_os = "macos", test))]
+fn after_arguments(held: &[u8]) -> Option<&[u8]> {
+    let (count, held) = held.split_first_chunk::<4>()?;
+    let past = |held: &[u8]| Some(held.iter().position(|one| *one == 0)? + 1);
+    let mut held = &held[past(held)?..];
+    held = &held[held.iter().take_while(|one| **one == 0).count()..];
+    for _ in 0..i32::from_ne_bytes(*count) {
+        held = &held[past(held)?..];
+    }
+    Some(held)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn marks(_: i32, _: &str) -> Option<bool> {
     Some(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_mac_says_of_a_process_holds_its_environment() {
+        let said = |count: i32, rest: &[u8]| [&count.to_ne_bytes()[..], rest].concat();
+        let whole = said(
+            3,
+            b"/bin/sh\0\0\0\0\0sh\0-c\0A=1\0HMZ_CALLBACK=ab:/dev/null\0B=2\0",
+        );
+        let environ = after_arguments(&whole).unwrap();
+        assert_eq!(environ, b"HMZ_CALLBACK=ab:/dev/null\0B=2\0");
+        // An argument that looks like one is none, and of a program of the system's none is said.
+        assert_eq!(
+            after_arguments(&said(1, b"/bin/sh\0\0sh\0")),
+            Some(&b""[..])
+        );
+        for odd in [
+            &b""[..],
+            b"\0\0",
+            &said(2, b"/bin/sh\0sh\0"),
+            &said(1, b"sh"),
+        ] {
+            assert_eq!(after_arguments(odd), None, "{odd:?}");
+        }
+        for (mark, is) in [
+            ("ab", true),
+            ("a", true),
+            ("b", false),
+            ("ab:/dev/nullx", false),
+        ] {
+            assert_eq!(holds(environ, mark), is, "{mark}");
+        }
+    }
 }

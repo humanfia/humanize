@@ -11,8 +11,9 @@ use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::time::Instant;
 
 use super::tree::Tree;
-use super::{Tasks, broken};
+use super::{LEAVING, Tasks, broken};
 use crate::coganchor::running::{Running, Status, Stream};
+use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::session::lock;
 use crate::wire::harness::{
@@ -278,6 +279,15 @@ impl Program {
         Ok(ProcessStopResult { code, signal })
     }
 
+    /// Ends one that nobody asks of any more.
+    pub fn leaves(self: Arc<Self>) {
+        self.tasks.clone().runs(async move {
+            if let Err(why) = self.stops(LEAVING).await {
+                logs(format_args!("a program that was given up: {why}"));
+            }
+        });
+    }
+
     async fn ends(&self) -> Result<Status, String> {
         let mut due = self.due.subscribe();
         let over = |due: Option<Instant>| due.is_none_or(|due| Instant::now() >= due);
@@ -307,11 +317,11 @@ impl Program {
                 .looks(move |tree| {
                     let all = tree.looks();
                     for (one, _) in &all {
-                        let new = before.insert((one.pid, one.started));
+                        if before.insert((one.pid, one.started)) {
+                            tree.sends(one, libc::SIGTERM);
+                        }
                         if kills {
                             tree.sends(one, libc::SIGKILL);
-                        } else if new {
-                            tree.sends(one, libc::SIGTERM);
                         }
                     }
                     (all.len(), before)
