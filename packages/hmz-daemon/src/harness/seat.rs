@@ -316,6 +316,11 @@ impl Seat {
         }
     }
 
+    /// The chat already recorded this conversation. Reopen it just as after a driver exit.
+    pub fn restore(&self, id: String) {
+        lock(&self.state).ident = Some(id);
+    }
+
     pub fn runs_at(&self) -> (String, String) {
         let state = lock(&self.state);
         (state.model.clone(), state.effort.clone())

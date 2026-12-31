@@ -424,6 +424,11 @@ pub trait AgentDriver: Send + Sync {
     /// Opens a conversation. The leaf of `HarnessError` says why one cannot be.
     async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure>;
 
+    /// Pick up the sole conversation of a closed chat in its original place.
+    async fn reopen(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
+        self.open(opening).await
+    }
+
     /// Closes every session still open. Again, it does nothing.
     async fn close(&self);
 }

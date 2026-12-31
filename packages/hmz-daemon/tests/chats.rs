@@ -2357,3 +2357,58 @@ fn req_daemon_034_a_chat_moved_works_where_it_is_now() {
     let why = "assistant is working here; stop it first";
     assert_eq!(refused(&said), (409, why.to_owned()));
 }
+
+/// REQ-DAEMON-032, REQ-HRNDRV-028: reopening the same local chat does not require a fork.
+#[test]
+fn req_daemon_032_a_chat_can_resume_without_copying_its_conversation() {
+    let home = Home::new();
+    home.installs("single", |text| text.replace(", \"fork\"", ""));
+    resumes_twice(&home, "single");
+}
+
+/// REQ-DAEMON-032: a legacy Codex chat still keeps both sides of its fork.
+#[test]
+fn req_daemon_032_a_legacy_codex_chat_keeps_its_fork() {
+    let home = Home::new();
+    home.installs("codex", |text| text);
+    let given = json!({"agent": "codex/m:high", "task": "echo one"});
+    let mut first = Chat::with(&home, given);
+    first.between();
+    first.ends();
+    let mut second = Chat::resume(&home, &first.chat, "recall");
+    assert_eq!(second.between(), "echo one");
+    second.ends();
+    let events = home.written(&first.chat);
+    let opened: Vec<_> = events.iter().filter(|e| e["event"] == "opened").collect();
+    assert_eq!(opened.len(), 2);
+    assert_eq!(opened[1]["parent"], opened[0]["session"]);
+    assert_ne!(opened[1]["session"], opened[0]["session"]);
+}
+
+/// REQ-DAEMON-032, REQ-HRNDRV-028: Codex's paginated history needs its own thread.
+#[test]
+fn req_daemon_032_a_local_codex_chat_regains_its_thread() {
+    let home = Home::new();
+    home.installs("codex", |text| text);
+    resumes_twice(&home, "codex");
+}
+
+fn resumes_twice(home: &Home, harness: &str) {
+    let given = json!({"agent": format!("{harness}/m:high"), "task": "echo one"});
+    let mut first = Chat::with(home, given);
+    assert_eq!(first.between(), "one");
+    first.ends();
+    if harness == "codex" {
+        let kept = home.record(&first.chat).join("sessions/codex");
+        std::fs::write(kept.join("thread_history_1.sqlite"), []).unwrap();
+    }
+
+    let mut second = Chat::resume(home, &first.chat, "echo two");
+    assert_eq!(second.between(), "two");
+    second.ends();
+
+    let mut third = Chat::resume(home, &first.chat, "recall");
+    assert_eq!(third.between(), "echo one\necho two");
+    third.ends();
+    assert_eq!(count(&home.written(&first.chat), "opened"), 1);
+}

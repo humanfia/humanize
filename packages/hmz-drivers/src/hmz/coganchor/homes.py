@@ -125,8 +125,8 @@ class Virtual:
         later one is built for a home never dropped.
       keeps: The directory its conversations are kept in instead of the user's home, as an
         absolute path, or "" for the user's: what :attr:`made` and :attr:`kept` link to, and
-        what a database it made in the virtual home is moved into, where no supervisor
-        answers their paths from there.
+        what a database it made in the virtual home is moved into. A supervisor may
+        already have sent that database there, before a link could be made.
     """
 
     variable: str
@@ -488,7 +488,7 @@ class Home:
         again with its links followed, while they are still here to follow: what it names is
         where they lead.
         """
-        _respelled(self.at, self.records, self.kept, self.writable)
+        _respelled(self.at, self.records, self.kept, self.writable, keeps=self.keeps)
         for name in self.linked:
             whence = (
                 self.keeps
@@ -532,6 +532,7 @@ def build(
     environ: Mapping[str, str] | None = None,
     *,
     under: Path,
+    supervised: bool = False,
     answered: Callable[[str], str | None] = lambda _path: None,
     readable: Callable[[str], bool] = lambda _path: True,
     writable: Callable[[str], bool] = lambda _path: True,
@@ -545,6 +546,7 @@ def build(
       under: The directory to make it in: its agent's (:func:`homing`). The home is made in it
         as it is held open, reached through no link, and is named there: its own name is
         never followed.
+      supervised: Whether a supervisor already creates kept session paths on demand.
       answered: What a supervisor would answer a path of the user's home with, or None for a
         path it leaves alone: a provider's own copy of a credential, which is what the CLI
         would have read where this home copies the file instead.
@@ -572,7 +574,9 @@ def build(
         name = _made(into)
         at = Path(parent, name)
         try:
-            linked, held = _built(spec, said, real, at, answered, readable)
+            linked, held = _built(
+                spec, said, real, at, answered, readable, supervised=supervised
+            )
             theirs: set[str] = set()
             for merge, argument in spec.merges:
                 merging = _merging(merge)
@@ -652,11 +656,12 @@ def _respelled(
     writable: Callable[[str], bool] = lambda _path: True,
     *,
     left: bool = False,
+    keeps: Path | None = None,
 ) -> None:
     """Says each path of a virtual home a CLI's databases hold with that home's links followed.
 
-    Only through a database that is a link, which is the user's, or one of the home's own that
-    is moved out of it as it is dropped (`moved`, globs of its names): any other goes with it.
+    Only through a linked database or one kept on drop (`moved`, globs of its names),
+    including one made directly under `keeps` by a supervised process.
     And only one the agent may write (`writable`) where its links lead. A path whose file is
     not there to follow to is left as it was.
 
@@ -669,7 +674,17 @@ def _respelled(
 
     root = f"{at}/"
     for pattern, table, column in records:
-        for database in sorted(at.glob(pattern)):
+        databases = sorted(at.glob(pattern))
+        if keeps is not None:
+            # The supervisor can create a versioned database directly in the
+            # run after the home was built, so there is no link for it yet.
+            databases.extend(
+                db
+                for db in keeps.glob(pattern)
+                if db.is_file(follow_symlinks=False)
+                and not os.path.lexists(at / db.name)
+            )
+        for database in databases:
             if not database.is_symlink() and not any(
                 fnmatch.fnmatchcase(database.name, one) for one in moved
             ):
@@ -763,6 +778,8 @@ def _built(
     at: Path,
     answered: Callable[[str], str | None],
     readable: Callable[[str], bool],
+    *,
+    supervised: bool,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """Fills a virtual home in; :func:`build`'s, which takes it away again if this fails.
 
@@ -797,7 +814,7 @@ def _built(
     for name in spec.made:
         if name in copied or name == spec.lodges or name in scoped:
             continue
-        if "." not in name:
+        if "." not in name and not supervised:
             (sessions / name).mkdir(parents=True, exist_ok=True)
         elif not sessions.is_dir():
             sessions.mkdir(parents=True)

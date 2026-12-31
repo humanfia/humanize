@@ -203,7 +203,44 @@ impl AgentDriver for Driver {
         })
     }
 
-    async fn open(&self, mut opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
+    async fn open(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
+        self.starts_session(opening, false).await
+    }
+
+    async fn reopen(&self, opening: Opening) -> Result<Arc<dyn AgentSession>, Failure> {
+        // Only paginated Codex history needs its original thread: its fork
+        // source must be under the current server home. Older, file-only
+        // chats still get a child rollout and a separate backup.
+        let paginated = self.who.own.harness == "codex"
+            && opening.carry_on.as_ref().is_some_and(|kept| {
+                std::fs::read_dir(&kept.at).is_ok_and(|entries| {
+                    entries.flatten().any(|entry| {
+                        let name = entry.file_name();
+                        let name = name.to_string_lossy();
+                        name.starts_with("thread_history_")
+                            && name.ends_with(".sqlite")
+                            && entry.file_type().is_ok_and(|kind| kind.is_file())
+                    })
+                })
+            });
+        let regain = !self.who.own.forks() || paginated;
+        self.starts_session(opening, regain).await
+    }
+
+    async fn close(&self) {
+        let open = lock(&self.open).take().unwrap_or_default();
+        for one in open.iter().filter_map(Weak::upgrade) {
+            one.close().await;
+        }
+    }
+}
+
+impl Driver {
+    async fn starts_session(
+        &self,
+        mut opening: Opening,
+        regain: bool,
+    ) -> Result<Arc<dyn AgentSession>, Failure> {
         let own = &self.who.own;
         let harness = own.id();
         let closed = || session_error("the agent's driver is closed");
@@ -224,8 +261,8 @@ impl AgentDriver for Driver {
                 let why = format!("{harness} cannot carry on a conversation {other} kept");
                 return Err(unserved(why));
             }
-            // What it goes on with is a copy: whoever kept the first may go on with it too.
-            if !own.forks() {
+            // Only a closed chat can give us its own conversation exclusively.
+            if !regain && !own.forks() {
                 return Err(unserved(format!("{harness} cannot fork a session")));
             }
             // As its driver is told of the agent itself.
@@ -250,7 +287,11 @@ impl AgentDriver for Driver {
         };
         let there = super::kept(&opening.sessions).map(|one| one.join(&own.harness));
         let watch = opening.watch.clone();
+        let original = regain.then(|| opening.carry_on.take()).flatten();
         let talk = Talk::new(self.who.clone(), opening, of);
+        if let Some(kept) = original {
+            talk.current().restore(kept.id);
+        }
         talk.current().opens().await?;
         let held = lock(&self.open).as_mut().map(|open| {
             open.retain(|one| one.strong_count() > 0);
@@ -287,12 +328,5 @@ impl AgentDriver for Driver {
         let session: Arc<dyn AgentSession> = talk;
         watch.opened(&session, &about);
         Ok(session)
-    }
-
-    async fn close(&self) {
-        let open = lock(&self.open).take().unwrap_or_default();
-        for one in open.iter().filter_map(Weak::upgrade) {
-            one.close().await;
-        }
     }
 }

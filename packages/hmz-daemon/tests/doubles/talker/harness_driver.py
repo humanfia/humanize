@@ -200,6 +200,7 @@ def opened(params: dict[str, Any]) -> dict[str, Any]:
         "conversation": f"conversation-{params['session_id'][:8]}",
         "said": [],
         "carries": params.get("carry_on") is not None,
+        "regained": params.get("regain", False),
     }
     if (kept := params.get("carry_on")) is not None:
         log = Path(kept["at"], "logs", f"{kept['id']}.jsonl")
@@ -334,7 +335,8 @@ def start(number: object, params: dict[str, Any]) -> dict[str, Any]:
             raise base.RefusedError(kind, why)
         session["turns"] += 1
         if session["turns"] == 1:
-            keeps(session, session["said"])
+            if not session["regained"]:
+                keeps(session, session["said"])
             holder = {"kind": "none", "limitations": []}
             named = {"conversation": session["conversation"], "holder": holder}
             base.ask("session.record", session_id=whose[0], **named)

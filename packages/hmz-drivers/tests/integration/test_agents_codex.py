@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import json
+import sqlite3
 import sys
 import threading
 from pathlib import Path
@@ -130,6 +131,52 @@ def test_a_run_keeps_its_threads_where_no_supervisor_answers_their_paths(
     assert json.loads(kept.read_text()) == {"thread": "t-1"}
     assert agent.kept() == tmp_path / "epic" / "codex"
     assert not list((tmp_path / "home").glob(".codex/sessions/*"))
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_a_kept_codex_thread_outlives_the_server_home(
+    codex: Standins, tmp_path: Path, supervises: bool, *, existing: bool
+) -> None:
+    """REQ-HRNDRV-028. A later server finds the rollout by its recorded path."""
+    # Like Codex, store the absolute path under CODEX_HOME, before resolving links.
+    index = """
+import sqlite3
+from pathlib import Path
+root = Path(os.environ["CODEX_HOME"])
+with sqlite3.connect(root / "state_5.sqlite") as db:
+    db.execute("CREATE TABLE threads (id TEXT, rollout_path TEXT)")
+    path = root / "sessions" / "rollout-t-1.jsonl"
+    db.execute("INSERT INTO threads VALUES (?, ?)", ("t-1", str(path)))
+db.close()
+"""
+    user = tmp_path / "home" / ".codex" / "state_5.sqlite"
+    if existing:
+        user.parent.mkdir(exist_ok=True)
+        user.write_bytes(b"untouched")
+    codex.install("codex", index + CODEX)
+    setting("sessions_in_epic", value=True)
+    agent = CodexAgent(CONFIG)
+    agent.keeps = tmp_path / "epic"
+    try:
+        assert agent.new()("log") == "log"
+    finally:
+        agent.stop()
+
+    kept = tmp_path / "epic" / "codex"
+    with sqlite3.connect(kept / "state_5.sqlite") as db:
+        (path,) = db.execute(
+            "SELECT rollout_path FROM threads WHERE id='t-1'"
+        ).fetchone()
+    assert Path(path) == kept / "sessions" / "rollout-t-1.jsonl"
+    assert json.loads(Path(path).read_text()) == {"thread": "t-1"}
+    if supervises:
+        assert {entry.name for entry in kept.iterdir() if entry.is_dir()} == {
+            "sessions"
+        }
+    if existing:
+        assert user.read_bytes() == b"untouched"
+    else:
+        assert not user.exists()
 
 
 def test_one_server_holds_the_thread_across_turns(codex: Standins) -> None:
