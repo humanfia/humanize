@@ -290,13 +290,15 @@ CASES: list[tuple[str, str, list[str]]] = [
     # What a CLI fills in is let be as part of a string that is a value.
     ("a.json", '{"apiKey": "{env:KEY}"}', []),
     ("a.json", '{"headers": {"Authorization": "Bearer {env:KEY}"}}', []),
-    ("a.json", '{"args": ["{env:A}:{env:B}", \'{file:~/token}\'], /* mine */}', []),
+    ("a.json", '{"args": ["{env:A}:{env:B}", "{file:~/token}"], /* mine */}', []),
+    ("a.json", "{'a': 'x', \"b\": \"{env:A}\"}", []),
     ("a.json", '{"prompt": "{file:./prompt.md}" // mine\n}', []),
     ("a.json", '{"plugin": ["{env:PLUGIN}"]}', ["a.json: plugin"]),
     ("a.json", '{"prompt": "a {brace} and a \\\\ of its own"}', []),
     ("a.json", '{"a": "if (x) {", "b": "{env:A}", "c": "}"}', []),
     ("a.json", '{"a": "{name}, {env:A} and {"}', []),
     ("a.json", '{"a": "{\\"b\\": \\"${env:A}\\"}"}', []),
+    ("a.json", '{"a": "{env:}"}', []),
     # And nowhere else: a key, a comment, or outside of a string.
     ("a.json", '{"a{env:KEY}": 1}', ["a.json (unreadable)"]),
     ("a.json", '{"a{file:./key}": 1}', ["a.json (unreadable)"]),
@@ -306,13 +308,21 @@ CASES: list[tuple[str, str, list[str]]] = [
     ("a.json", '{"a": 1 // {env:A}\n}', ["a.json (unreadable)"]),
     ("a.json", '{"a": {env:1}}', ["a.json (unreadable)"]),
     ("a.json", '{"a": {env:A}}', ["a.json (unreadable)"]),
+    # Nor in single quotes: a file's text is escaped for double ones alone, and a variable's
+    # not at all.
+    (
+        "a.json",
+        """{"args": ["{env:A}:{env:B}", '{file:~/token}'], /* mine */}""",
+        ["a.json (unreadable)"],
+    ),
+    ("a.json", """{"a": '{env:A}'}""", ["a.json (unreadable)"]),
+    ("a.json", """{"a": '"{env:A}"'}""", ["a.json (unreadable)"]),
     # Nor after a backslash, or where it does not end in its string or makes another.
     ("a.json", '{"a": "\\\\{env:A}"}', ["a.json (unreadable)"]),
     ("a.json", '{"a": "{env:A", "b": "}"}', ["a.json (unreadable)"]),
     ("a.json", '{"a": "{env:A} {file:b"}', ["a.json (unreadable)"]),
     ("a.json", '{"a": "{fi{env:A}le:b}"}', ["a.json (unreadable)"]),
     ("a.json", '{"a": "{{env:A}}"}', ["a.json (unreadable)"]),
-    ("a.json", '{"a": "{env:}"}', ["a.json (unreadable)"]),
     # Where a line ends, and a comment with it.
     ("a.json", '{ // mine\r\n "a": 1}', []),
     ("a.json", '{ // mine\x85\n "a": 1}', []),
@@ -347,8 +357,28 @@ CASES: list[tuple[str, str, list[str]]] = [
     ("a.toml", "[Hooks]\nx = 1\n", ["a.toml: hooks"]),
     ("a.yml", "1: x\nPlugin: [x]\n", ["a.yml: plugin"]),
     ("a.json", '{"Plugins": ["x"]}', []),
+    # A table with nothing in it says nothing.
+    ("a.json", '{"hooks": {}, "env": {}, "statusLine": {}}', []),
+    ("a.json", '{"extraKnownMarketplaces": {}}', []),
+    ("a.toml", "[hooks]\n", []),
+    ("a.json", '{"env": {"A": ""}}', ["a.json: env"]),
+    ("a.json", '{"formatter": false, "lsp": null}', []),
+    (
+        "a.json",
+        '{"formatter": true, "lsp": {"x": {}}}',
+        ["a.json: formatter", "a.json: lsp"],
+    ),
 ]
-ALIKE = ("plugin", "hooks", "mcpServers.*.command")
+ALIKE = (
+    "plugin",
+    "hooks",
+    "mcpServers.*.command",
+    "env",
+    "statusLine",
+    "extraKnownMarketplaces",
+    "formatter",
+    "lsp",
+)
 
 
 @pytest.mark.parametrize(("path", "content", "expected"), CASES)

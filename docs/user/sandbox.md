@@ -179,7 +179,7 @@ In `.claude/settings.json` and `.claude/settings.local.json`, any hook handler c
 
 For OpenCode and MiMo Code, custom tools, a `shell`, and the package a provider names (`npm`, or `package` in OpenCode 2) count too, even a package that the CLI bundles, such as `@ai-sdk/openai-compatible`. So does turning on `formatter` or `lsp`: the CLI keeps its own formatters and language servers on its machine, and they load code from the project. An `.npmrc` in `.opencode/` or `.mimocode/` counts too, whatever it says.
 
-Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`. A file is listed as unreadable when it cannot be parsed or when the CLI could read it differently, for example because `{env:…}` or `{file:…}` stands anywhere but in a JSON string value. Run the CLI on the machine with the work or remove those entries from the project.
+Humanize lists the offending files and keys, such as `.codex/config.toml: hooks`. A file is listed as unreadable when it cannot be parsed or when the CLI could read it differently, for example because `{env:…}` or `{file:…}` stands anywhere but in a double-quoted JSON string value. Run the CLI on the machine with the work or remove those entries from the project.
 
 ## Good to know
 

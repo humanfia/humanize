@@ -31,7 +31,7 @@ _ABSENT = (errno.ENOENT, errno.ENOTDIR, errno.EISDIR)
 #: What opencode and mimocode fill in where the text of a JSON file has it, before they read it.
 _FILLED = re.compile(r"\{(?:env|file):")
 #: One of them, no escape being in front of it, and whether it ends.
-_WHOLE = re.compile(r"(?<!\\)\{(?:env|file):[^}]++(?P<ends>\})?")
+_WHOLE = re.compile(r"(?<!\\)\{(?:env|file):[^}]*+(?P<ends>\})?")
 #: What is left of a string, each whole one being a NUL, that could still be filled in.
 _LEFT = re.compile(r"\{(?:(?:e(?:nv?)?|f(?:i(?:le?)?)?)?\0|(?:env|file):)")
 #: What only some take for the end of a line: in a comment of JSON, and in YAML.
@@ -247,7 +247,7 @@ def _alike(text: str) -> bool:
     """Whether a text, which is JSON, says the same to a CLI that fills it in or ends its lines so.
 
     What is filled in has to be whole within a string that is a value, and leave nothing there
-    that could be filled in after it.
+    that could be filled in after it. In double quotes, which alone a file's text is escaped for.
     """
     filled = len(_FILLED.findall(text))
     if not filled and not _TORN.search(text):
@@ -255,8 +255,8 @@ def _alike(text: str) -> bool:
     for one in _LEXEME.finditer(text):
         if one["torn"] is not None:
             return False
-        if filled and one["value"] is not None:
-            string = one["string"]
+        string = one["string"]
+        if filled and one["value"] is not None and string.startswith('"'):
             left = _WHOLE.sub(lambda one: "\0" if one["ends"] else one[0], string)
             if _LEFT.search(left):
                 return False
