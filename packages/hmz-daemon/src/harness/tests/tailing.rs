@@ -33,6 +33,8 @@ struct Far {
     /// Whether only what is asked of the first home fails.
     broken: Arc<AtomicBool>,
     fated: Arc<Mutex<Option<Fated>>>,
+    /// What is answered for which logs there are, instead of those there are.
+    lists: Arc<Mutex<Option<String>>>,
 }
 
 /// What becomes of reading a file, by its name and from where to where: nothing else than it would
@@ -102,11 +104,18 @@ impl Far {
         let (own, home) = (at.path().join("bin"), text("home"));
         let fated = Arc::<Mutex<Option<Fated>>>::default();
         let fates = fated.clone();
+        let lists = Arc::<Mutex<Option<String>>>::default();
+        let listed = lists.clone();
         let does = move |asks: &Asks| match asks.method.as_str() {
             "turns.start" => Does::Echoes,
             _ if is_gone.load(Ordering::SeqCst) => Does::Fails(libc::EIO),
             _ if is_broken.load(Ordering::SeqCst) && asks.argv.contains(&home) => {
                 Does::Ends(1, Vec::new(), b"broken".to_vec())
+            }
+            _ if asks.argv.iter().any(|one| one.contains("find \"$@\""))
+                && lock(&listed).is_some() =>
+            {
+                Does::ends(0, lock(&listed).as_deref().unwrap_or_default())
             }
             _ => {
                 let said = reading(asks);
@@ -140,6 +149,7 @@ impl Far {
             gone,
             broken,
             fated,
+            lists,
         }
     }
 
@@ -609,6 +619,19 @@ async fn req_hrndrv_064_a_database_goes_on_from_where_it_failed() {
     assert!(far.here("c-1.sqlite").unwrap() == whole);
     let from = lock(&from).clone();
     assert!(from.len() > 1 && from.iter().all(|one| *one >= from[0]));
+}
+
+/// REQ-DAEMON-105: lengths no file has, as a machine may say them, are no less than they are.
+#[tokio::test]
+async fn req_daemon_105_what_is_said_to_be_longer_than_all_is_passed_over() {
+    let far = Far::new();
+    let process = far.starts().await;
+    let most = u64::MAX;
+    *lock(&far.lists) = Some(format!("{most} 1:1 ./c-1.sqlite\n2 1:2 ./c-1.sqlite-wal\n"));
+    far.ends(&process).await;
+    let said = crate::harness::programs::SAYS.lock().unwrap();
+    let mut said = said.iter().filter(|one| one.0 == far.kept());
+    assert!(said.any(|one| one.1.contains("no room")));
 }
 
 /// What is zeros alone over there takes no room here, and is read as the same.

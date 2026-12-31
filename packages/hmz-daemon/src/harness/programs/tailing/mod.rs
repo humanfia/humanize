@@ -206,8 +206,6 @@ fn landed(
     let all = found.keys().filter(|one| here::database(one).is_none());
     let is_named = |path: &String| named.iter().any(|glob| glob.is_match(path));
     let (own, others): (Vec<_>, Vec<_>) = all.partition(|one| is_named(one));
-    // It is here already, and for a moment twice: there is no more for others in leaving it out.
-    let mut room = here::Room::of(kept, false)?;
     let mut missed = None;
     let own = own.into_iter().zip(std::iter::repeat(true));
     let others = others.into_iter().zip(std::iter::repeat(false));
@@ -215,21 +213,27 @@ fn landed(
         let beside = here::beside(path).filter(|one| found.contains_key(one));
         let all: Vec<_> = std::iter::once(path.clone()).chain(beside).collect();
         let size = all.iter().map(|one| found[one]).sum();
-        let mut lands = || {
+        let lands = || {
             if !is_own && here::is_database(kept, path)? {
                 return Ok(Some(format!("there is another database at {path}")));
             }
+            // All there is for each: it is here already, and twice only until it is in place. What
+            // it takes the place of, and what came before it, is room by then.
+            let mut room = here::Room::of(kept, false)?;
             if !room.takes(size)? {
                 return Ok(Some(lacks(size)));
             }
-            let all: std::io::Result<Vec<_>> = all.iter().map(copied).collect();
-            here::Whole::land(all?)?;
-            room.writes(size);
+            let wholes: std::io::Result<Vec<_>> = all.iter().map(copied).collect();
+            here::Whole::land(wholes?)?;
+            for one in &all {
+                // Else it goes with all that was brought.
+                let _ = std::fs::remove_file(home.join(one));
+            }
             Ok(None)
         };
         match lands() {
-            Err(why) if here::is_in_the_way(&why) => room.ends(),
-            Err(why) => return Err(why),
+            Err(why) if here::is_in_the_way(&why) => {}
+            Err(why) => missed = missed.or(Some(why.to_string())),
             Ok(why) => missed = missed.or(why),
         }
     }
@@ -885,7 +889,10 @@ async fn databased(
         let beside = here::beside(path).filter_map(|one| logs.get(&one));
         let all: Vec<_> = std::iter::once(log).chain(beside).collect();
         let wrote = copying.room.as_ref().map_or(0, here::Room::wrote);
-        let size = all.iter().map(|one| one.size).sum();
+        // As the other machine says, which may be anything.
+        let size = all
+            .iter()
+            .fold(0, |sum: u64, one| sum.saturating_add(one.size));
         if !copying.fits(&of, size).await? {
             continue;
         }
