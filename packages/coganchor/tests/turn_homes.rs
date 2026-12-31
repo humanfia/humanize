@@ -695,6 +695,272 @@ fn req_coganchor_026_a_file_cred_answers_is_copied_from_and_back_to_what_answers
     assert_eq!(fs::read_to_string(&other).unwrap(), "new\n");
 }
 
+/// Two accounts' sign-ins, beside the user's own: files outside the CLI's home.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+fn accounts(machine: &Machine) -> [PathBuf; 2] {
+    ["one", "two"].map(|name| {
+        let at = machine.root.join("accounts").join(name).join("creds");
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(&at, format!("{name}\n")).unwrap();
+        aged(&at, 100);
+        at
+    })
+}
+
+/// `Cred`, `turns.start`: a path `cred` names is answered by whichever name the program has for
+/// it, that of its home among them, inside a fence and outside: by `map` and by `keep`.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_021_what_cred_answers_is_answered_in_the_home_too() {
+    let machine = Machine::new();
+    let creds = machine.has("creds", "the user's\n");
+    let deep = machine.has("s/creds", "the user's\n");
+    // Only the account has this one.
+    let none = machine.cli().join("s/none");
+    let [one, _] = accounts(&machine);
+    let script = "cat \"$HOME/.cli/creds\" \"$CLI/creds\" \"$CLI/s/creds\" \"$CLI/s/none\"; \
+                  cd \"$CLI\" && cat creds s/creds";
+    for key in ["keep", "map"] {
+        for own in [json!([]), json!([["s", ""]]), json!([["s", "back"]])] {
+            for fenced in [false, true] {
+                if fenced && !fences() {
+                    continue;
+                }
+                let mut more = json!({"cred": {key: [[creds, one], [deep, one], [none, one]]}});
+                if fenced {
+                    more["fence"] = machine.fence(&[], &[]);
+                    more["fence"]["policy"]["drawn"] = json!([["/", "read"]]);
+                }
+                let said = homed(&machine, script, json!({"own": own}), more);
+                assert_eq!(
+                    said.text(),
+                    "one\n".repeat(6),
+                    "{key} {own} {fenced}: {said:?}"
+                );
+            }
+        }
+    }
+    nothing_left(&machine);
+}
+
+/// `Cred`, `turns.start`: what the program saves over such a path in its home reaches what
+/// answers it, never the user's.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_026_what_is_saved_over_a_path_cred_answers_reaches_what_answers_it() {
+    let machine = Machine::new();
+    let creds = machine.has("creds", "the user's\n");
+    let deep = machine.has("s/creds", "the user's\n");
+    let was = tree(&machine.cli());
+    for key in ["keep", "map"] {
+        let [one, two] = accounts(&machine);
+        let said = homed(
+            &machine,
+            "cd \"$CLI\"; echo a1 > creds.tmp && mv creds.tmp creds; \
+             echo b1 > s/other && mv s/other s/creds; cat creds s/creds; \
+             echo a2 >> \"$CLI/creds\"; cat \"$HOME/.cli/creds\"",
+            json!({"own": [["s", "back"]]}),
+            json!({"cred": {key: [[creds, one], [deep, two]]}}),
+        );
+        assert_eq!(said.text(), "a1\nb1\na1\na2\n", "{key}: {said:?}");
+        assert_eq!(fs::read_to_string(&one).unwrap(), "a1\na2\n", "{key}");
+        assert_eq!(fs::read_to_string(&two).unwrap(), "b1\n", "{key}");
+        assert_eq!(tree(&machine.cli()), was, "{key}");
+        nothing_left(&machine);
+    }
+}
+
+/// `Cred`, `turns.start`: however a pair names what the home links to -- all of the user's home,
+/// a directory of it, a pattern, or where a link of the user's leads -- it is answered there.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_021_a_pair_answers_the_home_however_it_names_the_path() {
+    let machine = Machine::new();
+    machine.has("creds", "the user's\n");
+    machine.has("s/a/creds", "the user's\n");
+    machine.has("s/b/creds", "the user's\n");
+    let dotfile = machine.root.join("dotfile");
+    fs::write(&dotfile, "the user's\n").unwrap();
+    symlink(&dotfile, machine.cli().join("led")).unwrap();
+    let account = machine.root.join("account");
+    for name in ["creds", "s/a/creds", "s/b/creds", "led"] {
+        let at = account.join(name);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(at, "the account's\n").unwrap();
+    }
+    let cli = machine.cli();
+    let user = machine.root.join("linked");
+    symlink(&machine.user, &user).unwrap();
+    for (from, to, reads) in [
+        (
+            cli.clone(),
+            account.clone(),
+            "creds s/a/creds s/b/creds led",
+        ),
+        (cli.join("s"), account.join("s"), "s/a/creds s/b/creds"),
+        (
+            cli.join("s/*/creds"),
+            account.join("s/*/creds"),
+            "s/a/creds s/b/creds",
+        ),
+        (cli.join("cre*"), account.join("cre*"), "creds"),
+        (dotfile, account.join("led"), "led"),
+    ] {
+        for own in [
+            json!([]),
+            json!([["s", "back"]]),
+            json!([["s", ""], ["s/*", ""]]),
+        ] {
+            for home in [&machine.user, &user] {
+                let said = homed(
+                    &machine,
+                    &format!("cd \"$CLI\"; cat {reads}"),
+                    json!({"own": own}),
+                    json!({
+                        "cred": {"keep": [[from, to]]},
+                        "env": {"HOME": home, "PATH": "/usr/bin:/bin"},
+                    }),
+                );
+                let wanted = "the account's\n".repeat(reads.split(' ').count());
+                assert_eq!(said.text(), wanted, "{from:?} {own} {home:?}: {said:?}");
+            }
+        }
+    }
+}
+
+/// `Cred`, `turns.start`: a copy the home has is the home's own, whatever answers what it is a
+/// copy of; so is what `files` gave it, and where `scoped` leads.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_026_a_copy_of_what_cred_answers_is_the_homes_own() {
+    let machine = Machine::new();
+    let account = machine.root.join("account");
+    let scoped = machine.root.join("scoped");
+    let names = [
+        "a.json", "b.json", "s/c.json", "d/e", "new.json", "s/f.json",
+    ];
+    for name in names {
+        machine.has(name, "the user's\n");
+        let at = account.join(name);
+        fs::create_dir_all(at.parent().unwrap()).unwrap();
+        fs::write(at, "the account's\n").unwrap();
+    }
+    machine.has("sessions/x", "the user's\n");
+    let was = tree(&account);
+    let cli = machine.cli();
+    let keys = json!({
+        "rewrites": ["a.json", "new.json"], "copies": ["b.json", "s/c.json", "d"],
+        "own": [["s", ""]], "files": [["s/f.json", b64("given\n")]],
+        "scoped": [["sessions", scoped]],
+    });
+    let script = "cd \"$CLI\"; cat a.json b.json s/c.json d/e s/f.json; rm new.json; \
+                  for one in a.json b.json s/c.json d/e new.json s/f.json sessions/x; do \
+                  echo mine > \"$one\"; done; cat a.json b.json s/c.json d/e new.json";
+    let whole = json!([[cli, account]]);
+    let each = json!(names.map(|name| [cli.join(name), account.join(name)]));
+    let stem = json!([
+        [cli.join("a"), account.join("a")],
+        [cli.join("b"), account.join("b")],
+        [cli.join("s/c"), account.join("s/c")],
+        [cli.join("d"), account.join("d")],
+        [cli.join("new"), account.join("new")],
+        [cli.join("s/f"), account.join("s/f")],
+    ]);
+    let pattern = json!([
+        [cli.join("*.json"), account.join("*.json")],
+        [cli.join("*/*"), account.join("*/*")],
+    ]);
+    for pairs in [whole, each, stem, pattern] {
+        let said = homed(
+            &machine,
+            script,
+            keys.clone(),
+            json!({"cred": {"keep": pairs}}),
+        );
+        let wanted = format!(
+            "{}given\n{}",
+            "the account's\n".repeat(4),
+            "mine\n".repeat(5)
+        );
+        assert_eq!(said.text(), wanted, "{pairs}: {said:?}");
+        assert_eq!(tree(&account), was, "{pairs}");
+        assert_eq!(fs::read_to_string(scoped.join("x")).unwrap(), "mine\n");
+    }
+}
+
+/// `Cred`, REQ-COGANCHOR-026: each file in a directory that `copies` names is taken from what
+/// answers it, and one that only the account has is there too.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_026_a_copied_directory_holds_what_cred_answers_in_it() {
+    let machine = Machine::new();
+    let creds = machine.has("d/in/creds", "the user's\n");
+    machine.has("d/open", "open\n");
+    let link = machine.cli().join("d/link");
+    symlink(&creds, &link).unwrap();
+    let missing = machine.cli().join("d/none");
+    let deep = machine.cli().join("d/no/such");
+    let [one, _] = accounts(&machine);
+    let said = homed(
+        &machine,
+        "cd \"$CLI/d\"; cat open in/creds link none no/such; ls in/creds none no/such",
+        json!({"copies": ["d"]}),
+        json!({"cred": {"map": [[creds, one], [missing, one]], "keep": [[deep, one]]}}),
+    );
+    let wanted = format!("open\n{}in/creds\nno/such\nnone\n", "one\n".repeat(4));
+    assert_eq!(said.text(), wanted, "{said:?}");
+}
+
+/// `Cred`: a supervised turn's home is answered as a plain one's is.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_021_a_supervised_turns_home_is_answered_too() {
+    let machine = Machine::new();
+    let creds = machine.has("creds", "the user's\n");
+    let deep = machine.has("s/creds", "the user's\n");
+    let was = tree(&machine.cli());
+    let work = machine.root.join("work");
+    fs::create_dir(&work).unwrap();
+    // By the shell alone: every command it runs, it runs on the target.
+    let script = "says() { read -r it < \"$1\"; echo \"$it\"; }; says \"$HOME/.cli/creds\"; \
+                  says \"$CLI/creds\"; says \"$CLI/s/creds\"; echo new > \"$CLI/creds\"; \
+                  says \"$CLI/creds\"";
+    for key in ["keep", "map"] {
+        let [one, two] = accounts(&machine);
+        let cog = json!({
+            "target": "local", "harness": "local", "workspace": work,
+            "shadow": machine.root.join("shadow"), "home": home(json!({"own": [["s", "back"]]})),
+        });
+        let more = json!({"cog": cog, "cred": {key: [[creds, one], [deep, two]]}});
+        let said = machine.client().ran(&machine, script, more);
+        assert_eq!(said.text(), "one\none\ntwo\nnew\n", "{key}: {said:?}");
+        assert_eq!(fs::read_to_string(&one).unwrap(), "new\n", "{key}");
+        assert_eq!(tree(&machine.cli()), was, "{key}");
+    }
+    nothing_left(&machine);
+}
+
 // ---------------------------------------------------------------------------
 // REQ-COGANCHOR-027: what goes back
 // ---------------------------------------------------------------------------
@@ -1229,4 +1495,617 @@ fn req_coganchor_027_a_database_that_goes_back_names_the_users_files() {
     let mut wanted = vec![is(&cli, "s/new"), is(&cli, "s/old"), is(&at, "s/none")];
     wanted.sort();
     assert_eq!(rows(&cli.join("s/of.db")), wanted);
+}
+
+/// `turns.start`: a cog whose `home` says nothing, however it does, has none, and one in a list of
+/// one is that one.
+#[test]
+fn req_coganchor_021_a_cog_whose_home_says_nothing_has_none() {
+    let machine = Machine::new();
+    machine.has("a.json", "a\n");
+    let work = machine.root.join("work");
+    fs::create_dir(&work).unwrap();
+    let mut client = machine.client();
+    let (_, at) = opened(&mut client);
+    let there = home(json!({"at": at}));
+    let script = "echo \"home: $CLI\"";
+    for (said, wanted) in [
+        (Value::Null, "home: \n".to_owned()),
+        (json!(""), "home: \n".to_owned()),
+        (json!(false), "home: \n".to_owned()),
+        (json!([]), "home: \n".to_owned()),
+        (json!([there]), format!("home: {}\n", at.display())),
+        (
+            json!(there.to_string()),
+            format!("home: {}\n", at.display()),
+        ),
+        (
+            json!([there.to_string()]),
+            format!("home: {}\n", at.display()),
+        ),
+    ] {
+        for fence in [Value::Null, json!(""), json!(false)] {
+            let cog = json!({
+                "target": "local", "harness": "local", "workspace": work,
+                "shadow": machine.root.join("shadow"), "home": said, "fence": fence,
+            });
+            let ran = client.ran(&machine, script, json!({"cog": cog}));
+            assert_eq!(ran.text(), wanted, "{said}: {ran:?}");
+        }
+    }
+}
+
+/// `turns.start`, REQ-COGANCHOR-034: in a home that is kept, what a turn's `cred` answers is of
+/// that turn: a copy is taken anew from what answers it now, and all else stays.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_034_a_kept_home_has_the_copies_of_each_turns_cred() {
+    let machine = Machine::new();
+    let creds = machine.has("creds", "the user's\n");
+    let deep = machine.has("s/creds", "the user's\n");
+    let inner = machine.has("d/in/creds", "the user's\n");
+    machine.has("d/open", "open\n");
+    machine.has("b.json", "b\n");
+    let was = tree(&machine.cli());
+    let mut client = machine.client();
+    for rewritten in [false, true] {
+        let accounts = accounts(&machine);
+        let (handle, at) = opened(&mut client);
+        let (rewrites, copies) = if rewritten {
+            (json!(["creds", "b.json"]), json!(["s/creds", "d"]))
+        } else {
+            (json!([]), json!(["creds", "b.json", "s/creds", "d"]))
+        };
+        let keys = home(json!({
+            "at": at, "rewrites": rewrites, "copies": copies, "own": [["s", "back"]],
+        }));
+        let script = "cd \"$CLI\"; cat creds s/creds d/in/creds b.json d/open; \
+                      cat state s/new 2>/dev/null; \
+                      for one in creds s/creds d/in/creds b.json d/open state s/new; \
+                      do echo \"$TURN\" > \"$one\"; done";
+        let mut before = "b\nopen\n".to_owned();
+        for (turn, account) in [Some(0), Some(0), Some(1), None, Some(0)]
+            .iter()
+            .enumerate()
+        {
+            let pairs = |at: &PathBuf| json!([[creds, at], [deep, at], [inner, at]]);
+            let cred = account.map_or(
+                json!({}),
+                |which: usize| json!({"map": pairs(&accounts[which])}),
+            );
+            let env = json!({"HOME": machine.user, "PATH": "/usr/bin:/bin",
+                             "TURN": turn.to_string()});
+            let more = json!({"home": keys, "cred": cred, "env": env});
+            let said = client.ran(&machine, script, more);
+            // The same account's copies are the home's own by now.
+            let read = match (turn, account) {
+                (1, _) => "0\n",
+                (_, Some(0)) => "one\n",
+                (_, Some(_)) => "two\n",
+                (_, None) => "the user's\n",
+            };
+            let wanted = format!("{}{before}", read.repeat(3));
+            assert_eq!(said.text(), wanted, "{rewritten} {turn}: {said:?}");
+            before = format!("{turn}\n").repeat(4);
+        }
+        client.ok("homes.close", json!({"home": handle}));
+        assert!(!at.exists());
+        for (at, name) in accounts.iter().zip(["one\n", "two\n"]) {
+            assert_eq!(fs::read_to_string(at).unwrap(), name);
+        }
+        let mut is = tree(&machine.cli());
+        assert_eq!(is.remove(Path::new("s/new")).unwrap(), "4\n");
+        assert_eq!(is, was);
+        fs::remove_file(machine.cli().join("s/new")).unwrap();
+    }
+    nothing_left(&machine);
+}
+
+/// `turns.start`, REQ-COGANCHOR-034: what a program saved in a kept home goes back to what
+/// answered it as it ran, whatever answers it by the time the home is closed.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_034_each_turns_sign_in_goes_back_to_its_own_account() {
+    let machine = Machine::new();
+    let creds = machine.has("creds", "the user's\n");
+    machine.has("s/creds", "the user's\n");
+    machine.has("open", "open\n");
+    for at in ["creds", "s/creds"] {
+        aged(&machine.cli().join(at), 100);
+    }
+    let script = "cd \"$CLI\"; cat creds s/creds; for one in creds s/creds; do \
+                  echo \"$TURN\" > \"$one.tmp\"; mv \"$one.tmp\" \"$one\"; done; \
+                  [ ! -e s/new ] || cat s/new; echo \"$TURN\" > s/new; \
+                  cat mine; echo \"$TURN\" >> mine";
+    // By each file's own name, by the whole home's, and by a pattern; the last in a fence.
+    for how in 0..if fences() { 4 } else { 3 } {
+        let account = |name: &str| machine.root.join(format!("{how}-{name}"));
+        for name in ["one", "two"] {
+            fs::create_dir_all(account(name).join("s")).unwrap();
+            for at in ["creds", "s/creds"] {
+                fs::write(account(name).join(at), format!("{name}\n")).unwrap();
+                aged(&account(name).join(at), 100);
+            }
+        }
+        let pairs = |name: &str| {
+            let (cli, to) = (machine.cli(), account(name));
+            match how {
+                0 => json!([
+                    [cli.join("creds"), to.join("creds")],
+                    [cli.join("s"), to.join("s")]
+                ]),
+                1 => json!([[cli, to]]),
+                _ => json!([
+                    [cli.join("cr*"), to.join("cr*")],
+                    [cli.join("s"), to.join("s")]
+                ]),
+            }
+        };
+        let mut client = machine.client();
+        let (handle, at) = opened(&mut client);
+        let keys = home(json!({"at": at, "own": [["s", "back"]]}));
+        let mut mine = String::new();
+        let users = fs::read_to_string(&creds).unwrap();
+        for (turn, (name, read, new)) in [
+            ("", users.as_str(), ""),
+            ("one", "one\n", ""),
+            ("two", "two\n", ""),
+            ("two", "2\n", "2\n"),
+            ("one", "1\n", "1\n"),
+            ("", "0\n", "0\n"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let cred = match name {
+                "" => json!({}),
+                name => json!({"keep": pairs(name)}),
+            };
+            let env = json!({"HOME": machine.user, "PATH": "/usr/bin:/bin",
+                             "TURN": turn.to_string()});
+            let mut more = json!({"home": keys, "cred": cred, "env": env});
+            if how == 3 {
+                let writes = [&machine.cli(), &account("one"), &account("two")];
+                more["fence"] = machine.fence(&writes.map(PathBuf::as_path), &[]);
+                more["fence"]["policy"]["drawn"] = json!([["/", "read"], [machine.root, "write"]]);
+            }
+            let said = client.ran(&machine, script, more);
+            let wanted = format!("{}{new}{mine}", read.repeat(2));
+            assert_eq!(said.text(), wanted, "{how} {turn}: {said:?}");
+            mine += &format!("{turn}\n");
+        }
+        client.ok("homes.close", json!({"home": handle}));
+        assert!(!at.exists());
+        for (dir, last) in [(machine.cli(), 5), (account("one"), 4), (account("two"), 3)] {
+            for name in ["creds", "s/creds", "s/new"] {
+                let now = fs::read_to_string(dir.join(name)).unwrap();
+                assert_eq!(now, format!("{last}\n"), "{how} {dir:?} {name}");
+            }
+        }
+        fs::remove_file(machine.cli().join("s/new")).unwrap();
+    }
+    nothing_left(&machine);
+}
+
+/// REQ-COGANCHOR-025, REQ-COGANCHOR-027: what answers a directory of the user's need not be there
+/// yet: it is made once something goes back to it.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_025_what_answers_an_own_directory_may_be_yet_to_be_made() {
+    let machine = Machine::new();
+    machine.has("s/old", "the user's\n");
+    let account = machine.root.join("account");
+    let cred = json!({"keep": [[machine.cli().join("s"), account.join("s")]]});
+    let said = homed(
+        &machine,
+        "ls \"$CLI/s\"; echo new > \"$CLI/s/new\"; cat \"$CLI/s/new\"",
+        json!({"own": [["s", "back"]]}),
+        json!({"cred": cred}),
+    );
+    assert_eq!(said.text(), "new\n", "{said:?}");
+    nothing_left(&machine);
+    assert_eq!(fs::read_to_string(account.join("s/new")).unwrap(), "new\n");
+    assert_eq!(tree(&machine.cli().join("s")).len(), 1);
+}
+
+/// REQ-COGANCHOR-034: a kept home stands for the home of the user it was built for, whatever
+/// `HOME` a later turn has and whatever answers that one.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_034_a_kept_home_stays_that_of_the_first_turns_user() {
+    let machine = Machine::new();
+    machine.has("creds", "the user's\n");
+    let other = machine.root.join("other");
+    fs::create_dir_all(other.join(".cli")).unwrap();
+    fs::write(other.join(".cli/creds"), "another's\n").unwrap();
+    let account = machine.root.join("account");
+    fs::write(&account, "one\n").unwrap();
+    let mut client = machine.client();
+    let (handle, at) = opened(&mut client);
+    let pair = json!([[machine.cli().join("creds"), account]]);
+    for (keep, user, read) in [
+        (pair, &machine.user, "one\n"),
+        (json!([]), &other, "the user's\n"),
+    ] {
+        let more = json!({
+            "home": home(json!({"at": at})), "cred": {"keep": keep},
+            "env": {"HOME": user, "PATH": "/usr/bin:/bin"},
+        });
+        let said = client.ran(&machine, "cat \"$CLI/creds\"", more);
+        assert_eq!(said.text(), read, "{said:?}");
+    }
+    client.ok("homes.close", json!({"home": handle}));
+    nothing_left(&machine);
+}
+
+/// REQ-COGANCHOR-034: a turn that cannot start in a kept home takes nothing from the next one: what
+/// the CLI made to keep is there still, and what it says there afterwards the user's.
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[test]
+fn req_coganchor_034_a_turn_that_cannot_start_leaves_a_kept_home_as_it_was() {
+    let machine = Machine::new();
+    machine.has("s/old", "a\n");
+    let mut client = machine.client();
+    let (handle, at) = opened(&mut client);
+    let keys = home(json!({"at": at, "own": [["s", "back"]], "kept": ["state_*"]}));
+    // Where a directory is to be, a file is.
+    let account = machine.root.join("account");
+    fs::create_dir(&account).unwrap();
+    fs::write(account.join("s"), "").unwrap();
+    let script = "cd \"$CLI\"; cat state_5 2>/dev/null; echo \"$TURN\" >> state_5";
+    for (turn, (cred, code, read)) in [
+        (json!({}), 0, ""),
+        (json!({"keep": [[machine.cli(), account]]}), 1, ""),
+        (json!({}), 0, "0\n"),
+        (json!({}), 0, "0\n2\n"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let env = json!({"HOME": machine.user, "PATH": "/usr/bin:/bin", "TURN": turn.to_string()});
+        let more = json!({"home": keys, "cred": cred, "env": env});
+        let said = client.ran(&machine, script, more);
+        assert_eq!(
+            (said.code(), said.text().as_str()),
+            (code, read),
+            "{said:?}"
+        );
+    }
+    client.ok("homes.close", json!({"home": handle}));
+    nothing_left(&machine);
+    let kept = fs::read_to_string(machine.cli().join("state_5")).unwrap();
+    assert_eq!(kept, "0\n2\n3\n");
+    assert!(!account.join("state_5").exists());
+}
+
+/// REQ-COGANCHOR-027: a path is said again though much is beside it in its row; and where that is
+/// too much for a program in a fence, every other row's is.
+#[test]
+fn req_coganchor_027_a_path_beside_much_else_is_said_again() {
+    let machine = Machine::new();
+    machine.has("s/old", "a\n");
+    for fenced in [false, true] {
+        if fenced && !fences() {
+            continue;
+        }
+        let mut client = machine.client();
+        let (handle, at) = opened(&mut client);
+        let made = machine.root.join("made.db");
+        let _ = fs::remove_file(&made);
+        let database = rusqlite::Connection::open(&made).unwrap();
+        database
+            .execute("create table t (path text, more blob)", [])
+            .unwrap();
+        for more in [1, 20 << 20, if fenced { 100 << 20 } else { 2 }, 3] {
+            let path = at.join("s/old").display().to_string();
+            database
+                .execute("insert into t values (?, zeroblob(?))", (path, more))
+                .unwrap();
+        }
+        drop(database);
+        let keys = json!({
+            "at": at, "own": [["s", "back"]], "records": [["s/*.db", "t", "path"]],
+        });
+        let mut more = json!({"home": home(keys)});
+        if fenced {
+            more["fence"] = machine.fence(&[&machine.cli()], &[]);
+        }
+        let script = format!("cp '{}' \"$CLI/s/of.db\"", made.display());
+        let said = client.ran(&machine, &script, more);
+        assert_eq!(said.code(), 0, "{said:?}");
+        client.ok("homes.close", json!({"home": handle}));
+        let back = machine.cli().join("s/of.db");
+        let database = rusqlite::Connection::open(&back).unwrap();
+        let again: i64 = database
+            .query_row(
+                "select count(*) from t where path = ?",
+                [machine.cli().join("s/old").display().to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(again, if fenced { 3 } else { 4 }, "{fenced}");
+        drop(database);
+        fs::remove_file(back).unwrap();
+    }
+    nothing_left(&machine);
+}
+
+/// REQ-COGANCHOR-023, REQ-COGANCHOR-027, REQ-COGANCHOR-034: a program in a fence that leaves a
+/// database which never ends to read, or which would have more done as it is written, neither
+/// keeps its home from being closed nor has any of it done.
+#[test]
+fn req_coganchor_034_no_database_a_program_leaves_keeps_its_home() {
+    let machine = Machine::new();
+    machine.has("s/old", "a\n");
+    let secret = machine.root.join("secret");
+    let keys = |at: &Path| {
+        home(json!({
+            "at": at, "own": [["s", "back"]], "records": [["s/*.db", "t", "path"]],
+        }))
+    };
+    let forever = "with recursive r(n) as (select 1 union all select n + 1 from r)";
+    let row = "insert into t (path) values (__PATH__);";
+    let cases = [
+        (
+            format!("create view t(path) as {forever} select __PATH__ || n from r;"),
+            false,
+        ),
+        (
+            format!("create view t(path) as {forever} select __PATH__ from r where n < 0;"),
+            false,
+        ),
+        (
+            "create virtual table t using fts5(path);".to_owned() + row,
+            false,
+        ),
+        (
+            format!(
+                "create table t (path); create table u (n); {row} \
+                     create trigger g after update on t begin insert into u \
+                     {forever} select n from r; end;"
+            ),
+            true,
+        ),
+        (
+            format!("create table t (path, more as (length(path)) stored); {row}"),
+            false,
+        ),
+        (
+            format!("create table t (path); create index i on t (length(path)); {row}"),
+            false,
+        ),
+        (
+            format!("create table t (path check (length(path) < 1000000)); {row}"),
+            true,
+        ),
+        (format!("create table t (path); {row}"), true),
+        ("no database".to_owned(), false),
+    ];
+    for (what, (sql, said_again)) in cases.iter().enumerate() {
+        fs::write(&secret, "secret").unwrap();
+        let mut client = machine.client();
+        let (handle, at) = opened(&mut client);
+        let made = machine.root.join(format!("made-{what}.db"));
+        let path = at.join("s/old").display().to_string();
+        if sql == "no database" {
+            fs::write(&made, "x".repeat(10_000)).unwrap();
+        } else {
+            let database = rusqlite::Connection::open(&made).unwrap();
+            let sql = sql.replace("__PATH__", &format!("'{path}'"));
+            database.execute_batch(&sql).unwrap();
+        }
+        let name = format!("s/of-{what}.db");
+        let mut more = json!({"home": keys(&at)});
+        if fences() {
+            more["fence"] = machine.fence(&[&machine.cli()], &[]);
+        }
+        let script = format!("cp '{}' \"$CLI/{name}\"", made.display());
+        let said = client.ran(&machine, &script, more);
+        assert_eq!(said.code(), 0, "{said:?}");
+        let from = std::time::Instant::now();
+        client.ok("homes.close", json!({"home": handle}));
+        assert!(from.elapsed() < Duration::from_secs(30), "{sql}");
+        assert!(!at.exists(), "{sql}");
+        // It is the program's all the same, and goes back as it is.
+        let back = machine.cli().join(&name);
+        if !said_again {
+            assert_eq!(fs::read(&back).unwrap(), fs::read(&made).unwrap(), "{sql}");
+            continue;
+        }
+        if !fences() && sql.contains("trigger") {
+            continue;
+        }
+        let database = rusqlite::Connection::open(&back).unwrap();
+        let now: String = database
+            .query_row("select path from t", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(now, machine.cli().join("s/old").display().to_string());
+    }
+    nothing_left(&machine);
+}
+
+/// REQ-COGANCHOR-023, REQ-COGANCHOR-034: nor do the files SQLite looks for beside a database: a
+/// pipe is not waited on, a link not followed, and a file outside the fence that a journal names
+/// not removed.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_034_what_a_program_leaves_beside_a_database_leads_nowhere() {
+    if !fences() {
+        return;
+    }
+    let machine = Machine::new();
+    machine.has("s/old", "a\n");
+    let secret = machine.root.join("secret");
+    let journal = machine.root.join("journal");
+    // A journal of one page, as SQLite writes one, of a change to several databases.
+    let mut bytes = vec![0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
+    for number in [0_u32, 7, 2, 512, 4096] {
+        bytes.extend(number.to_be_bytes());
+    }
+    bytes.resize(512, 0);
+    let named = secret.to_str().unwrap().as_bytes();
+    let sum = named.iter().map(|one| u32::from(*one)).sum::<u32>();
+    bytes.extend((0x4000_0000_u32 / 4096 + 1).to_be_bytes());
+    bytes.extend(named);
+    bytes.extend((named.len() as u32).to_be_bytes());
+    bytes.extend(sum.to_be_bytes());
+    bytes.extend([0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7]);
+    fs::write(&journal, bytes).unwrap();
+    for (what, beside) in [
+        ("journal", "cp \"$JOURNAL\" s/of.db-journal"),
+        ("pipe", "mkfifo s/of.db-journal"),
+        ("wal", "mkfifo s/of.db-wal"),
+        ("link", "ln -s \"$SECRET\" s/of.db-journal"),
+        ("wal link", "ln -s \"$SECRET\" s/of.db-wal"),
+    ] {
+        fs::write(&secret, "secret").unwrap();
+        let mut client = machine.client();
+        let (handle, at) = opened(&mut client);
+        let made = machine.root.join("made.db");
+        let _ = fs::remove_file(&made);
+        let database = rusqlite::Connection::open(&made).unwrap();
+        database.execute("create table t (path text)", []).unwrap();
+        let path = at.join("s/old").display().to_string();
+        database
+            .execute("insert into t values (?)", [path])
+            .unwrap();
+        if what.starts_with("wal") {
+            let mode: String = database
+                .query_row("pragma journal_mode = wal", [], |row| row.get(0))
+                .unwrap();
+            assert_eq!(mode, "wal");
+        }
+        drop(database);
+        let keys = json!({
+            "at": at, "own": [["s", "back"]], "records": [["s/*.db", "t", "path"]],
+        });
+        let env = json!({"HOME": machine.user, "PATH": "/usr/bin:/bin", "MADE": made,
+                         "SECRET": secret, "JOURNAL": journal});
+        let said = client.ran(
+            &machine,
+            &format!("cd \"$CLI\"; cp \"$MADE\" s/of.db && {beside}"),
+            json!({"home": home(keys), "fence": machine.fence(&[&machine.cli()], &[]), "env": env}),
+        );
+        assert_eq!(said.code(), 0, "{what}: {said:?}");
+        let from = std::time::Instant::now();
+        client.ok("homes.close", json!({"home": handle}));
+        assert!(from.elapsed() < Duration::from_secs(30), "{what}");
+        assert!(!at.exists(), "{what}");
+        assert_eq!(fs::read_to_string(&secret).unwrap(), "secret", "{what}");
+        for name in ["of.db", "of.db-journal", "of.db-wal"] {
+            let _ = fs::remove_file(machine.cli().join("s").join(name));
+        }
+    }
+    nothing_left(&machine);
+}
+
+/// REQ-COGANCHOR-034, REQ-COGANCHOR-027: every path of a table is said again, however many it has.
+#[test]
+fn req_coganchor_027_every_row_of_a_database_is_said_again() {
+    let machine = Machine::new();
+    machine.has("s/old", "a\n");
+    let mut client = machine.client();
+    let (handle, at) = opened(&mut client);
+    let made = machine.root.join("made.db");
+    let mut database = rusqlite::Connection::open(&made).unwrap();
+    let all = database.transaction().unwrap();
+    all.execute("create table t (path text)", []).unwrap();
+    for number in -700_i64..700 {
+        let path = at.join("s/old").display().to_string();
+        all.execute(
+            "insert into t (rowid, path) values (?, ?)",
+            (number * 3, path),
+        )
+        .unwrap();
+    }
+    for (number, other) in [(i64::MIN, "s/old"), (i64::MAX, "s/old"), (1, "s/none")] {
+        let path = at.join(other).display().to_string();
+        all.execute("insert into t (rowid, path) values (?, ?)", (number, path))
+            .unwrap();
+    }
+    all.commit().unwrap();
+    drop(database);
+    let keys = json!({
+        "at": at, "own": [["s", "back"]], "records": [["s/*.db", "t", "path"]],
+    });
+    let script = format!("cp '{}' \"$CLI/s/of.db\"", made.display());
+    client.ran(&machine, &script, json!({"home": home(keys)}));
+    client.ok("homes.close", json!({"home": handle}));
+    let database = rusqlite::Connection::open(machine.cli().join("s/of.db")).unwrap();
+    let mut said = database
+        .prepare("select path, count(*) from t group by path order by 2")
+        .unwrap();
+    let said = said
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap();
+    let said: Vec<(String, i64)> = said.map(Result::unwrap).collect();
+    let is = |at: &Path, name: &str| at.join(name).display().to_string();
+    let wanted = vec![(is(&at, "s/none"), 1), (is(&machine.cli(), "s/old"), 1402)];
+    assert_eq!(said, wanted);
+}
+
+/// REQ-COGANCHOR-021, REQ-COGANCHOR-034: however deep a program makes its home, nothing of it
+/// stays, a copy of a sign-in least of all.
+#[test]
+fn req_coganchor_034_a_home_goes_however_deep_it_is() {
+    let machine = Machine::holding(Some(256));
+    machine.has("creds", "secret\n");
+    machine.has("s/creds", "secret\n");
+    let keys = json!({"rewrites": ["creds"], "own": [["s", ""]], "copies": ["s/creds"]});
+    let script = "cd \"$CLI\"; deep=0; while [ $deep -lt 1500 ]; do \
+                  mkdir a && cd -P a || exit 1; deep=$((deep + 1)); done; echo made";
+    let said = homed(&machine, script, keys.clone(), json!({}));
+    assert_eq!(said.text(), "made\n", "{said:?}");
+    nothing_left(&machine);
+    let mut client = machine.client();
+    let (handle, at) = opened(&mut client);
+    let mut keys = keys;
+    keys["at"] = json!(at);
+    let said = client.ran(&machine, script, json!({"home": home(keys)}));
+    assert_eq!(said.text(), "made\n", "{said:?}");
+    client.ok("homes.close", json!({"home": handle}));
+    nothing_left(&machine);
+}
+
+/// REQ-COGANCHOR-027: a file goes back as large as it is, and takes no more room than it did.
+#[cfg(target_os = "linux")]
+#[test]
+fn req_coganchor_027_a_file_with_nothing_in_most_of_it_goes_back_as_it_is() {
+    let machine = Machine::new();
+    machine.has("s/old", "a\n");
+    let said = homed(
+        &machine,
+        "cd \"$CLI/s\"; printf start > big; printf end | \
+         dd of=big bs=1 seek=17179869184 conv=notrunc 2>/dev/null; echo made",
+        json!({"own": [["s", "back"]]}),
+        json!({}),
+    );
+    assert_eq!(said.text(), "made\n", "{said:?}");
+    nothing_left(&machine);
+    let back = fs::File::open(machine.cli().join("s/big")).unwrap();
+    let seen = back.metadata().unwrap();
+    assert_eq!(seen.len(), 17_179_869_184 + 3);
+    assert!(seen.blocks() < 4096, "{}", seen.blocks());
+    use std::os::unix::fs::FileExt as _;
+    let mut start = [1; 6];
+    back.read_exact_at(&mut start, 0).unwrap();
+    assert_eq!(&start, b"start\0");
+    let mut end = [1; 4];
+    back.read_exact_at(&mut end, 17_179_869_183).unwrap();
+    assert_eq!(&end, b"\0end");
 }

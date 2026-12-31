@@ -5,8 +5,8 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::{self, Read, Write as _};
-use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
+use std::io::{self, Read as _, Seek as _, SeekFrom, Write as _};
+use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd, OwnedFd};
 use std::path::{Path, PathBuf};
 
 use nix::errno::Errno;
@@ -169,10 +169,10 @@ impl Options {
 
     /// The path a supervisor answers `path` with, or it.
     pub(super) fn answers(&self, path: PathBuf) -> PathBuf {
-        // An empty answer is none.
-        (self.answered)(&path.to_string_lossy())
-            .filter(|one| !one.is_empty())
-            .map_or(path, |one| super::paths::pure(&one))
+        match self.answered.answer(&path) {
+            Some((one, _)) => PathBuf::from(to_os(&super::paths::pure(&one).to_string_lossy())),
+            None => path,
+        }
     }
 
     /// The file at `place`, to be read, where the program may read it; `None` where it may not,
@@ -249,7 +249,7 @@ impl Options {
         over: bool,
     ) -> io::Result<()> {
         let there = self.answers(whence);
-        let Some(mut file) = opened(dir, name)? else {
+        let Some(file) = opened(dir, name)? else {
             return Ok(());
         };
         let kept = || {
@@ -278,7 +278,7 @@ impl Options {
             return Ok(()); // saved there since, or not a file to write over
         }
         let mode = was.unwrap_or(now).mode() & 0o7777;
-        replaced(&into.dir, &into.name, &mut file, mode, &now, was.is_some())
+        replaced(&into.dir, &into.name, &file, mode, &now, was.is_some())
     }
 }
 
@@ -302,20 +302,62 @@ pub(super) fn alike(file: &OwnedFd, mode: u32, like: Option<&Stat>) -> io::Resul
     Ok(())
 }
 
+/// What a file is made to hold.
+pub(super) enum From<'a> {
+    /// What this one holds.
+    File(&'a fs::File),
+    /// These.
+    Bytes(&'a [u8]),
+}
+
+/// Writes what `from` holds to `into`, which is empty: what it had as it was looked at, however it
+/// grows meanwhile, and nothing for where nothing was ever written, however far that goes.
+fn poured(from: &fs::File, into: &mut fs::File) -> io::Result<()> {
+    let raw = from.as_raw_fd();
+    let whole = from.metadata()?.len();
+    if whole == 0 {
+        // Some file systems do not say how much a file has.
+        return io::copy(&mut { from }, into).map(drop);
+    }
+    let seek = |at: u64, to: libc::c_int| -> nix::Result<u64> {
+        // SAFETY: `lseek` on a descriptor `from` owns.
+        let at = Errno::result(unsafe { libc::lseek(raw, at as libc::off_t, to) })?;
+        Ok(at as u64)
+    };
+    let mut at = 0;
+    while at < whole {
+        let (from_here, to_here) = match seek(at, libc::SEEK_DATA) {
+            Ok(data) if data < whole => (data, seek(data, libc::SEEK_HOLE)?.min(whole)),
+            // Nothing more.
+            Ok(_) | Err(Errno::ENXIO) => break,
+            // A file system that does not say.
+            Err(_) => (at, whole),
+        };
+        (&mut { from }).seek(SeekFrom::Start(from_here))?;
+        into.seek(SeekFrom::Start(from_here))?;
+        io::copy(&mut from.take(to_here - from_here), into)?;
+        at = to_here.max(at + 1);
+    }
+    // Which may have been cut short since.
+    into.set_len(whole.min(from.metadata()?.len()))
+}
+
 /// Makes the file `name` in `dir`, which has nothing there, holding what `from` does, with
 /// `mode`, and the times of `like`.
 pub(super) fn put(
     dir: &OwnedFd,
     name: &OsStr,
-    from: &mut dyn Read,
+    from: From<'_>,
     mode: u32,
     like: Option<&Stat>,
 ) -> io::Result<OwnedFd> {
     let flags =
         OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
     let mut file: fs::File = openat(dir, name, flags, Mode::from_bits_truncate(0o600))?.into();
-    io::copy(from, &mut file)?;
-    file.flush()?;
+    match from {
+        From::File(from) => poured(from, &mut file)?,
+        From::Bytes(bytes) => file.write_all(bytes)?,
+    }
     let file = OwnedFd::from(file);
     alike(&file, mode, like)?;
     Ok(file)
@@ -326,7 +368,7 @@ pub(super) fn put(
 fn replaced(
     dir: &OwnedFd,
     name: &OsStr,
-    from: &mut dyn Read,
+    from: &fs::File,
     mode: u32,
     like: &Stat,
     over: bool,
@@ -339,7 +381,7 @@ fn replaced(
         }
     };
     let written = (|| {
-        fs::File::from(put(dir, &beside, from, mode, Some(like))?).sync_all()?;
+        fs::File::from(put(dir, &beside, From::File(from), mode, Some(like))?).sync_all()?;
         if over {
             return Ok(renameat(dir, beside.as_os_str(), dir, name)?);
         }
@@ -355,46 +397,62 @@ fn replaced(
     written
 }
 
-/// How many directories deep what a program left in its home is looked at: each is held open
-/// while those in it are.
-const DEEPEST: usize = 128;
+/// How many directories deep what a program left in its home is looked at.
+pub(super) const DEEPEST: usize = 128;
 
 /// Calls `each` with every regular file beneath `dir`, which is at `below`, by the directory it
 /// is in, its name and its path: through no link, and nothing of what `skips` says to leave.
-/// What cannot be listed is passed over.
+/// What cannot be listed is passed over. Each directory is reached again as its turn comes, so
+/// that none is held open meanwhile.
 pub(super) fn walked(
     dir: &OwnedFd,
     below: &str,
     skips: &dyn Fn(&str) -> bool,
     each: &mut dyn FnMut(&OwnedFd, &OsStr, &str),
 ) {
-    walked_from(dir, below, DEEPEST, skips, each);
-}
-
-fn walked_from(
-    dir: &OwnedFd,
-    below: &str,
-    left: usize,
-    skips: &dyn Fn(&str) -> bool,
-    each: &mut dyn FnMut(&OwnedFd, &OsStr, &str),
-) {
-    let Ok(names) = entries(dir) else { return };
-    let mut names: Vec<OsString> = names.flatten().collect();
-    names.sort();
-    for name in names {
-        let at = format!("{below}/{}", from_os(&name));
-        if skips(&at) {
-            continue;
+    let mut pending: Vec<Vec<OsString>> = vec![Vec::new()];
+    while let Some(way) = pending.pop() {
+        let mut below = below.to_owned();
+        for name in &way {
+            below = format!("{below}/{}", from_os(name));
         }
-        match seen(dir, &name) {
-            Ok(Some(one)) if one.is_file() => each(dir, &name, &at),
-            Ok(Some(one)) if one.is_dir() && left > 0 => {
-                if let Ok(inner) = openat(dir, name.as_os_str(), passing(), Mode::empty()) {
-                    walked_from(&inner, &at, left - 1, skips, each);
-                }
+        let reached = way.iter().try_fold(None::<OwnedFd>, |held, name| {
+            let at = held.as_ref().unwrap_or(dir);
+            openat(at, name.as_os_str(), passing(), Mode::empty()).map(Some)
+        });
+        let held = match reached {
+            Ok(held) => held,
+            Err(why) => {
+                tracing::warn!("{below} cannot be looked at: {why}");
+                continue;
             }
-            Ok(Some(one)) if one.is_dir() => tracing::warn!("{at} is too deep to be looked at"),
-            _ => {}
+        };
+        let dir = held.as_ref().unwrap_or(dir);
+        let mut names: Vec<OsString> = match entries(dir) {
+            Ok(names) => names.flatten().collect(),
+            Err(why) => {
+                tracing::warn!("{below} cannot be looked at: {why}");
+                continue;
+            }
+        };
+        names.sort();
+        let mut inner = Vec::new();
+        for name in names {
+            let at = format!("{below}/{}", from_os(&name));
+            if skips(&at) {
+                continue;
+            }
+            match seen(dir, &name) {
+                Ok(Some(one)) if one.is_file() => each(dir, &name, &at),
+                Ok(Some(one)) if one.is_dir() && way.len() < DEEPEST => {
+                    inner.push(way.iter().cloned().chain([name]).collect());
+                }
+                Ok(Some(one)) if one.is_dir() => {
+                    tracing::warn!("{at} is too deep to be looked at");
+                }
+                _ => {}
+            }
         }
+        pending.extend(inner.into_iter().rev());
     }
 }

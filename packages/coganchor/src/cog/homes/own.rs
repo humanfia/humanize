@@ -17,7 +17,8 @@ use nix::fcntl::{openat, readlinkat};
 use nix::sys::stat::{Mode, fstat, mkdirat};
 use nix::unistd::{UnlinkatFlags, symlinkat, unlinkat};
 
-use super::reach::{Place, alike, missing, put, seen, walked, withheld};
+use super::answers::{Here, Layout, led};
+use super::reach::{From, Place, alike, missing, put, seen, walked, withheld};
 use super::{Options, Virtual, paths};
 use crate::beneath::{Root, Stat, entries, passing, remove_in, unlinked};
 use crate::proto::json::{from_os, to_os};
@@ -57,13 +58,13 @@ pub(super) fn parted(at: &str) -> (&str, &str) {
 }
 
 /// Whether `at` is `above` or beneath it.
-fn within(at: &str, above: &str) -> bool {
+pub(super) fn within(at: &str, above: &str) -> bool {
     at.strip_prefix(above)
         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// A path's names, each with the path it ends.
-fn ways(at: &str) -> impl Iterator<Item = &str> {
+pub(super) fn ways(at: &str) -> impl Iterator<Item = &str> {
     at.match_indices('/')
         .map(|(end, _)| &at[..end])
         .chain(std::iter::once(at))
@@ -166,6 +167,12 @@ impl Virtual {
             || self.keeps_out(at)
     }
 
+    /// Whether `at` is what a key gives the home, or where one leads: nothing of the user's.
+    pub(super) fn gives(&self, at: &str) -> bool {
+        self.files.iter().any(|(path, _)| path == at)
+            || self.scoped.iter().any(|(name, _)| within(at, name))
+    }
+
     /// Whether `at`, below a directory, is one of `private`.
     fn keeps_out(&self, at: &str) -> bool {
         at.contains('/')
@@ -188,7 +195,7 @@ impl Virtual {
     /// Whether what is made in the directory `dir` goes back to the user's: what the deepest
     /// path of `own` that it is at or beneath says, one without `*` before any with, and of
     /// several with, only where all do.
-    fn goes_back(&self, dir: &str) -> bool {
+    pub(super) fn goes_back(&self, dir: &str) -> bool {
         let mut said = false;
         for way in ways(dir).filter(|way| !way.is_empty()) {
             let mut here = self.own.iter().filter(|(path, _)| named(way, path));
@@ -215,6 +222,26 @@ pub(super) struct Owned {
     brought: Vec<String>,
     /// The files beneath those that go back, as they were once the home was built.
     was: BTreeMap<String, As>,
+}
+
+impl Owned {
+    /// What `copies` brought.
+    pub(super) fn brought(&self) -> &[String] {
+        &self.brought
+    }
+
+    /// Is what it was and, where `taken` says, `other`.
+    pub(super) fn became(&mut self, other: Owned, taken: &dyn Fn(&str) -> bool) {
+        self.dirs.retain(|at| !taken(at));
+        self.dirs
+            .extend(other.dirs.into_iter().filter(|at| taken(at)));
+        self.brought.retain(|at| !taken(at));
+        self.brought
+            .extend(other.brought.into_iter().filter(|at| taken(at)));
+        self.was.retain(|at, _| !taken(at));
+        self.was
+            .extend(other.was.into_iter().filter(|(at, _)| taken(at)));
+    }
 }
 
 /// What tells whether a file was changed: which it is, when it was written, and its size.
@@ -324,6 +351,9 @@ impl Laying<'_> {
     /// Goes through what the user has in the directory `at`, which is at `theirs`: what a
     /// pattern makes the home's own is added to `todo`, what one copies to `copying`, and, where
     /// `links`, everything no key names linked.
+    ///
+    /// What the program would list there: where that is answered, what answers it. The links lead
+    /// to the user's all the same, which are answered as they are followed.
     fn listed(
         &self,
         at: &str,
@@ -335,8 +365,20 @@ impl Laying<'_> {
         let refused = |why: &dyn std::fmt::Display| {
             cannot(format!("{} cannot be listed: {why}", theirs.display()))
         };
-        let listing = match self.options.listed(theirs) {
-            Ok(None) if std::fs::symlink_metadata(theirs).is_ok() => {
+        let below = |name: &str| match at {
+            "" => name.to_owned(),
+            at => format!("{at}/{name}"),
+        };
+        for name in self.options.answered.names_in(theirs) {
+            let below = below(&name);
+            if self.spec.copies.iter().any(|path| named(&below, path)) {
+                copying.insert(below);
+            }
+        }
+        // Which need not be there yet, whatever the user has.
+        let answered = self.options.answers(theirs.to_owned());
+        let listing = match self.options.listed(&answered) {
+            Ok(None) if std::fs::symlink_metadata(&answered).is_ok() => {
                 return Err(refused(&"it is no directory"));
             }
             Ok(None) => return Ok(()),
@@ -348,10 +390,7 @@ impl Laying<'_> {
         };
         let into = self.home.unlinked(at, &|_, _| false)?;
         for name in &listing.names {
-            let below = match at {
-                "" => from_os(name),
-                at => format!("{at}/{}", from_os(name)),
-            };
+            let below = below(&from_os(name));
             if self.spec.keeps_out(&below) {
                 continue;
             }
@@ -393,21 +432,33 @@ impl Laying<'_> {
         }
         let whence = self.options.answers(self.spec.theirs(self.real, at));
         let place = match Place::of(&whence) {
-            Ok(place) => place,
-            Err(why) if withheld(&why) => return Ok(false),
+            Ok(place) => Some(place),
+            Err(why) if withheld(&why) => None,
             Err(why) => return Err(why),
         };
-        let Some(what) = place.seen()? else {
-            return Ok(false);
+        let what = match &place {
+            Some(place) => place.seen()?,
+            None => None,
         };
+        if what.is_none() && !self.answered_in(at) {
+            return Ok(false);
+        }
         let (into, name) = self.place(at)?;
         if seen(&into, &name)?.is_some() {
             remove_in(&into, &name)?;
         }
-        if what.is_dir() {
-            return self.copy_dir(&place.at, at);
+        match (place, what) {
+            (Some(place), Some(what)) if !what.is_dir() => {
+                self.copy_file(&place.dir, &place.name, &place.at, &into, &name)
+            }
+            _ => self.copy_dir(at),
         }
-        self.copy_file(&place.dir, &place.name, &place.at, &into, &name)
+    }
+
+    /// Whether something in the directory `at` is answered, the user having that or not.
+    fn answered_in(&self, at: &str) -> bool {
+        let theirs = self.spec.theirs(self.real, at);
+        !self.options.answered.names_in(&theirs).is_empty()
     }
 
     /// Copies the file `name` in `dir`, which is at `at`, to `named` in `into`.
@@ -419,7 +470,7 @@ impl Laying<'_> {
         into: &OwnedFd,
         named: &OsStr,
     ) -> io::Result<bool> {
-        let mut file = match self.options.read_in(dir, name, at) {
+        let file = match self.options.read_in(dir, name, at) {
             Ok(Some(file)) => file,
             Err(why) if !withheld(&why) => return Err(why),
             _ => {
@@ -429,18 +480,29 @@ impl Laying<'_> {
         };
         // As it was before it was read, which the reading may change.
         let now = Stat(fstat(&file)?);
-        put(into, named, &mut file, now.mode() & 0o7777, Some(&now))?;
+        put(
+            into,
+            named,
+            From::File(&file),
+            now.mode() & 0o7777,
+            Some(&now),
+        )?;
         Ok(true)
     }
 
-    /// Copies the directory at `whence`, its links followed, to `at` in the home: each file and
+    /// Copies the user's directory `at`, its links followed, to `at` in the home: each file and
     /// directory with its mode and times, a link as a link, and nothing of what `private` names,
-    /// what the program may not read or what is neither. Each directory is reached again as its
-    /// turn comes, so that none is held open meanwhile.
-    fn copy_dir(&self, whence: &Path, at: &str) -> io::Result<bool> {
-        let mut pending = vec![(whence.to_path_buf(), at.to_owned())];
-        let mut made: Vec<(String, Stat)> = Vec::new();
-        while let Some((from, at)) = pending.pop() {
+    /// what the program may not read or what is neither. What is answered in it is copied from
+    /// what answers it, and never from the user's. Each directory is reached again as its turn
+    /// comes, so that none is held open meanwhile.
+    fn copy_dir(&self, at: &str) -> io::Result<bool> {
+        let mut pending = vec![at.to_owned()];
+        let mut made: Vec<(String, Option<Stat>)> = Vec::new();
+        while let Some(at) = pending.pop() {
+            let theirs = self.spec.theirs(self.real, &at);
+            let whence = self.options.answers(theirs.clone());
+            let from = super::realpath(&whence);
+            let answered = self.options.answered.names_in(&theirs);
             let left_out = || {
                 tracing::warn!("not copying {}: the agent may not read it", from.display());
             };
@@ -450,35 +512,54 @@ impl Laying<'_> {
                 Ok((dir, names))
             });
             let (dir, mut names) = match read {
-                Ok(read) => read,
+                Ok((dir, names)) => (Some(dir), names),
+                Err(why) if missing(&why) && !answered.is_empty() => (None, Vec::new()),
                 Err(why) if withheld(&why) => {
                     left_out();
                     continue;
                 }
                 Err(why) => return Err(why),
             };
-            if !self.options.may(&from, &[dir.as_fd()], false) {
+            if let Some(dir) = &dir
+                && !self.options.may(&from, &[dir.as_fd()], false)
+            {
                 left_out();
                 continue;
             }
             let (parent, name) = self.place(&at)?;
             mkdirat(&parent, name.as_os_str(), Mode::S_IRWXU)?;
             let into = openat(&parent, name.as_os_str(), super::HELD, Mode::empty())?;
+            names.extend(answered.iter().map(|one| to_os(one)));
             names.sort();
+            names.dedup();
             for name in names {
                 let (inner, below) = (from.join(&name), format!("{at}/{}", from_os(&name)));
                 if self.spec.keeps_out(&below) {
                     continue;
                 }
-                let Some(what) = seen(&dir, &name)? else {
+                let entry = theirs.join(&name);
+                let instead = self.options.answers(entry.clone());
+                if instead != entry && instead != whence.join(&name) {
+                    // Answered by itself, and not as the rest of the directory is.
+                    self.copy_answered(&instead, &below, &into, &name, &mut pending)?;
+                    continue;
+                }
+                let what = match &dir {
+                    Some(dir) => seen(dir, &name)?,
+                    None => None,
+                };
+                let (Some(dir), Some(what)) = (&dir, what) else {
+                    if self.answered_in(&below) {
+                        pending.push(below);
+                    }
                     continue;
                 };
                 if what.is_dir() {
-                    pending.push((inner, below));
+                    pending.push(below);
                 } else if what.is_file() {
-                    self.copy_file(&dir, &name, &inner, &into, &name)?;
+                    self.copy_file(dir, &name, &inner, &into, &name)?;
                 } else if what.is_link() && self.options.may(&inner, &[dir.as_fd()], false) {
-                    match readlinkat(&dir, name.as_os_str()) {
+                    match readlinkat(dir, name.as_os_str()) {
                         Ok(to) => symlinkat(to.as_os_str(), &into, name.as_os_str())?,
                         // No link any more.
                         Err(Errno::EINVAL | Errno::ENOENT) => {}
@@ -486,15 +567,50 @@ impl Laying<'_> {
                     }
                 }
             }
-            made.push((at, Stat(fstat(&dir)?)));
+            let like = dir.map(|dir| fstat(&dir).map(Stat)).transpose()?;
+            made.push((at, like));
         }
         // Once nothing more is put in any.
         for (at, like) in made.iter().rev() {
+            let Some(like) = like else { continue };
             let (parent, name) = self.place(at)?;
             let dir = openat(&parent, name.as_os_str(), super::HELD, Mode::empty())?;
             alike(&dir, like.mode() & 0o7777 | 0o700, Some(like))?;
         }
         Ok(!made.is_empty())
+    }
+
+    /// Copies what answers `below`, a path in a copied directory, at `instead`, to `name` in
+    /// `into`: a file, its links followed, or a directory, which `pending` is told.
+    fn copy_answered(
+        &self,
+        instead: &Path,
+        below: &str,
+        into: &OwnedFd,
+        name: &OsStr,
+        pending: &mut Vec<String>,
+    ) -> io::Result<()> {
+        let place = match Place::of(instead) {
+            Ok(place) => Some(place),
+            Err(why) if withheld(&why) => None,
+            Err(why) => return Err(why),
+        };
+        let what = match &place {
+            Some(place) => place.seen()?,
+            None => None,
+        };
+        match (place, what) {
+            (Some(place), Some(what)) if what.is_file() => {
+                self.copy_file(&place.dir, &place.name, &place.at, into, name)?;
+            }
+            (_, Some(what)) if !what.is_dir() => {}
+            (_, what) => {
+                if what.is_some() || self.answered_in(below) {
+                    pending.push(below.to_owned());
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Links each name of `scoped` to the directory it names, made where it is missing.
@@ -555,7 +671,7 @@ impl Laying<'_> {
                 None => 0o600,
             };
             let bytes = decoded(bytes).ok_or_else(|| cannot(format!("{path:?} is not base64")))?;
-            put(&dir, &name, &mut bytes.as_slice(), mode, None)?;
+            put(&dir, &name, From::Bytes(&bytes), mode, None)?;
         }
         Ok(())
     }
@@ -584,6 +700,53 @@ impl Laying<'_> {
         });
     }
 
+    /// What is in the home, once it is built, whose own `owned` are: a name that is to be a copy
+    /// is the home's own, whether there was anything to copy or not.
+    pub(super) fn layout(&self, owned: &Owned) -> io::Result<Layout> {
+        let mut layout = Layout::new();
+        if self.options.answered.is_empty() && self.spec.at.is_empty() {
+            // Nothing is asked of it.
+            return Ok(layout);
+        }
+        let lodges = &self.spec.lodges;
+        // Each directory with whether it holds links to all of the user's.
+        let mut pending = vec![(String::new(), true)];
+        while let Some((at, open)) = pending.pop() {
+            let dir = self.home.unlinked(&at, &|_, _| false)?;
+            for name in entries(&dir)? {
+                let name = name?;
+                let below = match at.as_str() {
+                    "" => from_os(&name),
+                    at => format!("{at}/{}", from_os(&name)),
+                };
+                let Some(what) = seen(&dir, &name)? else {
+                    continue;
+                };
+                if what.is_link() {
+                    let to = readlinkat(&dir, name.as_os_str())?;
+                    let parent = self.home.named().join(to_os(&at));
+                    layout.insert(below, Here::Link(led(&parent, &to)));
+                } else if what.is_dir() {
+                    let inner = open && (owned.dirs.contains(&below) || below == *lodges);
+                    if open {
+                        let here = if inner { Here::Open } else { Here::Own };
+                        layout.insert(below.clone(), here);
+                    }
+                    pending.push((below, inner));
+                } else if open {
+                    layout.insert(below, Here::Own);
+                }
+            }
+        }
+        // `rewrites` leaves nothing of the first name on the way to one linked.
+        let rewritten = self.spec.rewrites.iter().filter_map(|one| ways(one).next());
+        let copied = self.spec.copies.iter().map(String::as_str);
+        for at in rewritten.chain(copied.filter(|one| !one.contains('*'))) {
+            layout.entry(at.to_owned()).or_insert(Here::Own);
+        }
+        Ok(layout)
+    }
+
     /// The home is built: what is in it now, nobody has made or changed.
     pub(super) fn built(&self, owned: &mut Owned) {
         let mut was = BTreeMap::new();
@@ -595,18 +758,22 @@ impl Laying<'_> {
         owned.was = was;
     }
 
-    /// Writes each file made or changed beneath a path of `own` with `back` to where the user
-    /// has it. Those of a database at one of `databases` are left for
+    /// Writes each file made or changed beneath a path of `own` with `back`, of those `concerns`
+    /// says, to where the user has it. Those of a database at one of `databases` are left for
     /// [`Laying::write_back_databases`]: the databases that this is so of are returned.
     pub(super) fn write_back(
         &self,
         dir: &Path,
         owned: &Owned,
         databases: &BTreeSet<String>,
+        concerns: &dyn Fn(&str) -> bool,
     ) -> BTreeSet<String> {
         let mut left = BTreeSet::new();
         self.returning(owned, &mut |held, name, at| {
             let now = seen(held, name).ok().flatten();
+            if !concerns(at) {
+                return;
+            }
             if now.is_some_and(|now| owned.was.get(at) == Some(&said(&now))) {
                 return;
             }

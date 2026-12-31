@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::{Duration, UNIX_EPOCH};
 
-use coganchor::cog::homes::{BACK, Home, Options, SCRIPT, Virtual, build_with, words};
+use coganchor::cog::homes::{Answers, BACK, Home, Options, SCRIPT, Virtual, build_with, words};
 use coganchor::cog::mergers;
 use serde_json::{Value, json};
 
@@ -262,7 +262,7 @@ fn a_copy_is_made_of_what_a_provider_answers_the_path_with() {
         &claude(),
         &env(&user),
         Options {
-            answered: Box::new(move |path| (path == outside).then(|| answer.clone())),
+            answered: Answers::of(vec![(outside, answer)], Vec::new()),
             ..under(&tmp.path)
         },
     )
@@ -598,7 +598,7 @@ fn a_replaced_credential_goes_back_to_the_account_a_provider_answers_with() {
         &claude(),
         &env(&user),
         Options {
-            answered: Box::new(move |path| (path == named).then(|| answer.clone())),
+            answered: Answers::of(vec![(named, answer)], Vec::new()),
             ..under(&tmp.path)
         },
     )

@@ -185,20 +185,30 @@ impl Kept {
     }
 }
 
+/// What `options` say for `key`, as the cog will be told it: nothing where they say nothing, however
+/// they do -- `null`, `false`, an empty text or an empty list.
+pub fn said(options: &Map<String, Value>, key: &str) -> Option<String> {
+    let one = options
+        .get_key_value(key)
+        .map(|(key, value)| (key.clone(), value.clone()));
+    let written = crate::cog::options::written("", "", &one.into_iter().collect(), &[]).ok()?;
+    let word = written.words.last()?;
+    let said = word
+        .strip_prefix("--")?
+        .strip_prefix(key)?
+        .strip_prefix('=')?;
+    (!said.is_empty()).then(|| said.to_owned())
+}
+
 /// The home a turn says, read as the cog will read it.
-pub fn read(home: &Value) -> Result<Virtual, Fault> {
-    match home {
-        Value::String(home) => Virtual::loads(home),
-        home => Virtual::loads(&home.to_string()),
-    }
-    .map_err(Fault::refused)
+pub fn read(home: &str) -> Result<Virtual, Fault> {
+    Virtual::loads(home).map_err(Fault::refused)
 }
 
 /// What the cog will hold a program to by the options `options`, the program started with `env`
 /// and in `cwd` as `asked` says them.
 pub fn fenced(options: &Map<String, Value>, asked: &Map<String, Value>) -> Result<Fenced, Fault> {
-    let text = |name: &str| options.get(name).and_then(Value::as_str);
-    let fence = match options.get("fence") {
+    let fence = match said(options, "fence") {
         None => None,
         Some(said) => {
             let env = asked.get("env").and_then(Value::as_object).map(|env| {
@@ -211,15 +221,14 @@ pub fn fenced(options: &Map<String, Value>, asked: &Map<String, Value>) -> Resul
             });
             let cwd = asked.get("cwd").and_then(Value::as_str).map(PathBuf::from);
             let _held = seat::hold(env, cwd);
-            let fence = match said {
-                Value::String(said) => Fence::loads(said),
-                said => Fence::loads(&said.to_string()),
-            }
-            .map_err(Fault::refused)?;
+            let fence = Fence::loads(&said).map_err(Fault::refused)?;
             Some(fence).filter(|fence| !fence.open())
         }
     };
-    Ok(Fenced(fence, Sandbox::of(text("sandbox"))))
+    Ok(Fenced(
+        fence,
+        Sandbox::of(said(options, "sandbox").as_deref()),
+    ))
 }
 
 /// Takes the home at `at` for `turn`, which is held to `fence`.

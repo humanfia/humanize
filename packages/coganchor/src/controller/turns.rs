@@ -395,10 +395,10 @@ fn claimed(
     asked: &Map<String, Value>,
     here: bool,
 ) -> Result<Option<Claim>, Fault> {
-    let Some(home) = options.get("home") else {
+    let Some(home) = homes::said(options, "home") else {
         return Ok(None);
     };
-    let home = homes::read(home)?;
+    let home = homes::read(&home)?;
     if home.at.is_empty() {
         return Ok(None);
     }

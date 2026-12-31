@@ -34,7 +34,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 
 use crate::cli::{CogArgs, CogMode};
-use crate::cog::homes::{Homeless, Lodgings, Virtual};
+use crate::cog::homes::{Answers, Homeless, Lodgings, Virtual};
 use crate::exit;
 use crate::fence::seat::{Ended, Seat};
 use crate::fence::{Fence, Sandbox};
@@ -201,12 +201,12 @@ impl Plain {
     }
 }
 
-/// Each `FROM=TO` of `--key`, split at the first `=`, both absolute.
+/// Each `FROM=TO` of `--key`, split at the first `=` with an absolute path after it.
 fn pairs(key: &str, said: &[String]) -> Result<Vec<(String, String)>, String> {
     said.iter()
-        .map(|one| match one.split_once('=') {
-            Some((named, instead)) if named.starts_with('/') && instead.starts_with('/') => {
-                Ok((named.to_owned(), instead.to_owned()))
+        .map(|one| match one.find("=/").map(|at| one.split_at(at)) {
+            Some((named, instead)) if named.starts_with('/') => {
+                Ok((named.to_owned(), instead[1..].to_owned()))
             }
             _ => Err(format!(
                 "unsupported {key} '{one}'; expected FROM=TO, two absolute paths"
@@ -329,7 +329,7 @@ pub fn housed(
         &spec,
         plain.fence.as_ref(),
         |fence| fence.prepared(sandbox).map(|(_, held, _)| held),
-        super::policy::answering(plain.redirects.iter().chain(&plain.maps).cloned()),
+        Answers::of(plain.maps.clone(), plain.redirects.clone()),
     );
     let (lodged, fence) = match lodged {
         Ok(lodged) => lodged,
@@ -342,6 +342,7 @@ pub fn housed(
         }
     };
     plain.fence = fence;
+    (plain.maps, plain.redirects) = lodged.answers();
     plain.command.splice(1..1, lodged.argv().iter().cloned());
     let mut env = seat.environ();
     lodged.over(&mut env);
@@ -691,6 +692,23 @@ mod tests {
             said.starts_with("y\nhmz: cannot run /no/such/program: [Errno 2]"),
             "{said}"
         );
+    }
+
+    /// Both sides of a pair are absolute, and so a name in the first may have an `=`.
+    #[test]
+    fn a_pair_is_parted_where_both_its_sides_are_absolute() {
+        for (said, wanted) in [
+            ("/h/a=/p/a", Some(("/h/a", "/p/a"))),
+            ("/h/a=b=/p/a=b", Some(("/h/a=b", "/p/a=b"))),
+            ("/h/a=/p/a=/b", Some(("/h/a", "/p/a=/b"))),
+            ("/h/a=b", None),
+            ("h=/p", None),
+            ("/h", None),
+        ] {
+            let found = pairs("map", &[said.to_owned()]).ok();
+            let wanted = wanted.map(|(one, two)| vec![(one.to_owned(), two.to_owned())]);
+            assert_eq!(found, wanted, "{said}");
+        }
     }
 
     #[test]

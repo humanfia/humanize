@@ -30,6 +30,13 @@ pub struct Machine {
 
 impl Machine {
     pub fn new() -> Machine {
+        Machine::holding(None)
+    }
+
+    /// One whose processes have no more than `files` open at once each.
+    pub fn holding(files: Option<u64>) -> Machine {
+        use std::os::unix::process::CommandExt as _;
+
         // A socket's path has to fit its address.
         let long = std::env::temp_dir().as_os_str().len() > 45;
         let within = if long {
@@ -51,7 +58,17 @@ impl Machine {
             .unwrap();
         let socket = ctl.join("c.sock");
         let errors = root.join("ctl/err");
-        let child = Command::new(env!("CARGO_BIN_EXE_coganchor"))
+        let mut controller = Command::new(env!("CARGO_BIN_EXE_coganchor"));
+        if let Some(files) = files {
+            use nix::sys::resource::{Resource, setrlimit};
+            // SAFETY: one system call between fork and exec.
+            unsafe {
+                controller.pre_exec(move || {
+                    Ok(setrlimit(Resource::RLIMIT_NOFILE, files as _, files as _)?)
+                });
+            }
+        }
+        let child = controller
             .args(["controller", "--log-level=info", "--idle", "60", "--socket"])
             .arg(&socket)
             .arg("--record")

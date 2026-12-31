@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use super::reach::Judge;
-use super::{Answered, Home, Homing, Options, Virtual, homed, mkdtemp, realpath};
+use super::{Answers, Home, Homing, Options, Pairs, Virtual, homed, mkdtemp, realpath};
 use crate::beneath::{entries, unlinked};
 use crate::fence::Fence;
 use crate::fence::seat::overlay;
@@ -103,6 +103,7 @@ struct Lodging {
 pub struct Lodged {
     sets: Vec<(OsString, OsString)>,
     argv: Vec<OsString>,
+    answers: (Pairs, Pairs),
     dir: PathBuf,
     whose: Whose,
 }
@@ -123,6 +124,12 @@ impl Lodged {
     /// Where it is.
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// What answers the paths of its program, those of the home among them, as `--map` and as
+    /// `--redirect` pairs: what said so before it was lodged says nothing of the home.
+    pub fn answers(&self) -> (Pairs, Pairs) {
+        self.answers.clone()
     }
 
     /// What its CLI is told after its own name.
@@ -146,7 +153,7 @@ impl Lodged {
 impl Lodgings {
     /// The home `spec` says, for a turn whose program is held to `fence`, and that fence with the
     /// home let through. What puts the fence up holds it as `held` says, and a path of the
-    /// user's is answered as `answered` does.
+    /// user's is answered as `answered` does, for this turn alone.
     ///
     /// # Errors
     ///
@@ -157,7 +164,7 @@ impl Lodgings {
         spec: &Virtual,
         fence: Option<&Fence>,
         held: impl FnOnce(&Fence) -> Result<Fence, String>,
-        answered: Answered,
+        answered: Answers,
     ) -> Result<(Lodged, Option<Fence>), Homeless> {
         let standing = Standing::new();
         let (dir, homing, shared) = if spec.at.is_empty() {
@@ -194,7 +201,7 @@ impl Lodgings {
                 (Some(drawn), Some(Arc::new(judge)))
             }
         };
-        let build = |judge: Option<Arc<Judge>>, homing: Option<Homing>| {
+        let build = |answered: Answers, judge: Option<Arc<Judge>>, homing: Option<Homing>| {
             let options = Options {
                 at: Some(dir.clone()),
                 answered,
@@ -209,10 +216,11 @@ impl Lodgings {
         };
         let lodged = match shared {
             None => {
-                let home = build(judge, homing)?;
+                let home = build(answered, judge, homing)?;
                 Lodged {
                     sets: home.environ(),
                     argv: home.argv(),
+                    answers: home.answers()?,
                     dir,
                     whose: Whose::Turns(Box::new(home)),
                 }
@@ -222,16 +230,18 @@ impl Lodgings {
                 let home = match there.as_mut() {
                     // Every fence a turn had here is asked as it is written back.
                     Some(home) => {
+                        home.answered_by(answered, judge.clone())?;
                         home.judged_too(judge);
                         home
                     }
-                    None => there.insert(build(judge, None)?),
+                    None => there.insert(build(answered, judge, None)?),
                 };
-                let (sets, argv) = (home.environ(), home.argv());
+                let (sets, argv, answers) = (home.environ(), home.argv(), home.answers()?);
                 drop(there);
                 Lodged {
                     sets,
                     argv,
+                    answers,
                     dir,
                     whose: Whose::Shared(shared),
                 }

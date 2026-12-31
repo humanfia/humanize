@@ -213,11 +213,12 @@ fn supervise(
                     .landlocked()
                     .map_err(|why| crate::fence::policy::spelled(&why))
             },
-            crate::cog::policy::answering(config.redirects.iter().chain(&config.maps).cloned()),
+            crate::cog::homes::Answers::of(config.maps.clone(), config.redirects.clone()),
         )
         .map_err(|why| anyhow::anyhow!("{why}"))?;
     let mut config = config.clone();
     config.fence = fence.or(config.fence);
+    (config.maps, config.redirects) = home.answers();
     let ran = if seat
         .started
         .as_ref()

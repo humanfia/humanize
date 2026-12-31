@@ -31,7 +31,7 @@ pub fn head(target: &str) -> String {
 ///
 /// Python compiles the pattern into a regular expression, each `*` becoming `.*`; `.` does
 /// not match a newline there, so neither does a wildcard here.
-fn matches(name: &str, pattern: &str) -> bool {
+pub(crate) fn matches(name: &str, pattern: &str) -> bool {
     if !pattern.contains(WILDCARD) {
         return name == pattern;
     }
@@ -109,14 +109,6 @@ pub fn answered(redirects: &[(String, String)], path: &str) -> Option<String> {
     redirects
         .iter()
         .find_map(|(named, instead)| answered_by(named, instead, path))
-}
-
-/// [`answered`] by whichever of `redirects` names the most of a path, for a virtual home built
-/// for a program whose own reads they answer.
-pub fn answering(redirects: impl IntoIterator<Item = (String, String)>) -> super::homes::Answered {
-    let mut longest: Vec<_> = redirects.into_iter().collect();
-    longest.sort_by_key(|(named, _)| std::cmp::Reverse(named.len()));
-    Box::new(move |path| answered(&longest, path))
 }
 
 /// Makes the directory a redirect target that is about to be created is in. Port of
