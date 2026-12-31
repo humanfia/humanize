@@ -6,12 +6,14 @@ use std::os::unix::fs::symlink;
 
 use serde_json::Value;
 
+use super::callbacks::Side;
 use super::composed::{World, elsewhere, free};
 use super::held::{One, account, acme, echoes, listed, policy, turns, written};
 use super::*;
 use crate::coganchor::fake::Does;
 use crate::harness::composing::Place;
 use crate::harness::composing::session::Opened;
+use crate::harness::process::Route;
 use crate::seam::agent::Skill;
 
 /// Has it be mirrored here from another machine.
@@ -335,6 +337,52 @@ async fn req_daemon_102_an_account_named_through_another_directory_is_used() {
             let refused = starts(is_lent, Some(link)).await;
             assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{is_lent} {link}");
         }
+    }
+}
+
+/// REQ-HRNDRV-062: what is being started for a session is none's once that is closed, though
+/// nobody holds that session any more and another of the driver's asks for something meanwhile.
+#[tokio::test]
+async fn req_hrndrv_062_a_session_nobody_holds_is_closed_whole() {
+    for (method, held) in [
+        ("process.start", "fence.able"),
+        ("process.start", "turns.start"),
+        ("home.open", "homes.open"),
+    ] {
+        let one = One::of(written(), |_, _| {});
+        let other = Arc::new(Side::in_turn());
+        let world = World::new(acme());
+        let composer = world.composes(free(), |_| {});
+        assert!(other.composer.set((world, composer)).is_ok());
+        let route: Arc<dyn Route> = other.clone();
+        one.pair
+            .owning
+            .routes
+            .holds("other", Arc::downgrade(&route));
+        let One { pair, side } = one;
+        let kept = pair.far.keeps(held);
+        let mut asked = json!({"session_id": "s"});
+        if method == "process.start" {
+            asked["argv"] = json!(["sh"]);
+        }
+        let starts = pair.asks(method, asked);
+        let closes = async {
+            waited("being asked", || pair.far.called(held) == 1).await;
+            drop(side);
+            let asked = json!({"session_id": "other", "path": "none"});
+            pair.asks("work.read", asked).await.unwrap();
+            let lets = async {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                kept.add_permits(9);
+            };
+            tokio::join!(pair.owning.programs.leaves("s"), lets);
+        };
+        let (said, ()) = tokio::join!(starts, closes);
+        assert_eq!(said.map(drop).unwrap_err(), "Cancelled", "{method} {held}");
+        if held == "turns.start" {
+            waited("its end", || pair.far.called("turns.signal") > 0).await;
+        }
+        assert_eq!(pair.owning.programs.many(), (0, 0), "{method} {held}");
     }
 }
 

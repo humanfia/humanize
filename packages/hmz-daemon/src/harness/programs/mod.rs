@@ -223,6 +223,13 @@ struct Lasting {
     starting: Tasks,
 }
 
+impl Lasting {
+    /// Whether anything of the session is there, or on its way.
+    fn is_held(&self) -> bool {
+        Arc::strong_count(&self.starting.0) > 1
+    }
+}
+
 impl Of {
     /// Set once the session is closed.
     fn over(&self) -> &CancellationToken {
@@ -323,7 +330,10 @@ impl Programs {
         let session_is = {
             let mut state = lock(&self.state);
             let sessions = &mut state.sessions;
-            sessions.retain(|one, _| self.routes.finds(one).is_some());
+            // One that nobody holds any more is still closed, by what is told to all that is of it.
+            sessions.retain(|one, is| is.is_held() || self.routes.finds(one).is_some());
+            // Closed meanwhile, it is none, and is not begun anew.
+            self.routes.finds(session).ok_or_else(none)?;
             sessions.entry(session.to_owned()).or_default().clone()
         };
         if session_is.over.is_cancelled() {
@@ -998,6 +1008,13 @@ impl Programs {
                 }
             }
         }
+    }
+
+    /// How many programs and homes there are.
+    #[cfg(test)]
+    pub fn many(&self) -> (usize, usize) {
+        let state = lock(&self.state);
+        (state.programs.len(), state.homes.len())
     }
 
     /// Ends all that a session has, now that it is closed.
