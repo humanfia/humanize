@@ -36,7 +36,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/daemon.log
     - ${SSLKEYLOGFILE}
   delete: []
-  tmpdir: false
+  tmpdir: true  # stdio: on the host of an ssh route or in a WSL distribution, the private file of a csh or tcsh login shell
 
 network:
   outbound:
@@ -100,7 +100,8 @@ env:
     - ALL_PROXY
     - NO_PROXY
     # http_proxy, https_proxy, all_proxy and no_proxy, which this file has no form for: each read where the same name in capitals is not set
-  write: []
+  write:
+    - PATH  # on an ssh host or in a WSL distribution, for the carrier: ~/.local/bin first
 
 subprocess:
   exec:
