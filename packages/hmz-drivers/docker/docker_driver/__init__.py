@@ -435,6 +435,25 @@ def _answering(
     return tuple(gpus), known
 
 
+def _told_apart(has: sharing.Has, held: Sequence[sharing.Allocation]) -> sharing.Has:
+    """What a runtime may hand out where no GPU answered: none a container may hold already.
+
+    Which name is which UUID is known of a GPU that answers alone. So one held by an index is
+    any of those named by UUID, for all that is known, and one held by UUID any of the others.
+    """
+    kinds = {_kind(id_) for one in held if one.gpus != "all" for id_ in one.gpus}
+    gpus = tuple(one for one in has.gpus if kinds <= {_kind(one)})
+    # Those left out are listed, and did not answer.
+    return replace(has, gpus=gpus, listed=has.bound) if gpus != has.gpus else has
+
+
+def _kind(gpu: str) -> str:
+    """How a GPU is named: two of one kind that differ are two GPUs, two of two may be one."""
+    if gpu.startswith(("GPU-", "MIG-")):
+        return "uuid"
+    return "index" if gpu.isdigit() else "name"
+
+
 # --------------------------------------------------------------------------- the daemon
 
 
@@ -863,9 +882,10 @@ def _brought_up(
         if asked.gpus
         else None
     )
+    has = has_of(config, info, usable)
     share = sharing.shared(
         asked,
-        has_of(config, info, usable),
+        _told_apart(has, held) if usable is None else has,
         held,
         where=where,
         role=req.role or "the environment",
