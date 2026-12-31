@@ -313,6 +313,8 @@ task_daemon_alone() {
 task_pkg_daemon() {
   trap restore_musl_debug_bins EXIT
   readies_daemon_tests
+  # What a CLI is held to is seen under bubblewrap too, which the job installs.
+  [[ "$(uname -s)" != Linux ]] || export HMZ_BUBBLEWRAP_REQUIRED=1
   # They mostly wait for processes, so several executables run beside each other.
   leaving_nothing python3 .github/scripts/side_by_side.py --jobs "$SIDE_BY_SIDE" \
     --limit "$EACH_WITHIN" \

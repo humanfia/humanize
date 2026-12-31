@@ -570,3 +570,47 @@ fn req_coganchor_033_a_flow_goes_with_its_session() {
     let gone = || pids.iter().all(|pid| !runs(*pid));
     assert!(waits(Duration::from_secs(6), gone), "{pids:?}");
 }
+
+/// What Humanize keeps where the controller's own environment names it is out of reach of a turn
+/// that is fenced, whatever that turn's environment names: of one with a cog to itself, and of one
+/// of the shared cog.
+#[test]
+fn a_fence_keeps_out_the_stores_of_the_controller_whatever_the_turn_says() {
+    let machine = Machine::new();
+    let mut client = machine.client();
+    let kept = [
+        ".local/share/hmz/secrets.json",
+        ".config/hmz/settings.toml",
+        ".cache/hmz/kept",
+    ];
+    for one in kept {
+        let at = machine.user.join(one);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, "kept").unwrap();
+    }
+    let elsewhere = machine.root.join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::fs::write(machine.user.join("free"), "free\n").unwrap();
+    let all = kept.map(|one| format!("'{}/{one}'", machine.user.display()));
+    let script = format!(
+        "cat {} 2>/dev/null; cat '{}/free'",
+        all.join(" "),
+        machine.user.display()
+    );
+    for name in [
+        "",
+        "HOME",
+        "XDG_DATA_HOME",
+        "XDG_CONFIG_HOME",
+        "XDG_CACHE_HOME",
+    ] {
+        let mut env = machine.env();
+        env[name] = json!(elsewhere);
+        env.as_object_mut().unwrap().remove("");
+        for home in [Value::Null, session::home(json!({}))] {
+            let more = json!({"env": env, "fence": machine.fence(&[], &[]), "home": home});
+            let said = client.ran(&machine, &script, more);
+            assert_eq!(said.text(), "free\n", "{name}: {said:?}");
+        }
+    }
+}

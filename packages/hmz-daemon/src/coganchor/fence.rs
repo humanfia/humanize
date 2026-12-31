@@ -52,13 +52,16 @@ pub fn chosen(settings: &Value) -> &str {
 }
 
 /// What fences this machine can hold, and whether it can hold this policy, a `Fence` of the
-/// controller's: the answer of `fence.able`, whose `unheld` says why it cannot.
+/// controller's: the answer of `fence.able`, whose `unheld` says why it cannot. Asked of a CLI
+/// that is `supervised` where the work is another machine's, whom Landlock alone holds here.
 pub async fn able(
     session: &Arc<dyn ControllerSession>,
     policy: Option<Value>,
     sandbox: &str,
+    supervised: bool,
 ) -> Result<Value, Failure> {
     let mut params = json!({ "sandbox": sandbox });
+    given(&mut params, "supervised", supervised.then(|| true.into()));
     given(&mut params, "policy", policy);
     session.call("fence.able", params).await
 }

@@ -15,7 +15,7 @@ import socket
 import subprocess
 from typing import TYPE_CHECKING, Any
 
-from sides import ORACLE, PYTHON, REPO
+from sides import ORACLE, PYTHON, REPO, RUST
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -123,6 +123,9 @@ class _Settles:
                 (str(beside / one), "<python>") for one in ("python3", "python")
             ]
             self._own.append((str(oracle), "<daemon>"))
+        # The `coganchor` a daemon runs is the one beside it.
+        for beside in dict.fromkeys((RUST.parent, RUST.resolve().parent)):
+            self._own.append((str(beside / "coganchor"), "<coganchor>"))
         # Which version that is: another on each machine.
         runs_on = PYTHON if on.side == "rust" else ORACLE / ".venv/bin/python"
         self._version = _version(runs_on)

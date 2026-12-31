@@ -24,6 +24,11 @@
     `in` this session or another;
   - `stuck`, for ever, whatever cuts the turn off;
   - `fail`, a kind, with its `why` and the `data` it is said with;
+  - `owner`, a method of the owner's that starts something, with its `params`: what it answers, or
+    the kind and the words it is refused with, is said as text. The session is this one where none
+    is said, and `$home`, `$at` and what `runs` says, as `$given`, stand for what was answered.
+    What holds the last program so started is said to hold what is named next;
+  - `exits`, for the program that was started last to end, and what it wrote to be said;
   - `die`; and `answer`, with `cut`, `model` and `effort`.
 
 No session is opened while there is a file `held` beside this one, none is kept while there is one
@@ -53,7 +58,11 @@ the model `absent` can be, but its CLI is not installed, as opening a session fi
 the model `unfenced` can be, but not held to its permission as a session is opened, nor any where a
 session is moved to a directory `unfenced`.
 
-Where a file `starts` is beside this one, it says that its owner starts its CLIs.
+Where a file `starts` is beside this one, it says that its owner starts its CLIs. One `loopback`
+has it refuse a session whose CLI its owner put on the machine of its work. What its owner told it
+of a session's CLI is kept in `runs.jsonl`, a line each time. While there is one `lists`, the
+models it runs are the words that its CLI writes as it is started with what that file says, by its
+owner, under the account it is asked for.
 
 Any other prompt is answered with itself. Every message heard is kept in `heard.jsonl` beside this
 file. A call the host of the real drivers refuses is refused alike, which is `host.py`'s to say. A
@@ -98,6 +107,30 @@ silent: dict[str, dict] = {}
 questions: dict[tuple[str, str], str] = {}
 #: Which turn each turn.start still unanswered is of, by the id of the call.
 turns: dict[object, tuple[str, str]] = {}
+
+
+#: What the programs its owner started have written, and how each ended.
+wrote: dict[str, dict] = {}
+ending = threading.Condition()
+
+
+def told(method: str, params: dict) -> None:
+    """Takes in what its owner says of a program."""
+    with ending:
+        its = wrote.setdefault(params["process"], {"stdout": b"", "stderr": b""})
+        if method == "process.output":
+            its[params["stream"]] += base64.b64decode(params["data"])
+        else:
+            its["ended"] = {"code": params["code"], "signal": params["signal"]}
+        ending.notify_all()
+
+
+def exits(process: str) -> dict:
+    with ending:
+        ending.wait_for(lambda: "ended" in wrote.get(process, {}))
+        its = wrote[process]
+    said = {name: its[name].decode(errors="replace") for name in ("stdout", "stderr")}
+    return {**its["ended"], **said}
 
 
 def tell(message: dict) -> None:
@@ -177,6 +210,40 @@ def starts(message: dict) -> bool:
     return message.get("method") == "turn.start"
 
 
+def filled(said: object, known: dict) -> object:
+    """What a call is made with, each `$name` in it what is known by that name."""
+    if isinstance(said, dict):
+        return {name: filled(one, known) for name, one in said.items()}
+    if isinstance(said, list):
+        return [filled(one, known) for one in said]
+    if isinstance(said, str):
+        for name, one in known.items():
+            said = said.replace(f"${name}", str(one))
+    return said
+
+
+def owned(session_id: str, method: str, params: dict) -> dict:
+    """Has the owner start something for a session, and answers what came of it."""
+    session = sessions[session_id]
+    known = session.setdefault("known", {})
+    runs = {name: one for name, one in (session.get("runs") or {}).items() if one}
+    if method in {"process.start", "process.run", "home.open", "work.read"}:
+        params = {"session_id": session_id, **params}
+    number = f"d{next(numbers)}"
+    asked[number] = queue.Queue()
+    given = filled(params, {**runs, **known})
+    tell({"id": number, "method": method, "params": given})
+    answer = asked[number].get()
+    del asked[number]
+    if why := answer.get("error"):
+        return {"refused": why["data"]["kind"], "why": why["message"]}
+    known |= {
+        name: one for name, one in answer["result"].items() if isinstance(one, str)
+    }
+    session["holder"] = answer["result"].get("holder") or session.get("holder")
+    return answer["result"]
+
+
 def later(session_id: str, turn_id: str, moment: dict) -> None:
     """Puts a moment to the owner once a turn is over, whatever it answers."""
     while (session_id, turn_id) in going:
@@ -222,6 +289,13 @@ def does(session_id: str, turn_id: str, script: str, words: queue.Queue) -> dict
             case {"tool": call}:
                 answer = ask("tool.invoke", **whose, call=call)
                 says("text", json.dumps(answer, sort_keys=True))
+            case {"owner": method, **more}:
+                answer = owned(session_id, method, more.get("params", {}))
+                says("text", json.dumps(answer, sort_keys=True))
+            case {"exits": _}:
+                known = session["known"]
+                ended = exits(known["process"])
+                says("text", json.dumps(ended, sort_keys=True))
             case {"wait": _, **more} | {"deaf": _, **more}:
                 word = words.get()
                 if word is None:
@@ -331,6 +405,8 @@ def described() -> dict:
     profile |= said_besides()
     none = ("models", "accounts", "mirror", "adoption", "tally", "install")
     said = {"profile": profile, "traces": False, "skills": False}
+    if Path(__file__).with_name("lists").exists():
+        said["models"] = {"advisory": []}
     if (counts := Path(__file__).with_name("counts.json")).exists():
         said["counts"] = json.loads(counts.read_text())
     return {**dict.fromkeys(none), **said}
@@ -409,6 +485,18 @@ def own(session: dict) -> Path | None:
     return log(at, session["conversation"])
 
 
+def starts_there(params: dict) -> bool:
+    return (params.get("runs") or {}).get("where") == "there"
+
+
+def runs_at(session: dict, params: dict) -> None:
+    """Notes where its owner starts the CLI of a session."""
+    if (runs := params.get("runs")) is not None:
+        session["runs"] = runs
+        with Path(__file__).with_name("runs.jsonl").open("a") as said:
+            said.write(json.dumps(runs) + "\n")
+
+
 def opened(params: dict) -> None:
     while Path(__file__).with_name("held").exists():
         time.sleep(0.001)
@@ -436,12 +524,16 @@ def opened(params: dict) -> None:
             raise RefusedError("SessionError", why)
     if params["session_id"] in given_up:
         raise RefusedError("Cancelled", "It was closed as it was opened.")
+    if starts_there(params) and Path(__file__).with_name("loopback").exists():
+        raise unsupported(f"{agent['harness']} is reached on this machine alone")
+    runs_at(session, params)
     session |= {"at": params["placement"]["workdir"], "place": place(params)}
     session |= {"sessions": params["sessions"], "carries": (kept or {}).get("id")}
     # A fork is cut from the conversation another carries on, where that has had no turn yet.
     of = sessions.get(params.get("fork_of"), {})
     session["cut_from"] = of.get("carries") or of.get("cut_from")
-    if place(params)[-1] is not None and asked_of(params) == "auto":
+    is_left = place(params)[-1] is not None and asked_of(params) == "auto"
+    if is_left and "runs" not in session:
         session["ran"] = ran()
     sessions[params["session_id"]] = session
 
@@ -462,6 +554,9 @@ def serve(number: object, method: str, params: dict) -> dict:
                 raise unsupported("It cannot be moved there.")
             if at.endswith("/unfenced"):
                 raise unfenced(session["agent"])
+            if starts_there(params) and Path(__file__).with_name("loopback").exists():
+                raise unsupported("It is reached on this machine alone.")
+            runs_at(session, params)
             renamed = place(params) != session["place"]
             session["place"], session["at"] = place(params), at
             session["unnamed"] = renamed
@@ -470,6 +565,13 @@ def serve(number: object, method: str, params: dict) -> dict:
             Path(__file__).with_name("pid").write_text(str(os.getpid()))
             says = Path(__file__).with_name("starts").exists()
             return {"protocol": "1"} | ({"starts": "owner"} if says else {})
+        case "models.list":
+            does = Path(__file__).with_name("lists").read_text()
+            asks = {"account": params["account"], "argv": ["double", does]}
+            wrote = base64.b64decode(ask("process.run", **asks)["out"]).decode()
+            return {"models": [{"name": one, "efforts": []} for one in wrote.split()]}
+        case "mirror.programs":
+            return {"programs": []}
         case "driver.prepare":
             return {}
         case "agent.check":
@@ -477,7 +579,8 @@ def serve(number: object, method: str, params: dict) -> dict:
             if params["agent"]["model"] == "gone":
                 raise RefusedError("HarnessUnrecoverable", "There is no model gone.")
             preset = params["permission"]["preset"]
-            asks = preset == "read-only" and not params["probe"]
+            starts = Path(__file__).with_name("starts").exists()
+            asks = preset == "read-only" and not params["probe"] and not starts
             unheld = "It was not asked." if asks else ""
             refuses = preset == "read-only"
             held = {"holder": "refused" if refuses else "native"}
@@ -519,7 +622,7 @@ def serve(number: object, method: str, params: dict) -> dict:
 def names(session_id: str, conversation: str) -> None:
     """Says what the conversation of a session is called, and keeps it."""
     session = sessions[session_id]
-    holder = {"kind": "none", "limitations": []}
+    holder = session.get("holder") or {"kind": "none", "limitations": []}
     named = {"conversation": conversation, "holder": holder}
     if session.get("ran"):
         named["harness"] = session["ran"]
@@ -650,6 +753,11 @@ def main() -> None:
                         tell({"method": "rpc.cancel", "params": {"id": question}})
                 continue
             number = message["id"]
+            if message["method"] in {"process.output", "process.exited"}:
+                # In the order they come.
+                told(message["method"], params)
+                tell({"id": number, "result": {}})
+                continue
             try:
                 held = host.claims(message["method"], params)
             except RefusedError as why:

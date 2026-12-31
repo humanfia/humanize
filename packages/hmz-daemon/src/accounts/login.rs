@@ -3,13 +3,14 @@
 use std::sync::LazyLock;
 
 use crate::wire::harness::{Profile, Way};
-use crate::wire::pyjson::{Style, dumps, quoted};
+use crate::wire::pyjson::quoted;
 use regex::Regex;
 use serde_json::{Value, json};
 
-use super::profile::{ENV, asks};
+use super::profile::{ENV, asks, linked};
 use super::store::{Saved, Store, Variables, filled};
-use crate::plugins::{python, waited};
+use crate::coganchor::program::find;
+use crate::store::settings::read;
 
 /// What a way still has to be told.
 pub fn missing(way: &Way, given: &Variables) -> Vec<String> {
@@ -66,12 +67,18 @@ pub fn made(cli: &str, name: &str, way: &Way, answers: &Variables) -> Saved {
     }
 }
 
+fn shown(at: &std::path::Path) -> Result<String, String> {
+    let shown = at.to_str().map(str::to_owned);
+    shown.ok_or_else(|| format!("{} is not a path that can be shown", at.display()))
+}
+
 /// The command that signs an account in, and the variables to run it with.
 ///
 /// Every path the CLI would keep its credentials at is answered by one in the account's own
-/// directory. A key the command reads from its standard input is fed to it by a shell, out of a
+/// directory, by this machine's `coganchor`. A key the command reads from its standard input is fed to it by a shell, out of a
 /// variable: a command line is in every user's `ps`. Nothing is written: the directories are made
-/// by [`Store::ready`].
+/// by [`Store::ready`]. Refused where what an account has there is, or is in, a link: the sign-in
+/// would be written where that leads, which may be another account.
 pub fn signing(
     store: &Store,
     one: &Saved,
@@ -85,24 +92,35 @@ pub fn signing(
     let argv = way.argv.iter().flatten();
     let argv: Vec<String> = argv.map(|one| filled(one, &said)).collect();
     let swaps = store.swaps(one, profile)?;
+    if !swaps.is_empty() {
+        let accounts = store.places().data.join("providers");
+        if let Some(at) = linked(profile, &store.at(&one.cli, &one.name)?, Some(&accounts)) {
+            return Err(format!(
+                "{} is or is in a link, and the sign-in would be written where that leads: remove \
+                 it and sign in again",
+                at.display()
+            ));
+        }
+    }
     let argv = if swaps.is_empty() {
         argv
     } else {
-        let map: Vec<_> = swaps
-            .iter()
-            .map(|(named, instead)| json!([named, instead]))
-            .collect();
-        let held = json!({
-            "cog": null, "argv": argv, "cred": {"map": map, "keep": []}, "fence": null,
-            "callbacks": null, "machine": store.places().machine,
-        });
-        let python = waited(|| python(store.places()))?
-            .program
-            .to_string_lossy()
-            .into_owned();
-        let held = dumps(&held, Style::DEFAULT);
-        let runs = ["-EPm", "hmz.coganchor.launch"].map(str::to_owned);
-        [vec![python], runs.into(), vec![held]].concat()
+        let settings = read(&store.places().settings_toml());
+        let mut runs = vec![shown(&find(&settings)?)?];
+        runs.extend(["cog", "--plain"].map(str::to_owned));
+        for (named, instead) in &swaps {
+            let (named, instead) = (shown(named)?, shown(instead)?);
+            if named.contains("=/") {
+                // It would be told from what answers it there.
+                return Err(format!(
+                    "{} cannot be answered by another path",
+                    quoted(&named)
+                ));
+            }
+            runs.extend(["--map".to_owned(), format!("{named}={instead}")]);
+        }
+        runs.push("--".to_owned());
+        [runs, argv].concat()
     };
     let mut env = one.env.clone();
     let Some(fed) = way.stdin.as_deref().filter(|name| !name.is_empty()) else {

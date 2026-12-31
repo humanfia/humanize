@@ -343,6 +343,7 @@ async fn a_conversation_is_opened_as_asked() {
     let skill = crate::seam::agent::Skill {
         name: "look".into(),
         at: "/skills/look".into(),
+        root: "/".into(),
     };
     let opening = Opening {
         skills: vec![skill],
