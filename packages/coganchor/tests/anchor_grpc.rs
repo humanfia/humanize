@@ -274,7 +274,7 @@ async fn drain(replies: &mut Streaming<pb::ExecOut>) -> (Vec<u8>, Vec<u8>, pb::e
         match reply.msg.unwrap() {
             pb::exec_out::Msg::Output(output) if output.stream == 1 => out.extend(output.data),
             pb::exec_out::Msg::Output(output) => err.extend(output.data),
-            pb::exec_out::Msg::Fenced(_) => {}
+            pb::exec_out::Msg::Fenced(_) | pb::exec_out::Msg::Taken(_) => {}
             pb::exec_out::Msg::Exited(exited) => {
                 assert!(replies.message().await.unwrap().is_none());
                 return (out, err, exited.how.unwrap());
@@ -322,6 +322,63 @@ async fn runs_a_command_fed_its_stdin() {
         cwd
     );
     assert_eq!(status, pb::exec_exited::How::ExitCode(3));
+}
+
+/// `ExecTaken`: how many bytes of its standard input the command's pipe took so far.
+#[tokio::test(flavor = "multi_thread")]
+async fn says_how_much_of_its_stdin_the_commands_pipe_took() {
+    use pb::exec_out::Msg;
+    /// More than any pipe holds.
+    const LOTS: usize = 2_097_152;
+
+    let dir = tempfile::tempdir().unwrap();
+    let channel = anchor(dir.path()).await;
+    let script = "while [ ! -e go ]; do sleep .02 </dev/null; done; head -c 1000000 | wc -c; \
+                  exec </dev/null; echo closed; while [ ! -e end ]; do sleep .02; done";
+    let (send, mut replies) = exec(channel, sh(script)).await.unwrap();
+    let feeds = |size: usize| {
+        let data = vec![b'x'; size];
+        ask(
+            &send,
+            pb::exec_in::Msg::Stdin(pb::ExecStdin { data, eof: false }),
+        )
+    };
+    let wait = Duration::from_secs(20);
+    // What the pipe holds is taken, though the program reads none of it.
+    feeds(10).await;
+    let first = tokio::time::timeout(wait, replies.message()).await.unwrap();
+    assert_eq!(
+        first.unwrap().unwrap().msg,
+        Some(Msg::Taken(pb::ExecTaken { count: 10 }))
+    );
+    // What it has no room for is not, until the program reads, or closes its input.
+    feeds(LOTS).await;
+    let deadline = Instant::now() + Duration::from_millis(500);
+    while let Ok(said) = tokio::time::timeout_at(deadline.into(), replies.message()).await {
+        match said.unwrap().unwrap().msg {
+            Some(Msg::Taken(taken)) => assert!(taken.count < LOTS as u64, "{taken:?}"),
+            other => panic!("{other:?}"),
+        }
+    }
+    std::fs::write(dir.path().join("go"), "").unwrap();
+    let (mut count, mut out) = (0, Vec::new());
+    while count < 10 + LOTS as u64 {
+        let said = tokio::time::timeout(wait, replies.message()).await.unwrap();
+        match said.unwrap().unwrap().msg {
+            Some(Msg::Taken(taken)) => {
+                assert!(taken.count > count, "{taken:?} after {count}");
+                count = taken.count;
+            }
+            Some(Msg::Output(said)) => out.extend(said.data),
+            other => panic!("{other:?}"),
+        }
+    }
+    assert_eq!(count, 10 + LOTS as u64);
+    std::fs::write(dir.path().join("end"), "").unwrap();
+    let (rest, _, status) = drain(&mut replies).await;
+    out.extend(rest);
+    assert_eq!(String::from_utf8(out).unwrap().trim(), "1000000\nclosed");
+    assert_eq!(status, pb::exec_exited::How::ExitCode(0));
 }
 
 #[tokio::test(flavor = "multi_thread")]

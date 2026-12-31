@@ -181,6 +181,8 @@ impl Outbox for Notified {
             // What fenced a command is said to a turn's cog alone (`ExecOut.fenced`): no
             // notification of `exec.start` carries it.
             (Kind::Fenced, _) => {}
+            // Nor how much of its input its pipe took (`ExecOut.taken`).
+            (Kind::Taken, _) => {}
             _ => {}
         }
         Ok(())
