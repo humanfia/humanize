@@ -247,6 +247,7 @@ fn run(case: &Value, expected: &Value) -> Value {
         .collect();
     let options = Options {
         under: Some(root.clone()),
+        program: Some(env!("CARGO_BIN_EXE_coganchor").into()),
         ..Options::default()
     };
     let home = match build_with(&spec, &environ, options) {

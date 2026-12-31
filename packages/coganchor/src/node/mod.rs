@@ -11,6 +11,6 @@ mod flow_fence;
 mod flow_report;
 pub mod http;
 pub mod ops;
-mod queue;
+pub(crate) mod queue;
 pub mod relay;
 pub mod wiring;

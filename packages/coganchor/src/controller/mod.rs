@@ -15,6 +15,7 @@
 
 pub mod edges;
 pub mod flows;
+mod homes;
 pub mod link;
 pub mod nodes;
 pub mod proxy;
@@ -37,7 +38,7 @@ use crate::detach;
 use crate::exit;
 
 /// The controller protocol version, a version of SemVer.
-pub const PROTOCOL: &str = "2.6.0";
+pub const PROTOCOL: &str = "2.7.0";
 
 /// What the controller says it is: `coganchor <version>`.
 pub const VERSION: &str = concat!("coganchor ", env!("CARGO_PKG_VERSION"));
@@ -48,6 +49,7 @@ const NOT_ICE: &str = "the first line of standard input is not {\"ice_servers\":
 /// Runs `coganchor controller`.
 pub fn main(args: ControllerArgs) -> i32 {
     crate::log::init(args.log_level.as_deref(), "info");
+    detach::of_no_turn();
     let idle = match Duration::try_from_secs_f64(args.idle) {
         Ok(idle) if !idle.is_zero() => idle,
         _ => {

@@ -17,6 +17,27 @@ use nix::fcntl::{Flock, FlockArg, OFlag};
 /// them.
 pub const TOUCHING: Duration = Duration::from_secs(3600);
 
+/// Starts this program over without the callback variable of a turn, where it was started with
+/// one: what is held apart serves whoever finds it, and is no process of the turn that happened
+/// to start it, all of which go with that. Where that fails, it goes on as it is.
+pub(crate) fn of_no_turn() {
+    use std::os::unix::process::CommandExt as _;
+
+    if std::env::var_os(crate::cog::callbacks::VARIABLE).is_none() {
+        return;
+    }
+    let mut said = std::env::args_os();
+    let name = said.next().unwrap_or_else(|| "coganchor".into());
+    if let Ok(me) = crate::transport::ship::my_path() {
+        let why = std::process::Command::new(me)
+            .arg0(name)
+            .args(said)
+            .env_remove(crate::cog::callbacks::VARIABLE)
+            .exec();
+        tracing::warn!("cannot start over apart from the turn: {why}");
+    }
+}
+
 /// Takes the record's lock, or says who holds it.
 pub(crate) fn locked(record: &Path) -> Result<Flock<File>, String> {
     let path = lock_of(record);

@@ -19,16 +19,15 @@
 //! (a key or a table said twice among it).
 
 use std::collections::HashSet;
-use std::fs;
 use std::io;
 use std::path::Path;
 
 use serde_json::{Map, Value};
 
-use super::{refused, said_field};
+use super::{May, refused, said_field};
 
 /// `_entered(home, said)`: `said` holds `named`, the entry's name, and `entry`, what it holds.
-pub fn entered(home: &Path, said: &Value) -> io::Result<()> {
+pub fn entered(home: &Path, said: &Value, may: &May<'_>) -> io::Result<()> {
     let named = said_field(said, "named")?
         .as_str()
         .ok_or_else(|| refused("grok: `named` is not a string"))?;
@@ -36,7 +35,7 @@ pub fn entered(home: &Path, said: &Value) -> io::Result<()> {
         .as_object()
         .ok_or_else(|| refused("grok: `entry` is not a table"))?;
     let at = home.join("config.toml");
-    let text = match fs::read(&at) {
+    let text = match may.read(&at) {
         Ok(bytes) => String::from_utf8(bytes).map_err(|error| unreadable(&at, &error))?,
         Err(error) if error.kind() == io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error),
@@ -44,7 +43,7 @@ pub fn entered(home: &Path, said: &Value) -> io::Result<()> {
     // Universal newlines, as `read_text` reads a file.
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
     let written = with_entry(&text, named, entry).map_err(|error| unreadable(&at, &error))?;
-    fs::write(&at, written)
+    may.write(&at, written)
 }
 
 /// The refusal `_reading` raises for a file that is not TOML.

@@ -1,7 +1,8 @@
-//! Has a test executable keep to itself: before its `main` it is given a runtime directory and a
-//! temporary directory of its own, so that no test reaches the user's `XDG_RUNTIME_DIR`, where
-//! the machine's controller and shared cog live, or the `hmz-<uid>` that stands in for it in the
-//! shared temporary directory. The library takes this in for its own tests, and so does each of
+//! Has a test executable keep to itself: before its `main` it is given a runtime directory, a
+//! temporary directory and a state directory of its own, so that no test reaches the user's
+//! `XDG_RUNTIME_DIR`, where the machine's controller and shared cog live, the `hmz-<uid>` that
+//! stands in for it in the shared temporary directory, or the user's `XDG_STATE_HOME`, where each
+//! mirror is recorded. The library takes this in for its own tests, and so does each of
 //! `tests/*.rs` (`keeping_alone.rs` checks that); it holds however the executable is started.
 //!
 //! The directory cannot be taken away by the process that runs the tests: that may be killed, may
@@ -101,6 +102,7 @@ fn waits_for_the_tests(directory: &Path) -> io::Result<ExitStatus> {
         .args(args)
         .env(KEPT, directory)
         .envs(["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"].map(|one| (one, directory)))
+        .env("XDG_STATE_HOME", directory.join("state"))
         .spawn()?;
     let pid = tests.id();
     TESTS.store(pid as i32, Ordering::SeqCst);

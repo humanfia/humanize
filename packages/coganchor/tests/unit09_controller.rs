@@ -623,34 +623,43 @@ fn cog_turn(native: bool) {
     started.edges_on_unix();
 }
 
-/// A supervised turn is refused a virtual home beside a fence, before anything is started for
-/// it: the home would be built and written back on this machine outside the fence.
+/// A supervised turn takes a virtual home beside a fence (REQ-COGANCHOR-021). A native one, whose
+/// home is built on the target, is refused what only this machine can give a home, before
+/// anything is started for it.
 #[test]
-fn a_supervised_turn_is_refused_a_home_beside_a_fence() {
+fn a_supervised_turn_takes_a_home_beside_a_fence_and_a_native_one_none_of_its_own() {
     let dir = tempfile::tempdir().unwrap();
     let started = start(dir.path(), "600", "").unwrap();
     let ws = std::fs::canonicalize(dir.path()).unwrap().join("ws");
     std::fs::create_dir(&ws).unwrap();
     let workdir = ws.display().to_string();
-    let home = json!({
-        "variable": "X", "default": ".x", "rewrites": [], "outside": [], "lodges": "",
-        "secures": "", "private": [], "made": [], "kept": [], "skills": [],
-    });
     let mut client = Client::connect(&started.socket);
     client.hello();
-    let refused = client.call(
-        "turns.start",
-        json!({
-            "cog": {"target": format!("local:{workdir}"), "workspace": "/w", "home": home.to_string()},
-            "fence": {"policy": drawn_in(&ws, "write")},
-            "argv": ["true"],
-        }),
-    );
+    let mut asked = |native: bool, own: Value| {
+        let home = json!({
+            "variable": "X", "default": ".x", "rewrites": [], "outside": [], "lodges": "",
+            "secures": "", "private": [], "made": [], "kept": [], "skills": [], "own": own,
+        });
+        client.call(
+            "turns.start",
+            json!({
+                "cog": {
+                    "target": format!("local:{workdir}"), "workspace": "/w", "native": native,
+                    "home": home.to_string(),
+                },
+                "fence": {"policy": drawn_in(&ws, "write")},
+                "argv": ["true"],
+            }),
+        )
+    };
+    let taken = asked(false, json!([["s", ""]]));
+    assert!(taken["result"]["turn"].is_string(), "{taken}");
+    let refused = asked(true, json!([["s", ""]]));
     assert_eq!(refused["error"]["code"], 400, "{refused}");
     assert!(
         refused["error"]["message"]
             .as_str()
-            .is_some_and(|said| said.contains("--home and --fence")),
+            .is_some_and(|said| said.contains("--native")),
         "{refused}"
     );
 }

@@ -98,6 +98,10 @@ fn the_shared_anchors_socket_is_reached_however_long_its_path() {
     stdout.read_line(&mut said).unwrap();
     drop(stdin);
     attached.wait().unwrap();
+    // Before it is ended, which takes the socket away.
+    let socket = kept.join("anchor.sock");
+    assert!(socket.as_os_str().len() > LONGEST);
+    assert!(fs::metadata(socket).unwrap().file_type().is_socket());
     let record: Value =
         serde_json::from_slice(&fs::read(kept.join("anchor.json")).unwrap()).unwrap();
     let pid = nix::unistd::Pid::from_raw(record["pid"].as_i64().unwrap() as i32);
@@ -105,9 +109,6 @@ fn the_shared_anchors_socket_is_reached_however_long_its_path() {
 
     let said: Value = serde_json::from_str(&said).unwrap();
     assert_eq!(said["result"]["role"], "anchor", "{said}");
-    let socket = kept.join("anchor.sock");
-    assert!(socket.as_os_str().len() > LONGEST);
-    assert!(fs::metadata(socket).unwrap().file_type().is_socket());
 }
 
 /// Every argv that a controller of `machine`'s started ssh with, to a target whose sessions the

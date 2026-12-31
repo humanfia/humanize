@@ -126,6 +126,7 @@ impl Daemon {
         capabilities: Option<Vec<String>>,
         host: impl FnOnce() -> Result<Hosted, String>,
     ) -> Result<i32, String> {
+        crate::detach::of_no_turn();
         let record = crate::detach::absolute(&self.record);
         let lock = crate::detach::locked(&record)?;
         let (said, telling) = crate::detach::pipe(false).map_err(|e| e.to_string())?;
@@ -162,6 +163,7 @@ impl Daemon {
                     Err(why) => exit::failed(why),
                 };
                 crate::killing::finish();
+                crate::cog::homes::finish();
                 std::process::exit(status);
             }
         }

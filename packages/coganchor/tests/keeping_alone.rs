@@ -83,6 +83,13 @@ fn an_executable_has_a_directory_of_its_own_of_a_short_path() {
     assert_eq!(is.uid(), nix::unistd::getuid().as_raw());
 }
 
+/// Else each mirror a test makes would be recorded in the user's own state.
+#[test]
+fn an_executable_has_a_state_directory_of_its_own() {
+    let state = std::env::var_os("XDG_STATE_HOME").unwrap_or_default();
+    assert_eq!(Path::new(&state), directory().join("state"));
+}
+
 /// What the tests below run in an executable of its own: says where it is, leaves a program
 /// running, and ends as [`STEP`] says. Nothing where that is not set.
 #[test]

@@ -1475,7 +1475,8 @@ impl Session for LiveSession<'_> {
         self.router.canonical(path)
     }
     fn swap(&self, path: &str) -> Option<(String, bool)> {
-        self.router.answer(path)
+        // One answered with itself is one that nothing answers, whatever else would have.
+        self.router.answer(path).filter(|(to, _)| to != path)
     }
     fn remote(&self, path: &str) -> Option<String> {
         match self.router.place(path) {

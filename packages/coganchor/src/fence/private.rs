@@ -1029,7 +1029,7 @@ impl Fence {
 
 /// What the cog may do outside a fence for the program in it: a path judged where its links
 /// lead, by the fence as [`seen`], and clear of Humanize's stores.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Outside {
     seen: Fence,
     /// Every store, the caller's own among them, as named and where it leads; none where the

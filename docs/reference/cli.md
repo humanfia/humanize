@@ -6396,7 +6396,7 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 
 | Option | Value | What it does |
 | --- | --- | --- |
-| `--plain` | | Runs the program on this machine as it is, with no target or mirror. Takes only `--fence`, `--sandbox`, `--map` and `--redirect`. The controller gives it, never the `cog` object. |
+| `--plain` | | Runs the program on this machine as it is, with no target or mirror. Takes only `--fence`, `--sandbox`, `--map`, `--redirect` and `--home`. The controller gives it, never the `cog` object. |
 | `--target` | `URL` | Where the work lands. Default `local`. |
 | `--harness` | `WHERE` | Where the harness runs: `local`, `same` (the target), or a target URL. The controller runs the turn on that machine's cog. |
 | `--workspace` | `PATH` | The project directory on the target. Default: the turn's directory. |
@@ -6416,7 +6416,7 @@ Beside these, the daemon, its hosts and a flow's runtime start `coganchor contro
 | `--project` | `NAME=DIR` | A project directory to keep for the CLI. Each regular file in it is carried to the target through no link; a link in it is not carried, and a file over 1 MiB fails the turn. A refreshed sign-in is written back only where it is no larger than 1 MiB. Repeatable. |
 | `--bring` | `NAME/PATH=DIR` | A file to retrieve from the target, unpacked beneath `DIR` (made where missing), each member reached from `DIR` through no link: a member whose way passes through a link is refused, and what was at a member's name stays as it was where the member cannot be made. Repeatable. |
 | `--tell` | `DIR` | Where to tell the target's CLI its state is kept. |
-| `--home` | `JSON` | The CLI's virtual home. Under `--native`, the files of its skills are carried as those of `--project` are, whatever their size; a relative skill path is taken from the turn's directory. |
+| `--home` | `JSON` | The CLI's virtual home, as `coganchor(1)` says its keys. It is built and written back by what the turn's `--fence` lets the program reach, and that fence lets the program read and write it. Its `at` names a directory the controller's `homes.open` answered, whose home several turns have one after another. Under `--native`, it takes no `at`, `own`, `copies`, `scoped` or `files`, and the files of its skills are carried as those of `--project` are, whatever their size; a relative skill path is taken from the turn's directory. |
 | `--installs` | `LINE` | The shell command to install CLI dependencies on the target. |
 | `--fence` | `JSON` | The fence policy applied to the agent. |
 | `--sandbox` | `auto`, `landlock` or `bwrap` | Under `--plain`, the Linux sandbox backend. The controller gives it, never the `cog` object. |

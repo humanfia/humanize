@@ -37,6 +37,7 @@ pub mod node;
 pub mod pb {
     tonic::include_proto!("coganchor.v1");
 }
+mod processes;
 pub mod proto;
 #[cfg(target_os = "linux")]
 pub mod sys;
