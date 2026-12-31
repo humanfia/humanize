@@ -8,6 +8,7 @@ mod idle;
 mod log;
 mod release;
 pub mod signals;
+pub mod systemd;
 pub mod telemetry;
 #[cfg(target_vendor = "apple")]
 mod unreaped;

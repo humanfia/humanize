@@ -1104,3 +1104,17 @@ def test_reading_a_run_line_loads_neither_the_interface_nor_the_daemon() -> None
     assert not {one for one in loaded if _covers("hmz.cli._internal.migration", one)}, (
         loaded
     )
+
+
+def test_what_every_test_shares_knows_coganchor_as_a_program_alone() -> None:
+    """`tests/support` outlives `hmz.coganchor`; what needs that is beside its own tests."""
+    support = Path(__file__).resolve().parents[1] / "support"
+    held = {
+        source.relative_to(support).as_posix(): name
+        for source in support.rglob("*.py")
+        for node in ast.walk(ast.parse(source.read_text()))
+        if isinstance(node, (ast.Import, ast.ImportFrom))
+        for name in _named(node, "tests.support")
+        if _covers("hmz.coganchor", name)
+    }
+    assert not held

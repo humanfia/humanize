@@ -14,7 +14,7 @@ const {
   TROUBLESHOOTING_URL,
   explainDaemonFailure,
   formatDaemonDiagnostics,
-} = await import('../src/hmz/web/static/rpc/diagnostics.js')
+} = await import('../src/hmz/web/static/diagnostics.js')
 
 await languages()
 

@@ -2,7 +2,7 @@ import './files.mjs'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { Dropped, encode, ERRORS, Lines, LONGEST, Peer, RpcError } from '../src/hmz/web/static/rpc/index.js'
+import { Dropped, encode, ERRORS, Lines, LONGEST, Peer, RpcError } from '../src/hmz/web/static/hmz-sdk/index.js'
 import { duplex, sleep, until } from './helpers.mjs'
 
 /** Two peers joined end to end, each answering `add` and telling its notifications. */

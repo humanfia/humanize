@@ -41,6 +41,7 @@ use rewinding::Hold;
 pub use rewinding::Rewinding;
 pub use sockets::whose;
 use starting::Owed;
+pub(crate) use starting::myself;
 pub use starting::{exists, holding, recorded, running};
 pub use subscription::Subscription;
 

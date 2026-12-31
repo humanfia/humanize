@@ -1,3 +1,5 @@
 # What vendor/ builds: committed so the page needs no build, and held by CI to be what the
-# lockfile builds. Generated, so reviews and language stats pass over it.
+# lockfile builds, and hmz-sdk/ to be packages/hmz-sdk-javascript/src. Generated, so reviews and
+# language stats pass over them.
 src/hmz/web/static/vendor/** linguist-generated=true
+src/hmz/web/static/hmz-sdk/** linguist-generated=true

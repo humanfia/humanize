@@ -10,6 +10,7 @@ pub mod catalog;
 pub mod catalogue;
 pub mod chat;
 pub mod coganchor;
+pub mod commands;
 pub mod desk;
 pub mod envs;
 pub mod epic;

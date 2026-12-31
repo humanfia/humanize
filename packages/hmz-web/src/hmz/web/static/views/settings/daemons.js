@@ -10,13 +10,13 @@
 import { call, daemon, daemons, forget, hello, kindOf, known, onState, providers, reconnect, stateOf } from '../../api.js'
 import { onto } from '../../app.js'
 import { confirming } from '../../confirm.js'
+import { explainDaemonFailure, formatDaemonDiagnostics } from '../../diagnostics.js'
 import { acting, ago, copier, fill, h, icon, iconButton, problem, when } from '../../dom.js'
+import { routeKind, trusted } from '../../hmz-sdk/index.js'
 import { pieces, t } from '../../i18n.js'
 import { modal } from '../../layers.js'
 import { logs } from '../../logged.js'
 import { pathPicker } from '../../paths.js'
-import { explainDaemonFailure, formatDaemonDiagnostics } from '../../rpc/diagnostics.js'
-import { routeKind, trusted } from '../../rpc/routes.js'
 
 /** How far reaching each state has got, by a glyph, so nothing is said by colour alone. */
 const STATES = {

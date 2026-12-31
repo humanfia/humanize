@@ -36,7 +36,7 @@ directory. The directory decides when a test runs; there is no marker to write.
   `HMZ_TESTS_ALONE` set to anything it starts none, and the tests run in your own directories.
 - JavaScript tests live in `packages/hmz-web/tests/` (`node --test 'packages/hmz-web/tests/*.test.mjs'`)
   and `packages/hmz-sdk-javascript/tests/` (`node --test 'packages/hmz-sdk-javascript/tests/*.test.mjs'`).
-- Shared Python test infrastructure (`suite.py`, `daemons.py`, `homes.py`, `standing.py`,
+- Shared Python test infrastructure (`suite.py`, `daemons.py`, `homes.py`, `cogs.py`, `standing.py`,
   `held.py`, `unit.py`, `integration.py`, `flows/`, doubles) lives in `tests/support/`.
 - What the tests of one package alone use lives in that package: beside the tests that import it,
   or in `packages/<pkg>/tests/support/` where both its unit and its integration tests do, as in

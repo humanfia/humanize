@@ -1,12 +1,10 @@
-// How the page asks a daemon anything: one RPC client per daemon (rpc/index.js), Local's and each
+// How the page asks a daemon anything: one RPC client per daemon (hmz-sdk/index.js), Local's and each
 // remote daemon's kept in this browser's IndexedDB, a wrapper
 // that turns a refusal into the sentence the daemon gave, and one store for what is read again
 // and again, shared by every view of it. Everything is asked of the daemon the address names --
 // `#/@<name>/…`, Local where it names none -- unless the call names another.
 
-import { bridge, connect, ERRORS, local, registry, RpcError, tauri } from './rpc/index.js'
-import { fromBase64, toBase64 } from './rpc/pipe.js'
-import { routeKind } from './rpc/routes.js'
+import { bridge, connect, ERRORS, fromBase64, local, registry, routeKind, RpcError, tauri, toBase64 } from './hmz-sdk/index.js'
 import { t } from './i18n.js'
 
 /** Where the page is shown: the desktop application's web view, or a browser. */
@@ -121,7 +119,7 @@ const installs = new Map()
  * The client of a daemon, by name: reached in the background from the first time it is asked for.
  *
  * @param {string} [name]
- * @returns {Promise<import('./rpc/client.js').Client>}
+ * @returns {Promise<import('./hmz-sdk/client.js').Client>}
  */
 export async function client(name = daemon()) {
   if (clients.has(name)) return clients.get(name)

@@ -104,6 +104,7 @@ HOST = re.compile(r"https?://(?:[^@/\s\"'`]+@)?([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)
 #: The hosts the code spells that no hmz process connects to, and why.
 NOT_CONNECTED = {
     "www.w3.org": "the SVG namespace of the page's drawings, an identifier and not a destination",
+    "www.apple.com": "the name of the document type of a property list, and not fetched",
     "json-schema.org": "the name of the dialect a tool's schema in a test is of, and not fetched",
     "example.com": "an example in the text the interfaces show",
     "llm.example.org": "an example in the help of `hmz account add`",
