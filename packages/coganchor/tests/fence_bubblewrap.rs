@@ -107,6 +107,35 @@ fn bwrap_starts_from_the_root_with_no_environment_and_its_program_as_before() {
     assert_eq!(said["env"]["PWD"], json!(work));
 }
 
+/// The program's standard input is the program's alone: whoever writes to it hears once the program
+/// closed it, though it runs on, and the wrapper, `bwrap` and the relay with it.
+#[test]
+fn the_input_of_a_program_under_bwrap_is_its_alone() {
+    if !bubblewrapped(false) {
+        return;
+    }
+    let machine = Machine::new();
+    let work = machine.directory("work");
+    let fence = raw(&["/"], &[]).to_string();
+    let script = "read -r line; echo \"$line\"; exec </dev/null; echo closed; exec sleep 60";
+    let mut held = under(&machine, &fence, &work, &["/bin/sh", "-c", script])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = held.stdin.take().unwrap();
+    let mut said = BufReader::new(held.stdout.take().unwrap()).lines();
+    input.write_all(b"typed\n").unwrap();
+    assert_eq!(said.next().unwrap().unwrap(), "typed");
+    assert_eq!(said.next().unwrap().unwrap(), "closed");
+
+    let refused = input.write_all(b"more\n").unwrap_err();
+
+    assert_eq!(refused.kind(), std::io::ErrorKind::BrokenPipe);
+    held.kill().unwrap();
+    held.wait().unwrap();
+}
+
 /// What the program inside tries, and says it could: each path it reads and writes, and a tunnel
 /// through the proxy it was handed to a host the fence does not name.
 const TRIES: &str = r#"

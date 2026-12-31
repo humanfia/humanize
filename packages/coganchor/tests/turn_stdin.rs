@@ -56,6 +56,23 @@ fn work(machine: &Machine) -> PathBuf {
     work
 }
 
+/// Whether bubblewrap puts up a fence here: it does where `HMZ_BUBBLEWRAP_REQUIRED` is set.
+fn bubblewrapped() -> bool {
+    let said = std::process::Command::new(env!("CARGO_BIN_EXE_coganchor"))
+        .args(["internal", "able", "--sandbox=bwrap"])
+        .output();
+    let said: Value = serde_json::from_slice(&said.unwrap().stdout).unwrap();
+    let holds = cfg!(target_os = "linux") && said["fs"] == true;
+    if !holds {
+        assert!(
+            std::env::var_os("HMZ_BUBBLEWRAP_REQUIRED").is_none(),
+            "{said}"
+        );
+        eprintln!("skipped: bubblewrap puts up no fence here");
+    }
+    holds
+}
+
 /// `way`, with the program run on a target.
 fn native(machine: &Machine, mut way: Value) -> Value {
     let there = machine.root.join("target");
@@ -86,16 +103,23 @@ fn ways(machine: &Machine) -> Vec<(&'static str, Value)> {
         ("native", native(machine, json!({}))),
     ];
     if fences() {
-        let fence = json!({"fence": machine.fence(&[&work(machine)], &[])});
-        ways.push(("fenced", fence));
+        let mut fence = json!({"fence": machine.fence(&[&work(machine)], &[])});
+        ways.push(("fenced", fence.clone()));
         // One on a target is drawn there again, from its rules.
         let at = work(machine).to_str().unwrap().to_owned();
         let rules =
             [("/", "read"), (&at, "write")].map(|(at, how)| (at.to_owned(), how.to_owned()));
-        let fence = Fence::of(&rules, true, &at, &at, "", &[], &[], &[]).unwrap();
-        let policy: Value = serde_json::from_str(&fence.dumps()).unwrap();
-        let fence = json!({"fence": {"policy": policy}});
-        ways.push(("native, fenced", native(machine, fence)));
+        let ruled = Fence::of(&rules, true, &at, &at, "", &[], &[], &[]).unwrap();
+        let policy: Value = serde_json::from_str(&ruled.dumps()).unwrap();
+        let mut drawn = json!({"fence": {"policy": policy}});
+        ways.push(("native, fenced", native(machine, drawn.clone())));
+        if bubblewrapped() {
+            for one in [&mut fence, &mut drawn] {
+                one["fence"]["sandbox"] = json!("bwrap");
+            }
+            ways.push(("bubblewrapped", fence));
+            ways.push(("native, bubblewrapped", native(machine, drawn)));
+        }
     }
     ways
 }
@@ -232,6 +256,9 @@ fn input_a_program_closed_is_answered() {
             until(&read)
         );
         let turn = client.turn(&machine, &script, way);
+        if which == "bubblewrapped" {
+            assert_eq!(turn["backend"], "bwrap", "{turn}");
+        }
         client.wrote(&turn["sub"], "up\n");
         let waiting = types(&mut client, &turn, &"x".repeat(LOTS), false);
         assert!(!answers(&mut client, waiting, A_WHILE), "{which}");
