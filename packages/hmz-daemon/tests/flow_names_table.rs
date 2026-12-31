@@ -315,15 +315,6 @@ fn an_agent_is_kept_with_its_whole_model() {
 }
 
 #[test]
-fn kept_environments_are_respelled_alike() {
-    let saved =
-        |driver: &str, name: &str| [("ssh", "gpu"), ("docker", "local")].contains(&(driver, name));
-    holds("respelled", |row| {
-        vec![json!(given::respelled(row[0].as_str().unwrap(), &saved))]
-    });
-}
-
-#[test]
 fn budgets_are_kept_alike() {
     holds("budgets", |row| {
         vec![json!(setups::budget(row[0].as_object().unwrap()))]

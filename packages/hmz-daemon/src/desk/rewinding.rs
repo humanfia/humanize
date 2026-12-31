@@ -5,9 +5,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::{Desk, Env, Tells, no};
+use super::{Desk, Env, KILLING, PATIENCE, Tells, no, scripted};
 use crate::seam::Failure;
-use crate::seam::env::Placement;
+use crate::seam::env::{EnvDriver, Placement};
 
 const WITHIN: &str = concat!(
     include_str!("../envs/partial.sh"),
@@ -43,7 +43,10 @@ impl Machine {
 
 /// A session whose turn is open.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Working {
+pub struct Working {
+    /// The epic or chat it is of, as a person reads it. "" from a runner of an earlier release.
+    #[serde(default)]
+    pub of: String,
     pub role: String,
     pub workdir: String,
 }
@@ -90,33 +93,41 @@ impl Desk {
     }
 }
 
+/// Whose turn is open in what a rewind of an environment puts back, of those on its machine.
+pub(crate) async fn worked_by<'a>(
+    driver: &dyn EnvDriver,
+    working: &'a [Working],
+) -> Result<Option<&'a Working>, Failure> {
+    let own = driver.placement().wire.workdir;
+    let here = working.iter().find(|one| one.workdir == own);
+    if here.is_some() || working.is_empty() {
+        return Ok(here);
+    }
+    let dirs = working.iter().map(|one| one.workdir.as_str());
+    let args: Vec<&str> = ["."].into_iter().chain(dirs).collect();
+    let ran = driver.exec(scripted(WITHIN, &args), Some(PATIENCE), &[]);
+    let ran = ran.await?;
+    let said: Vec<&str> = ran.stdout.lines().collect();
+    if ran.status != 0 || said.len() != working.len() {
+        let why = format!(
+            "whether {} is working here cannot be told, so nothing is rewound: {}",
+            working[0].role,
+            ran.stderr.trim()
+        );
+        return Err(no(why));
+    }
+    let mut each = working.iter().zip(said);
+    Ok(each.find(|one| one.1 != "0").map(|one| one.0))
+}
+
 impl Env {
-    /// Whose turn is open in what a rewind here puts back, of those on its machine.
+    /// The role whose turn is open in what a rewind here puts back, of those on its machine.
     pub(super) async fn worked_by<'a>(
         &self,
         working: &'a [Working],
     ) -> Result<Option<&'a str>, Failure> {
-        let own = self.driver.placement().wire.workdir;
-        let mut here = working.iter().find(|one| one.workdir == own);
-        if here.is_none() && !working.is_empty() {
-            let dirs = working.iter().map(|one| one.workdir.as_str());
-            let args: Vec<&str> = ["."].into_iter().chain(dirs).collect();
-            let ran = self.runs(WITHIN, &args).await?;
-            let said: Vec<&str> = ran.stdout.lines().collect();
-            if ran.status != 0 || said.len() != working.len() {
-                let why = format!(
-                    "whether {} is working here cannot be told, so nothing is rewound: {}",
-                    working[0].role,
-                    ran.stderr.trim()
-                );
-                return Err(no(why));
-            }
-            here = working
-                .iter()
-                .zip(said)
-                .find(|one| one.1 != "0")
-                .map(|one| one.0);
-        }
+        let here = worked_by(&*self.driver, working);
+        let here = self.on(here, PATIENCE + KILLING).await?;
         Ok(here.map(|one| one.role.as_str()))
     }
 }

@@ -34,7 +34,8 @@ BUILTINS = ("apple-container", "docker", "local", "slurm", "ssh", "swarm")
 #: Goes before the `docker` of :func:`doubles.fakes`, whose containers it lists: `ps`, and
 #: `inspect` of several. While a test holds the daemon, `run --detach` makes no container and
 #: `rm` removes none. Where a test has its GPUs stuck, a `run` of `nvidia-smi` is a container
-#: there from a moment after it is asked for until it is removed.
+#: there from a moment after it is asked for until it is removed; and where it has GPUs that
+#: answer, one that says each it is given.
 DAEMON = """#!{python}
 import json, os, pathlib, sys, time
 kept = pathlib.Path(os.environ["FAKE_CONTAINERS"])
@@ -77,6 +78,13 @@ if stuck and args[0] == "run" and "nvidia-smi" in args:
     while at.exists():
         time.sleep(0.01)
     sys.exit(137)
+answering = pathlib.Path(os.environ["FAKE_HELD"] + ".gpus")
+if answering.exists() and args[0] == "run" and "nvidia-smi" in args:
+    given = [one for one in args if one.startswith("nvidia.com/gpu=")]
+    for index, uuid in json.loads(answering.read_text()).items():
+        if not given or f"nvidia.com/gpu={{index}}" in given:
+            print(f"{{index[-1]}}, {{uuid}}")
+    sys.exit(0)
 if args[:2] == ["run", "--detach"] or args[0] == "rm":
     with open(os.environ["FAKE_HELD"] + ".seen", "a") as seen:
         print(args[0], file=seen)
@@ -234,14 +242,21 @@ class Daemon:
     def names(self) -> list[str]:
         return self.fakes.containers()
 
-    def lists_gpus(self, many: int) -> None:
-        """Has it list GPUs by name, whose every `nvidia-smi` never ends."""
-        listed = [
-            {"Source": "cdi", "ID": f"nvidia.com/gpu={one}"} for one in range(many)
-        ]
+    def lists_gpus(self, *names: str, stuck: bool = True) -> None:
+        """Has it list GPUs by name, whose every `nvidia-smi` never ends where `stuck`."""
+        listed = [{"Source": "cdi", "ID": f"nvidia.com/gpu={one}"} for one in names]
         said = {"ServerVersion": "27.0", "NCPU": 8, "MemTotal": 16 << 30}
         self.fakes.answer("info", json.dumps({**said, "DiscoveredDevices": listed}))
-        Path(f"{self.hold}.stuck").touch()
+        if stuck:
+            Path(f"{self.hold}.stuck").touch()
+
+    def answers_gpus(self, gpus: dict[str, str]) -> None:
+        """Has its `nvidia-smi` say these GPUs, each by its name; or fail, with none."""
+        answering = Path(f"{self.hold}.gpus")
+        if gpus:
+            answering.write_text(json.dumps(gpus))
+        else:
+            answering.unlink()
 
     def labels(self, name: str) -> dict[str, str]:
         said = json.loads((self.fakes.kept / f"{name}.json").read_text())
@@ -499,6 +514,59 @@ def test_the_last_gpu_goes_to_one_of_two_runs(
     assert daemon.names() == []
 
 
+@pytest.mark.parametrize(
+    ("listed", "gpus", "given"),
+    [
+        ([], ["0"], "GPU-a"),
+        (["0"], ["GPU-a"], "0"),
+        (["0", "1"], ["1", "GPU-b"], "1"),
+        (["gpu0"], ["GPU-a"], "gpu0"),
+    ],
+    ids=["by index", "by uuid", "by both", "by uuid of a name"],
+)
+def test_a_gpu_held_under_another_name_is_not_given_again_when_none_answers(
+    tmp_path: Path,
+    daemon: Daemon,
+    starts: Starts,
+    living: int,
+    listed: list[str],
+    gpus: list[str],
+    given: str,
+) -> None:
+    """Which GPU a container holds is not known then, so none it may be is free."""
+    daemon.lists_gpus(*listed, stuck=False)
+    daemon.answers_gpus({one: f"GPU-{'ab'[int(one[-1])]}" for one in listed or ["0"]})
+    machine = {"name": "m", "gpus": gpus}
+    first, second = starts("docker"), starts("docker", pid=living)
+    asked = request("one", workdir=_work(tmp_path), gpu_count=1)
+    first.call("env.open", config=machine, request=asked)
+    (name,) = daemon.names()
+    assert daemon.labels(name)["humanize.gpus"] == given
+
+    daemon.answers_gpus({})
+    asked = request("two", workdir=_work(tmp_path), gpu_count=1)
+    refused = second.asks("env.open", config=machine, request=asked).refusal()
+    assert (refused.code, refused.kind) == (409, "ResourceUnmet")
+    assert f"GPU {given} held by {name}" in refused.message
+    assert daemon.names() == [name]
+
+
+def test_a_gpu_nobody_holds_is_given_though_none_answers(
+    tmp_path: Path, daemon: Daemon, starts: Starts, living: int
+) -> None:
+    """As every GPU that is told apart from those held by its own name."""
+    daemon.lists_gpus("0", "1", stuck=False)
+    daemon.answers_gpus({"0": "GPU-a", "1": "GPU-b"})
+    held: list[str] = []
+    for at, pid in enumerate((os.getpid(), living)):
+        asked = request(f"run-{at}", workdir=_work(tmp_path), gpu_count=1)
+        starts("docker", pid=pid).call("env.open", config={"name": "m"}, request=asked)
+        held = [daemon.labels(one)["humanize.gpus"] for one in daemon.names()]
+        if at == 0:
+            daemon.answers_gpus({})
+    assert sorted(held) == ["0", "1"]
+
+
 @pytest.mark.parametrize("ends", ["cancel", "end of input"])
 def test_a_container_given_up_as_it_starts_is_taken_down(
     tmp_path: Path, daemon: Daemon, starts: Starts, ends: str
@@ -625,7 +693,7 @@ def test_a_check_given_up_leaves_no_container_on_a_gpu(
     daemon: Daemon, starts: Starts, ends: str
 ) -> None:
     """REQ-ENVDRV-012."""
-    daemon.lists_gpus(2)
+    daemon.lists_gpus("0", "1")
     with starts("docker") as owner:
         checking = owner.asks("env.check", config={"name": "m"})
         until(lambda: len(daemon.names()) == 2)
@@ -681,7 +749,7 @@ def test_an_open_given_up_as_it_asks_after_gpus_leaves_no_container(
     tmp_path: Path, daemon: Daemon, starts: Starts, ends: str
 ) -> None:
     """REQ-ENVDRV-012, REQ-ENVDRV-020."""
-    daemon.lists_gpus(2)
+    daemon.lists_gpus("0", "1")
     asked = request(workdir=_work(tmp_path), gpu_count=1)
     with starts("docker") as owner:
         opening = owner.asks("env.open", config={"name": "m"}, request=asked)
@@ -702,7 +770,7 @@ def test_what_asks_after_gpus_is_swept_once_its_owner_is_gone(
     tmp_path: Path, daemon: Daemon, starts: Starts, dead: int, method: str
 ) -> None:
     """REQ-ENVDRV-014, REQ-ENVDRV-015."""
-    daemon.lists_gpus(2)
+    daemon.lists_gpus("0", "1")
     machine = {"name": "m"}
     asked = {"request": request(workdir=_work(tmp_path), gpu_count=1)}
     first = starts("docker", pid=dead)
@@ -723,7 +791,7 @@ def test_what_asks_after_gpus_is_no_container_of_the_machines(
     tmp_path: Path, daemon: Daemon, starts: Starts, living: int
 ) -> None:
     """REQ-ENVDRV-016."""
-    daemon.lists_gpus(1)
+    daemon.lists_gpus("0")
     machine = {"name": "m", "max_containers": 1}
     asking = starts("docker", pid=living)
     asking.asks("env.check", config=machine)

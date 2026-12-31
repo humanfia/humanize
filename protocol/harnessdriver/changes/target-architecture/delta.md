@@ -23,52 +23,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ### `protocol/harnessdriver/sdk/hmz/harnessdrivers/engine.pyi`
 
-- Docstring, "Starting a CLI" (unit 20)
-
-  ```diff
-  -   `supervises` (whether a turn can be supervised on this machine at all).
-  +   `supervises` (whether a turn can be supervised on this machine at all). Of a driver that says
-  +   `starts` in its answer to driver.hello, `popen` (one held open, a `Process`), `run` (one run
-  +   to its end) and `signalled` have the owner start or signal it (process.start, process.run and
-  +   process.signal of protocol/harnessdriver/openrpc.json), and never this process; `Runs` is
-  +   where and how it runs, as session.open says it; and `relayed` the command a library that
-  +   starts its CLI itself is given in place of the CLI, which has the owner start it.
-  ```
-
-- Docstring, "Asking a CLI what it runs" (unit 20)
-
-  ```diff
-  -   closed with every property required, as a strict structured output takes it).
-  +   closed with every property required, as a strict structured output takes it); and `Model` (one
-  +   model at the rungs it takes) and `Way` (one way an account is made).
-  ```
-
-- Docstring, "Its home and the machine it works on" (unit 20)
-
-  ```diff
-  -   fence holds nothing on any machine it is drawn on, rather than on this one alone.
-  +   fence holds nothing on any machine it is drawn on, rather than on this one alone. Of a driver
-  +   that says `starts`:
-  +   `Edits`, what a driver asks of the home its CLI is started in (home.open and home.write of
-  +   protocol/harnessdriver/openrpc.json: `reads`, `rewrites`, `without`, `scoped`, `bare`,
-  +   `files`, `own`, `copies`, `makes`); `Permit`, what the session is held to, asked by
-  +   `reads(path)`, `writes(path)`, `online` and `fenced`; and `work_file` (one file of the
-  +   machine of the work, or None where nothing is there).
-  ```
-
-- `__all__`, add, each in its place in the order of the list (unit 20)
-
-  ```diff
-  + "Edits",
-  + "Model",
-  + "Permit",
-  + "Process",
-  + "Runs",
-  + "Way",
-  + "relayed",
-  + "work_file",
-  ```
-
 - Docstring, "Settings" (unit 29)
 
   ```diff
@@ -158,36 +112,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ### `protocol/harnessdriver/sdk/hmz/harnessdrivers/__init__.pyi`
 
-- The comment of `_Model` (unit 20)
-
-  ```diff
-  - #: `hmz.model.accounts.Model`: one model
-  + #: `hmz.harnessdrivers.engine.Model`: one model
-  ```
-
-- The comment of `_Provider` (unit 20)
-
-  ```diff
-  - #: `hmz.model.accounts.Provider`: one account of a CLI's.
-  + #: The account asked about: its name, way, variables, arguments and directory.
-  ```
-
-- `Listing`, `read` (unit 20)
-
-  ```diff
-  - :class:`~hmz.model.accounts.Model`
-  + :class:`~hmz.harnessdrivers.engine.Model`
-  ```
-
-- `Adoption`, `stored` (unit 20)
-
-  ```diff
-  - into
-  -         :class:`hmz.runtime.doing.adopting.Found`; None
-  + into
-  +         one record per session, of its id, directory, title and time; None
-  ```
-
 - `_AgentConfig` and `_Fence` (unit 29)
 
   ```diff
@@ -216,22 +140,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
   ```
 
 ### `protocol/harnessdriver/sdk/hmz/harnessdrivers/profile.pyi`
-
-- Module docstring (unit 20)
-
-  ```diff
-  - the rest each
-  - field states (`hmz/src/hmz/harnessdrivers/profile.py` documents every field). `Sign`,
-  + the rest each
-  + field states. `Sign`,
-  ```
-
-- Module docstring (unit 20)
-
-  ```diff
-  - is `hmz.model.accounts.Way`, one way
-  + is `hmz.harnessdrivers.engine.Way`, one way
-  ```
 
 - `Launcher` (unit 29)
 
@@ -265,44 +173,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 ## Outbound Effects Diff
 
 ### `protocol/harnessdriver/effects.yaml`
-
-- The comment at the head of the file (unit 20)
-
-  ```diff
-  - {rpc:sessions} the directory a
-  - # run keeps its sessions in, {rpc:account}
-  + {rpc:sessions} the directory a
-  + # run keeps its sessions in, {rpc:given} the directory runs.given names, {rpc:home} the path
-  + # home.open answers, {rpc:account}
-  ```
-
-- `filesystem.read`, insert after `{rpc:skill}/**` (unit 20)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  + - "{rpc:home}/**"  # used by hmz's built-in claude, codex and mcode drivers: what the CLI wrote in the home it was started in
-  ```
-
-- `filesystem.write`, insert after `{rpc:sessions}/**` (unit 20)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  + - "{rpc:given}/**"  # used by hmz's built-in agy, devin, dsh and pi drivers: what each writes for its CLI to load
-  ```
-
-- `filesystem.create`, insert after `{rpc:sessions}/**` (unit 20)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  + - "{rpc:given}/**"  # the same
-  ```
-
-- `filesystem.delete`, insert after `{rpc:sessions}/**` (unit 20)
-  <!-- beyond the plan; approved with pull request 1827 -->
-
-  ```diff
-  + - "{rpc:given}/**"  # the same, a file written again
-  ```
 
 - `subprocess.exec`, in the comment of `{python}`: replace `` ; and `-m pip install --no-cache-dir --target` `` by `` ; its relay, which the SDK starts in place of the runtime and which has the owner start it; and `-m pip install --no-cache-dir --target` `` (unit 28)
   <!-- beyond the plan; approved with pull request 1827 -->
@@ -564,19 +434,6 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ## ADDED Requirements
 
-### Requirement: REQ-HRNDRV-045 CLIs started by the owner (unit 20)
-
-WHERE its answer to `driver.hello` has `starts` `owner`, the harness driver SHALL start every program of its harness through `process.start` or `process.run`.
-
-#### Scenario: A turn
-- **GIVEN** a driver that said `starts` `owner` and an open session
-- **WHEN** the owner sends `turn.start`
-- **THEN** the CLI is started by a `process.start` of the driver, and no CLI is a child of the driver process
-
-#### Scenario: Asking for models
-- **WHEN** the owner sends `models.list` to a driver that said `starts` `owner` and has to ask its CLI
-- **THEN** the CLI is run by a `process.run` with no `session_id`
-
 ### Requirement: REQ-HRNDRV-046 No driver at the controller (unit 29)
 
 The harness drivers of Humanize's own SHALL NOT connect to coganchor or start it.
@@ -585,15 +442,6 @@ The harness drivers of Humanize's own SHALL NOT connect to coganchor or start it
 - **GIVEN** a machine with no coganchor program and no controller running
 - **WHEN** a harness driver of Humanize's own answers `driver.hello`, `driver.info` and `session.open`
 - **THEN** no connection to a controller is tried and none is started
-
-### Requirement: REQ-HRNDRV-061 No silence while the owner is asked (unit 20)
-
-WHILE `process.look` answers `waiting` above 0, the harness driver SHALL count none of that time toward the silence after which it takes its CLI for stuck.
-
-#### Scenario: A slow tool
-- **GIVEN** a harness whose `silence` is 5 seconds
-- **WHEN** a tool of the flow takes 8 seconds over MCP
-- **THEN** the turn goes on
 
 ## REMOVED Invariants
 

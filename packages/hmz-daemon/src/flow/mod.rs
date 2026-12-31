@@ -28,6 +28,7 @@ mod provisioning;
 mod ready;
 mod remote;
 mod resolving;
+mod rewinding;
 mod roles;
 mod rpc;
 mod running;

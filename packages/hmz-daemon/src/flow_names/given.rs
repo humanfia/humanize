@@ -477,35 +477,6 @@ pub fn fallbacks(known: &dyn Known, spec: &EnvSpec) -> Vec<EnvSpec> {
     onward.collect()
 }
 
-/// An `-e` kept from before an `@` was a saved machine's alone, as one is spelled now.
-pub fn respelled(spec: &str, saved: &dyn Fn(&str, &str) -> bool) -> String {
-    const EARLIER: [&str; 5] = ["ssh", "docker", "swarm", "apple-container", "slurm"];
-    let said = stripped(spec);
-    let Some(cut) = said
-        .find(['@', '/'])
-        .filter(|at| said[*at..].starts_with('@'))
-    else {
-        return spec.to_owned();
-    };
-    let driver = stripped(&said[..cut]);
-    let rest = &said[cut + 1..];
-    let (provider, at) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-    let provider = stripped(provider);
-    if driver == HERE && provider.is_empty() && !at.is_empty() {
-        return format!("{driver}{at}");
-    }
-    let is_kept = !EARLIER.contains(&driver)
-        || provider.is_empty()
-        || provider.starts_with('[')
-        || is_machine(provider) && saved(driver, provider);
-    match (driver, provider) {
-        _ if is_kept => spec.to_owned(),
-        ("ssh", _) => format!("{driver}@[{provider}]{at}"),
-        (_, HERE) => format!("{driver}{at}"),
-        _ => spec.to_owned(),
-    }
-}
-
 /// A path without its empty parts and its `.`s, as Python's `PurePosixPath` has one.
 fn pure(path: &str) -> String {
     let root = match path.len() - path.trim_start_matches('/').len() {

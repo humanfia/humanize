@@ -131,10 +131,17 @@ def raised(error: BaseException, harness: str) -> Fault:
 
     from hmz.coganchor.agents import Failed, Stopped, Unfenced
     from hmz.coganchor.anchor import NotInstalled
+    from hmz.coganchor.owned import Refused
 
     if isinstance(error, Fault):
         return error
     said = str(error) or type(error).__name__
+    if isinstance(error, Refused):
+        # As the owner said it, of a kind that is a session's to be refused with; no other is.
+        cause = error.__cause__
+        if isinstance(cause, Fault) and cause.kind in _CODES:
+            return cause
+        return unrecoverable(error.strerror or said)
     if isinstance(error, NotInstalled):
         return told("HarnessNotInstalled", said)
     if isinstance(error, Unfenced):

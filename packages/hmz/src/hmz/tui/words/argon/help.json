@@ -26,7 +26,7 @@
    "text": "Questions and notices"
   },
   {
-   "wants": "heading over the commands about the hmz program itself: skill, help, update, migrate",
+   "wants": "heading over the commands about the hmz program itself: skill, help, update",
    "where": "heading of a group of commands in `hmz --help`, sentence case as the page writes headings, two to five words, no colon",
    "text": "This program"
   },

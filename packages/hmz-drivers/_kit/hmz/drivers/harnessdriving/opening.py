@@ -12,6 +12,7 @@ from .placing import placed
 from .session import Session
 
 if TYPE_CHECKING:
+    from hmz.coganchor.owned import Owner
     from hmz.drivers._internal.peer import Cancelled, Peer
 
     from . import params
@@ -29,6 +30,7 @@ def opened(
     machines: Machines,
     cancelled: Cancelled,
     forked: Origin | None,
+    owner: Owner | None = None,
 ) -> Session:
     """A session, open.
 
@@ -39,6 +41,7 @@ def opened(
       machines: What each machine has said of itself.
       cancelled: Whether the call was given up.
       forked: What it is a fork of, where one was named and is open.
+      owner: Who starts its CLI, or None where this process does.
 
     Raises:
       Fault: What refuses it, which leaves nothing of it.
@@ -66,6 +69,7 @@ def opened(
         prices=prices.published(asked.prices),
         asked=asked,
         origin=forked,
+        owner=owner,
     )
     session.opens(cancelled)
     if cancelled:

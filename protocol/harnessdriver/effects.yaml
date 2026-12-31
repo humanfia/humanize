@@ -19,7 +19,8 @@
 # installed from elsewhere does -- the CLI it starts, the files it reads -- is that driver's, and is
 # in no manifest of hmz's. What the coganchor controller does for a CLI is stated in
 # protocol/coganchor/effects.yaml. {rpc:...} is what a call names: {rpc:sessions} the directory a
-# run keeps its sessions in, {rpc:account} the directory of an account, {rpc:kept} a conversation
+# run keeps its sessions in, {rpc:given} the directory runs.given names, {rpc:home} the path
+# home.open answers, {rpc:account} the directory of an account, {rpc:kept} a conversation
 # kept, {rpc:skill} a skill a session is given. {harness:kept-paths} is what a harness's profile
 # names of its home as its sessions, {harness:state} each directory it keeps its state in, and
 # {uv:index} a package index uv's or pip's own configuration (uv.toml, pip.conf, UV_INDEX_URL, PIP_INDEX_URL) names.
@@ -56,6 +57,7 @@ filesystem:
     - "{rpc:sessions}/**"  # the engine: a run's sessions, resumed, forked or kept
     - "{rpc:kept}/**"  # the engine: a kept conversation carried on
     - "{rpc:skill}/**"  # the engine: a skill given to a session
+    - "{rpc:home}/**"  # used by hmz's built-in claude, codex and mcode drivers: what the CLI wrote in the home it was started in
     - ${XDG_RUNTIME_DIR}/hmz/**  # the engine: the virtual homes it lays out, and the controller's record
     - ${TMPDIR}/hmz-{uid}/**
     - /proc/  # the engine, Linux: the process table, listed for what a CLI it started has running under it
@@ -146,6 +148,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/**
     - "{rpc:account}/**"  # the engine: a sign-in its CLI refreshed
     - "{rpc:sessions}/**"  # the engine: a run's sessions, and the copies session.keep makes
+    - "{rpc:given}/**"  # used by hmz's built-in agy, devin, dsh and pi drivers: what each writes for its CLI to load
     - "{harness:home}/{harness:kept-paths}/**"  # the engine: a session forked or carried on, not kept by a run
     - ${HOME}/.minimax-code/.mcode-active/*.json  # the managed CLI's PID records
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: what each writes for its CLI to load, among what is given its agent's CLI in the machine directory -- devin's isolated --config file per fenced agent, dsh's runtime patch and the skills beside it, and pi's extension registering the flow's callbacks
@@ -170,6 +173,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/**
     - "{rpc:account}/**"  # the engine: a sign-in its CLI refreshed
     - "{rpc:sessions}/**"  # the engine: a run's sessions, and the copies session.keep makes
+    - "{rpc:given}/**"  # the same
     - "{harness:home}/{harness:kept-paths}/**"  # the engine: a session forked or carried on, not kept by a run
     - "{harness:state}/"  # the engine: each directory a harness keeps its state in, made before a fenced turn so that the fence grants it
     - "{harness:runtime}/"  # the engine: an empty store of the harness's program its CLI fills on its first run, made so that the fence keeps it to reading
@@ -198,6 +202,7 @@ filesystem:
     - ${XDG_RUNTIME_DIR}/hmz/homes/**  # the engine: a virtual home, with its process
     - ${TMPDIR}/hmz-{uid}/homes/**
     - "{rpc:sessions}/**"  # the engine: a copy half made
+    - "{rpc:given}/**"  # the same, a file written again
     - "{harness:home}/{harness:kept-paths}/**/.*.new"  # the engine: what a session's file is written as first
     - ${HOME}/.minimax-code/.mcode-active/*.json
     - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/given/**  # used by hmz's built-in devin, dsh and pi drivers: the same, pi's and dsh's removed with their session and devin's with its agent

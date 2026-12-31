@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import contextlib
 import enum
+import signal
 import threading
 import time
 from typing import TYPE_CHECKING, Self
@@ -38,6 +39,7 @@ import psutil
 
 from hmz.coganchor import backends
 from hmz.coganchor.launch import Carried
+from hmz.coganchor.owned import Process
 
 from .event import Event, Failed, Stopped
 
@@ -45,6 +47,8 @@ if TYPE_CHECKING:
     import subprocess
     from collections.abc import Callable, Generator
     from types import TracebackType
+
+    from hmz.coganchor.owned import Look
 
     from .base import AgentBase, SessionBase
 
@@ -60,6 +64,11 @@ WATCHDOG = "watchdog"
 #: for all but a microsecond of its life; it is a second rather than a minute so that a wedge
 #: found is acted on while whoever is watching still has it on the screen.
 _TICK = 1.0
+
+#: How often a program the owner started is looked at for a call of its own the owner has not
+#: answered yet: this many times in a window, but no more often than the clock is looked at.
+_LOOKS = 30
+_RARELY = 10.0
 
 #: How long `__exit__` waits for the ticking thread, which is only ever mid-rung. Bounded
 #: because the turn has already ended by then: a thread still killing something must not hold
@@ -192,6 +201,8 @@ def _under(proc: subprocess.Popen[str]) -> list[psutil.Process]:
     Returns:
       Them, and nothing at all where the system will not say.
     """
+    if isinstance(proc, Process):
+        return []  # Its owner's to know, and to signal with it.
     with contextlib.suppress(psutil.Error, OSError):
         return psutil.Process(proc.pid).children(recursive=True)
     return []
@@ -212,6 +223,11 @@ def _living(kin: list[psutil.Process]) -> list[psutil.Process]:
             if one.is_running() and one.status() != psutil.STATUS_ZOMBIE:
                 held.append(one)
     return held
+
+
+def _spent(look: Look) -> float:
+    """How many seconds of processor time all that runs of a program has spent."""
+    return sum(one.cpu_ms for one in look.tree or ()) / 1000
 
 
 class Watchdog:
@@ -269,7 +285,11 @@ class Watchdog:
         #: How much processor time the tree under this turn had burned when it was last
         #: looked at. Seeded as the watchdog starts rather than left at nothing: a first
         #: window compared against a process's whole life would call every backend busy.
-        self._busy = 0.0
+        self._busy: float | None = 0.0
+        #: When the programs the owner started for this session were last looked at, and whether
+        #: one of them was waiting for the owner then: none of that is the backend's silence.
+        self._looked_at = now
+        self._waiting = False
         #: How many holders have the clock stopped, and since when. A turn waiting on a
         #: person, or on whatever is reading it, is not a turn waiting on its backend -- and
         #: fifteen minutes spent answering a permission prompt is not a wedge.
@@ -405,6 +425,8 @@ class Watchdog:
     def _watching(self) -> None:
         """Ticks until the turn is over, taking one step each time the window runs out."""
         while not self._done.wait(_TICK):
+            if self._session._agent.owned is not None and self._at is _Rung.LOOK:
+                self._excuses()
             if time.monotonic() - self._since < self._silence:
                 continue
             if self._holds:
@@ -419,6 +441,40 @@ class Watchdog:
             self._at = self._stepped()
             if self._at is _Rung.SPENT:
                 return
+
+    def _excuses(self) -> None:
+        """Counts no silence while a program of the session's waits for its owner to answer.
+
+        A tool of the flow's, a hook or a question to a person holds the CLI up, which has nothing
+        to say until then. What lies between two looks of which either saw one waiting is all of it
+        taken for that: a wedge noticed late costs less than a healthy turn shot.
+        """
+        now = time.monotonic()
+        every = min(_RARELY, max(_TICK, self._silence / _LOOKS))
+        due = now - self._since >= self._silence
+        if not due and now - self._looked_at < every - _TICK / 2:
+            return
+        waiting = self._waits()
+        now = time.monotonic()
+        with self._holding:
+            if (waiting or self._waiting) and not self._holds:
+                over = now - self._looked_at
+                self._spoke = min(now, self._spoke + over)
+                self._since = min(now, self._since + over)
+            self._looked_at, self._waiting = now, waiting
+
+    def _waits(self) -> bool:
+        """Whether any program the owner started for the session waits for it to answer."""
+        owned = self._session._agent.owned
+        riding = self._process()
+        waits = False
+        for one in owned.owner.running(owned.session) if owned is not None else ():
+            with contextlib.suppress(OSError):
+                look = one.looks()
+                waits = waits or look.waiting > 0
+                if one is riding and self._busy is None and look.tree is not None:
+                    self._busy = _spent(look)
+        return waits
 
     def _stepped(self) -> _Rung:
         """Takes the next step against a turn that has said nothing for a whole window.
@@ -536,6 +592,10 @@ class Watchdog:
         # Pinned, so the rung after this one ends what this one asked to go rather than
         # whatever the session happens to be holding by then.
         self._doomed = proc
+        if isinstance(proc, Process):
+            with contextlib.suppress(OSError):
+                proc.signals(signal.SIGTERM)
+            return _Rung.KILL
         self._kin = _under(proc)
         for one in self._kin:
             # What it started holds the same pipe: a CLI killed over a child still writing
@@ -555,6 +615,15 @@ class Watchdog:
           would be the busy loop it was built to stop.
         """
         proc, left = self._doomed, _living(self._kin)
+        if isinstance(proc, Process):
+            with contextlib.suppress(OSError):
+                look = proc.looks()
+                if look.running or look.tree:
+                    self._says(
+                        "did not go when it was asked; killing it and everything under it"
+                    )
+                    proc.stops(0)
+            return _Rung.SPENT
         if not left and (proc is None or proc.poll() is not None):
             return _Rung.SPENT  # it went when it was asked, which is the end of it
         self._says("did not go when it was asked; killing it and everything under it")
@@ -581,6 +650,8 @@ class Watchdog:
             return _State.NONE
         if proc.poll() is not None:
             return _State.GONE
+        if isinstance(proc, Process):
+            return self._told(proc)
         if isinstance(proc, Carried) and not proc.local:
             # A turn of the controller's on a process this machine cannot name: nothing to
             # ask the system about, which is not the same as nothing there.
@@ -601,26 +672,43 @@ class Watchdog:
             return _State.GONE
         if status == psutil.STATUS_STOPPED:
             return _State.STOPPED
-        spent, self._busy = busy - self._busy, busy
+        spent, self._busy = busy - (self._busy or 0.0), busy
         # A shared server is busy on its siblings' turns as well as on this one, so this
         # reads as working while any conversation with the agent is. Patience where the
         # answer is not certain is the mistake to make: a wedge noticed a window late costs
         # a window, and a turn shot for a sibling's silence costs the work.
         return _State.WORKING if spent >= _BUSY else _State.IDLE
 
+    def _told(self, proc: Process) -> _State:
+        """What a program the owner started is doing, as far as the owner says."""
+        try:
+            look = proc.looks()
+        except OSError:
+            return _State.GONE
+        if not look.running:
+            return _State.GONE
+        if look.tree is None:
+            return _State.NONE
+        busy = _spent(look)
+        spent, self._busy = busy - (self._busy or 0.0), busy
+        return _State.WORKING if spent >= _BUSY else _State.IDLE
+
     def _process(self) -> subprocess.Popen[str] | None:
         """The process this turn is riding, or None where it is riding none it can see."""
         return self._riding() if self._riding is not None else None
 
-    def _burnt(self) -> float:
+    def _burnt(self) -> float | None:
         """How much processor time the tree behind this turn has spent in its whole life.
 
         Returns:
-          The seconds, and nothing at all for a turn with no process to ask about.
+          The seconds, and nothing at all for a turn with no process to ask about; None for a
+          program the owner started, which the first look at it says.
         """
         proc = self._process()
         if proc is None:
             return 0.0
+        if isinstance(proc, Process):
+            return None
         burnt = 0.0
         with contextlib.suppress(psutil.Error, OSError):
             one = psutil.Process(proc.pid)

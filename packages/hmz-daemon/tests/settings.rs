@@ -1295,10 +1295,11 @@ fn settings_remember_and_forget_a_flow() {
     assert_eq!(again["forgot"], json!(false));
 }
 
-/// settings.schema.json (`clis`, `spelling`): what an older Humanize wrote is read as it is meant,
-/// and written so by the next change of anything, never by a read.
+/// settings.schema.json (`clis`): a slip of the hand is read as it is meant, and written so by the
+/// next change of anything, never by a read. `spelling`: every write sets it to 2, and an
+/// environment is read as it stands whatever the file says there.
 #[test]
-fn older_settings_are_fixed_by_a_write() {
+fn slips_are_fixed_by_a_write_and_environments_stay_as_they_are() {
     let old = "\
 [clis.mine]
 command = [\"mine\"]
@@ -1315,7 +1316,7 @@ c = \"docker@local/x\"
     let mut home = home(old);
     let here = home.here.clone();
     let said = home.does("settings.get", json!({ "workspace": here, "flow": "f" }));
-    let envs = json!({ "a": "ssh@lab/x", "b": "ssh@[gpu]/x", "c": "docker/x" });
+    let envs = json!({ "a": "ssh@lab/x", "b": "ssh@gpu/x", "c": "docker@local/x" });
     assert_eq!(said["remembered"]["envs"], envs);
     for method in ["accounts.list", "nous.list"] {
         home.does(method, json!({}));
@@ -1325,8 +1326,8 @@ c = \"docker@local/x\"
     let kept = home.kept();
     for line in [
         "hosts = [\"api.example\"]",
-        "b = \"ssh@[gpu]/x\"",
-        "c = \"docker/x\"",
+        "b = \"ssh@gpu/x\"",
+        "c = \"docker@local/x\"",
         "spelling = 2",
     ] {
         assert!(kept.contains(line), "{line}: {kept}");
