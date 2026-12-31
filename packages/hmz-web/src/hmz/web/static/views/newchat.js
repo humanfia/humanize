@@ -9,6 +9,7 @@
 // never here. A new epic of a flow is a form of its own
 // (views/new.js), which the sidebar opens beside this one.
 
+import { onceUp } from '../again.js'
 import { call, daemon, given, hash, poll } from '../api.js'
 import { NO_WORKTREE, chatRow, inRepository, pathOf } from '../chats.js'
 import { covered, focusing, go, stays } from '../app.js'
@@ -190,6 +191,9 @@ export function mount(root, { query }) {
     } catch (error) {
       if (mine !== loading) return
       fill(box.said, problem(error))
+      // Another nous picked meanwhile stays the one picked.
+      const was = picker?.value()
+      onceUp(error, () => load(picker && picker.value() !== was ? picker.value() : agent), () => mine === loading)
     } finally {
       if (mine === loading) picker?.node.classList.remove('stale')
     }

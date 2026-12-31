@@ -9,15 +9,13 @@ import os
 import queue
 import secrets
 import threading
-from typing import TYPE_CHECKING
 from unittest import mock
+
+import pytest
 
 import hmz.sdk.frontend as _hmz_frontend
 from hmz.web.bridge import WebSocket, rpc
 from tests.support import held
-
-if TYPE_CHECKING:
-    import pytest
 
 
 def _frame(payload: bytes) -> bytes:
@@ -206,3 +204,172 @@ def test_a_daemon_that_cannot_be_started_is_told_of_at_once(
     socket_.close.assert_called_once_with(
         1011, "The daemon cannot be reached: hmz-daemon is not installed"
     )
+
+
+#: What a page says first, and all it says before it is answered (asyncapi.yaml, the session).
+HELLO = b'{"jsonrpc":"2.0","id":1,"method":"session.hello","params":{}}\n'
+
+
+class _Dialed:
+    """The page's `/rpc` over daemons that go one after another, as each dial finds the next."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, *daemons: _Daemon) -> None:
+        self.daemons = daemons
+        self.request = _Request()
+        self.closed: queue.Queue[tuple[int, str]] = queue.Queue()
+        self.opened = mock.Mock(side_effect=[one.opens() for one in daemons])
+        self.started = mock.Mock()
+        carried = mock.Mock(opens=self.opened)
+        monkeypatch.setattr(_hmz_frontend, "carrier", mock.Mock(return_value=carried))
+        monkeypatch.setattr(_hmz_frontend, "controller", mock.Mock())
+        monkeypatch.setattr("hmz.sdk.Client.local", self.started)
+        socket_ = WebSocket.accepted(self.request)  # pyright: ignore[reportArgumentType]
+        assert socket_ is not None
+        closes = socket_.close
+
+        def close(code: int = 1000, reason: str = "") -> None:
+            self.closed.put((code, reason))
+            closes(code, reason)
+
+        monkeypatch.setattr(socket_, "close", close)
+        self.carrying = threading.Thread(target=rpc, args=(socket_,), daemon=True)
+        self.carrying.start()
+
+    def says(self, *messages: bytes) -> None:
+        """Has the page send each, and the first daemon get it."""
+        for said in messages:
+            self.request.reads.put(_frame(said))
+            assert self.daemons[0].got.get(timeout=5) == _digest(said)
+
+    def ends(self) -> tuple[int, str]:
+        """How the page's WebSocket was closed, once the bridge is over."""
+        self.carrying.join(5)
+        assert not self.carrying.is_alive()
+        return self.closed.get(timeout=5)
+
+
+@pytest.mark.parametrize("parts", [(), (HELLO,), (HELLO[:20], HELLO[20:])])
+def test_a_daemon_that_goes_before_it_answers_is_dialed_once_more_and_told_the_same(
+    monkeypatch: pytest.MonkeyPatch, parts: tuple[bytes, ...]
+) -> None:
+    """openapi.yaml, `/rpc`: a connection to this machine's daemon, started where none runs."""
+    going, next_ = _Daemon(), _Daemon()
+    page = _Dialed(monkeypatch, going, next_)
+    page.says(*parts)
+
+    going.answers.put(b"")
+
+    # Whole and once: what the first was told, which it answered with nothing.
+    if parts:
+        assert next_.got.get(timeout=5) == _digest(HELLO)
+    page.request.reads.put(_frame(b"later\n"))
+    assert next_.got.get(timeout=5) == _digest(b"later\n")
+    next_.answers.put(b"answered\n")
+    assert next_.receiving.get(timeout=5)
+    assert next_.receiving.get(timeout=5)
+    assert _digest(_header(9, masked=False) + b"answered\n") in page.request.sent
+    assert next_.got.empty()
+    page.started.assert_called_once_with(name="hmz-web", kind="web")
+
+    page.request.reads.put(b"")
+    page.ends()
+    assert page.opened.call_count == 2
+
+
+def test_a_daemon_that_goes_again_is_told_of(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = _Dialed(monkeypatch, _Daemon(), _Daemon())
+    page.says(HELLO)
+
+    for one in page.daemons:
+        one.answers.put(b"")
+
+    assert page.ends() == (1000, "The daemon closed.")
+    assert page.opened.call_count == 2
+
+
+def test_a_daemon_that_does_not_come_back_is_told_of_as_one_not_reached(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = _Dialed(monkeypatch, _Daemon())
+    page.started.side_effect = OSError("no fork")
+    page.says(HELLO)
+
+    page.daemons[0].answers.put(b"")
+
+    assert page.ends() == (1011, "The daemon cannot be reached: no fork")
+
+
+@pytest.mark.parametrize("answered", [True, False])
+def test_what_a_daemon_may_have_acted_on_is_never_said_twice(
+    monkeypatch: pytest.MonkeyPatch, *, answered: bool
+) -> None:
+    going, next_ = _Daemon(), _Daemon()
+    page = _Dialed(monkeypatch, going, next_)
+    page.says(HELLO)
+    if answered:
+        going.answers.put(b"answered\n")
+        assert going.receiving.get(timeout=5)
+        assert going.receiving.get(timeout=5)
+    else:
+        # A call sent on the heels of hello: the daemon may have carried it out unanswered.
+        page.says(b"a call\n")
+
+    going.answers.put(b"")
+
+    assert page.ends() == (1000, "The daemon closed.")
+    page.opened.assert_called_once_with()
+    page.started.assert_not_called()
+    assert next_.got.empty()
+
+
+def test_a_page_that_leaves_while_the_daemon_is_started_again_waits_for_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = _Dialed(monkeypatch, _Daemon(), _Daemon())
+    starting, started = threading.Event(), threading.Event()
+
+    def starts(**_: str) -> mock.Mock:
+        starting.set()
+        assert started.wait(5)
+        return mock.Mock()
+
+    page.started.side_effect = starts
+    page.says(HELLO)
+    page.daemons[0].answers.put(b"")
+    assert starting.wait(5)
+
+    page.request.reads.put(b"")
+    page.ends()
+
+    # And the daemon that came up after is let go of, told nothing.
+    started.set()
+    assert page.daemons[1].answers.get(timeout=5) == b""
+    assert page.daemons[1].got.empty()
+
+
+def test_what_the_page_says_while_the_daemon_is_started_again_is_said_to_it_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    going, next_ = _Daemon(), _Daemon()
+    page = _Dialed(monkeypatch, going, next_)
+    starting, started = threading.Event(), threading.Event()
+
+    def starts(**_: str) -> mock.Mock:
+        starting.set()
+        assert started.wait(5)
+        return mock.Mock()
+
+    page.started.side_effect = starts
+    going.answers.put(b"")
+    assert starting.wait(5)
+    assert page.request.reading.get(timeout=5)
+    page.request.reads.put(_frame(HELLO))
+    # Carried, as far as the page's end goes: the next read waits.
+    assert page.request.reading.get(timeout=5)
+    started.set()
+
+    assert next_.got.get(timeout=5) == _digest(HELLO)
+    assert going.got.empty()
+    page.request.reads.put(b"")
+    page.ends()
+    assert next_.got.empty()

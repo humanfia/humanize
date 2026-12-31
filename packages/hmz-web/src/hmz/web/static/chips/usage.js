@@ -4,9 +4,10 @@
 // way to the Usage page of that workspace's settings. The form
 // of a new chat keeps the same chip with no chat's figures.
 
+import { unread } from '../again.js'
 import { call, given, hash } from '../api.js'
 import { usedLately } from '../desk.js'
-import { fill, h, problem } from '../dom.js'
+import { fill, h } from '../dom.js'
 import { t } from '../i18n.js'
 import { nameOf, workspaceAt } from '../places.js'
 import { choice, menu } from '../shell.js'
@@ -52,10 +53,11 @@ export function usageChip({ hmz, tip, chat = null, workspace }) {
       const lately = h('div', { class: 'usage-lately', 'aria-live': 'polite' }, h('p', { class: 'usage-none', role: 'status' }, t('Reading…')))
       const mark = ++asked
       const draw = (node) => mark === asked && lately.isConnected && fill(lately, node)
-      call('runs.usage', given({ days: DAYS, workspace: folder })).then(
+      const reads = () => call('runs.usage', given({ days: DAYS, workspace: folder })).then(
         (data) => draw(h('dl', { class: 'usage-rows' }, usedLately(data).map(row))),
-        (error) => draw(problem(error)),
+        (error) => draw(unread(error, reads)),
       )
+      reads()
       // A link among figures, not a choice of a menu.
       const settings = choice({ label: t('Usage settings'), glyph: 'chart', href: hash(folder ? workspaceAt(folder, 'usage') : '/settings/usage'), close })
       settings.removeAttribute('role')
