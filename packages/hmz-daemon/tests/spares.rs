@@ -416,7 +416,8 @@ fn inv_daemon_006_a_worker_reaches_the_daemon_through_coganchor_alone() {
         json!({"jsonrpc": "2.0", "method": "callback.hello", "params": params}).to_string()
     };
     let takes = |id: &str| {
-        let params = json!({"protocol": "1", "wait": 0});
+        // What it is asked may come after this.
+        let params = json!({"protocol": "1", "wait": 10});
         json!({"jsonrpc": "2.0", "id": id, "method": "worker.take", "params": params}).to_string()
     };
     // All a worker that says this first is answered on a socket.

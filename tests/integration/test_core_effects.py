@@ -143,6 +143,9 @@ KNOWN = {
     },
     "packages/hmz-daemon/src/desk/each.sh": {"GREP_OPTIONS": _DROPPED},
     "packages/hmz-daemon/src/flow/worker.rs": {"HMZ_FLOW_CALLBACK": _DROPPED},
+    "packages/hmz-daemon/src/harness/programs/starting.rs": {
+        "HMZ_FLOW_CALLBACK": _DROPPED
+    },
     "packages/hmz-daemon/src/hosts/outlasting.rs": {
         "HMZ_FLOW_CALLBACK": "of the flow workers left by a runner: `/proc/*/environ`",
     },
