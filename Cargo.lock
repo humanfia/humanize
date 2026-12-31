@@ -2501,7 +2501,6 @@ version = "0.0.0"
 dependencies = [
  "base64 0.23.1",
  "block2",
- "flate2",
  "libc",
  "log",
  "objc2",
@@ -2513,7 +2512,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "shared_child",
- "tar",
  "tauri",
  "tauri-build",
  "tauri-plugin-log",

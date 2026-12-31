@@ -21,6 +21,7 @@ filesystem:
     - ${XDG_DATA_HOME}/hmz/programs/*/hmz-daemon  # stdio: the one of its own version, where none is beside it
     - /etc/passwd  # the user's home, where HOME is unset
     - ${HOME}/.ssh/config  # stdio: when `--route ssh://...` is given
+    - ssh:${XDG_DATA_HOME}/hmz/programs/*/hmz-connector  # stdio: on the host of an ssh route or in a WSL distribution
     - "{tls:ca}"  # OpenSSL / rustls system CA store or SSL_CERT_FILE / SSL_CERT_DIR for signaling media
   write:
     - ${XDG_RUNTIME_DIR}/hmz/daemon.lock  # stdio: held while starting the local daemon on demand
@@ -35,7 +36,7 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/daemon.log
     - ${SSLKEYLOGFILE}
   delete: []
-  tmpdir: false
+  tmpdir: true  # stdio: on the host of an ssh route or in a WSL distribution, the private file of a csh or tcsh login shell
 
 network:
   outbound:
@@ -99,14 +100,23 @@ env:
     - ALL_PROXY
     - NO_PROXY
     # http_proxy, https_proxy, all_proxy and no_proxy, which this file has no form for: each read where the same name in capitals is not set
-  write: []
+  write:
+    - PATH  # on an ssh host or in a WSL distribution, for the carrier: ~/.local/bin first
 
 subprocess:
   exec:
     - hmz-daemon  # stdio: this machine's daemon, on demand, when no `--route` is given; and `--version`
-    - hmz  # stdio: on the host of an ssh route or in a WSL distribution, `hmz connector stdio`
     - ssh  # stdio: when `--route ssh://...`
     - wsl.exe  # stdio: when `--route wsl[:<distro>]`
+    - /bin/sh  # stdio: on the host of an ssh route or in a WSL distribution, what finds the connector there
+    - ${SHELL}  # stdio: there, the login shell, for its XDG_DATA_HOME and PATH
+    - ls  # stdio: there, which releases are in the programs directory
+    - hmz-connector  # stdio: there, `hmz-connector stdio`; and `--version`
+    - hmz  # stdio: there, `hmz connector stdio` of an earlier release
+    - env  # stdio: there, a clean shell, for csh and tcsh
+    - getconf  # stdio: there, the standard search path, for csh and tcsh
+    - mktemp  # stdio: there, a private file, for csh and tcsh
+    - rm  # stdio: there, that file, as soon as it is open
   ipc:
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock  # stdio: local trusted daemon socket
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock

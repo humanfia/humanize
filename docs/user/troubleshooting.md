@@ -72,15 +72,12 @@ To switch accounts or models automatically on failure, set up a fallback: see [N
 | What you see | Cause | Fix |
 | --- | --- | --- |
 | macOS will not open the app the first time | The app is not signed by Apple yet. | Allow it once: see [Install and update](install.md). |
-| `hmz is not installed on this machine.` under Local, on macOS | The app installs no `hmz` on macOS, and your login shell found none. | Install the CLI, then quit the app and open it again. |
+| Local cannot be reached and says that hmz could not be fetched, on macOS | The app could not download [the daemon's programs](install.md#programs). | Check the connection and click **Connect**. Where the machine cannot reach GitHub, [bring them from another](install.md#offline). |
 | `WSL missing` in the launch window, on Windows | There is no WSL, or no Linux distribution in it. | Run `wsl --install` in PowerShell, then click **Retry**. |
-| `Install failed` or `Update failed` | Installing `hmz` in WSL failed. The window shows what the installer said. | Check the connection and click **Retry**. Where **Continue** is offered, it uses the `hmz` already installed. |
+| `Install failed` | The daemon's programs could not be put in WSL. The window says why. | Check the connection and click **Retry**. Where **Continue** is offered, it uses the release of Humanize that is in WSL already. |
 | A command, or a Python program, says that there is no `hmz-daemon`, or that it could not be fetched | The [daemon's programs](install.md#programs) are not on this machine. `hmz` fetches them from GitHub; the Python SDK does so only where a program [asks it to](../builder/sdk.md#fetch-the-programs). | Run `hmz update --programs`. Where the machine cannot reach GitHub, [bring them from another](install.md#offline). |
 | `hmz` says that no daemon is built for this machine | There are programs for Linux on x86-64 and ARM64, and for macOS on Apple silicon and Intel. | Run Humanize on one of those. |
 | `CERTIFICATE_VERIFY_FAILED` as `hmz` fetches `hmz-daemon` | A proxy on your network re-signs TLS. The download does not use the certificates added to your system. | Set `SSL_CERT_FILE` to a PEM file that holds the proxy's certificate authority, then run `hmz update --programs`. |
-| `Update waiting` | Epics are running in an older `hmz` that this app cannot open. | Wait for them to end, or click **Update now**, which may stop them. |
-
-![The launch window on Windows saying WSL missing, then Install failed with what the installer said, then Update waiting](/shots/user-troubleshooting-startup.svg)
 
 Every error in the launch window has a **Documentation** button. See [Humanize Desktop](desktop.md#troubleshooting).
 
@@ -94,9 +91,11 @@ Every error in the launch window has a **Documentation** button. See [Humanize D
 | `… held for frontends by a newer Humanize …` | The daemon is newer than the `hmz` you ran. | Run the newer `hmz`, or update this one: see [Install and update](install.md). |
 | `<name> did not accept this secret.` | The secret you typed for that daemon was rotated or revoked there, mistyped, or the address now reaches another machine. | Run `hmz secret list` on that machine. Make or rotate a secret there with `hmz secret create <name>` or `hmz secret rotate <name>`, then edit the daemon here and type the new secret. |
 | `<route> needs the secret of the daemon it reaches.` | A `tcp` or `p2p` route was saved with no secret, as one an earlier release kept is. | Edit the daemon and type a secret of it, made on that machine with `hmz secret create <name>`. |
-| `hmz is not installed on <name>.` on a remote daemon | The SSH machine has no `hmz`, and you clicked **Not now**, pressed <kbd>esc</kbd>, or closed the dialog that offered to install it. Humanize does not retry this machine by itself. | Click **Connect**, then **Install** in the dialog. Or install `hmz` on that machine by hand, then click **Connect**: see [Install and update](install.md). |
-| `hmz <version> on <name> is too old to be reached: it has no daemon command.` | The `hmz` on the SSH machine was released before remote daemons existed, and Humanize did not replace it. This happens with a development build, which replaces no `hmz`. | Install a newer `hmz` on that machine by hand, then click **Connect**. |
-| `The latest release of hmz is too old to be reached: it has no daemon command.` | You run a development build, and the latest released `hmz` cannot be reached by it. Humanize installed it on the SSH machine, found this, and removed it again. | Install `hmz` on that machine from the same source as your build, then click **Connect**. |
+| `hmz is not installed on <name>.` on a remote daemon | The SSH machine has nothing of Humanize, and you clicked **Not now**, pressed <kbd>esc</kbd>, or closed the dialog that offered to install it. Humanize does not retry this machine by itself. | Click **Connect**, then **Install** in the dialog. Or put [the daemon's programs](install.md#offline) on that machine by hand, then click **Connect**. |
+| `hmz <version> on <name> is too old to be reached: it has no daemon command.` | The `hmz` on the SSH machine was released before remote daemons existed, and nothing newer was put there. This happens with a development build, which has no programs to put there. | Install a newer `hmz` on that machine by hand, then click **Connect**. |
+| `hmz <version> is there: hmz <version> could not be put there: <why>`, or `hmz <version> is there without its programs, which could not be put there: <why>` | The programs of this version could not be put on that machine, and the daemon was reached through the version it had. | Fix what `<why>` names, such as a full disk, then click **Connect**. |
+| `… is not the archive this hmz-sdk was released with …`, or `… is not the archive this app was released with …` | The archive that came is not the one of the release: a proxy or a mirror changed it, or it was cut short. Nothing of it was unpacked. | Try again, from another network if it stays. Do not use the archive. |
+| `There is no Python with hmz-flowrt and hmz-drivers …` as a chat or an epic starts | The daemon's machine has the programs alone. Flows and the drivers of coding agents are written in Python. | [Install the CLI](install.md#install-the-cli) on that machine, in WSL on Windows, then stop the daemon there and connect again. |
 | A remote daemon shows as failed | The route to that machine is down. | Open **Settings → Daemons**, read the reason in the **State** column, and click **Connect** to try again: see [Connect to other machines](daemons.md). |
 
 After `hmz update`, a running daemon keeps its runs on the old version until it stops.
@@ -108,7 +107,7 @@ SSH connections never prompt for a password and never accept an unknown host key
 1. Test the host directly from a terminal with `ssh -o BatchMode=yes <host> true`.
 2. If it prompts for a password or fails authentication, add your public key to the remote machine or load it into `ssh-agent`.
 3. If it rejects an unknown host key, connect once interactively (`ssh <host>`) to verify and record the host key, then click **Connect** in **Settings → Daemons**.
-4. If the remote machine is missing `hmz`, click **Connect** and choose **Install** in the dialog, or install `hmz` manually on that host.
+4. If the remote machine has nothing of Humanize, click **Connect** and choose **Install** in the dialog, or [put the programs there by hand](install.md#offline).
 5. If `hmz` on the remote machine is too old (no `daemon` command), update it there to match your local build, then click **Connect**.
 
 ### TCP and Tailscale failures {#tcp-and-tailscale-failures}
@@ -139,7 +138,7 @@ A `p2p` route locates the remote daemon through public signalling services and c
 ### WSL and local daemon failures {#wsl-and-local-daemon-failures}
 
 1. On Windows, confirm WSL is installed and has a working distribution (`wsl --list --verbose`).
-2. Confirm `hmz` is installed inside the WSL distribution and can run (`wsl hmz --version`).
+2. Confirm that the programs are in the WSL distribution (`wsl ls .local/share/hmz/programs`).
 3. For the local daemon, check `daemon.log` (see [Find the logs](#find-the-logs)) for startup errors or a running daemon held by an older or newer version of Humanize.
 4. Click **Connect** in **Settings → Daemons** to retry after fixing the issue.
 

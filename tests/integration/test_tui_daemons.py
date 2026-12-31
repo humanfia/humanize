@@ -104,7 +104,7 @@ def host(
     with homed(found.humanize), Epic("ralph", "tidy the far project", project):
         pass
     yield found
-    # The daemon `hmz daemon connect --stdio` started there, which outlives its client.
+    # The daemon `hmz-connector stdio` started there, which outlives its client.
     pid = where.held(found.tmp / f"hmz-{os.getuid()}").get("pid")
     if isinstance(pid, int):
         with contextlib.suppress(OSError):
@@ -194,13 +194,15 @@ async def test_a_daemon_is_added_and_its_epics_listed_and_exported(
 
 
 async def test_a_machine_with_no_hmz_is_asked_about_before_any_is_installed(
-    host: Host,
+    host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     host.installs(None)
     Daemons().write("box", {"routes": ["ssh://box.example"]})
     question = "hmz is not installed on box. Install it?"
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
+        # Once this machine's daemon is up, which a release would look for as its own.
+        host.releases(monkeypatch, "1.2.3")
         await typed(pilot, "/settings daemons")
         await on(pilot, Adjusts)
         await _menu(pilot, "box")
@@ -211,11 +213,11 @@ async def test_a_machine_with_no_hmz_is_asked_about_before_any_is_installed(
         asked = await on(pilot, Installs)
         assert asked.asked == question
         await shows(pilot, question, "Install", "Not now")
-        assert not host.installed()
+        assert (host.held(), host.fetched()) == ([], [])
         await pilot.press("escape")
         await on(pilot, Adjusts)
         await shows(pilot, "failed: hmz is not installed on box.")
-        assert not host.installed()
+        assert (host.held(), host.fetched()) == ([], [])
 
         # Not reached again by itself; connect asks again, and install brings it up.
         await _menu(pilot, "box")
@@ -225,7 +227,7 @@ async def test_a_machine_with_no_hmz_is_asked_about_before_any_is_installed(
         await pilot.press("enter")
         await on(pilot, Adjusts)
         await shows(pilot, "up, hmz ")
-        assert host.installed().split()[-1].startswith("hmz")
+        assert host.held() == ["1.2.3"]
 
 
 async def test_a_question_over_the_form_of_a_run_is_asked_still_once_the_form_goes(
@@ -277,7 +279,7 @@ async def test_a_question_goes_once_its_daemon_no_longer_asks(host: Host) -> Non
             pilot, lambda: not isinstance(pilot.app.screen, Installs), "it to go"
         )
         assert calls.remotes().state("box")["state"] == "failed"
-        assert not host.installed()
+        assert (host.held(), host.fetched()) == ([], [])
 
 
 async def test_epics_of_no_such_daemon_are_refused(host: Host) -> None:

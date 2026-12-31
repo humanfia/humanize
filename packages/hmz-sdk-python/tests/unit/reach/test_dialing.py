@@ -20,6 +20,7 @@ from hmz.sdk._internal.reach import (
     StreamPipe,
     command,
     dial,
+    script,
     ssh,
 )
 
@@ -45,7 +46,7 @@ def test_ssh_runs_ssh_in_batch_mode_before_what_the_route_says(
     prefix = mock.Mock(return_value=("ssh-to",))
     monkeypatch.setattr(ssh, "prefix", prefix)
     route = Route.parse("ssh://me@box:2222?identity=k&jump=j&option=BatchMode=no")
-    assert command(route) == ["ssh-to", ssh.remote(command(Route.parse("wsl"))[2:])]
+    assert command(route) == ["ssh-to", script.told(command(Route.parse("wsl"))[2:])]
     prefix.assert_called_once_with(
         "me@box",
         2222,

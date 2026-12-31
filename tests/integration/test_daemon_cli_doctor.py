@@ -1,7 +1,7 @@
 """`hmz doctor` against a controller that does not answer, and one on a machine of an older hmz.
 
 The first is a socket that says hello and nothing after it. The second is reached over the
-stand-in `ssh` of `doubles_ssh`, whose `uv` writes down whatever it is asked to install.
+stand-in `ssh` of `doubles_ssh`, whose `curl` writes down whatever it is to download.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ import pytest
 
 from hmz.cli import main
 from hmz.sdk._internal import where
-from hmz.sdk._internal.reach import daemons
 from hmz.sdk._internal.rpc import PROTOCOL
 from tests.support.doubles_ssh import Host, faked, written
 
@@ -156,7 +155,7 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Host]:
     """The other machine, written down as `box`, whose hmz is older than this one."""
     found = faked(tmp_path, monkeypatch, "1.0.0")
     written({"name": "box", "routes": ["ssh://me@box.example"]})
-    monkeypatch.setattr(daemons, "_here_version", lambda: "1.2.3")
+    found.releases(monkeypatch, "1.2.3")
     yield found
     # The daemon started there to be asked, which outlives its client.
     pid = where.held(found.tmp / f"hmz-{os.getuid()}").get("pid")
@@ -179,7 +178,7 @@ def test_a_look_at_another_machine_replaces_nothing_there(
 ) -> None:
     """hmz-doctor(1): its checks are read-only, and it modifies no files."""
     controller = _of_box(capsys, status=0)["controller"]
-    assert host.installed() == ""
+    assert (host.held(), host.fetched()) == (["1.0.0"], [])
     # What it did not mend it says.
     assert controller["status"] == "warn"
     assert "hmz 1.0.0" in controller["summary"]
@@ -189,8 +188,8 @@ def test_a_look_at_another_machine_replaces_nothing_there(
 def test_one_too_old_to_be_reached_there_is_left_as_well(
     host: Host, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    host.predates_daemons()
+    host.has_hmz("1.0.0", connects=False)
     controller = _of_box(capsys, status=3)["controller"]
-    assert host.installed() == ""
+    assert (host.held(), host.fetched()) == ([], [])
     assert controller["status"] == "fail"
     assert "hmz 1.0.0 on box is too old to be reached" in controller["summary"]

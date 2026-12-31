@@ -148,7 +148,7 @@ class Installs(Popup):
     def rows(self) -> list[tuple[str, str, str]]:
         """Installing it, or leaving the daemon unreached."""
         return [
-            ("yes", t("Install"), t("installs hmz there, and uv where there is none")),
+            ("yes", t("Install"), t("installs hmz there")),
             (
                 "no",
                 t("Not now"),

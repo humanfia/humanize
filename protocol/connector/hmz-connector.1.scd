@@ -31,6 +31,11 @@ combining the *stdio*, *tcp*, and *p2p* transport connectors in one executable
 	line *{"hmz":"stdio/1"}* followed by LF to standard output, and splices
 	standard input and standard output to the daemon session until either side
 	closes. With *--route* _ROUTE_, connects to the daemon reached by _ROUTE_.
+	Over *ssh* and in WSL it runs there the first there is of: the
+	*hmz-connector* of its own version in _DATA_/programs/_VERSION_/, the first of
+	its own version on *PATH*, the one of the newest release in _DATA_/programs/,
+	the first *hmz-connector* on *PATH*, and *hmz connector*, each with *stdio*;
+	_DATA_ and *PATH* are those of the user's login shell there.
 	For an untrusted route (*tcp://* or *p2p*), reads one first line
 	*{"secret": "*_SECRET_*"}* from standard input (never forwarded to the
 	daemon), completes TLS 1.3 External PSK with the remote connector, and

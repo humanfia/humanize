@@ -1,5 +1,5 @@
-//! Every process the app starts -- a pipe's `hmz connector stdio`, `ssh`, `wsl.exe` or
-//! uv, `hmz --version` -- kept until it is done, so that quitting stops each one still
+//! Every process the app starts -- a pipe's `hmz-connector stdio`, `ssh`, `wsl.exe`,
+//! what puts programs somewhere -- kept until it is done, so that quitting stops each one still
 //! going, wherever starting had got to, and starts no more.
 
 use std::io;
@@ -19,20 +19,26 @@ use crate::lock;
 /// How long a child may take to stop once interrupted, before it is killed.
 pub const STOPPING: Duration = Duration::from_secs(3);
 
+/// How long what a child wrote is waited for once it is gone, or has said its last: what a login
+/// profile started may hold its output open for as long as that runs.
+pub const LINGERING: Duration = Duration::from_secs(1);
+
 /// The children going, and whether the app is quitting.
 static GOING: Mutex<Vec<Arc<SharedChild>>> = Mutex::new(Vec::new());
 static QUITTING: AtomicBool = AtomicBool::new(false);
 
-/// On Windows, the pid in WSL of a child `wsl.exe` runs, by the pid of that `wsl.exe`: killing
-/// `wsl.exe` leaves what ignores the hangup it sends going.
-#[cfg(windows)]
-static INSIDE: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
+/// The pid in WSL of a child `wsl.exe` runs and the distribution it is one of, by the
+/// pid of that `wsl.exe`: killing `wsl.exe` leaves what ignores the hangup it sends going.
+static INSIDE: Mutex<Vec<(u32, Option<String>, u32)>> = Mutex::new(Vec::new());
 
-/// Tells the pid in WSL of what the `wsl.exe` with pid `wsl` runs, to kill it there should it
-/// not stop.
-#[cfg(windows)]
-pub fn inside(wsl: u32, pid: u32) {
-    lock(&INSIDE).push((wsl, pid));
+/// Tells the pid in WSL, where `said` is one, of what the `wsl.exe` with pid `wsl` runs in
+/// `distro`, to kill it there should it not stop.
+pub fn inside(wsl: u32, distro: Option<&str>, said: &str) -> bool {
+    let Ok(pid) = said.trim().parse() else {
+        return false;
+    };
+    lock(&INSIDE).push((wsl, distro.map(ToOwned::to_owned), pid));
+    true
 }
 
 /// A child the app keeps: dropped from what quitting stops once it is dropped itself.
@@ -48,15 +54,14 @@ impl std::ops::Deref for Child {
 impl Drop for Child {
     fn drop(&mut self) {
         lock(&GOING).retain(|going| !Arc::ptr_eq(going, &self.0));
-        #[cfg(windows)]
-        lock(&INSIDE).retain(|&(id, _)| id != self.0.id());
+        lock(&INSIDE).retain(|(id, ..)| *id != self.0.id());
     }
 }
 
 /// Starts a command, with the signals that stop it as they are by default, and keeps it until it
 /// is dropped; none once the app is quitting.
 pub fn spawn(command: &mut Command) -> io::Result<Child> {
-    // A signal ignored is ignored in a child too, and `hmz connector stdio` keeps one it was handed ignored --
+    // A signal ignored is ignored in a child too, and `hmz-connector stdio` keeps one it was handed ignored --
     // so an app started where Ctrl+C is ignored, as from a script's background job, would have
     // Quit kill it rather than stop it.
     // SAFETY: `signal` is async-signal-safe, which is all that may run between fork and exec.
@@ -83,11 +88,11 @@ pub fn spawn(command: &mut Command) -> io::Result<Child> {
 }
 
 /// Interrupts a child, as Ctrl+C would -- on Windows, which has no Ctrl+C to send, closes its
-/// stdin, which ends `hmz connector stdio` -- and kills it if it has not stopped in time. Reaped
-/// either way.
+/// stdin, which ends `hmz-connector stdio` -- and kills it if it has not stopped in time. Reaped
+/// either way. One started in a process group of its own is stopped with all of that group.
 pub fn ended(child: &SharedChild) -> Option<ExitStatus> {
     #[cfg(unix)]
-    let _ = child.send_signal(libc::SIGINT);
+    signalled(child, libc::SIGINT);
     #[cfg(windows)]
     drop(child.take_stdin());
     if let Ok(Some(status)) = child.wait_timeout(STOPPING) {
@@ -98,21 +103,41 @@ pub fn ended(child: &SharedChild) -> Option<ExitStatus> {
         child.id(),
         STOPPING.as_secs()
     );
-    #[cfg(windows)]
     killed_inside(child);
+    #[cfg(unix)]
+    signalled(child, libc::SIGKILL);
+    #[cfg(windows)]
     let _ = child.kill();
     child.wait().ok()
 }
 
-/// Kills what a `wsl.exe` runs, in WSL, where its pid there was told; not waiting longer than
-/// stopping may take, should WSL itself not answer.
-#[cfg(windows)]
-fn killed_inside(child: &SharedChild) {
-    use std::process::Stdio;
-    let Some(&(_, pid)) = lock(&INSIDE).iter().find(|&&(id, _)| id == child.id()) else {
+/// Sends a signal to a child still going, and to its process group where it leads one.
+#[cfg(unix)]
+fn signalled(child: &SharedChild, signal: libc::c_int) {
+    let Ok(pid) = libc::pid_t::try_from(child.id()) else {
         return;
     };
-    let mut command = crate::wsl::command("/bin/sh", None);
+    // SAFETY: neither touches memory; the pid is the child's until it is reaped.
+    let group = matches!(child.try_wait(), Ok(None)) && unsafe { libc::getpgid(pid) } == pid;
+    if group {
+        unsafe { libc::kill(-pid, signal) };
+    } else {
+        let _ = child.send_signal(signal);
+    }
+}
+
+/// Kills what a `wsl.exe` runs, in WSL, where its pid there was told; not waiting longer than
+/// stopping may take, should WSL itself not answer.
+fn killed_inside(child: &SharedChild) {
+    use std::process::Stdio;
+    let inside = lock(&INSIDE)
+        .iter()
+        .find(|(id, ..)| *id == child.id())
+        .cloned();
+    let Some((_, distro, pid)) = inside else {
+        return;
+    };
+    let mut command = crate::wsl::command_in(distro.as_deref(), "/bin/sh", None);
     command
         .args(["-c", r#"kill -KILL "$0""#, &pid.to_string()])
         .stdin(Stdio::null())
