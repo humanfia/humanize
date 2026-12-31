@@ -127,20 +127,21 @@ class Harness:
             "turn.steer": self._steers,
             "agent.check": self._checks,
         }
-        self.starts: str | None = None
+        self.starts = OWNER if self._served.starts else None
         self._owner: Owner | None = None
-        if self._served.starts:
-            self._has_started(peer)
 
-    def _has_started(self, peer: Peer) -> None:
-        """Has every program of this process's started by whoever started it, from now on."""
+    def _has_started(self) -> None:
+        """Has every program of this process's started by whoever started it, from now on.
+
+        As it is first asked for more than what it is, which starts nothing: what this imports, a
+        process only asked that goes without.
+        """
         from hmz.coganchor.owned import bind
 
         from . import owning
 
-        owner = self._owner = owning.owner(peer)
+        owner = self._owner = owning.owner(self._peer)
         bind(owner)
-        self.starts = OWNER
         self._claims |= {
             "process.output": lambda call: owning.takes_output(owner, call),
             "process.exited": lambda call: owning.takes_exited(owner, call),
@@ -150,6 +151,8 @@ class Harness:
 
     def serve(self, call: Call) -> None:
         """Takes a call, on the thread that reads."""
+        if self.starts and self._owner is None and call.method != "driver.info":
+            self._has_started()
         if (claims := self._claims.get(call.method)) is not None:
             claims(call)
             return

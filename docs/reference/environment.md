@@ -184,7 +184,9 @@ When the network is closed, a turn can still reach its harness's model and sign-
 | `CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD` | none | `ANTHROPIC_GOOGLE_CLOUD_BASE_URL` |
 | `CLAUDE_CODE_USE_FOUNDRY` | `ANTHROPIC_FOUNDRY_RESOURCE` | `ANTHROPIC_FOUNDRY_BASE_URL` |
 
-`CLAUDE_CODE_USE_FOUNDRY` also applies to `omp`. A region or resource must be a single DNS label.
+For `claude`, a switch is on as Claude Code reads it: `1`, `true`, `yes` or `on`. `CLAUDE_CODE_USE_FOUNDRY` also applies to `omp`. A region or resource must be a single DNS label.
+
+For `claude`, only a variable of the turn's account, or of this machine where the turn has no account, opens a host. One that a flow sets on the turn's `harness_env` does not.
 
 For `opencode` and `mimo`, Humanize also allows the `baseURL` of the model's provider in the CLI's own configuration: the files under `XDG_CONFIG_HOME`, the file `OPENCODE_CONFIG` or `MIMOCODE_CONFIG` names, and the text in `OPENCODE_CONFIG_CONTENT` or `MIMOCODE_CONFIG_CONTENT`.
 

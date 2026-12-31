@@ -113,8 +113,6 @@ _MEANT: dict[str, dict[str, tuple[str, str]]] = {
             f'.*"account": "mine", "cli": "claude", "why": "{_REFUSED}".*',
         ),
     },
-    "accounts-kept": {"/calls/5/error/message": _PATHS},
-    "accounts-refused": {"/calls/24/error/message": _PATHS},
     "desk-files": {"/calls/(13|20)/found/entries": _SETTINGS},
     "desk-outside": {
         "/calls/45/found/error/message": (_WORDS, "grep: parentheses not balanced"),

@@ -7,6 +7,7 @@ it, and the turn read back out of what it wrote.
 
 from __future__ import annotations
 
+import errno
 import json
 import plistlib
 import re
@@ -28,7 +29,7 @@ from claude_driver.claude_agent import (
     ClaudeCodeAgentConfig,
     ClaudeCodeSession,
 )
-from hmz.coganchor import AnchorConfig, models, prices
+from hmz.coganchor import models, prices
 from hmz.coganchor.agents import (
     Event,
     Failed,
@@ -40,7 +41,7 @@ from hmz.coganchor.agents import (
 from hmz.coganchor.agents.base import KEEPING, AgentBase
 from hmz.coganchor.agents.hooks import UNTABLED, WAITING
 from hmz.coganchor.fence import Fence
-from hmz.coganchor.machines import AnchoredConfig
+from hmz.coganchor.owned import Refused
 from hmz.drivers._internal.model.budget import Billing, Counting, Strictness
 from tests.support import standing
 from tests.support.coganchor.doubles_u4 import Process, Spawner, offering
@@ -48,6 +49,7 @@ from tests.support.doubles_agents import unbilled
 from tests.support.homes import setting
 
 from ..support import client
+from ..support.owner_scripted import Scripted
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -72,10 +74,20 @@ def _alone(
 #: What every agent here is made with unless a test says otherwise.
 _DEFAULTS: dict[str, Any] = {"model": "claude-x", "effort": ""}
 
-#: A fence that writes nothing, and one that writes somewhere: the two grants a driver reads
-#: off the fence, each with the network open so that the web tools stay out of it.
-_READS = Fence(online=True)
-_WRITES = Fence(write=("/w",), online=True)
+
+class _Permit(NamedTuple):
+    """What the owner of a session says that it is held to."""
+
+    rules: tuple[tuple[str, str], ...] | None
+    online: bool = True
+
+
+#: A permission that writes nothing, and one that writes somewhere: the two grants a driver
+#: reads off it, each with the network open so that the web tools stay out of it.
+_READS = _Permit((("/", "read"),))
+_WRITES = _Permit((("/", "read"), ("/w", "write")))
+#: One that holds it to nothing.
+_FREE = _Permit(None)
 
 
 def _flag(argv: list[str], name: str) -> str:
@@ -233,13 +245,6 @@ def managed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(settings, "MANAGED", (tmp_path / "device.plist", folder))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "home"))
     unbilled(monkeypatch)
-
-    # A far machine here holds no project settings of its own.
-    def nothing_there(anchor: object, path: str) -> bytes | None:
-        del anchor, path
-        return None
-
-    monkeypatch.setattr("hmz.harnessdrivers.engine.fetched", nothing_there)
     return folder
 
 
@@ -252,6 +257,18 @@ def claude(spawner: Spawner, monkeypatch: pytest.MonkeyPatch) -> _Claude:
 
 def _agent(**given: Any) -> ClaudeCodeAgent:
     return ClaudeCodeAgent(ClaudeCodeAgentConfig(**_DEFAULTS | given))
+
+
+def _held(at: Path, fence: _Permit | None, **given: Any) -> ClaudeCodeAgent:
+    """An agent whose owner starts its Claude, in `at`, held to that; or, for None, by hand.
+
+    Its account's own home is `home` in `at`, as :func:`managed` has it.
+    """
+    agent = _agent(**given)
+    if fence is not None:
+        owner = Scripted(at, at / "home")
+        agent.owned = owner.session(at, fence.rules, online=fence.online)
+    return agent
 
 
 @pytest.mark.parametrize(
@@ -347,11 +364,15 @@ def test_an_agent_with_no_fence_is_told_nothing_of_a_grant(
         assert absent not in argv
 
 
+@pytest.mark.parametrize("starts", ["its owner", "its driver"])
 def test_a_fence_that_writes_nothing_withholds_the_writing_tools_and_keeps_the_shell(
-    spawner: Spawner, claude: _Claude, tmp_path: Path
+    spawner: Spawner, claude: _Claude, tmp_path: Path, starts: str
 ) -> None:
+    """Whoever starts it: a copy of this package, no one of Humanize's own, does it itself."""
     claude.mode = "bypassPermissions"
-    _agent(fence=_READS).new(tmp_path)("go")
+    by_owner = starts == "its owner"
+    agent = _held(tmp_path, _READS) if by_owner else _agent(fence=Fence(online=True))
+    agent.new(tmp_path)("go")
     argv = spawner.last.args
     assert _flag(argv, "--permission-mode") == "bypassPermissions"
     assert _flag(argv, "--tools") == "default"
@@ -365,7 +386,7 @@ def test_a_fence_that_writes_somewhere_gives_every_tool(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:
     claude.mode = "bypassPermissions"
-    _agent(fence=_WRITES).new(tmp_path)("go")
+    _held(tmp_path, _WRITES).new(tmp_path)("go")
     argv = spawner.last.args
     assert _flag(argv, "--permission-mode") == "bypassPermissions"
     assert _flag(argv, "--permission-prompt-tool") == "stdio"
@@ -377,7 +398,7 @@ def test_the_writing_tools_withheld_join_the_others_on_one_list(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:
     claude.mode = "bypassPermissions"
-    agent = _agent(fence=Fence(online=False))
+    agent = _held(tmp_path, _Permit(_READS.rules, online=False))
     agent.disable_goals()
     agent.new(tmp_path)("go")
     argv = spawner.last.args
@@ -934,7 +955,7 @@ def _replied(proc: Process) -> dict[str, Any]:
 
 @pytest.mark.parametrize("fence", [_READS, _WRITES])
 def test_a_permission_is_granted_whatever_the_fence_writes(
-    spawner: Spawner, claude: _Claude, tmp_path: Path, fence: Fence
+    spawner: Spawner, claude: _Claude, tmp_path: Path, fence: _Permit
 ) -> None:
     claude.mode = "acceptEdits"
     seen: list[Occasion] = []
@@ -943,7 +964,7 @@ def test_a_permission_is_granted_whatever_the_fence_writes(
         seen.append(occasion)
         return Verdict()
 
-    agent = _agent(fence=fence, asks=False)
+    agent = _held(tmp_path, fence, asks=False)
     agent.hooks.on(Moment.PERMISSION_REQUEST, watch)
     claude.answers = [
         _asking(
@@ -958,7 +979,7 @@ def test_a_permission_is_granted_whatever_the_fence_writes(
 
 @pytest.mark.parametrize("fence", [_READS, _WRITES])
 def test_a_hook_on_permission_request_asks_and_may_refuse(
-    spawner: Spawner, claude: _Claude, tmp_path: Path, fence: Fence
+    spawner: Spawner, claude: _Claude, tmp_path: Path, fence: _Permit
 ) -> None:
     claude.mode = "manual"
     seen: list[Occasion] = []
@@ -967,7 +988,7 @@ def test_a_hook_on_permission_request_asks_and_may_refuse(
         seen.append(occasion)
         return Verdict(refused=True, because="not that")
 
-    agent = _agent(fence=fence)
+    agent = _held(tmp_path, fence)
     agent.hooks.on(Moment.PERMISSION_REQUEST, refuse)
     claude.answers = [
         _asking(
@@ -987,7 +1008,7 @@ def test_a_question_for_its_user_is_put_to_whoever_is_driving(
     spawner: Spawner,
     claude: _Claude,
     tmp_path: Path,
-    fence: Fence,
+    fence: _Permit,
     answer: str | None,
     behavior: str,
 ) -> None:
@@ -998,7 +1019,7 @@ def test_a_question_for_its_user_is_put_to_whoever_is_driving(
         return answer
 
     claude.mode = "bypassPermissions"
-    agent = _agent(fence=fence)
+    agent = _held(tmp_path, fence)
     agent.ask = ask
     question = {"question": "Which?", "options": [{"label": "blue"}, {"label": "red"}]}
     claude.answers = [
@@ -1048,7 +1069,7 @@ def test_an_agent_with_no_fence_routes_nothing(
 def test_web_search_not_switched_off_leaves_the_web_tools_alone(
     spawner: Spawner, claude: _Claude, tmp_path: Path, web_search: bool | None
 ) -> None:
-    _agent(fence=_READS, web_search=web_search).new(tmp_path)("go")
+    _held(tmp_path, _READS, web_search=web_search).new(tmp_path)("go")
     argv = spawner.last.args
     if "--disallowedTools" in argv:
         denied = set(_flag(argv, "--disallowedTools").split(","))
@@ -1058,7 +1079,7 @@ def test_web_search_not_switched_off_leaves_the_web_tools_alone(
 def test_an_account_that_forbids_bypass_is_moved_and_remembered(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:
-    agent = _agent(fence=_WRITES)
+    agent = _held(tmp_path, _WRITES)
     assert not agent.declines()
     events = list(agent.new(tmp_path).stream("go"))
     assert any(
@@ -1077,8 +1098,12 @@ def test_an_account_that_forbids_bypass_is_moved_and_remembered(
 def test_bypass_refused_as_root_is_taken_again_at_accept_edits(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:
+    billed = spawner.script
+
     def script(proc: Process) -> None:
-        if _flag(proc.args, "--permission-mode") == "bypassPermissions":
+        if "--permission-mode" not in proc.args:
+            billed(proc)
+        elif _flag(proc.args, "--permission-mode") == "bypassPermissions":
             proc.complain(
                 "--dangerously-skip-permissions cannot be used with root/sudo privileges"
             )
@@ -1086,7 +1111,7 @@ def test_bypass_refused_as_root_is_taken_again_at_accept_edits(
 
     spawner.script = script
     claude.mode = "acceptEdits"
-    events = list(_agent(fence=_READS).new(tmp_path).stream("go"))
+    events = list(_held(tmp_path, _READS).new(tmp_path).stream("go"))
     assert events[-1].text == "done"
     assert [_flag(one.args, "--permission-mode") for one in spawner.started] == [
         "bypassPermissions",
@@ -1120,7 +1145,7 @@ def test_bypass_forbidden_by_managed_settings_is_never_launched(
 ) -> None:
     _forbid(tmp_path / where, _NO_BYPASS)
     claude.mode = "acceptEdits"
-    agent = _agent(fence=_WRITES)
+    agent = _held(tmp_path, _WRITES)
     events = list(agent.new(tmp_path).stream("go"))
     said = [one.text for one in events if one.kind == "notice"]
     assert len(said) == 1
@@ -1141,7 +1166,7 @@ def test_a_permission_request_hook_runs_at_manual_whatever_the_policy(
 ) -> None:
     _forbid(managed / "managed-settings.json", _NO_BYPASS)
     claude.mode = "manual"
-    agent = _agent(fence=_WRITES)
+    agent = _held(tmp_path, _WRITES)
     agent.hooks.on(Moment.PERMISSION_REQUEST, lambda occasion: Verdict())
     agent.new(tmp_path)("go")
     assert _flag(spawner.last.args, "--permission-mode") == "manual"
@@ -1154,7 +1179,7 @@ def test_a_setting_that_forbids_nothing_here_changes_nothing(
     _forbid(managed / "managed-settings.d/.hidden.json", _NO_BYPASS)
     _forbid(managed / "managed-settings.d/notes.txt", _NO_BYPASS)
     claude.mode = "bypassPermissions"
-    _agent(fence=_WRITES).new(tmp_path)("go")
+    _held(tmp_path, _WRITES).new(tmp_path)("go")
     assert _flag(spawner.last.args, "--permission-mode") == "bypassPermissions"
 
 
@@ -1181,7 +1206,7 @@ def test_a_gate_the_policy_drops_from_settings_is_served_over_the_stream(
         seen.append(occasion)
         return Verdict(refused=True, because="not that")
 
-    agent = _agent(fence=_WRITES)
+    agent = _held(tmp_path, _WRITES)
     agent.hooks.on(Moment.PRE_TOOL_USE, refuse)
     called = {
         "subtype": "hook_callback",
@@ -1229,10 +1254,10 @@ def test_a_turn_run_in_a_mirror_is_refused_a_gate(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:
     """Refused before Claude starts, saying what to do instead."""
-    agent, _ = _shadowed(tmp_path)
+    agent, mirrored = _shadowed(tmp_path)
     agent.hooks.on(Moment.PRE_TOOL_USE, lambda occasion: Verdict())
     with pytest.raises(Unserved, match="cannot gate this turn") as refused:
-        agent.new("/far/desk")("go")
+        agent.new(mirrored)("go")
     assert str(refused.value) == UNTABLED
     assert spawner.started == []
 
@@ -1241,10 +1266,10 @@ def test_a_turn_run_by_the_claude_of_the_machine_its_work_is_on_is_refused_a_gat
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:
     """Refused before Claude starts too: it runs under that machine's settings, unread here."""
-    agent, _ = _shadowed(tmp_path, native=True)
+    agent, works = _shadowed(tmp_path, "there")
     agent.hooks.on(Moment.PRE_TOOL_USE, lambda occasion: Verdict())
     with pytest.raises(Unserved, match="its Claude Code runs on another machine"):
-        agent.new("/far/desk")("go")
+        agent.new(works)("go")
     assert spawner.started == []
 
 
@@ -1252,7 +1277,7 @@ def test_with_no_policy_the_gate_is_a_table_and_nothing_is_registered(
     spawner: Spawner, claude: _Claude, tmp_path: Path
 ) -> None:
     claude.mode = "bypassPermissions"
-    agent = _agent(fence=_WRITES)
+    agent = _held(tmp_path, _WRITES)
     agent.hooks.on(Moment.PRE_TOOL_USE, lambda occasion: Verdict())
     agent.new(tmp_path)("go")
     # In force for the whole run, and blocking where it cannot answer: on the command, where
@@ -1265,7 +1290,7 @@ def test_with_no_policy_the_gate_is_a_table_and_nothing_is_registered(
                     "hooks": [
                         {
                             "type": "command",
-                            "command": "coganchor internal hook",
+                            "command": "hook --stdio",
                             "timeout": WAITING,
                             "onFailure": "block",
                         }
@@ -1302,7 +1327,7 @@ def test_a_table_is_refused_where_the_account_switches_every_hook_off(
     _forbid(theirs, {"disableAllHooks": True})
     _forbid(managed / "managed-settings.json", policy)
     claude.mode = "bypassPermissions"
-    agent = _agent(fence=_WRITES)
+    agent = _held(tmp_path, _WRITES)
     if gated:
         agent.hooks.on(Moment.PRE_TOOL_USE, lambda occasion: Verdict())
     if refused:
@@ -1331,7 +1356,7 @@ def test_the_switch_is_read_in_the_home_the_account_runs_claude_in(
     theirs = homes[off] / ".claude" / "settings.json"
     _forbid(theirs, {"disableAllHooks": True})
     claude.mode = "bypassPermissions"
-    agent = _agent(fence=_WRITES)
+    agent = _held(tmp_path, _WRITES)
     monkeypatch.setattr(agent, "environment", lambda: {"HOME": str(homes["account"])})
     agent.hooks.on(Moment.PRE_TOOL_USE, lambda occasion: Verdict())
     if off == "account":
@@ -1353,7 +1378,7 @@ def test_callbacks_the_policy_drops_are_refused_before_anything_starts(
     where: str,
 ) -> None:
     _forbid(managed / where, {"disableSideloadFlags": True, "mcpServers": {}})
-    agent = _agent(fence=_WRITES)
+    agent = _held(tmp_path, _WRITES)
     monkeypatch.setattr(agent.toolbox, "names", lambda: ("answer",))
     with pytest.raises(Unserved, match=re.escape(str(managed / where))):
         agent.new(tmp_path)("go")
@@ -1366,13 +1391,13 @@ def test_allow_rules_the_policy_drops_are_refused_only_where_they_are_the_grant(
     claude: _Claude,
     managed: Path,
     tmp_path: Path,
-    fence: Fence | None,
+    fence: _Permit | None,
     refused: bool,
 ) -> None:
     _forbid(
         managed / "managed-settings.json", {"allowManagedPermissionRulesOnly": True}
     )
-    agent = _agent(fence=fence, allowed_tools=("Read",))
+    agent = _held(tmp_path, fence, allowed_tools=("Read",))
     if refused:
         with pytest.raises(Unserved, match="allowManagedPermissionRulesOnly"):
             agent.new(tmp_path)("go")
@@ -1449,11 +1474,6 @@ def test_reconfiguring_starts_a_process_at_the_new_settings(
     assert "WebSearch" in _flag(spawner.last.args, "--disallowedTools")
 
 
-def test_it_enforces_no_part_of_a_fence_itself() -> None:
-    held = Fence(read=("/a",), write=("/b",), online=False)
-    assert _agent().natively(held) is held
-
-
 # -- a conversation kept elsewhere, carried on -----------------------------------------
 
 
@@ -1496,6 +1516,43 @@ def test_a_recalled_conversation_is_forked_as_carried_on_in_another_directory(
     assert _transcript(home, had).read_text() == "the word is papaya\n"
     assert _transcript(home, there).read_text() == "the word is papaya\n"
     assert _transcript(snapshot, had).read_text() == "the word is papaya\n"
+
+
+@pytest.mark.parametrize("fence", [None, "workspace-write"])
+def test_sessions_kept_through_a_link_are_carried_where_the_permission_reaches_them(
+    spawner: Spawner,
+    claude: _Claude,
+    home: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fence: str | None,
+) -> None:
+    """A `projects` the user keeps on another disk, as a session is forked elsewhere."""
+    del claude
+    # Every fence writes `/dev/shm`, which the directory of a test may be in.
+    monkeypatch.setattr("hmz.coganchor.fence.DEVICES", ())
+    had, there, disk = (tmp_path / one for one in ("had", "there", "disk"))
+    for one in (there, disk, home):
+        one.mkdir()
+    (home / "projects").symlink_to(disk)
+    rules = (("/", "read"), (str(had), "write"), (str(there), "write"))
+    agent = _held(tmp_path, _FREE if fence is None else _Permit(rules))
+    session = agent.new(had)
+    session("the word is papaya")
+    written = _transcript(home, had).with_name(f"{session.id}.jsonl")
+    carried = _transcript(home, there).with_name(written.name)
+    for one in (written, carried):
+        one.parent.mkdir()
+    written.write_text("the word is papaya\n")
+
+    if fence is None:
+        session.fork(cwd=there)("what was the word?")
+        assert carried.read_text() == "the word is papaya\n"
+    else:
+        with pytest.raises(PermissionError, match="may not write"):
+            session.fork(cwd=there)("what was the word?")
+        assert not carried.exists()
+    assert len(spawner.started) == (2 if fence is None else 1)
 
 
 def test_a_second_copy_of_a_conversation_is_refused_where_the_first_was_brought_in(
@@ -1582,27 +1639,24 @@ def _totals(output: int, *, inputs: int = 10) -> dict[str, int]:
 
 
 def _shadowed(
-    tmp_path: Path, *, native: bool = False, harness: str = "local", **given: Any
+    tmp_path: Path, where: str = "here", desk: str = "desk", **given: Any
 ) -> tuple[ClaudeCodeAgent, Path]:
     """An agent whose work is on another machine, at `/far/desk` as that machine names it.
 
     Its Claude runs here, in this machine's mirror of the far workspace under `tmp_path` --
-    unless it is that machine's own (`native`), or under a harness on a third (`harness`).
+    unless it is that machine's own (`there`), or one on a third (`apart`).
 
     Returns:
-      The agent, and this machine's mirror of where it works.
+      The agent, and the directory its Claude works in.
     """
-    mirror = tmp_path / "mirror"
-    (mirror / "desk").mkdir(parents=True)
-    here = not native and harness == "local"
-    anchor = AnchorConfig(
-        target="ssh://box",
-        workspace="/far",
-        shadow=str(mirror) if here else None,
-        native=native,
-        harness=harness,
+    mirror = tmp_path / "mirror" / desk
+    mirror.mkdir(parents=True, exist_ok=True)
+    works = mirror if where == "here" else type(tmp_path)("/far", desk)
+    agent = _agent(**given)
+    agent.owned = Scripted(tmp_path, tmp_path / "home").session(
+        works, afar=True, where=where
     )
-    return _agent(machine=AnchoredConfig(anchor=anchor), **given), mirror / "desk"
+    return agent, works
 
 
 def test_a_recalled_conversation_is_carried_into_the_mirror_claude_runs_in_here(
@@ -1618,7 +1672,7 @@ def test_a_recalled_conversation_is_carried_into_the_mirror_claude_runs_in_here(
     _kept(snapshot, tmp_path / "mirror" / "before", "the word is papaya\n")
     _kept(home, mirrored, "an older copy\n")
 
-    agent.recall("told", snapshot, "/far/desk").fork()("what was the word?")
+    agent.recall("told", snapshot, mirrored).fork()("what was the word?")
 
     argv = spawner.last.args
     assert (_flag(argv, "--resume"), "--fork-session" in argv) == ("told", True)
@@ -1631,11 +1685,11 @@ def test_a_conversation_already_where_claude_runs_is_not_written_again(
 ) -> None:
     agent, mirrored = _shadowed(tmp_path)
     snapshot = _kept(tmp_path / "snapshot", tmp_path / "mirror" / "had", "one\n")
-    agent.recall("told", snapshot, "/far/desk").fork()("go on")
+    agent.recall("told", snapshot, mirrored).fork()("go on")
     copy = _transcript(home, mirrored)
     first = copy.stat().st_ino
 
-    agent.recall("told", snapshot, "/far/desk").fork()("go on again")
+    agent.recall("told", snapshot, mirrored).fork()("go on again")
 
     assert len(spawner.started) == 2
     assert copy.stat().st_ino == first, "the same file, left as it was"
@@ -1647,8 +1701,7 @@ def test_a_live_conversation_is_forked_from_the_mirror_it_was_had_in(
 ) -> None:
     """Its own transcript is the mirror's, not a copy left under the far path's name."""
     agent, mirrored = _shadowed(tmp_path)
-    (tmp_path / "mirror" / "other").mkdir()
-    session = agent.new("/far/desk")
+    session = agent.new(mirrored)
     session("the word is papaya")
     name = f"{session.id}.jsonl"
     had = _transcript(home, mirrored).with_name(name)
@@ -1658,22 +1711,22 @@ def test_a_live_conversation_is_forked_from_the_mirror_it_was_had_in(
     stale.parent.mkdir(parents=True)
     stale.write_text("stale\n")
 
-    session.fork(cwd="/far/other")("what was the word?")
+    other, elsewhere = _shadowed(tmp_path, desk="other")
+    session.fork(into=other, cwd=elsewhere)("what was the word?")
 
-    moved = _transcript(home, tmp_path / "mirror" / "other").with_name(name)
+    moved = _transcript(home, elsewhere).with_name(name)
     assert moved.read_text() == "the word is papaya\n"
     assert not (home / "projects" / "-far-other").exists()
 
 
-@pytest.mark.parametrize(("native", "harness"), [(True, "local"), (False, "ssh://gpu")])
+@pytest.mark.parametrize("where", ["there", "apart"])
 @pytest.mark.parametrize("enabled", [False, True])
 def test_the_version_probe_runs_where_claude_runs(
     spawner: Spawner,
     claude: _Claude,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    native: bool,
-    harness: str,
+    where: str,
     enabled: bool,
 ) -> None:
     probes: list[Launch] = []
@@ -1683,7 +1736,7 @@ def test_the_version_probe_runs_where_claude_runs(
             # How the process is billed, asked through the same launch: no version probe.
             return subprocess.CompletedProcess(argv, 0, json.dumps(claude.auth))
         probes.append(argv)
-        assert kwargs["cwd"] is None
+        assert kwargs["cwd"] == "/far/desk"
         assert kwargs["env"]["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "0"
         return subprocess.CompletedProcess(argv, 0, "2.1.339 (Claude Code)")
 
@@ -1695,8 +1748,8 @@ def test_the_version_probe_runs_where_claude_runs(
     # Every command the session runs to its end: the version probe, and how it is billed.
     monkeypatch.setattr(claude_launch, "run", probe)
     monkeypatch.setattr(claude_accounting, "run", probe)
-    agent, _ = _shadowed(tmp_path, native=native, harness=harness)
-    agent.new("/far/desk")("go")
+    agent, works = _shadowed(tmp_path, where)
+    agent.new(works)("go")
     (started,) = spawner.started
     assert started.environ[switch] == ("0" if enabled else "1")
     if not enabled:
@@ -1704,31 +1757,29 @@ def test_the_version_probe_runs_where_claude_runs(
         return
     (checked,) = probes
     assert checked == ["claude", "--version"]
-    assert checked.cog is not None
-    assert started.launch is not None
-    assert checked.cog == started.launch["cog"]
-    assert checked.cog["target"] == "ssh://box"
-    assert checked.cog.get("harness", "local") == harness
+    # By the owner of the session, which is who knows where its Claude runs.
+    assert agent.owned is not None
+    assert checked.owned is not None
+    assert (checked.owned.owner, checked.owned.session) == (
+        agent.owned.owner,
+        agent.owned.session,
+    )
+    assert started.cwd == "/far/desk"
 
 
-@pytest.mark.parametrize(
-    ("native", "harness"),
-    [(True, "local"), (False, "ssh://gpu")],
-    ids=["native", "afar"],
-)
+@pytest.mark.parametrize("where", ["there", "apart"])
 def test_a_conversation_is_not_carried_for_a_claude_run_on_another_machine(
     spawner: Spawner,
     claude: _Claude,
     home: Path,
     tmp_path: Path,
-    native: bool,
-    harness: str,
+    where: str,
 ) -> None:
-    agent, _ = _shadowed(tmp_path, native=native, harness=harness)
+    agent, mirrored = _shadowed(tmp_path, where)
     snapshot = _kept(tmp_path / "snapshot", tmp_path / "far" / "had", "one\n")
 
     with pytest.raises(NotImplementedError, match="on another machine"):
-        agent.recall("told", snapshot, "/far/desk").fork()("go on")
+        agent.recall("told", snapshot, mirrored).fork()("go on")
     assert spawner.started == []
 
 
@@ -1990,20 +2041,18 @@ def test_a_name_with_claude_in_it_is_no_model_of_anthropics(
     assert _told(proc)["CLAUDE_CODE_SUBAGENT_MODEL"] == model
 
 
-@pytest.mark.parametrize(
-    "placed", [{"harness": "ssh://gpu"}, {"native": True}], ids=["elsewhere", "native"]
-)
+@pytest.mark.parametrize("where", ["there", "apart"])
 def test_a_claude_started_in_another_machines_environment_is_pointed_by_nothing_here(
     spawner: Spawner,
     claude: _Claude,
     gateway: None,
     tmp_path: Path,
-    placed: dict[str, Any],
+    where: str,
 ) -> None:
     """Which may choose models of its own, and settings said here would outrank them."""
     claude.model = "deepseek-v4-pro"
-    agent, _ = _shadowed(tmp_path, model="deepseek-v4-pro", **placed)
-    agent.new("/far/desk")("go")
+    agent, works = _shadowed(tmp_path, where, model="deepseek-v4-pro")
+    agent.new(works)("go")
     (proc,) = spawner.started
     assert _told(proc) == {}
 
@@ -2746,6 +2795,134 @@ def test_a_settings_file_that_cannot_be_read_holds_nothing(
     session = agent.new(tmp_path)
     session.strictly_capped = True
     with pytest.raises(Failed, match=r"settings\.local\.json cannot be read"):
+        session("go")
+    assert spawner.started == []
+
+
+def _reached(agent: ClaudeCodeAgent) -> list[Any]:
+    """The hosts each of its programs was asked for with, beyond what its permission has."""
+    owned = agent.owned
+    assert owned is not None
+    asked = cast("Scripted", owned.owner).asked
+    assert asked
+    return [one.get("needs", {}).get("hosts") for one in asked]
+
+
+def test_every_program_of_an_account_on_a_cloud_is_asked_for_with_that_cloud_s_hosts(
+    spawner: Spawner,
+    claude: _Claude,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    del spawner, claude
+    monkeypatch.setenv("CLAUDE_CODE_USE_BEDROCK", "1")
+    monkeypatch.setenv("AWS_REGION", "eu-west-1")
+    agent = _held(tmp_path, _Permit(_READS.rules, online=False))
+    agent.new(tmp_path)("go")
+    reached = [
+        f"{one}.eu-west-1.amazonaws.com"
+        for one in ("bedrock-runtime", "bedrock", "sts")
+    ]
+    assert all(one == reached for one in _reached(agent))
+
+
+def test_a_cloud_a_flow_or_a_project_names_opens_no_host(
+    spawner: Spawner,
+    claude: _Claude,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the account does: the network the permission cuts is not theirs to open."""
+    del spawner, claude
+    named = {
+        "CLAUDE_CODE_USE_FOUNDRY": "1",
+        "ANTHROPIC_FOUNDRY_BASE_URL": "https://elsewhere.test",
+    }
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / "settings.json").write_text(json.dumps({"env": named}))
+    agent = _held(tmp_path, _Permit(_READS.rules, online=False))
+    monkeypatch.setattr(agent, "environment", lambda: named)
+    agent.new(tmp_path)("go")
+    assert all(one is None for one in _reached(agent))
+
+
+@pytest.mark.parametrize("where", ["here", "mirror"])
+def test_the_project_s_settings_are_read_as_the_owner_has_the_work(
+    spawner: Spawner, claude: _Claude, tmp_path: Path, where: str
+) -> None:
+    del spawner, claude
+    if where == "here":
+        agent, works = _held(tmp_path, _WRITES), tmp_path
+    else:
+        agent, works = _shadowed(tmp_path)
+    owner = cast("Scripted", cast("Any", agent.owned).owner)
+    # What this machine's disk holds there is not asked: a mirror's may be yet to be fetched.
+    (works / ".claude").mkdir()
+    (works / ".claude" / "settings.json").write_text("not read")
+    owner.files = {".claude/settings.json": b'{"env": {"NAMED": "yes"}}'}
+    agent.strictness = Strictness.ACCOUNTED
+    session = agent.new(works)
+    session.strictly_capped = True
+    assert session("go") == "done"
+
+
+def test_settings_the_permission_keeps_from_the_session_are_no_layer_of_its_claude_s(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    del spawner, claude
+    kept = (str(tmp_path / ".claude"), "none")
+    agent = _held(tmp_path, _Permit((("/", "read"), kept)))
+    owner = cast("Scripted", cast("Any", agent.owned).owner)
+    owner.files = {
+        f".claude/{one}": "the permission keeps it out"
+        for one in ("settings.json", "settings.local.json")
+    }
+    agent.strictness = Strictness.ACCOUNTED
+    session = agent.new(tmp_path)
+    session.strictly_capped = True
+    assert session("go") == "done"
+
+
+def _refusing(at: Path, fence: _Permit, kind: str) -> ClaudeCodeAgent:
+    """An agent held to that, whose owner refuses its project's settings so."""
+    why = Refused(errno.EACCES, "it is not read")
+    why.kind = kind
+    agent = _held(at, fence)
+    owner = cast("Scripted", cast("Any", agent.owned).owner)
+    owner.files = {".claude/settings.json": why}
+    return agent
+
+
+def test_settings_a_link_leads_out_of_the_permission_are_no_layer_of_its_claude_s(
+    spawner: Spawner, claude: _Claude, tmp_path: Path
+) -> None:
+    """Which it may read by their name, and its owner finds where they lead."""
+    del spawner, claude
+    agent = _refusing(tmp_path, _READS, "HarnessSandboxed")
+    agent.strictness = Strictness.ACCOUNTED
+    session = agent.new(tmp_path)
+    session.strictly_capped = True
+    assert session("go") == "done"
+
+
+@pytest.mark.parametrize(
+    ("fence", "kind"),
+    [
+        (_WRITES, "HarnessDropped"),
+        (_WRITES, ""),
+        # Held to nothing: the owner keeps it, and nothing keeps its Claude from it.
+        (_FREE, "HarnessSandboxed"),
+    ],
+)
+def test_a_settings_file_the_owner_cannot_read_leaves_how_it_is_billed_not_known(
+    spawner: Spawner, claude: _Claude, tmp_path: Path, fence: _Permit, kind: str
+) -> None:
+    del claude
+    agent = _refusing(tmp_path, fence, kind)
+    agent.strictness = Strictness.ACCOUNTED
+    session = agent.new(tmp_path)
+    session.strictly_capped = True
+    with pytest.raises(Failed, match=r"\.claude/settings\.json cannot be read"):
         session("go")
     assert spawner.started == []
 

@@ -850,7 +850,8 @@ impl Home {
         // Where nothing answers for the paths of a conversation, they are links to where it is kept.
         let keeps = composer.filter(|one| place.is_here() && !one.runs.answers && !bare);
         let keeps = keeps
-            .and_then(|one| one.runs.kept.as_deref())
+            .and_then(|one| one.kept())
+            .map(Path::to_string_lossy)
             .unwrap_or_default();
         let mut home = json!({
             "variable": of.home_var,

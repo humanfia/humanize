@@ -184,6 +184,105 @@ async fn nothing_is_started_that_cannot_be_held() {
     assert_eq!(turns(&there.pair.far).len(), 0);
 }
 
+/// What a machine that can hold a fence answers as it is looked at, with this besides.
+fn there(also: &Value) -> Value {
+    let mut said = json!({
+        "hostname": "far", "platform": "linux", "pid": 1, "machine_id": "far", "uid": 1000,
+        "exports": [], "fence": {"fs": true, "net": true},
+    });
+    let also = also.as_object().unwrap().clone();
+    said.as_object_mut().unwrap().extend(also);
+    said
+}
+
+/// A session held to a permission, whose CLI is placed so for work on another machine, or here.
+fn placed(place: Place, permission: Value) -> One {
+    One::of(permission, |world, opened| {
+        if place != Place::Here {
+            elsewhere(opened, "ssh://box", place);
+        }
+        if place == Place::Mirror {
+            let mirror = world.at("mirror");
+            std::fs::create_dir(&mirror).unwrap();
+            opened.put.far.shadow = Some(mirror);
+        }
+    })
+}
+
+/// What the fence of a session takes away is said once of it, by the machine of its CLI and by the
+/// one of its work, whatever is started for it; and nothing is said of one that is free.
+#[tokio::test]
+async fn what_a_fence_takes_away_is_said_once() {
+    let here = json!({"fs": true, "net": true, "readonly": {"/here": "/here/x"}});
+    for (place, words) in [
+        (Place::Here, &["/here"][..]),
+        (Place::Mirror, &["/here", "pseudo-terminals"][..]),
+        (Place::There, &["pseudo-terminals"][..]),
+    ] {
+        for is_free in [false, true] {
+            let one = placed(place, if is_free { free() } else { written() });
+            one.pair.far.says("fence.able", here.clone());
+            let checked = there(&json!({"terminals": false}));
+            one.pair.far.says("targets.check", checked);
+            // One that is no CLI of its is asked for before there is any.
+            let asked = json!({"session_id": "s", "argv": ["sh"]});
+            one.pair.asks("process.run", asked).await.unwrap();
+            assert!(lock(&one.side.warned).is_empty(), "{place:?}");
+            for _ in 0..2 {
+                one.starts(json!({})).await.unwrap();
+            }
+            let told = lock(&one.side.warned).clone();
+            let words = if is_free { &[] } else { words };
+            assert_eq!(told.len(), words.len(), "{place:?} {told:?}");
+            for (one, word) in told.iter().zip(words) {
+                assert!(one.contains(word), "{place:?} {told:?}");
+            }
+        }
+    }
+}
+
+/// No CLI is started for work on a machine that says it cannot put up the fence of it, however
+/// often it is asked for.
+#[tokio::test]
+async fn nothing_is_started_that_the_machine_of_its_work_cannot_fence() {
+    for place in [Place::There, Place::Mirror] {
+        let one = placed(place, written());
+        let checked = there(&json!({"unheld": "no such rule"}));
+        one.pair.far.says("targets.check", checked);
+        for _ in 0..2 {
+            let refused = one.starts(json!({})).await;
+            assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{place:?}");
+        }
+        assert_eq!(turns(&one.pair.far).len(), 0, "{place:?}");
+        assert!(lock(&one.side.warned).is_empty(), "{place:?}");
+    }
+}
+
+/// A machine that could not be asked what its fence takes away is asked as the next one starts,
+/// and what it says then is told once.
+#[tokio::test]
+async fn what_a_fence_takes_away_is_said_once_its_machine_can_be_asked() {
+    let one = placed(Place::Mirror, written());
+    let far = &one.pair.far;
+    far.says("targets.check", there(&json!({"terminals": false})));
+    // Whether it can fence at all is asked ahead of that, and kept.
+    let asked = json!({"session_id": "s", "argv": ["sh"]});
+    one.pair.asks("process.run", asked).await.unwrap();
+    far.fails(
+        "targets.check",
+        Failure::new("EnvConnectionError", "it went"),
+    );
+    let refused = one.starts(json!({})).await;
+    assert_eq!(refused.unwrap_err(), "HarnessDropped");
+    assert!(lock(&one.side.warned).is_empty());
+    for _ in 0..2 {
+        one.starts(json!({})).await.unwrap();
+    }
+    let told = lock(&one.side.warned).clone();
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("pseudo-terminals"), "{told:?}");
+}
+
 /// One that was started with nothing around it after all is killed.
 #[tokio::test]
 async fn what_turns_out_to_be_held_by_nothing_is_killed() {

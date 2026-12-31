@@ -12,6 +12,11 @@ if TYPE_CHECKING:
     from sides import Side
 
 KEY = "sk-of-nobody"
+#: What is said where the CLI asked is on no `PATH`.
+_MISSING = (
+    "the daemon starts it, and says itself that it is not there",
+    r"claude would not say what it runs: claude is not installed on this machine\.",
+)
 
 
 def later() -> None:
@@ -24,7 +29,7 @@ def none(on: Side) -> None:
     on.start().call("accounts.list")
 
 
-@case(drives=True)
+@case(drives=True, differs={"/calls/5/error/message": _MISSING})
 def kept(on: Side) -> None:
     client = on.start()
     mine = {"cli": "claude", "name": "mine"}
@@ -47,7 +52,7 @@ def kept(on: Side) -> None:
     client.call("accounts.list")
 
 
-@case(drives=True)
+@case(drives=True, differs={"/calls/24/error/message": _MISSING})
 def refused(on: Side) -> None:
     client = on.start()
     for said in (

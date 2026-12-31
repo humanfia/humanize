@@ -7,6 +7,7 @@
 //!
 //! - `starting` composes what a program is started with, from what is asked and its account, and
 //!   `held` what one of a session is, which is held to the permission of that;
+//! - `holder` says what holds such a one, and what its fence takes away;
 //! - `reading` reads files as a session's CLI may;
 //! - `homes` holds what a home is made of, and says it to the controller;
 //! - `program` is one that runs: what it writes, is typed and sent, and its end;
@@ -17,6 +18,7 @@
 mod answering;
 mod attending;
 mod held;
+mod holder;
 mod homes;
 mod mcp;
 mod program;
@@ -62,6 +64,7 @@ use crate::wire::shape::Contract;
 use crate::wire::{Call, Fault, Peer};
 use attending::Attending;
 use held::Holding;
+pub use holder::HeldBy;
 pub(super) use homes::expanded;
 use homes::{Home, Use};
 use program::Program;
@@ -151,6 +154,8 @@ struct Composed {
     taking: Taking,
     /// What holds it, where it is of a session.
     holding: Option<Holding>,
+    /// Whether it may be the CLI of that.
+    is_cli: bool,
     home: Option<Use>,
     attending: Attending,
 }
@@ -686,6 +691,7 @@ impl Programs {
             of,
             taking,
             holding,
+            is_cli: has.1,
             home,
             attending,
         })
@@ -743,6 +749,7 @@ impl Programs {
             of,
             taking,
             holding,
+            is_cli,
             home,
             attending,
         } = composed;
@@ -774,6 +781,11 @@ impl Programs {
             let _ = turn.running.sends(libc::SIGKILL, true).await;
         }
         let (running, pid) = (turn.running, turn.pid);
+        let route = of.as_ref().filter(|_| is_cli);
+        let route = route.and_then(|one| self.routes.finds(&one.session));
+        if let (Some(route), Ok(Some(holder))) = (route, &holder) {
+            route.holds(HeldBy::new(holder.clone(), running.fences()));
+        }
         let tasks = self.tasks.clone();
         // Bubblewrap is what is seen of one it holds, and all of that runs under it to the end: it
         // has processes of its own numbers.

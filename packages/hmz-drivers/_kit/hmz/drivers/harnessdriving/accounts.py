@@ -72,10 +72,12 @@ def models(
       Fault: That the harness is not installed or could not say.
     """
     from hmz.coganchor import models as catalogue
-    from hmz.coganchor.owned import Refused
+    from hmz.coganchor.owned import Missing, Refused
 
     try:
         found = catalogue.listed(profile, account, kept=kept, runs=runner(cancelled))
+    except Missing as why:
+        raise told("HarnessNotInstalled", str(why.strerror)) from why
     except FileNotFoundError as why:
         raise told("HarnessNotInstalled", f"{profile.name}: {why}") from why
     except subprocess.TimeoutExpired as why:

@@ -19,6 +19,7 @@ use super::composing::session::Composer;
 use super::landing::{self, Goes};
 use super::plan::{Plan, Who};
 use super::process::{Afar, Offers, Route, Turning};
+use super::programs::HeldBy;
 use super::session::Talk;
 use super::turn::{Flight, Running};
 use super::{crossing, driver, fence, hooks, keeping, said, tools};
@@ -105,6 +106,10 @@ struct State {
     /// What the CLI calls the conversation, and what holds it.
     ident: Option<String>,
     holder: Option<Value>,
+    /// What holds the CLI that was started last for its session, where this process started it.
+    held_by: Option<HeldBy>,
+    /// What its fence takes away, until a turn is there to say it in.
+    owed: Vec<String>,
     /// The own home of its CLI, where that keeps it, as a driver is to find it.
     home: Option<PathBuf>,
     /// Where its driver last said that its CLI runs, where that was left to it.
@@ -123,6 +128,18 @@ struct State {
     sent: u64,
     /// Whether a turn landed in the conversation it is.
     landed: bool,
+}
+
+impl State {
+    /// What holds it by now, where this process knows.
+    fn held(&self) -> Option<Value> {
+        let by = self.held_by.as_ref()?;
+        let before = self.holder.as_ref().and_then(|one| one["there"].as_array());
+        let before = before.into_iter().flatten().filter_map(Value::as_str);
+        Some(json!(
+            by.now(&before.map(str::to_owned).collect::<Vec<_>>())
+        ))
+    }
 }
 
 pub(super) struct Seat {
@@ -277,6 +294,8 @@ impl Seat {
             named: false,
             ident: None,
             holder: None,
+            held_by: None,
+            owed: Vec::new(),
             home: None,
             ran: None,
             copies: parent.clone(),
@@ -558,6 +577,7 @@ impl Seat {
                 Some(_) if asked.regain.is_some() => String::new(),
                 had => had.as_ref().unwrap_or(&state.parent).clone(),
             };
+            state.held_by = None;
         }
         let goes = Goes {
             carries: asked.carry_on.is_some() && asked.regain.is_none(),
@@ -728,7 +748,12 @@ impl Seat {
             }
         };
         flight.gives(turn_id);
-        lock(&self.state).sent += 1;
+        let owed = {
+            let mut state = lock(&self.state);
+            state.sent += 1;
+            std::mem::take(&mut state.owed)
+        };
+        owed.into_iter().for_each(|one| talk.warns(one));
         let answered = tokio::select! {
             answered = driving.answer(&mut asked) => Some(answered),
             () = cut.cancelled() => None,
@@ -774,7 +799,33 @@ impl Seat {
             Err(_) => {}
         }
         talk.given(Some(turn_id));
+        self.reheld(&talk);
         answered
+    }
+
+    /// Writes down what holds the conversation by now, where that changed since it was named: as an
+    /// attempt ends, and as the next one does where it cannot be written.
+    fn reheld(&self, talk: &Talk) {
+        let (line, holder) = {
+            let state = lock(&self.state);
+            let holder = state.held();
+            let (Some(ident), true) = (&state.ident, holder.is_some() && holder != state.holder)
+            else {
+                return;
+            };
+            let line = SessionLine {
+                agent: talk.who.name.clone(),
+                backend: self.plan.harness.clone(),
+                provider: self.plan.provider.clone(),
+                ident: ident.clone(),
+                holder: holder.clone(),
+                ..SessionLine::default()
+            };
+            (line, holder)
+        };
+        if talk.opening.record.held(&line).is_ok() {
+            lock(&self.state).holder = holder;
+        }
     }
 
     /// Has it work somewhere else from its next turn on, and says whether it was renamed for it.
@@ -953,11 +1004,12 @@ impl Route for Seat {
         let internal = |why: String| ErrorKind::InternalError.fault(why);
         let talk = self.talk().map_err(|why| internal(why.message))?;
         let placement = self.placed(talk.placement().wire);
-        let ran = {
+        let (ran, holder) = {
             let state = lock(&self.state);
             // Whoever starts it knows where, whatever its driver says of it.
             let said = record.harness.filter(|_| state.composer.is_none());
-            said.or(state.ran)
+            let holder = record.holder.as_ref().map(|one| json!(one));
+            (said.or(state.ran), holder.or_else(|| state.held()))
         };
         let harness = ran_at(&placement, ran);
         let info = talk.who.harnesses.known(&self.plan.plugin);
@@ -967,7 +1019,7 @@ impl Route for Seat {
             agent: talk.who.name.clone(),
             backend: self.plan.harness.clone(),
             provider: self.plan.provider.clone(),
-            holder: record.holder.as_ref().map(|one| json!(one)),
+            holder,
             kept: harnesses.homes(&self.plan, profile, talk.sessions(), (&placement, &harness)),
             harness,
             ident: record.conversation,
@@ -1053,6 +1105,18 @@ impl Route for Seat {
             tools,
             clis,
             gated: hung.contains(&HookKind::PreToolUse),
+        }
+    }
+
+    fn holds(&self, by: HeldBy) {
+        lock(&self.state).held_by = Some(by);
+    }
+
+    fn warns(&self, said: Vec<String>) {
+        let talk = self.talk.upgrade();
+        match talk.filter(|one| one.flight().is_some_and(|one| one.running().is_some())) {
+            Some(talk) => said.into_iter().for_each(|one| talk.warns(one)),
+            None => lock(&self.state).owed.extend(said),
         }
     }
 

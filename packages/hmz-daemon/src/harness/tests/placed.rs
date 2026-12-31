@@ -164,6 +164,50 @@ async fn programs_follow_the_session_as_it_moves() {
     );
 }
 
+/// What holds a conversation is written down by who started its CLI, once it is known and not again
+/// while it is the same; a driver that has it started knows nothing of it.
+#[tokio::test]
+async fn what_holds_a_cli_is_written_down_by_who_started_it() {
+    let far = FakeController::new(has);
+    let bench = owned(&[], &far);
+    let session = bench.session().await;
+    let starts = json!([
+        {"owner": "process.start", "params": {"argv": ["cat"], "callbacks": false}},
+    ]);
+    let turn = does(starts);
+    for _ in 0..2 {
+        bench.turn(&session, &turn).await.unwrap();
+    }
+    let holders = || {
+        let kept = bench.record.sessions().into_iter();
+        kept.map(|one| one.holder).collect::<Vec<_>>()
+    };
+    // The double names its conversation before it has anything started.
+    let [None, Some(holder)] = &holders()[..] else {
+        panic!("{:?}", holders())
+    };
+    assert_eq!(holder["kind"], "fence");
+}
+
+/// What a person runs beside a conversation is held as its CLI is, by who started that: to nothing
+/// where it is free, and to the same rules however often it is asked.
+#[tokio::test]
+async fn a_command_beside_a_session_is_held_as_its_programs_are() {
+    let far = FakeController::new(has);
+    let bench = owned(&[], &far);
+    let session = bench.session().await;
+    let starts = json!([
+        {"owner": "process.start", "params": {"argv": ["cat"], "callbacks": false}},
+    ]);
+    bench.turn(&session, &does(starts)).await.unwrap();
+    let calls = far.calls().into_iter().rev();
+    let turn = calls.into_iter().find(|one| one.0 == "turns.start");
+    let turn = turn.unwrap().1;
+    let fence = session.fence().await.unwrap();
+    assert_eq!(json!(fence), turn["fence"]);
+    assert!(bench.asked("double", "session.fence").is_empty());
+}
+
 /// A conversation goes on where its CLI ran, once its driver's process is lost.
 #[tokio::test]
 async fn a_conversation_goes_on_where_its_cli_ran() {
@@ -214,6 +258,39 @@ async fn what_a_cli_keeps_elsewhere_is_known_by_where_it_runs() {
         assert_eq!(bench.turn(&session, "echo a").await, text("a"));
         let named = session.id().unwrap();
         assert_eq!(route.afar().unwrap().conversation, Some(named));
+    }
+}
+
+/// A CLI of this machine whose run keeps none of its conversations has them in its own home, where
+/// its driver is told that they are; one that writes none down has them nowhere, and of a home that
+/// is wherever the CLI starts nothing is told.
+#[tokio::test]
+async fn what_a_run_does_not_keep_is_in_the_home_of_its_cli() {
+    let logs = json!(["sessions/{ident}.jsonl"]);
+    for (logs, home, is_told) in [
+        (&logs, "/own", true),
+        (&logs, "own", false),
+        (&json!([]), "/own", false),
+    ] {
+        let far = FakeController::new(has);
+        let bench = owned(&[], &far);
+        let at = bench.package("double").join("profile.json");
+        let said = json!({ "logs": logs, "sessions": [], "home_var": "X_HOME" });
+        std::fs::write(at, said.to_string()).unwrap();
+        let agent = bench.agent("double/m").await;
+        let mut placement = bench.opening().placement;
+        let harness = json!({ "kind": "auto", "env_vars": { "X_HOME": home } });
+        placement.wire.harness = Some(serde_json::from_value(harness).unwrap());
+        let opening = Opening {
+            sessions: PathBuf::new(),
+            placement,
+            ..bench.opening()
+        };
+        agent.open(opening).await.unwrap();
+        let asked = bench.asked("double", "session.open").pop().unwrap();
+        let runs = &asked["runs"];
+        assert_eq!(runs["home"], home);
+        assert_eq!(runs["kept"], json!(is_told.then_some(home)));
     }
 }
 

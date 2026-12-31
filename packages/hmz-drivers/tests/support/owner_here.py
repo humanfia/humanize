@@ -25,13 +25,13 @@ class Here:
       asked: Everything it was asked, in order: `(method, params)`.
     """
 
-    def __init__(self, at: Path) -> None:
+    def __init__(self, at: Path, harness: str = "switched") -> None:
         self.at = at
         (at / "work").mkdir(exist_ok=True)
         self.on: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {}
         self.asked: list[tuple[str, dict[str, Any]]] = []
         self.owner = Owner(self._asks)
-        self.programs = Programs(cast("Any", self), at)
+        self.programs = Programs(cast("Any", self), at, harness)
 
     def session(
         self, name: str = "s1", rules: Sequence[tuple[str, str]] = (), **over: Any

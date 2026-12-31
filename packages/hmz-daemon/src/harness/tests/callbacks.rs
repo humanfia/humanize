@@ -13,6 +13,7 @@ use crate::coganchor::fake::{Asks, Does};
 use crate::harness::composing::Place;
 use crate::harness::composing::session::Composer;
 use crate::harness::process::{Afar, Offers, Route, Turning};
+use crate::harness::programs::HeldBy;
 use crate::wire::Fault;
 use crate::wire::harness::{
     Charge, Event, HookInvokeParams, Launcher, Moment as Asked, Placement, Printed, Runs,
@@ -30,6 +31,8 @@ pub(in crate::harness) struct Side {
     /// Whether nothing it is asked is ever answered.
     silent: bool,
     gated: bool,
+    /// What it was told that its fence takes away.
+    pub warned: Mutex<Vec<String>>,
     /// What the flow was asked, each as its session, its turn and what it is.
     asked: Mutex<Vec<(String, String, Value)>>,
     pub(super) composer: OnceLock<(World, Arc<Composer>)>,
@@ -139,6 +142,12 @@ impl Route for Side {
     fn composes(&self) -> Option<Arc<Composer>> {
         let of_world = || self.composer.get().map(|one| one.1.clone());
         self.composed.get().cloned().or_else(of_world)
+    }
+
+    fn holds(&self, _: HeldBy) {}
+
+    fn warns(&self, said: Vec<String>) {
+        lock(&self.warned).extend(said);
     }
 }
 

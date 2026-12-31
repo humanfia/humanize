@@ -19,7 +19,9 @@ from hmz.drivers.manifest import HarnessDriver, read
 from tests.support.doubles_agents import standins
 
 from ...support.harness_owner import BUILTIN
+from ...support.harness_programs import runs
 from ...support.harness_talk import agent, homed
+from ...support.owner_here import Here
 from .harness_here import (
     Host,
     lacking,
@@ -375,33 +377,25 @@ def test_a_question_asked_under_a_fence_that_writes_nothing_reaches_its_hook(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """REQ-HRNDRV-016: Claude routes it for every fenced agent, whatever its fence writes."""
-
-    def enforceable(**_: object) -> bool:
-        return True
-
-    def inside(argv: list[str], *_: object, **__: object) -> list[str]:
-        return argv
-
-    # The fence is drawn, and the wall itself not put up: it would keep the stand-in from
-    # writing down its calls, and what is looked at is what Claude is told.
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
     claude = standins(tmp_path, monkeypatch)
     claude.install("claude", CLAUDE)
-    work = tmp_path / "work"
-    work.mkdir()
+    # Nothing holds it: a wall would keep the stand-in from writing down its calls.
+    here = Here(tmp_path, "claude")
+    work = str(here.at / "work")
     with serving(BUILTIN / "claude", "claude") as host:
+        host.owner = here.owner
         host.peer.says["ask_user"] = {"answer": "blue"}
         session = host.opens(
             None,
-            workdir=str(work),
+            workdir=work,
             agent=agent(harness="claude", model="claude-stand-in", effort=""),
             permission={"preset": "read-only", "network": True},
             hooks=["ask_user"],
+            runs=runs(tmp_path, fenced=True),
         )
-        assert not config(session).fence.writes
         said = host.turn(session, hooks=("ask_user",))["text"]
         session.closes()
+    here.programs.ends()
     assert said == "allow:{'Which?': 'blue'}"
     told = [one["moment"] for how, one in host.peer.told if how == "hook.invoke"]
     (asked,) = [one for one in told if one["hook"] == "ask_user"]

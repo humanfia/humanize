@@ -152,7 +152,10 @@ def test_a_cli_the_owner_has_not_is_not_installed(
     talk = talks(owner, tmp_path)
     (tmp_path / "bin" / "switched").unlink()
     assert talk.start(["print", "x"]).refused().kind == "HarnessNotInstalled"
-    assert owner.refused("models.list", account=None).kind == "HarnessNotInstalled"
+    refused = owner.refused("models.list", account=None)
+    # In its owner's own words.
+    said = (refused.kind, refused.message)
+    assert said == ("HarnessNotInstalled", "switched is not installed here")
     refused = owner.refused(
         "session.open",
         **opening(

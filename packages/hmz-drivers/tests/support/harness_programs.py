@@ -13,13 +13,17 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import psutil
+
+from .harness_owner import BUILTIN, OWNED
 
 if TYPE_CHECKING:
     from .harness_owner import Owner
@@ -28,6 +32,43 @@ if TYPE_CHECKING:
 SWITCHED = Path(__file__).parent / "switched"
 #: The most that is sent and not acknowledged.
 UNACKNOWLEDGED = 1 << 20
+
+
+@dataclass(frozen=True, slots=True)
+class Kept:
+    """Where a CLI keeps what is its user's, and what an owner tells it of a home of its own.
+
+    Attributes:
+      home: Its directory in the user's home.
+      variable: The variable that says it is another one.
+      sessions: Its conversations, in that directory.
+      copied: What of it is copied into a home and not linked.
+      own: A variable that is told where the user's own still is.
+    """
+
+    home: str
+    variable: str
+    sessions: str
+    copied: tuple[str, ...] = ()
+    own: str = ""
+
+    def of_user(self, home: Path) -> Path:
+        """The user's own directory of it, whose home is that unless the variable names one."""
+        said = os.environ.get(self.variable)
+        return Path(said) if said else home / self.home
+
+
+#: By harness, each whose owner starts its CLI.
+KEPT = {
+    "switched": Kept(".switched", "SWITCHED_HOME", "sessions", ("config.json",)),
+    "claude": Kept(
+        ".claude",
+        "CLAUDE_CONFIG_DIR",
+        "projects",
+        ("remote-settings.json",),
+        "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+    ),
+}
 
 
 def installed(tmp_path: Path) -> None:
@@ -64,6 +105,48 @@ def runs(tmp_path: Path, name: str = "s1", **over: Any) -> dict[str, Any]:
 def fault(kind: str, message: str, code: int = 409) -> dict[str, Any]:
     """An answer that refuses."""
     return {"error": {"code": code, "message": message, "data": {"kind": kind}}}
+
+
+#: A server of a flow's tools, on its standard input and output: each says what it was given.
+TOOLS = """
+import json, sys
+
+(named,) = sys.argv[1:]
+for line in sys.stdin:
+    asked = json.loads(line)
+    answers = {
+        "initialize": lambda: {"protocolVersion": "2025-06-18", "capabilities": {}},
+        "tools/list": lambda: {"tools": [{"name": named, "inputSchema": {"type": "object"}}]},
+        "tools/call": lambda: {"content": [
+            {"type": "text", "text": json.dumps(asked["params"]["arguments"])}]},
+    }
+    if "id" in asked:
+        said = {"jsonrpc": "2.0", "id": asked["id"], "result": answers[asked["method"]]()}
+        print(json.dumps(said), flush=True)
+"""
+
+
+def starting(owner: Owner, tmp_path: Path) -> Owner:
+    """An owner that starts what its driver asks for, where that asks at all, and is said where.
+
+    A session it opens or moves with no word of `runs` runs its CLI here, in the directory its
+    placement names, with its conversations where the call has them kept.
+    """
+    if owner.plugin["root"] in {str(BUILTIN / one) for one in OWNED}:
+        programs = Programs(owner, tmp_path, owner.plugin["id"])
+        owner.adds, owner.lets_go = programs.says, programs.ends
+    return owner
+
+
+def standing_alone(harness: str, tmp_path: Path) -> Path:
+    """The package of a driver that starts its CLI itself, though Humanize's own of it does not.
+
+    Any does that is not one of Humanize's own which says otherwise: so does a copy of one. What
+    the engine does for such a driver is tested by it for as long as there is any.
+    """
+    package = tmp_path / "packaged"
+    shutil.copytree(BUILTIN / harness, package)
+    return package
 
 
 class Room:
@@ -150,8 +233,10 @@ class Programs:
       closed: The homes closed, in order.
     """
 
-    def __init__(self, owner: Owner, tmp_path: Path) -> None:
+    def __init__(self, owner: Owner, tmp_path: Path, harness: str = "switched") -> None:
         self.owner, self.at = owner, tmp_path
+        self.harness, self.keeps = harness, KEPT[harness]
+        self.opened: dict[str, dict[str, Any]] = {}
         self.piece = 262_144
         self.early = self.afar = False
         self.running: dict[str, Program] = {}
@@ -168,20 +253,54 @@ class Programs:
         """The program started last."""
         return list(self.running.values())[-1]
 
+    def says(self, method: str, asked: dict[str, Any]) -> dict[str, Any]:
+        """What a session is opened or moved with, and where its CLI runs."""
+        if method not in ("session.open", "session.move"):
+            return asked
+        id_ = asked["session_id"]
+        if "runs" not in asked:
+            home = self.keeps.of_user(self.at / "home")
+            was = self.opened.get(id_, {})
+            kept = asked.get("sessions") or was.get("sessions")
+            at = home if kept is None else Path(kept) / self.harness
+            where = asked["placement"]["workdir"]
+            said = runs(self.at, id_, cwd=where, home=str(home), kept=str(at))
+            asked = {**asked, "runs": said}
+        self.opened[id_] = {**self.opened.get(id_, {}), **asked}
+        return asked
+
+    def ends(self) -> None:
+        """Ends every program that still runs, with all it started."""
+        for one in self.running.values():
+            for kin in one.tree():
+                _sends(kin, signal.SIGKILL)
+            with contextlib.suppress(OSError, AttributeError):
+                one.ran.stdin.close()  # pyright: ignore[reportOptionalMemberAccess]
+
+    def _user(self) -> Path:
+        return self.keeps.of_user(self.at / "home")
+
     # -------------------------------------------------------------------- programs
 
     def _spawned(
         self, asked: dict[str, Any], stdin: int
     ) -> subprocess.Popen[bytes] | None:
         env = dict(os.environ)
-        account: dict[str, Any] = asked.get("account") or {}
+        opened = self.opened.get(asked.get("session_id", ""), {})
+        account: dict[str, Any] = (
+            asked.get("account") or opened.get("agent", {}).get("account") or {}
+        )
         argv: list[str] = asked["argv"]
         found = shutil.which(argv[0])
         if found is None:
             return None
+        # One of no session works anywhere.
+        works = self.at / "work" if (self.at / "work").is_dir() else self.at
         env |= {**account.get("env", {}), **asked.get("env", {})}
         if home := asked.get("home"):
-            env["SWITCHED_HOME"] = str(self.homes[home]["at"])
+            env[self.keeps.variable] = str(self.homes[home]["at"])
+            if self.keeps.own:
+                env[self.keeps.own] = str(self._user())
         for name in asked.get("unset", []):
             env.pop(name, None)
         return subprocess.Popen(
@@ -190,7 +309,7 @@ class Programs:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=env,
-            cwd=asked.get("cwd", self.at / "work"),
+            cwd=asked.get("cwd") or opened.get("runs", {}).get("cwd", works),
             start_new_session=True,
         )
 
@@ -337,14 +456,21 @@ class Programs:
 
     def _home_open(self, asked: dict[str, Any]) -> dict[str, Any]:
         id_ = f"h{next(self._ids)}"
-        users = self.at / "home" / ".switched"
-        at = self.at / "homes" / id_
-        at.mkdir(parents=True)
+        users = self._user()
+        # Another owner of the same test may have one of that name.
+        (self.at / "homes").mkdir(exist_ok=True)
+        at = Path(tempfile.mkdtemp(prefix=f"{id_}-", dir=self.at / "homes"))
         for one in users.iterdir() if users.is_dir() else ():
-            if one.name == "config.json":
+            if one.name in self.keeps.copied:
                 shutil.copy(one, at)
             else:
                 (at / one.name).symlink_to(one)
+        opened = self.opened.get(asked["session_id"], {})
+        if (kept := opened.get("runs", {}).get("kept")) is not None:
+            sessions = Path(kept) / self.keeps.sessions
+            sessions.mkdir(parents=True, exist_ok=True)
+            (at / self.keeps.sessions).unlink(missing_ok=True)
+            (at / self.keeps.sessions).symlink_to(sessions)
         self.homes[id_] = {"at": at, "program": None, "own": [], "asked": asked}
         files = {
             name: (users / name).read_text() if (users / name).is_file() else None
@@ -380,7 +506,7 @@ class Programs:
         program = held["program"]
         if program is not None and program.ran.poll() is None:
             return fault("Conflict", "its process runs")
-        users = self.at / "home" / ".switched"
+        users = self._user()
         for name in held["own"]:
             for one in (held["at"] / name).iterdir():
                 if not one.is_symlink():
@@ -391,7 +517,8 @@ class Programs:
         return {}
 
     def _reads(self, asked: dict[str, Any]) -> dict[str, Any]:
-        at = self.at / "work" / asked["path"]
+        opened = self.opened.get(asked["session_id"], {})
+        at = Path(opened.get("runs", {}).get("cwd", self.at / "work")) / asked["path"]
         if not at.is_file():
             return {"data": None}
         return {"data": base64.b64encode(at.read_bytes()).decode()}

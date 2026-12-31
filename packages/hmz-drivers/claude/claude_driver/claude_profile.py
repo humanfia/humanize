@@ -8,9 +8,9 @@ is made, what a turn of it cannot run without reaching. Every field is documente
 
 from __future__ import annotations
 
-from hmz.coganchor.types import Asked, Way
 from hmz.harnessdrivers import Bundled, Hooked, Launcher, Profile
 from hmz.harnessdrivers._shared.hooks import CLAUDE_HOOK_HANDLER
+from hmz.harnessdrivers._shared.ways import Asked, Way
 
 __all__ = ["PROFILE"]
 
@@ -61,7 +61,7 @@ PROFILE = Profile(
     # own OAuth block is `platform.claude.com/v1/oauth/token` -- and the subscription's
     # origin, which the same block names. Bedrock, Mantle, Vertex, Foundry and the Claude
     # Platform on AWS and on Google Cloud are a cloud's hosts rather than Anthropic's, and
-    # :func:`reachable` names them from the region or resource an account of one was made
+    # :mod:`.claude_clouds` names them from the region or resource an account of one was made
     # with.
     hosts=("api.anthropic.com", "platform.claude.com", "claude.ai"),
     installs="npm i -g @anthropic-ai/claude-code",
@@ -118,7 +118,7 @@ PROFILE = Profile(
     # What Claude rewrites as it runs: `.claude.json`, with every project it was opened in
     # and what it was told there, the backups it keeps of that, and `settings.json` where
     # a turn changes a setting. Copied into a virtual home for each process, so that none
-    # of it is written into the user's (:mod:`hmz.coganchor.homes`).
+    # of it is written into the user's.
     rewrites=(".claude.json", "backups", "settings.json"),
     outside=((".claude.json", ".claude.json"),),
     # And a flow's own skills go where the user's are, in that same home: beside them,
@@ -148,11 +148,10 @@ PROFILE = Profile(
     # turn that read one this table had never heard of would be the wrong account.
     #
     # The rest are what 2.1.288's docs and binary say an account is beside the answers its
-    # ways ask for. Every `CLAUDE_CODE_USE_*` switch, because :func:`reachable` follows a
-    # cloud only by a switch written here, and a switch left in somebody's shell moves
-    # every turn onto that cloud. Every base URL a cloud's requests can be moved to, which
-    # is a gateway like any other to the fence. The `SKIP_*_AUTH` beside each, which is
-    # what a gateway in front of that cloud is told to sign nothing with. Foundry's bearer
+    # ways ask for. Every `CLAUDE_CODE_USE_*` switch, because a switch left in somebody's
+    # shell moves every turn onto that cloud. Every base URL a cloud's requests can be moved
+    # to, which is a gateway like any other to the fence. The `SKIP_*_AUTH` beside each, which
+    # is what a gateway in front of that cloud is told to sign nothing with. Foundry's bearer
     # token, which outranks its key. And an Anthropic profile -- `ANTHROPIC_PROFILE`, or
     # the federation variables the `wif` way does not ask for -- which the binary trades
     # for a token of its own, and which outranks a subscription signed in to. And every other

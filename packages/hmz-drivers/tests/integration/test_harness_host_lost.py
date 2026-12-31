@@ -18,6 +18,7 @@ from tests.support.daemon.agents_helpers import MCODE
 from tests.support.doubles_agents import Standins, standins
 
 from ..support.harness_owner import BUILTIN, Owner
+from ..support.harness_programs import starting
 from ..support.harness_talk import Talk, agent, opening, placement
 
 if TYPE_CHECKING:
@@ -62,6 +63,7 @@ def lost(owner: Owner) -> None:
     """Kills a driver process, as the machine short of memory would."""
     owner.process.kill()
     owner.process.wait()
+    owner.lets_go()
 
 
 def test_a_conversation_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
@@ -81,7 +83,7 @@ def test_a_conversation_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
     holds = (
         f"touch {begun}; while kill -0 $PPID && [ ! -e {done} ]; do sleep 0.05; done"
     )
-    owner = Owner(BUILTIN / "claude")
+    owner = starting(Owner(BUILTIN / "claude"), tmp_path)
     talk = Talk(owner, work, **over)
     talk.start(prompt=f"run: {json.dumps([['/bin/sh', '-c', holds]])}")
     owner.waits(lambda: begun.exists() and bool(owner.of("session.record")))
@@ -90,7 +92,7 @@ def test_a_conversation_goes_on_in_a_copy_after_its_process_was_lost_in_a_turn(
     (kept,) = sessions.glob(f"claude/projects/*/{id_}.jsonl")
     was = kept.read_text(encoding="utf-8")
 
-    with Owner(BUILTIN / "claude") as another:
+    with starting(Owner(BUILTIN / "claude"), tmp_path) as another:
         carry_on = {"harness": "claude", "id": id_, "at": str(sessions / "claude")}
         later = Talk(another, work, **over, carry_on=carry_on)
         assert later.turn(prompt="two")["text"] == "did: two"
@@ -116,13 +118,13 @@ def test_a_harness_that_makes_no_copy_goes_on_only_in_the_lost_conversation_itse
         "agent": agent(harness=harness, model="gemini-stand-in"),
         "sessions": str(sessions),
     }
-    owner = Owner(BUILTIN / harness)
+    owner = starting(Owner(BUILTIN / harness), tmp_path)
     Talk(owner, work, **over).turn(prompt="one")
     lost(owner)
     (id_,) = {one["conversation"] for one in owner.of("session.record")}
     kept = {"harness": harness, "id": id_, "at": str(sessions / harness)}
 
-    with Owner(BUILTIN / harness) as another:
+    with starting(Owner(BUILTIN / harness), tmp_path) as another:
         asked = opening(work, **over, carry_on=kept)
         why = another.refused("session.open", **asked)
         assert why.kind == "UnsupportedOperation"
@@ -165,14 +167,14 @@ def test_a_harness_that_makes_copies_makes_none_of_the_lost_conversation_it_rega
         "agent": agent(harness="claude", model=doubles_core.MODEL),
         "sessions": str(sessions),
     }
-    owner = Owner(BUILTIN / "claude")
+    owner = starting(Owner(BUILTIN / "claude"), tmp_path)
     Talk(owner, work, **over).turn(prompt="one")
     lost(owner)
     (id_,) = {one["conversation"] for one in owner.of("session.record")}
     (kept,) = sessions.glob("claude/projects/*/*.jsonl")
     was = kept.read_text(encoding="utf-8")
 
-    with Owner(BUILTIN / "claude") as another:
+    with starting(Owner(BUILTIN / "claude"), tmp_path) as another:
         carry_on = {"harness": "claude", "id": id_, "at": str(sessions / "claude")}
         talk = Talk(another, work, **over, carry_on=carry_on, regain=True)
         assert talk.turn(prompt="two")["text"] == "did: two"
@@ -193,14 +195,14 @@ def test_a_lost_conversation_is_forked_and_moves_before_its_next_turn(
         "agent": agent(harness="claude", model=doubles_core.MODEL),
         "sessions": str(sessions),
     }
-    owner = Owner(BUILTIN / "claude")
+    owner = starting(Owner(BUILTIN / "claude"), tmp_path)
     Talk(owner, work, **over).turn(prompt="one")
     lost(owner)
     (id_,) = {one["conversation"] for one in owner.of("session.record")}
     (kept,) = sessions.glob("claude/projects/*/*.jsonl")
     was = kept.read_text(encoding="utf-8")
 
-    with Owner(BUILTIN / "claude") as another:
+    with starting(Owner(BUILTIN / "claude"), tmp_path) as another:
         carry_on = {"harness": "claude", "id": id_, "at": str(sessions / "claude")}
         talk = Talk(another, work, **over, carry_on=carry_on, regain=True)
         fork = Talk(another, work, "s2", **over, fork_of="s1")

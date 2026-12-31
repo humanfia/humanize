@@ -36,11 +36,12 @@ from hmz.coganchor.agents import (
     Verdict,
 )
 from hmz.coganchor.agents.allowance import MILLION, Allowance, Ledger
-from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.budget import Billing, Counting
 from tests.support.daemon.agents_helpers import CLAUDE
 from tests.support.doubles_agents import Standins, kinds, standins
 from tests.support.homes import setting
+
+from ..support.owner_here import Here
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -1379,31 +1380,27 @@ def test_hooks_watch_the_prompt_and_a_refused_stop_sends_the_agent_on(
 
 
 @pytest.fixture
-def fenced(monkeypatch: pytest.MonkeyPatch) -> ClaudeCodeAgentConfig:
-    """The stand-in's config with a fence that writes somewhere, the wall itself not put up.
+def fenced(tmp_path: Path) -> Callable[[], ClaudeCodeAgent]:
+    """An agent whose owner starts the stand-in, held to writing somewhere.
 
-    A fence is what makes the driver route requests over the stream at all, and what is
-    checked here is how they are answered, not what the wall refuses -- which would also keep
-    the stand-in from writing down its calls.
+    A permission is what makes the driver route requests over the stream at all, and what is
+    checked here is how they are answered, not what the wall refuses, which this owner puts up
+    none of.
     """
+    here = Here(tmp_path, "claude")
 
-    def enforceable(*, net: bool) -> bool:
-        del net
-        return True
+    def made() -> ClaudeCodeAgent:
+        agent = ClaudeCodeAgent(CONFIG)
+        agent.owned = here.session(rules=(("/", "read"), ("/w", "write")))
+        return agent
 
-    def inside(argv: list[str], fence: Fence, *, sandbox: str = "") -> list[str]:
-        del fence, sandbox
-        return argv
-
-    monkeypatch.setattr("hmz.coganchor.fence.enforceable", enforceable)
-    monkeypatch.setattr("hmz.coganchor.fence.inside", inside)
-    return dataclasses.replace(CONFIG, fence=Fence(write=("/w",), online=True))
+    return made
 
 
 def test_a_permission_request_is_put_to_the_hook_and_refused(
-    claude: Standins, fenced: ClaudeCodeAgentConfig
+    claude: Standins, fenced: Callable[[], ClaudeCodeAgent]
 ) -> None:
-    agent = ClaudeCodeAgent(fenced)
+    agent = fenced()
     seen: list[Occasion] = []
 
     def gate(occasion: Occasion) -> Verdict:
@@ -1420,9 +1417,9 @@ def test_a_permission_request_is_put_to_the_hook_and_refused(
 
 
 def test_a_permission_nobody_refused_is_allowed(
-    claude: Standins, fenced: ClaudeCodeAgentConfig
+    claude: Standins, fenced: Callable[[], ClaudeCodeAgent]
 ) -> None:
-    agent = ClaudeCodeAgent(fenced)
+    agent = fenced()
 
     assert agent.new()("ask") == "allow:"
 
@@ -1466,12 +1463,12 @@ def managed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_bypass_the_managed_settings_forbid_is_never_launched(
-    claude: Standins, fenced: ClaudeCodeAgentConfig, managed: Path
+    claude: Standins, fenced: Callable[[], ClaudeCodeAgent], managed: Path
 ) -> None:
     managed.write_text(
         json.dumps({"permissions": {"disableBypassPermissionsMode": "disable"}})
     )
-    agent = ClaudeCodeAgent(fenced)
+    agent = fenced()
 
     events = list(agent.new().stream("first"))
     agent.new()("second")

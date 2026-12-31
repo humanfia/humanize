@@ -14,6 +14,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
+from hmz.harnessdrivers._shared.placed import is_here, starts_in, work_of
 from hmz.harnessdrivers.engine import (
     AgentBase,
     Counting,
@@ -123,9 +124,9 @@ class Accounting(Launching):
         measuring is the traffic, and a cache read crosses the wire like anything else. Each
         model under the name the totals give it: they are what the turn is charged at, and a
         name its messages were counted at that no total gives -- a guess, another spelling --
-        is netted against them (:class:`~hmz.coganchor.agents.metering.Attempt`). A result
+        is netted against them (:class:`~hmz.harnessdrivers.engine.Attempt`). A result
         saying it spent something and stating no model's totals is settled at nothing, and not
-        exactly (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`).
+        exactly (:meth:`~hmz.harnessdrivers.engine.Attempt.inexact`).
 
         Args:
           said: The `result` event, as read.
@@ -151,7 +152,7 @@ class Accounting(Launching):
         conversation written down: totals said again add nothing, and the baseline is never
         set back -- totals written down a while ago (`stale`) are no lower count. A result's
         totals below it are a counter that went back, from where nothing knows
-        (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`). A gateway's name for the
+        (:meth:`~hmz.harnessdrivers.engine.Attempt.inexact`). A gateway's name for the
         turn's own model is that model (:meth:`_canonical`).
 
         Args:
@@ -212,7 +213,7 @@ class Accounting(Launching):
         and rise the way the kinds do. A request that goes on past a further line leaves the
         nearer line's surcharge charged beside the further one's, and one charged naming no
         model is charged at the attempt's own: neither is then exact
-        (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`).
+        (:meth:`~hmz.harnessdrivers.engine.Attempt.inexact`).
 
         Args:
           named: Claude's id for the message.
@@ -295,8 +296,9 @@ class Accounting(Launching):
         """Which of one request's tokens are past a long-context line or at a dearer tier.
 
         Off the list the agent's run prices by, whose lines are the ones it counts
-        (`hmz.coganchor.prices.Listing.tiered`) -- or, for an agent no run drives, the list as
-        it is kept. `tier` is the service tier the request was served at, "" for the standard.
+        (`hmz.harnessdrivers.engine.prices.Listing.tiered`) -- or, for an agent no run drives,
+        the list as it is kept. `tier` is the service tier the request was served at, "" for the
+        standard.
         """
         listing = self._agent.prices
         return (prices.tiered if listing is None else listing.tiered)(
@@ -431,11 +433,10 @@ class Accounting(Launching):
         """
         if not self._surrounding.read:
             return ""
-        if self._housed is None and self._last_seen is not None:
+        if self._lodging is None and self._last_seen is not None:
             return self._last_seen
-        cache = (
-            None if self._housed is None else self._housed.at / "remote-settings.json"
-        )
+        at = None if self._lodging is None else self._lodging.at
+        cache = None if at is None else Path(at) / "remote-settings.json"
         try:
             return claude_billing.stamp(ranked_managed(self._home(), cache))
         except Unreadable as failed:
@@ -458,7 +459,7 @@ class Accounting(Launching):
         Read before its virtual home goes with it, so that a try reading them again as it ends
         (:meth:`_settles`) reads what the process ran under, not a home no longer there.
         """
-        if self._housed is not None and self._held is not None:
+        if self._lodging is not None and self._held is not None:
             self._last_seen = self._stamped()
         super()._shut()
 
@@ -479,7 +480,7 @@ class Accounting(Launching):
                 done = run(
                     launch,
                     env=environ,
-                    cwd=None if self._agent.anchor is not None else self._workspace(),
+                    cwd=starts_in(self),
                     capture_output=True,
                     text=True,
                     timeout=30,
@@ -503,13 +504,10 @@ class Accounting(Launching):
     def _around(self) -> claude_billing.Environment:
         """The effective environment of a process about to start, as Claude Code resolves it.
 
-        Nothing read for a `claude` started on another machine, or in a target's own
-        environment, whose layers nothing here reads.
+        Nothing read for a `claude` started on another machine, whose layers nothing here
+        reads.
         """
-        from hmz.harnessdrivers.engine import runs_elsewhere as elsewhere
-
-        anchor = self._agent.anchor
-        if anchor is not None and (anchor.native or elsewhere(anchor)):
+        if not is_here(self._agent):
             return claude_billing.UNREAD
         try:
             managed_layers, ranked = layered(
@@ -522,25 +520,32 @@ class Accounting(Launching):
     def _project(self) -> list[Mapping[str, Any]]:
         """The project's settings layers, as the Claude about to start reads them.
 
-        Off this machine's disk; or, for a Claude that runs here on work of another machine,
-        off that one, which is what this machine's mirror of it shows the CLI, fetched
-        there rather than whatever the mirror holds before it fetches.
+        Off the machine of the work, as its owner reads it: for a Claude that runs here on
+        work of another machine, what this machine's mirror of it shows the CLI, rather than
+        whatever the mirror holds before it fetches. One that the permission keeps from the
+        session, by its name or by where a link of it leads, is no layer of its Claude's, which
+        cannot read it either. What is refused to a session held to nothing is not known: the
+        owner keeps Humanize's own directories, and nothing keeps that Claude from them.
 
         Raises:
-          Unreadable: For a file that is there and cannot be read, or a machine that cannot
-            be reached or answers that it cannot.
+          Unreadable: For a file that is there and cannot be read, or a machine that cannot be
+            reached.
         """
-        from hmz.harnessdrivers.engine import fetched
-
-        anchor = self._agent.anchor
-        if anchor is None:
+        agent = self._agent
+        if agent.runs is None and not agent.works_afar:
             return project_layers(Path(self._workspace()))
         layers: list[Mapping[str, Any]] = []
         for name in PROJECT:
-            there = str(Path(self.cwd) / ".claude" / name)
+            within = f".claude/{name}"
+            if agent.permit is not None and not agent.permit.reads(within):
+                continue
+            there = f"{self._workspace()}/{within}"
             try:
-                held = fetched(anchor, there)
-            except (ValueError, OSError) as failed:
+                held = work_of(self, within)
+            except OSError as failed:
+                is_held = agent.permit is not None and agent.permit.fenced
+                if is_held and getattr(failed, "kind", "") == "HarnessSandboxed":
+                    continue
                 raise Unreadable(there) from failed
             layers.append({} if held is None else parsed(held, there))
         return layers
@@ -641,7 +646,7 @@ class Accounting(Launching):
         by, and to the
         one-hour writes it states. Each request's surcharge and one-hour writes are then its
         own, and the charge is what was spent. Nothing is apportioned: anything else is not
-        exact (:meth:`~hmz.coganchor.agents.metering.Attempt.inexact`), and neither is a
+        exact (:meth:`~hmz.harnessdrivers.engine.Attempt.inexact`), and neither is a
         request held back at a name the totals have not given that more than one model could
         have (:func:`~.claude_records.alike`); a latest message of a subagent still running
         that the stream neither showed closing nor still being written, charged at nothing;

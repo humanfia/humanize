@@ -130,6 +130,12 @@ VARIANTS: Final[
         ("here", "mirror", "there"),
         ("key",),
     ),
+    # An account on a cloud, whose hosts only its driver knows: of those of :data:`_CLOUDS`.
+    "cloud": (
+        ("read-only offline", "workspace-write offline", "workspace-write"),
+        ("here", "mirror", "there", "apart"),
+        ("key",),
+    ),
     # Humanize as root.
     "root": (
         ("read-only", "workspace-write", "danger-full-access offline"),
@@ -146,6 +152,11 @@ VARIANTS: Final[
     # The directory of its role's memory, for a driver that takes one.
     "memory": (("workspace-write",), ("here",), ("none",)),
     "state denied": (("workspace-write",), ("here", "mirror", "there"), ("none",)),
+}
+
+#: The drivers whose CLI a variable switches onto a cloud, and what an account of one says.
+_CLOUDS: Final[Mapping[str, Mapping[str, str]]] = {
+    "claude": {"CLAUDE_CODE_USE_BEDROCK": "1", "AWS_REGION": "eu-west-1"},
 }
 
 #: The port a CLI serves itself on, for one that does.
@@ -368,6 +379,27 @@ def _needs(engine: Any) -> dict[str, Any]:
     return {name: one for name, one in said.items() if one}
 
 
+def _said(session: Any) -> dict[str, Any]:
+    """What a driver whose owner starts its CLI says that each process of a session needs.
+
+    Asked of it as of one with an owner, which the engine here has none of.
+    """
+    from hmz.coganchor.owned import Needs, Owned, Owner, Permit, Runs
+
+    def asks(*_: object, **__: object) -> dict[str, Any]:
+        return {}
+
+    engine = session._agent  # noqa: SLF001
+    where: dict[str, Any] = dict.fromkeys(Runs.__slots__, "") | {"where": "here"}
+    held = Permit(rules=(), cwd="/", online=False, fenced=True)
+    runs = Runs(**where)
+    engine.owned = Owned(owner=Owner(asks), session="", runs=runs, permit=held)
+    try:
+        return Needs.of(session._starts().get("needs", {})).said()  # noqa: SLF001
+    finally:
+        engine.owned = None
+
+
 def _varied(root: Path, variant: str, profile: Any) -> dict[str, Any]:
     """What a session of a variant is opened with in the place of what any is."""
     skill = {"linked skill": "linked", "skill led out": "out"}.get(variant)
@@ -402,6 +434,8 @@ def _case(
     permission, where, account, holder = asked
     if variant == "arguments":
         account = {**account, "args": ["--extra", "of the account"]}
+    if variant == "cloud":
+        account = {**account, "env": dict(_CLOUDS[host.served.id])}
     os.geteuid = (lambda: 0) if variant == "root" else (lambda: 1000)
     settings = root / "home/.config/hmz/settings.toml"
     native = json.dumps([host.served.id] if holder == "native" else [])
@@ -457,7 +491,7 @@ def _case(
             "cog": said["cog"],
             "home": None if home is None else _home(spec),
             "holder": str(launch.holding.kind) if launch.holding else None,
-            "needs": _needs(engine),
+            "needs": _needs(engine) | _said(session.conversation),
         }
         if (fence := made["fence"]) is not None:
             made["fence"] = {**fence, "policy": _fence(fence["policy"])}
@@ -604,7 +638,9 @@ def _records(id_: str, root: Path) -> dict[str, Any]:
     command = info["profile"]["name"]
     for name in sorted(driver.profile.accounts()):
         url = name.endswith(("URL", "BASE", "HOST"))
-        os.environ[name] = "https://ambient.example/v1" if url else "ambient"
+        # A switch is on by a word of its own.
+        said = "1" if "_USE_" in name else "ambient"
+        os.environ[name] = "https://ambient.example/v1" if url else said
     base = dict(os.environ)
     found = statepaths.resolve([command])
     shebang = statepaths._shebang(found.program)  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
@@ -630,6 +666,8 @@ def _records(id_: str, root: Path) -> dict[str, Any]:
     }
     for variant, (permissions, placements, kinds) in VARIANTS.items():
         if variant == "memory" and "memory" not in host.served.mixins:
+            continue
+        if variant == "cloud" and id_ not in _CLOUDS:
             continue
         if variant == "state denied" and not info["profile"]["home_dir"]:
             continue

@@ -62,6 +62,7 @@ ELSEWHERE = {
 #: is to run under, handed in. What they ask it for are the account's variables, which
 #: `protocol/harnessdriver/effects.yaml` gives as `{account:variables}`.
 HANDED = {
+    "packages/hmz-drivers/claude/claude_driver/claude_clouds.py": ("hosts",),
     "packages/hmz-drivers/_kit/hmz/coganchor/backends.py": ("reachable",),
     "packages/hmz-drivers/_kit/hmz/coganchor/homes.py": ("real",),
     "packages/hmz-drivers/_kit/hmz/coganchor/models.py": ("_pointed", "_secret"),

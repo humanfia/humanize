@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import pytest
 
+from hmz.coganchor import binary
 from hmz.sdk._internal import where
 from hmz.sdk._internal.reach import connector as connector_bin
 from hmz.sdk._internal.reach import daemon as daemon_bin
@@ -96,6 +98,12 @@ def installed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Insta
     program = daemons.program(os.environ["XDG_DATA_HOME"])
     program.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(built, program)
+    # As a release has it beside the daemon: the program that starts a CLI on this machine.
+    starts, here = binary.found(), binary.named(platform.system(), platform.machine())
+    assert starts is not None
+    assert here is not None
+    (program.parent / "bin" / here).mkdir(parents=True, exist_ok=True)
+    shutil.copy2(starts, program.parent / "bin" / here / "coganchor")
     uv = tmp_path / "bin" / "uv"
     packages = sysconfig.get_path("purelib")
     uv.write_text(_UV.format(python=sys.executable, packages=packages))

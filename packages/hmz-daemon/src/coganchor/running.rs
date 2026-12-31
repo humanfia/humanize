@@ -111,6 +111,16 @@ pub struct Fenced {
     pub command: bool,
 }
 
+/// What put fences up for a program, as the machines it reached say it, for as long as this is kept.
+#[derive(Clone)]
+pub struct Fences(Arc<Heard>);
+
+impl Fences {
+    pub fn said(&self) -> Vec<Fenced> {
+        lock(&self.0.state).fenced.clone()
+    }
+}
+
 /// A program running. Dropped before it ended, it is killed with all it started. Of one that is
 /// `whole`, nothing it writes is ever dropped: a slow reader has it wait, until it is let go of.
 pub struct Running {
@@ -352,7 +362,12 @@ impl Running {
 
     /// What its fence was put up with, as the machine it runs on has said so far.
     pub fn fenced(&self) -> Vec<Fenced> {
-        lock(&self.heard.state).fenced.clone()
+        self.fences().said()
+    }
+
+    /// The same to be asked later, which keeps nothing running.
+    pub fn fences(&self) -> Fences {
+        Fences(self.heard.clone())
     }
 
     /// What its machine put up around itself, once that is said: None where it ends, writes or takes

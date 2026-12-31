@@ -233,9 +233,10 @@ mod tests {
         let rooms = lodging.rooms.clone();
         let of = |lodging: &Lodging| std::fs::read_link(lodging.skills.join("note")).unwrap();
         assert_eq!(of(&lodging), Path::new("/etc"));
-        // One held is never taken for one left behind.
+        // One held is never taken for one left behind, which another test may have left there.
         assert!(left(&machine.path().join("homes"), NAMED).is_empty());
-        assert!(left(rooms.scratch.parent().unwrap(), SCRATCH).is_empty());
+        let mut others = left(rooms.scratch.parent().unwrap(), SCRATCH).into_iter();
+        assert!(others.all(|one| one.at.file_name() != rooms.scratch.file_name()));
         assert!(rooms.given.is_dir() && rooms.scratch.is_dir());
         drop(lodging);
         assert!(!rooms.given.parent().unwrap().exists() && !rooms.scratch.exists());
