@@ -586,8 +586,14 @@ class StreamSessionBase(SessionBase):
                 except RuntimeError as gone:
                     # The process was up a moment ago and is not now. A turn that could not even
                     # be said is a failed turn, and it says so the way every other one does --
-                    # so that a flow catches turns rather than transports.
-                    raise Failed(proc.poll() or 1, argv, "", str(gone)) from gone
+                    # so that a flow catches turns rather than transports. One that is up and
+                    # reads no more is ended, as it holds its stderr open: what it said there is
+                    # the diagnostic, and the signal it is ended with here is not.
+                    status = proc.poll()
+                    self._shut()
+                    status = status or max(proc.poll() or 1, 1)
+                    complained = self._complained(DRAIN_SECONDS)
+                    raise Failed(status, argv, "", complained or str(gone)) from gone
                 for line in proc.stdout:
                     # Every line, whether or not it turns into anything: a backend writing
                     # protocol nobody shows is a backend that has not wedged.

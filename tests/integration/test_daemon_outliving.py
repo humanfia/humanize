@@ -93,10 +93,14 @@ def _settled(workspace: Path, record: Path) -> None:
     assert until(lambda: not record.exists())
     (failed,) = records.epics(workspace)
     assert until(lambda: not records.going(failed))
+    # The slot is freed first: the end is written after that, and why it ended after the end.
+    assert until(lambda: (ran := records.read(failed)) is not None and ran.how)
     ran = records.read(failed)
     assert ran is not None
     assert ran.how == "failed"
-    assert "the runner running this died" in (failed / "host.log").read_text()
+    log = failed / "host.log"
+    said = "the runner running this died"
+    assert until(lambda: log.exists() and said in log.read_text())
 
 
 def test_a_runner_killed_outright_is_settled_and_its_epic_failed(

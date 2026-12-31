@@ -6,12 +6,13 @@ import signal
 import subprocess
 import threading
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from hmz.coganchor.agents.background import BackgroundWait
-from hmz.coganchor.agents.event import Unrecoverable
+from hmz.coganchor.agents.event import Failed, Unrecoverable
+from hmz.coganchor.agents.session_process import StreamSessionBase
 from hmz.coganchor.agents.watchdog import Watchdog
 from hmz.coganchor.launch import Launch, popen
 from hmz.coganchor.owned import Process
@@ -122,6 +123,47 @@ def test_a_cli_that_says_nothing_is_ended_by_its_owner(
     assert here.of("process.signal")[0]["signal"] == signal.SIGTERM
     assert any("has said nothing" in one for one in said)
     assert here.of("process.stop") or not deaf
+
+
+class _Refusing(StreamSessionBase):
+    """One whose CLI refuses before it has read a word."""
+
+    def _command(self) -> list[str]:
+        return ["sh", "-c", "echo '401 unauthorized' >&2; exit 3"]
+
+    def _write(self, text: str, ticket: str = "") -> str:
+        return f"{text}{ticket}\n"
+
+    def _read(self, line: str) -> list[Event]:
+        raise AssertionError(line)
+
+
+def test_a_cli_its_owner_says_has_ended_is_reported_in_its_words(
+    here: Here, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    writes = here.on["process.write"]
+    said: list[dict[str, Any]] = []
+
+    def ended(asked: dict[str, Any]) -> dict[str, Any]:
+        here.programs.last().ran.wait(20)
+        said.append(writes(asked))
+        return said[-1]
+
+    here.on["process.write"] = ended
+    # Which comes after that answer, as it may.
+    exited = here.owner.exited
+
+    def later(*told: Any) -> None:
+        until(lambda: said)
+        exited(*told)
+
+    monkeypatch.setattr(here.owner, "exited", later)
+    agent = Scripted(session=cast("Any", _Refusing))
+    agent.owned = here.session()
+    with pytest.raises(Failed, match="401 unauthorized") as failed:
+        agent.new()("hello")
+    assert said[0] == {"open": False}
+    assert failed.value.returncode == 3
 
 
 def test_what_a_turn_leaves_running_is_waited_for(here: Here) -> None:

@@ -797,6 +797,7 @@ def _runtime_of(said: Mapping[str, Any]) -> MachineRecord | None:
             fallback=tuple(
                 str(one) for one in cast("Sequence[object]", said.get("fallback") or ())
             ),
+            auto=said.get("auto") is True,
         )
     except ValueError:
         return None
@@ -1026,6 +1027,9 @@ class Runtiming(Form["MachineRecord"]):
         #: What a runtime of it holds before anything is typed, and what one corrected holds
         #: that no row asks: what is saved besides the rows.
         self._base = dict(one.config) if one is not None else _blanks(schema)
+        #: What each row of one corrected held as the form opened, by the row: one that still
+        #: does was touched by nobody. Empty for one being added.
+        self._as_saved: dict[str, str] = {}
         #: What to say under the form, as markup: what detecting found, or that it is asking.
         self._noted = ""
         self._busy = False
@@ -1063,6 +1067,7 @@ class Runtiming(Form["MachineRecord"]):
             _WORKDIR: one.workdir,
             _FALLEN_TO: ", ".join(one.fallback),
         }
+        self._as_saved = dict(self._typed_in)
 
     @property
     def _first(self) -> _Field | None:
@@ -1158,6 +1163,18 @@ class Runtiming(Form["MachineRecord"]):
         field = self._of.get(held)
         return field is not None and field.textarea
 
+    def dropped(self, row: str, picked: str) -> None:
+        """Holds the value picked, which is what somebody said though the row says no other.
+
+        A switch nobody set is drawn as off: off picked on it is off, and not left unset.
+
+        Args:
+          row: The row, by id.
+          picked: The value.
+        """
+        self._as_saved.pop(row, None)
+        super().dropped(row, picked)
+
     def writes(self, row: str, event: events.Key) -> bool:
         """Takes a letter, and calls it after its first field as that is typed.
 
@@ -1216,7 +1233,10 @@ class Runtiming(Form["MachineRecord"]):
             if probe and field.key in _DETECTED:
                 config.pop(field.key, None)
                 continue
-            value = _read(field, typed.get(field.key, ""))
+            said = typed.get(field.key, "")
+            if said == self._as_saved.get(field.key):
+                continue  # as it was saved, which not every row can be read back as
+            value = _read(field, said)
             if field.key not in config and value == field.default:
                 continue  # left as it was saved: without it, as its driver's default
             if value is _LEFT_OUT:
@@ -1236,6 +1256,8 @@ class Runtiming(Form["MachineRecord"]):
             config=config,
             workdir="" if probe else typed.get(_WORKDIR, "").strip(),
             fallback=() if probe else tuple(_listed(typed.get(_FALLEN_TO, ""))),
+            # No row asks it, so it is kept as it was.
+            auto=self._one is not None and self._one.auto,
         )
 
     @work(exclusive=True)

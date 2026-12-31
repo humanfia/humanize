@@ -12,7 +12,8 @@ from __future__ import annotations
 import dataclasses
 import json
 import threading
-from typing import TYPE_CHECKING
+import time
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -36,6 +37,7 @@ from hmz.coganchor.agents import (
     Unrecoverable,
     Verdict,
 )
+from hmz.coganchor.agents.session_process import StreamSessionBase
 from hmz.coganchor.fence import Fence
 from hmz.coganchor.types import Graph, Node, Nous
 from hmz.drivers._internal.model.accounts import Model
@@ -913,6 +915,84 @@ sys.exit(3)
     assert session("hello") == "from opencode: hello"
     assert len(places.calls("claude")) == 1
     assert places.said("opencode") == ["hello"]
+
+
+#: One that takes no input any more by the time it is prompted, and says why a moment later.
+CLAUDE_REFUSING = r"""
+import os, pathlib, time
+
+note()
+os.close(0)
+pathlib.Path(sys.argv[0]).with_name("closed").touch()
+time.sleep(0.3)
+print("401 unauthorized", file=sys.stderr, flush=True)
+"""
+
+
+@pytest.fixture
+def _prompted_late(places: Standins, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Has a prompt written once the CLI it is for has closed its input."""
+    says = StreamSessionBase._say  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+
+    def late(self: StreamSessionBase, *said: Any) -> None:
+        until = time.monotonic() + 30
+        while not (places.bin / "closed").exists():
+            assert time.monotonic() < until
+            time.sleep(0.01)
+        says(self, *said)
+
+    monkeypatch.setattr(StreamSessionBase, "_say", late)
+
+
+@pytest.mark.usefixtures("_prompted_late")
+def test_a_cli_that_refuses_before_it_is_prompted_is_reported_in_its_words(
+    places: Standins,
+) -> None:
+    places.install("claude", CLAUDE_REFUSING + "sys.exit(3)\n")
+
+    with pytest.raises(Failed, match="401 unauthorized") as failed:
+        ClaudeCodeAgent(CLAUDE).new()("hello")
+
+    assert (failed.value.returncode, failed.value.fault) == (3, "refused")
+    assert len(places.calls("claude")) == 1
+
+
+@pytest.mark.usefixtures("_prompted_late")
+def test_a_cli_that_takes_no_prompt_and_stays_is_ended_and_reported(
+    places: Standins,
+) -> None:
+    places.install("claude", CLAUDE_REFUSING + "time.sleep(600)\n")
+
+    with pytest.raises(Failed, match="401 unauthorized") as failed:
+        ClaudeCodeAgent(CLAUDE).new()("hello")
+
+    # Not the signal it was ended with here, which would read as another kind of failure.
+    assert (failed.value.returncode, failed.value.fault) == (1, "refused")
+
+
+@pytest.mark.usefixtures("_prompted_late")
+def test_a_pool_goes_on_from_a_cli_that_refuses_before_it_is_prompted(
+    places: Standins,
+) -> None:
+    places.install("claude", CLAUDE_REFUSING + "sys.exit(3)\n")
+    nous.put(
+        Nous(
+            "pool",
+            graph=Graph(
+                "entry",
+                (
+                    Node("entry", use="claude/claude-stand-in", on=(("refused", "p"),)),
+                    Node("p", use="opencode/opencode/stand-in"),
+                ),
+            ),
+        )
+    )
+    session = ClaudeCodeAgent(
+        ClaudeCodeAgentConfig(model="claude-stand-in", effort="high", nous="pool")
+    ).new()
+
+    assert session("hello") == "from opencode: hello"
+    assert len(places.calls("claude")) == 1
 
 
 OPENCODE_FORKING = r"""
