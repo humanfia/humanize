@@ -24,8 +24,10 @@ info:
     Lifetime: driver.hello comes first. One process serves every session its owner opens of one
     package, for as many runs as the owner holds. End of standard input tells it to interrupt
     every turn, end every CLI it started itself, and exit 0; its owner ends those it started
-    for it, and removes the homes it made, however the process ends. Where the process ends with calls unanswered, its owner fails each as HarnessDropped,
-    counts what its open turns spent as unknown, and starts another for its next call.
+    for it, and removes the homes it made, however the process ends. Where the process ends with
+    calls unanswered, its owner fails each as HarnessDropped, counts what its open turns spent as
+    unknown, and starts another for its next call. Where there is no program to start, the call
+    that needs the process fails as HarnessUnrecoverable, naming the driver.
 
     Starting: the process has its owner's environment, and runs in a session of its own, so that
     an interrupt or a signal to the owner's process group does not cut that ending short. No

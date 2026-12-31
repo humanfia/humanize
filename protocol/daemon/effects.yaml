@@ -213,7 +213,7 @@ network:
     - https://o4511914126344192.ingest.us.sentry.io:443
     # The official flowverse, flows and the skills of roles, by git:
     - git+https://github.com:443/humanfia/flowverse
-    - git+https://github.com:443/humanfia/humanize  # its own drivers, at the tag of its release, with none of the sign-ins below
+    - git+https://github.com:443/humanfia/humanize  # its own drivers, at the tag of its release, handed no token and no askpass program
     - https://codeload.github.com:443/humanfia/humanize/tar.gz/refs/tags/*  # the same, where git cannot
     - https://github.com:443/{owner}/{repo}
     - "https://{role:skill}"
@@ -248,7 +248,7 @@ network:
     # By git, for what a flow's own rewind or worktree writes, and for nothing else:
     - "git+https://{env:promisor}"
     - "git+ssh://{env:promisor}"
-    # By git, where the user's own configuration sends a flowverse, a flow, a driver or a skill there:
+    # By git, where the user's own configuration sends a flowverse, flow, driver, skill or backup there:
     - "http://{git:mirror}"  # never where a server sends it on to
     - "git://{git:mirror}"
     # dynamic outbound pattern: {git:helper}::{git:mirror} # by a remote helper of git's the user installed
@@ -302,7 +302,7 @@ env:
     # dynamic env var pattern: {account:variables}
     # dynamic env var pattern: {self:variable} # given whole to a flow worker on this machine, and to a CLI less what its account hushes
     # http_proxy, https_proxy, all_proxy and no_proxy as well, which this format has no form for:
-    # by git, and for the prices and the news of releases.
+    # by git, and for the prices, the news of releases and the archive of Humanize's own drivers.
     # Handed to git, to sign in to a repository, whoever named it:
     - GIT_SSL_CAINFO
     - DBUS_SESSION_BUS_ADDRESS

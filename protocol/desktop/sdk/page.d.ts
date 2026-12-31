@@ -1,8 +1,7 @@
 /**
  * What the desktop shell and the page it shows say to one another: the commands the page calls with
- * `invoke` of `window.__TAURI_INTERNALS__`, and the events it hears by `plugin:event|listen`. No
- * other page is granted them. A command that is refused rejects with a sentence, a string. Bytes
- * are in base64.
+ * `invoke` of `window.__TAURI_INTERNALS__`, and the events it hears by `plugin:event|listen`. A
+ * command that is refused rejects with a sentence, a string. Bytes are in base64.
  */
 
 /** The commands, by name: what each is given and what it answers. */

@@ -89,7 +89,7 @@
         "name": {"type": "string", "description": "<agent>-<backend>@<provider>-<session>."},
         "where": {"type": "string", "description": "The directory that holds the session's files: relative to the epic's directory, or absolute."},
         "parent": {"type": "string", "description": "The session this one was forked from, for a fork."},
-        "harness": {"type": "string", "description": "Where the harness ran, where the env is on another machine."},
+        "harness": {"type": "string", "description": "Where the harness ran, where that or the env is on another machine: `env`, on the env's machine; `local`, on the daemon's; else `<driver>[@<provider>]`, the env it was given."},
         "holder": {"$ref": "#/$defs/holder", "description": "What held the session to its permission as its id was stated. Absent where that is not known, and in records written before it was said."}
       }
     },

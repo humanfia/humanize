@@ -870,7 +870,7 @@
     {
       "name": "session.open",
       "summary": "Open a session: fresh, forked from an open one, or carrying a kept conversation on.",
-      "description": "Starts the CLI, or leaves that to the first turn, as the harness needs. The conversation of a fork, or of one carried on without `regain`, is the CLI's own copy: what it goes on to say never reaches the original. Failed or cancelled, it leaves no process and no session. UnsupportedOperation where `runs.where` is `there`: with `placement.harness.kind` `auto`, the owner opens it again with `here`.",
+      "description": "Starts the CLI, or leaves that to the first turn, as the harness needs. The conversation of a fork, or of one carried on without `regain`, is the CLI's own copy: what it goes on to say never reaches the original. Failed or cancelled, it leaves no process and no session. Where a driver refuses `runs.where` `there` with UnsupportedOperation, the owner opens the session again with `here` if `placement.harness` is absent or its kind is `auto`.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2083,7 +2083,7 @@
     {
       "name": "home.open",
       "summary": "Build a home of the CLI's own.",
-      "description": "Each entry of the user's home is a link to it there, unless `rewrites`, `without`, `scoped` or `bare` says otherwise. UnsupportedOperation: the CLI has no such home. TooLarge: past 67108864 bytes of the files of `reads` together.",
+      "description": "Each entry of the user's home is a link to it there, unless the profile's `rewrites`, or the call's `rewrites`, `without`, `scoped` or `bare`, says otherwise. UnsupportedOperation: the CLI has no such home. TooLarge: past 67108864 bytes of the files of `reads` together.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -5745,7 +5745,7 @@
                 "type": "null"
               }
             ],
-            "description": "The directory of this machine the conversation's files are in; null where the CLI keeps none. Those of a CLI on another machine are copied there as they grow, a database only once the CLI ended, and all are there before `process.exited`, unless the turn is cancelled meanwhile."
+            "description": "The directory of this machine the conversation's files are in; null where the CLI keeps none. Those of a CLI on another machine are copied there as they grow, a database only once the CLI ended, and all are there before `process.exited`, unless the turn is cancelled meanwhile or they cannot be copied: then some may be short or missing."
           },
           "given": {
             "oneOf": [

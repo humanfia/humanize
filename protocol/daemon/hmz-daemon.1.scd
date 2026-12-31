@@ -273,9 +273,10 @@ of this release and what the flow's _dependencies_ name. On this machine, an
 	to nothing else.
 
 *HTTP_PROXY*, *HTTPS_PROXY*, *ALL_PROXY*, *NO_PROXY*
-	The proxies *git*, the price list and the news of releases are reached
-	through, by these names in small letters too. The archive of a flow, a
-	flowverse or a driver is downloaded through none.
+	The proxies *git*, the price list, the news of releases and the archive of
+	Humanize's own drivers are reached through, by these names in small letters
+	too. The archive of a flow, a flowverse or any other driver is downloaded
+	through none.
 
 *UV_TOOL_BIN_DIR*
 	Added by *run* at the end of a login shell's *PATH*, with _~/.local/bin_ and

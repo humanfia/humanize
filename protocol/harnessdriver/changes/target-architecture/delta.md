@@ -168,6 +168,8 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
 
 ### `protocol/harnessdriver/effects.yaml`
 
+A comment above a group goes with the last line of it.
+
 - `subprocess.exec`, the comment of `{python}` (unit 28)
   <!-- beyond the plan; approved with pull request 1827 -->
 
@@ -319,6 +321,14 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
   - - MINIMAX_DATA_DIR
   ```
 
+- `env.write`, the comment of `DSH_HOME` (unit 29)
+
+  ```diff
+  -     # each driver's own: a virtual home
+  - - DSH_HOME
+  + - DSH_HOME  # dsh: runs.kept
+  ```
+
 - `subprocess.exec`, delete each of these lines whole, with the comment beside or above it (unit 29)
 
   ```diff
@@ -366,4 +376,12 @@ An item, clause or scenario with the comment `beyond the plan; approved with pul
   - - unix://${TMPDIR}/hmz-{uid}/coganchor.sock
   - - signal://0
   - - signal://SIGTERM
+  ```
+
+- `subprocess.ipc`, the comment of `signal://SIGKILL` (unit 29)
+
+  ```diff
+  -     # engine: a CLI it started and its process group; 0 sends nothing
+  - - signal://SIGKILL  # also the installer driver.prepare started
+  + - signal://SIGKILL  # the installer driver.prepare started
   ```
