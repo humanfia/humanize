@@ -19,10 +19,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
-import yaml
 
 from tests.support.core.copies import copies
 from tests.support.loopback import Bound
+from tests.support.manifests import manifest
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -265,7 +265,7 @@ def test_every_variable_reporting_asks_for_is_declared(
     """INV-SDK-001: by sentry-sdk, on and then off, in a directory of no repository."""
     said = _done(tmp_path, {}, _NOTED + _REPORTS, module, f"http://key@{project.at}/1")
     asked = set(json.loads(said))
-    declared = yaml.safe_load((PROTOCOL / unit / "effects.yaml").read_text())
+    declared = manifest(unit)
     assert "SENTRY_SPOTLIGHT" in asked, "what it asks for is not noted"
     assert asked <= set(declared["env"]["read"])
 

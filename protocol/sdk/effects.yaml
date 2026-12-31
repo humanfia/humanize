@@ -1,21 +1,19 @@
 # ${NAME} is an environment variable; ${XDG_*_HOME} stand for their defaults ($HOME/.config,
-# $HOME/.local/share, $HOME/.local/state) where unset, and ${TMPDIR} for the
-# temporary directory as Python's tempfile finds it (TMPDIR, TEMP or TMP, else /tmp, /var/tmp or
-# /usr/tmp).
-# {source:name} is a value known only at run time: {arg:...} what the calling program passes a
-# member, {flow:dir} the directory of a flow it passes or names, {route:...} a route of a
-# daemon of `daemons` that `Client.named` reaches, or the one `Programs` is given, {route:tmp}
-# each temporary directory the host
-# of an ssh route may name (TMPDIR, TEMP, TMP, macOS's DARWIN_USER_TEMP_DIR, /tmp, /var/tmp).
-# {proxy:url} is the proxy a proxy variable or, on macOS, the system's settings name; {tls:ca}
-# certifi's certificates, or those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names.
-# {python:hmz} is each directory Humanize's own Python packages are imported from, {python:site}
-# the one the packages of the Python this process runs on are installed in, and {python:stdlib}
-# the one of its standard library.
+# $HOME/.local/share, $HOME/.local/state) where unset, and ${TMPDIR} for the temporary directory
+# as Python's tempfile finds it (TMPDIR, TEMP or TMP, else /tmp, /var/tmp or /usr/tmp).
+# {source:name} is a value known only at run time:
+# {arg:...} what the calling program passes a member;
+# {flow:dir} the directory of a flow it passes or names;
+# {route:...} a route of a daemon of `daemons`, or the one `Programs` is given;
+# {route:tmp} each temporary directory the host of an ssh route may name;
+# {proxy:url} the proxy that a proxy variable or, on macOS, the system's settings name;
+# {tls:ca} certifi's certificates, or those SSL_CERT_FILE or REQUESTS_CA_BUNDLE names;
+# {python:hmz}, {python:site}, {python:stdlib} where Humanize's own Python packages, the other
+# packages of this Python and its standard library are;
+# {pid} the process that a daemon.json or the record of a runner (hosts/*.json) names.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
-# {pid} is the process that a daemon.json or the record of a runner (hosts/*.json) names.
-# A path that begins with ssh: is on a machine other than this one, whether ssh, WSL or a caller's
-# Channel reaches it.
+# A path that begins with ssh: is on another machine, which ssh, WSL or a caller's Channel reaches.
+# A p2p route is dialled by hmz-connector: protocol/connector/effects.yaml.
 version: 1
 unit: sdk
 
@@ -24,93 +22,106 @@ filesystem:
     - ${XDG_CONFIG_HOME}/hmz/settings.toml
     - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock
     - ${XDG_DATA_HOME}/hmz/providers/**
-    - "${XDG_DATA_HOME}/hmz/programs/**"  # which programs are there
-    - /proc/{pid}/exe  # which programs the daemon or a runner that runs was started from
-    - ${XDG_RUNTIME_DIR}/hmz/hosts/*.json  # which runners run
+    # Which programs are there, and which of them are in use:
+    - "${XDG_DATA_HOME}/hmz/programs/**"
+    - /proc/{pid}/exe
+    - ${XDG_RUNTIME_DIR}/hmz/hosts/*.json
     - ${TMPDIR}/hmz-{uid}/hosts/*.json
-    - /run/user/{uid}/hmz/daemon.json  # where XDG_RUNTIME_DIR is not set: whether a daemon or runner of an earlier release runs, before that release is removed
-    - /run/user/{uid}/hmz/hosts/*.json  # the same
-    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # which programs the login service names
+    - /run/user/{uid}/hmz/daemon.json
+    - /run/user/{uid}/hmz/hosts/*.json
+    - ${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
     - ${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
-    - ${HOME}/.local/bin/{hmz-daemon,hmz-connector}  # whether each is a link into the programs directory, and to which programs
+    - ${HOME}/.local/bin/{hmz-daemon,hmz-connector}
+    # The daemon to dial:
     - ${XDG_RUNTIME_DIR}/hmz/daemon.json
     - ${TMPDIR}/hmz-{uid}/daemon.json
     - ${HOME}/.ssh/config  # and the files it includes
     - "{arg:archive}"  # a .hmzepic to import
-    - "{flow:dir}/hmz.toml"  # resolving a Flow or module passed to Hmz.run/Hmz.runner to <where>:<key>
-    - ${XDG_RUNTIME_DIR}/  # whether it is a directory of this user's, as the machine directory is looked for
-    - ${XDG_RUNTIME_DIR}/hmz/  # whether the machine directory is a directory of this user's that nobody else can write
-    - ${TMPDIR}/hmz-{uid}/  # the same, where XDG_RUNTIME_DIR names no directory of this user's
-    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
-    - ${TMPDIR}/hmz-ssh-{uid}/  # the same
-    - /tmp/hmz-ssh-{uid}/  # the same
-    - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json  # on the host of an ssh route, by its probe: whether a daemon runs there
-    - ssh:{route:tmp}/hmz-{uid}/daemon.json
-    - ssh:{route:tmp}/humanize-{uid}/daemon.json
-    - "ssh:${XDG_DATA_HOME}/hmz/programs/**"  # which programs are there
-    - ssh:/proc/{pid}/exe  # which programs the daemon or a runner that runs there was started from
-    - ssh:${XDG_RUNTIME_DIR}/hmz/hosts/*.json  # which runners run there
-    - ssh:{route:tmp}/hmz-{uid}/hosts/*.json
-    - ssh:/run/user/{uid}/hmz/daemon.json  # where XDG_RUNTIME_DIR is not set: whether a daemon or runner of an earlier release runs, before that release is removed
-    - ssh:/run/user/{uid}/hmz/hosts/*.json  # the same
-    - ssh:${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service  # which programs the login service there names
-    - ssh:${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
-    - ssh:${HOME}/.local/bin/{hmz-daemon,hmz-connector}  # to which programs such a link leads
-    - "{tls:ca}"  # by sentry-sdk, for a report; and to fetch the programs of its release
-    - ${CLIENT_CERT_FILE}  # by sentry-sdk, for a report
-    - ${CLIENT_KEY_FILE}
-  write:
-    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons`, `workspaces`, under its lock
-    - ${XDG_RUNTIME_DIR}/hmz/daemon.log  # appended, by the daemon it starts
-    - ${TMPDIR}/hmz-{uid}/daemon.log
-    - "{arg:destination}"  # what a member is told to write, as the `output` of `Epics.bundled` and `Epics.traced`
-    - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of a report, appended by urllib3 under sentry-sdk
-    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module, for the next process, where this user may write there
-    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on
-    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
-  create:
-    - ${XDG_CONFIG_HOME}/hmz/
-    - ${XDG_DATA_HOME}/hmz/
-    - "${XDG_DATA_HOME}/hmz/programs/**"  # Programs.provision: the programs of its own release, first beside where they are put
-    - "ssh:${XDG_DATA_HOME}/hmz/programs/**"  # the same, on a machine provisioned
-    - "ssh:${XDG_DATA_HOME}{,/hmz,/hmz/programs}/"  # the directories they go in there, where there are none
-    - ${HOME}/.local/bin/{hmz-daemon,hmz-connector}  # links to them, where nothing else is by that name
-    - ${HOME}/.local/bin/  # where there is none, for those links
+    - "{flow:dir}/hmz.toml"
+    # Whether each is a directory of this user's alone, before a socket in it is used:
+    - ${XDG_RUNTIME_DIR}/
     - ${XDG_RUNTIME_DIR}/hmz/
     - ${TMPDIR}/hmz-{uid}/
     - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
     - ${TMPDIR}/hmz-ssh-{uid}/
-    - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
-    - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
-    - "{arg:destination}/"  # the directories an `output` of `Epics.bundled` or `Epics.traced` is in
+    - /tmp/hmz-ssh-{uid}/
+    # On the machine of an ssh or wsl route, or of a Channel: its daemon, its programs, those in use:
+    - ssh:${XDG_RUNTIME_DIR}/hmz/daemon.json
+    - ssh:{route:tmp}/hmz-{uid}/daemon.json
+    - ssh:{route:tmp}/humanize-{uid}/daemon.json
+    - "ssh:${XDG_DATA_HOME}/hmz/programs/**"
+    - ssh:/proc/{pid}/exe
+    - ssh:${XDG_RUNTIME_DIR}/hmz/hosts/*.json
+    - ssh:{route:tmp}/hmz-{uid}/hosts/*.json
+    - ssh:/run/user/{uid}/hmz/daemon.json
+    - ssh:/run/user/{uid}/hmz/hosts/*.json
+    - ssh:${XDG_CONFIG_HOME}/systemd/user/hmz-daemon.service
+    - ssh:${HOME}/Library/LaunchAgents/ai.humanfia.hmz.daemon.plist
+    - ssh:${HOME}/.local/bin/{hmz-daemon,hmz-connector}
+    - "{tls:ca}"  # for a report, and to fetch the programs of its release
+    # For a report:
+    - ${CLIENT_CERT_FILE}
+    - ${CLIENT_KEY_FILE}
+  write:
+    - ${XDG_CONFIG_HOME}/hmz/settings.toml  # `daemons` and `workspaces`, under its lock
+    # Appended, by the daemon it starts:
+    - ${XDG_RUNTIME_DIR}/hmz/daemon.log
+    - ${TMPDIR}/hmz-{uid}/daemon.log
+    - "{arg:destination}"  # what a member is told to write
+    - ${SSLKEYLOGFILE}  # the TLS secrets of a report, where it is set
+    # What Python compiled of a module, where this user may write there:
+    - "{python:hmz}/**/__pycache__/**"
+    - "{python:site}/**/__pycache__/**"
+    - "{python:stdlib}/**/__pycache__/**"
+  create:
+    - ${XDG_CONFIG_HOME}/hmz/
+    - ${XDG_DATA_HOME}/hmz/
+    # The programs of its own release:
+    - "${XDG_DATA_HOME}/hmz/programs/**"
+    - "ssh:${XDG_DATA_HOME}/hmz/programs/**"
+    - "ssh:${XDG_DATA_HOME}{,/hmz,/hmz/programs}/"
+    - ${HOME}/.local/bin/{hmz-daemon,hmz-connector}  # links to them, where nothing else is by that name
+    - ${HOME}/.local/bin/
+    - ${XDG_RUNTIME_DIR}/hmz/
+    - ${TMPDIR}/hmz-{uid}/
+    # For an ssh control socket:
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
+    - ${TMPDIR}/hmz-ssh-{uid}/
+    - /tmp/hmz-ssh-{uid}/
+    - /tmp/*/  # a link to a daemon socket
+    - "{arg:destination}/"  # the directories {arg:destination} is in
     - ${SSLKEYLOGFILE}
-    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock  # empty, mode 0600, made by the first that writes settings.toml and never removed
-    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # what settings.toml is written as first, then renamed over it
-    - "{python:hmz}/**/__pycache__/**"  # what Python compiled of a module, for the next process, where this user may write there
-    - "{python:site}/**/__pycache__/**"  # the same of what Humanize stands on
-    - "{python:stdlib}/**/__pycache__/**"  # the same of the standard library
+    # To write settings.toml:
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.lock
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new
+    # What Python compiled of a module, where this user may write there:
+    - "{python:hmz}/**/__pycache__/**"
+    - "{python:site}/**/__pycache__/**"
+    - "{python:stdlib}/**/__pycache__/**"
   delete:
-    - /tmp/*/  # a link to a daemon socket whose path exceeds 103 bytes
-    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new  # where writing it fails
-    - "${XDG_DATA_HOME}/hmz/programs/**"  # those of earlier releases, and what a fetch that did not end well left
-    - "ssh:${XDG_DATA_HOME}/hmz/programs/**"  # the same, on a machine provisioned
-    - ${HOME}/.local/bin/{hmz-daemon,hmz-connector}  # such a link alone, as one to other programs takes its place
+    - /tmp/*/  # a link to a daemon socket
+    - ${XDG_CONFIG_HOME}/hmz/.settings.toml.*.new
+    # Those of earlier releases that nothing uses, and what a fetch that failed left:
+    - "${XDG_DATA_HOME}/hmz/programs/**"
+    - "ssh:${XDG_DATA_HOME}/hmz/programs/**"
+    - ${HOME}/.local/bin/{hmz-daemon,hmz-connector}  # a link to its own programs alone
   tmpdir: true
 
 network:
   outbound:
-    - https://o4511914126344192.ingest.us.sentry.io:443
+    - https://o4511914126344192.ingest.us.sentry.io:443  # a report, once `Hmz.reports()` started reporting
     - tcp://{route:host}:{route:port}  # TLS 1.3, the daemon's secret as external PSK
-    - ssh://{route:host}:*  # a route; a probe; provisioning
-    - https://github.com:443/humanfia/humanize/releases/download/*  # the programs of its own release, and where GitHub redirects them: fetched by this machine, or by the one provisioned
-    - "https://{proxy:url}"  # by sentry-sdk, for a report; and to fetch the programs of its release
+    - ssh://{route:host}:*
+    - https://github.com:443/humanfia/humanize/releases/download/*  # the programs of its release, by https alone, redirects included; here or on the machine provisioned
+    # For a report, and to fetch the programs of its release:
+    - "https://{proxy:url}"
     - "http://{proxy:url}"
   listen: []
 
 env:
   read:
     - HUMANIZE_AICHAN_LINK
-    - HMZ_PYTHON  # where it is set already, handed on as it is
+    - HMZ_PYTHON  # handed on as it is
     - XDG_CONFIG_HOME
     - XDG_CACHE_HOME
     - XDG_DATA_HOME
@@ -121,75 +132,78 @@ env:
     - TMP
     - HOME
     - PATH
-    - SHELL  # on the far side of a stdio carrier, and of the probe and provisioning: the login shell its profile is read by
-    - SSLKEYLOGFILE  # by urllib3, under sentry-sdk
-    - HTTP_PROXY  # by Python's urllib, for sentry-sdk and to fetch the programs of its release: every variable whose name ends in _proxy, in any case; on macOS also the system's proxy settings
+    - SHELL  # on another machine: the login shell
+    - SSLKEYLOGFILE  # for a report
+    # For a report, and to fetch the programs of its release; every variable whose name ends in _proxy, in any case:
+    - HTTP_PROXY
     - HTTPS_PROXY
     - ALL_PROXY
     - NO_PROXY
-    - REQUEST_METHOD  # by Python's urllib, beside those
-    - SSL_CERT_FILE  # by sentry-sdk, and to fetch the programs of its release
-    - REQUESTS_CA_BUNDLE  # the same, where SSL_CERT_FILE is not set
-    - CLIENT_CERT_FILE  # by sentry-sdk: a certificate of its own to show, and the key of it
+    - REQUEST_METHOD
+    - SSL_CERT_FILE
+    - REQUESTS_CA_BUNDLE
+    # For a report, by sentry-sdk:
+    - CLIENT_CERT_FILE
     - CLIENT_KEY_FILE
-    - SENTRY_ENVIRONMENT  # by sentry-sdk: what a report says it comes from
-    - SENTRY_DEBUG  # by sentry-sdk, as the next six; this one and SENTRY_PRINT_ENVELOPES have it write to standard error
+    - SENTRY_ENVIRONMENT
+    - SENTRY_DEBUG
     - SENTRY_KEEP_ALIVE
     - SENTRY_PRINT_ENVELOPES
     - SENTRY_USE_ENVIRONMENT
     - SENTRY_TRACE
     - SENTRY_BAGGAGE
-    - SENTRY_SPOTLIGHT  # looked at and not gone by: a report goes to one address alone
+    - SENTRY_SPOTLIGHT  # not gone by: a report goes to one address alone
   write:
     - TMPDIR  # on the daemon it starts
-    - HMZ_PYTHON_FOUND  # where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
-    - PATH  # on an ssh host or in a WSL distribution, for its probe and the carrier: ~/.local/bin first
-    - HOME  # on wget, which fetches the programs on a machine without curl: a directory of that install's own
+    - HMZ_PYTHON_FOUND  # on that daemon, where this Python has hmz-flowrt and hmz-drivers and HMZ_PYTHON is not set
+    - PATH  # on another machine: ~/.local/bin first
+    - HOME  # on wget alone: a directory of that install's own
 
 subprocess:
   exec:
-    - hmz-daemon  # this machine's daemon, where none is present; and `--version`: whether the one of its release runs on the machine it is on
-    - hmz-connector  # a `p2p` route; `--version`; and on the machine of an `ssh` or `wsl` route: the probe, and the carrier, by `stdio`
-    - "{harness:sign-in}"  # Accounts.sign_in: what accounts.login says the sign-in runs
-    - /bin/sh  # Accounts.sign_in: a key a sign-in reads off its standard input, piped; on a machine reached by ssh, WSL or a Channel: probing it, provisioning it, and the carrier of a route
+    - hmz-daemon  # this machine's, where none runs; and `--version`
+    - hmz-connector  # a p2p route; `--version`; and on another machine, `stdio`
+    - "{harness:sign-in}"  # Accounts.sign_in: what accounts.login says
+    - /bin/sh  # Accounts.sign_in, and the scripts below
     - ssh
     - wsl.exe
     - git
-    # What its own scripts start on a machine reached by ssh, WSL or a Channel: the probe, provisioning, and the carrier of a route:
-    - ${SHELL}  # in that carrier, the probe and provisioning: the login shell there, -lc, or for csh and tcsh -l with a command on stdin
-    - cat  # provisioning: an archive sent over the channel, written down
-    - chmod  # provisioning
-    - curl  # provisioning: the archive
-    - env  # in that carrier: a clean shell, for csh and tcsh
-    - getconf  # the probe: a Mac's own temporary directory; in that carrier: the standard search path, for csh and tcsh
-    - gzip  # provisioning: started by tar
-    - head  # the probe
-    - hmz  # the probe: which version of an earlier release is there; in the carrier: its `hmz connector stdio`
-    - id  # the probe: who the user is there
-    - ls  # the probe, and removing the programs of earlier releases
-    - mkdir  # provisioning
-    - mktemp  # in that carrier: a private file, for csh and tcsh; provisioning: a directory beside where the programs are put
-    - mv  # provisioning
-    - ps  # the probe: whether the daemon it found still runs; there and here, what the daemon or a runner was started from, where there is no /proc
-    - readlink  # the same, where there is /proc
-    - rm  # in that carrier: that file; provisioning: what is left over, and the programs of earlier releases
-    - sed  # the probe
-    - sh  # the probe and provisioning, by this name
-    - sha256sum  # provisioning: the archive
-    - shasum  # the same, where there is no sha256sum
-    - tail  # the probe
-    - tar  # provisioning: the archive
-    - uname  # the probe: the system and the architecture
-    - wget  # provisioning: the archive, where there is no curl
+    # What its own scripts start on a machine reached by ssh, WSL or a Channel, to look at it, provision it and carry a route:
+    - ${SHELL}
+    - cat
+    - chmod
+    - curl
+    - env
+    - getconf
+    - gzip
+    - head
+    - hmz
+    - id
+    - ls
+    - mkdir
+    - mktemp
+    - mv
+    - ps
+    - readlink
+    - rm
+    - sed
+    - sh
+    - sha256sum
+    - shasum
+    - tail
+    - tar
+    - uname
+    - wget
   ipc:
-    - "stdio://{ssh,wsl.exe,hmz-connector}"  # destination login and connect: protocol/daemon/effects.yaml; and a `p2p` route
+    - "stdio://{ssh,wsl.exe,hmz-connector}"
     - unix://${XDG_RUNTIME_DIR}/hmz/daemon.sock
     - unix://${TMPDIR}/hmz-{uid}/daemon.sock
     - unix://${HUMANIZE_AICHAN_LINK}  # a session of kind `ai-chan`
-    - unix://{route:path}  # a daemon's socket a `unix:` route names
-    - signal://SIGTERM  # to an ssh carrier, probe or provisioning it lets go of, on POSIX
-    - signal://SIGKILL  # to the same where it is not gone after that, and at once to a probe or provisioning that outlived its time
-    - signal://0  # whether a daemon's process is alive, nothing sent: the one this machine's daemon.json names; the same of a runner its record names; on an ssh host, by its probe, the ones there
+    - unix://{route:path}  # a `unix:` route
+    # To ssh processes of its own:
+    - signal://SIGTERM
+    - signal://SIGKILL
+    - signal://0  # whether a daemon or a runner is alive
 
 system:
   clock: true

@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from tests.support.core.copies import CLIENTS, copies
+from tests.support.manifests import taken
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -595,6 +596,12 @@ def _declared(name: str) -> tuple[set[str], set[str]]:
         every.add(entry[1])
         if of_scripts:
             scripts.add(entry[1])
+    if (takes := taken(name)) is not None:
+        other, but = takes
+        without = but.get(("subprocess", "exec"), set())
+        beside, of_its = _declared(other)
+        every |= beside - without
+        scripts |= of_its - without
     return every, scripts
 
 

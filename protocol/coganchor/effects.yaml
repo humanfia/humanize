@@ -1,112 +1,140 @@
+# What `coganchor` does outside itself, in every mode. A comment is for the entry it is beside or
+# above, and for those after it down to the next comment.
 # ${NAME} is an environment variable; ${XDG_*_HOME} and ${TMPDIR} stand for their defaults
 # ($HOME/.config, $HOME/.local/share, $HOME/.local/state, $HOME/.cache; /tmp) where unset.
-# {source:name} is a value known only at run time: {arg:<option>} an option of the command line,
-# {client:...} what a client asks over the control socket, {target:...} a target it names,
-# {harness:home} a harness's real home, where its variable moves it or else its default under ${HOME}.
-# {self} is this program's own path: the one the kernel names, and that path with a trailing ` (deleted)` removed.
-# {bwrap} is a `bwrap` looked for: in each absolute directory of the PATH, then the fixed places /usr/bin/bwrap, /usr/local/bin/bwrap and /bin/bwrap.
-# {mount:devpts} is each place /proc/self/mountinfo lists a devpts as mounted at.
-# {seat:env} and {seat:cwd} are the environment and the directory a `--seat` pipe hands over (`cog --plain`, `internal fence`).
-# {self:env} is this process's own environment, every variable of it.
 # The machine directory is ${XDG_RUNTIME_DIR}/hmz, or ${TMPDIR}/hmz-{uid} where that is not set.
-# {harness:sessions} is the directory a harness's sessions are kept in where that is not its real
-# home; {harness:linked} the file a link in its real home, or in that directory, leads to, and
-# {harness:linked-dir} the directory that file is in.
-# {home:made} and {home:scoped} are what `--home` names under those keys: a path under the
-# harness's real home, and an absolute directory.
+# A target keeps builds of coganchor in ${XDG_CACHE_HOME}/hmz, a container in /tmp/hmz (/tmp/hmz-*
+# where its user is named), an exec:// target with a `cache` in {target:cache}.
+# {source:name} is a value known only at run time:
+# {arg:<option>} an option of the command line;
+# {client:...} what a client asks over the control socket or channel;
+# {target:...} a target it names, or something of that machine's;
+# {fence:...} what a fence names, or a store of Humanize's or the user's that it keeps out;
+# {harness:home} a harness's real home, where its variable moves it or else its default in ${HOME};
+# {harness:sessions} where a harness's sessions are kept, where that is not its real home;
+# {harness:linked} the file a link in either leads to, {harness:linked-dir} the directory it is in;
+# {home:made}, {home:scoped} what `--home` names under those keys: a path in the harness's real
+# home, and an absolute directory;
+# {self} this program's own path, and that path with a trailing ` (deleted)` removed;
+# {self:env} every variable of this process's own environment;
+# {seat:env}, {seat:cwd} the environment and the directory a `--seat` pipe hands over;
+# {bwrap} a `bwrap` in an absolute directory of the PATH, then /usr/bin, /usr/local/bin and /bin;
+# {mount:devpts} each place a devpts is mounted at.
 version: 1
 unit: coganchor
 
 filesystem:
   read:
-    - ${XDG_STATE_HOME}/hmz/shadows/**
-    - "{shelf}/*/coganchor"  # the builds beside this program, copied to other machines
-    - ${XDG_CACHE_HOME}/hmz/  # on a target: find checks who may write the cache where required and looks for old builds to sweep
-    - /tmp/hmz/  # in a container
-    - /tmp/hmz-*/  # in a docker container naming a user
-    - "{target:cache}/"  # an exec:// target's `cache`
-    - ${XDG_CACHE_HOME}/hmz/coganchor-*  # on a target, through its carrier program: a build already there and one just written, read whole to check their size and, where a hash tool exists, their SHA-256 digest prefix
-    - /tmp/hmz/coganchor-*  # in a container
-    - /tmp/hmz-*/coganchor-*  # in a docker container naming a user
-    - "{target:cache}/coganchor-*"  # an exec:// target's `cache`
-    - "{client:exports}/**"  # an anchor's `fs.*` and S3 objects, within the exports it opens
-    - "{fence:private}"  # metadata and link resolution for stores and candidate runtime directories
-    - "{fence:private-ancestor}/"  # list for Landlock or pin for bubblewrap
-    - /var/lib/systemd/coredump  # a crash store: whether it is a directory the user may enter, and where it leads, to carve it out of a fence's wider grants
-    - /var/log/journal  # the same
-    - /run/log/journal  # the same
-    - /var/crash  # the same
-    - /var/lib/apport/coredump  # the same
-    - /var/spool/abrt  # the same
-    - /cores  # the same, on macOS
+    - ${XDG_STATE_HOME}/hmz/shadows/**  # the records of mirror directories
+    - "{shelf}/*/coganchor"  # the builds copied to other machines
+    # on a target: the builds there, and who may write where they are kept
+    - ${XDG_CACHE_HOME}/hmz/
+    - /tmp/hmz/
+    - /tmp/hmz-*/
+    - "{target:cache}/"
+    - ${XDG_CACHE_HOME}/hmz/coganchor-*
+    - /tmp/hmz/coganchor-*
+    - /tmp/hmz-*/coganchor-*
+    - "{target:cache}/coganchor-*"
+    - "{client:exports}/**"  # within the exports an anchor was given
+    # what a fence keeps its program out of, and the directories above
+    - "{fence:private}"
+    - "{fence:private-ancestor}/"
+    # crash stores, to keep a fenced program out of them
+    - /var/lib/systemd/coredump
+    - /var/log/journal
+    - /run/log/journal
+    - /var/crash
+    - /var/lib/apport/coredump
+    - /var/spool/abrt
+    - /cores
     - "{fence:readable}/**"  # what a fence lets its program read
-    - "{client:cwd}"  # procs.run's working directory: resolved where it leads (every name on the way looked up, links followed) by the controller, for the plain cog it hands it to (`--seat`)
-    - "{seat:cwd}"  # the directory `cog --plain --seat` is handed: resolved where it leads by the cog; and that `internal fence --policy --seat` is handed, where bubblewrap puts its fence up
-    - "{fence:cwd}"  # a fenced program's working directory, and the directory its PWD names: looked at, and the first resolved where it leads, by the wrapper outside a bubblewrap fence, to name it as bubblewrap does
-    - /dev/fd  # macOS, metadata: what is acted on for an agent outside its fence is never beneath it, told by device and inode
-    - /.vol  # the same
-    - "{self}"  # metadata: whether a path names this very program, told by device and inode; read whole where it is named as a shipped build, to tell by its digest whether it is one
-    - "{bwrap}"  # metadata, and whether this user may write it (access(2)): each, where its links lead, and every directory above either, to run only one out of this user's reach
-    - /proc/self/exe  # Linux, metadata: the file this program runs as, which those paths are told against
-    - /proc/self/status  # verify PID numbering before supervision or a callback's ancestor search
-    - /proc/sys/kernel/yama/ptrace_scope  # Linux: whether Yama lets the loopback supervisor take a tracee's descriptor, read once per process with Landlock's other probes, where a fence may be put up with Landlock
-    - /proc/self/mountinfo  # bubblewrap: find other procfs mounts, and devpts mounts but where a fence keeps this machine's /dev, under recursive binds; Landlock: find the devpts mounts to carve out, and each place a machine directory or a part of it is mounted at, to hide it from a flow's worker
-    - /proc/self/fdinfo/*  # Linux: which mount a machine directory is on, to hide it from a flow's worker
-    - "{mount:devpts}"  # Linux, metadata: Landlock, whether this user can reach the mount point by name, as only one it can reach is carved out of a fence's grants; bubblewrap, whether one a grant exposes can be reached and is a directory, to mask it
-    - /proc/self/fd/  # bubblewrap: list inherited descriptors when close_range is unavailable
-    - /proc/  # Linux: the process table, listed as a flow is stopped, and as a turn is ended
-    - /proc/*/environ  # `internal tools|hook|cli`, Linux: HMZ_CALLBACK of the nearest process above that has it; and as a flow is stopped, whether HMZ_FLOW_CALLBACK of a process in the worker's session is that worker's; and as a turn is ended, the same of its processes
-    - /proc/*/stat  # the same: each process's parent; and as a flow is stopped, its group, session, state and start; and as a turn is ended, the same of its processes
-    - ${XDG_RUNTIME_DIR}/hmz/tmp/  # listed as the directory of a turn with `--callbacks` is made, here or on a native turn's target, for those of turns left behind
+    # where the working directory of a program leads
+    - "{client:cwd}"
+    - "{seat:cwd}"
+    - "{fence:cwd}"
+    # macOS, metadata: nothing beneath them is acted on for an agent outside its fence
+    - /dev/fd
+    - /.vol
+    - "{self}"  # metadata; read whole to tell a shipped build by its digest
+    - "{bwrap}"  # metadata: whether this user could have written it, or a directory above it
+    - /proc/self/exe  # Linux, metadata: the file this program runs as
+    - /proc/self/status  # Linux: whether /proc is of its own PID namespace
+    - /proc/sys/kernel/yama/ptrace_scope  # Linux: what Yama lets a fence do
+    # Linux: the mounts to keep a fenced program out of
+    - /proc/self/mountinfo
+    - /proc/self/fdinfo/*
+    - "{mount:devpts}"
+    - /proc/self/fd/  # Linux: the descriptors a bubblewrap fence is not to inherit
+    - /proc/  # Linux: the processes of a turn or flow that ends
+    - /proc/*/environ  # Linux: for HMZ_CALLBACK and HMZ_FLOW_CALLBACK alone
+    - /proc/*/stat  # Linux: parent, group, session, state and start of each process
+    # turns' callback directories, those left behind too
+    - ${XDG_RUNTIME_DIR}/hmz/tmp/
     - ${TMPDIR}/hmz-{uid}/tmp/
-    - ${XDG_RUNTIME_DIR}/hmz/tmp/*/  # each: its age read, and opened and its lock tried
+    - ${XDG_RUNTIME_DIR}/hmz/tmp/*/
     - ${TMPDIR}/hmz-{uid}/tmp/*/
-    - ${XDG_RUNTIME_DIR}/hmz/tmp/*/s  # a turn's socket, looked at as it is allocated and bound
+    - ${XDG_RUNTIME_DIR}/hmz/tmp/*/s
     - ${TMPDIR}/hmz-{uid}/tmp/*/s
-    - ${XDG_RUNTIME_DIR}/hmz/native/  # on a native turn's target, by `internal session`: looked at, to be a directory of the user's alone, and opened through no link as the turn's directory is made in it
+    # on a native turn's target: whether it is a directory of this user's alone
+    - ${XDG_RUNTIME_DIR}/hmz/native/
     - ${TMPDIR}/hmz-{uid}/native/
-    - ${XDG_RUNTIME_DIR}/hmz/homes/  # listed as a plain or supervised turn's virtual home is made, for the directories of homes a killed turn left behind
+    # virtual homes a killed turn left behind
+    - ${XDG_RUNTIME_DIR}/hmz/homes/
     - ${TMPDIR}/hmz-{uid}/homes/
-    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/  # each so named: opened through no link, its lock tried and its age read
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/
     - ${TMPDIR}/hmz-{uid}/homes/hmz.*/
-    - ${XDG_RUNTIME_DIR}/hmz/staged/  # listed as a run's first copy is staged, for the copies of runs whose maker is gone, each `hmz.<pid>-*` looked at
+    # staged credentials a killed run left behind
+    - ${XDG_RUNTIME_DIR}/hmz/staged/
     - ${TMPDIR}/hmz-{uid}/staged/
-    - "{arg:stage}/"  # the same, where `--stage` names the directory
-    - "{fence:stage}/"  # the same, where a fence names it
-    - "{fence:tmp}/"  # the same, in a fence's scratch where it names none
-    - "{arg:project}/**"  # under --native: each regular file beneath a --project directory, reached from it through no link, carried to the target
-    - "{arg:home-skills}/**"  # the same, beneath each directory --home's skills name, a relative one taken from the turn's directory
-    - "{arg:bring-dir}/**"  # under --native: what is already beneath a --bring directory as a turn's files are brought back, looked at and its links read through no link as each member is judged, and a hard link's file opened to set its mode and times
-    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the ssh control directory: whether it is this user's alone, before a control socket goes in it
-    - ${TMPDIR}/hmz-ssh-{uid}/  # the same
-    - /tmp/hmz-ssh-{uid}/  # the same
+    - "{arg:stage}/"
+    - "{fence:stage}/"
+    - "{fence:tmp}/"
+    # under --native: files carried to the target, reached through no link
+    - "{arg:project}/**"
+    - "{arg:home-skills}/**"
+    # under --native: what files brought back would replace, reached through no link
+    - "{arg:bring-dir}/**"
+    # shared ssh connections: whether it is this user's alone
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
+    - ${TMPDIR}/hmz-ssh-{uid}/
+    - /tmp/hmz-ssh-{uid}/
+    # this machine's identity
     - ${XDG_STATE_HOME}/hmz/machine-id
     - ${XDG_RUNTIME_DIR}/hmz/machine-id
     - ${TMPDIR}/hmz-{uid}/machine-id
-    - "{harness:home}/**"  # as a virtual home is made: what it is made of, and its databases, for paths of a home whose turn was killed; as its turn ends: whether each file its links led to is still older than what the harness wrote in its place; what `--home`'s own and copies name is listed and read, as far as the program's fence lets it be
-    - "{harness:sessions}/**"  # the same
-    - "{harness:linked}"  # the same
-    - /proc/*/{cwd,exe,status}  # Linux, of a supervised turn's processes: where one works, which program it runs, its group of threads and the signals that wait for it
-    - /proc/*/{fd,fdinfo}/*  # the same: what a descriptor of one names, and that descriptor opened anew where the system does not hand it over
-    - /dev/  # Linux: listed for the GPUs a fence lets its program use
+    # what a virtual home is made of, as far as the turn's fence lets its program read
+    - "{harness:home}/**"
+    - "{harness:sessions}/**"
+    - "{harness:linked}"
+    # Linux: of a supervised turn's processes alone
+    - /proc/*/{cwd,exe,status}
+    - /proc/*/{fd,fdinfo}/*
+    - /dev/  # Linux: the GPUs a fence lets its program use
   write:
+    # the records of mirror directories
     - ${XDG_STATE_HOME}/hmz/shadows/*.json
     - ${XDG_STATE_HOME}/hmz/shadows/*.journal
     - ${XDG_STATE_HOME}/hmz/shadows/*.live
-    - "{arg:record}"  # the controller's, `anchor --listen`'s or `cog --listen`'s record, and <record>.lock
+    # the record, lock and log of a controller or shared node
+    - "{arg:record}"
     - "{arg:record}.lock"
-    - "{arg:record}.*.tmp"  # a record written aside, then renamed over it
-    - "{arg:record-stem}.log"  # `anchor --listen`'s or `cog --listen`'s log: the record with `.log` for its extension
-    - "{arg:tell}/*"  # a native turn's file of `VARIABLE=where it landed` lines, kept while it runs
-    - "{arg:tell}/.hmz.*.new"  # that file written aside, then renamed into place
-    - "{arg:project}/**"  # under --native: a sign-in that refreshes itself, replaced by the target's refreshed copy in the directory it was read from
-    - "{arg:project}/**/.hmz.*.new"  # that copy written aside, then renamed over it
-    - "{arg:bring-dir}/**"  # under --native: what a turn brings back, unpacked beneath each --bring directory through no link: a file, symbolic link or hard link renamed over what was at its name, the mode and times of a file or hard link set, and the times of a directory
-    - ${XDG_RUNTIME_DIR}/hmz/tmp/*/  # the directory of a turn with `--callbacks`, its mode set to 0700 as it is made
+    - "{arg:record}.*.tmp"
+    - "{arg:record-stem}.log"
+    # under --native: where what was carried landed, while the turn runs
+    - "{arg:tell}/*"
+    - "{arg:tell}/.hmz.*.new"
+    # under --native: a sign-in refreshed on the target, in the directory it was read from
+    - "{arg:project}/**"
+    - "{arg:project}/**/.hmz.*.new"
+    - "{arg:bring-dir}/**"  # under --native: files brought back, reached through no link
+    # a turn's callback directory, mode 0700
+    - ${XDG_RUNTIME_DIR}/hmz/tmp/*/
     - ${TMPDIR}/hmz-{uid}/tmp/*/
-    - ${XDG_RUNTIME_DIR}/hmz/tmp/*/*  # in a turn's directory: a program `--cli` names and the preload `--preload` names, each written whole as it is made
+    - ${XDG_RUNTIME_DIR}/hmz/tmp/*/*
     - ${TMPDIR}/hmz-{uid}/tmp/*/*
-    - ${XDG_RUNTIME_DIR}/hmz/anchor.json  # the shared anchor's record, lock and log, as `attach anchor` names them
+    # the shared anchor of the machine
+    - ${XDG_RUNTIME_DIR}/hmz/anchor.json
     - ${XDG_RUNTIME_DIR}/hmz/anchor.json.lock
     - ${XDG_RUNTIME_DIR}/hmz/anchor.json.*.tmp
     - ${XDG_RUNTIME_DIR}/hmz/anchor.log
@@ -114,7 +142,8 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/anchor.json.lock
     - ${TMPDIR}/hmz-{uid}/anchor.json.*.tmp
     - ${TMPDIR}/hmz-{uid}/anchor.log
-    - ${XDG_RUNTIME_DIR}/hmz/cog.json  # the shared cog's record, lock and log, as `attach cog` names them
+    # the shared cog of the machine
+    - ${XDG_RUNTIME_DIR}/hmz/cog.json
     - ${XDG_RUNTIME_DIR}/hmz/cog.json.lock
     - ${XDG_RUNTIME_DIR}/hmz/cog.json.*.tmp
     - ${XDG_RUNTIME_DIR}/hmz/cog.log
@@ -122,7 +151,8 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/cog.json.lock
     - ${TMPDIR}/hmz-{uid}/cog.json.*.tmp
     - ${TMPDIR}/hmz-{uid}/cog.log
-    - ${XDG_RUNTIME_DIR}/hmz/node.json  # the unified shared node's record, lock and log, as `attach node` names them
+    # the unified shared node of the machine
+    - ${XDG_RUNTIME_DIR}/hmz/node.json
     - ${XDG_RUNTIME_DIR}/hmz/node.json.lock
     - ${XDG_RUNTIME_DIR}/hmz/node.json.*.tmp
     - ${XDG_RUNTIME_DIR}/hmz/node.log
@@ -130,204 +160,251 @@ filesystem:
     - ${TMPDIR}/hmz-{uid}/node.json.lock
     - ${TMPDIR}/hmz-{uid}/node.json.*.tmp
     - ${TMPDIR}/hmz-{uid}/node.log
+    # the `ssh` that docker reaches an ssh:// endpoint by
     - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/ssh
     - ${TMPDIR}/hmz-{uid}/docker-ssh/*/ssh
-    - /dev/null  # on a target: the hash tool probes and the sweep's standard error
-    - ${XDG_CACHE_HOME}/hmz/  # chmod 700 on an exec:// target with owned=1 and no `cache` named
-    - /tmp/hmz/  # chmod 700 in a container
-    - /tmp/hmz-*/  # chmod 700 in a docker container naming a user
-    - "{target:cache}/"  # chmod 700 on an exec:// target with owned=1
-    - ${XDG_CACHE_HOME}/hmz/coganchor-*  # on a target, through its carrier program
-    - /tmp/hmz/coganchor-*  # in a container
-    - /tmp/hmz-*/coganchor-*  # in a docker container naming a user
-    - "{target:cache}/coganchor-*"  # an exec:// target's `cache`
-    - "{client:exports}/**"  # an anchor's writes, by atomic replacement
-    - /proc/self/fd/*  # an anchor's mode change, Linux: made through the descriptor it holds of the export's entry, which no link can redirect
-    - /proc/self/setgroups  # Landlock, Linux: denied in the user namespace of a fence's own that holds its pseudo-terminals, or in which the machine directory is hidden from a flow's worker, and in the child process that checks such a namespace can be made
-    - /proc/self/uid_map  # the same: the user's own uid, mapped in it
-    - /proc/self/gid_map  # the same: the user's own gid
-    - /dev/pts  # the same: a devpts instance of the fence's own, mounted in that namespace's mount namespace, whose mounts keep receiving what this machine mounts later
-    - ${XDG_RUNTIME_DIR}/hmz  # the same, for a flow's worker: a read-only tmpfs of the fence's own, mounted in that mount namespace alone, holding what the fence grants beneath it, bound where it was; so too at each other place the directory is mounted at, and over each mount of a part of it, or /dev/null bound there where that part is no directory
-    - ${TMPDIR}/hmz-{uid}  # the same
-    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}  # the same, over this user's shared ssh connections, of which nothing is granted
-    - ${TMPDIR}/hmz-ssh-{uid}  # the same
-    - /tmp/hmz-ssh-{uid}  # the same
-    - /run/user/{uid}/hmz-ssh-{uid}  # the same, where it is there already
-    - ${XDG_STATE_HOME}/hmz/machine-id
-    - ${XDG_RUNTIME_DIR}/hmz/machine-id
-    - ${TMPDIR}/hmz-{uid}/machine-id
-    - ${XDG_STATE_HOME}/hmz/machine-id.*.tmp
-    - ${XDG_RUNTIME_DIR}/hmz/machine-id.*.tmp
-    - ${TMPDIR}/hmz-{uid}/machine-id.*.tmp
-    - "{harness:home}/**"  # within the agent's fence. As a virtual home is made: the directories its sessions are kept in, where missing, and its databases, the paths of a home whose turn was killed corrected in them. As its turn ends: a file the harness wrote in place of a link, put back where that link led, renamed over what is there unless that is newer; and its databases, the paths of this virtual home corrected in them; and as the home is taken away: each file made or changed beneath a path of `--home`'s own with back, unless what is there is newer
-    - "{harness:sessions}/**"  # the same
-    - "{harness:linked}"  # the same: such a file and such a database, where the one in the harness's home or in that directory is itself a link
-    - "{harness:home}/**/.*.new"  # what such a file is written as first
-    - "{harness:sessions}/**/.*.new"
-    - "{harness:linked-dir}/.*.new"
-    - "{harness:home}/**/.hmz-back.*"  # the same, on another machine
-    - "{harness:sessions}/**/.hmz-back.*"
-    - "{harness:linked-dir}/.hmz-back.*"
-    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/  # mode 0700
-    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/.ssh.*.new  # that directory's `ssh` written aside, then renamed over it
-    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/
-    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/.ssh.*.new
-    - ${XDG_STATE_HOME}/hmz/shadows/.*.new  # a file of a shadow's written aside, then renamed over it
-    - "{arg:socket-ancestor}/"  # each missing directory above the controller's `--socket`, mode 0700
-    - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of each connection between machines, appended
-  create:
-    - "${XDG_CONFIG_HOME}/hmz/"  # bubblewrap mount point for settings, or a store a program under a Seatbelt fence could make, made before its profile is drawn; mode 0700
-    - "${XDG_DATA_HOME}/hmz/"  # likewise for accounts, daemon secrets and runs
-    - ${XDG_STATE_HOME}/hmz/  # likewise; one directory covers future state files
-    - ${HOME}/.hmz/  # bubblewrap or Seatbelt reservation only under a writable grant
-    - ${HUMANIZE_HOME}/  # bubblewrap or Seatbelt reservation only under a writable grant
-    - ${HOME}/.cache/humanize/{litellm,shadows}/  # bubblewrap or Seatbelt reservations only under a writable grant
-    - ${HOME}/Library/{Application Support,WebKit,Caches}/ai.humanfia.hmz/  # macOS: a desktop store a program under a Seatbelt fence could make, made before its profile is drawn
-    - "{fence:private-ancestor}/"  # missing ancestors of these stores, mode 0700
-    - ${XDG_STATE_HOME}/hmz/shadows/
-    - ${XDG_RUNTIME_DIR}/hmz/
-    - ${TMPDIR}/hmz-{uid}/
-    - ${XDG_RUNTIME_DIR}/hmz/edge-*.sock
-    - ${TMPDIR}/hmz-{uid}/edge-*.sock
-    - ${XDG_RUNTIME_DIR}/hmz/anchor.sock  # the shared anchor's, mode 0600
-    - ${TMPDIR}/hmz-{uid}/anchor.sock
-    - ${XDG_RUNTIME_DIR}/hmz/cog.sock  # the shared cog's, mode 0600
-    - ${TMPDIR}/hmz-{uid}/cog.sock
-    - ${XDG_RUNTIME_DIR}/hmz/node.sock  # the unified shared node's, mode 0600
-    - ${TMPDIR}/hmz-{uid}/node.sock
-    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/  # the shared ssh connections'; each of the three is also made, mode 0700, to keep a fenced program from them: as a non-open bubblewrap or Seatbelt fence is put up, or a Landlock one of a flow's worker in whose mount namespace they are hidden, and as bubblewrap's probe of whether it can hold a fence mounts what it would (`fits`)
-    - ${TMPDIR}/hmz-ssh-{uid}/
-    - /tmp/hmz-ssh-{uid}/  # where the paths above are too long for a control socket
-    - ${XDG_RUNTIME_DIR}/hmz/tmp/  # where the directory of a turn with `--callbacks` is made, here or on a native turn's target; mode 0700
-    - ${TMPDIR}/hmz-{uid}/tmp/
-    - ${XDG_RUNTIME_DIR}/hmz/tmp/*/  # the directory of a turn with `--callbacks`, mode 0700
-    - ${TMPDIR}/hmz-{uid}/tmp/*/
-    - ${XDG_RUNTIME_DIR}/hmz/tmp/*/*  # in a turn's directory: `coganchor`, a link to this program; a program `--cli` names, mode 0700; the preload `--preload` names; and `s`, its callback socket, the cog's or on a native turn's target its relay's
-    - ${TMPDIR}/hmz-{uid}/tmp/*/*
-    - ${XDG_RUNTIME_DIR}/hmz/native/  # on a native turn's target, by `internal session`: where the turn's directory is made; mode 0700
-    - ${TMPDIR}/hmz-{uid}/native/
-    - ${XDG_RUNTIME_DIR}/hmz/native/hmz.*/  # the same: a native turn's directory, mode 0700, which its credentials and its program's virtual home are then carried into
-    - ${TMPDIR}/hmz-{uid}/native/hmz.*/
-    - ${XDG_RUNTIME_DIR}/hmz/staged/  # where a program walled in by nothing has its `--map` credentials staged, Linux; mode 0700
-    - ${TMPDIR}/hmz-{uid}/staged/
-    - ${XDG_RUNTIME_DIR}/hmz/staged/hmz.*/  # one run's staged copies, mode 0700
-    - ${XDG_RUNTIME_DIR}/hmz/staged/hmz.*/*  # a staged copy of a `--map` credential, mode 0600
-    - ${TMPDIR}/hmz-{uid}/staged/hmz.*/
-    - ${TMPDIR}/hmz-{uid}/staged/hmz.*/*
-    - "{arg:stage}/hmz.*/"  # the same, where `--stage` names the directory
-    - "{arg:stage}/hmz.*/*"
-    - "{fence:tmp}/hmz.*/"  # the same, inside a fence that names no directory for them: under its scratch
-    - "{fence:tmp}/hmz.*/*"
-    - "{fence:stage}/hmz.*/"  # the same, inside a fence that names where its copies are kept: a directory of the agent's own in the machine directory
-    - "{fence:stage}/hmz.*/*"
-    - ${XDG_RUNTIME_DIR}/hmz/homes/  # where a plain or supervised turn's virtual home (`--home`) is built, mode 0700
-    - ${TMPDIR}/hmz-{uid}/homes/
-    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/**  # a directory of its own for it, locked while the turn runs or, where `homes.open` answered it, until it is closed, and the home in it
-    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/**
-    - "{harness:home}/v2/sqlite/"  # the same: where its databases are, made where the home's v2 link led -- the harness's real home, or where its sessions are kept -- before that link is replaced
-    - "{harness:home}/{home:made}/"  # the same: a directory `--home`'s made names, where missing in the harness's real home or where its sessions are kept
-    - "{home:scoped}/"  # a directory `--home`'s scoped names, with each missing directory above it
-    - "{arg:tell}/*"  # that file
-    - "{arg:tell}/.hmz.*.new"
-    - "{arg:project}/**/.hmz.*.new"  # a refreshed sign-in written aside
-    - "{arg:bring-dir-ancestor}/"  # each missing ancestor of a --bring directory, made with it
-    - "{arg:bring-dir}/"  # a --bring directory, made where missing
-    - "{arg:bring-dir}/**"  # each member unpacked beneath it, a directory made in place, and the directories on the way to it
-    - "{arg:bring-dir}/**/.hmz.*.new"  # a file, symbolic link or hard link made aside, then renamed over its name
-    - "{arg:map}.coganchor-*"  # a rename or link across filesystems between a path of a `--map` pair (either side, or beneath it) and one beside it: copied, then renamed into place
-    - "{arg:redirect}.coganchor-*"
-    - "{fence:tmp}/"  # mode 0700
-    - ${HOME}/**/  # missing directories of ~ a fence permits writing, mode 0700
-    - "{arg:socket}"
-    - "{arg:listen}"  # `anchor --listen unix:PATH` or `cog --listen unix:PATH`, mode 0600
-    - "{file:parent}/.*.hmz-fetch"  # a fetch written aside, under a name of its own, then renamed over the file
-    - "{file}.hmz-*.tmp"
-    - "{target:xdg-cache-home-ancestor}/"  # each missing ancestor of the target's ${XDG_CACHE_HOME} made by mkdir -p
-    - ${XDG_CACHE_HOME}/  # on a target where the cache home is missing
-    # Also a bubblewrap mount point, or a store a program under a Seatbelt fence could make, made
-    # before its profile is drawn; mode 0700, on any machine.
-    - ${XDG_CACHE_HOME}/hmz/  # on a target: mkdir -p, with -m 700 in a container or on an exec:// target with owned=1
-    - /tmp/hmz/  # in a container
-    - /tmp/hmz-*/  # in a docker container naming a user
-    - "{target:cache-ancestor}/"  # each missing ancestor of an exec:// target's `cache` made by mkdir -p
-    - "{target:cache}/"  # an exec:// target's `cache`
-    - ${XDG_CACHE_HOME}/hmz/coganchor-*.hmz-*  # on a target, through its carrier program: the build, in a file mktemp makes beside its name, moved into place once it checks out
-    - /tmp/hmz/coganchor-*.hmz-*  # in a container
-    - /tmp/hmz-*/coganchor-*.hmz-*  # in a docker container naming a user
-    - "{target:cache}/coganchor-*.hmz-*"  # an exec:// target's `cache`
-    - "{client:exports}/**"  # an anchor's `fs.mkdir`, `fs.symlink` and `fs.link`; a file a write or S3 lands where none was, and the directories made above it; an S3 directory object
-    - ${XDG_STATE_HOME}/hmz/machine-id
-    - ${XDG_RUNTIME_DIR}/hmz/machine-id
-    - ${TMPDIR}/hmz-{uid}/machine-id
-    - ${XDG_STATE_HOME}/hmz/machine-id.*.tmp
-    - ${XDG_RUNTIME_DIR}/hmz/machine-id.*.tmp
-    - ${TMPDIR}/hmz-{uid}/machine-id.*.tmp
-    - "{harness:home}/**"  # within the agent's fence. As a virtual home is made: the directories its sessions are kept in, where missing, and its databases, the paths of a home whose turn was killed corrected in them. As its turn ends: a file the harness wrote in place of a link, put back where that link led, renamed over what is there unless that is newer; and its databases, the paths of this virtual home corrected in them; and as the home is taken away: each file made or changed beneath a path of `--home`'s own with back, unless what is there is newer
-    - "{harness:sessions}/**"  # the same
-    - "{harness:linked}"  # the same: such a file and such a database, where the one in the harness's home or in that directory is itself a link
-    - "{harness:home}/**/.*.new"  # what such a file is written as first
-    - "{harness:sessions}/**/.*.new"
-    - "{harness:linked-dir}/.*.new"
-    - "{harness:home}/**/.hmz-back.*"  # the same, on another machine
-    - "{harness:sessions}/**/.hmz-back.*"
-    - "{harness:linked-dir}/.hmz-back.*"
-    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/  # mode 0700
-    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/.ssh.*.new  # that directory's `ssh` written aside, then renamed over it
-    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/
-    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/.ssh.*.new
-    - ${XDG_STATE_HOME}/hmz/shadows/.*.new  # a file of a shadow's written aside, then renamed over it
-    - "{arg:socket-ancestor}/"  # each missing directory above the controller's `--socket`, mode 0700
-    - ${SSLKEYLOGFILE}  # where it is set: the TLS secrets of each connection between machines, appended
-  delete:
-    - ${XDG_CACHE_HOME}/hmz/coganchor-*  # untouched for more than 14 days
+    - /dev/null  # on a target
+    # on a target: made mode 0700 in a container, or where owned=1
+    - ${XDG_CACHE_HOME}/hmz/
+    - /tmp/hmz/
+    - /tmp/hmz-*/
+    - "{target:cache}/"
+    # on a target: the build it is given
+    - ${XDG_CACHE_HOME}/hmz/coganchor-*
     - /tmp/hmz/coganchor-*
     - /tmp/hmz-*/coganchor-*
     - "{target:cache}/coganchor-*"
-    - ${XDG_RUNTIME_DIR}/hmz/tmp/*/  # the directory of a turn with `--callbacks`, with everything in it, as the turn or its relay ends; one left behind, by the next turn's
-    - ${TMPDIR}/hmz-{uid}/tmp/*/
-    - ${XDG_RUNTIME_DIR}/hmz/native/hmz.*/  # a native turn's directory on its target, with everything in it, as the turn ends (`rm -rf`, run there as a command of the turn's)
-    - ${TMPDIR}/hmz-{uid}/native/hmz.*/
-    - ${XDG_RUNTIME_DIR}/hmz/staged/hmz.*/  # the staged credentials of a run, as it ends, or as a later run finds its maker gone
-    - ${TMPDIR}/hmz-{uid}/staged/hmz.*/
-    - "{arg:stage}/hmz.*/"
-    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/  # a plain or supervised turn's virtual home and its directory, as the turn ends or, where `homes.open` answered it, as it is closed, or as a later one finds it left unlocked
-    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/
-    - "{fence:tmp}/hmz.*/"  # the staged credentials of a fenced turn, as it ends
-    - "{fence:stage}/hmz.*/"  # the same, where its fence names where its copies are kept
-    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2  # a virtual home of MiniMax Code's: the link to the real home's runtime state, replaced by a directory of the home's own
-    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2/migration/migration.lock*  # the same: a migration lock copied in with the migrations
-    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2
-    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2/migration/migration.lock*
-    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/**  # in a virtual home being built: a link or a copy that `--home`'s own, copies or files takes the place of
-    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/**
-    - "{arg:tell}/*"  # that file, as the turn ends
-    - "{arg:tell}/.hmz.*.new"  # where it could not be renamed into place
-    - "{arg:project}/**/.hmz.*.new"  # a refreshed sign-in written aside that could not be renamed into place
-    - "{arg:bring-dir}/**"  # what was at the name of a file, symbolic link or hard link, replaced by it
-    - "{arg:bring-dir}/**/.hmz.*.new"  # a file, symbolic link or hard link made aside that could not be put in place, or a hard link that a rename left beside the same file at its name
-    - "{arg:map}"  # the source of such a rename, once copied into place
-    - "{arg:redirect}"
-    - "{arg:socket}"
-    - "{arg:listen}"
-    - ${XDG_RUNTIME_DIR}/hmz/edge-*.sock
-    - ${TMPDIR}/hmz-{uid}/edge-*.sock
-    - ${XDG_RUNTIME_DIR}/hmz/anchor.sock  # as the shared anchor stops listening, or replaced by the next
-    - ${TMPDIR}/hmz-{uid}/anchor.sock
-    - ${XDG_RUNTIME_DIR}/hmz/cog.sock  # as the shared cog stops listening, or replaced by the next
-    - ${TMPDIR}/hmz-{uid}/cog.sock
-    - ${XDG_RUNTIME_DIR}/hmz/node.sock  # as the unified shared node stops listening, or replaced by the next
-    - ${TMPDIR}/hmz-{uid}/node.sock
-    - "{arg:record}.*.tmp"
-    - "{file}.hmz-*.tmp"
-    - "{file:parent}/.*.hmz-fetch"  # a fetch's own file written aside, where it could not be renamed
-    - "{client:exports}/**"  # an anchor's `fs.*` and S3 `DeleteObject`
-    - "{harness:home}/**/.*.new"  # where it could not be renamed into place
+    - "{client:exports}/**"  # within the exports an anchor was given, by atomic replacement
+    - /proc/self/fd/*  # Linux: the mode of an entry of an export, which no link can redirect
+    # Linux: in a user and mount namespace of a fence's own
+    - /proc/self/setgroups
+    - /proc/self/uid_map
+    - /proc/self/gid_map
+    - /dev/pts
+    # hidden from a flow worker, in its own mount namespace alone
+    - ${XDG_RUNTIME_DIR}/hmz
+    - ${TMPDIR}/hmz-{uid}
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}
+    - ${TMPDIR}/hmz-ssh-{uid}
+    - /tmp/hmz-ssh-{uid}
+    - /run/user/{uid}/hmz-ssh-{uid}
+    # this machine's identity
+    - ${XDG_STATE_HOME}/hmz/machine-id
+    - ${XDG_RUNTIME_DIR}/hmz/machine-id
+    - ${TMPDIR}/hmz-{uid}/machine-id
+    - ${XDG_STATE_HOME}/hmz/machine-id.*.tmp
+    - ${XDG_RUNTIME_DIR}/hmz/machine-id.*.tmp
+    - ${TMPDIR}/hmz-{uid}/machine-id.*.tmp
+    # what a virtual home writes back, and the paths kept in a harness's databases: within the
+    # turn's fence, never over a newer file
+    - "{harness:home}/**"
+    - "{harness:sessions}/**"
+    - "{harness:linked}"
+    - "{harness:home}/**/.*.new"
     - "{harness:sessions}/**/.*.new"
     - "{harness:linked-dir}/.*.new"
     - "{harness:home}/**/.hmz-back.*"
     - "{harness:sessions}/**/.hmz-back.*"
     - "{harness:linked-dir}/.hmz-back.*"
-    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/.ssh.*.new  # the same
+    # the `ssh` that docker reaches an ssh:// endpoint by, mode 0700
+    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/
+    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/.ssh.*.new
+    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/
+    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/.ssh.*.new
+    - ${XDG_STATE_HOME}/hmz/shadows/.*.new  # the record of a mirror directory, written aside
+    - "{arg:socket-ancestor}/"  # missing directories above the controller's socket, mode 0700
+    - ${SSLKEYLOGFILE}  # only where set: the TLS secrets of connections between machines
+  create:
+    # stores a fence keeps its program out of, mode 0700
+    - "${XDG_CONFIG_HOME}/hmz/"
+    - "${XDG_DATA_HOME}/hmz/"
+    - ${XDG_STATE_HOME}/hmz/
+    # the same, only where the fence lets its program write there
+    - ${HOME}/.hmz/
+    - ${HUMANIZE_HOME}/
+    - ${HOME}/.cache/humanize/{litellm,shadows}/
+    - ${HOME}/Library/{Application Support,WebKit,Caches}/ai.humanfia.hmz/  # the same, macOS
+    - "{fence:private-ancestor}/"  # missing directories above these stores, mode 0700
+    - ${XDG_STATE_HOME}/hmz/shadows/  # the records of mirror directories
+    # the machine directory, mode 0700
+    - ${XDG_RUNTIME_DIR}/hmz/
+    - ${TMPDIR}/hmz-{uid}/
+    # an edge between two nodes of this machine
+    - ${XDG_RUNTIME_DIR}/hmz/edge-*.sock
+    - ${TMPDIR}/hmz-{uid}/edge-*.sock
+    # the shared nodes of the machine, mode 0600
+    - ${XDG_RUNTIME_DIR}/hmz/anchor.sock
+    - ${TMPDIR}/hmz-{uid}/anchor.sock
+    - ${XDG_RUNTIME_DIR}/hmz/cog.sock
+    - ${TMPDIR}/hmz-{uid}/cog.sock
+    - ${XDG_RUNTIME_DIR}/hmz/node.sock
+    - ${TMPDIR}/hmz-{uid}/node.sock
+    # shared ssh connections, mode 0700; made also to keep a fenced program out of them
+    - ${XDG_RUNTIME_DIR}/hmz-ssh-{uid}/
+    - ${TMPDIR}/hmz-ssh-{uid}/
+    - /tmp/hmz-ssh-{uid}/
+    # turns' callback directories and what is in them, mode 0700
+    - ${XDG_RUNTIME_DIR}/hmz/tmp/
+    - ${TMPDIR}/hmz-{uid}/tmp/
+    - ${XDG_RUNTIME_DIR}/hmz/tmp/*/
+    - ${TMPDIR}/hmz-{uid}/tmp/*/
+    - ${XDG_RUNTIME_DIR}/hmz/tmp/*/*
+    - ${TMPDIR}/hmz-{uid}/tmp/*/*
+    # a native turn's directory on its target, mode 0700
+    - ${XDG_RUNTIME_DIR}/hmz/native/
+    - ${TMPDIR}/hmz-{uid}/native/
+    - ${XDG_RUNTIME_DIR}/hmz/native/hmz.*/
+    - ${TMPDIR}/hmz-{uid}/native/hmz.*/
+    # Linux: staged copies of `--map` credentials, mode 0600 in directories of mode 0700
+    - ${XDG_RUNTIME_DIR}/hmz/staged/
+    - ${TMPDIR}/hmz-{uid}/staged/
+    - ${XDG_RUNTIME_DIR}/hmz/staged/hmz.*/
+    - ${XDG_RUNTIME_DIR}/hmz/staged/hmz.*/*
+    - ${TMPDIR}/hmz-{uid}/staged/hmz.*/
+    - ${TMPDIR}/hmz-{uid}/staged/hmz.*/*
+    - "{arg:stage}/hmz.*/"
+    - "{arg:stage}/hmz.*/*"
+    - "{fence:tmp}/hmz.*/"
+    - "{fence:tmp}/hmz.*/*"
+    - "{fence:stage}/hmz.*/"
+    - "{fence:stage}/hmz.*/*"
+    # turns' virtual homes, mode 0700
+    - ${XDG_RUNTIME_DIR}/hmz/homes/
+    - ${TMPDIR}/hmz-{uid}/homes/
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/**
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/**
+    - "{harness:home}/v2/sqlite/"  # for a virtual home of MiniMax Code's, where missing
+    # for a virtual home, where missing
+    - "{harness:home}/{home:made}/"
+    - "{home:scoped}/"
+    # under --native: where what was carried landed, while the turn runs
+    - "{arg:tell}/*"
+    - "{arg:tell}/.hmz.*.new"
+    # under --native: a sign-in refreshed on the target, written aside
+    - "{arg:project}/**/.hmz.*.new"
+    # under --native: files brought back, and the directories they go in
+    - "{arg:bring-dir-ancestor}/"
+    - "{arg:bring-dir}/"
+    - "{arg:bring-dir}/**"
+    - "{arg:bring-dir}/**/.hmz.*.new"
+    # a rename or link across file systems beside a path of `--map` or `--redirect`
+    - "{arg:map}.coganchor-*"
+    - "{arg:redirect}.coganchor-*"
+    - "{fence:tmp}/"  # a fence's scratch, mode 0700
+    - ${HOME}/**/  # missing directories of ~ that a fence lets its program write, mode 0700
+    # the socket of a controller or shared node, mode 0600
+    - "{arg:socket}"
+    - "{arg:listen}"
+    # files written aside, before they are renamed into place
+    - "{file:parent}/.*.hmz-fetch"
+    - "{file}.hmz-*.tmp"
+    # on a target, where missing
+    - "{target:xdg-cache-home-ancestor}/"
+    - ${XDG_CACHE_HOME}/
+    # on a target, where missing; and on any machine a store a fence keeps its program out of
+    - ${XDG_CACHE_HOME}/hmz/
+    # on a target, where missing
+    - /tmp/hmz/
+    - /tmp/hmz-*/
+    - "{target:cache-ancestor}/"
+    - "{target:cache}/"
+    # on a target: the build it is given, written aside
+    - ${XDG_CACHE_HOME}/hmz/coganchor-*.hmz-*
+    - /tmp/hmz/coganchor-*.hmz-*
+    - /tmp/hmz-*/coganchor-*.hmz-*
+    - "{target:cache}/coganchor-*.hmz-*"
+    - "{client:exports}/**"  # within the exports an anchor was given
+    # this machine's identity
+    - ${XDG_STATE_HOME}/hmz/machine-id
+    - ${XDG_RUNTIME_DIR}/hmz/machine-id
+    - ${TMPDIR}/hmz-{uid}/machine-id
+    - ${XDG_STATE_HOME}/hmz/machine-id.*.tmp
+    - ${XDG_RUNTIME_DIR}/hmz/machine-id.*.tmp
+    - ${TMPDIR}/hmz-{uid}/machine-id.*.tmp
+    # what a virtual home writes back, and the paths kept in a harness's databases: within the
+    # turn's fence, never over a newer file
+    - "{harness:home}/**"
+    - "{harness:sessions}/**"
+    - "{harness:linked}"
+    - "{harness:home}/**/.*.new"
+    - "{harness:sessions}/**/.*.new"
+    - "{harness:linked-dir}/.*.new"
+    - "{harness:home}/**/.hmz-back.*"
+    - "{harness:sessions}/**/.hmz-back.*"
+    - "{harness:linked-dir}/.hmz-back.*"
+    # the `ssh` that docker reaches an ssh:// endpoint by, mode 0700
+    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/
+    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/.ssh.*.new
+    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/
+    - ${TMPDIR}/hmz-{uid}/docker-ssh/*/.ssh.*.new
+    - ${XDG_STATE_HOME}/hmz/shadows/.*.new  # the record of a mirror directory, written aside
+    - "{arg:socket-ancestor}/"  # missing directories above the controller's socket, mode 0700
+    - ${SSLKEYLOGFILE}  # only where set: the TLS secrets of connections between machines
+  delete:
+    # on a target: builds untouched for more than 14 days
+    - ${XDG_CACHE_HOME}/hmz/coganchor-*
+    - /tmp/hmz/coganchor-*
+    - /tmp/hmz-*/coganchor-*
+    - "{target:cache}/coganchor-*"
+    # a turn's callback directory, as the turn ends, or one left behind
+    - ${XDG_RUNTIME_DIR}/hmz/tmp/*/
+    - ${TMPDIR}/hmz-{uid}/tmp/*/
+    # a native turn's directory on its target, as the turn ends
+    - ${XDG_RUNTIME_DIR}/hmz/native/hmz.*/
+    - ${TMPDIR}/hmz-{uid}/native/hmz.*/
+    # staged credentials, as their run ends, or those a killed run left behind
+    - ${XDG_RUNTIME_DIR}/hmz/staged/hmz.*/
+    - ${TMPDIR}/hmz-{uid}/staged/hmz.*/
+    - "{arg:stage}/hmz.*/"
+    # a virtual home, as its turn ends or it is closed, or one left behind
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/
+    # staged credentials of a fenced turn, as it ends
+    - "{fence:tmp}/hmz.*/"
+    - "{fence:stage}/hmz.*/"
+    # in a virtual home of MiniMax Code's: a link and copied migration locks
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/v2/migration/migration.lock*
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/v2/migration/migration.lock*
+    # in a virtual home being built: what a key of `--home` takes the place of
+    - ${XDG_RUNTIME_DIR}/hmz/homes/hmz.*/hmz.*/**
+    - ${TMPDIR}/hmz-{uid}/homes/hmz.*/hmz.*/**
+    # under --native: where what was carried landed, as the turn ends
+    - "{arg:tell}/*"
+    - "{arg:tell}/.hmz.*.new"
+    # under --native: a refreshed sign-in that could not be put in place
+    - "{arg:project}/**/.hmz.*.new"
+    # under --native: what a file brought back takes the place of, or one left aside
+    - "{arg:bring-dir}/**"
+    - "{arg:bring-dir}/**/.hmz.*.new"
+    # the source of a rename across file systems, once copied into place
+    - "{arg:map}"
+    - "{arg:redirect}"
+    # sockets, as their listener stops or the next takes its place
+    - "{arg:socket}"
+    - "{arg:listen}"
+    - ${XDG_RUNTIME_DIR}/hmz/edge-*.sock
+    - ${TMPDIR}/hmz-{uid}/edge-*.sock
+    - ${XDG_RUNTIME_DIR}/hmz/anchor.sock
+    - ${TMPDIR}/hmz-{uid}/anchor.sock
+    - ${XDG_RUNTIME_DIR}/hmz/cog.sock
+    - ${TMPDIR}/hmz-{uid}/cog.sock
+    - ${XDG_RUNTIME_DIR}/hmz/node.sock
+    - ${TMPDIR}/hmz-{uid}/node.sock
+    # files written aside that could not be put in place
+    - "{arg:record}.*.tmp"
+    - "{file}.hmz-*.tmp"
+    - "{file:parent}/.*.hmz-fetch"
+    - "{client:exports}/**"  # within the exports an anchor was given
+    # files written aside that could not be put in place
+    - "{harness:home}/**/.*.new"
+    - "{harness:sessions}/**/.*.new"
+    - "{harness:linked-dir}/.*.new"
+    - "{harness:home}/**/.hmz-back.*"
+    - "{harness:sessions}/**/.hmz-back.*"
+    - "{harness:linked-dir}/.hmz-back.*"
+    - ${XDG_RUNTIME_DIR}/hmz/docker-ssh/*/.ssh.*.new
     - ${TMPDIR}/hmz-{uid}/docker-ssh/*/.ssh.*.new
     - ${XDG_STATE_HOME}/hmz/shadows/.*.new
     - ${XDG_STATE_HOME}/hmz/machine-id.*.tmp
@@ -338,37 +415,41 @@ filesystem:
 
 network:
   outbound:
-    - tcp://{target:host}:{target:port}  # a `tcp://` target, then TLS-PSK
-    - tcp://{client:address}:{client:port}  # `link.dial`, then TLS-PSK
-    - stun://{node:stun}  # the STUN and TURN servers a p2p carrier is given
-    - udp://{ice:candidate}:*  # the other side of an edge, WebRTC
-    - tcp://{client:host}:{client:port}  # a tunnel an anchor opens
-    - tcp://{fence:hosts}:*  # what a fence permits, or the upstream proxy
-    - ssh://{target:host}:*  # through `ssh`
-    - "docker://{target:endpoint}"  # through `docker`
-    - http://127.0.0.1:*  # the fence's proxy, as a fenced program reaches it
-    - tcp://127.0.0.1:{fence:listen}  # the relay inside a bubblewrap fence that cuts the network, for each connection handed in to a port its program listens on
+    - tcp://{target:host}:{target:port}  # a tcp:// target, inside TLS-PSK
+    - tcp://{client:address}:{client:port}  # an edge to another node, inside TLS-PSK
+    - stun://{node:stun}  # the built-in STUN servers and the servers of `ice_servers`
+    - udp://{ice:candidate}:*  # the other side of an edge, over WebRTC
+    - tcp://{client:host}:{client:port}  # a tunnel a client asks an anchor for
+    - tcp://{fence:hosts}:*  # only what a fence permits, or the proxy that leads there
+    - ssh://{target:host}:*  # by `ssh`
+    - "docker://{target:endpoint}"  # by `docker`
+    - http://127.0.0.1:*  # a fenced program, to its fence's own proxy
+    - tcp://127.0.0.1:{fence:listen}  # inside a bubblewrap fence, to a port its program listens on
   listen:
-    - unix://{arg:socket}  # the controller's
-    - tcp://127.0.0.1:*  # `anchor --control tcp:…`, TLS-PSK; the fence's HTTP proxy; a turn under `--net remote`
-    - tcp://*:*  # `link.listen`, one port per edge, TLS-PSK
+    - unix://{arg:socket}  # the controller's, for this user alone
+    - tcp://127.0.0.1:*  # `anchor --control tcp:`, inside TLS-PSK; a fence's proxy; a turn under `--net remote`
+    - tcp://*:*  # one port for each edge, inside TLS-PSK
+    # an edge between two nodes of this machine, inside TLS-PSK
     - unix://${XDG_RUNTIME_DIR}/hmz/edge-*.sock
     - unix://${TMPDIR}/hmz-{uid}/edge-*.sock
-    - unix://${XDG_RUNTIME_DIR}/hmz/anchor.sock  # `anchor --listen`, the user's shared anchor of a machine
+    # the shared nodes of the machine, for this user alone
+    - unix://${XDG_RUNTIME_DIR}/hmz/anchor.sock
     - unix://${TMPDIR}/hmz-{uid}/anchor.sock
-    - unix://${XDG_RUNTIME_DIR}/hmz/cog.sock  # `cog --listen`, the user's shared cog of a machine
+    - unix://${XDG_RUNTIME_DIR}/hmz/cog.sock
     - unix://${TMPDIR}/hmz-{uid}/cog.sock
-    - unix://${XDG_RUNTIME_DIR}/hmz/node.sock  # `node --listen`, the user's unified shared node of a machine
+    - unix://${XDG_RUNTIME_DIR}/hmz/node.sock
     - unix://${TMPDIR}/hmz-{uid}/node.sock
     - unix://{arg:listen}
-    - unix://${XDG_RUNTIME_DIR}/hmz/tmp/*/s  # a turn's or flow worker's isolated callback socket: the cog/node, on the socket of the turn's or flow's fence directory; `internal relay`, on a native turn's target
+    # callbacks of one turn or flow worker, for who has its token alone
+    - unix://${XDG_RUNTIME_DIR}/hmz/tmp/*/s
     - unix://${TMPDIR}/hmz-{uid}/tmp/*/s
-    - udp://*:*  # a p2p carrier's ICE host candidates
-    - unix://{fence:relay}/out-*.sock  # a fence under bubblewrap that cuts the network
+    - udp://*:*  # an edge over WebRTC
+    - unix://{fence:relay}/out-*.sock  # out of a bubblewrap fence that cuts the network, to its proxy
 
 env:
   read:
-    - HUMANIZE_HOME  # an earlier store to exclude from a fence
+    - HUMANIZE_HOME  # an earlier store, to keep a fenced program out of it
+    # where directories and programs are
     - XDG_CONFIG_HOME
     - XDG_DATA_HOME
     - XDG_STATE_HOME
@@ -379,28 +460,31 @@ env:
     - TMP
     - HOME
     - PATH
-    - SHELL  # native turn target login PATH probe
-    - DOCKER_HOST
+    - SHELL  # on a native turn's target: its login PATH
+    - DOCKER_HOST  # for a docker:// target that names no endpoint
+    # the proxy a fence reaches its hosts by; any other *_proxy variable too, in capitals or small
+    # letters, which this file has no form for
     - HTTPS_PROXY
     - HTTP_PROXY
     - ALL_PROXY
-    # *_proxy (lowercase/custom proxy variants; uppercase proxy vars listed above)
     - NO_PROXY
-    - REQUEST_METHOD
-    - PWD  # the program's, by the wrapper outside a bubblewrap fence: the name its working directory is entered by inside, as bubblewrap names it
+    - REQUEST_METHOD  # where set, HTTP_PROXY is left aside
+    - PWD  # a fenced program's, as bubblewrap is to name its working directory
+    # caches a fenced program may not write, moved to its scratch
     - UV_CACHE_DIR
     - NPM_CONFIG_CACHE
     - PIP_CACHE_DIR
     - GOCACHE
-    - HMZ_CALLBACK  # `internal tools|hook|cli` and the preload, reaching their turn; and by a controller or node started by a process of a turn, to start over without it
-    - HMZ_FLOW_CALLBACK  # supervised flow worker reaching its per-flow isolated callback socket
-    - HMZ_PRELOAD_IN  # by the preload, in a Node program of a turn with `--preload`
-    # dynamic env var pattern: {client:preload} # the same: the variable it was loaded through
-    # dynamic env var pattern: {self:env} # the controller's, where `turns.start` or `procs.run` is given no `env`: read whole, for the program (procs.run's through its plain cog's `--seat`)
-    - SSLKEYLOGFILE
+    - HMZ_CALLBACK  # the callback programs and the preload; a controller or node, to start without it
+    - HMZ_FLOW_CALLBACK  # a flow worker, to reach its own socket
+    - HMZ_PRELOAD_IN  # the preload
+    # dynamic env var pattern: {client:preload} # the variable the preload was loaded by
+    # dynamic env var pattern: {self:env} # for a program or flow worker given no `env`
+    - SSLKEYLOGFILE  # where to append the TLS secrets of connections between machines
   write:
-    - TMPDIR
-    - PATH  # `--path`, ahead of the PATH the agent would otherwise have; and this program's own as it starts, its empty and relative entries dropped, the system's standard search path where it is unset or none is left
+    - TMPDIR  # on a fenced program: its scratch
+    - PATH  # its own, without empty and relative entries; an agent's, `--path` put first
+    # on a fenced program: its scratch, the caches it may not write, and its fence's proxy
     - TMP
     - TEMP
     - XDG_CACHE_HOME
@@ -413,19 +497,21 @@ env:
     - ALL_PROXY
     - NO_PROXY
     - NODE_USE_ENV_PROXY
+    # on a program it starts
     - PWD
     - TERM
     - HUMANIZE
     - HUMANIZE_TARGET
     - HUMANIZE_WORKSPACE
     - HMZ_CALLBACK  # on the program of a turn with `--callbacks`
-    - HMZ_FLOW_CALLBACK  # on the supervised flow worker process under `--cap flow`
-    # dynamic env var pattern: {client:preload} # the variable `--preload` names, `--require` added to it; by the preload, its `--require` taken out again in a program it is not about
-    - HMZ_PRELOAD_IN  # by the preload, for what its program starts; removed by it in a program it is not about
-    # dynamic env var pattern: {client:env} # a client's `env`, on the program of `turns.start` (`turn.start`), `procs.run` or `exec.start`
-    # dynamic env var pattern: {seat:env} # on the program `cog --plain --seat` or `internal fence --seat` (`--relay` or `--policy`) starts; and its PATH, HOME, TMPDIR, TEMP, TMP and XDG_RUNTIME_DIR, as `cog --plain`'s own, those missing or (TMPDIR, TEMP, TMP) not absolute removed; and its PATH, as that of `internal fence --policy`, whose other variables stay its own
-    # dynamic env var pattern: {arg:home-variable} # the variable `--home` names, on an agent with a virtual home
-    - DOCKER_HOST  # removed, for an endpoint other than `local`
+    - HMZ_FLOW_CALLBACK  # on a flow worker
+    # dynamic env var pattern: {client:preload} # `--require` put in for the preload, and taken out by it
+    - HMZ_PRELOAD_IN  # by the preload, for what its program starts
+    # dynamic env var pattern: {client:env} # on the program a client gives it for
+    # dynamic env var pattern: {seat:env} # on the program a `--seat` is for, and its directories and PATH as its own
+    # dynamic env var pattern: {arg:home-variable} # on an agent with a virtual home
+    # removed for `docker`, for an endpoint other than `local`
+    - DOCKER_HOST
     - DOCKER_CONTEXT
     - DOCKER_TLS
     - DOCKER_TLS_VERIFY
@@ -433,80 +519,88 @@ env:
 
 subprocess:
   exec:
-    - "{client:argv}"  # a turn's (`turn.start`), an anchor's, `procs.run`'s or `turns.start`'s program
+    - "{client:argv}"  # what a client asks for
     - "{arg:program}"  # `internal fence` and `cog --plain`
-    - coganchor
-    - /usr/bin/sandbox-exec
-    - bwrap  # the first `{bwrap}` that neither as named nor where its links lead, nor any directory above either, is this user's or writable by them, run by where its links lead; for root, one of the fixed places is also taken without that check
+    - coganchor  # itself
+    - /usr/bin/sandbox-exec  # macOS: a fence
+    - bwrap  # never one this user could have written; for root, a fixed place is taken unchecked
+    # to reach a target
     - ssh
     - env
     - docker
     - container
     - srun
-    - "{target:argv}"  # the first word of an exec:// target's argv
+    - "{target:argv}"  # the first word of an exec:// target's
+    # on a target: to put a build there and sweep old ones
     - /bin/sh
-    - mkdir  # on a target, run by /bin/sh: the installer's cache directory
-    - find  # check the cache's permissions and sweep old builds
-    - chmod  # mode 0700 on a private cache and on the staged build
-    - wc  # the build's size in bytes
-    - tr  # strip spaces from the count
-    - sha256sum  # the build's digest, where available
-    - shasum  # where sha256sum is missing
-    - touch  # a build already there
-    - mktemp  # on a target, run by /bin/sh: the installer's staging file beside a build's name
-    - cat  # the arriving build, written to the staging file
-    - mv  # move the checked build into place
-    - rm  # a failed install's staging file and the builds swept
-    - "${SHELL}"  # --native probes the target's login PATH with -lc, or csh/tcsh -l reading a command
-    - ln  # a virtual home's links
-    - cp  # a file put back, with the mode of the one there
-    - readlink  # where a link leads
+    - mkdir
+    - find
+    - chmod
+    - wc
+    - tr
+    - sha256sum
+    - shasum
+    - touch
+    - mktemp
+    - cat
+    - mv
+    - rm
+    - "${SHELL}"  # on a native turn's target: its login PATH
+    # a virtual home on a native turn's target
+    - ln
+    - cp
+    - readlink
     - dirname
-    - cmp  # whether two files of the same second differ
-    - sed  # a path quoted for sqlite3
-    - sqlite3  # where it is there: the paths kept in a harness's databases
-    - uname  # on a target, by /bin/sh: which build of coganchor it takes
-    - getent  # on a native turn's target, by /bin/sh: the user's home
-    - id  # the same: who the user is
-    - cut  # the same
-    - tar  # the same: files carried there and back
-    - /bin/true  # Linux, else /usr/bin/true: what stands in for a program of a supervised turn, stopped before it runs anything
+    - cmp
+    - sed
+    - sqlite3
+    - uname  # on a target: which build it takes
+    # on a native turn's target: its user, and files carried there and back
+    - getent
+    - id
+    - cut
+    - tar
+    # Linux: in place of a supervised turn's program, stopped before it runs anything
+    - /bin/true
     - /usr/bin/true
   ipc:
-    - unix://{arg:socket}
-    - unix://{env:HMZ_CALLBACK}  # `internal tools|hook|cli` and the preload, the turn's socket (on a native turn's target, its relay's) a callback connection is made to
-    - unix://{env:HMZ_FLOW_CALLBACK}  # supervised flow worker connecting to its per-flow isolated callback socket
-    - "stdio://{exec}"  # `internal relay`, its frames carried over the streams of a command of the turn's
-    - "stdio://{ssh,docker,container,srun,exec}"  # `attach node`, `attach cog`, `attach anchor` (or `anchor --control stdio`) on a machine
-    - stdio://coganchor  # `attach node`, `attach cog`, and `attach anchor` on this machine, and what they read from the node they start; and `internal records`, which the cog starts to say the paths of one database of a home again, and what the cog answers it
-    - unix://${XDG_RUNTIME_DIR}/hmz/anchor.sock  # `attach anchor`, splicing its standard input and output to the shared anchor
+    - unix://{arg:socket}  # the controller's
+    - unix://{env:HMZ_CALLBACK}  # from a turn's program, to that turn's own socket
+    - unix://{env:HMZ_FLOW_CALLBACK}  # from a flow worker, to its own socket
+    - "stdio://{exec}"  # callbacks of a native turn, from its target
+    - "stdio://{ssh,docker,container,srun,exec}"  # a node on a target
+    - stdio://coganchor  # a node on this machine, and a helper that corrects a home's databases
+    # `attach`, to a shared node of the machine
+    - unix://${XDG_RUNTIME_DIR}/hmz/anchor.sock
     - unix://${TMPDIR}/hmz-{uid}/anchor.sock
-    - unix://${XDG_RUNTIME_DIR}/hmz/cog.sock  # `attach cog`, splicing its standard input and output to the shared cog
+    - unix://${XDG_RUNTIME_DIR}/hmz/cog.sock
     - unix://${TMPDIR}/hmz-{uid}/cog.sock
-    - unix://${XDG_RUNTIME_DIR}/hmz/node.sock  # `attach node`, splicing its standard input and output to the unified shared node
+    - unix://${XDG_RUNTIME_DIR}/hmz/node.sock
     - unix://${TMPDIR}/hmz-{uid}/node.sock
-    - signal://SIGUSR1  # `attach anchor`, `attach cog` and `attach node`, to the pid of anchor.json, cog.json or node.json: a node of another build, told to drain
-    - "signal://{client:sig}"  # `turn.signal`, to a turn's program or its process group, or, with `tree`, every process of the turn
-    - signal://0  # the staging sweep: whether the process a directory of copies is named after is there, no signal sent
-    - signal://SIGKILL  # to a turn's program and its process group as it is stopped (`turn.stop`) or its channel ends, what a plain turn left behind in its group, and the process group of the bubblewrap probing whether it holds a fence, once that bubblewrap has ended; and to a flow worker, its process group and what it started in its session, as it is stopped (`flow.stop`) or its channel ends; and as a turn is ended, the same of its processes; and to `internal records` once its time is over
-    - signal://SIGSTOP  # just before that, to the same: so that none starts another meanwhile
-    - "fd://{info-fd}"  # bubblewrap's --info-fd
-    - "fd://{arg:report}"  # `internal fence --relay --report`: why the relay starts nothing, to the wrapper outside
-    - "fd://{arg:inward}"  # `internal fence --relay --inward`: each connection to a fence's listen port, handed by the wrapper outside to the relay inside, with the port
-    - "fd://{arg:ready}"  # `internal fence --relay --ready`: one byte to the wrapper outside once the relay is set up, closed before the program starts
-    - "fd://{arg:seat}"  # `cog --plain --seat` and `internal fence --seat` (`--relay` or `--policy`): the program's working directory and environment, handed by what starts the helper (the controller's `procs.run`, the wrapper outside a bubblewrap fence, the node that starts a flow's worker), the helper (`cog --plain`, bubblewrap) itself started from / with no environment; the `internal fence --policy` a node starts has the node's environment, and starts in the worker's directory
-    - "fd://{arg:input}"  # internal fence --relay --input: the program's standard input, handed by the wrapper outside
-    - "fd://{arg:fenced-fd}"  # `internal fence --fenced-fd`: what put the fence up, one line to the anchor or the node that runs it, and to the node a second one where Landlock holds a flow's worker and no mount hides the machine directory from it, closed before the program runs
-    - unix://{fence:relay}/out-*.sock  # the relay inside a bubblewrap fence that cuts the network, to the wrapper's socket for the proxy
+    - signal://SIGUSR1  # only to a shared node of another build, to drain it
+    - "signal://{client:sig}"  # only to the processes of the turn or command it is asked for
+    - signal://0  # whether the run that staged credentials is still there
+    # only to what a turn, flow or command started, as it ends, and to helpers of its own
+    - signal://SIGKILL
+    - signal://SIGSTOP
+    # between helpers of its own, as a fence goes up
+    - "fd://{info-fd}"
+    - "fd://{arg:report}"
+    - "fd://{arg:inward}"
+    - "fd://{arg:ready}"
+    - "fd://{arg:seat}"  # the working directory and environment of a program, to the helper that starts it
+    - "fd://{arg:input}"  # a program's standard input, into a bubblewrap fence
+    - "fd://{arg:fenced-fd}"  # what put a fence up
+    - unix://{fence:relay}/out-*.sock  # out of a bubblewrap fence that cuts the network, to its proxy
 
 system:
   clock: true
-  random: true  # edge secrets, ids, and a turn's callback token
+  random: true  # edge secrets, ids and callback tokens
   hardware:
-    - sysctl:kern.procargs2  # macOS: the environment of a process above it (`internal tools|hook|cli`), or of one in a stopped flow worker's session; and as a turn is ended, the same of its processes
-    - sysctl:kern.proc.all  # macOS: the process table, as a flow is stopped, and as a turn is ended
+    - sysctl:kern.procargs2  # macOS: a process environment, for HMZ_CALLBACK and HMZ_FLOW_CALLBACK alone
+    - sysctl:kern.proc.all  # macOS: the processes of a turn or flow that ends
 
 observability:
-  stdout: false  # stdout is a control channel, or the controller's, shared anchor's or shared cog's `listening <pid>`
+  stdout: false  # a control channel, or the one line `listening <pid>`
   stderr: true
   endpoints: []

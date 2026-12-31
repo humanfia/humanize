@@ -14,6 +14,7 @@ import pytest
 import yaml
 
 from tests.support.core.touching import TELLS, named, undeclared
+from tests.support.manifests import manifest
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -174,9 +175,9 @@ def _of_migrate() -> dict[str, list[Any]]:
 def test_a_migration_touches_what_the_manifest_declares_for_it_and_all_of_that(
     tmp_path: Path,
 ) -> None:
-    manifest = yaml.safe_load(MANIFEST.read_text())
+    allowed = manifest("cli")
     declared = {
-        kind: of for kind, of in manifest["filesystem"].items() if kind != "tmpdir"
+        kind: of for kind, of in allowed["filesystem"].items() if kind != "tmpdir"
     }
     entries = _of_migrate()
     assert {*entries} == {"read", "write", "create", "delete"}
@@ -191,13 +192,13 @@ def test_a_migration_touches_what_the_manifest_declares_for_it_and_all_of_that(
         env, told = _migrates(tmp_path / platform, platform)
 
         beside = undeclared(told, _files(declared, env))
-        if manifest["filesystem"]["tmpdir"]:
+        if allowed["filesystem"]["tmpdir"]:
             # By `tempfile`, which looks whether the temporary directory can be used.
             probe = re.compile(re.escape(env["TMPDIR"]) + "/[a-z0-9_]{8}")
             beside = {one for one in beside if not probe.fullmatch(one[1])}
         assert beside == set()
         started = {what for kind, what in told if kind == "exec"}
-        assert started <= {str(one) for one in manifest["subprocess"]["exec"]}
+        assert started <= {str(one) for one in allowed["subprocess"]["exec"]}
         for kind, patterns in _files(entries, env).items():
             left -= {
                 (kind, entry)
