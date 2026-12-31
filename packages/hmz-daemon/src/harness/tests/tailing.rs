@@ -30,7 +30,10 @@ struct Far {
 
 /// Does what is asked of the other machine as it would.
 fn runs(asks: &Asks) -> Does {
-    let ran = Command::new(&asks.argv[0]).args(&asks.argv[1..]).current_dir(&asks.cwd).output();
+    let ran = Command::new(&asks.argv[0])
+        .args(&asks.argv[1..])
+        .current_dir(&asks.cwd)
+        .output();
     let ran = ran.unwrap();
     Does::Ends(ran.status.code().unwrap_or(-1), ran.stdout, ran.stderr)
 }
@@ -82,7 +85,9 @@ impl Far {
     async fn has(&self, name: &str, want: &[u8]) {
         let since = Instant::now();
         while self.here(name).as_deref() != Some(want) {
-            let has = self.here(name).map(|one| String::from_utf8_lossy(&one).into_owned());
+            let has = self
+                .here(name)
+                .map(|one| String::from_utf8_lossy(&one).into_owned());
             assert!(since.elapsed() < SOON, "{name} is {has:?}");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
@@ -98,7 +103,11 @@ impl Far {
 }
 
 fn adds(path: &Path, more: &[u8]) {
-    let mut file = fs::OpenOptions::new().append(true).create(true).open(path).unwrap();
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)
+        .unwrap();
     file.write_all(more).unwrap();
 }
 
@@ -122,7 +131,10 @@ async fn req_daemon_105_a_log_grows_by_whole_lines_and_is_whole_at_the_end() {
     far.ends(&process).await;
     assert_eq!(far.here(LOG).unwrap(), b"one\ntwo\nthree\nfour");
     let kept = far.at.path().join("kept");
-    let all: Vec<_> = fs::read_dir(kept).unwrap().map(|one| one.unwrap().file_name()).collect();
+    let all: Vec<_> = fs::read_dir(kept)
+        .unwrap()
+        .map(|one| one.unwrap().file_name())
+        .collect();
     assert_eq!(all, ["sessions"]);
     assert_eq!(far.here("sessions/a/c-2.jsonl"), None);
 }
@@ -205,7 +217,10 @@ async fn nothing_is_written_through_a_link() {
     fs::hard_link(mine.join("file"), kept.join("sessions/c/c-1.jsonl")).unwrap();
     for name in ["a", "b", "c", "d"] {
         fs::create_dir_all(far.there("sessions").join(name)).unwrap();
-        adds(&far.there("sessions").join(name).join("c-1.jsonl"), b"log\n");
+        adds(
+            &far.there("sessions").join(name).join("c-1.jsonl"),
+            b"log\n",
+        );
     }
     let process = far.starts().await;
     far.has("sessions/d/c-1.jsonl", b"log\n").await;
@@ -249,6 +264,64 @@ async fn req_hrndrv_064_a_conversation_named_late_is_copied_then() {
     assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
 }
 
+/// REQ-HRNDRV-064: a database is not copied as another program of the session ends beside its CLI.
+#[tokio::test]
+async fn req_hrndrv_064_a_database_is_not_copied_beside_its_cli() {
+    let far = Far::new();
+    let process = far.starts().await;
+    let beside = far.starts().await;
+    fs::write(far.there("c-1.sqlite"), b"half").unwrap();
+    adds(&far.there(LOG), b"one\ntw");
+    far.ends(&beside).await;
+    assert_eq!(far.here("c-1.sqlite"), None);
+    assert_eq!(far.here(LOG).unwrap(), b"one\n");
+    fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
+    far.ends(&process).await;
+    assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
+}
+
+/// REQ-DAEMON-105: what a CLI kept is copied though its driver is gone, or its session was closed
+/// or moved before the first copy was made.
+#[tokio::test]
+async fn req_daemon_105_all_is_copied_however_its_cli_ends() {
+    let far = Far::new();
+    far.starts().await;
+    fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
+    far.pair.goes().await;
+    assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
+
+    let far = Far::new();
+    let process = far.starts().await;
+    adds(&far.there(LOG), b"one\n");
+    far.pair.owning.routes.drops("one");
+    far.ends(&process).await;
+    assert_eq!(far.here(LOG).unwrap(), b"one\n");
+
+    let far = Far::new();
+    let process = far.starts().await;
+    adds(&far.there(LOG), b"one\n");
+    let elsewhere = far.at.path().join("elsewhere").display().to_string();
+    lock(&far.side.afar).as_mut().unwrap().home = elsewhere;
+    far.ends(&process).await;
+    assert_eq!(far.here(LOG).unwrap(), b"one\n");
+}
+
+/// REQ-HRNDRV-064: a last copy that fails for a moment is made again before the end is told.
+#[tokio::test]
+async fn req_hrndrv_064_a_last_copy_that_fails_is_tried_again() {
+    let far = Far::new();
+    let process = far.starts().await;
+    fs::write(far.there("c-1.sqlite"), b"whole").unwrap();
+    far.gone.store(true, Ordering::SeqCst);
+    let gone = far.gone.clone();
+    let back = async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        gone.store(false, Ordering::SeqCst);
+    };
+    tokio::join!(far.ends(&process), back);
+    assert_eq!(far.here("c-1.sqlite").unwrap(), b"whole");
+}
+
 /// A session of this machine has nothing to copy, and one that is closed has what it had copied.
 #[tokio::test]
 async fn the_last_of_a_closed_session_is_copied() {
@@ -279,7 +352,8 @@ enum Step {
 }
 
 fn steps() -> impl Strategy<Value = Vec<Step>> {
-    let some = || proptest::collection::vec(prop_oneof![3 => 97_u8..100, 1 => Just(b'\n')], 0..3000);
+    let some =
+        || proptest::collection::vec(prop_oneof![3 => 97_u8..100, 1 => Just(b'\n')], 0..3000);
     let step = prop_oneof![
         4 => some().prop_map(Step::Adds),
         1 => some().prop_map(Step::Rewrites),

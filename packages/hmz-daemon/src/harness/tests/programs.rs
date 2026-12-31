@@ -177,6 +177,15 @@ impl Pair {
         pair
     }
 
+    /// Is over as its driver's process is gone, all that was of it ended.
+    pub async fn goes(&self) {
+        self.owner.close();
+        let mut over = self.owning.over();
+        let over = over.wait_for(|over| *over);
+        let over = tokio::time::timeout(Duration::from_secs(20), over).await;
+        over.unwrap().unwrap();
+    }
+
     fn greets(&self, starts: bool) {
         let mut hello = json!({"protocol": "1"});
         if starts {
@@ -567,14 +576,7 @@ async fn nothing_is_left_of_a_driver_that_is_gone() {
     let mut second = program();
     second["home"] = opened["home"].clone();
     pair.asks("process.start", second).await.unwrap();
-    // As it is once the process of the driver has ended.
-    pair.owner.close();
-    let mut over = pair.owning.over();
-    let over = over.wait_for(|over| *over);
-    tokio::time::timeout(Duration::from_secs(20), over)
-        .await
-        .unwrap()
-        .unwrap();
+    pair.goes().await;
     assert_eq!(pair.far.called("turns.signal"), 2);
     assert_eq!(pair.far.called("homes.close"), 1);
 }

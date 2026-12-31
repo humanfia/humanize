@@ -25,7 +25,7 @@ mod starting;
 mod tailing;
 mod tree;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -272,8 +272,12 @@ impl Programs {
     }
 
     #[cfg(test)]
-    pub fn elsewhere(controller: Arc<dyn Controller>, blobs: Arc<Blobs>) -> Arc<Self> {
-        Self::made(Some(controller), false, blobs, Arc::default())
+    pub fn elsewhere(
+        controller: Arc<dyn Controller>,
+        blobs: Arc<Blobs>,
+        routes: Arc<Routes>,
+    ) -> Arc<Self> {
+        Self::made(Some(controller), false, blobs, routes)
     }
 
     fn made(
@@ -551,11 +555,13 @@ impl Programs {
         let (running, pid) = (turn.running, turn.pid);
         let tasks = self.tasks.clone();
         let marks = attending.answered.is_some().then(|| self.marks.clone());
-        let tree = pid.map(|pid| Tree::new(pid, &mark, marks));
+        let tree = pid.map(|pid| Tree::new(pid, &mark));
         let program = Arc::new(Program::new((id, of), running, tree, tasks, attending));
-        program.learns();
         if let Some(home) = home {
             home.is_of(&program);
+        }
+        if let Some(marks) = marks {
+            program.learns(marks).await;
         }
         Ok(Begun {
             program,
@@ -848,12 +854,11 @@ impl Programs {
 
     /// Kills what its programs left behind that had ended before.
     async fn sweeps(&self) {
-        let mut marks: HashSet<String> = lock(&self.marks).clone();
-        marks.insert(self.mark.clone());
+        let (mark, given) = (self.mark.clone(), lock(&self.marks).clone());
         let sweeps = tokio::task::spawn_blocking(move || {
             // One that starts another as it is found is found again, with that.
             for _ in 0..100 {
-                if tree::swept(&marks) == 0 {
+                if tree::swept(&mark, &given) == 0 {
                     return;
                 }
                 std::thread::sleep(AGAIN);

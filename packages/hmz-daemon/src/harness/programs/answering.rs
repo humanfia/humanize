@@ -226,24 +226,25 @@ impl Answering {
     /// through is refused, whatever kept it from that.
     async fn gates(&self, route: &dyn Route, line: &str) -> String {
         let asked = object(line.as_bytes());
-        let named =
-            |asked: &Map<String, Value>| asked.get("hook_event_name") == Some(&json!(GATED));
-        if asked.as_ref().is_some_and(|asked| !named(asked)) {
+        let of = asked
+            .as_ref()
+            .and_then(|asked| asked.get("hook_event_name")?.as_str());
+        if of.is_some_and(|moment| moment != GATED) {
             return "{}".to_owned();
         }
-        // One that cannot be read may well be such a call.
-        let refused = match asked {
-            Some(mut asked) => {
-                let tool = match asked.remove("tool_name") {
-                    Some(Value::String(tool)) => tool,
-                    _ => String::new(),
-                };
-                let input = match asked.remove("tool_input") {
-                    Some(Value::Object(input)) => input,
-                    _ => Map::new(),
-                };
-                self.asks(route, tool, input, true).await
+        // One that cannot be read may well be such a call, and no hook is asked of less than it is.
+        let read = asked.and_then(|mut asked| {
+            let Some(Value::String(tool)) = asked.remove("tool_name") else {
+                return None;
+            };
+            match asked.remove("tool_input") {
+                Some(Value::Object(input)) => Some((tool, input)),
+                None | Some(Value::Null) => Some((tool, Map::new())),
+                Some(_) => None,
             }
+        });
+        let refused = match read {
+            Some((tool, input)) => self.asks(route, tool, input, true).await,
             None if !route.offers().gated => None,
             None => Some("the call of the hook could not be read".to_owned()),
         };

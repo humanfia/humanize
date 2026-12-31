@@ -159,7 +159,8 @@ impl Owning {
     #[cfg(test)]
     pub(crate) fn elsewhere(controller: Arc<dyn Controller>) -> Self {
         let mut owning = Self::new(Some(controller.clone()));
-        owning.programs = Programs::elsewhere(controller, owning.blobs.clone());
+        owning.programs =
+            Programs::elsewhere(controller, owning.blobs.clone(), owning.routes.clone());
         owning
     }
 
@@ -252,11 +253,12 @@ impl Owning {
         };
         let params = std::mem::take(&mut call.params);
         if call.method == method::SESSION_RECORD {
-            let session = params.get("session_id").and_then(Value::as_str);
-            let session = session.unwrap_or_default().to_owned();
+            let text = |name| params.get(name).and_then(Value::as_str);
+            let text = |name| text(name).unwrap_or_default().to_owned();
+            let (session, conversation) = (text("session_id"), text("conversation"));
             let done = read(params).and_then(|record| route.recorded(record));
             let programs = self.programs.clone();
-            if done.is_err() || !programs.is_behind(&session) {
+            if done.is_err() || !programs.names(&session, &conversation) {
                 return call.settled(done.map(|()| json!({})));
             }
             tokio::spawn(async move {

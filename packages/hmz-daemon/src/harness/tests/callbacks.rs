@@ -36,7 +36,7 @@ pub(super) struct Side {
 }
 
 impl Side {
-    fn in_turn() -> Self {
+    pub fn in_turn() -> Self {
         let side = Self {
             gated: true,
             ..Self::default()
@@ -244,16 +244,23 @@ async fn req_hrndrv_059_the_tools_are_served_over_mcp() {
     };
     let hello = asks("initialize", json!({"protocolVersion": "2025-06-18"})).await;
     assert_eq!(hello["result"]["protocolVersion"], "2025-06-18");
-    assert_eq!(hello["result"]["capabilities"]["tools"], json!({"listChanged": false}));
+    assert_eq!(
+        hello["result"]["capabilities"]["tools"],
+        json!({"listChanged": false})
+    );
     let offered = asks("tools/list", json!({})).await;
-    let note = json!({"name": "note", "description": "Notes it.", "inputSchema": {"type": "object"}});
+    let note =
+        json!({"name": "note", "description": "Notes it.", "inputSchema": {"type": "object"}});
     assert_eq!(offered["result"]["tools"], json!([note]));
     assert_eq!(asks("ping", json!({})).await["result"], json!({}));
     let other = asks("tools/call", json!({"name": "rm", "arguments": {}})).await;
     assert_eq!(other["error"]["code"], -32602);
     assert_eq!(asks("nothing", json!({})).await["error"]["code"], -32601);
     for (line, code) in [
-        (json!({"method": "notifications/initialized"}).to_string(), None),
+        (
+            json!({"method": "notifications/initialized"}).to_string(),
+            None,
+        ),
         (String::new(), None),
         ("{".to_owned(), Some(-32700)),
     ] {
@@ -279,9 +286,13 @@ async fn req_hrndrv_059_commands_hooks_and_a_preload_are_answered() {
     let line = json!({"name": "ask", "argv": ["a", "b"]}).to_string();
     let said = says(&pair, &to, "cli", &line).await.unwrap();
     assert_eq!(said, json!({"code": 3, "out": "a+b", "err": "e"}));
-    let said = says(&pair, &to, "hook", &reaches_for("Bash")).await.unwrap();
+    let said = says(&pair, &to, "hook", &reaches_for("Bash"))
+        .await
+        .unwrap();
     assert_eq!(denied(&said), Some("no shell here"));
-    let said = says(&pair, &to, "hook", &reaches_for("Read")).await.unwrap();
+    let said = says(&pair, &to, "hook", &reaches_for("Read"))
+        .await
+        .unwrap();
     assert_eq!(said, json!({}));
     // It is told what its runtime does, and says nothing to it.
     for line in [
@@ -309,7 +320,14 @@ async fn a_hook_that_cannot_be_read_lets_nothing_through() {
     let (_, to) = started(&pair, "one").await;
     let other = json!({"hook_event_name": "Stop"}).to_string();
     assert_eq!(says(&pair, &to, "hook", &other).await.unwrap(), json!({}));
-    for line in ["{", "[]", "", "nothing"] {
+    let text = json!({
+        "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": "rm -rf build",
+    });
+    let unnamed = json!({"hook_event_name": "PreToolUse", "tool_input": {}});
+    let no_moment = json!({"tool_name": ["Bash"], "tool_input": {}});
+    let odd = [text, unnamed, no_moment].map(|one| one.to_string());
+    let odd = odd.iter().map(String::as_str);
+    for line in odd.chain(["{", "[]", "", "nothing"]) {
         let said = says(&pair, &to, "hook", line).await.unwrap();
         assert!(denied(&said).is_some(), "{line}: {said}");
     }
@@ -386,15 +404,21 @@ async fn req_daemon_104_what_a_cli_left_behind_is_not_answered() {
     let (_, closed) = started(&pair, "one").await;
     pair.owning.routes.drops("one");
     for kind in ["tools", "cli", "hook", "said"] {
-        says(&pair, &closed, kind, &calls_note(1)).await.unwrap_err();
+        says(&pair, &closed, kind, &calls_note(1))
+            .await
+            .unwrap_err();
     }
 
     let route: Arc<dyn Route> = side.clone();
     pair.owning.routes.holds("one", Arc::downgrade(&route));
     let (process, ended) = started(&pair, "one").await;
-    pair.asks("process.stop", json!({"process": process})).await.unwrap();
+    pair.asks("process.stop", json!({"process": process}))
+        .await
+        .unwrap();
     waited("its end", || !lock(&pair.got).exited.is_empty()).await;
-    says(&pair, &ended, "tools", &calls_note(1)).await.unwrap_err();
+    says(&pair, &ended, "tools", &calls_note(1))
+        .await
+        .unwrap_err();
     assert_eq!(side.asked(), Vec::<Value>::new());
 }
 
@@ -408,7 +432,10 @@ async fn a_program_without_callbacks_is_given_none() {
     assert_eq!(pair.far.called("callbacks.open"), 0);
     let calls = pair.far.calls();
     let turn = &calls.iter().find(|one| one.0 == "turns.start").unwrap().1;
-    assert_eq!((&turn["callbacks"], &turn["clis"]), (&Value::Null, &Value::Null));
+    assert_eq!(
+        (&turn["callbacks"], &turn["clis"]),
+        (&Value::Null, &Value::Null)
+    );
 }
 
 /// REQ-DAEMON-101: nothing is started for a session whose project's settings would act elsewhere.
@@ -435,7 +462,7 @@ async fn crossed(files: &[(&str, &str)], whither: Whither) -> Result<(), Failure
     }
     let placement: Placement = serde_json::from_value(json!({
         "driver": "ssh", "provider": "box", "workdir": "/work/repo/deep",
-        "anchor": {"target": "ssh://box", "workspace": "/work/repo", "remote_path": "/work/repo"},
+        "anchor": {"target": "ssh://box", "workspace": "/work/repo"},
     }))
     .unwrap();
     let runs = Runs {
@@ -480,12 +507,21 @@ async fn req_daemon_101_each_file_and_setting_that_would_act_elsewhere_is_named(
     let hooks = r#"{"hooks": {"PreToolUse": [1]}, "env": {}} // so"#;
     let files = [
         ("/work/repo/.acme/settings.json", hooks),
-        ("/work/repo/deep/.mcp.json", r#"{"mcpServers": {"a": {"command": "x"}}}"#),
+        (
+            "/work/repo/deep/.mcp.json",
+            r#"{"mcpServers": {"a": {"command": "x"}}}"#,
+        ),
         ("/work/repo/acme.toml", "[mcp.a]\ncommand = 'x'\n"),
-        ("/work/repo/acme.yaml", "b: &b {command: x}\nmcp: {a: {<<: *b}}\n"),
+        (
+            "/work/repo/acme.yaml",
+            "b: &b {command: x}\nmcp: {a: {<<: *b}}\n",
+        ),
         ("/work/repo/.acme/plugins/p", ""),
         ("/work/repo/deep/acme.toml", "[mcp"),
-        ("/work/.mcp.json", r#"{"mcpServers": {"above": {"command": "x"}}}"#),
+        (
+            "/work/.mcp.json",
+            r#"{"mcpServers": {"above": {"command": "x"}}}"#,
+        ),
     ];
     let why = crossed(&files, Whither::Here).await.unwrap_err();
     assert_eq!(why.kind, "UnsupportedOperation");

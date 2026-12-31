@@ -11,7 +11,7 @@ use tokio::sync::{Semaphore, mpsc, watch};
 use tokio::time::Instant;
 
 use super::attending::Attending;
-use super::tree::Tree;
+use super::tree::{Marks, Tree};
 use super::{Of, Tasks, broken};
 use crate::coganchor::running::{Running, Status, Stream};
 use crate::seam::Failure;
@@ -35,8 +35,8 @@ pub(super) const GRACE: Duration = Duration::from_secs(5);
 const AGAIN: Duration = Duration::from_millis(20);
 /// How long what was killed is waited for before that is said to have failed.
 const KILLED: Duration = Duration::from_secs(20);
-/// How long a program that was just started is asked for what tells its processes.
-const LEARNING: Duration = Duration::from_secs(5);
+/// How many times a program that was just started is asked for what tells its processes.
+const LEARNING: usize = 100;
 
 /// What is typed at a program: some bytes, whether its input then ends, and whom to answer.
 type Typed = (Vec<u8>, bool, Option<Call>);
@@ -107,16 +107,16 @@ impl Program {
         let _ = tokio::time::timeout(KILLED, attended.wait_for(|done| *done)).await;
     }
 
-    /// Has what tells its processes be known while the program itself still runs, which is what
-    /// says it.
-    pub fn learns(self: &Arc<Self>) {
-        let me = self.clone();
-        tokio::spawn(async move {
-            let since = Instant::now();
-            while me.looks(Tree::learns).await == Some(false) && since.elapsed() < LEARNING {
-                tokio::time::sleep(AGAIN).await;
+    /// Has what tells its processes be known, which only the program itself says, just as it was
+    /// started: it may say anything later.
+    pub async fn learns(&self, marks: Marks) {
+        for _ in 0..LEARNING {
+            let marks = marks.clone();
+            if self.looks(move |tree| tree.learns(&marks)).await != Some(false) {
+                return;
             }
-        });
+            tokio::time::sleep(AGAIN).await;
+        }
     }
 
     pub fn is_told(&self) -> bool {
@@ -311,6 +311,8 @@ impl Program {
             self.tasks.runs(async move {
                 let how = me.ends().await;
                 me.stopped.send_replace(Some(how));
+                // Its driver may be gone, and nobody else see to that.
+                me.leaves().await;
             });
         }
         let mut stopped = self.stopped.subscribe();

@@ -30,13 +30,16 @@ pub fn logged(profile: &Profile, conversation: &str) -> Vec<String> {
             one => literal.push(one),
         }
     }
+    // `find` takes a name it is given first for a word of its own where that begins like one.
+    let is_plain =
+        |one: &str| one.starts_with(|one: char| one.is_ascii_alphanumeric() || one == '.');
     // `find -path` lets a `*` cross a `/`, so a `**/` is a `*` that may be nothing, and names what
     // it finds under `.` as `./` and the rest.
     let named = |glob: &String| {
         let pattern = glob.replace("**/", "*").replace("{ident}", &literal);
         match root(&pattern) {
-            "" => format!("./{pattern}"),
-            _ => pattern,
+            root if is_plain(root) => pattern,
+            _ => format!("./{pattern}"),
         }
     };
     profile.logs.iter().map(named).collect()
@@ -50,7 +53,8 @@ pub fn root(pattern: &str) -> &str {
 
 /// The directories under the CLI's home that it logs conversations under, a file for each or more.
 pub fn roots(profile: &Profile) -> Vec<String> {
-    let all = profile.logs.iter().map(|one| root(one).to_owned());
+    let logs = profile.logs.iter().map(|one| one.replace("{ident}", "*"));
+    let all = logs.map(|one| root(&one).to_owned());
     let mut all: Vec<_> = all.filter(|one| !matches!(&**one, "" | ".")).collect();
     all.sort();
     all.dedup();
@@ -125,10 +129,12 @@ mod tests {
         for none in ["", ".", "..", "a/b", "../a", "a\0", "a\nb"] {
             assert_eq!(logged(&of, none), [""; 0], "{none:?}");
         }
-        assert_eq!(
-            logged(&profile(true, &["{ident}/a"]), "a/b?"),
-            ["./YS9iPw/a"]
-        );
+        assert_eq!(logged(&profile(true, &["{ident}/a"]), "a/b?"), ["YS9iPw/a"]);
+        let named = profile(false, &["{ident}/a", "b/{ident}/c"]);
+        assert_eq!(roots(&named), ["b"]);
+        for odd in ["-delete", "(", "!"] {
+            assert_eq!(logged(&named, odd)[..1], [format!("./{odd}/a")]);
+        }
         assert_eq!(roots(&of), ["a", "projects"]);
     }
 
