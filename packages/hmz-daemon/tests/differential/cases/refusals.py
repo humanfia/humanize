@@ -35,7 +35,7 @@ HELD = ("session.",)
 #: What is meant to differ in what each case asks, and what the Rust daemon says there.
 _SINCE = {
     r"/calls/\d+/found/epic\.attach/since: (empty|of others)": (
-        "REQ-DAEMON-002: a `since` without its epoch and seq is bad params",
+        "a `since` without its epoch and seq is bad params",
         r"-32602 epic\.attach takes since as \{epoch, seq\}\.",
     ),
 }
@@ -47,11 +47,11 @@ _UNSAID = {
 }
 _READ = {
     r"/calls/\d+/found/files\.write/data: odd": (
-        "REQ-DAEMON-002: bytes that are no base64 are bad params",
+        "bytes that are no base64 are bad params",
         r"-32602 data is not base64\.",
     ),
     r"/calls/\d+/found/files\.write/offset: past its minimum": (
-        "REQ-DAEMON-002: an offset below 0 is bad params",
+        "an offset below 0 is bad params",
         r"-32602 files\.write takes offset as integer from 0\.",
     ),
     r"/calls/\d+/found/flows\.check/flow_env: odd": (
@@ -142,7 +142,7 @@ def idem(asked: str) -> dict[str, Meant]:
     ]
     return {
         rf"/calls/\d+/found/{name}/idem: {how}": (
-            "REQ-DAEMON-003: an idem key is of 1 to 64 characters",
+            "an idem key is of 1 to 64 characters",
             rf"-32602 {name} takes idem as 1 to 64 characters\.",
         )
         for name in names

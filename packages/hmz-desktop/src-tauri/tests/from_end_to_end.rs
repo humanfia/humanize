@@ -50,7 +50,7 @@ fn eventually<T>(what: &str, seconds: u64, looks: impl Fn() -> Option<T>) -> T {
     }
 }
 
-/// REQ-DESKTOP-002, INV-DESKTOP-001: the page it opens is carried to `hmz-connector stdio` and back,
+/// REQ-DESKTOP-002: the page it opens is carried to `hmz-connector stdio` and back,
 /// which is ended once the page is done with it, and a log that is too long is begun afresh.
 #[test]
 fn it_carries_its_page_to_the_connector_and_keeps_its_log_short() {

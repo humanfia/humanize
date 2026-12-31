@@ -272,7 +272,6 @@ def owner(toy: Toy) -> Iterator[Owner]:
 
 
 def test_info_says_the_form_and_what_the_driver_can_do(toy: Toy, owner: Owner) -> None:
-    """REQ-ENVDRV-005, REQ-ENVDRV-008."""
     assert toy.did() == []  # the hello loaded nothing
 
     said = owner.call("driver.info")
@@ -290,7 +289,6 @@ def test_info_says_the_form_and_what_the_driver_can_do(toy: Toy, owner: Owner) -
 
 
 def test_a_config_that_holds_itself_is_a_form_all_the_same(toy: Toy) -> None:
-    """REQ-ENVDRV-005."""
     toy.package(
         MODULE.replace(
             "    wait: float = 0.0\n",
@@ -305,7 +303,6 @@ def test_a_config_that_holds_itself_is_a_form_all_the_same(toy: Toy) -> None:
 
 
 def test_a_driver_that_can_do_nothing_more_says_so_and_does_nothing(toy: Toy) -> None:
-    """REQ-ENVDRV-018."""
     toy.package(MODULE)
     with toy.owner() as owner:
         assert owner.call("driver.info")["capabilities"] == []
@@ -336,7 +333,6 @@ def test_what_a_driver_can_do_is_asked_of_it(toy: Toy, owner: Owner) -> None:
 
 
 def test_a_sandbox_is_answered_as_the_driver_said_it(toy: Toy, owner: Owner) -> None:
-    """REQ-ENVDRV-004, REQ-ENVDRV-017."""
     asked = request(
         workdir="~/x", cpu_count=2, needs=["ptrace"], labels={"a": "b"}, image=""
     )
@@ -364,7 +360,6 @@ def test_a_sandbox_is_answered_as_the_driver_said_it(toy: Toy, owner: Owner) -> 
 
 
 def test_a_request_names_its_machine_either_way(toy: Toy, owner: Owner) -> None:
-    """REQ-ENVDRV-003, INV-ENVDRV-002."""
     rng = random.Random()  # noqa: S311
     names: list[str] = []
     for at in range(100):
@@ -384,7 +379,6 @@ def test_a_request_names_its_machine_either_way(toy: Toy, owner: Owner) -> None:
 def test_calls_are_served_while_an_open_waits_and_progress_ends_with_it(
     owner: Owner,
 ) -> None:
-    """REQ-ENVDRV-005, INV-ENVDRV-003."""
     waiting = owner.asks("env.open", config={**HERE, "wait": 60}, request=request())
     until(lambda: waiting.progress == ["waiting"])
 
@@ -404,7 +398,6 @@ def test_calls_are_served_while_an_open_waits_and_progress_ends_with_it(
 def test_what_a_driver_prints_and_starts_is_kept_from_the_conversation(
     toy: Toy, owner: Owner
 ) -> None:
-    """REQ-ENVDRV-005, REQ-ENVDRV-008."""
     owner.call("env.open", config={**HERE, "way": "print"}, request=request())
 
     assert toy.did("read") == [["read", 0]]
@@ -426,7 +419,6 @@ def test_an_open_asked_again_answers_the_one_that_is_up(owner: Owner) -> None:
 
 
 def test_a_check_is_answered_as_the_contract_states_it(owner: Owner) -> None:
-    """REQ-ENVDRV-005."""
     said = owner.call("env.check", config={**HERE, "way": "details"})
 
     assert said["ok"] is False
@@ -510,7 +502,6 @@ SANDBOX = {"handle": "h", "target": "local", "workdir": "/w"}
 def test_parameters_that_are_not_the_contracts_are_refused(
     toy: Toy, owner: Owner, method: str, params: dict[str, Any]
 ) -> None:
-    """REQ-ENVDRV-003, REQ-ENVDRV-005."""
     refused = owner.asks_anyhow(method, params).refusal()
 
     assert (refused.code, refused.kind) == (-32602, "InvalidParams")
@@ -519,7 +510,6 @@ def test_parameters_that_are_not_the_contracts_are_refused(
 
 
 def test_a_number_that_is_whole_is_an_integer(toy: Toy, owner: Owner) -> None:
-    """REQ-ENVDRV-005."""
     owner.call("env.open", config=HERE, request=request(cpu_count=4.0))
 
     ((*_, cpus, _, _),) = toy.did("open")
@@ -528,14 +518,12 @@ def test_a_number_that_is_whole_is_an_integer(toy: Toy, owner: Owner) -> None:
 
 @pytest.mark.parametrize("method", ["env.exec", "driver.close", "env.progress", ""])
 def test_a_method_there_is_none_of_is_refused(owner: Owner, method: str) -> None:
-    """REQ-ENVDRV-005."""
     refused = owner.asks_anyhow(method, {}).refusal()
 
     assert (refused.code, refused.kind) == (-32601, "MethodNotFound")
 
 
 def test_a_line_that_is_no_call_is_answered_and_the_next_served(owner: Owner) -> None:
-    """REQ-ENVDRV-005."""
     for line, kind in (
         (b"{", "ParseError"),
         (b"[" * 200_000, "ParseError"),
@@ -563,7 +551,6 @@ def test_a_line_that_is_no_call_is_answered_and_the_next_served(owner: Owner) ->
 def test_what_a_driver_raises_is_answered_by_its_kind(
     owner: Owner, way: str, kind: str, message: str
 ) -> None:
-    """REQ-ENVDRV-010."""
     refused = owner.refused("env.open", config={**HERE, "way": way}, request=request())
 
     assert (refused.kind, refused.message) == (kind, message)
@@ -571,7 +558,6 @@ def test_what_a_driver_raises_is_answered_by_its_kind(
 
 
 def test_settings_the_config_refuses_reach_nothing(toy: Toy, owner: Owner) -> None:
-    """REQ-ENVDRV-019, REQ-ENVDRV-018."""
     for config, why in (
         ({"name": "m", "way": "refused"}, "that is no way"),
         ({"name": "m", "colour": "red"}, "colour"),
@@ -613,7 +599,6 @@ READING: list[tuple[str, dict[str, Any]]] = [
 def test_a_config_of_a_drivers_own_mind_holds_up_no_other_call(
     toy: Toy, method: str, more: dict[str, Any]
 ) -> None:
-    """REQ-ENVDRV-005, REQ-ENVDRV-012, REQ-ENVDRV-019."""
     toy.package(MINDFUL)
     with toy.owner() as owner:
         refused = owner.refused(method, config={**HERE, "way": "exits"}, **more)
@@ -627,7 +612,6 @@ def test_a_config_of_a_drivers_own_mind_holds_up_no_other_call(
 
 
 def test_the_end_of_input_waits_for_no_config_that_is_never_read(toy: Toy) -> None:
-    """REQ-ENVDRV-020, REQ-ENVDRV-012."""
     toy.package(MINDFUL)
     with toy.owner() as owner:
         owner.call("env.open", config=HERE, request=request())
@@ -646,7 +630,6 @@ def test_the_end_of_input_waits_for_no_config_that_is_never_read(toy: Toy) -> No
 def test_what_a_driver_says_of_fences(
     owner: Owner, way: str, said: bool | None
 ) -> None:
-    """REQ-ENVDRV-018."""
     answered = owner.call("env.unfenced", config={**HERE, "way": way})
     assert answered == {"unfenced": said}
 
@@ -657,7 +640,6 @@ def test_what_a_driver_says_of_fences(
 def test_a_cancelled_open_is_answered_once_it_has_stopped(
     toy: Toy, owner: Owner
 ) -> None:
-    """REQ-ENVDRV-012."""
     slow = {**HERE, "way": "slow to stop", "wait": 60}
     opening = owner.asks("env.open", config=slow, request=request())
     until(lambda: opening.progress == ["waiting"])
@@ -677,7 +659,6 @@ def test_a_cancelled_open_is_answered_once_it_has_stopped(
 def test_a_sandbox_brought_up_regardless_is_closed_before_the_cancel_is_answered(
     toy: Toy, owner: Owner
 ) -> None:
-    """REQ-ENVDRV-012."""
     stubborn = {**HERE, "way": "stubborn", "wait": 60}
     opening = owner.asks("env.open", config=stubborn, request=request())
     until(lambda: opening.progress == ["waiting"])
@@ -695,7 +676,6 @@ def test_a_sandbox_brought_up_regardless_is_closed_before_the_cancel_is_answered
 def test_a_sandbox_that_closes_at_the_second_try_is_gone_once_the_cancel_is_answered(
     toy: Toy, owner: Owner
 ) -> None:
-    """REQ-ENVDRV-012."""
     stubborn = {**HERE, "way": "stubborn", "wait": 60}
     opening = owner.asks("env.open", config=stubborn, request=request("hard"))
     until(lambda: opening.progress == ["waiting"])
@@ -720,7 +700,6 @@ CLINGING = MODULE.replace(
 
 @pytest.mark.parametrize("ends", ["by itself", "end of input"])
 def test_a_sandbox_still_up_after_a_cancel_is_closed_later(toy: Toy, ends: str) -> None:
-    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
     toy.package(CLINGING)
     with toy.owner() as owner:
         stubborn = {**HERE, "way": "stubborn", "wait": 60}
@@ -740,7 +719,7 @@ def test_a_sandbox_still_up_after_a_cancel_is_closed_later(toy: Toy, ends: str) 
 
 
 def test_a_sandbox_still_up_that_is_opened_again_is_its_callers(toy: Toy) -> None:
-    """REQ-ENVDRV-012: what nobody was told of is another's once it is answered."""
+    """What nobody was told of is another's once it is answered."""
     toy.package(CLINGING)
     with toy.owner() as owner:
         stubborn = {**HERE, "way": "stubborn", "wait": 60}
@@ -762,7 +741,6 @@ def test_a_sandbox_still_up_that_is_opened_again_is_its_callers(toy: Toy) -> Non
 def test_a_sandbox_that_is_refused_and_does_not_close_is_closed_later(
     toy: Toy, ends: str
 ) -> None:
-    """REQ-ENVDRV-012, REQ-ENVDRV-020."""
     toy.package(CLINGING)
     with toy.owner() as owner:
         config = {**HERE, "way": "no exec"}
@@ -778,7 +756,6 @@ def test_a_sandbox_that_is_refused_and_does_not_close_is_closed_later(
 
 
 def test_a_cancelled_check_is_answered(owner: Owner) -> None:
-    """REQ-ENVDRV-012."""
     checking = owner.asks("env.check", config={**HERE, "wait": 60})
     checking.cancel()
 
@@ -788,7 +765,7 @@ def test_a_cancelled_check_is_answered(owner: Owner) -> None:
 def test_every_call_is_answered_once_however_calls_and_cancels_cross(
     toy: Toy, owner: Owner
 ) -> None:
-    """INV-ENVDRV-003, REQ-ENVDRV-012: 150 trials."""
+    """150 trials."""
     seed = random.randrange(1 << 32)  # noqa: S311
     rng = random.Random(seed)  # noqa: S311
     ways = ("", "stubborn", "slow to stop", "tells", "gone", "key", "gives up")
@@ -829,7 +806,6 @@ def test_every_call_is_answered_once_however_calls_and_cancels_cross(
 
 
 def test_what_was_opened_is_closed_as_it_was_answered(toy: Toy, owner: Owner) -> None:
-    """REQ-ENVDRV-021."""
     box = owner.call("env.open", config=HERE, request=request("hard"))
 
     assert owner.refused("env.close", sandbox=box).kind == "EnvConnectionError"
@@ -846,7 +822,6 @@ def test_what_was_opened_is_closed_as_it_was_answered(toy: Toy, owner: Owner) ->
 
 
 def test_a_machine_nobody_brought_up_is_never_taken_down(toy: Toy) -> None:
-    """REQ-ENVDRV-020."""
     toy.package()
     with toy.owner() as owner:
         found = {**HERE, "way": "unmanaged"}
@@ -859,7 +834,6 @@ def test_a_machine_nobody_brought_up_is_never_taken_down(toy: Toy) -> None:
 
 
 def test_the_end_of_input_gives_up_what_runs_and_closes_what_is_up(toy: Toy) -> None:
-    """REQ-ENVDRV-020."""
     toy.package()
     with toy.owner() as owner:
         boxes = [
@@ -919,7 +893,6 @@ HOLDING = MODULE.replace(
 def test_a_sandbox_whose_name_an_open_held_at_the_end_of_input_is_closed_after_it(
     toy: Toy,
 ) -> None:
-    """REQ-ENVDRV-020."""
     toy.package(HOLDING)
     with toy.owner() as owner:
         for name in ("one", "two"):
@@ -948,7 +921,7 @@ keeping._LATER = (0.01, 0.02, 0.03, 0.04)
 def test_a_sandbox_that_is_refused_for_long_is_closed_at_the_end_of_input(
     toy: Toy,
 ) -> None:
-    """REQ-ENVDRV-020: it is tried again after each of the pauses there are."""
+    """It is tried again after each of the pauses there are."""
     toy.package(
         HASTY
         + MODULE.replace(
@@ -968,7 +941,6 @@ def test_a_sandbox_that_is_refused_for_long_is_closed_at_the_end_of_input(
 
 @pytest.mark.parametrize("raised", ["SystemExit(1)", "asyncio.CancelledError()"])
 def test_a_sandbox_that_will_not_close_keeps_no_other_up(toy: Toy, raised: str) -> None:
-    """REQ-ENVDRV-020, REQ-ENVDRV-012."""
     closing = '        log("close", sandbox.handle)\n'
     toy.package(
         HASTY
@@ -1023,7 +995,7 @@ serving._LATE = 0.1
 def test_the_end_of_input_takes_as_long_as_a_sandbox_takes_to_go(
     toy: Toy, what: str
 ) -> None:
-    """REQ-ENVDRV-020: each is closed before the process ends.
+    """Each is closed before the process ends.
 
     One is long in going, one comes up late, and the closing of one was given up and fails late.
     """
@@ -1045,7 +1017,7 @@ def test_the_end_of_input_takes_as_long_as_a_sandbox_takes_to_go(
 def test_a_sandbox_is_closed_though_nobody_reads_what_is_printed(
     toy: Toy, gone: str
 ) -> None:
-    """REQ-ENVDRV-020: whoever read it may have been killed with the owner."""
+    """Whoever read it may have been killed with the owner."""
     toy.package(
         MODULE.replace(
             '        log("closed", sandbox.handle)\n',
@@ -1072,7 +1044,6 @@ def test_a_sandbox_is_closed_though_nobody_reads_what_is_printed(
 
 
 def test_the_end_of_input_waits_for_no_driver_that_never_loads(toy: Toy) -> None:
-    """REQ-ENVDRV-020, REQ-ENVDRV-012."""
     toy.package(MODULE + "\ntime.sleep(3600)\n")
     with toy.owner() as owner:
         info = owner.asks("driver.info")
@@ -1105,7 +1076,6 @@ def test_the_end_of_input_waits_for_no_driver_that_never_loads(toy: Toy) -> None
 def test_a_package_that_will_not_load_is_unavailable_till_it_is_changed(
     toy: Toy, module: str, why: str
 ) -> None:
-    """REQ-ENVDRV-008."""
     toy.package(
         f"open(__import__('os').environ['TOY_LOG'], 'a').write('1\\n')\n{module}"
     )
@@ -1130,7 +1100,6 @@ def test_a_package_that_will_not_load_is_unavailable_till_it_is_changed(
 
 
 def test_a_manifest_that_cannot_be_used_is_unavailable(toy: Toy) -> None:
-    """REQ-ENVDRV-008."""
     toy.package()
     manifest = toy.root / "hmz.toml"
     good = manifest.read_text()
@@ -1235,7 +1204,6 @@ NEEDY = "import toy_needs\n" + MODULE + CAN
 def test_what_a_driver_depends_on_is_installed_and_nothing_imported(
     toy: Toy, uv: Uv
 ) -> None:
-    """REQ-ENVDRV-009, REQ-ENVDRV-018."""
     toy.package(NEEDY, dependencies=["toy-needs>=1.5"])
     said = {
         "dependencies": ["toy-needs>=1.5"],
@@ -1263,7 +1231,6 @@ def test_what_a_driver_depends_on_is_installed_and_nothing_imported(
 
 
 def test_a_driver_is_prepared_as_it_is_first_asked(toy: Toy, uv: Uv) -> None:
-    """REQ-ENVDRV-009."""
     toy.package(NEEDY, dependencies=["toy-needs"])
     with toy.owner(env=uv.env) as owner:
         asked = [owner.asks("env.check", config=HERE) for _ in range(5)]
@@ -1274,7 +1241,6 @@ def test_a_driver_is_prepared_as_it_is_first_asked(toy: Toy, uv: Uv) -> None:
 
 
 def test_what_cannot_be_installed_is_unavailable(toy: Toy, uv: Uv) -> None:
-    """REQ-ENVDRV-009."""
     toy.package(NEEDY, dependencies=["toy-needs"])
     with toy.owner(env={**uv.env, "PATH": "/nowhere"}, before=NO_PIP) as owner:
         refused = owner.refused("driver.prepare")
@@ -1294,7 +1260,7 @@ def test_what_cannot_be_installed_is_unavailable(toy: Toy, uv: Uv) -> None:
 
 
 def test_where_there_is_no_uv_the_pip_of_this_python_installs(toy: Toy, uv: Uv) -> None:
-    """REQ-ENVDRV-009 (uv is missing)."""
+    """Where uv is missing."""
     toy.package(NEEDY, dependencies=["toy-needs>=1.5"])
     pip = uv.is_pip()
     with toy.owner(env={**pip["env"], "UV_FAILS": "1"}, before=pip["before"]) as owner:
@@ -1315,7 +1281,7 @@ def test_where_there_is_no_uv_the_pip_of_this_python_installs(toy: Toy, uv: Uv) 
     # `-E`: that `pip`, and none that a `PYTHONPATH` or the directory it is started in has.
     assert failed[:3] == asked[:3] == ["-EPm", "pip", "install"]
     assert "--no-cache-dir" in asked
-    # INV-ENVDRV-006: nothing is compiled beside what a driver depends on.
+    # Nothing is compiled beside what a driver depends on.
     assert "--no-compile" in asked
     # No option its user set for every install has it go elsewhere.
     assert {"--no-user", "--root=/", "--prefix="} <= set(asked)
@@ -1324,7 +1290,6 @@ def test_where_there_is_no_uv_the_pip_of_this_python_installs(toy: Toy, uv: Uv) 
 
 
 def test_where_there_is_uv_no_pip_mends_what_it_fails_at(toy: Toy, uv: Uv) -> None:
-    """REQ-ENVDRV-009."""
     toy.package(NEEDY, dependencies=["toy-needs"])
     at = uv.bin.parent / "python"
     at.mkdir()
@@ -1338,7 +1303,7 @@ def test_where_there_is_uv_no_pip_mends_what_it_fails_at(toy: Toy, uv: Uv) -> No
 def test_what_its_author_named_is_fetched_by_no_sign_in_for_any_host(
     toy: Toy, uv: Uv, tmp_path: Path
 ) -> None:
-    """REQ-DAEMON-053, REQ-DAEMON-070: also as a driver is first asked."""
+    """REQ-DAEMON-053: also as a driver is first asked."""
     toy.package(
         NEEDY, dependencies=["toy-needs @ git+https://elsewhere.example/toy-needs"]
     )
@@ -1386,7 +1351,7 @@ def test_no_sign_in_is_told_of_where_no_repository_is_named(toy: Toy, uv: Uv) ->
 def test_a_dependency_that_names_a_variable_is_refused_till_it_is_there(
     toy: Toy, uv: Uv
 ) -> None:
-    """REQ-DAEMON-071 (One that is installed already)."""
+    """One that is installed already."""
     one = "toy-needs @ https://elsewhere.example/${HOME}/toy_needs-1-py3-none-any.whl"
     toy.package(NEEDY, dependencies=[one])
     with toy.owner(env=uv.env) as owner:
@@ -1417,7 +1382,6 @@ def test_a_dependency_that_names_a_variable_is_refused_till_it_is_there(
 
 
 def test_what_signs_the_url_of_a_dependency_is_not_shown(toy: Toy, uv: Uv) -> None:
-    """REQ-ENVDRV-009."""
     toy.package(
         NEEDY,
         dependencies=[
@@ -1432,7 +1396,6 @@ def test_what_signs_the_url_of_a_dependency_is_not_shown(toy: Toy, uv: Uv) -> No
 
 @pytest.mark.parametrize("ends", ["cancel", "end of input"])
 def test_an_install_given_up_leaves_nothing(toy: Toy, uv: Uv, ends: str) -> None:
-    """REQ-ENVDRV-012, REQ-ENVDRV-009, REQ-ENVDRV-020."""
     toy.package(NEEDY, dependencies=["toy-needs"])
     with toy.owner(env={**uv.env, "UV_WAITS": "1"}) as owner:
         first = owner.asks("driver.prepare")
@@ -1458,7 +1421,6 @@ def test_an_install_given_up_leaves_nothing(toy: Toy, uv: Uv, ends: str) -> None
 
 @pytest.mark.skipif(sys.platform != "linux", reason="Linux ends it with its parent")
 def test_an_install_ends_with_a_process_that_is_killed(toy: Toy, uv: Uv) -> None:
-    """REQ-ENVDRV-009."""
     toy.package(NEEDY, dependencies=["toy-needs"])
     owner = toy.owner(env={**uv.env, "UV_WAITS": "alone"})
     owner.asks("driver.prepare")
@@ -1486,7 +1448,6 @@ def test_an_install_ends_with_a_process_that_is_killed(toy: Toy, uv: Uv) -> None
 
 
 def test_sandboxes_are_the_owners_and_not_this_processs(toy: Toy) -> None:
-    """REQ-ENVDRV-014, REQ-ENVDRV-007."""
     toy.package()
     gone = subprocess.Popen(["true"])
     gone.wait()
@@ -1507,7 +1468,6 @@ def _bridged(box: dict[str, Any], argv: list[str], read: bytes) -> Any:
 def test_a_machine_only_its_driver_reaches_is_reached_through_the_bridge(
     toy: Toy, owner: Owner, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-ENVDRV-022."""
     monkeypatch.setenv("TOY_LOG", str(toy.log))
     box = owner.call("env.open", config={**HERE, "way": "exec"}, request=request())
     assert box["target"].startswith("exec://")
@@ -1530,7 +1490,6 @@ def test_a_machine_only_its_driver_reaches_is_reached_through_the_bridge(
 
 
 def test_a_driver_that_runs_no_commands_answers_no_exec_target(toy: Toy) -> None:
-    """REQ-ENVDRV-022."""
     toy.package(MODULE)
     with toy.owner() as owner:
         refused = owner.refused(
@@ -1543,7 +1502,6 @@ def test_a_driver_that_runs_no_commands_answers_no_exec_target(toy: Toy) -> None
 
 
 def test_many_calls_wait_side_by_side(owner: Owner) -> None:
-    """REQ-ENVDRV-005."""
     began = [
         owner.asks("env.open", config={**HERE, "wait": 60}, request=request(f"b-{at}"))
         for at in range(100)

@@ -146,8 +146,7 @@ def _from(source: str, site: Site, path: str, host: str = "") -> Answer:
 # ---------------------------------------------------------------------------- who is let in
 
 
-def test_req_web_001_a_client_that_is_not_on_loopback_is_refused(site: Site) -> None:
-    """REQ-WEB-001."""
+def test_a_client_that_is_not_on_loopback_is_refused(site: Site) -> None:
     source = _elsewhere()
     for path in ("/", f"/?key={_key(site)}", "/index.html", *PROTECTED):
         answer = _from(source, site, path)
@@ -157,8 +156,7 @@ def test_req_web_001_a_client_that_is_not_on_loopback_is_refused(site: Site) -> 
     assert _from("127.0.0.1", site, "/").status == 200
 
 
-def test_req_web_002_a_host_not_allowed_is_refused_before_all_that_follows() -> None:
-    """REQ-WEB-002."""
+def test_a_host_not_allowed_is_refused_before_all_that_follows() -> None:
     with served(allow_hosts=["example.internal"]) as site:
         good = Browser(site, host="example.internal")
         assert good.signs_in().status == 303
@@ -223,8 +221,8 @@ def test_req_web_003_a_key_of_32_random_bytes_is_asked_for_at_each_start() -> No
     assert len(keys) == 3
 
 
-def test_inv_web_002_the_checks_are_made_in_their_order() -> None:
-    """INV-WEB-002: where several would refuse a request, the first of them does."""
+def test_the_checks_are_made_in_their_order() -> None:
+    """Where several would refuse a request, the first of them does."""
     with served(allow_hosts=["example.internal"]) as site:
         for path in ("/", f"/?key={_key(site)}", "/?key=wrong", *PROTECTED, "/nothing"):
             wrong = Browser(site, host="evil.invalid").get(path)
@@ -243,8 +241,7 @@ def test_inv_web_002_the_checks_are_made_in_their_order() -> None:
             _held(path, answer)
 
 
-def test_inv_web_002_who_is_not_on_loopback_is_refused_before_all_else() -> None:
-    """INV-WEB-002."""
+def test_who_is_not_on_loopback_is_refused_before_all_else() -> None:
     source = _elsewhere()
     with served(allow_hosts=["example.internal"]) as site:
         for path in ("/", *PROTECTED):
@@ -255,8 +252,7 @@ def test_inv_web_002_who_is_not_on_loopback_is_refused_before_all_else() -> None
 # ------------------------------------------------------------------------- what is answered
 
 
-def test_req_web_004_every_page_states_its_policy(site: Site) -> None:
-    """REQ-WEB-004."""
+def test_every_page_states_its_policy(site: Site) -> None:
     static = Path(str(hmz.web.__file__)).parent / "static"
     pages = [one.relative_to(static).as_posix() for one in static.rglob("*.html")]
     assert "index.html" in pages
@@ -273,8 +269,8 @@ def test_req_web_004_every_page_states_its_policy(site: Site) -> None:
 @pytest.mark.parametrize(
     "method", ["HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "QUERY"]
 )
-def test_inv_web_001_nothing_but_get_is_served(site: Site, method: str) -> None:
-    """INV-WEB-001: any other method is refused 405 on any path, once let in."""
+def test_nothing_but_get_is_served(site: Site, method: str) -> None:
+    """Any other method is refused 405 on any path, once let in."""
     browser = Browser(site)
     browser.signs_in()
     for path in ("/", "/index.html", "/nothing.js", *PROTECTED):
@@ -285,8 +281,8 @@ def test_inv_web_001_nothing_but_get_is_served(site: Site, method: str) -> None:
 
 
 @pytest.mark.parametrize("path", ["/rpc", "/dial?route=nothing"])
-def test_inv_web_001_a_handshake_is_answered_as_declared(site: Site, path: str) -> None:
-    """INV-WEB-001: the 101 that opens a WebSocket, and nothing of it but what is stated."""
+def test_a_handshake_is_answered_as_declared(site: Site, path: str) -> None:
+    """The 101 that opens a WebSocket, and nothing of it but what is stated."""
     browser = Browser(site)
     browser.signs_in()
     key = base64.b64encode(bytes(16)).decode()
@@ -296,8 +292,8 @@ def test_inv_web_001_a_handshake_is_answered_as_declared(site: Site, path: str) 
     _held(path, answer)
 
 
-def test_inv_web_001_every_answer_is_one_the_contract_declares(site: Site) -> None:
-    """INV-WEB-001: whatever is asked for, among it what is no file of the page's."""
+def test_every_answer_is_one_the_contract_declares(site: Site) -> None:
+    """Whatever is asked for, among it what is no file of the page's."""
     browser = Browser(site)
     static = Path(str(hmz.web.__file__)).parent / "static"
     for one in static.rglob("*"):

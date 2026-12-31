@@ -229,7 +229,7 @@ fn looks(node: &mut Node, flow: &str, env: &Value, others: &[&Path]) -> Value {
     serde_json::from_str(&said).unwrap_or_else(|_| panic!("it did not run: {said}"))
 }
 
-// REQ-COGANCHOR-011, "Flow worker starts inside fence with unique callback socket and token".
+// REQ-COGANCHOR-011.
 #[cfg(target_os = "linux")]
 #[test]
 fn req_coganchor_011_a_worker_has_a_socket_and_a_token_of_its_own() {
@@ -559,10 +559,10 @@ fn told(log: &str) -> usize {
     log.lines().filter(|line| line.contains(says)).count()
 }
 
-// REQ-COGANCHOR-016, "A container that lets no mount be made".
+// A container that lets no mount be made.
 #[cfg(target_os = "linux")]
 #[test]
-fn req_coganchor_016_a_worker_runs_where_no_mount_can_be_made_and_the_log_says_so_once() {
+fn a_worker_runs_where_no_mount_can_be_made_and_the_log_says_so_once() {
     use coganchor::fence::{Terminals, landlock};
 
     // The runtime directory as it is, and where it is named by a link.
@@ -612,7 +612,7 @@ fn is_lent_a_namespace() {
     assert_eq!(offered, own, "no user namespace here lets a mount be made");
 }
 
-// REQ-COGANCHOR-011, "Flow worker starts inside fence with unique callback socket and token": it
+// REQ-COGANCHOR-011: it
 // connects to its own socket alone, by whatever name, link or descriptor it looks for another.
 #[cfg(target_os = "linux")]
 #[test]
@@ -728,7 +728,7 @@ print(json.dumps({
 }), flush=True)
 "#;
 
-// REQ-COGANCHOR-011, "Flow worker starts inside fence with unique callback socket and token": it
+// REQ-COGANCHOR-011: it
 // connects to none in the directories of this user's shared ssh connections, wherever they are.
 #[cfg(target_os = "linux")]
 #[test]
@@ -826,12 +826,12 @@ fn req_coganchor_011_a_worker_connects_to_no_shared_ssh_connection() {
     }
 }
 
-// REQ-COGANCHOR-016, of each worker as it was started: what a machine lends may change while a node
+// Of each worker as it was started: what a machine lends may change while a node
 // runs, and what the log says is of the worker that was not kept from a socket.
 #[cfg(target_os = "linux")]
 #[test]
 #[ignore = "needs a user namespace in which a mount is allowed"]
-fn req_coganchor_016_the_log_goes_by_what_became_of_the_worker() {
+fn the_log_goes_by_what_became_of_the_worker() {
     is_lent_a_namespace();
     let (dir, root) = Node::places();
     let line = as_root_of_a_namespace(&root, "");

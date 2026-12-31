@@ -22,7 +22,7 @@ fn tool(mode: &str) -> Value {
     json!([{"name": "tool", "about": "", "mode": mode}])
 }
 
-/// INV-FLOW-005: any one of several agents that cannot do what its role asks refuses them all.
+/// Any one of several agents that cannot do what its role asks refuses them all.
 #[test]
 fn every_agent_of_a_role_of_several_is_held_to_it() {
     let good = || FakeAgent::serving("Fake1", &["steering"], []);

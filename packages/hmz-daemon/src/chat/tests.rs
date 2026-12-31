@@ -99,7 +99,7 @@ fn settings() -> &'static str {
     "[chat]\ntitles = false\n"
 }
 
-/// REQ-DAEMON-016: a chat set to prefer something once it has ended prefers it, and its record says
+/// A chat set to prefer something once it has ended prefers it, and its record says
 /// nothing after its end.
 #[tokio::test]
 async fn a_chat_that_ended_is_written_of_no_more() {
@@ -118,10 +118,10 @@ async fn a_chat_that_ended_is_written_of_no_more() {
     assert!(last.unwrap().contains("\"ended\""), "{last:?}");
 }
 
-/// REQ-DAEMON-039: a chat counts the turns it has ended, which a `!` command is none of, and the
+/// A chat counts the turns it has ended, which a `!` command is none of, and the
 /// one it ends in.
 #[tokio::test]
-async fn req_daemon_039_a_chat_counts_its_turns_and_no_command() {
+async fn a_chat_counts_its_turns_and_no_command() {
     for (says, turns) in [
         (&[][..], 1),
         (&["!true"], 1),
@@ -151,7 +151,7 @@ async fn req_daemon_039_a_chat_counts_its_turns_and_no_command() {
     assert_eq!(chat.turns(), 1);
 }
 
-/// REQ-DAEMON-016: a chat lets go of its session, of its agent and of where it worked, once each,
+/// A chat lets go of its session, of its agent and of where it worked, once each,
 /// however it ends.
 #[tokio::test]
 async fn a_chat_that_ends_lets_go_of_all_it_had() {
@@ -171,7 +171,7 @@ async fn a_chat_that_ends_lets_go_of_all_it_had() {
     }
 }
 
-/// REQ-DAEMON-016: what the turns of a chat cost is written down, each opening's of it, and is what
+/// What the turns of a chat cost is written down, each opening's of it, and is what
 /// the chat spent in all.
 #[tokio::test]
 async fn what_the_turns_of_a_chat_cost_is_written_down() {
@@ -229,7 +229,7 @@ async fn an_agent_that_cannot_ask_has_nothing_to_ask_by() {
     }
 }
 
-/// REQ-DAEMON-016: a `$` name that is both a skill and a flow is read as the chat was set to, from
+/// A `$` name that is both a skill and a flow is read as the chat was set to, from
 /// the next line on, and as the settings say where it was set to nothing.
 #[tokio::test]
 async fn a_name_that_is_both_goes_by_what_is_preferred() {
@@ -259,7 +259,7 @@ async fn a_name_that_is_both_goes_by_what_is_preferred() {
     assert_eq!(read(flow, Some("native")).await, [true, false, true]);
 }
 
-/// REQ-DAEMON-001: Ai-chan's conversation keeps its nous, and a chat that has not begun is given no
+/// Ai-chan's conversation keeps its nous, and a chat that has not begun is given no
 /// other.
 #[tokio::test]
 async fn her_conversation_and_a_chat_not_begun_are_given_no_agent() {
@@ -298,7 +298,7 @@ async fn her_conversation_and_a_chat_not_begun_are_given_no_agent() {
     assert_eq!(gives(&chat).await, none);
 }
 
-/// REQ-DAEMON-016: a title not answered in two minutes is given up, its conversation closed, and
+/// A title not answered in two minutes is given up, its conversation closed, and
 /// the chat keeps its first line.
 #[tokio::test]
 async fn a_title_not_answered_in_time_is_given_up() {

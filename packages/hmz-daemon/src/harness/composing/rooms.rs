@@ -264,10 +264,10 @@ mod tests {
         assert!(homes.join("hmz.justmade").exists());
     }
 
-    /// REQ-HRNDRV-062: what a session left in its temporary directory is taken away with it, or by
+    /// What a session left in its temporary directory is taken away with it, or by
     /// the next where nobody was left to: however it left that, and nothing that is not of these.
     #[tokio::test(flavor = "multi_thread")]
-    async fn req_hrndrv_062_what_was_left_in_the_temporary_directory_goes() {
+    async fn what_was_left_in_the_temporary_directory_goes() {
         let machine = tempfile::tempdir().unwrap();
         let lodging = Lodging::new(machine.path(), &[]).unwrap();
         let scratch = lodging.rooms.scratch.clone();

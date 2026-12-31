@@ -128,10 +128,10 @@ mod tests {
         cleared(at, &File::open(at).unwrap())
     }
 
-    /// REQ-HRNDRV-062: nothing is left of what a session wrote, however it left that, and what a
+    /// Nothing is left of what a session wrote, however it left that, and what a
     /// link of it leads to is as it was.
     #[test]
-    fn req_hrndrv_062_whatever_was_left_in_it_is_gone() {
+    fn whatever_was_left_in_it_is_gone() {
         let top = tempfile::tempdir().unwrap();
         let (at, kept) = (top.path().join("at"), top.path().join("kept"));
         for one in [&at, &kept] {
@@ -162,7 +162,7 @@ mod tests {
     /// The same of one that is deeper than any path is long, on a stack that holds no frame for
     /// each and with few descriptors.
     #[test]
-    fn req_hrndrv_062_one_that_is_too_deep_for_a_path_is_gone() {
+    fn one_that_is_too_deep_for_a_path_is_gone() {
         let top = tempfile::tempdir().unwrap();
         let at = top.path().join("at");
         std::fs::create_dir(&at).unwrap();

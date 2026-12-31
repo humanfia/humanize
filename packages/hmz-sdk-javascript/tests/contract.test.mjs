@@ -17,7 +17,7 @@ const DECLARED = text('protocol/sdk-js/sdk/index.d.ts')
 /** The body of a class the declarations state, up to its `}` at the margin. */
 const stated = (name) => new RegExp(`^export class ${name}\\b[^{]*\\{(?:\\}|\\n([\\s\\S]*?)^\\})`, 'm').exec(DECLARED)[1] ?? ''
 
-test('REQ-SDKJS-001: what is declared is what is exported, by name, kind and type', () => {
+test('what is declared is what is exported, by name, kind and type', () => {
   const said = [...DECLARED.matchAll(/^export (const|function|class) (\w+)/gm)]
   assert.ok(said.length > 15)
   assert.deepEqual(
@@ -44,7 +44,7 @@ test('REQ-SDKJS-001: what is declared is what is exported, by name, kind and typ
   assert.equal(readFileSync(new URL(types, PACKAGE), 'utf8'), DECLARED)
 })
 
-test('REQ-SDKJS-002, INV-SDKJS-002: the writes are the methods of the daemon that take a key', () => {
+test('the writes are the methods of the daemon that take a key', () => {
   const { methods } = JSON.parse(text('protocol/daemon/openrpc.json'))
   const keyed = methods.filter(({ params }) => params.some(({ name }) => name === 'idem'))
   assert.ok(keyed.length > 50)
@@ -132,7 +132,7 @@ console.log(JSON.stringify(told))
 process.exit(0)
 `
 
-test('INV-SDKJS-001: no file, variable or process is reached, and no command but those declared', () => {
+test('no file, variable or process is reached, and no command but those declared', () => {
   // Under node's own permissions no file may be written, no process started and no file read
   // but the package's; a program that tries is ended with an error.
   const here = fileURLToPath(PACKAGE)

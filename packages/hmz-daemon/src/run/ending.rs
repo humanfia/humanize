@@ -150,7 +150,7 @@ mod tests {
         (said.how, said.why, said.error, Value::Object(said.fields))
     }
 
-    /// REQ-DAEMON-028: each way a run ends is told apart from the others.
+    /// Each way a run ends is told apart from the others.
     #[test]
     fn every_end_is_one_of_the_ways_there_are() {
         let done = ending(Ok(Outcome::Done(json!({"a": 1}))));
@@ -232,7 +232,7 @@ mod tests {
         assert_eq!(end(turned).0, "refused");
     }
 
-    /// REQ-DAEMON-028: what a flow raises to stop or to refuse its run is no crash, however it is
+    /// What a flow raises to stop or to refuse its run is no crash, however it is
     /// told from the class.
     #[test]
     fn a_run_is_stopped_or_refused_by_what_its_flow_raises() {
@@ -252,10 +252,10 @@ mod tests {
         assert_eq!(ending(Err(other)).how, "crashed");
     }
 
-    /// REQ-FLOW-034: one that says it is a refusal is that before it is what its kind says, and is
+    /// One that says it is a refusal is that before it is what its kind says, and is
     /// named by what it was raised from, but for a budget spent.
     #[test]
-    fn req_flow_034_a_refusal_is_one_whatever_its_kind_is() {
+    fn a_refusal_is_one_whatever_its_kind_is() {
         let said = |kind: &str, of: Option<&str>| {
             let why = Failure::new(kind, "no").with("own", json!(false));
             let why = why

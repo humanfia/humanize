@@ -265,7 +265,7 @@ fn a_local_target_is_checked_for_what_it_is() {
     assert!(found["fence"]["fs"].is_boolean() && found["fence"]["net"].is_boolean());
 }
 
-/// INV-COGANCHOR-004: one shared anchor of this machine, which outlives each controller, whose
+/// One shared anchor of this machine, which outlives each controller, whose
 /// channels keep their exports to themselves.
 #[test]
 fn one_anchor_per_machine_is_shared_and_outlives_each_controller() {
@@ -686,7 +686,6 @@ fn a_turn_with_no_cog_is_a_program_of_this_machine() {
     );
 }
 
-/// INV-COGANCHOR-004.
 #[test]
 fn turns_of_every_controller_run_side_by_side_on_one_cog_that_outlives_them() {
     let machine = Machine::new();

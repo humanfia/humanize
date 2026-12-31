@@ -140,10 +140,10 @@ fn every_change_is_settled_alike() {
     assert!(!kept.contains("chat = "), "{kept}");
 }
 
-/// REQ-DAEMON-062: a write waits for another that holds the lock, which one that has stopped does
+/// A write waits for another that holds the lock, which one that has stopped does
 /// for as long as it is stopped, and goes ahead without it after 30 seconds.
 #[test]
-fn req_daemon_062_a_writer_that_has_stopped_is_waited_for_no_longer() {
+fn a_writer_that_has_stopped_is_waited_for_no_longer() {
     assert_eq!(PATIENCE, Duration::from_secs(30));
     let home = tempfile::tempdir().unwrap();
     let at = home.path().join("settings.toml");

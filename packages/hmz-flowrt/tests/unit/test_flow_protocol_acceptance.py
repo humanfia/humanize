@@ -27,8 +27,8 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 FLOW_PROTOCOL = REPO_ROOT / "protocol" / "flow"
 
 
-def test_req_flow_001_002_012_inv_flow_001_002_manifest_and_namespace() -> None:
-    """REQ-FLOW-001, REQ-FLOW-002, REQ-FLOW-012, INV-FLOW-001, INV-FLOW-002."""
+def test_req_flow_012_manifest_and_namespace() -> None:
+    """REQ-FLOW-012."""
     assert getattr(hmz, "__file__", None) is None
     assert not hasattr(hmz, "__all__")
     assert hasattr(hmz.flows, "flow")
@@ -65,10 +65,8 @@ def test_req_flow_012_what_a_flow_depends_on(written: str) -> None:
 
 
 @pytest.mark.parametrize("listed", [True, False])
-def test_req_flow_038_a_flow_imports_what_it_lists(
-    tmp_path: Path, listed: bool
-) -> None:
-    """REQ-FLOW-038: what an environment has is imported, and what it lacks is named."""
+def test_a_flow_imports_what_it_lists(tmp_path: Path, listed: bool) -> None:
+    """What an environment has is imported, and what it lacks is named."""
     at = package(
         tmp_path / "demo",
         "import sys\n"
@@ -129,7 +127,6 @@ sys.addaudithook(_heard)
 def test_importing_and_declaring_does_nothing_outside_the_process(
     tmp_path: Path,
 ) -> None:
-    """INV-FLOW-001."""
     said = subprocess.run(
         [
             sys.executable,
@@ -160,7 +157,7 @@ print(DID, end="")
 
 
 def test_a_worker_touches_nothing_but_the_socket_it_was_given(tmp_path: Path) -> None:
-    """REQ-FLOW-013: a turn whose harness runs elsewhere among what it does."""
+    """A turn whose harness runs elsewhere among what it does."""
     at = package(
         tmp_path / "demo",
         f"""{AUDITED}
@@ -207,7 +204,6 @@ def _exceptions() -> dict[str, type[BaseException]]:
 
 
 def test_every_exception_of_the_flow_api_has_a_kind() -> None:
-    """INV-FLOW-008."""
     kinds = contract()["components"]["schemas"]["ErrorKind"]["enum"]
     assert _exceptions()
     assert set(_exceptions()) <= set(kinds)
@@ -215,7 +211,7 @@ def test_every_exception_of_the_flow_api_has_a_kind() -> None:
 
 
 def test_each_exception_goes_and_comes_as_its_own_class(tmp_path: Path) -> None:
-    """REQ-FLOW-019, INV-FLOW-008: raised by a flow, and raised to one."""
+    """Raised by a flow, and raised to one."""
     at = package(
         tmp_path / "demo",
         """

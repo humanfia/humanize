@@ -87,7 +87,6 @@ def test_goal_refuses_an_agent_whose_harness_has_no_goal_command(project: Path) 
 
 
 def test_a_flow_object_runs_as_its_path(tmp_path: Path, project: Path) -> None:
-    """REQ-FLOW-035."""
     goal = load(str(project / ".hmz" / "flows" / "goal"))
 
     Hmz(project).run(goal, "win", agents={"worker": AGENT}, budget={"cost": 1}).run()
@@ -101,7 +100,7 @@ def test_a_flow_object_runs_as_its_path(tmp_path: Path, project: Path) -> None:
 def test_a_flow_a_script_loaded_runs_as_its_ref(
     tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch, ref: str
 ) -> None:
-    """REQ-FLOW-035: a path being the one below the directory it was loaded in."""
+    """A path being the one below the directory it was loaded in."""
     monkeypatch.chdir(project)
     goal = load(ref)
     monkeypatch.chdir(tmp_path)
@@ -117,7 +116,6 @@ def test_a_flow_a_script_loaded_runs_as_its_ref(
 def test_a_flow_a_script_loaded_runs_whatever_its_directories_are_called(
     tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
-    """REQ-FLOW-035."""
     at = tmp_path / name
     shutil.copytree(project / ".hmz" / "flows" / "goal", at)
     monkeypatch.chdir(at.parent)
@@ -131,7 +129,7 @@ def test_a_flow_a_script_loaded_runs_whatever_its_directories_are_called(
 def test_a_flow_a_script_loaded_is_sent_as_the_ref_it_holds(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-FLOW-035: nothing of it is looked for, nor imported, to say where it is."""
+    """Nothing of it is looked for, nor imported, to say where it is."""
     monkeypatch.chdir(tmp_path)
     for ref in ("@local/none", "none:key", "git+https://example.com/flows#check"):
         assert located(load(ref)) == ref

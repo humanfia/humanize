@@ -63,7 +63,7 @@ async fn lines_given_back_are_first_in_the_order_they_were_said() {
     }
 }
 
-/// REQ-DAEMON-030, "A harness that refuses a line".
+/// REQ-DAEMON-030.
 #[tokio::test(start_paused = true)]
 async fn a_line_refused_is_first_again_and_why_is_said() {
     let held = Held::new(Flows::default());
@@ -141,7 +141,7 @@ async fn a_line_no_turn_took_is_given_once() {
     }
 }
 
-/// REQ-DAEMON-030, "Taking a line back".
+/// REQ-DAEMON-030.
 #[tokio::test(start_paused = true)]
 async fn a_line_taken_back_goes_nowhere_and_one_taken_stays() {
     let held = Held::new(Flows::default());

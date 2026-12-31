@@ -199,7 +199,7 @@ async def test_two_ctrl_c_cut_the_turn_off_and_end_the_run_as_stopped(
 
 
 async def test_a_flow_forced_is_stopping_until_it_has_unwound(workspace: Path) -> None:
-    """REQ-DAEMON-028: so that nobody starts the next one believing that it is over."""
+    """So that nobody starts the next one believing that it is over."""
     own_flow(workspace, LINGERS)
     app = Humanize(flow=OWN)
     async with app.run_test(size=SIZE) as pilot:
@@ -240,7 +240,7 @@ async def test_a_flow_forced_is_stopping_until_it_has_unwound(workspace: Path) -
 async def test_a_flow_started_while_another_unwinds_is_the_one_that_is_shown(
     workspace: Path,
 ) -> None:
-    """REQ-DAEMON-028: what is stopping holds up no other, and is not taken for it."""
+    """What is stopping holds up no other, and is not taken for it."""
     own_flow(workspace, LINGERS)
     app = Humanize(flow=OWN)
     async with app.run_test(size=SIZE) as pilot:

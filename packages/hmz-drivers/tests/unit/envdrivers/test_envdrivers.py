@@ -119,7 +119,6 @@ for name in ("EnvError", "EnvUnavailable", "EnvConnectionError", "ResourceUnmet"
 
 
 def test_a_driver_imports_nothing_else_of_humanizes() -> None:
-    """REQ-ENVDRV-026."""
     ran = subprocess.run(
         [sys.executable, "-c", _ALONE],
         capture_output=True,
@@ -132,7 +131,6 @@ def test_a_driver_imports_nothing_else_of_humanizes() -> None:
 
 
 def test_the_errors_are_told_apart_as_a_flows_are() -> None:
-    """REQ-ENVDRV-026."""
     assert issubclass(EnvUnavailable, EnvError)
     assert issubclass(EnvConnectionError, EnvError)
     assert issubclass(EnvConnectionError, ConnectionError)

@@ -41,7 +41,7 @@ _BESIDE = re.compile(r" · conversation \d+ of \d+")
 
 #: What is meant to differ, and what is compared instead, by the requirement.
 MEANT = (
-    # REQ-FLOW-027: params refused are told by path and message, without the values. In a file
+    # Params refused are told by path and message, without the values. In a file
     # of the flow's they may be quoted, and quoted again.
     (re.compile(r" \[type=\w+(?:, input_value=.*?, input_type=\w+)?\]"), ""),
     (
@@ -57,7 +57,7 @@ MEANT = (
         ),
         r"\1",
     ),
-    # What a flow keeps is its line's own, whose first epic is in its name: REQ-DAEMON-134 and
+    # What a flow keeps is its line's own, whose first epic is in its name:
     # REQ-DAEMON-135.
     (
         re.compile(r"(\brefs/hmz/snapshots/)<stamp(?: \d+)?>(?:-[0-9a-f]{6})?/"),

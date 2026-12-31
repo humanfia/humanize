@@ -10,7 +10,7 @@ use super::*;
 use crate::rpc::catalog;
 use crate::session::lock;
 
-/// REQ-DAEMON-001: a tool that fails is answered with the kind of failure it was.
+/// A tool that fails is answered with the kind of failure it was.
 #[tokio::test]
 async fn a_tool_that_fails_says_how() {
     let all = offered(Link::new("/nowhere/ai-0.sock".into(), String::new()));
@@ -80,7 +80,7 @@ async fn called(link: &Arc<Link>, tool: &str, given: Value) -> Result<String, Fa
     answer.unwrap_or_else(|_| panic!("{tool} was never answered"))
 }
 
-/// REQ-DAEMON-001: her tools say the workspace of her scope where she names none, and at the
+/// Her tools say the workspace of her scope where she names none, and at the
 /// scope of the daemon none; and every call of hers goes over one session.
 #[tokio::test]
 async fn a_tool_works_in_the_workspace_of_her_scope() {
@@ -116,7 +116,7 @@ async fn a_tool_works_in_the_workspace_of_her_scope() {
     assert_eq!(hellos.count(), 1);
 }
 
-/// REQ-DAEMON-001: a call to what a host holds is made attached to it, which is let go of; and
+/// A call to what a host holds is made attached to it, which is let go of; and
 /// one that holds nothing is asked no side question.
 #[tokio::test]
 async fn a_host_is_attached_to_for_one_call() {
@@ -148,7 +148,7 @@ async fn a_host_is_attached_to_for_one_call() {
     assert_eq!(asked, ["hosts.status"]);
 }
 
-/// REQ-DAEMON-001: any method is called with all it was given, a null among it, and an answer
+/// Any method is called with all it was given, a null among it, and an answer
 /// longer than she could read is cut and says so.
 #[tokio::test]
 async fn any_method_is_called_whole_and_a_long_answer_is_cut() {
@@ -173,7 +173,7 @@ async fn any_method_is_called_whole_and_a_long_answer_is_cut() {
     assert_eq!(cut, "... cut: 7 more characters");
 }
 
-/// REQ-DAEMON-001: she is listed every method she may be able to call, what each does, and none
+/// She is listed every method she may be able to call, what each does, and none
 /// that no scope of hers reaches.
 #[test]
 fn what_no_scope_reaches_is_not_listed() {
@@ -202,7 +202,7 @@ fn what_no_scope_reaches_is_not_listed() {
     );
 }
 
-/// REQ-DAEMON-001: the setting she is shown how to write is one `settings.set` takes.
+/// The setting she is shown how to write is one `settings.set` takes.
 #[test]
 fn the_setting_she_is_shown_to_write_can_be_written() {
     let all = offered(Link::new("/nowhere/ai-0.sock".into(), String::new()));
@@ -219,7 +219,7 @@ fn the_setting_she_is_shown_to_write_can_be_written() {
     crate::rpc::validate_params(spec, &shown).unwrap();
 }
 
-/// REQ-DAEMON-001: an answer longer than a turn could hold is cut, and says by how much.
+/// An answer longer than a turn could hold is cut, and says by how much.
 #[test]
 fn a_long_answer_is_cut_and_says_so() {
     let whole = "\u{e9}".repeat(MOST);

@@ -14,17 +14,20 @@ info:
     null, and a batch -32600. None of these ends the conversation. Standard error is a log and
     carries nothing of the protocol.
 
-    Concurrency: neither side waits for earlier calls before it sends another, and answers come
-    in any order. Each side numbers its own requests, so one id may stand for a call of each;
-    an id is unused until its last call was answered. While a call waits, its callee goes on
-    reading: the answers to its own calls come on the same pipe. Either side logs and drops a
-    line that is no message of this document or answers no call of its own; a result that is not
-    as openrpc.json states fails its call as HarnessUnrecoverable.
+    Concurrency: neither side waits for earlier calls before it sends another. Every call is
+    answered exactly once, in any order. Each side numbers its own requests, so one id may stand
+    for a call of each; an id is unused until its last call was answered. While a call waits, its
+    callee goes on reading: the answers to its own calls come on the same pipe. Either side logs
+    and drops a line that is no message of this document or answers no call of its own; a result
+    that is not as openrpc.json states fails its call as HarnessUnrecoverable.
 
     Lifetime: driver.hello comes first. One process serves every session its owner opens of one
     package, for as many runs as the owner holds. End of standard input tells it to interrupt
     every turn, end every CLI it started itself, and exit 0; its owner ends those it started
-    for it.
+    for it, and removes the homes it made, however the process ends. Where the process ends with
+    calls unanswered, its owner fails each as HarnessDropped, counts what its open turns spent as
+    unknown, and starts another for its next call. Where there is no program to start, the call
+    that needs the process fails as HarnessUnrecoverable, naming the driver.
 
     Starting: the process has its owner's environment, and runs in a session of its own, so that
     an interrupt or a signal to the owner's process group does not cut that ending short. No
@@ -191,7 +194,7 @@ components:
             $ref: './openrpc.json#/components/schemas/Charge'
     TurnProcess:
       name: turn.process
-      summary: The process of this machine that a turn's CLI runs in, where a program other than the driver and its owner started it.
+      summary: The process of this machine that a turn's CLI runs in, where a program other than the driver and its owner started it; none follows its turn's response.
       payload:
         type: object
         required: [jsonrpc, method, params]

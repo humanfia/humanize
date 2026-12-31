@@ -41,6 +41,10 @@ Each command has its own page *hmz-*_COMMAND_(1).
 
 *python -m hmz* behaves identically to *hmz* with the same command line.
 
+A command that needs *hmz-daemon* or *hmz-connector* on this machine and finds
+none of its release first fetches the programs of that release, as
+*hmz update --programs* does. Run from a source checkout, *hmz* fetches nothing.
+
 Before anything else, *hmz* sets its core size limit (*RLIMIT_CORE*), soft and
 hard, to one byte, or to zero where its hard limit is zero; every program it
 starts inherits it. Where the limit cannot be set, *hmz* logs why at the

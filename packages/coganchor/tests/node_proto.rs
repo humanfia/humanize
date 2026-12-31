@@ -4,7 +4,6 @@
 #[path = "common/alone.rs"]
 mod alone;
 
-/// INV-COGANCHOR-002.
 #[test]
 fn the_crate_builds_the_protocols_node_proto() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));

@@ -153,7 +153,7 @@ def test_a_daemon_that_cannot_be_started_there_says_why(host: Host) -> None:
 def test_programs_of_another_release_there_are_joined_by_this_one_s(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-SDK-015: beside them, and unasked."""
+    """Beside them, and unasked."""
     host.installs("1.0.0")
     host.releases(monkeypatch, "1.2.3")
     remotes = Remotes(install=None)
@@ -176,7 +176,7 @@ def test_programs_of_another_release_there_are_joined_by_this_one_s(
 def test_a_newer_release_there_is_not_taken_back(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-SDK-015: it stays, beside this one's."""
+    """It stays, beside this one's."""
     host.installs("2.0.0")
     host.releases(monkeypatch, "1.2.3")
     remotes = Remotes()
@@ -193,7 +193,7 @@ def test_a_newer_release_there_is_not_taken_back(
 def test_a_machine_with_an_hmz_alone_is_given_the_programs(
     host: Host, monkeypatch: pytest.MonkeyPatch, there: str
 ) -> None:
-    """REQ-SDK-015: an `hmz` of any release, its own too, and nobody is asked."""
+    """An `hmz` of any release, its own too, and nobody is asked."""
     host.has_hmz(there)
     host.releases(monkeypatch, "1.2.3")
     remotes = Remotes(install=None)
@@ -215,7 +215,7 @@ def test_a_machine_with_an_hmz_alone_is_given_the_programs(
 def test_a_machine_with_an_hmz_alone_is_not_reached_where_nothing_is_put_there(
     host: Host, monkeypatch: pytest.MonkeyPatch, there: str
 ) -> None:
-    """REQ-SDK-013 (Only an hmz): it is asked its version alone."""
+    """It is asked its version alone."""
     host.has_hmz(there)
     host.releases(monkeypatch, "1.2.3")
     with pytest.raises(OSError, match="hmz-connector") as failed:
@@ -229,7 +229,7 @@ def test_a_machine_with_an_hmz_alone_is_not_reached_where_nothing_is_put_there(
 def test_a_machine_with_an_hmz_alone_that_cannot_be_given_them_says_why(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-SDK-013: there is nothing earlier there to carry it."""
+    """There is nothing earlier there to carry it."""
     host.has_hmz("0.5.1")
     host.releases(monkeypatch, "1.2.3")
     host.cannot_fetch(monkeypatch)
@@ -248,7 +248,7 @@ def test_a_machine_with_an_hmz_alone_that_cannot_be_given_them_says_why(
 def test_a_daemon_that_runs_there_is_let_be(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-SDK-015: with the programs it was started from, whatever comes beside them."""
+    """With the programs it was started from, whatever comes beside them."""
     host.installs("1.0.0")
     host.runs_epics()
     host.releases(monkeypatch, "1.2.3")
@@ -264,7 +264,7 @@ def test_a_daemon_that_runs_there_is_let_be(
 def test_an_update_that_fails_leaves_the_earlier_one_to_carry(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-SDK-013: and `standing` says why."""
+    """And `standing` says why."""
     host.installs("1.0.0")
     host.releases(monkeypatch, "1.2.3")
     host.cannot_fetch(monkeypatch)
@@ -430,7 +430,7 @@ def test_a_yes_is_not_kept_once_the_routes_it_was_said_of_change(
 
 
 def test_a_checkout_has_nothing_to_put_there(host: Host) -> None:
-    """REQ-SDK-015: it is of no release, and says so to whoever asked it to."""
+    """It is of no release, and says so to whoever asked it to."""
     host.installs(None)
     remotes = Remotes(install=True)
     try:
@@ -461,7 +461,7 @@ def test_programs_that_cannot_be_had_say_why(
 
 
 def test_a_checkout_cannot_reach_a_machine_with_an_hmz_alone(host: Host) -> None:
-    """REQ-SDK-013: it has nothing to put there, whatever it was told, and says what is there."""
+    """It has nothing to put there, whatever it was told, and says what is there."""
     host.has_hmz("0.5.1")
     remotes = Remotes(install=True)
     try:
@@ -476,7 +476,7 @@ def test_a_checkout_cannot_reach_a_machine_with_an_hmz_alone(host: Host) -> None
 
 
 def test_a_checkout_uses_another_release_there(host: Host) -> None:
-    """REQ-SDK-015: nothing is put there, and nobody is asked."""
+    """Nothing is put there, and nobody is asked."""
     host.installs("1.0.0")
     remotes = Remotes(install=None)
     seen: set[str] = set()

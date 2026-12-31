@@ -31,10 +31,10 @@ fn put(path: &Path, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
-/// REQ-DAEMON-004: `ingress.sock` admits only the name of a currently valid secret, and closes
+/// `ingress.sock` admits only the name of a currently valid secret, and closes
 /// every other preamble unanswered (asyncapi.yaml, server `ingress`).
 #[test]
-fn req_daemon_004_ingress_admits_only_a_held_secret() {
+fn ingress_admits_only_a_held_secret() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut trusted = local(&env);
@@ -71,9 +71,9 @@ fn req_daemon_004_ingress_admits_only_a_held_secret() {
     assert!(closed(&mut again), "a revoked device was admitted");
 }
 
-/// REQ-DAEMON-006: a settings file that cannot be read is refused, and never written over.
+/// A settings file that cannot be read is refused, and never written over.
 #[test]
-fn req_daemon_006_an_unreadable_settings_file_is_left_alone() {
+fn an_unreadable_settings_file_is_left_alone() {
     let env = IsolatedEnv::new();
     let broken = "[look]\ntheme = \"dark\"\n[machines.ssh.lab\nhost = \"lab\"\n";
     put(&env.settings_toml(), broken);
@@ -100,9 +100,9 @@ fn req_daemon_006_an_unreadable_settings_file_is_left_alone() {
     }
 }
 
-/// INV-DAEMON-002: a secrets file that cannot be read is refused, and never written over.
+/// A secrets file that cannot be read is refused, and never written over.
 #[test]
-fn inv_daemon_002_an_unreadable_secrets_file_is_left_alone() {
+fn an_unreadable_secrets_file_is_left_alone() {
     let env = IsolatedEnv::new();
     let at = env.data.join("hmz").join("secrets.json");
     let broken = "{\"phone\": {\"secret\": ";
@@ -120,10 +120,10 @@ fn inv_daemon_002_an_unreadable_secrets_file_is_left_alone() {
     }
 }
 
-/// REQ-DAEMON-076: secrets that are there and cannot be read are said to be so, naming the file,
+/// Secrets that are there and cannot be read are said to be so, naming the file,
 /// and are never listed as none; where there is no file, there are none.
 #[test]
-fn req_daemon_076_unreadable_secrets_are_said() {
+fn unreadable_secrets_are_said() {
     let env = IsolatedEnv::new();
     let at = env.data.join("hmz").join("secrets.json");
     let _daemon = env.spawn_foreground();
@@ -142,9 +142,9 @@ fn req_daemon_076_unreadable_secrets_are_said() {
     assert_eq!(client.does("secrets.list", json!({})), json!([]));
 }
 
-/// INV-DAEMON-001: whatever id a call names, nothing outside that id's own directory is deleted.
+/// Whatever id a call names, nothing outside that id's own directory is deleted.
 #[test]
-fn inv_daemon_001_no_id_reaches_another_directory() {
+fn no_id_reaches_another_directory() {
     let env = IsolatedEnv::new();
     let keep = [
         env.data.join("hmz").join("chats").join("mine").join("kept"),
@@ -196,9 +196,9 @@ fn inv_daemon_001_no_id_reaches_another_directory() {
     }
 }
 
-/// INV-DAEMON-002: workspaces are the table settings.schema.json declares, entries kept.
+/// Workspaces are the table settings.schema.json declares, entries kept.
 #[test]
-fn inv_daemon_002_workspaces_are_kept_as_the_schema_has_them() {
+fn workspaces_are_kept_as_the_schema_has_them() {
     let env = IsolatedEnv::new();
     put(
         &env.settings_toml(),
@@ -248,10 +248,10 @@ fn hosts_env_write_writes_nothing_with_no_epic_going() {
     }
 }
 
-/// REQ-DAEMON-001: what was said in a chat or a session that is not there is refused, and never
+/// What was said in a chat or a session that is not there is refused, and never
 /// answered as though there had been one.
 #[test]
-fn req_daemon_001_a_trace_of_nothing_is_refused() {
+fn a_trace_of_nothing_is_refused() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = local(&env);

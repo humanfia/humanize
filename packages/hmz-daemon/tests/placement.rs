@@ -165,7 +165,7 @@ fn a_role_given_none_falls_to_a_machine_opted_in() {
     }
 }
 
-/// REQ-DAEMON-012, REQ-ENVDRV-008: one whose driver does not say what of a machine it serves is
+/// REQ-DAEMON-012: one whose driver does not say what of a machine it serves is
 /// gone to by a role that declares any of it only where somebody, or the flow, names it.
 #[test]
 fn a_machine_that_does_not_say_what_it_serves_is_gone_to_where_it_is_named() {
@@ -210,7 +210,7 @@ fn a_role_given_none_never_falls_to_a_machine_not_opted_in() {
     );
 }
 
-/// REQ-DAEMON-012, REQ-FLOW-009: a flow given no `flow_env` runs on this machine where nothing opted
+/// REQ-DAEMON-012: a flow given no `flow_env` runs on this machine where nothing opted
 /// in will do, if this machine will, and a `LocalEnv` role is wherever the flow runs.
 #[test]
 fn a_flow_given_no_environment_runs_here() {
@@ -382,13 +382,13 @@ fn any_role() -> impl Strategy<Value = EnvRole> {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(512))]
 
-    /// INV-DAEMON-004: an entry is opted in by the boolean `true` and by nothing else.
+    /// An entry is opted in by the boolean `true` and by nothing else.
     #[test]
     fn a_machine_is_opted_in_by_true_alone((auto, machine) in saved()) {
         prop_assert_eq!(machine.auto, auto == Some(json!(true)));
     }
 
-    /// INV-DAEMON-005: a role given none falls to nothing but a machine opted in that holds all
+    /// A role given none falls to nothing but a machine opted in that holds all
     /// the role declares, and is refused where there is none.
     #[test]
     fn nothing_is_fallen_to_but_a_machine_opted_in(

@@ -62,7 +62,6 @@ def _asked(session: Session, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, 
 def test_a_goal_is_refused_by_a_harness_with_no_command_for_one(
     package: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-008."""
     lacking(package, "goal-command")
     with serving(package) as host:
         session = host.opens(None, workdir=str(tmp_path))
@@ -86,7 +85,7 @@ def test_a_goal_is_no_command_of_the_cli_s_own(
 def test_an_effort_of_a_turn_is_its_own_the_harness_s_or_the_agent_s(
     host: Host, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-008: null is the agent's, and "" what the CLI runs at by itself."""
+    """Null is the agent's, and "" what the CLI runs at by itself."""
     asked = _asked(session, monkeypatch)
     # What it lands with is the conversation's own, which no turn changes by asking.
     landed = [host.turn(session, effort=one)["effort"] for one in ("high", "", None)]
@@ -101,7 +100,6 @@ def test_an_effort_of_a_turn_is_its_own_the_harness_s_or_the_agent_s(
 def test_a_turn_is_held_to_its_cap_only_where_it_is_strict_and_asked_for(
     host: Host, tmp_path: Path, strictness: str, asked: bool, holds: bool
 ) -> None:
-    """REQ-HRNDRV-013."""
     session = host.opens(
         None, workdir=str(tmp_path), agent=agent(strictness=strictness)
     )
@@ -113,7 +111,6 @@ def test_a_turn_is_held_to_its_cap_only_where_it_is_strict_and_asked_for(
 def test_a_turn_that_cannot_be_counted_says_why_where_its_engine_knows(
     host: Host, session: Session, monkeypatch: pytest.MonkeyPatch, why: str
 ) -> None:
-    """REQ-HRNDRV-013."""
     kind = type(session.engine)
 
     def holds(self: Strictness, counting: object) -> bool:
@@ -132,7 +129,6 @@ def test_a_turn_that_cannot_be_counted_says_why_where_its_engine_knows(
 def test_a_shape_asked_for_is_given_under_its_title_and_each_time_whole(
     host: Host, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-008."""
     asked = _asked(session, monkeypatch)
     shape = {"type": "object", "properties": {"a": {"type": "string"}}}
     for title in ({"title": "Is it done?"}, {}):
@@ -147,7 +143,7 @@ def test_a_shape_asked_for_is_given_under_its_title_and_each_time_whole(
 def test_a_shape_asked_for_again_is_the_same_one(
     host: Host, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-008: which a CLI started for it is held open for."""
+    """Which a CLI started for it is held open for."""
     asked = _asked(session, monkeypatch)
     shape = {"type": "object", "properties": {"a": {"type": "string"}}}
     for one in (shape, dict(shape), {**shape, "title": "Other"}, None, dict(shape)):
@@ -164,7 +160,6 @@ def test_a_shape_asked_for_again_is_the_same_one(
 def test_a_turn_lands_with_what_it_said_and_which_model_said_it(
     host: Host, session: Session
 ) -> None:
-    """REQ-HRNDRV-008."""
     landed = host.turn(session, steps(["end", "  all of it \n"]))
     assert (landed["text"], "cut" in landed) == ("  all of it \n", False)
     assert landed["model"] == session.engine.config.model
@@ -173,7 +168,6 @@ def test_a_turn_lands_with_what_it_said_and_which_model_said_it(
 
 
 def test_a_turn_its_cli_cut_short_says_so(host: Host, session: Session) -> None:
-    """REQ-HRNDRV-008."""
     landed = host.turn(session, steps(["end", "half", "max-tokens"]))
     assert (landed["text"], landed["cut"]) == ("half", "max-tokens")
 
@@ -243,7 +237,6 @@ def _until(host: Host, text: str) -> None:
 def test_a_cli_that_goes_on_after_it_was_cut_off_is_cut_off_again(
     host: Host, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-014."""
     cut = session.conversation.cut
     cuts: list[int] = []
 
@@ -265,7 +258,6 @@ def test_a_cli_that_goes_on_after_it_was_cut_off_is_cut_off_again(
 def test_a_turn_given_up_for_its_session_has_let_go_of_it(
     host: Host, session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-014."""
     attempt = session.conversation.attempt
     let_go = threading.Event()
 
@@ -302,7 +294,6 @@ def test_a_word_that_is_not_taken_says_why(
     kind: str,
     refused: str | None,
 ) -> None:
-    """REQ-HRNDRV-015."""
 
     def interject(text: str) -> None:
         del text

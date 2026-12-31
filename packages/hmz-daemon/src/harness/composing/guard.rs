@@ -259,7 +259,7 @@ mod tests {
         assert!(!refused(&root.join("free")));
     }
 
-    /// REQ-DAEMON-099, REQ-HRNDRV-052: a fence is told of each store there is by its name, and of
+    /// REQ-HRNDRV-052: a fence is told of each store there is by its name, and of
     /// none that is not there.
     #[test]
     fn what_a_fence_is_to_keep_out_is_what_there_is() {

@@ -259,7 +259,7 @@ mod tests {
         );
     }
 
-    /// REQ-DAEMON-039: a row spent what it says, however much else it holds.
+    /// A row spent what it says, however much else it holds.
     #[test]
     fn a_row_is_read_however_long() {
         let home = tempfile::tempdir().unwrap();

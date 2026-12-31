@@ -393,7 +393,7 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-035: a handle lasts as long as it is used, and ten minutes more.
+    /// A handle lasts as long as it is used, and ten minutes more.
     #[tokio::test]
     async fn a_handle_unused_is_gone() {
         let (root, clock, store) = store();
@@ -409,7 +409,7 @@ mod tests {
         assert_eq!(held(&root), 0);
     }
 
-    /// REQ-DAEMON-035: what is in place is read as it is, and is left there.
+    /// What is in place is read as it is, and is left there.
     #[tokio::test]
     async fn a_file_read_in_place_stays() {
         let (root, _, store) = store();
@@ -427,7 +427,7 @@ mod tests {
         assert!(at.is_file());
     }
 
-    /// REQ-DAEMON-035: no more than a piece is carried, whatever is asked.
+    /// No more than a piece is carried, whatever is asked.
     #[tokio::test]
     async fn a_piece_is_no_larger_than_said() {
         let (root, _, store) = store();

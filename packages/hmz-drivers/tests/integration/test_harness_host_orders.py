@@ -56,7 +56,6 @@ def _steps(rng: random.Random, n: int) -> list[list[Any]]:
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_whatever_is_asked_in_whatever_order(work: Path, seed: int) -> None:
-    """INV-HRNDRV-002, INV-HRNDRV-003, INV-HRNDRV-004."""
     rng = random.Random(seed)  # noqa: S311 -- the same orders every run
     said: dict[str, list[str]] = {}
     calls: dict[str, Pending] = {}

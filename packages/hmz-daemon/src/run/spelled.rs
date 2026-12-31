@@ -110,7 +110,7 @@ fn budgets_and_params_are_read_as_they_were() {
 }
 
 proptest::proptest! {
-    /// REQ-DAEMON-044: a budget written down is read back as what it was, to the microsecond and
+    /// A budget written down is read back as what it was, to the microsecond and
     /// the cent, each limit graceful or not on its own.
     #[test]
     fn a_budget_is_read_back_as_it_was_written(

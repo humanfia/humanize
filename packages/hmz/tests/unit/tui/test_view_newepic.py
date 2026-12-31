@@ -367,7 +367,7 @@ async def test_left_without_starting_it_keeps_what_was_written_and_opens_on_it()
 async def test_the_flows_own_environment_is_a_row_where_the_folder_kept_a_place() -> (
     None
 ):
-    """REQ-CLI-010: one given a place is shown, sent as it was, and let go of as Folder."""
+    """One given a place is shown, sent as it was, and let go of as Folder."""
     kept = {**REMEMBERED, "envs": {"workspace": PLACE}}
     for picked, envs in ((None, {"workspace": PLACE}), ("", {})):
         daemon = Daemon(**{"flows.get": {**DECLARED, "remembered": kept}})
@@ -387,7 +387,7 @@ async def test_the_flows_own_environment_is_a_row_where_the_folder_kept_a_place(
 async def test_an_epic_picked_up_works_where_the_flows_own_environment_was_put() -> (
     None
 ):
-    """REQ-CLI-010: as it was started, and after the page was left and opened again."""
+    """As it was started, and after the page was left and opened again."""
     resumable = {**DECLARED, "resumable": True}
     ran = {
         "name": "E1",

@@ -1,9 +1,9 @@
 """Black-box protocol tests for envdriver machine config changes.
 
 Covers:
-- REQ-ENVDRV-003: OpenRequest machine field with runtime input alias
-- REQ-ENVDRV-004: Removal of Sandbox.placement_harness
-- INV-ENVDRV-002: OpenRequest alias normalization and JSON round-trip (PBT, >= 100 trials)
+- OpenRequest machine field with runtime input alias
+- Removal of Sandbox.placement_harness
+- OpenRequest alias normalization and JSON round-trip (PBT, >= 100 trials)
 """
 
 from __future__ import annotations
@@ -19,9 +19,8 @@ import pytest
 from hmz.envdrivers import OpenRequest, Resources, Sandbox
 
 
-# REQ-ENVDRV-003
-def test_req_envdrv_003_open_request_machine_field_and_runtime_alias() -> None:
-    """REQ-ENVDRV-003: OpenRequest exposes machine, accepts runtime alias, serializes machine."""
+def test_open_request_machine_field_and_runtime_alias() -> None:
+    """OpenRequest exposes machine, accepts runtime alias, serializes machine."""
     # Scenario 1: Constructing and serializing OpenRequest with machine
     req = OpenRequest(name="run-1-box", machine="gpu-box", role="box", workdir="/work")
     assert req.machine == "gpu-box"
@@ -53,9 +52,8 @@ def test_req_envdrv_003_open_request_machine_field_and_runtime_alias() -> None:
         )
 
 
-# REQ-ENVDRV-004
-def test_req_envdrv_004_sandbox_placement_harness_removed() -> None:
-    """REQ-ENVDRV-004: Sandbox omits placement_harness from fields, schema, and output."""
+def test_sandbox_placement_harness_removed() -> None:
+    """Sandbox omits placement_harness from fields, schema, and output."""
     # Scenario 1: Inspecting Sandbox fields and JSON schema
     assert "placement_harness" not in Sandbox.model_fields
     assert "placement_harness" not in Sandbox.model_json_schema()["properties"]
@@ -73,9 +71,8 @@ def test_req_envdrv_004_sandbox_placement_harness_removed() -> None:
     assert "placement_harness" not in json.loads(dumped_json)
 
 
-# INV-ENVDRV-002
-def test_inv_envdrv_002_open_request_alias_normalization_and_roundtrip_pbt() -> None:
-    """INV-ENVDRV-002 (PBT, 120 trials): machine and runtime inputs normalize and round-trip."""
+def test_open_request_alias_normalization_and_roundtrip_pbt() -> None:
+    """Machine and runtime inputs normalize and round-trip."""
     rng = random.Random(20261224)  # noqa: S311
     ident_chars = string.ascii_lowercase + string.digits + "-_"
 

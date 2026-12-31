@@ -14,10 +14,10 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Any
 
 import pytest
-import yaml
+
+from tests.support.manifests import manifest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -159,11 +159,6 @@ LISTED_AS: dict[str, str] = dict.fromkeys(
 )
 
 
-def _manifest(unit: str) -> dict[str, Any]:
-    """A unit's effect manifest."""
-    return yaml.safe_load((PROT / unit / "effects.yaml").read_text())
-
-
 def _units() -> list[str]:
     """Every unit of every program hmz ships."""
     # Once each, though the page's program and the package's are both the `web` unit.
@@ -176,7 +171,7 @@ def _listed(top: Path, surface: str, keys: tuple[str, ...]) -> list[str]:
         item
         for unit in PROGRAMS[top]
         for key in keys
-        for item in _manifest(unit)[surface][key]
+        for item in manifest(unit)[surface][key]
     ]
     return [str(item) for item in items]
 
@@ -219,15 +214,15 @@ def _hosts() -> dict[str, Path]:
 
 @pytest.mark.parametrize("unit", _units())
 def test_every_manifest_states_every_surface(unit: str) -> None:
-    manifest = _manifest(unit)
+    states = manifest(unit)
 
-    assert manifest["version"] == 1
-    assert manifest["unit"] == unit
-    assert set(manifest) == {"version", "unit", *SURFACES}
+    assert states["version"] == 1
+    assert states["unit"] == unit
+    assert set(states) == {"version", "unit", *SURFACES}
     for surface, keys in SURFACES.items():
-        assert set(manifest[surface]) == keys, f"{unit}: {surface}"
+        assert set(states[surface]) == keys, f"{unit}: {surface}"
         for key in keys:
-            value: object = manifest[surface][key]
+            value: object = states[surface][key]
             assert isinstance(value, (bool, list)), f"{unit}: {surface}.{key}"
 
 

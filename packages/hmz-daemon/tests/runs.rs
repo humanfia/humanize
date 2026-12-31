@@ -1077,7 +1077,7 @@ fn walkdir(under: &std::path::Path) -> Vec<std::path::PathBuf> {
     held
 }
 
-/// REQ-DAEMON-044: what epics spent, by day and by flow, exact only where every one is.
+/// What epics spent, by day and by flow, exact only where every one is.
 #[test]
 fn usage_sums_what_epics_spent() {
     let home = Home::new();

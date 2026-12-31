@@ -329,7 +329,7 @@ def test_nobody_at_a_terminal_is_not_asked_and_nothing_is_removed(
 def test_the_help_of_install_says_what_a_package_may_run(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """REQ-CLI-001: the help, on standard output, says what installing one gives it."""
+    """The help, on standard output, says what installing one gives it."""
     with pytest.raises(SystemExit) as ended:
         main(["flow", "install", "--help"])
     assert ended.value.code == 0

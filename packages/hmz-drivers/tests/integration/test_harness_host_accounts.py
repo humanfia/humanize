@@ -162,7 +162,7 @@ def test_an_account_s_key_is_led_to_no_other_address(
     without: str,
     supervises: bool,
 ) -> None:
-    """REQ-HRNDRV-040: led to none at all where nothing supervises what reads it so."""
+    """Led to none at all where nothing supervises what reads it so."""
     account = {"way": way, "env": {key: "sk-of-the-account"}}
     if harness in SUPERVISED and not supervises:
         calls, why = _asked(tmp_path, monkeypatch, harness, model, account)
@@ -238,7 +238,7 @@ def test_nothing_exported_is_read_before_what_an_account_of_omp_s_says(
 def test_an_account_that_names_an_address_goes_there(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-040: an account that names an address."""
+    """An account that names an address."""
     said = {
         "XAI_API_KEY": "sk-of-the-account",
         "XAI_BASE_URL": "https://mine.example/v1",
@@ -252,7 +252,7 @@ def test_an_account_that_names_an_address_goes_there(
 def test_no_account_goes_where_the_exported_address_says(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-040: no account."""
+    """No account."""
     env = _started(tmp_path, monkeypatch, "opencode", "openai/gpt-5", None)
 
     assert env["OPENAI_BASE_URL"] == ELSEWHERE

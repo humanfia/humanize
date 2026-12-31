@@ -63,7 +63,6 @@ def asks(
 
 
 def test_a_grant_held_nowhere_here_is_said_to_be_so_only_where_it_matters() -> None:
-    """REQ-HRNDRV-020."""
     said = asks("claude", CLOSED)
     assert "cannot be held to its permission on this machine" in said["unheld"]
     assert said["prediction"] == {"holder": "start", "why": ""}
@@ -75,7 +74,6 @@ def test_a_grant_held_nowhere_here_is_said_to_be_so_only_where_it_matters() -> N
 
 
 def test_a_grant_that_may_be_held_on_another_machine_waits_to_be_placed() -> None:
-    """REQ-HRNDRV-020."""
     said = asks("claude", CLOSED, elsewhere=True)
     assert said == {
         **said,
@@ -101,7 +99,7 @@ def test_a_harness_that_stays_here_is_asked_whether_it_could_be_supervised() -> 
 
 
 def test_a_grant_a_cli_refuses_anywhere_says_why() -> None:
-    """REQ-HRNDRV-020, whatever machine fences it."""
+    """Whatever machine fences it."""
     said = asks(
         "cursor-agent",
         CLOSED,
@@ -114,14 +112,13 @@ def test_a_grant_a_cli_refuses_anywhere_says_why() -> None:
 
 
 def test_a_harness_that_starts_no_program_holds_a_grant_by_itself() -> None:
-    """REQ-HRNDRV-020."""
     said = asks("litellm", CLOSED)
     assert (said["unheld"], said["prediction"]["holder"]) == ("", "native")
     assert asks("claude", CLOSED)["prediction"]["holder"] == "start"
 
 
 def test_a_grant_whose_fence_may_hold_nothing_somewhere_is_said_nothing_of() -> None:
-    """REQ-HRNDRV-020: it is found out where a session works."""
+    """It is found out where a session works."""
     rules = [{"path": "/", "access": "write"}, {"path": ".", "access": "read"}]
     assert asks("claude", {**OPEN, "granular": rules})["unheld"] == ""
     held = asks("claude", {**OPEN, "granular": rules[1:]})["unheld"]

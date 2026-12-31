@@ -333,7 +333,7 @@ async def test_sweeping_takes_down_only_what_a_dead_run_left_on_the_runtime(
 async def test_sweeping_takes_down_one_that_runs_no_more(
     mac: Mac, monkeypatch: pytest.MonkeyPatch, dead: str
 ) -> None:
-    """REQ-ENVDRV-015: as after the Mac was started again, which `list` alone passes over."""
+    """As after the Mac was started again, which `list` alone passes over."""
     del mac
     ran = {"gone": "stopped", "runs": "running", "alive": "stopped"}
 

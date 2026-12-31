@@ -1,5 +1,5 @@
 //! A worker of Humanize's own started before anybody asks anything of one, for whoever next asks for
-//! just such a one (REQ-DAEMON-072, REQ-DAEMON-073): most of what a question costs is the start of
+//! just such a one: most of what a question costs is the start of
 //! its interpreter.
 //!
 //! It never changes an answer. Which flow it is asked of is told it with its first call, and where

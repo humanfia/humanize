@@ -125,7 +125,7 @@ async fn a_machine_nobody_brought_up_is_never_closed() {
     assert_eq!(home.heard("env.close"), [] as [Value; 0]);
 }
 
-/// REQ-ENVDRV-011, scenario "Brought up and out of reach".
+/// A machine out of reach is one that refused, so the next of its `fallback` is asked.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_brought_up_that_is_out_of_reach_moves_to_the_next() {
     let (home, double) = machines();

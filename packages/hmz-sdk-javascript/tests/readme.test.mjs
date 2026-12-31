@@ -15,7 +15,7 @@ import { Peer, Pipe, PROTOCOL } from '../src/index.js'
 
 const PACKAGE = fileURLToPath(new URL('../', import.meta.url))
 
-test('REQ-SDKJS-001: the example of the README lists the epics of the daemon it is given', async (t) => {
+test('the example of the README lists the epics of the daemon it is given', async (t) => {
   const [, example] = /^```js\n([\s\S]*?)^```$/m.exec(readFileSync(join(PACKAGE, 'README.md'), 'utf8'))
   const home = mkdtempSync(join(tmpdir(), 'hmz-readme-'))
   const asked = []

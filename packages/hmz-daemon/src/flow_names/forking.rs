@@ -411,7 +411,7 @@ mod tests {
         symlink(to, at).unwrap();
     }
 
-    /// REQ-DAEMON-001: whichever name on the way to where a link of a flow leads is a link by the
+    /// Whichever name on the way to where a link of a flow leads is a link by the
     /// time it is opened, it is not read through.
     #[test]
     fn a_way_that_turned_into_a_link_is_not_taken() {
@@ -436,7 +436,7 @@ mod tests {
         assert!(area.opened(note.strip_prefix("/").unwrap()).is_ok());
     }
 
-    /// REQ-DAEMON-001: a flow is copied from the directory it was found at, whatever is in its
+    /// A flow is copied from the directory it was found at, whatever is in its
     /// place by then, and none is entered through a link.
     #[test]
     fn a_flow_that_turned_into_a_link_is_not_followed() {

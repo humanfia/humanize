@@ -20,7 +20,7 @@ fn python() -> Python {
     }
 }
 
-/// REQ-DAEMON-016: a process that died once is no package that will not load: it is asked again
+/// A process that died once is no package that will not load: it is asked again
 /// before the one behind it is driven, and that one is where it dies again.
 #[tokio::test]
 async fn one_whose_process_died_once_is_still_the_one_driven() {
@@ -63,7 +63,7 @@ async fn one_whose_process_died_once_is_still_the_one_driven() {
     assert_eq!((one.at.as_path(), said.is_ok()), (&*late.at, true));
 }
 
-/// REQ-DAEMON-016: where none behind one that will not load does, the first there that only waits
+/// Where none behind one that will not load does, the first there that only waits
 /// for its dependencies is the one to drive, which installs them.
 #[tokio::test]
 async fn one_behind_that_waits_for_its_dependencies_is_driven() {
@@ -92,7 +92,7 @@ async fn one_behind_that_waits_for_its_dependencies_is_driven() {
     assert_eq!((one.at.as_path(), said.is_ok()), (&*loads.at, true));
 }
 
-/// REQ-DAEMON-041: a driver whose process goes, that the machine has no room for, or that waits for
+/// A driver whose process goes, that the machine has no room for, or that waits for
 /// its dependencies may be used the next time; one that will not load, or that is no program, may
 /// not. Behind one that will not, one that may the next time is the one to drive.
 #[tokio::test]
@@ -200,7 +200,7 @@ fn starts(at: &Path, files: &[&str], line: &str) {
     std::fs::write(at.join(FILE), format!("{before}command = {command}\n")).unwrap();
 }
 
-/// REQ-DAEMON-038: a driver edited as it is asked what it is, by whoever works on it, is one edited:
+/// A driver edited as it is asked what it is, by whoever works on it, is one edited:
 /// what it said then may be of its program as it was, whichever of its files that was.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_edited_as_it_is_asked_is_asked_again() {
@@ -225,7 +225,7 @@ async fn one_edited_as_it_is_asked_is_asked_again() {
     }
 }
 
-/// REQ-DAEMON-038: a driver edited each time it was asked is looked at still: whichever of its files
+/// A driver edited each time it was asked is looked at still: whichever of its files
 /// is edited next, it is asked again.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_edited_whenever_it_was_asked_is_asked_again_once_edited() {
@@ -249,7 +249,7 @@ async fn one_edited_whenever_it_was_asked_is_asked_again_once_edited() {
     }
 }
 
-/// REQ-DAEMON-038: a driver that writes a file of its own package each time it starts is not one
+/// A driver that writes a file of its own package each time it starts is not one
 /// edited each time: only what somebody else writes there has it asked again.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_that_writes_its_own_files_as_it_starts_is_not_asked_for_ever() {
@@ -276,7 +276,7 @@ async fn one_that_writes_its_own_files_as_it_starts_is_not_asked_for_ever() {
     }
 }
 
-/// REQ-DAEMON-038: nor is one that writes on in a file that its package had already, as the double
+/// Nor is one that writes on in a file that its package had already, as the double
 /// does of each call: it is asked a few times, however often it is called and looked at, and again
 /// once another of its files is edited, or its manifest.
 #[tokio::test(flavor = "multi_thread")]
@@ -311,7 +311,7 @@ async fn one_that_writes_a_file_of_its_own_at_every_call_is_not_asked_for_ever()
     assert_eq!(hellos(&one.at), 6);
 }
 
-/// REQ-DAEMON-038: a file that was written each time a driver was asked may be one that somebody
+/// A file that was written each time a driver was asked may be one that somebody
 /// works on: an edit of it alone has the driver asked again after a while.
 #[tokio::test]
 async fn an_edit_of_a_file_its_driver_seems_to_write_is_seen_after_a_while() {
@@ -338,7 +338,7 @@ async fn an_edit_of_a_file_its_driver_seems_to_write_is_seen_after_a_while() {
     }
 }
 
-/// REQ-DAEMON-038: what a driver said of its program as it was before a file of it was saved, which
+/// What a driver said of its program as it was before a file of it was saved, which
 /// fell twice in a row in the time it was asked, is kept for a while only, whether or not it is
 /// edited again.
 #[tokio::test]
@@ -365,7 +365,7 @@ async fn an_edit_as_a_driver_is_asked_again_is_seen_after_a_while() {
     assert!(answer.holds());
 }
 
-/// REQ-DAEMON-038: a driver that keeps the last few logs of its own in its package, each called anew,
+/// A driver that keeps the last few logs of its own in its package, each called anew,
 /// is not asked at every look for the one it takes away as it starts.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_that_prunes_its_own_logs_as_it_starts_is_not_asked_for_ever() {
@@ -390,7 +390,7 @@ async fn one_that_prunes_its_own_logs_as_it_starts_is_not_asked_for_ever() {
     assert_eq!(hellos(&at), 3);
 }
 
-/// REQ-DAEMON-038: nor is one that takes one away at every call, once it did as it was asked several
+/// Nor is one that takes one away at every call, once it did as it was asked several
 /// times in a row; what else is edited has it asked at once.
 #[tokio::test]
 async fn one_that_prunes_its_own_logs_at_every_call_is_not_asked_for_ever() {
@@ -421,7 +421,7 @@ async fn one_that_prunes_its_own_logs_at_every_call_is_not_asked_for_ever() {
     }
 }
 
-/// REQ-DAEMON-036, REQ-DAEMON-038: an edited driver that does not say what it is keeps no other
+/// REQ-DAEMON-036: an edited driver that does not say what it is keeps no other
 /// edited one from saying so.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_edited_that_hangs_keeps_no_other_from_being_asked() {
@@ -459,7 +459,7 @@ async fn one_edited_that_hangs_keeps_no_other_from_being_asked() {
     pool.close().await;
 }
 
-/// REQ-DAEMON-038: whoever asks of one edited driver at once is answered what one process of it says.
+/// Whoever asks of one edited driver at once is answered what one process of it says.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_edited_is_asked_once_for_all_who_ask() {
     let root = tempfile::tempdir().unwrap();
@@ -473,7 +473,7 @@ async fn one_edited_is_asked_once_for_all_who_ask() {
     assert_eq!(hellos(&one.at), 2);
 }
 
-/// REQ-DAEMON-016: to drive an agent, what a package depends on is installed as it is looked at, and
+/// To drive an agent, what a package depends on is installed as it is looked at, and
 /// one that proves not to load then is passed over at once.
 #[tokio::test]
 async fn one_to_drive_an_agent_by_is_installed_first() {
@@ -575,7 +575,7 @@ async fn one_installed_again_logs_where_it_did_as_its_pool_ends() {
     assert_eq!(hellos(&at), 0);
 }
 
-/// REQ-DAEMON-088: a driver whose Python could not be brought may be used the next time, and one there
+/// A driver whose Python could not be brought may be used the next time, and one there
 /// is no Python for at all may not.
 #[tokio::test]
 async fn one_whose_python_was_not_brought_may_be_used_later() {

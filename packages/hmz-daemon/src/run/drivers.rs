@@ -286,7 +286,7 @@ mod tests {
     use crate::plugins::drivers::Drivers as Processes;
     use crate::run::specs::parse_envs;
 
-    /// REQ-ENVDRV-002: the pattern is Python's, and not every one of those is one here. The driver
+    /// The pattern is Python's, and not every one of those is one here. The driver
     /// holds an address to it.
     #[test]
     fn an_address_no_pattern_here_can_hold_is_left_to_its_driver() {

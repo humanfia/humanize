@@ -62,7 +62,6 @@ def waits_for(gate: Path, comes: Path) -> str:
 
 
 def test_a_driver_that_exits_as_it_is_imported_is_refused(work: Path) -> None:
-    """INV-HRNDRV-004."""
     package = changed(
         work,
         "\nPROFILE = Profile(",
@@ -83,7 +82,6 @@ def test_a_driver_that_exits_as_it_is_imported_is_refused(work: Path) -> None:
 
 
 def test_a_driver_that_exits_as_it_is_asked_answers_its_call(work: Path) -> None:
-    """INV-HRNDRV-004."""
     package = changed(
         work,
         "        return Conversation(self, cwd)\n",
@@ -102,7 +100,6 @@ def test_a_driver_that_exits_as_it_is_asked_answers_its_call(work: Path) -> None
 
 
 def test_what_a_blocked_driver_is_asked_can_be_given_up(work: Path) -> None:
-    """REQ-HRNDRV-014, INV-HRNDRV-004."""
     gate, comes = work.parent / "gate", work.parent / "comes"
     package = changed(
         work,
@@ -140,7 +137,6 @@ def test_what_a_blocked_driver_is_asked_can_be_given_up(work: Path) -> None:
 def test_a_session_whose_driver_does_not_let_go_of_it_is_closed_all_the_same(
     work: Path,
 ) -> None:
-    """REQ-HRNDRV-014, INV-HRNDRV-004."""
     gate, comes = work.parent / "gate", work.parent / "comes"
     waits = textwrap.indent(waits_for(gate, comes), " " * 8)
     package = changed(
@@ -179,7 +175,6 @@ INSTALLS = "pathlib.Path(sys.argv[sys.argv.index('--target') + 1]).mkdir(parents
 
 
 def test_an_install_runs_for_as_long_as_anything_waits_for_it(work: Path) -> None:
-    """REQ-HRNDRV-014."""
     package = changed(work, "PROFILE = Profile(", "PROFILE = Profile(", NEEDS)
     starts, joined = installer(work, "time.sleep(600)"), work.parent / "joined"
     # Each call says that it waits, which it does as one of those the install runs for.
@@ -215,7 +210,6 @@ def test_an_install_runs_for_as_long_as_anything_waits_for_it(work: Path) -> Non
 def test_a_driver_that_is_loaded_is_asked_with_nothing_installed_again(
     work: Path,
 ) -> None:
-    """REQ-HRNDRV-008."""
     package = changed(work, "PROFILE = Profile(", "PROFILE = Profile(", NEEDS)
     starts = installer(work, INSTALLS)
     with Owner(package) as owner:
@@ -259,7 +253,7 @@ FINDS = (
 def test_one_of_humanizes_own_is_known_before_what_it_depends_on_is_there(
     work: Path,
 ) -> None:
-    """REQ-HRNDRV-008: installed as it is driven, and by no question of what it is."""
+    """Installed as it is driven, and by no question of what it is."""
     package = changed(work, "    def listing(self) -> Listing:", SAYS, NEEDS)
     starts = installer(
         work, f"{INSTALLS}\npathlib.Path(sys.argv[-2], 'toy_needs.py').touch()"
@@ -287,7 +281,7 @@ def test_one_of_humanizes_own_is_known_before_what_it_depends_on_is_there(
 def test_what_this_python_has_for_one_of_humanizes_own_is_not_installed_again(
     work: Path, version: str, installs: int
 ) -> None:
-    """REQ-HRNDRV-008: as the extra of its id has it."""
+    """As the extra of its id has it."""
     package = changed(work, "    def listing(self) -> Listing:", FINDS, NEEDS)
     starts = installer(
         work, f"{INSTALLS}\npathlib.Path(sys.argv[-2], 'toy_needs.py').touch()"
@@ -315,7 +309,7 @@ def test_what_this_python_has_for_one_of_humanizes_own_is_not_installed_again(
 def test_one_of_humanizes_own_goes_without_what_cannot_be_installed(
     work: Path,
 ) -> None:
-    """REQ-HRNDRV-008: it says itself what is missing, and it is tried again as it is asked to."""
+    """It says itself what is missing, and it is tried again as it is asked to."""
     package = changed(work, "    def listing(self) -> Listing:", SAYS, NEEDS)
     starts = installer(work, "sys.exit('no such package')")
     with Owner(package, before=OWN.format(root=str(package))) as owner:
@@ -330,7 +324,6 @@ def test_one_of_humanizes_own_goes_without_what_cannot_be_installed(
 
 
 def test_an_install_that_fails_says_why(work: Path) -> None:
-    """REQ-HRNDRV-008."""
     package = changed(work, "PROFILE = Profile(", "PROFILE = Profile(", NEEDS)
     installer(work, "sys.exit('there is no toy-needs')")
     with Owner(package) as owner:
@@ -344,7 +337,6 @@ def test_an_install_that_fails_says_why(work: Path) -> None:
 
 @pytest.mark.parametrize("late", [False, True])
 def test_models_asked_of_a_cli_can_be_given_up(work: Path, late: bool) -> None:
-    """REQ-HRNDRV-014, REQ-HRNDRV-026."""
     asked = work.parent / "asked"
     cli = work.parent / "bin" / "scripted"
     cli.write_text(f"#!/bin/sh\necho $$ >> {asked}\nexec sleep 600\n")

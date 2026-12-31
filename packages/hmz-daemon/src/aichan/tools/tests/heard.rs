@@ -76,7 +76,7 @@ async fn does(tools: &[Tool], name: &str, given: Value) -> Result<String, Failur
     Ok(one.call.call(given).await?.out)
 }
 
-/// REQ-DAEMON-001: a side question is asked of what the host she names holds, or with no slot
+/// A side question is asked of what the host she names holds, or with no slot
 /// of the workspace's own, and its aside is left; one she may not leave is answered still.
 #[tokio::test]
 async fn a_side_question_is_of_what_its_host_holds() {
@@ -118,7 +118,7 @@ async fn a_side_question_is_of_what_its_host_holds() {
     }
 }
 
-/// REQ-DAEMON-001: what a method is given whole reaches it whole, a null too, which is what
+/// What a method is given whole reaches it whole, a null too, which is what
 /// takes the graph of a nous away; a parameter of a tool left out says nothing.
 #[tokio::test]
 async fn a_null_said_of_a_method_reaches_it() {
@@ -137,7 +137,7 @@ async fn a_null_said_of_a_method_reaches_it() {
     assert_eq!(heard.asked(), expected.map(|one| (one.0.to_owned(), one.1)));
 }
 
-/// REQ-DAEMON-001: every tool of hers goes over the one session her conversation opened, which
+/// Every tool of hers goes over the one session her conversation opened, which
 /// is over once the conversation is.
 #[tokio::test]
 async fn her_session_is_opened_once_and_let_go_of() {

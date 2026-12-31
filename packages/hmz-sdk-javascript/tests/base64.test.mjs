@@ -6,7 +6,7 @@ import { test } from 'node:test'
 
 import { fromBase64, toBase64 } from '../src/index.js'
 
-test('INV-SDKJS-003: any bytes come back from their base64 as they were', () => {
+test('any bytes come back from their base64 as they were', () => {
   for (let trial = 0; trial < 500; trial++) {
     // Of any length, and now and then of one about what is encoded at once.
     const length = trial % 50 ? randomInt(0, 300) : 0x8000 * randomInt(1, 4) + randomInt(-2, 3)
@@ -20,7 +20,7 @@ test('INV-SDKJS-003: any bytes come back from their base64 as they were', () => 
   assert.deepEqual(fromBase64(toBase64(new Uint8Array())), new Uint8Array())
 })
 
-test('REQ-SDKJS-007: base64 and base64url are read, with their padding or without', () => {
+test('base64 and base64url are read, with their padding or without', () => {
   assert.deepEqual(fromBase64('-_8'), new Uint8Array([251, 255]))
   for (let trial = 0; trial < 500; trial++) {
     const bytes = new Uint8Array(randomBytes(randomInt(0, 300)))
@@ -30,7 +30,7 @@ test('REQ-SDKJS-007: base64 and base64url are read, with their padding or withou
   }
 })
 
-test('REQ-SDKJS-007: what is neither is refused', () => {
+test('what is neither is refused', () => {
   for (const text of ['*', 'A', 'AAAAA', 'AA=', 'A===', '=', 'AA==AA==', 'AAA AAAA', 'AAAA\n', 'AA\tAA', 'é', '+_AA', '-/AA'])
     assert.throws(() => fromBase64(text), undefined, JSON.stringify(text))
 })

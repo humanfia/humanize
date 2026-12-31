@@ -15,7 +15,7 @@ pub fn configured(places: &Places) -> (Vec<Target>, Vec<String>) {
 mod tests {
     use super::*;
 
-    /// REQ-DAEMON-037: what is no target is left out, and so is a default naming none.
+    /// What is no target is left out, and so is a default naming none.
     #[test]
     fn targets_are_read_off_settings() {
         let root = tempfile::tempdir().unwrap();

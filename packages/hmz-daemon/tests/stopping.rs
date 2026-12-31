@@ -95,9 +95,9 @@ fn none_is_left(all: [i32; 2]) {
     });
 }
 
-/// REQ-DAEMON-056 (A driver that hangs as it ends).
+/// A driver that hangs as it ends.
 #[test]
-fn req_daemon_056_a_driver_that_hangs_as_it_ends_is_not_left() {
+fn a_driver_that_hangs_as_it_ends_is_not_left() {
     let (env, one) = hanging();
     let daemon = daemon(&env);
     let mut client = client(&env);
@@ -107,9 +107,9 @@ fn req_daemon_056_a_driver_that_hangs_as_it_ends_is_not_left() {
     leaves_none(daemon, &one);
 }
 
-/// REQ-DAEMON-056 (A driver that is still answering).
+/// A driver that is still answering.
 #[test]
-fn req_daemon_056_a_driver_that_never_answers_is_not_left() {
+fn a_driver_that_never_answers_is_not_left() {
     let (env, one) = hanging();
     std::fs::write(one.0.join("work.wait"), "").unwrap();
     let daemon = daemon(&env);
@@ -122,10 +122,10 @@ fn req_daemon_056_a_driver_that_never_answers_is_not_left() {
     leaves_none(daemon, &one);
 }
 
-/// REQ-DAEMON-056: nor is one left by a daemon that goes because nobody is there any more, which
+/// Nor is one left by a daemon that goes because nobody is there any more, which
 /// had it end before.
 #[test]
-fn req_daemon_056_one_that_goes_once_it_is_alone_leaves_no_driver() {
+fn one_that_goes_once_it_is_alone_leaves_no_driver() {
     let (env, one) = hanging();
     let (status, said) = readied(env.cmd());
     assert_eq!((status, said.as_str()), (Some(0), "listening\n"));
@@ -141,10 +141,10 @@ fn req_daemon_056_one_that_goes_once_it_is_alone_leaves_no_driver() {
     none_is_left(all);
 }
 
-/// REQ-DAEMON-056 (An env driver that takes its time): it is let be however long it takes, which
+/// It is let be however long it takes, which
 /// is until this test lets it.
 #[test]
-fn req_daemon_056_an_env_driver_takes_down_what_it_opened() {
+fn an_env_driver_takes_down_what_it_opened() {
     let env = IsolatedEnv::new();
     settings(&env, "");
     let at = env.env_driver("slow");
@@ -206,9 +206,9 @@ fn named(pid: u32) -> String {
     format!("hmz-daemon: a daemon is already running (pid {pid})\n")
 }
 
-/// REQ-DAEMON-064 (The other one goes).
+/// The other one goes.
 #[test]
-fn req_daemon_064_one_that_is_going_is_waited_for() {
+fn one_that_is_going_is_waited_for() {
     let (env, _one) = hanging();
     let mut first = daemon(&env);
     let mut there = client(&env);
@@ -229,9 +229,9 @@ fn req_daemon_064_one_that_is_going_is_waited_for() {
     client(&env).does("hosts.list", json!({}));
 }
 
-/// REQ-DAEMON-064 (The other one takes connections).
+/// The other one takes connections.
 #[test]
-fn req_daemon_064_one_that_takes_connections_is_not_waited_for() {
+fn one_that_takes_connections_is_not_waited_for() {
     let env = IsolatedEnv::new();
     settings(&env, "");
     let first = daemon(&env);
@@ -243,10 +243,10 @@ fn req_daemon_064_one_that_takes_connections_is_not_waited_for() {
     client(&env).does("hosts.list", json!({}));
 }
 
-/// REQ-DAEMON-064 (The other one stays): its lock says whose it is on Linux, and its record does
+/// Its lock says whose it is on Linux, and its record does
 /// elsewhere.
 #[test]
-fn req_daemon_064_one_that_stays_is_named_once_the_time_is_over() {
+fn one_that_stays_is_named_once_the_time_is_over() {
     let env = IsolatedEnv::new();
     let machine = env.daemon_json().parent().unwrap().to_owned();
     let made = std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700)

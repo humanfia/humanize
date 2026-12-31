@@ -159,7 +159,7 @@ def fetched(monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable[[str], None]]:
 def test_drivers_fetched_for_a_release_have_the_programs_of_it(
     checkout: Path, fetched: Callable[[str], None], version: str
 ) -> None:
-    """REQ-DAEMON-085: they are in `hmz/drivers/<version>/`, and no index has a package of them."""
+    """They are in `hmz/drivers/<version>/`, and no index has a package of them."""
     del checkout
     fetched(version)
     kept = _puts(data() / "programs" / version / "bin/linux-x86_64/coganchor")

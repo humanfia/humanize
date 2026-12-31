@@ -1095,7 +1095,7 @@ def test_the_flow_api_imports_by_name_only_its_default_engine() -> None:
 
 
 def test_the_command_line_takes_public_names_of_the_sdk_alone() -> None:
-    """REQ-CLI-020: `hmz.sdk`, what it keeps for `hmz` itself, and the classes it answers with."""
+    """`hmz.sdk`, what it keeps for `hmz` itself, and the classes it answers with."""
     reached = {
         module: past
         for module, named in _imports().items()

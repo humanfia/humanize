@@ -172,17 +172,17 @@ fn each(
 
 const NONE: [&str; 0] = [];
 
-/// REQ-DAEMON-027: whoever comes as an idle daemon goes is answered, whenever that is.
+/// Whoever comes as an idle daemon goes is answered, whenever that is.
 #[test]
-fn req_daemon_027_whoever_comes_as_it_goes_is_answered() {
+fn whoever_comes_as_it_goes_is_answered() {
     let left = |home: &mut Home| drop(home.client.take());
     let failed = each((2000..2240).step_by(10), false, left, |_| false);
     assert_eq!(failed, NONE);
 }
 
-/// REQ-DAEMON-027: and by the daemon there is, for as long as it waits for a driver it asked.
+/// And by the daemon there is, for as long as it waits for a driver it asked.
 #[test]
-fn req_daemon_027_it_serves_while_a_driver_goes() {
+fn it_serves_while_a_driver_goes() {
     let left = |home: &mut Home| drop(home.client.take());
     let serves = |after| after < 6500;
     let after = [2300, 2600, 3500, 5000, 6400, 7000, 7100, 7200, 7400];
@@ -190,9 +190,9 @@ fn req_daemon_027_it_serves_while_a_driver_goes() {
     assert_eq!(failed, NONE);
 }
 
-/// REQ-DAEMON-015: whoever comes as a daemon that was told to stop goes is answered by the next.
+/// Whoever comes as a daemon that was told to stop goes is answered by the next.
 #[test]
-fn req_daemon_015_whoever_comes_as_it_stops_is_answered() {
+fn whoever_comes_as_it_stops_is_answered() {
     let stops = |home: &mut Home| {
         // SAFETY: a plain system call, on the daemon this test started.
         unsafe { libc::kill(home.was as i32, libc::SIGTERM) };

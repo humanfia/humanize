@@ -719,7 +719,7 @@ fn written_alike(root: &Path, theirs: &Value, their_root: &str) -> usize {
     our_files.len()
 }
 
-/// INV-DAEMON-002: what the Python daemon wrote of random runs, this one writes byte for byte.
+/// What the Python daemon wrote of random runs, this one writes byte for byte.
 #[test]
 fn records_are_written_as_the_python_daemon_wrote_them() {
     let golden: Value = serde_json::from_str(WROTE).unwrap();

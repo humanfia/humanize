@@ -178,7 +178,7 @@ pub(crate) async fn panics() -> Value {
     ended
 }
 
-/// REQ-DAEMON-016: a chat whose first turn panics crashed, as one that went wrong otherwise did.
+/// A chat whose first turn panics crashed, as one that went wrong otherwise did.
 #[tokio::test]
 async fn a_chat_whose_first_turn_panics_crashed() {
     let ended = panics().await;
@@ -188,7 +188,7 @@ async fn a_chat_whose_first_turn_panics_crashed() {
     assert!(!why.contains("a secret"), "{ended}");
 }
 
-/// REQ-DAEMON-016: a chat whose record cannot be made crashed: nobody refused it anything. Its
+/// A chat whose record cannot be made crashed: nobody refused it anything. Its
 /// start is answered with why.
 #[tokio::test]
 async fn a_chat_whose_record_cannot_be_made_crashed() {
@@ -198,7 +198,7 @@ async fn a_chat_whose_record_cannot_be_made_crashed() {
     assert_eq!((code, &ended["why"]), (Some(400), &json!(why)));
 }
 
-/// REQ-DAEMON-016: one refused its agent was refused, with the code it was refused with.
+/// One refused its agent was refused, with the code it was refused with.
 #[tokio::test]
 async fn a_chat_refused_its_agent_is_refused() {
     let missing = Failure::new("HarnessNotInstalled", "no such CLI");
@@ -211,7 +211,7 @@ async fn a_chat_refused_its_agent_is_refused() {
     }
 }
 
-/// REQ-DAEMON-028: every client is told that a run that panicked crashed.
+/// Every client is told that a run that panicked crashed.
 #[tokio::test]
 async fn a_run_that_panicked_crashed() {
     let house = House::new("", "", true);
@@ -222,7 +222,7 @@ async fn a_run_that_panicked_crashed() {
     assert_eq!(ended["how"], json!("crashed"), "{ended}");
 }
 
-/// REQ-DAEMON-028: every client is told that a run whose record cannot be made crashed.
+/// Every client is told that a run whose record cannot be made crashed.
 #[tokio::test]
 async fn a_run_whose_record_cannot_be_made_crashed() {
     let house = House::new("", "", true);

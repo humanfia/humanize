@@ -1,4 +1,4 @@
-//! The Python environment of the worker of a format 0 flow (REQ-DAEMON-017): made by one script,
+//! The Python environment of the worker of a format 0 flow: made by one script,
 //! which runs on whichever machine the worker is to run on.
 
 use std::fs;
@@ -300,7 +300,7 @@ pub async fn here(
 mod tests {
     use super::*;
 
-    /// REQ-DAEMON-017: an environment is named by all that is in it.
+    /// An environment is named by all that is in it.
     #[test]
     fn an_environment_is_named_by_what_is_in_it() {
         let named = |all: &[&str]| {

@@ -102,10 +102,10 @@ impl Watching {
     }
 }
 
-/// REQ-DAEMON-017 (A flow with dependencies), REQ-FLOW-038: a flow imports what it lists, from an
+/// A flow imports what it lists, from an
 /// environment that is made once, and nothing that it does not.
 #[test]
-fn req_daemon_017_a_flow_runs_with_what_it_depends_on() {
+fn a_flow_runs_with_what_it_depends_on() {
     let mut home = Home::new();
     put(&home.env.config.join("git/config"), NOWHERE);
     indexed(&mut home, &["hmz-flowrt", "hmz-sdk", "tiny"]);
@@ -183,13 +183,12 @@ fn says_where(told: &[Value]) -> Vec<String> {
         .collect()
 }
 
-/// REQ-DAEMON-014 (Running a format 0 flow on this machine, What a worker on this machine may
-/// reach), REQ-DAEMON-017, REQ-FLOW-013 (Worker on this machine): a flow that depends on nothing
+/// A flow that depends on nothing
 /// runs in an environment of its release too, made once. It calls back on a socket of coganchor's,
 /// has all of the daemon's environment and the files of its user, and nothing compiled is left
 /// beside it.
 #[test]
-fn req_daemon_014_a_flow_that_depends_on_nothing_has_an_environment() {
+fn a_flow_that_depends_on_nothing_has_an_environment() {
     let mut home = Home::new();
     indexed(&mut home, &["hmz-flowrt"]);
     home.given.insert("MINE".into(), "of the daemon".into());
@@ -213,11 +212,11 @@ fn req_daemon_014_a_flow_that_depends_on_nothing_has_an_environment() {
     assert_eq!(beside, 2, "its manifest and its module are all there is");
 }
 
-/// REQ-DAEMON-014, REQ-DAEMON-017: what only the code of a flow says is asked of a worker of
+/// What only the code of a flow says is asked of a worker of
 /// coganchor's in the environment an epic of the flow runs in, which is made for the question where
 /// there is none yet, and not on the interpreter the daemon was told of.
 #[test]
-fn req_daemon_014_a_flow_is_asked_where_it_runs() {
+fn a_flow_is_asked_where_it_runs() {
     let mut home = Home::new();
     indexed(&mut home, &["hmz-flowrt", "tiny"]);
     let mark = home.at("mark");
@@ -248,10 +247,10 @@ fn req_daemon_014_a_flow_is_asked_where_it_runs() {
     assert_eq!(made(&home), all);
 }
 
-/// REQ-DAEMON-093: a Python the user names that has `hmz-flowrt` is used as it is, and nothing is
-/// made or installed; on one that has not, the environment of REQ-DAEMON-017 is made.
+/// A Python the user names that has `hmz-flowrt` is used as it is, and nothing is
+/// made or installed; on one that has not, an environment is made.
 #[test]
-fn req_daemon_093_the_python_of_the_user_is_used_as_it_is() {
+fn the_python_of_the_user_is_used_as_it_is() {
     let mut home = Home::new();
     indexed(&mut home, &["hmz-flowrt"]);
     home.given.insert("MINE".into(), String::new());
@@ -283,10 +282,10 @@ fn req_daemon_093_the_python_of_the_user_is_used_as_it_is() {
     }
 }
 
-/// REQ-DAEMON-017: where the package of this release cannot be had, as with no network, the start is
+/// Where the package of this release cannot be had, as with no network, the start is
 /// refused, and says what has to be there.
 #[test]
-fn req_daemon_017_a_first_use_with_no_network_says_so() {
+fn a_first_use_with_no_network_says_so() {
     let mut home = Home::new();
     indexed(&mut home, &["tiny"]);
     let flow = home.at("workspace/plain");
@@ -301,10 +300,10 @@ fn req_daemon_017_a_first_use_with_no_network_says_so() {
     assert_eq!(made(&home), [""; 0].map(PathBuf::from));
 }
 
-/// REQ-DAEMON-017 (The package cannot be installed): why says which it is, the start is refused,
+/// Why says which it is, the start is refused,
 /// and nothing of it stays.
 #[test]
-fn req_daemon_017_a_dependency_that_cannot_be_installed_is_named() {
+fn a_dependency_that_cannot_be_installed_is_named() {
     let mut home = Home::new();
     put(&home.env.config.join("git/config"), NOWHERE);
     indexed(&mut home, &["hmz-flowrt"]);
@@ -320,10 +319,10 @@ fn req_daemon_017_a_dependency_that_cannot_be_installed_is_named() {
     assert_eq!(made(&home), [""; 0].map(PathBuf::from));
 }
 
-/// REQ-FLOW-039: a flow is loaded where the one its worker was started for lists all that it
+/// A flow is loaded where the one its worker was started for lists all that it
 /// depends on, as it is written, and none of its modules is imported where it does not.
 #[test]
-fn req_flow_039_a_loaded_flow_depends_on_what_its_caller_lists() {
+fn a_loaded_flow_depends_on_what_its_caller_lists() {
     let mut home = Home::new();
     put(&home.env.config.join("git/config"), NOWHERE);
     indexed(&mut home, &["hmz-flowrt", "tiny"]);
@@ -363,10 +362,10 @@ fn req_flow_039_a_loaded_flow_depends_on_what_its_caller_lists() {
     assert!(mark.exists());
 }
 
-/// REQ-DAEMON-094, REQ-FLOW-012 (Dependency that is no requirement): a flow with one is neither
+/// REQ-FLOW-012: a flow with one is neither
 /// installed nor started, which names it, and nothing is asked of any host nor any worker started.
 #[test]
-fn req_daemon_094_a_dependency_no_flow_may_have_is_refused() {
+fn a_dependency_no_flow_may_have_is_refused() {
     let mut home = Home::new();
     let host = Host::of(&home);
     put(
@@ -425,10 +424,10 @@ fn req_daemon_094_a_dependency_no_flow_may_have_is_refused() {
     assert_eq!(made(&home), [""; 0].map(PathBuf::from));
 }
 
-/// REQ-DAEMON-095: the host of what a flow depends on is told no sign-in that answers any question,
+/// The host of what a flow depends on is told no sign-in that answers any question,
 /// also where the user named the flow, while one that is kept for it lets the user in.
 #[test]
-fn req_daemon_095_a_dependency_of_a_flow_is_not_the_users() {
+fn a_dependency_of_a_flow_is_not_the_users() {
     let (mut home, _team, other) = signs_in();
     indexed(&mut home, &["hmz-flowrt"]);
     builds(&home.at("elsewhere/dep"));

@@ -317,7 +317,7 @@ async fn what_waits_past_the_limit_loses_its_notifications_and_keeps_its_answers
     assert_eq!(said(&mut test).await["params"], json!({"n": 6}));
 }
 
-/// REQ-DAEMON-020 keeps every answer: a client that reads none is not asked for more of them than
+/// Every answer is kept: a client that reads none is not asked for more of them than
 /// are bounded, and is heard again once it reads.
 #[tokio::test]
 async fn no_more_is_read_of_an_end_that_reads_none_of_its_answers() {
@@ -533,7 +533,7 @@ async fn unwritable() -> (DuplexStream, Peer, mpsc::UnboundedReceiver<Call>) {
     (theirs, peer, handed)
 }
 
-/// REQ-DAEMON-039: what a runner says last is what its notice is made of.
+/// What a runner says last is what its notice is made of.
 #[tokio::test(start_paused = true)]
 async fn what_an_end_said_last_is_taken_by_one_that_cannot_write_to_it() {
     let (mut theirs, peer, mut handed) = unwritable().await;

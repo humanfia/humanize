@@ -1,4 +1,4 @@
-//! The Python every driver of format 0 is hosted on (REQ-DAEMON-018): an environment of its own,
+//! The Python every driver of format 0 is hosted on: an environment of its own,
 //! which holds what the lock file beside the hosts names, on a Python that the user or `uv` names, or
 //! that is on `PATH`.
 
@@ -607,8 +607,8 @@ pub fn sweeps(places: &Places) {
     own::left_in(&kept(places), MAKING * 2);
 }
 
-/// Removes every environment that was made from the lock file of none of the drivers in a directory
-/// (REQ-DAEMON-092).
+/// Removes every environment that was made from the lock file of none of the drivers in a
+/// directory.
 pub fn clears(places: &Places, drivers: &Path) {
     let entries = |at: &Path| {
         let all = fs::read_dir(at).into_iter().flatten().flatten();

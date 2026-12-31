@@ -96,10 +96,10 @@ pub(super) fn policy(turn: &Value) -> Value {
     }
 }
 
-/// REQ-DAEMON-099, REQ-HRNDRV-050: a program may write in the workspace, and not in the user's
+/// REQ-HRNDRV-050: a program may write in the workspace, and not in the user's
 /// home outside its CLI's own state, but where `needs` of its call says.
 #[tokio::test]
-async fn req_daemon_099_req_hrndrv_050_a_program_is_held_to_the_permission_of_its_session() {
+async fn req_hrndrv_050_a_program_is_held_to_the_permission_of_its_session() {
     let one = One::of(written(), |_, _| {});
     let turn = one.starts(json!({})).await.unwrap();
     let writes = listed(&policy(&turn), "write");
@@ -148,10 +148,10 @@ async fn req_hrndrv_050_a_sandbox_of_the_clis_own_holds_only_where_it_was_chosen
     assert_eq!(said["holder"]["kind"], "fence");
 }
 
-/// REQ-HRNDRV-051, REQ-DAEMON-099: where nothing can hold a program, none is started: for this
+/// Where nothing can hold a program, none is started: for this
 /// machine, for a CLI here whose work is on another, and for one that runs there.
 #[tokio::test]
-async fn req_hrndrv_051_nothing_is_started_that_cannot_be_held() {
+async fn nothing_is_started_that_cannot_be_held() {
     let none = json!({"fs": false, "net": false, "unheld": "no Landlock here", "why": "x"});
     for place in [Place::Here, Place::Mirror] {
         let one = One::of(written(), |world, opened| {
@@ -184,9 +184,9 @@ async fn req_hrndrv_051_nothing_is_started_that_cannot_be_held() {
     assert_eq!(turns(&there.pair.far).len(), 0);
 }
 
-/// REQ-HRNDRV-051: one that was started with nothing around it after all is killed.
+/// One that was started with nothing around it after all is killed.
 #[tokio::test]
-async fn req_hrndrv_051_what_turns_out_to_be_held_by_nothing_is_killed() {
+async fn what_turns_out_to_be_held_by_nothing_is_killed() {
     let one = One::of(written(), |_, _| {});
     one.pair.far.unfences();
     let refused = one.starts(json!({})).await;
@@ -342,10 +342,10 @@ async fn req_daemon_102_a_program_is_signed_in_as_its_session_is() {
     assert!(maps.iter().any(|one| one[1] == json!(at)), "{maps:?}");
 }
 
-/// REQ-DAEMON-103, REQ-HRNDRV-053: two sessions of a harness have a home each, which holds what
+/// Two sessions of a harness have a home each, which holds what
 /// was written for its own CLI and nothing of the other's, and neither is told of the other's.
 #[tokio::test]
-async fn req_daemon_103_req_hrndrv_053_two_sessions_at_once_have_a_home_each() {
+async fn two_sessions_at_once_have_a_home_each() {
     let (one, two) = (Arc::new(Side::in_turn()), Arc::new(Side::in_turn()));
     let pair = pair(json!({}), &[("one", &one), ("two", &two)], echoes);
     let mut homes = Vec::new();
@@ -377,9 +377,9 @@ async fn req_daemon_103_req_hrndrv_053_two_sessions_at_once_have_a_home_each() {
     assert!(!Path::new(&real).exists());
 }
 
-/// REQ-HRNDRV-056: what a permission keeps from being read is answered null, and is in no copy.
+/// What a permission keeps from being read is answered null, and is in no copy.
 #[tokio::test]
-async fn req_hrndrv_056_a_home_shows_nothing_that_may_not_be_read() {
+async fn a_home_shows_nothing_that_may_not_be_read() {
     let kept = |world: &World| {
         std::fs::write(world.at("home/.x/config.toml"), "secret").unwrap();
         std::fs::write(world.at("home/.x/open.toml"), "open").unwrap();
@@ -426,10 +426,10 @@ async fn req_hrndrv_056_a_home_shows_nothing_that_may_not_be_read() {
     assert_eq!(turn["home"]["at"], home["at"]);
 }
 
-/// REQ-HRNDRV-062: closing a session ends its programs and takes its homes away, and those of
+/// Closing a session ends its programs and takes its homes away, and those of
 /// another go on; the end of the driver's process does it for all.
 #[tokio::test]
-async fn req_hrndrv_062_nothing_is_left_of_a_session() {
+async fn nothing_is_left_of_a_session() {
     let (one, two) = (Arc::new(Side::in_turn()), Arc::new(Side::in_turn()));
     let pair = pair(json!({}), &[("one", &one), ("two", &two)], echoes);
     let mut had = Vec::new();
@@ -463,9 +463,9 @@ async fn req_hrndrv_062_nothing_is_left_of_a_session() {
     assert_eq!(pair.far.called("homes.close"), 3);
 }
 
-/// REQ-HRNDRV-062: one that starts while its session is closed is not left either.
+/// One that starts while its session is closed is not left either.
 #[tokio::test]
-async fn req_hrndrv_062_what_starts_as_its_session_closes_is_ended() {
+async fn what_starts_as_its_session_closes_is_ended() {
     let one = One::of(written(), |_, _| {});
     let kept = one.pair.far.keeps("turns.start");
     let asked = json!({"session_id": "s", "argv": ["sh"]});
@@ -480,9 +480,9 @@ async fn req_hrndrv_062_what_starts_as_its_session_closes_is_ended() {
     waited("its end", || one.pair.far.called("turns.signal") > 0).await;
 }
 
-/// REQ-HRNDRV-063: a file of the work is read as the CLI may read it, null where there is none.
+/// A file of the work is read as the CLI may read it, null where there is none.
 #[tokio::test]
-async fn req_hrndrv_063_a_file_of_the_work_is_read_as_its_cli_may() {
+async fn a_file_of_the_work_is_read_as_its_cli_may() {
     let world = World::new(acme());
     std::fs::write(world.at("work/a.json"), "here").unwrap();
     std::fs::write(world.at("work/.env"), "secret").unwrap();
@@ -514,10 +514,10 @@ async fn req_hrndrv_063_a_file_of_the_work_is_read_as_its_cli_may() {
     }
 }
 
-/// REQ-HRNDRV-063: one of a project elsewhere is what that machine holds, and is refused where
+/// One of a project elsewhere is what that machine holds, and is refused where
 /// that is out of reach.
 #[tokio::test]
-async fn req_hrndrv_063_a_file_of_work_elsewhere_is_read_there() {
+async fn a_file_of_work_elsewhere_is_read_there() {
     let side = Arc::new(Side::in_turn());
     let world = World::new(acme());
     let composer = world.composes(free(), |opened| {
@@ -543,10 +543,10 @@ async fn req_hrndrv_063_a_file_of_work_elsewhere_is_read_there() {
     assert_eq!(refused.unwrap_err(), "HarnessDropped");
 }
 
-/// REQ-DAEMON-098: a program that is not there is said not to be installed, and what one names no
+/// A program that is not there is said not to be installed, and what one names no
 /// session for runs on this machine.
 #[tokio::test]
-async fn req_daemon_098_a_program_is_started_where_its_session_is_placed() {
+async fn a_program_is_started_where_its_session_is_placed() {
     let one = One::of(written(), |_, _| {});
     let turn = one.starts(json!({})).await.unwrap();
     assert_eq!(turn["cwd"], one.at("work"));
@@ -574,7 +574,7 @@ fn sets(opened: &mut Opened, name: &str, value: Option<&str>) {
     all.insert(name.to_owned(), value.map(str::to_owned));
 }
 
-/// REQ-DAEMON-099, REQ-HRNDRV-050: a variable that a flow sets opens no host to a session without a
+/// REQ-HRNDRV-050: a variable that a flow sets opens no host to a session without a
 /// network, as one of its account does.
 #[tokio::test]
 async fn req_hrndrv_050_a_variable_of_a_flow_opens_no_host() {
@@ -627,10 +627,10 @@ async fn req_daemon_102_a_placement_has_its_say_on_another_machine() {
     }
 }
 
-/// REQ-HRNDRV-056: a home is made for no program that the CLI's own sandbox holds where the
+/// A home is made for no program that the CLI's own sandbox holds where the
 /// permission keeps something of the user's from it, as nothing would judge what is copied.
 #[tokio::test]
-async fn req_hrndrv_056_a_native_program_has_no_home_of_what_is_kept_from_it() {
+async fn a_native_program_has_no_home_of_what_is_kept_from_it() {
     let chosen: &Value = Box::leak(Box::new(json!({"sandbox": {"native": ["x"]}})));
     for (access, said) in [("none", Err("HarnessSandboxed")), ("write", Ok(()))] {
         let one = One::of(written(), |world, opened| {
@@ -649,10 +649,10 @@ async fn req_hrndrv_056_a_native_program_has_no_home_of_what_is_kept_from_it() {
     }
 }
 
-/// REQ-DAEMON-099: one that works at `/` of another machine is let go only where its rules come to
+/// One that works at `/` of another machine is let go only where its rules come to
 /// nothing there, whoever its user is.
 #[tokio::test]
-async fn req_daemon_099_a_session_at_the_root_elsewhere_is_held() {
+async fn a_session_at_the_root_elsewhere_is_held() {
     let rules = |all: &[(&str, &str)]| {
         let all = all
             .iter()

@@ -1,7 +1,4 @@
-"""What a call claims of a session or a turn, and what becomes of one that came too late.
-
-REQ-HRNDRV-008, REQ-HRNDRV-015 and REQ-HRNDRV-021.
-"""
+"""What a call claims of a session or a turn, and what becomes of one that came too late."""
 
 from __future__ import annotations
 

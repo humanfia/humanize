@@ -245,7 +245,6 @@ def dsh(
 def test_each_harness_that_logs_a_session_lists_those_of_the_workspace(
     homes: Homes, workspace: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-008."""
     other = tmp_path / "other"
     claude(homes, workspace, "c-1", "\n  tidy the parser\nand the tests")
     claude(homes, other, "c-2", "elsewhere")
@@ -303,7 +302,6 @@ def test_each_harness_that_logs_a_session_lists_those_of_the_workspace(
 def test_each_harness_that_keeps_a_database_lists_the_sessions_of_the_workspace(
     homes: Homes, workspace: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-008."""
     other = tmp_path / "other"
     store = database(
         homes.of("opencode") / "opencode.db",
@@ -350,7 +348,7 @@ def test_each_harness_that_keeps_a_database_lists_the_sessions_of_the_workspace(
 def test_a_harness_that_keeps_its_sessions_in_files_alone_lists_them(
     homes: Homes, workspace: Path
 ) -> None:
-    """REQ-HRNDRV-008: Devin's are in files, in a database, or in both."""
+    """Devin's are in files, in a database, or in both."""
 
     def kept(ident: str, title: str, updated: int) -> dict[str, Any]:
         return {
@@ -395,7 +393,7 @@ def test_a_harness_that_keeps_its_sessions_in_files_alone_lists_them(
 def test_when_a_session_began_and_was_last_written_to(
     homes: Homes, workspace: Path
 ) -> None:
-    """REQ-HRNDRV-008: in epoch seconds, a moment that names no zone being in UTC."""
+    """In epoch seconds, a moment that names no zone being in UTC."""
     claude(homes, workspace, "c-1", "one", at=100)
     untimed = {"type": "user", "cwd": str(workspace), "message": {"content": "two"}}
     at = homes.of("claude") / "projects" / plain(workspace)

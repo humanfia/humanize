@@ -88,7 +88,7 @@ fn is_same(one: f64, other: f64) -> bool {
     one.to_bits() == other.to_bits() || one.is_nan() && other.is_nan()
 }
 
-/// REQ-DAEMON-044: what tokens cost, to the last bit, what of them has no price, and whether that
+/// What tokens cost, to the last bit, what of them has no price, and whether that
 /// is all they cost.
 #[test]
 fn tokens_cost_what_python_said_they_do() {
@@ -410,10 +410,10 @@ fn chats(env: &IsolatedEnv, client: &mut RpcClient) -> Value {
     result
 }
 
-/// REQ-DAEMON-044: a turn is priced by the list its session was opened with, which the first chat
+/// A turn is priced by the list its session was opened with, which the first chat
 /// of a machine that has none has fetched for those after it.
 #[test]
-fn req_daemon_044_a_turn_is_priced_by_the_list_its_driver_was_handed() {
+fn a_turn_is_priced_by_the_list_its_driver_was_handed() {
     let env = IsolatedEnv::new();
     let kept = env.runtime().join("hmz/prices.json");
     let source = env.tmp.path().join("published.json");

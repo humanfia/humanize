@@ -502,7 +502,7 @@ mod tests {
 
     use super::*;
 
-    /// REQ-HRNDRV-053: a machine says where the CLI's home is with what every shell has, and runs
+    /// A machine says where the CLI's home is with what every shell has, and runs
     /// nothing that its user has in that variable.
     #[test]
     fn a_machine_says_where_the_home_of_a_cli_is_by_its_shell_alone() {

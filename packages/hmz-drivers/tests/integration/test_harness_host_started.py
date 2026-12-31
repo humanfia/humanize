@@ -405,7 +405,6 @@ def test_a_session_nobody_reads_holds_up_no_other(
 
 
 def test_output_of_a_program_there_is_none_of_is_not_found(owner: Owner) -> None:
-    """REQ-HRNDRV-008."""
     said = {"process": "none", "stream": "stdout", "data": "eA=="}
     assert owner.refused("process.output", **said).kind == "NotFound"
     assert (
@@ -628,7 +627,6 @@ def test_an_owner_that_goes_leaves_no_driver_behind(work: Path, tmp_path: Path) 
 def test_turns_of_many_sessions_at_once_all_land(
     owner: Owner, programs: Programs, tmp_path: Path
 ) -> None:
-    """INV-HRNDRV-004."""
     programs.piece = 7
     all_ = [talks(owner, tmp_path, ("once", "open")[n % 2], f"s{n}") for n in range(6)]
     said: dict[str, str] = {}

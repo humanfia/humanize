@@ -138,7 +138,7 @@ pub fn ran_in(shelf: &Shelf, name: &str) -> String {
 mod tests {
     use super::*;
 
-    /// REQ-DAEMON-001: why a record cannot be read is said in the system's words alone.
+    /// Why a record cannot be read is said in the system's words alone.
     #[test]
     fn a_record_that_cannot_be_read_says_why() {
         let why = unreadable("x", &io::Error::from_raw_os_error(libc::EIO));

@@ -177,9 +177,9 @@ impl Session {
     }
 }
 
-/// REQ-CON-004: a secret added is good at once, and nobody who is connected is dropped for it.
+/// A secret added is good at once, and nobody who is connected is dropped for it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn req_con_004_a_secret_added_is_admitted_beside_the_sessions_there_are() {
+async fn a_secret_added_is_admitted_beside_the_sessions_there_are() {
     let (one, other) = (Secret::generate(), Secret::generate());
     let machine = Machine::begun(&[("one", &one)]);
     let mut first = machine.session("one", &one);
@@ -192,9 +192,9 @@ async fn req_con_004_a_secret_added_is_admitted_beside_the_sessions_there_are() 
     assert_eq!(machine.taken.load(Ordering::SeqCst), 2);
 }
 
-/// REQ-CON-004: with its last secret gone the listener is closed.
+/// With its last secret gone the listener is closed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn req_con_004_the_listener_closes_with_the_last_secret() {
+async fn the_listener_closes_with_the_last_secret() {
     let (one, other) = (Secret::generate(), Secret::generate());
     let mut machine = Machine::begun(&[("one", &one), ("other", &other)]);
     let addr = machine.route.strip_prefix("tcp://").unwrap().to_owned();
@@ -211,9 +211,9 @@ async fn req_con_004_the_listener_closes_with_the_last_secret() {
     assert!(machine.connector.0.try_wait().unwrap().is_none());
 }
 
-/// REQ-CON-006: either signal ends it with 0, and its sessions with it.
+/// Either signal ends it with 0, and its sessions with it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn req_con_006_a_signal_closes_the_sessions_and_ends_it_with_0() {
+async fn a_signal_closes_the_sessions_and_ends_it_with_0() {
     for signal in [Signal::SIGTERM, Signal::SIGINT] {
         let secret = Secret::generate();
         let mut machine = Machine::begun(&[("one", &secret)]);
@@ -280,10 +280,10 @@ fn refused(said: &Output, code: i32, what: &str) {
     assert!(!said.stderr.is_empty(), "{what}");
 }
 
-/// REQ-CON-002, INV-CON-001: a first line that is no secret is refused before anybody is called,
+/// A first line that is no secret is refused before anybody is called,
 /// though somebody listens there.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn req_con_002_what_is_no_secret_is_refused_before_anybody_is_called() {
+async fn what_is_no_secret_is_refused_before_anybody_is_called() {
     let at = TempDir::new().unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let route = format!("tcp://{}", listener.local_addr().unwrap());
@@ -305,10 +305,10 @@ async fn req_con_002_what_is_no_secret_is_refused_before_anybody_is_called() {
     }
 }
 
-/// REQ-CON-002, REQ-CON-003, INV-CON-001: a secret the machine does not hold is refused, and
+/// REQ-CON-003: a secret the machine does not hold is refused, and
 /// its daemon hears nothing of it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn req_con_002_003_a_secret_not_held_is_refused_and_reaches_no_daemon() {
+async fn req_con_003_a_secret_not_held_is_refused_and_reaches_no_daemon() {
     let machine = Machine::begun(&[("one", &Secret::generate())]);
     let line = json!({"secret": Secret::generate().text()}).to_string();
     let said = format!("{line}\n{{\"id\":1}}\n");
@@ -320,9 +320,9 @@ async fn req_con_002_003_a_secret_not_held_is_refused_and_reaches_no_daemon() {
     assert_eq!(machine.taken.load(Ordering::SeqCst), 0);
 }
 
-/// REQ-CON-002, INV-CON-001: a daemon that is not there, and a line that is no route.
+/// A daemon that is not there, and a line that is no route.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn req_con_002_nobody_there_ends_with_1_and_no_route_with_2() {
+async fn nobody_there_ends_with_1_and_no_route_with_2() {
     let at = TempDir::new().unwrap();
     let gone: PathBuf = at.path().join("gone.sock");
     refused(

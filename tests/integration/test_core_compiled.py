@@ -129,7 +129,6 @@ def holds[T](here: Here, at: Path, does: Callable[[], T]) -> None:
 def test_a_command_runs_where_nobody_may_write(
     here: Here, tmp_path: Path, line: list[str]
 ) -> None:
-    """INV-CLI-006."""
     if line == ["run"]:
         line = ["run", "-f", here.flow, "-p", "budget.duration=60", "it"]
 
@@ -142,7 +141,6 @@ def test_a_command_runs_where_nobody_may_write(
 
 
 def test_a_program_runs_where_nobody_may_write(here: Here, tmp_path: Path) -> None:
-    """INV-SDK-003."""
     program = f"""
 from hmz.sdk import Hmz
 print(Hmz({str(here.workspace)!r}).run({here.flow!r}, "it", budget={{"duration": 60}}).run())
@@ -159,7 +157,6 @@ print(Hmz({str(here.workspace)!r}).run({here.flow!r}, "it", budget={{"duration":
 def test_the_terminal_interface_runs_where_nobody_may_write(
     here: Here, tmp_path: Path
 ) -> None:
-    """INV-TUI-003."""
 
     def does() -> int:
         terminal, there = pty.openpty()
@@ -211,7 +208,6 @@ def test_the_terminal_interface_runs_where_nobody_may_write(
 def test_the_web_interface_runs_where_nobody_may_write(
     here: Here, tmp_path: Path
 ) -> None:
-    """INV-WEB-004."""
     log = tmp_path / "log"
 
     def does() -> tuple[int, str]:

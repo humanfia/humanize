@@ -1,6 +1,5 @@
-//! Turns held and ended whole, and flows stopped, as `protocol/coganchor/` states them:
-//! `REQ-COGANCHOR-017` to `020`, `029` to `033` and `035`. Each drives a controller as a client
-//! does.
+//! Turns held and ended whole, and flows stopped, as `protocol/coganchor/` states them. Each
+//! drives a controller as a client does.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -44,10 +43,10 @@ fn outputs(heard: &[Value], sub: &Value) -> usize {
     heard.iter().filter(of).count()
 }
 
-/// REQ-COGANCHOR-017: a held turn says nothing more, another of its cog does; held twice is held
+/// A held turn says nothing more, another of its cog does; held twice is held
 /// once.
 #[test]
-fn req_coganchor_017_a_held_turn_says_nothing() {
+fn a_held_turn_says_nothing() {
     let machine = Machine::new();
     let mut client = machine.client();
     // Again and again, but no faster than an unoptimized build tells it.
@@ -93,10 +92,10 @@ fn req_coganchor_017_a_held_turn_says_nothing() {
     assert_eq!(client.ok("turns.hold", hold(true)), json!({}));
 }
 
-/// REQ-COGANCHOR-018, REQ-COGANCHOR-019: a held turn's program waits once its pipe is full, is
+/// A held turn's program waits once its pipe is full, is
 /// still written to, and nothing it wrote is lost.
 #[test]
-fn req_coganchor_018_019_a_held_turns_program_waits_and_loses_nothing() {
+fn a_held_turns_program_waits_and_loses_nothing() {
     let machine = Machine::new();
     let mut client = machine.client();
     let done = machine.root.join("done");
@@ -131,9 +130,9 @@ fn req_coganchor_018_019_a_held_turns_program_waits_and_loses_nothing() {
     assert!(done.exists());
 }
 
-/// REQ-COGANCHOR-018, REQ-COGANCHOR-019: the same on a terminal.
+/// The same on a terminal.
 #[test]
-fn req_coganchor_018_019_a_turn_on_a_terminal_is_held_too() {
+fn a_turn_on_a_terminal_is_held_too() {
     let machine = Machine::new();
     let mut client = machine.client();
     let done = machine.root.join("done");
@@ -153,9 +152,9 @@ fn req_coganchor_018_019_a_turn_on_a_terminal_is_held_too() {
     assert_eq!(numbers.last(), Some(&"20000"));
 }
 
-/// REQ-COGANCHOR-020: the end of a held turn waits, however long, for it to be let go.
+/// The end of a held turn waits, however long, for it to be let go.
 #[test]
-fn req_coganchor_020_the_end_of_a_held_turn_waits() {
+fn the_end_of_a_held_turn_waits() {
     let machine = Machine::new();
     let mut client = machine.client();
     let go = machine.root.join("go");
@@ -237,10 +236,10 @@ fn what_a_program_leaves_writing_does_not_keep_its_end() {
     assert_eq!(client.ended(&turn["sub"]).code(), 3);
 }
 
-/// REQ-COGANCHOR-020, REQ-COGANCHOR-035: a held turn ends with its session as any does, and with
+/// A held turn ends with its session as any does, and with
 /// it every process of it, whatever signals it heeds.
 #[test]
-fn req_coganchor_020_035_a_session_that_closes_ends_every_process_of_its_turns() {
+fn a_session_that_closes_ends_every_process_of_its_turns() {
     let machine = Machine::new();
     for held in [false, true] {
         let mut client = machine.client();
@@ -264,9 +263,9 @@ fn req_coganchor_020_035_a_session_that_closes_ends_every_process_of_its_turns()
     }
 }
 
-/// REQ-COGANCHOR-035: `tree` reaches a child in a session of its own; without it, none does.
+/// `tree` reaches a child in a session of its own; without it, none does.
 #[test]
-fn req_coganchor_035_a_signal_to_the_tree_reaches_another_session() {
+fn a_signal_to_the_tree_reaches_another_session() {
     let machine = Machine::new();
     let mut client = machine.client();
     let [child, heard] = ["child", "heard"].map(|name| machine.root.join(name));
@@ -303,9 +302,9 @@ fn req_coganchor_035_a_signal_to_the_tree_reaches_another_session() {
     assert_eq!(std::fs::read_to_string(&heard).unwrap(), "x");
 }
 
-/// REQ-COGANCHOR-035: a process whose parent is gone is still the turn's by its `HMZ_CALLBACK`.
+/// A process whose parent is gone is still the turn's by its `HMZ_CALLBACK`.
 #[test]
-fn req_coganchor_035_an_orphan_is_told_by_its_callback() {
+fn an_orphan_is_told_by_its_callback() {
     let machine = Machine::new();
     let mut client = machine.client();
     let handle = client.ok("callbacks.open", json!({}))["callbacks"].clone();
@@ -332,10 +331,10 @@ fn req_coganchor_035_an_orphan_is_told_by_its_callback() {
     assert!(runs(pid_in(&theirs)));
 }
 
-/// REQ-COGANCHOR-035: what a turn's program starts that serves every program of the user is no
+/// What a turn's program starts that serves every program of the user is no
 /// process of the turn.
 #[test]
-fn req_coganchor_035_a_shared_controller_is_no_turns() {
+fn a_shared_controller_is_no_turns() {
     let machine = Machine::new();
     let mut client = machine.client();
     let handle = client.ok("callbacks.open", json!({}))["callbacks"].clone();
@@ -388,9 +387,9 @@ fn order(client: &mut Client, sub: &Value, id: u64) -> Vec<String> {
     client.heard.iter().filter(mine).map(said).collect()
 }
 
-/// REQ-COGANCHOR-012: a worker on this machine, with exactly the environment it is given.
+/// A worker on this machine, with exactly the environment it is given.
 #[test]
-fn req_coganchor_012_a_flow_worker_runs_here_with_the_environment_it_is_given() {
+fn a_flow_worker_runs_here_with_the_environment_it_is_given() {
     let machine = Machine::new();
     let mut client = machine.client();
     let script = "tr '\\0' '\\n' < /proc/self/environ 2>/dev/null || env";
@@ -407,10 +406,10 @@ fn req_coganchor_012_a_flow_worker_runs_here_with_the_environment_it_is_given() 
     assert_eq!(names, ["HMZ_FLOW_CALLBACK", "HOME", "PATH", "TMPDIR"]);
 }
 
-/// REQ-COGANCHOR-029, REQ-COGANCHOR-030: a stopped flow's worker and what it started in its
+/// A stopped flow's worker and what it started in its
 /// session are gone, and all of its output and its end told, as the call is answered.
 #[test]
-fn req_coganchor_029_030_a_stopped_flow_is_over_as_the_call_is_answered() {
+fn a_stopped_flow_is_over_as_the_call_is_answered() {
     let machine = Machine::new();
     let mut client = machine.client();
     let [root, group, session] = ["root", "group", "session"].map(|name| machine.root.join(name));
@@ -449,9 +448,9 @@ fn req_coganchor_029_030_a_stopped_flow_is_over_as_the_call_is_answered() {
     assert_eq!(refused.0, 404);
 }
 
-/// REQ-COGANCHOR-030: what a worker wrote as it is stopped is all told, before its end.
+/// What a worker wrote as it is stopped is all told, before its end.
 #[test]
-fn req_coganchor_030_a_last_line_comes_before_the_end() {
+fn a_last_line_comes_before_the_end() {
     let machine = Machine::new();
     let mut client = machine.client();
     for _ in 0..10 {
@@ -482,11 +481,11 @@ fn req_coganchor_030_a_last_line_comes_before_the_end() {
     );
 }
 
-/// REQ-COGANCHOR-031: a worker that does not go is told of 5 seconds after it was killed. No
+/// A worker that does not go is told of 5 seconds after it was killed. No
 /// signal ends one that waits for its tracer as it exits.
 #[cfg(target_os = "linux")]
 #[test]
-fn req_coganchor_031_a_worker_that_does_not_go_is_told_of() {
+fn a_worker_that_does_not_go_is_told_of() {
     use nix::sys::ptrace;
     use nix::unistd::Pid;
 
@@ -520,9 +519,9 @@ fn req_coganchor_031_a_worker_that_does_not_go_is_told_of() {
     let _ = ptrace::cont(worker, None);
 }
 
-/// REQ-COGANCHOR-032: a worker that ends is told of at once, whatever holds its output open.
+/// A worker that ends is told of at once, whatever holds its output open.
 #[test]
-fn req_coganchor_032_what_a_worker_leaves_does_not_keep_its_end() {
+fn what_a_worker_leaves_does_not_keep_its_end() {
     let machine = Machine::new();
     let mut client = machine.client();
     let left = machine.root.join("left");

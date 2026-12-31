@@ -1,7 +1,7 @@
 """Which Python a coding agent, a terminal and a `!` command are told of: the user's own alone.
 
-REQ-DAEMON-057, REQ-DAEMON-018, REQ-CON-009, REQ-CLI-011 and REQ-SDK-007, end to end: a daemon is
-started by each that starts one, and what runs under it writes down the environment it was given.
+End to end: a daemon is started by each that starts one, and what runs under it writes down the
+environment it was given.
 """
 
 from __future__ import annotations
@@ -149,7 +149,7 @@ def _seen(project: Path) -> dict[str, dict[str, str]]:
         link.close()
     said = {one: (project / one).read_text() for one in ("agent", "bang", "terminal")}
     for one in said.values():
-        # REQ-DAEMON-057: nor of the Python the drivers are hosted on.
+        # Nor of the Python the drivers are hosted on.
         (path,) = [line for line in one.splitlines() if line.startswith("PATH=")]
         assert "/hmz/python/" not in path
     return {name: _env(one) for name, one in said.items()}
@@ -190,10 +190,10 @@ def _runner() -> dict[str, str]:
         ),
     ],
 )
-def test_req_daemon_057_what_runs_under_the_daemon_is_told_of_the_users_python_alone(
+def test_what_runs_under_the_daemon_is_told_of_the_users_python_alone(
     installed: Installed, told: dict[str, str], seen: dict[str, str]
 ) -> None:
-    """REQ-DAEMON-057, REQ-DAEMON-018: and flows and drivers have the one filled in all the same."""
+    """And flows and drivers have the one filled in all the same."""
     daemon = daemon_bin.found()
     assert daemon is not None
     installed.runs(daemon, "run", **told)
@@ -205,10 +205,10 @@ def test_req_daemon_057_what_runs_under_the_daemon_is_told_of_the_users_python_a
         assert ran[FOUND]
 
 
-def test_req_daemon_057_a_python_the_login_shell_exports_is_the_users(
+def test_a_python_the_login_shell_exports_is_the_users(
     installed: Installed, tmp_path: Path
 ) -> None:
-    """REQ-DAEMON-057, REQ-DAEMON-018: it is no longer hidden by the one filled in."""
+    """It is no longer hidden by the one filled in."""
     profile = f"export {NAMED}={sys.executable} {FOUND}=/of/the/profile"
     shell = _shell(tmp_path / "shell", profile)
     daemon = daemon_bin.found()
@@ -234,7 +234,7 @@ _STARTS: dict[str, Callable[[Installed], list[str | Path]]] = {
 def test_an_agent_is_told_of_no_python_whoever_starts_the_daemon(
     installed: Installed, route: str, named: str | None
 ) -> None:
-    """REQ-DAEMON-057, REQ-CLI-011, REQ-SDK-007, REQ-CON-009: but of the one its user named."""
+    """But of the one its user named."""
     told = {NAMED: str(installed.python)} if named else {}
     if route == "hmz-connector" and not named:
         # As whoever has found one for it hands it on.

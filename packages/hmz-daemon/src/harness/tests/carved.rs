@@ -34,11 +34,11 @@ fn noted(at: &str) -> Skill {
     }
 }
 
-/// REQ-DAEMON-099, REQ-HRNDRV-052: a fence that is put up here is told of all that Humanize keeps
+/// REQ-HRNDRV-052: a fence that is put up here is told of all that Humanize keeps
 /// by where it is for the daemon, whatever the environment of the program says; one that is put up
 /// elsewhere is told of nothing of this machine's.
 #[tokio::test]
-async fn req_daemon_099_a_fence_is_told_what_humanize_keeps() {
+async fn a_fence_is_told_what_humanize_keeps() {
     for place in [Place::Here, Place::Mirror, Place::There] {
         let one = One::of(written(), |world, opened| {
             fs::write(world.places.secrets_json(), "{}").unwrap();
@@ -74,11 +74,11 @@ async fn req_daemon_099_a_fence_is_told_what_humanize_keeps() {
     }
 }
 
-/// REQ-DAEMON-099, REQ-HRNDRV-052: a skill of a flow in the workspace is read by its name. In the
+/// REQ-HRNDRV-052: a skill of a flow in the workspace is read by its name. In the
 /// place of one that led to an account or to what the permission keeps, whenever that was put
 /// there, none is started; and no file of the work is read through it.
 #[tokio::test]
-async fn req_daemon_099_req_hrndrv_052_a_skill_replaced_by_a_link_grants_nothing() {
+async fn req_hrndrv_052_a_skill_replaced_by_a_link_grants_nothing() {
     let skill = "work/.hmz/flows/x/skills/note";
     let opens = || {
         One::of(written(), |world, opened| {
@@ -135,13 +135,13 @@ async fn req_daemon_099_req_hrndrv_052_a_skill_replaced_by_a_link_grants_nothing
     }
 }
 
-/// REQ-DAEMON-099: what Humanize itself fetched, unpacked or installed is still read, though it
+/// What Humanize itself fetched, unpacked or installed is still read, though it
 /// keeps that, and so is a flow of the project where that is the user's home: whatever directory
 /// the session works in, and with its work mirrored. That flow alone, and not what else is kept
 /// there.
 #[tokio::test]
-async fn req_daemon_099_a_skill_of_a_fetched_repository_is_read() {
-    const NAME: &str = "req_daemon_099_a_skill_of_a_fetched_repository_is_read";
+async fn a_skill_of_a_fetched_repository_is_read() {
+    const NAME: &str = "a_skill_of_a_fetched_repository_is_read";
     // Run again by itself, in a home that is another's.
     let Some(home) = std::env::var_os("SKILLS_HOME") else {
         let target = concat!(env!("CARGO_MANIFEST_DIR"), "/../../target");
@@ -220,11 +220,11 @@ async fn req_daemon_099_a_skill_of_a_fetched_repository_is_read() {
     }
 }
 
-/// REQ-HRNDRV-056, REQ-HRNDRV-063: a skill that another session replaced by a link has a session
+/// A skill that another session replaced by a link has a session
 /// that writes nothing read nothing more by it: no file of the work or of its home that its
 /// permission keeps, and no program is started for it, whenever the link was put there.
 #[tokio::test]
-async fn req_hrndrv_063_a_skill_replaced_by_another_session_grants_nothing() {
+async fn a_skill_replaced_by_another_session_grants_nothing() {
     let skill = "work/.hmz/flows/x/skills/note";
     let opens = || {
         One::of(written(), |world, opened| {
@@ -272,9 +272,9 @@ async fn req_hrndrv_063_a_skill_replaced_by_another_session_grants_nothing() {
     assert_eq!(turns(&one.pair.far).len(), 0);
 }
 
-/// REQ-DAEMON-099: a skill in what the permission keeps is still what the session was given.
+/// A skill in what the permission keeps is still what the session was given.
 #[tokio::test]
-async fn req_daemon_099_a_skill_beneath_what_is_kept_is_read() {
+async fn a_skill_beneath_what_is_kept_is_read() {
     let skill = "work/.hmz/flows/x/skills/note";
     let one = One::of(written(), |world, opened| {
         fs::create_dir_all(world.at(skill)).unwrap();
@@ -340,10 +340,10 @@ async fn req_daemon_102_an_account_named_through_another_directory_is_used() {
     }
 }
 
-/// REQ-HRNDRV-062: what is being started for a session is none's once that is closed, though
+/// What is being started for a session is none's once that is closed, though
 /// nobody holds that session any more and another of the driver's asks for something meanwhile.
 #[tokio::test]
-async fn req_hrndrv_062_a_session_nobody_holds_is_closed_whole() {
+async fn a_session_nobody_holds_is_closed_whole() {
     for (method, held) in [
         ("process.start", "fence.able"),
         ("process.start", "turns.start"),
@@ -386,10 +386,10 @@ async fn req_hrndrv_062_a_session_nobody_holds_is_closed_whole() {
     }
 }
 
-/// REQ-HRNDRV-062: a session that is closed as its driver is gone is over only once its programs
+/// A session that is closed as its driver is gone is over only once its programs
 /// are, which have the directories of that until then.
 #[tokio::test]
-async fn req_hrndrv_062_a_session_is_closed_after_the_programs_of_a_driver_that_is_gone() {
+async fn a_session_is_closed_after_the_programs_of_a_driver_that_is_gone() {
     let outlives = |_: &crate::coganchor::fake::Asks| Does::Outlives;
     let one = One::over(World::new(acme()), acme(), written(), outlives, |_, _| {});
     one.starts(json!({})).await.unwrap();
@@ -405,10 +405,10 @@ async fn req_hrndrv_062_a_session_is_closed_after_the_programs_of_a_driver_that_
     assert!(killed(&one) && *one.pair.owning.over().borrow());
 }
 
-/// REQ-HRNDRV-050, REQ-HRNDRV-051: a CLI that is said to start nothing, whose session works on
+/// REQ-HRNDRV-050: a CLI that is said to start nothing, whose session works on
 /// another machine, is not started here: no directory of this machine is the one of its rules.
 #[tokio::test]
-async fn req_hrndrv_051_nothing_is_started_here_for_work_elsewhere_that_needs_no_machine() {
+async fn nothing_is_started_here_for_work_elsewhere_that_needs_no_machine() {
     let offline = json!({"preset": "workspace-write", "network": false});
     for permission in [written(), offline] {
         let one = One::of(permission.clone(), |_, opened| {
@@ -437,10 +437,10 @@ async fn req_hrndrv_051_nothing_is_started_here_for_work_elsewhere_that_needs_no
     one.starts(json!({})).await.unwrap();
 }
 
-/// REQ-HRNDRV-063, REQ-HRNDRV-056: what the CLI may have left a link to in what the system says of
+/// What the CLI may have left a link to in what the system says of
 /// each process is not read for it: the environment of the daemon, or of another session's CLI.
 #[tokio::test]
-async fn req_hrndrv_063_nothing_of_a_process_is_read_for_a_cli() {
+async fn nothing_of_a_process_is_read_for_a_cli() {
     let one = One::of(written(), |world, _| {
         for at in ["work/linked", "home/.x/linked"] {
             symlink("/proc/self/environ", world.at(at)).unwrap();
@@ -462,7 +462,7 @@ async fn req_hrndrv_063_nothing_of_a_process_is_read_for_a_cli() {
     assert_eq!(home["files"], json!({"linked": null}));
 }
 
-/// REQ-DAEMON-102, REQ-HRNDRV-051: an account whose sign-in is, or is in, a link is used by no
+/// REQ-DAEMON-102: an account whose sign-in is, or is in, a link is used by no
 /// program: neither by one that is held by nothing nor by one that its CLI's own sandbox holds.
 #[tokio::test]
 async fn req_daemon_102_an_account_that_leads_to_another_is_not_used() {
@@ -502,7 +502,7 @@ async fn req_daemon_102_an_account_that_leads_to_another_is_not_used() {
     }
 }
 
-/// REQ-DAEMON-102, REQ-HRNDRV-053: a home on another machine shows the sign-in of the session's
+/// REQ-DAEMON-102: a home on another machine shows the sign-in of the session's
 /// account, what is in a directory of it as well, and never the one that machine's user has.
 #[tokio::test]
 async fn req_daemon_102_a_home_elsewhere_shows_the_sign_in_of_its_account() {
@@ -539,10 +539,10 @@ async fn req_daemon_102_a_home_elsewhere_shows_the_sign_in_of_its_account() {
     }
 }
 
-/// REQ-HRNDRV-062: a program that is still being composed as its session is closed is never
+/// A program that is still being composed as its session is closed is never
 /// started, and its home is not left.
 #[tokio::test]
-async fn req_hrndrv_062_what_is_composed_as_its_session_closes_is_not_started() {
+async fn what_is_composed_as_its_session_closes_is_not_started() {
     let one = One::of(written(), |_, _| {});
     let home = one.pair.asks("home.open", json!({"session_id": "s"})).await;
     let home = home.unwrap()["home"].clone();
@@ -563,10 +563,10 @@ async fn req_hrndrv_062_what_is_composed_as_its_session_closes_is_not_started() 
     assert_eq!(turns(&one.pair.far).len(), 0);
 }
 
-/// REQ-HRNDRV-050, REQ-HRNDRV-051: a permission that writes everything by its last word is one that
+/// REQ-HRNDRV-050: a permission that writes everything by its last word is one that
 /// holds nothing, wherever its CLI is.
 #[tokio::test]
-async fn req_hrndrv_051_a_permission_whose_last_word_is_everything_holds_nothing() {
+async fn a_permission_whose_last_word_is_everything_holds_nothing() {
     let all = json!({
         "preset": "workspace-write", "network": true,
         "granular": [{"path": "~/.ssh", "access": "none"}, {"path": "/", "access": "write"}],
@@ -579,9 +579,9 @@ async fn req_hrndrv_051_a_permission_whose_last_word_is_everything_holds_nothing
     assert_eq!(turn["cog"]["fence"], Value::Null);
 }
 
-/// REQ-DAEMON-098: what is not installed is said by its name.
+/// What is not installed is said by its name.
 #[tokio::test]
-async fn req_daemon_098_a_program_that_is_not_there_is_named() {
+async fn a_program_that_is_not_there_is_named() {
     let one = One::over(World::new(acme()), acme(), written(), echoes, |_, _| {});
     let asked = json!({"session_id": "s", "argv": ["no-such-program"]});
     let (kind, why) = one.pair.refuses("process.start", asked).await;
