@@ -92,7 +92,7 @@ fn machine(env: &IsolatedEnv) -> PathBuf {
 
 fn records(env: &IsolatedEnv, pid: u32) {
     let record = json!({
-        "pid": pid, "started": "2026-01-02T03:04:05Z", "kind": "daemon", "protocol": "4.16.0",
+        "pid": pid, "started": "2026-01-02T03:04:05Z", "kind": "daemon", "protocol": "5.0.0",
     });
     fs::write(machine(env).join("daemon.json"), record.to_string()).unwrap();
 }
@@ -246,7 +246,7 @@ fn req_daemon_078_one_that_says_less() {
                 });
             }
             let result = json!({
-                "protocol": "4.16.0", "version": "9.9", "held": [], "running": [],
+                "protocol": "5.0.0", "version": "9.9", "held": [], "running": [],
             });
             let told = json!({"jsonrpc": "2.0", "method": "notice", "params": {}});
             let answer = json!({"jsonrpc": "2.0", "id": ask["id"], "result": result});

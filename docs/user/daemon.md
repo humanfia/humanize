@@ -182,6 +182,14 @@ The new daemon picks up any hosts still running from the earlier release. You ca
 
 **Run the following commands on the daemon's machine**, even if you connected from another machine. `hmz remote runners` shows what each host is running. Wait for the host's runs to finish, since stopping it interrupts them. Then run the `hmz run quit` line that the 409 refusal gives, which closes that host, and try again. If `hmz remote runners --json` still shows the process ID from the refusal 15 seconds later, stop the host with `kill <pid>`.
 
+**A host that 0.5 or earlier started speaks another protocol, and the new daemon cannot reach it.** It finishes what it runs and writes the record of its epic, but you cannot attach to it, `hmz remote runners` does not list it, and nothing else starts in its place:
+
+```text
+The host (pid <pid>) runs another version of hmz, which this daemon cannot reach. Once its runs end, stop that process on the daemon's machine (<machine>) and retry.
+```
+
+Once its epic has ended, stop it with `kill <pid>` on the daemon's machine, and try again.
+
 The `coganchor controller`, through which Humanize runs every agent and reaches other machines, also outlives an update, until nothing has used it for ten minutes. If it speaks a protocol that the new `hmz` cannot use, agents fail to start with `This machine's coganchor controller (pid <pid>) speaks protocol ...`. Let the old runs finish, then stop it with `kill <pid>`. The next agent starts a new controller.
 
 ## Good to know

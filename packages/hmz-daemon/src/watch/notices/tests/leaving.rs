@@ -47,7 +47,7 @@ async fn an_end_is_noticed_of_a_host_asked_as_it_goes() {
         let (says, mut broke) = mpsc::unbounded_channel();
         let session = Sessions::admit(&app, (from, Gone(says)), Carried::local(), || true);
         let said = json!({
-            "workspace": "/work", "slot": slot, "pid": 1, "started": "", "protocol": "4.16.0",
+            "workspace": "/work", "slot": slot, "pid": 1, "started": "", "protocol": "5.0.0",
             "version": "9999.0",
         });
         app.hosts.hello(&session.unwrap(), &said).unwrap();

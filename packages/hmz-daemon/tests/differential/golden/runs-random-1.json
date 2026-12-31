@@ -7,14 +7,14 @@
      "kind": "cli",
      "name": "test"
     },
-    "protocol": "4.16.0"
+    "protocol": "5.0.0"
    },
    "result": {
     "daemon": "<hex 1>",
     "device": "local",
     "machine": "<host>",
     "newer": "",
-    "protocol": "4.16.0",
+    "protocol": "5.0.0",
     "version": "0.0.0",
     "wsl": null
    },
@@ -2626,7 +2626,7 @@
     "at": "<root>/data/hmz/epics/<root>-project/<stamp 38>",
     "backed": {},
     "backup": [],
-    "barred": "<stamp 38> cannot be resumed here: the run was copied as history by hmz migrate",
+    "barred": "<stamp 38> cannot be resumed here: the run was copied as history from an earlier release",
     "began": "<time>",
     "budget": {
      "cost": false,
@@ -2650,7 +2650,7 @@
     "error": "",
     "flow": "../up",
     "folderless": false,
-    "foreign": "the run was copied as history by hmz migrate",
+    "foreign": "the run was copied as history from an earlier release",
     "held": false,
     "how": "running",
     "kind": "flow",
@@ -4503,7 +4503,7 @@
     "at": "<root>/data/hmz/epics/<root>-project/<stamp 15>",
     "backed": {},
     "backup": [],
-    "barred": "<stamp 15> cannot be resumed here: the run was copied as history by hmz migrate",
+    "barred": "<stamp 15> cannot be resumed here: the run was copied as history from an earlier release",
     "began": "<time>",
     "budget": null,
     "calls": [],
@@ -4515,7 +4515,7 @@
     "error": "\u001f",
     "flow": "ralph",
     "folderless": false,
-    "foreign": "the run was copied as history by hmz migrate",
+    "foreign": "the run was copied as history from an earlier release",
     "held": false,
     "how": "unfinished",
     "kind": "flow",

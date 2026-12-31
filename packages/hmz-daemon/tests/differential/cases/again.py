@@ -120,7 +120,7 @@ def paired(on: Side) -> None:
     at = had(on, client)
     phone = untrusted(on, "phone")
     hello = {"name": "x", "kind": "web"}
-    phone.call("session.hello", protocol="4.16.0", client=hello)
+    phone.call("session.hello", protocol="5.0.0", client=hello)
     named = {**at, "env": "workspace"}
     phone.call("hosts.env.list", **at)
     phone.call("hosts.env.write", **named, path="a", text="x")

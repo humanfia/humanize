@@ -300,12 +300,7 @@ fn settings_are_read_and_forgotten_where_no_directory_is_left() {
     assert_eq!(client.does("settings.get", json!({}))["chat"], "");
     let kept = client.does("settings.get", at.clone());
     assert_eq!(kept["chat"], "claude/opus:high");
-    for method in [
-        "accounts.list",
-        "nous.list",
-        "machines.list",
-        "runtimes.list",
-    ] {
+    for method in ["accounts.list", "nous.list", "machines.list"] {
         client.does(method, json!({}));
     }
     let forgot = client.does("settings.forget", at);

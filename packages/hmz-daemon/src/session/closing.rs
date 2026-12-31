@@ -36,7 +36,7 @@ impl Daemon {
         meanwhile: impl FnOnce(),
     ) -> (Option<Arc<Session>>, DuplexStream) {
         let (mut ours, theirs) = tokio::io::duplex(1 << 16);
-        let hello = json!({"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}});
+        let hello = json!({"protocol": "5.0.0", "client": {"name": "x", "kind": "cli"}});
         for (id, method, params) in [
             (1, "session.hello", hello),
             (2, "secrets.generate", json!({"name": "made"})),

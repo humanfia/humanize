@@ -46,7 +46,7 @@ pub fn hello(client: &mut RpcClient, kind: &str) -> Value {
     let client_of = json!({"name": "", "kind": kind});
     client.call(
         "session.hello",
-        json!({"protocol": "4.16.0", "client": client_of}),
+        json!({"protocol": "5.0.0", "client": client_of}),
     )
 }
 

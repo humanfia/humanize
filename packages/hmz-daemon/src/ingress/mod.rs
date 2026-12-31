@@ -176,7 +176,7 @@ mod tests {
     /// What a client of a device writes first.
     fn greeting(device: &str) -> String {
         let line = PHONE.replace("phone", device);
-        let hello = json!({"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}});
+        let hello = json!({"protocol": "5.0.0", "client": {"name": "x", "kind": "cli"}});
         let hello = json!({"jsonrpc": "2.0", "id": 1, "method": "session.hello", "params": hello});
         format!("{line}{hello}\n")
     }

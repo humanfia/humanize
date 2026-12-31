@@ -40,17 +40,17 @@ fn req_daemon_001_002_015_cli_discover_and_strict_dispatch() {
         panic!("{rec}: {why}");
     }
     assert!(rec["pid"].as_i64().unwrap_or(0) > 0);
-    assert_eq!(rec["protocol"].as_str(), Some("4.16.0"));
+    assert_eq!(rec["protocol"].as_str(), Some("5.0.0"));
 
     // REQ-DAEMON-001: rpc.discover returns canonical OpenRPC doc
     let disc = client.call("rpc.discover", json!({}));
     let stated = include_str!("../../../protocol/daemon/openrpc.json");
     let stated: Value = serde_json::from_str(stated).unwrap();
     assert!(disc["result"] == stated, "it answers another document");
-    assert_eq!(disc["result"]["info"]["version"].as_str(), Some("4.16.0"));
+    assert_eq!(disc["result"]["info"]["version"].as_str(), Some("5.0.0"));
     assert_eq!(
         disc["result"]["methods"].as_array().map(Vec::len),
-        Some(165)
+        Some(159)
     );
 
     // REQ-DAEMON-001: undeclared method -> -32601
@@ -116,7 +116,7 @@ fn req_daemon_004_ingress_downgrade_preamble() {
 
     // Missing preamble -> daemon closes connection without executing RPC
     let mut raw = RpcClient::connect(&env.ingress_sock());
-    raw.send_raw(r#"{"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"protocol":"4.16.0","client":{"name":"x","kind":"cli"}}}"#);
+    raw.send_raw(r#"{"jsonrpc":"2.0","id":1,"method":"session.hello","params":{"protocol":"5.0.0","client":{"name":"x","kind":"cli"}}}"#);
     let mut buf = String::new();
     let n = raw.reader.read_line(&mut buf).unwrap_or(0);
     assert_eq!(
@@ -147,10 +147,10 @@ fn find_entry<'a>(arr: &'a Value, driver: &str, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("entry {driver}:{name} not found in {arr}"))
 }
 
-/// REQ-DAEMON-006, REQ-DAEMON-008, REQ-DAEMON-009, INV-DAEMON-004:
-/// Machines settings storage, `auto` false where it is left out & alias forwarding.
+/// REQ-DAEMON-006, REQ-DAEMON-008, INV-DAEMON-004:
+/// Machines settings storage, and `auto` false where it is left out.
 #[test]
-fn req_daemon_006_008_009_and_inv_daemon_004_machines_and_runtimes() {
+fn req_daemon_006_008_and_inv_daemon_004_machines() {
     let env = IsolatedEnv::new();
     std::fs::create_dir_all(env.config.join("hmz")).unwrap();
     std::fs::write(
@@ -192,11 +192,6 @@ fn req_daemon_006_008_009_and_inv_daemon_004_machines_and_runtimes() {
         json!({ "driver": "ssh", "name": "missing" }),
     );
     assert_eq!(rm["error"]["code"].as_i64(), Some(404));
-
-    // REQ-DAEMON-009: deprecated runtimes.list forwards to machines
-    let legacy = client.call("runtimes.list", json!({}));
-    let lab_rt = find_entry(&legacy["result"]["runtimes"], "ssh", "lab");
-    assert_eq!(lab_rt["name"].as_str(), Some("lab"));
 }
 
 /// REQ-DAEMON-010: a malformed `flow_env` is refused with 400.

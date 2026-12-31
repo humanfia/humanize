@@ -219,7 +219,7 @@ impl Hosts {
                 Ok(Err(_)) => break Err(anyhow::anyhow!("another start took its place")),
                 Err(_) => {}
             }
-            if let Err(why) = foreign(&record) {
+            if let Some(why) = self.foreign(&record) {
                 break Err(why.into());
             }
             if !running(&record) {
@@ -310,9 +310,8 @@ impl Hosts {
     /// Takes in hand every runner a daemon before this one left: each still running dials by
     /// itself, and is waited for a few seconds; what one that ended left is settled.
     pub async fn adopted(self: &Arc<Self>) {
-        let hosts = self.places.machine.join("hosts");
-        let listed = fs::read_dir(&hosts).into_iter().flatten().flatten();
-        let (expected, ended): (Vec<_>, Vec<_>) = records(listed.map(|one| one.path()))
+        let (expected, ended): (Vec<_>, Vec<_>) = self
+            .recorded_here()
             .into_iter()
             .partition(|one| running(one));
         for record in ended {
@@ -325,19 +324,69 @@ impl Hosts {
                 }
             });
         }
-        // One an earlier build's process holds never dials here.
-        let ours = |record: &PathBuf| recorded(record).get("workspace").is_some();
-        let expected: Vec<PathBuf> = expected.into_iter().filter(ours).collect();
         let until = Instant::now() + REDIALLING;
         while Instant::now() < until {
             let held = self.listed();
             let here = |record: &PathBuf| held.iter().any(|one| one.record == *record);
-            if expected.iter().all(|one| here(one) || !running(one)) {
+            let never = |record: &PathBuf| !running(record) || self.foreign(record).is_some();
+            if expected.iter().all(|one| here(one) || never(one)) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
         lock(&self.state).since = Some(Instant::now());
+    }
+
+    /// Notes the place of a runner that is kept out by the protocol it speaks, off what it says it
+    /// is as a client, `runner <pid>`: it runs on there, and never dials as one of this daemon's.
+    pub fn refuses(&self, name: &str) {
+        let pid = name.strip_prefix("runner ");
+        let Some(pid) = pid.and_then(|pid| pid.parse::<u32>().ok()) else {
+            return;
+        };
+        for record in self.recorded_here() {
+            let said = recorded(&record);
+            if said["pid"] == json!(pid) && running(&record) {
+                let whose = (said["pid"].clone(), said["started"].clone());
+                lock(&self.state).refused.insert(record, whose);
+            }
+        }
+    }
+
+    /// Why nothing is asked of the runner of a record, where that is of another version, which
+    /// never dials here, and still runs.
+    pub(super) fn foreign(&self, record: &Path) -> Option<RpcError> {
+        let said = recorded(record);
+        let whose = (said["pid"].clone(), said["started"].clone());
+        let dials = said.get("workspace").is_some()
+            && lock(&self.state).refused.get(record) != Some(&whose);
+        if !said.is_object() || dials || !running(record) {
+            return None;
+        }
+        Some(RpcError::conflict(format!(
+            "The host (pid {}) runs another version of hmz, which this daemon cannot reach. Once \
+             its runs end, stop that process on the daemon's machine ({}) and retry.",
+            whose.0,
+            crate::places::machine_name()
+        )))
+    }
+
+    /// The same of whoever holds a slot.
+    pub fn kept_from(&self, workspace: &str, slot: &str) -> Option<RpcError> {
+        self.foreign(&self.places.host_record(workspace, slot))
+    }
+
+    /// The same of any runner in a slot that `counts`: what it runs may be in the way.
+    pub fn kept_from_any(&self, counts: impl Fn(&str) -> bool) -> Option<RpcError> {
+        let here = self.recorded_here().into_iter();
+        let mut here = here.filter(|one| counts(recorded(one)["slot"].as_str().unwrap_or("")));
+        here.find_map(|one| self.foreign(&one))
+    }
+
+    fn recorded_here(&self) -> BTreeSet<PathBuf> {
+        let listed = fs::read_dir(self.places.machine.join("hosts"));
+        let listed = listed.into_iter().flatten().flatten();
+        records(listed.map(|one| one.path()))
     }
 
     /// Waits for a runner whose link closed to end, and settles what it left. One that dials
@@ -649,18 +698,6 @@ fn holds_any(at: &Path) -> bool {
         Ok(mut there) => there.next().is_some(),
         Err(why) => why.kind() != ErrorKind::NotFound,
     }
-}
-
-/// Refuses a slot whose record an earlier build's process holds, which never dials here.
-fn foreign(record: &Path) -> Result<(), RpcError> {
-    let said = recorded(record);
-    if !said.is_object() || said.get("workspace").is_some() || !running(record) {
-        return Ok(());
-    }
-    let pid = said.get("pid").map_or("?".to_owned(), Value::to_string);
-    Err(RpcError::conflict(format!(
-        "these runs are held by an earlier Humanize (pid {pid}); stop it with that version"
-    )))
 }
 
 /// A pipe that no program started is handed, but by its number.

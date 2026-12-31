@@ -24,7 +24,7 @@ fn session(env: &IsolatedEnv) -> (UnixStream, BufReader<UnixStream>) {
     let mut stream = UnixStream::connect(env.sock()).unwrap();
     let within = Some(Duration::from_secs(60));
     stream.set_read_timeout(within).unwrap();
-    let hello = json!({"protocol": "4.16.0", "client": {"name": "x", "kind": "cli"}});
+    let hello = json!({"protocol": "5.0.0", "client": {"name": "x", "kind": "cli"}});
     let hello = call("hello", "session.hello", &hello);
     stream.write_all((hello + "\n").as_bytes()).unwrap();
     let mut reader = BufReader::new(stream.try_clone().unwrap());

@@ -149,8 +149,7 @@ def _progress(one: Mapping[str, Any]) -> str:
     """How far along a call says it is, as its row appends it to its name.
 
     `done` of `total` where it gave a total, `done` alone where it gave none, and nothing where
-    it has reported nothing -- or comes from a host of a protocol before 4.14, which sends no
-    such fields to read.
+    it has reported nothing.
     """
     done, total = one.get("done"), one.get("total")
     if done is None:

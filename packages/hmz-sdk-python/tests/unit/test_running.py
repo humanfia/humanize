@@ -422,7 +422,7 @@ def test_the_epic_is_told_as_it_happens_and_returns_what_it_ended_with(
         ("stopped", None, None, asyncio.CancelledError),
         # The class the flow API makes of what the end names, of the branch it is of.
         ("budget", CostExceeded, BudgetExceeded, CostExceeded),
-        # Where it names none -- an older runner's end -- the branch itself.
+        # Where it names none, the branch itself.
         ("budget", None, BudgetExceeded, BudgetExceeded),
         ("failed", HarnessThrottled, FlowException, HarnessThrottled),
         # Words alone: a failure that names none, or names what a budget's end would.

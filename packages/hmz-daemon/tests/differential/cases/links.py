@@ -13,7 +13,7 @@ from .chat import waits
 if TYPE_CHECKING:
     from sides import Session, Side
 
-PROTOCOL = "4.16.0"
+PROTOCOL = "5.0.0"
 
 STATUS: dict[str, Any] = {
     "attached": 1, "clients": [], "state": "idle", "run": 0, "epic_kind": "", "flow": "",

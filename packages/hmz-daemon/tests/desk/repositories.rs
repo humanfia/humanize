@@ -1890,7 +1890,7 @@ async fn req_daemon_034_a_working_tree_is_one_place() {
     ] {
         let expected = if is_here { works_here("one") } else { Ok(()) };
         let at = root.path().join(at);
-        let far = json!([{"role": "one", "workdir": at}]);
+        let far = json!([{"of": "e1", "role": "one", "workdir": at}]);
         assert_eq!(rewinds(&client, far).await, expected, "{at:?}, elsewhere");
         let session = doing.opens("one", &Machine::at(&at));
         doing.says(&session, "begins");
@@ -1909,7 +1909,7 @@ async fn req_daemon_034_a_place_is_told_under_a_home() {
     let (_doing, client) = going(Machine::homely(home.path(), "work")).await;
     for (at, is_here) in [("~/work/sub", true), ("~/other", false), ("~", false)] {
         let expected = if is_here { works_here("one") } else { Ok(()) };
-        let far = json!([{"role": "one", "workdir": at}]);
+        let far = json!([{"of": "e1", "role": "one", "workdir": at}]);
         assert_eq!(rewinds(&client, far).await, expected, "{at}");
     }
 }
@@ -1925,7 +1925,7 @@ async fn req_daemon_034_nothing_is_rewound_where_it_cannot_be_told() {
         stderr: "it is lost\n".to_owned(),
     };
     *doing.machine(0).answers.lock().unwrap() = Some(failed);
-    let far = json!([{"role": "one", "workdir": "/elsewhere"}]);
+    let far = json!([{"of": "e1", "role": "one", "workdir": "/elsewhere"}]);
     let why = "whether one is working here cannot be told, so nothing is rewound: it is lost";
     assert_eq!(rewinds(&client, far).await, Err(why.to_owned()));
     assert!(rewinds(&client, json!("nobody")).await.is_err());

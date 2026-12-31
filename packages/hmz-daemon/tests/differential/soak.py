@@ -307,7 +307,7 @@ def looks(on: Side, client: Session, n: int) -> None:
     where = str(on.project)
     for method in (
         "hosts.running", "workspaces.list", "flowverses.list", "envdrivers.list",
-        "harnessdrivers.list", "accounts.list", "nous.list", "machines.list", "runtimes.list",
+        "harnessdrivers.list", "accounts.list", "nous.list", "machines.list",
         "notices.list", "secrets.list", "aichan.list", "settings.get", "rpc.discover",
     ):  # fmt: skip
         client.call(method)

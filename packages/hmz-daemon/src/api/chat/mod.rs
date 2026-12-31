@@ -200,7 +200,8 @@ fn held(ask: &Ask) -> Result<Arc<Hosted>, RpcError> {
     if ask.app.hosts.gone(&workspace, &slot) {
         return Err(RpcError::conflict(chat::FOLDED));
     }
-    Err(none_held(&workspace, &slot))
+    let kept_from = ask.app.hosts.kept_from(&workspace, &slot);
+    Err(kept_from.unwrap_or_else(|| none_held(&workspace, &slot)))
 }
 
 async fn say(ask: Ask) -> RpcResult {

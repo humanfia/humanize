@@ -59,20 +59,20 @@ def refusals(on: Side) -> None:
 @case()
 def hello(on: Side) -> None:
     on.start()
-    for number, version in enumerate(("4.0.0", "4.16.9", "3.99.0", "four", "4.16", "")):
+    for number, version in enumerate(("5.0.0", "5.0.9", "4.16.0", "four", "5.0", "")):
         one = on.session(f"v{number}", hello=False)
         one.call("session.hello", protocol=version, client={"name": "x", "kind": "cli"})
     odd = on.session("odd", hello=False)
-    odd.call("session.hello", protocol="4.16.0")
-    odd.call("session.hello", protocol="4.16.0", client="x")
-    odd.call("session.hello", protocol="4.16.0", client={"name": 1, "kind": "cli"})
+    odd.call("session.hello", protocol="5.0.0")
+    odd.call("session.hello", protocol="5.0.0", client="x")
+    odd.call("session.hello", protocol="5.0.0", client={"name": 1, "kind": "cli"})
     # Refused by the method itself, that was its hello. What else it may call then is not
     # compared: Python carries it out, which asyncapi.yaml forbids.
-    odd.call("session.hello", protocol="4.16.0", client={"name": "x", "kind": "cli"})
+    odd.call("session.hello", protocol="5.0.0", client={"name": "x", "kind": "cli"})
     ai = on.session("ai", hello=False)
-    ai.call("session.hello", protocol="4.16.0", client={"name": "x", "kind": "ai-chan"})
+    ai.call("session.hello", protocol="5.0.0", client={"name": "x", "kind": "ai-chan"})
     twice = on.session("twice")
-    twice.call("session.hello", protocol="4.16.0", client={"name": "y", "kind": "cli"})
+    twice.call("session.hello", protocol="5.0.0", client={"name": "y", "kind": "cli"})
 
 
 @case()
@@ -107,10 +107,10 @@ def ingress(on: Side) -> None:
         on.says(device, untrusted(on, device).hears())
     phone = untrusted(on, "phone")
     phone.call(
-        "session.hello", protocol="4.16.0", client={"name": "x", "kind": "runner"}
+        "session.hello", protocol="5.0.0", client={"name": "x", "kind": "runner"}
     )
     phone = untrusted(on, "phone")
-    phone.call("session.hello", protocol="4.16.0", client={"name": "x", "kind": "web"})
+    phone.call("session.hello", protocol="5.0.0", client={"name": "x", "kind": "web"})
     for method in ("generate", "rotate", "revoke"):
         phone.call(f"secrets.{method}", name="phone")
     phone.call("secrets.list")
