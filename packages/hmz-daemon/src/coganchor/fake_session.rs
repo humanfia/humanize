@@ -245,6 +245,16 @@ impl FakeSession {
         if let Some(at) = params["home"]["at"].as_str().filter(|_| prefix == "turns") {
             self.enters(at)?;
         }
+        let cog = &params["cog"];
+        if prefix == "turns" && cog["native"] == true && !cog["fence"].is_null() {
+            // The machine it runs on says so once it is up.
+            let backend = if *lock(&self.far.unfenced) {
+                "open"
+            } else {
+                "landlock"
+            };
+            going.tells("fenced", json!({ "backend": backend }));
+        }
         let held = prefix == "flows";
         if held {
             going.tells("fenced", json!({ "backend": "open" }));
@@ -286,7 +296,6 @@ impl FakeSession {
             said["pid"] = 1.into();
             said["backend"] = "open".into();
         }
-        let cog = &params["cog"];
         let is_here =
             cog["target"].is_null() || (cog["native"] != true && cog["harness"].is_null());
         if prefix == "turns" && is_here && *lock(&self.far.numbering) {

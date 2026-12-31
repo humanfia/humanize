@@ -40,6 +40,8 @@ pub(super) struct Holding {
     /// What it is held to, where that is put up here.
     policy: Option<Value>,
     is_online: bool,
+    /// Whether it has a fence, here or where its commands run.
+    is_fenced: bool,
     /// Whether that holds it to anything here.
     is_walled: bool,
     kind: HolderKind,
@@ -128,10 +130,13 @@ impl Asked {
         let kind = match (&fence, composer.place) {
             _ if self.native => HolderKind::Native,
             (None, _) => HolderKind::None,
+            // One that nothing walls in here is held by nothing, whatever holds its commands there.
+            (Some(_), Place::Mirror) if !is_walled => HolderKind::None,
             (Some(_), Place::Mirror) => HolderKind::Supervised,
             (Some(_), _) => HolderKind::Fence,
         };
         let is_online = fence.as_ref().is_none_or(|one| one.online);
+        let is_fenced = fence.is_some();
         let policy = fence.as_ref().filter(|_| is_here).map(Fence::told);
         // What is started ahead of the CLI would have that be started where the work is.
         let mut own = own.clone();
@@ -161,6 +166,7 @@ impl Asked {
             holding: Holding {
                 policy,
                 is_online,
+                is_fenced,
                 is_walled,
                 kind,
             },
@@ -200,11 +206,11 @@ impl Programs {
             Ok((held?, home))
         })
         .await?;
-        if held.holding.kind == HolderKind::None || held.holding.kind == HolderKind::Native {
+        if !held.holding.is_fenced {
             return Ok((held, home));
         }
         if let Some(policy) = &held.holding.policy {
-            let is_supervised = held.holding.kind == HolderKind::Supervised;
+            let is_supervised = composer.place == Place::Mirror;
             let session = self.session().await?;
             let said = able(
                 session,

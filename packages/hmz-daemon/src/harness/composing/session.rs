@@ -383,10 +383,11 @@ impl Composer {
         })
     }
 
-    /// Its CLI, as it is found here with this `PATH`.
+    /// Its CLI, as it is found here with this `PATH`. For one on the machine of its work too, which
+    /// may have it where this one does: held there to reading all that it is made of here.
     pub fn cli(&self, path: Option<&str>) -> Option<Installed> {
-        let is_here = self.place.is_here();
-        is_here.then(|| found(&self.program, path)).flatten()
+        let is_fenced = self.place != Place::Apart;
+        is_fenced.then(|| found(&self.program, path)).flatten()
     }
 
     /// The skills it was opened with, by their names.
