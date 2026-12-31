@@ -1,5 +1,5 @@
-//! What a worker or a `git` on this machine started, told from all else in the process group it
-//! shares with this process: settling a runner that died kills the group, and that with it.
+//! What a `git` on this machine started, told from all else in the process group it shares with this
+//! process: settling a runner that died kills the group, and that with it.
 
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
@@ -119,11 +119,6 @@ mod listed {
         Some((one, threads))
     }
 
-    /// What a process was started with in its environment.
-    pub fn environ(pid: i32) -> Vec<u8> {
-        std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default()
-    }
-
     /// Sends a process a signal, and none to another that was given its number. False where this
     /// one may not.
     pub fn sends(one: &Process, signal: i32) -> bool {
@@ -155,9 +150,7 @@ mod listed {
 /// The same where there is no `/proc`: no program is run to ask.
 #[cfg(any(not(target_os = "linux"), test))]
 mod asked {
-    use std::os::unix::ffi::OsStrExt;
-
-    use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System, UpdateKind};
+    use sysinfo::{Pid, ProcessRefreshKind, ProcessStatus, ProcessesToUpdate, System};
 
     use super::{Process, State};
 
@@ -189,24 +182,6 @@ mod asked {
         let all: Vec<_> = all.filter_map(|(pid, one)| of(*pid, one)).collect();
         // This process is there at least.
         (!all.is_empty()).then_some(all)
-    }
-
-    pub fn environ(pid: i32) -> Vec<u8> {
-        let Ok(pid) = u32::try_from(pid).map(Pid::from_u32) else {
-            return Vec::new();
-        };
-        let Ok(mut system) = System::new() else {
-            return Vec::new();
-        };
-        let its = ProcessRefreshKind::nothing().with_environ(UpdateKind::Always);
-        system.refresh_processes_specifics(ProcessesToUpdate::Some(&[pid]), true, its);
-        let all = system.process(pid).map(|one| one.environ());
-        let all: Vec<&[u8]> = all
-            .iter()
-            .flat_map(|one| one.iter())
-            .map(|one| one.as_bytes())
-            .collect();
-        all.join(&0)
     }
 
     /// Sends a process a signal, and none to another that was given its number before this. False
@@ -292,10 +267,6 @@ fn tells(pid: i32, signal: i32) -> bool {
 trait Machine {
     /// Every process that has not ended, or None where that is not known now.
     fn processes(&self) -> Option<Vec<Process>>;
-    /// Whether a process was started with a text in its environment, as all a worker starts is,
-    /// unless it was given another: what lost its parent is still told by it. A system that says
-    /// nothing of the environment of one leaves it to outlive the worker.
-    fn says(&self, pid: i32, text: &str) -> bool;
     /// Sends a process a signal. False where this one may not.
     fn sends(&self, one: &Process, signal: i32) -> bool;
     fn rests(&self, long: Duration);
@@ -305,20 +276,17 @@ trait Machine {
 /// The machine this runs on, by one of the ways there are to ask it.
 struct Here {
     processes: fn() -> Option<Vec<Process>>,
-    environ: fn(i32) -> Vec<u8>,
     sends: fn(&Process, i32) -> bool,
 }
 
 #[cfg(target_os = "linux")]
 const HERE: Here = Here {
     processes: listed::processes,
-    environ: listed::environ,
     sends: listed::sends,
 };
 #[cfg(any(not(target_os = "linux"), test))]
 const ASKED: Here = Here {
     processes: asked::processes,
-    environ: asked::environ,
     sends: asked::sends,
 };
 #[cfg(not(target_os = "linux"))]
@@ -327,12 +295,6 @@ const HERE: Here = ASKED;
 impl Machine for Here {
     fn processes(&self) -> Option<Vec<Process>> {
         (self.processes)()
-    }
-
-    fn says(&self, pid: i32, text: &str) -> bool {
-        let environ = (self.environ)(pid);
-        let mut all = environ.windows(text.len());
-        all.any(|one| one == text.as_bytes())
     }
 
     fn sends(&self, one: &Process, signal: i32) -> bool {
@@ -358,8 +320,7 @@ pub fn is_running(pid: i32) -> bool {
 /// How long they are waited for to stop, and for nobody new to come.
 const STOPPING: Duration = Duration::from_secs(3);
 /// How long they may take in all, the wait until those killed have ended among it: less than a
-/// runner that goes waits for its backups, and for its workers, since nobody ends what it leaves
-/// stopped.
+/// runner that goes waits for its backups, since nobody ends what it leaves stopped.
 const ENDING: Duration = Duration::from_secs(4);
 /// How many looks in a row find nobody new before nobody is taken to come any more. The first
 /// finds them all stopped and the second looked after that; one more is for a thread that the
@@ -369,12 +330,11 @@ const BETWEEN: Duration = Duration::from_millis(2);
 
 /// Kills a program that this process started and has not waited for, whichever process group it is
 /// in, and all it started that is in the group of either, and waits a while until they have ended.
-/// `token` is what the environment of a worker alone says; without one, what lost its parent
-/// before it was seen is let be.
-pub fn kills(worker: i32, token: Option<&str>) {
+/// What lost its parent before it was seen is let be.
+pub fn kills(program: i32) {
     // SAFETY: plain system calls.
     let (own, group) = unsafe { (libc::getpid(), libc::getpgid(0)) };
-    Descent::new(&HERE, (own, group), worker, token).ends();
+    Descent::new(&HERE, (own, group), program).ends();
 }
 
 /// One program that is ended, and what is known of all it started.
@@ -382,7 +342,6 @@ struct Descent<'a, M> {
     on: &'a M,
     own: i32,
     root: i32,
-    token: Option<&'a str>,
     /// The groups in which what it started is ended.
     groups: HashSet<i32>,
     /// All it started, in whichever group, by number and by when each started.
@@ -394,12 +353,11 @@ struct Descent<'a, M> {
 }
 
 impl<'a, M: Machine> Descent<'a, M> {
-    fn new(on: &'a M, (own, group): (i32, i32), root: i32, token: Option<&'a str>) -> Self {
+    fn new(on: &'a M, (own, group): (i32, i32), root: i32) -> Self {
         Self {
             on,
             own,
             root,
-            token,
             groups: HashSet::from([group]),
             its: HashMap::new(),
             stopped: HashMap::new(),
@@ -506,15 +464,6 @@ impl<'a, M: Machine> Descent<'a, M> {
         }
         let mut known: HashSet<i32> = found.iter().map(|one| one.pid).collect();
         known.insert(self.own);
-        if let Some(token) = self.token {
-            let others = all.iter().filter(|one| {
-                self.groups.contains(&one.group)
-                    && !known.contains(&one.pid)
-                    && self.on.says(one.pid, token)
-            });
-            found.extend(others);
-            known.extend(found.iter().map(|one| one.pid));
-        }
         // What one started that ended just now names it still.
         let ended = self.its.keys().filter(|pid| !now.contains_key(pid));
         let mut parents: Vec<i32> = ended.copied().collect();

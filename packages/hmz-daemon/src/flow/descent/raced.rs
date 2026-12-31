@@ -20,10 +20,6 @@ impl Machine for Unhurried<'_> {
         self.0.processes()
     }
 
-    fn says(&self, pid: i32, text: &str) -> bool {
-        self.0.says(pid, text)
-    }
-
     fn sends(&self, one: &Process, signal: i32) -> bool {
         self.0.sends(one, signal)
     }
@@ -118,7 +114,7 @@ fn is_left_by(on: &Here, kind: &str, runs: &[&str], round: u64) -> Option<String
     // SAFETY: plain system calls.
     let own = unsafe { (libc::getpid(), libc::getpgid(0)) };
     let on = Unhurried(on, Instant::now());
-    Descent::new(&on, own, root.id().cast_signed(), None).ends();
+    Descent::new(&on, own, root.id().cast_signed()).ends();
     let written = || std::fs::metadata(&said).unwrap().len();
     let (left, before) = (there(home.path()), written());
     std::thread::sleep(Duration::from_millis(100));

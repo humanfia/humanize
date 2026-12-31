@@ -663,8 +663,7 @@ async fn what_a_flow_prints_as_it_is_loaded_is_told_first() {
 }
 
 /// REQ-DAEMON-014: it is told first, once, of an epic that runs in another worker than its flow was
-/// asked in too, and of one that comes to nothing as it is loaded. That worker is no epic's where
-/// the flow was given an environment, for whose machine nothing is made ready on this one.
+/// asked in too, and of one that comes to nothing as it is loaded.
 #[tokio::test]
 async fn what_a_flow_prints_as_it_is_loaded_is_told_first_wherever_it_runs() {
     for (leaves, given) in [(false, json!({"flow_env": "local/tmp"})), (true, json!({}))] {
@@ -681,7 +680,6 @@ async fn what_a_flow_prints_as_it_is_loaded_is_told_first_wherever_it_runs() {
         assert_eq!(one.hears("printed").await["text"], "loaded");
         *lock(&house.stage.refuses) = None;
         one.starts(given).await.unwrap();
-        assert_eq!(*lock(&house.bench.here), [leaves; 3]);
         let said = one.hears("printed").await;
         assert_eq!(said["text"], "loaded");
         let started = one.hears("started").await;

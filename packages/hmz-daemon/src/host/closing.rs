@@ -24,7 +24,7 @@ async fn a_run_that_ends_after_its_worker_and_every_driver_is_waited_for() {
     let held = held("", [one.clone()]);
     let (client, _) = held.attach(None);
     held.starts(&client, "attempt-1").await;
-    let workers = Workers::default();
+    let workers = Workers::none();
     let worker = workers.hold().unwrap();
     let began = Instant::now();
     tokio::spawn(async move {
@@ -51,7 +51,7 @@ async fn a_chat_that_waits_for_a_driver_that_hangs_holds_nothing_up() {
         sleep(secs(20)).await;
         one.ends.notify_one();
     };
-    lets_go(&held.host, &Workers::default(), drivers).await;
+    lets_go(&held.host, &Workers::none(), drivers).await;
     assert_eq!(began.elapsed().as_secs(), 35);
 }
 
@@ -64,7 +64,7 @@ async fn a_run_that_never_ends_is_given_up_in_time() {
         let held = held("", [flow("attempt-1", false)]);
         let (client, _) = held.attach(None);
         held.starts(&client, "attempt-1").await;
-        let workers = Workers::default();
+        let workers = Workers::none();
         let worker = workers.hold().unwrap();
         let began = Instant::now();
         tokio::spawn(async move {

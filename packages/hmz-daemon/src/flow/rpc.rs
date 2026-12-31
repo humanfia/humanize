@@ -1,7 +1,6 @@
 //! What one line of the callback socket holds: a call as it is read, and an error as it is written.
 
 use crate::wire::blob::Blobs;
-use crate::wire::fault::code;
 use crate::wire::flow::{ErrorKind, RequestId, method};
 use crate::wire::shape::Contract;
 use crate::wire::{Fault, line};
@@ -78,13 +77,6 @@ pub fn answer(
         made.extend(blobs.fit(data, Contract::flow().error(), room, dumps));
     }
     (refusal(&id, &why), made)
-}
-
-/// What a line too long to be read is answered with, before its connection closes.
-pub fn too_long() -> Vec<u8> {
-    let why = Fault::new(code::TOO_LARGE, "A line is at most 65536 bytes.");
-    let said = json!({"jsonrpc": "2.0", "error": why.to_json()});
-    line::encode(&said, line::longest::FLOW).unwrap_or_default()
 }
 
 /// What a line asks.

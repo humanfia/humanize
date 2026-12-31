@@ -15,7 +15,7 @@ use tokio::net::{UnixListener, UnixSocket, UnixStream};
 use tokio::signal::unix::{Signal, SignalKind, signal};
 
 use crate::api::{BEGUN, DaemonApp};
-use crate::flow::{self, Workers};
+use crate::flow::Workers;
 use crate::going::Going;
 use crate::hosts;
 use crate::ingress;
@@ -75,8 +75,8 @@ pub async fn serves(kept: bool, ready: impl FnOnce(&Places)) -> anyhow::Result<u
         lock = alone(&places) => lock?,
     };
     let bound = Bound::new(&places);
-    // Those of a daemon that was killed: this is the only one there is.
-    for one in flow::sockets_left(&places.machine, flow::DAEMON) {
+    // Those of the flow workers of an earlier release that was killed: this has none.
+    for one in hosts::sockets_left(&places.machine, hosts::DAEMON) {
         let _ = fs::remove_file(one);
     }
     let own = bound.binds(&places.daemon_sock())?;
