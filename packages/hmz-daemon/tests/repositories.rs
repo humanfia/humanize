@@ -725,6 +725,95 @@ fn req_daemon_047_a_skill_over_a_connection_nothing_protects_is_refused() {
     assert!(!mark.exists());
 }
 
+/// REQ-DAEMON-047 (A skill over plain http): the skills a role type sets under the name the contract
+/// gives them, or the one they had before, are fetched as the flow is installed or refused then; what
+/// the flow's parameters call so is no skill of a role.
+#[test]
+fn req_daemon_047_skills_are_read_under_both_their_names_as_a_flow_is_installed() {
+    let home = Home::new();
+    let url = |name: &str| {
+        let at = home.skills(&format!("srv/{name}"));
+        let skill = at.file_name().unwrap().to_str().unwrap();
+        format!("file://{}#{skill}", at.display())
+    };
+    let [one, two, three, other] = ["one", "two", "three", "others/one"].map(url);
+    let whole = one.strip_suffix("#one").unwrap().to_owned();
+    let (_daemon, mut client) = home.starts();
+    // The flowverse is added with the first flow of it.
+    home.installs(&mut client, "first", &[]);
+    let mut installs = |id: &str, source: &str| {
+        put(&home.at("theirs").join(id).join("__init__.py"), source);
+        home.installs(&mut client, id, &[])
+    };
+    let head = "from typing import ClassVar\nfrom hmz.flows import Agent, FlowParams\n";
+    let all = [
+        (
+            "plain",
+            format!("class A(Agent):\n    skills = ('{one}',)\n"),
+            vec![(&one, "one")],
+        ),
+        (
+            "typed",
+            format!(
+                "class A(Agent):\n    skills: ClassVar[tuple[str, ...]] = (\n        '{one}',\n    )\n"
+            ),
+            vec![(&one, "one")],
+        ),
+        (
+            "before",
+            format!("class A(Agent):\n    _skills = ('{one}',)\n"),
+            vec![(&one, "one")],
+        ),
+        (
+            "inherited",
+            format!(
+                "class Base:\n    skills = ('{one}',)\nclass A(Base, Agent):\n    pass\n\
+                 class B(A):\n    skills = ('{two}',)\n    _skills = ('{two}',)\n\
+                 class C(Agent):\n    _skills = ('{three}',)\n"
+            ),
+            vec![(&one, "one"), (&two, "two"), (&three, "three")],
+        ),
+        (
+            "shared",
+            format!(
+                "class A(Agent):\n    skills = ('{whole}',)\n\
+                 class B(Agent):\n    skills = ('{one}', '{other}')\n"
+            ),
+            // The flow has room for one of a name: that of another repository is fetched as it runs.
+            vec![(&whole, "one"), (&one, "one")],
+        ),
+        (
+            "params",
+            "class Params(FlowParams):\n    skills: str = 'http://host.example/skills#one'\n\
+             class More(Params):\n    skills: str = 'http://host.example/skills#two'\n"
+                .to_owned(),
+            vec![],
+        ),
+    ];
+    for (id, source, urls) in all {
+        let said = installs(id, &format!("{head}{source}"));
+        let brought = urls
+            .iter()
+            .map(|(url, name)| ((*url).clone(), json!([name])));
+        let expected = Value::Object(brought.collect());
+        assert_eq!(
+            said["result"]["touched"][0]["skills"], expected,
+            "{id}: {said}"
+        );
+        let at = home.env.data.join("hmz/flowverses/theirs/installed");
+        for (url, name) in &urls {
+            let card = at.join(id).join("skills").join(name).join("SKILL.md");
+            let says = std::fs::read_to_string(card).unwrap();
+            assert_eq!(says, format!("srv/{name}"), "{id}: {url}");
+        }
+    }
+    let source = "class A(Agent):\n    skills = ('http://host.example/skills#one',)\n";
+    let said = installs("refused", &format!("{head}{source}"));
+    assert_eq!(said["error"]["code"], 400, "{said}");
+    let why = said["error"]["message"].as_str().unwrap();
+    assert!(why.contains("http is refused"), "{why}");
+}
+
 /// Every file at or under a path that says something and that others of this machine may read: they
 /// go into no directory that is not open to them.
 fn shown_to_others(at: &Path, says: &str) -> Vec<PathBuf> {
