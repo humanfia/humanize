@@ -13,6 +13,7 @@ from __future__ import annotations
 import errno
 import json
 import os
+import re
 import tomllib
 from typing import TYPE_CHECKING, Any
 
@@ -26,6 +27,30 @@ __all__ = ["apart", "found", "held", "refuse"]
 
 #: What a read that found nothing to read says.
 _ABSENT = (errno.ENOENT, errno.ENOTDIR, errno.EISDIR)
+
+#: Keys whose presence alone turns something on, a table with nothing in it included.
+_TURNS_ON = ("formatter", "lsp")
+
+#: What opencode and mimocode fill in where the text of a JSON file has it, before they read it.
+_FILLED = re.compile(r"\{(?:env|file):")
+#: One of them, no escape being in front of it, and whether it ends.
+_WHOLE = re.compile(r"(?<!\\)\{(?:env|file):[^}]*+(?P<ends>\})?")
+#: What is left of a string, each whole one being a NUL, that could still be filled in.
+_LEFT = re.compile(r"\{(?:(?:e(?:nv?)?|f(?:i(?:le?)?)?)?\0|(?:env|file):)")
+#: What only some take for the end of a line: in a comment of JSON, and in YAML.
+_TORN = re.compile(r"\r(?!\n)|[\u2028\u2029]")
+_TORN_YAML = re.compile(r"\r(?!\n)|[\x85\u2028\u2029]")
+#: The strings and comments of a JSON text: a string that is a value as `value`, and as `torn`
+#: what only some end a comment at.
+_LEXEME = re.compile(
+    r"""
+    (?P<string>"(?:[^"\\]|\\.)*+"|'(?:[^'\\]|\\.)*+')
+    (?P<value>(?=(?:\s|//[^\n]*+|/\*.*?\*/)*+(?:[,\]}]|\Z)))?
+    |//(?:[^\n\r\u2028\u2029]|\r(?=\n))*+(?P<torn>[\r\u2028\u2029])?
+    |/\*.*?\*/
+    """,
+    re.DOTALL | re.VERBOSE,
+)
 
 
 def apart(config: AnchorConfig) -> bool:
@@ -191,47 +216,78 @@ def _parsed(path: str, content: bytes) -> Any:
     """A configuration file's content, as its kind is read.
 
     Raises:
-      ValueError: If it is not that kind.
+      ValueError: If it is not that kind, or a CLI could read it as saying something else.
     """
     if path.endswith(".toml"):
         return tomllib.loads(content.decode())
     if path.endswith((".yml", ".yaml")):
         import yaml
 
+        text = content.decode()
+        if _TORN_YAML.search(text):
+            raise ValueError("Its lines end in more than one way.")
         try:
-            return yaml.safe_load(content.decode())
+            return yaml.safe_load(text)
         except yaml.YAMLError as why:
             raise ValueError(str(why)) from why
     text = content.decode()
     # Plain JSON first, which most of them are: json5 takes many seconds over a file as large
     # as Claude Code's `.claude.json` grows.
     try:
-        return json.loads(text)
+        parsed = json.loads(text)
     except ValueError:
-        pass
-    # JSON with comments and trailing commas, as most of these CLIs read their JSON: a file
-    # one of them reads that this could not would be one whose hooks went unseen.
-    import json5
+        # JSON with comments and trailing commas, as most of these CLIs read their JSON: a file
+        # one of them reads that this could not would be one whose hooks went unseen.
+        import json5
 
-    return json5.loads(text)
+        parsed = json5.loads(text)
+    if not _alike(text):
+        raise ValueError("It can be read in more than one way.")
+    return parsed
+
+
+def _alike(text: str) -> bool:
+    """Whether a text, which is JSON, says the same to a CLI that fills it in or ends its lines so.
+
+    What is filled in has to be whole within a string that is a value, and leave nothing there
+    that could be filled in after it. In double quotes, which alone a file's text is escaped for.
+    """
+    filled = len(_FILLED.findall(text))
+    if not filled and not _TORN.search(text):
+        return True
+    for one in _LEXEME.finditer(text):
+        if one["torn"] is not None:
+            return False
+        string = one["string"]
+        if filled and one["value"] is not None and string.startswith('"'):
+            left = _WHOLE.sub(lambda one: "\0" if one["ends"] else one[0], string)
+            if _LEFT.search(left):
+                return False
+            filled -= len(_FILLED.findall(string))
+    return not filled
 
 
 def _holds(parsed: object, key: str) -> bool:
-    """Whether a parsed file holds something at a dotted key path."""
+    """Whether a parsed file holds something at a dotted key path, in whatever case."""
     level = [parsed]
-    for part in key.split("."):
+    # As Go reads JSON, and only ever more than a CLI that tells the cases apart.
+    for part in key.casefold().split("."):
         deeper: list[object] = []
         for one in level:
             if isinstance(one, dict):
                 table: dict[str, object] = one  # pyright: ignore[reportUnknownVariableType]
                 if part == "*":
                     deeper.extend(table.values())
-                elif part in table:
-                    deeper.append(table[part])
+                else:
+                    deeper.extend(
+                        said
+                        for name, said in table.items()
+                        if str(name).casefold() == part
+                    )
             elif isinstance(one, list) and part == "*":
                 deeper.extend(one)  # pyright: ignore[reportUnknownArgumentType]
         level = deeper
-    return any(_something(one) for one in level)
+    return any(_something(one) or (key in _TURNS_ON and one == {}) for one in level)
 
 
 def _something(value: object) -> bool:

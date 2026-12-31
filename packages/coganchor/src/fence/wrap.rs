@@ -1119,6 +1119,8 @@ fn put_up(fence: &Fence, walled: &Fence, argv: &[OsString], seat: &Seat) -> Resu
     let forking = crate::fence::seat::forking();
     let spawned = command.spawn();
     drop(forking);
+    // The seat's streams as this process holds them for the program: it has its own.
+    drop(command);
     let status = match spawned {
         Ok(child) => {
             let pid = child.id() as libc::pid_t;

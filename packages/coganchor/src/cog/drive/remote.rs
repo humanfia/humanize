@@ -57,6 +57,9 @@ pub(crate) trait Remote {
     fn fenced(&self, backend: Option<&str>) {
         let _ = backend;
     }
+
+    /// The CLI has ended, or was given up on: nothing reads its input any more.
+    fn over(&self) {}
 }
 
 /// A command started on the target.
@@ -286,6 +289,7 @@ pub(super) fn drives(
     };
     tell(None);
     done.store(true, Ordering::SeqCst);
+    remote.over();
     drop(onward);
     let _ = ended.recv_timeout(LOOKING * 2);
     outcome
@@ -481,6 +485,12 @@ impl Remote for Watched<'_> {
                 started.reported(backend, false);
             }
             started.release();
+        }
+    }
+
+    fn over(&self) {
+        if let Some(started) = self.started {
+            started.over();
         }
     }
 }
