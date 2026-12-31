@@ -11,7 +11,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::link::{Link, Told, closed};
-use super::{Kind, PROTOCOL, carried, failure, starting};
+use super::{Kind, carried, failure, starting};
 use crate::places::Places;
 use crate::seam::Failure;
 use crate::seam::reach::{Answers, ControllerSession};
@@ -26,6 +26,8 @@ pub struct Session(Arc<Shared>);
 struct Shared {
     places: Places,
     kind: Kind,
+    /// The least it is to speak.
+    protocol: &'static str,
     state: Mutex<State>,
     connecting: tokio::sync::Mutex<()>,
 }
@@ -41,10 +43,11 @@ struct State {
 }
 
 impl Session {
-    pub fn new(places: Places, kind: Kind) -> Self {
+    pub fn new(places: Places, kind: Kind, protocol: &'static str) -> Self {
         Self(Arc::new(Shared {
             places,
             kind,
+            protocol,
             state: Mutex::default(),
             connecting: tokio::sync::Mutex::new(()),
         }))
@@ -102,14 +105,15 @@ impl Shared {
     /// Says hello, and answers whether it was answered: refused, or in no time, it fails.
     async fn greets(&self, link: &Link) -> Result<bool, Failure> {
         let client = json!({ "name": "hmz", "kind": self.kind.as_str() });
-        let hello = json!({ "protocol": PROTOCOL, "client": client });
+        let hello = json!({ "protocol": self.protocol, "client": client });
         let said = link.peer.call("session.hello", hello);
         match tokio::time::timeout(starting::PATIENCE, said).await {
             Ok(Ok(_)) => Ok(true),
             Ok(Err(CallError::Refused(fault))) if fault.code == code::PROTOCOL_MISMATCH => {
                 let data = fault.data.clone().unwrap_or_default();
                 let places = self.places.clone();
-                let mut why = failure::unreachable(starting::another(&places, &data));
+                let mut why =
+                    failure::unreachable(starting::another(&places, self.protocol, &data));
                 why.code = Some(fault.code);
                 why.fields = Box::new(data.as_object().cloned().unwrap_or_default());
                 Err(why)

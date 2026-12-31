@@ -23,6 +23,8 @@
 # machine goes through coganchor (protocol/coganchor/effects.yaml). A workspace's
 # .hmz/{envdrivers,harnessdrivers}/ is read for its manifests only; installing copies the source.
 # {flow:dependency} is what an entry of a flow's `dependencies` names by a URL.
+# {harness:argv} is the command line a harness driver asks for by process.start or process.run, and
+# {harness:env} a variable it sets there.
 version: 1
 unit: daemon
 
@@ -237,6 +239,7 @@ env:
     - TZ  # for a trace: a time written without its zone
     # dynamic env var pattern: {harness:home-var} # each harness's home variable, as its driver's profile names it
     # dynamic env var pattern: {account:variables} # the variables the ways in of each harness name, an account's `env`
+    # dynamic env var pattern: {self:variable} # this process's whole environment, which a CLI is given less what its account hushes
     # http_proxy, https_proxy, all_proxy and no_proxy as well, which this file has no form for: git and what reads the prices and the news of releases take the names in small letters too
     - GIT_SSL_CAINFO  # handed to git
     - DBUS_SESSION_BUS_ADDRESS  # where the desktop's keyring answers; for a skill a flow names too, as those two and the next seven are
@@ -277,6 +280,9 @@ env:
     - HOME  # the one found, for every process started, where it is unset
     - HUMANIZE_AICHAN_LINK
     - HMZ_PYTHON  # the caller's, kept when importing the login environment
+    # dynamic env var pattern: {account:variables} # set in a CLI from its account; every other of its kind removed
+    # dynamic env var pattern: {harness:env} # set in a CLI as its driver asks
+    - HMZ_CALLBACK  # on a program a harness driver has started without callbacks: its processes are told by it, and nothing answers there
     - HMZ_PYTHON_FOUND  # the interpreter this daemon found, handed to its runners and unset for all else
     - HMZ_FLOW_CALLBACK  # `<token>:<socket>`, handed to a flow worker
     - GIT_TERMINAL_PROMPT
@@ -317,8 +323,9 @@ subprocess:
     - "{plugin:exec}"  # the [exec].command of a format 1 env driver, harness driver or flow
     - "{plugin:setup}"  # the [exec].setup of a format 1 package, as it is installed, in the copy that is installed
     - "{env:argv}"  # in a `local` env: what a flow or a person runs there
-    - coganchor  # the controller, for every other machine and every fence
+    - coganchor  # the controller, for every program a harness driver asks for, every other machine and every fence
     - "{harness:program}"  # `--version` alone, for a bundle's manifest; its driver's host starts it for a turn
+    - "{harness:argv}"  # through the controller: the CLI of a turn, and what else a harness driver asks for
     - env  # serve reads NUL-delimited exports, and a csh/tcsh stdio carrier starts a clean shell
     - getent  # Linux: `getent passwd <name or uid>`, for a user /etc/passwd does not have
     - git

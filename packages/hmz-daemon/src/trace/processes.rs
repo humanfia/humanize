@@ -21,6 +21,8 @@ pub struct About {
     /// The seconds of processor time each thread has used, by its id. Empty where the platform
     /// does not say.
     pub threads: Vec<(i32, f64)>,
+    /// The seconds of processor time all of it has used, threads that have ended too.
+    pub cpu: f64,
     /// Whether it has ended, and is not waited for yet.
     pub ended: bool,
 }
@@ -172,6 +174,7 @@ mod linux {
                 argv,
                 began: self.booted + one.started as f64 / self.ticks,
                 threads,
+                cpu: (numbers.get(UTIME)? + numbers.get(STIME)?) as f64 / self.ticks,
                 ended: ["Z", "X"].contains(&state.as_str()),
             })
         }
@@ -259,6 +262,7 @@ mod portable {
             let pid = Pid::from_u32(one.pid as u32);
             let how = ProcessRefreshKind::nothing()
                 .without_tasks()
+                .with_cpu()
                 .with_cmd(UpdateKind::Always);
             // Anew: of one it has seen before it says the name of what that was then, though it
             // has become another program since.
@@ -276,6 +280,7 @@ mod portable {
                 argv: held.cmd().iter().map(|one| text(one)).collect(),
                 began: began(one),
                 threads: Vec::new(),
+                cpu: held.accumulated_cpu_time() as f64 / 1000.0,
                 ended: matches!(held.status(), ProcessStatus::Zombie | ProcessStatus::Dead),
             })
         }

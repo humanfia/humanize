@@ -1,0 +1,225 @@
+//! What a program is started with: the program itself, its words, its environment and what its
+//! account answers.
+//!
+//! One of a session is held to more than one of none, which is all that is started here so far:
+//! its fence, its machine and its account are to be composed beside this.
+
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use super::MARK;
+use super::homes::{Environment, Home};
+use crate::accounts::profile::{credentials, hushes, program_on};
+use crate::coganchor::turns::Taking;
+use crate::wire::Fault;
+use crate::wire::harness::{Account, ErrorKind, ProcessRunParams, ProcessStartParams, Profile};
+
+/// What of its own surroundings this process hands to nobody.
+const OURS: [&str; 3] = [MARK, "HMZ_FLOW_CALLBACK", crate::plugins::FILLED_IN];
+
+/// What `process.start` and `process.run` both ask. What else they do, `needs` and `native`, says
+/// of a program that is held to something what it is not held to.
+#[derive(Default)]
+pub(super) struct Asked {
+    pub session_id: Option<String>,
+    pub account: Option<Option<Account>>,
+    pub argv: Vec<String>,
+    pub cwd: Option<String>,
+    pub env: Environment,
+    pub unset: Vec<String>,
+    pub home: Option<String>,
+    pub answered: Vec<(String, String)>,
+    pub callbacks: Option<bool>,
+}
+
+macro_rules! asked {
+    ($($params:ident)*) => {$(
+        impl From<$params> for Asked {
+            fn from(said: $params) -> Self {
+                Self {
+                    session_id: said.session_id,
+                    account: said.account,
+                    argv: said.argv,
+                    cwd: said.cwd,
+                    env: said.env.unwrap_or_default(),
+                    unset: said.unset.unwrap_or_default(),
+                    home: said.home,
+                    answered: said.answered.unwrap_or_default(),
+                    callbacks: said.callbacks,
+                }
+            }
+        }
+    )*};
+}
+
+asked! { ProcessStartParams ProcessRunParams }
+
+fn wrong(why: impl Into<String>) -> Fault {
+    ErrorKind::InvalidParams.fault(why)
+}
+
+impl Asked {
+    /// Checks what can be told of it by itself.
+    pub fn checked(&self) -> Result<(), Fault> {
+        if self.callbacks == Some(true) {
+            return Err(wrong("A program of no session has no callbacks."));
+        }
+        let odd = |name: &String| name.is_empty() || name.contains(['=', '\0']);
+        let mut names = self.env.keys().chain(&self.unset);
+        if let Some(name) = names.find(|name| odd(name)) {
+            return Err(wrong(format!("{name:?} is no name of a variable")));
+        }
+        let texts = self.argv.iter().chain(self.env.values()).chain(&self.cwd);
+        if self.argv[0].is_empty() || texts.into_iter().any(|one| one.contains('\0')) {
+            return Err(wrong("A word or a variable of the program cannot be so."));
+        }
+        for path in self.answered.iter().flat_map(|(from, to)| [from, to]) {
+            if !Path::new(path).is_absolute() || path.contains('\0') {
+                return Err(wrong(format!("{path:?} is no absolute path")));
+            }
+        }
+        // The controller would take it for any run of characters.
+        if let Some((from, _)) = self.answered.iter().find(|(from, _)| from.contains('*')) {
+            return Err(wrong(format!("{from:?} cannot be answered")));
+        }
+        if !self.answered.is_empty() && !cfg!(target_os = "linux") {
+            let why = "What a program opens can be answered from elsewhere on Linux alone.";
+            return Err(ErrorKind::UnsupportedOperation.fault(why));
+        }
+        Ok(())
+    }
+
+    /// Composes one of no session, `profile` being that of its harness where it has an account.
+    pub fn composed(
+        self,
+        profile: Option<&Profile>,
+        home: Option<&Home>,
+        mark: &str,
+    ) -> Result<Taking, Fault> {
+        let account = self.account.flatten();
+        let known = account.as_ref().zip(profile);
+        let own = std::env::vars_os();
+        let own = own.filter_map(|(name, value)| {
+            Some((name.into_string().ok()?, value.into_string().ok()?))
+        });
+        let mut env: Environment = own.collect();
+        env.retain(|name, _| !OURS.contains(&name.as_str()));
+        if let Some((account, profile)) = known {
+            let given = account.env.clone().unwrap_or_default();
+            let hushed = hushes(profile, &given);
+            env.retain(|name, _| !hushed.contains(name));
+            env.extend(given);
+        }
+        env.extend(self.env);
+
+        let cwd = std::env::current_dir().unwrap_or_else(|_| "/".into());
+        let cwd = self.cwd.map_or_else(|| cwd.clone(), |one| cwd.join(one));
+        if !cwd.is_dir() {
+            let why = format!("{} is no directory to start a program in", cwd.display());
+            return Err(ErrorKind::HarnessUnrecoverable.fault(why));
+        }
+        let mut words = self.argv.into_iter();
+        let command = words.next().unwrap_or_default();
+        let program = found(&command, &cwd, env.get("PATH"))?;
+        let mut argv = Vec::from([text(&program)?]);
+        argv.extend(words);
+        argv.extend(
+            account
+                .as_ref()
+                .and_then(|one| one.args.clone())
+                .into_iter()
+                .flatten(),
+        );
+
+        let home = home.map(|home| {
+            let (home, before) = home.built(&mut env, &self.unset);
+            (home, before)
+        });
+        let (home, before) = home.unzip();
+        if let Some(before) = before.filter(|one| !one.is_empty()) {
+            if argv[0].contains('=') {
+                let why = format!("{} cannot be started without its home.", argv[0]);
+                return Err(ErrorKind::HarnessUnrecoverable.fault(why));
+            }
+            let env = text(&found("env", &cwd, None)?)?;
+            argv.splice(0..0, std::iter::once(env).chain(before));
+        }
+        for name in &self.unset {
+            // Where the home is moved, the controller is to know from where.
+            let says_home = home.as_ref().is_some_and(|one| one["variable"] == **name);
+            if !says_home {
+                env.remove(name);
+            }
+        }
+        env.insert(MARK.to_owned(), mark.to_owned());
+
+        let map = match known {
+            Some((account, profile)) => mapped(account, profile)?,
+            None => Vec::new(),
+        };
+        let mut cred = json!({});
+        if !map.is_empty() {
+            cred["map"] = json!(map);
+        }
+        if !self.answered.is_empty() {
+            cred["keep"] = json!(self.answered);
+        }
+        Ok(Taking {
+            argv,
+            cwd: Some(text(&cwd)?),
+            env: Some(env),
+            cred: Some(cred).filter(|one| *one != json!({})),
+            home,
+            whole: true,
+            ..Taking::default()
+        })
+    }
+}
+
+fn text(path: &Path) -> Result<String, Fault> {
+    let said = path.to_str().map(str::to_owned);
+    said.ok_or_else(|| {
+        let why = format!("{} cannot be said to the controller", path.display());
+        ErrorKind::HarnessUnrecoverable.fault(why)
+    })
+}
+
+/// The program of a command, as one started in `cwd` with that PATH finds it.
+fn found(command: &str, cwd: &Path, path: Option<&String>) -> Result<PathBuf, Fault> {
+    let at = match command.contains('/') {
+        true => cwd.join(command).to_string_lossy().into_owned(),
+        false => command.to_owned(),
+    };
+    let path = path.map_or("", String::as_str);
+    program_on(&at, OsStr::new(path)).ok_or_else(|| {
+        let why = format!("{command} is not installed on this machine.");
+        ErrorKind::HarnessNotInstalled.fault(why)
+    })
+}
+
+/// The paths of the user's credentials, each with the account's own that answers it.
+fn mapped(account: &Account, profile: &Profile) -> Result<Vec<Value>, Fault> {
+    let Some(directory) = account.directory.as_ref().map(Path::new) else {
+        return Ok(Vec::new());
+    };
+    let mut held = Vec::new();
+    for (real, kept) in credentials(profile) {
+        let instead = directory.join(kept);
+        if !cfg!(target_os = "linux") {
+            if instead.exists() {
+                let why = format!("The sign-in of {} is served on Linux alone.", account.name);
+                return Err(ErrorKind::UnsupportedOperation.fault(why));
+            }
+            continue;
+        }
+        let instead = text(&instead)?;
+        // A program that settles a path before it opens it names it without the links in it.
+        let settled = real.canonicalize().ok().filter(|one| *one != real);
+        for real in [Some(real), settled].into_iter().flatten() {
+            held.push(json!([text(&real)?, instead]));
+        }
+    }
+    Ok(held)
+}

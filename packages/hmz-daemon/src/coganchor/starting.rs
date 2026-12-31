@@ -152,7 +152,7 @@ fn last(log: &Path, since: u64) -> Option<String> {
 
 /// What a controller of another Humanize is refused with, saying what to do about it. Its
 /// process is named only where its record is of the protocol it spoke: never another's.
-pub(super) fn another(places: &Places, refused: &Value) -> String {
+pub(super) fn another(places: &Places, ours: &str, refused: &Value) -> String {
     let theirs = refused.get("protocol").and_then(Value::as_str);
     let said = fs::read(record(places)).ok();
     let record: Value = said
@@ -174,7 +174,6 @@ pub(super) fn another(places: &Places, refused: &Value) -> String {
     };
     format!(
         "This machine's coganchor controller{who} speaks {speaks}, which this Humanize, speaking \
-         {}, cannot use: another Humanize started it. {then}",
-        super::PROTOCOL
+         {ours}, cannot use: another Humanize started it. {then}"
     )
 }

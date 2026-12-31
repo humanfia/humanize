@@ -45,6 +45,9 @@ pub enum Does {
     Echoes,
     /// The same, but that it sees every signal through, except `SIGKILL`.
     Outlives,
+    /// Writes each of these to the stream it is of, 1 or 2, one after the other and only while it
+    /// is not held, and exits. A signal ends it amid them.
+    Writes(Vec<(u8, Vec<u8>)>, i32),
     /// Cannot be started, by this `errno`.
     Fails(i32),
 }

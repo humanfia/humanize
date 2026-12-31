@@ -11,7 +11,6 @@ use serde_json::json;
 use super::telling::{Answer, DESCRIBING, Telling};
 use super::{Drivers, Stamp, unanswered};
 use crate::catalog::manifest::FILE;
-use crate::harness::Driving;
 use crate::plugins::DiscoveredPlugin;
 use crate::plugins::driven::agrees;
 use crate::seam::Failure;
@@ -118,8 +117,7 @@ impl Drivers {
     /// Asks a driver what it is in a process of its own, one of those loaded at once.
     async fn asks_apart(&self, plugin: &DiscoveredPlugin) -> Result<DriverInfo, Failure> {
         let turn = self.0.loading.acquire().await.expect("never closed");
-        let follows = |process| self.0.follows(process);
-        let process = Driving::start(plugin, &self.0.owner, follows).await?;
+        let process = self.0.starts(plugin).await?;
         let nothing = json!({});
         let asked = async {
             let mut asked = process.ask(method::DRIVER_INFO, &nothing).await?;
