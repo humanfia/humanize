@@ -27,7 +27,7 @@ from hmz.envdrivers import (
     ResourceUnmet,
     sharing,
 )
-from hmz.envdrivers.builtin.apple_container import (
+from hmz.envdrivers.builtin.apple_container.apple_container_driver import (
     IMAGE,
     TRACING,
     AppleContainerDriver,

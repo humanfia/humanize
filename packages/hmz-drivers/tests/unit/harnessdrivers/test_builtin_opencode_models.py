@@ -9,9 +9,12 @@ from typing import TYPE_CHECKING
 import pytest
 
 from hmz.harnessdrivers.builtin.mimo import mimo_driver
-from hmz.harnessdrivers.builtin.mimo.mimo_profile import PROFILE as MIMO
+from hmz.harnessdrivers.builtin.mimo.mimo_driver.mimo_profile import PROFILE as MIMO
 from hmz.harnessdrivers.builtin.opencode.opencode_driver import read_models
-from hmz.harnessdrivers.builtin.opencode.opencode_profile import PROFILE, VARIANTS
+from hmz.harnessdrivers.builtin.opencode.opencode_driver.opencode_profile import (
+    PROFILE,
+    VARIANTS,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable

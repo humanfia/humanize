@@ -18,7 +18,7 @@ import litellm
 import pytest
 
 from hmz.coganchor.agents import Failed
-from hmz.harnessdrivers.builtin.litellm.litellm_agent import (
+from hmz.harnessdrivers.builtin.litellm.litellm_driver.litellm_agent import (
     LiteLLMAgent,
     LiteLLMAgentConfig,
 )
@@ -340,7 +340,10 @@ def handle(self, request):
 httpx.HTTPTransport.handle_request = handle
 
 from pydantic import BaseModel
-from hmz.harnessdrivers.builtin.litellm.litellm_agent import LiteLLMAgent, LiteLLMAgentConfig
+from hmz.harnessdrivers.builtin.litellm.litellm_driver.litellm_agent import (
+    LiteLLMAgent,
+    LiteLLMAgentConfig,
+)
 
 class Shape(BaseModel):
     value: str

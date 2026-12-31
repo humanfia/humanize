@@ -22,11 +22,11 @@ from hmz.harnessdrivers import (
     CanTally,
     HarnessDriver,
 )
-from hmz.harnessdrivers.builtin.kimi.kimi_agent import (
+from hmz.harnessdrivers.builtin.kimi.kimi_driver import PROFILE, KimiDriver
+from hmz.harnessdrivers.builtin.kimi.kimi_driver.kimi_agent import (
     KimiCodeCLIAgent,
     KimiCodeCLIAgentConfig,
 )
-from hmz.harnessdrivers.builtin.kimi.kimi_driver import PROFILE, KimiDriver
 from tests.support import standing
 
 from ..support import client

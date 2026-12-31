@@ -91,7 +91,7 @@ other modules through it, so that none is taken for another.
 hmz's own drivers are modules of hmz: their `object` is written whole from hmz's root,
 `hmz.harnessdrivers.builtin.<pkg>.<pkg>_driver:<Name>Driver`, `<pkg>` being the id with its `-`
 written `_`: Claude Code's is `hmz.harnessdrivers.builtin.claude.claude_driver:ClaudeDriver`,
-in `claude_driver.py` beside the `hmz.toml` and an `__init__.py`.
+in the package `claude_driver/` beside the `hmz.toml`.
 
 ## The interface
 
@@ -491,7 +491,9 @@ in place. Neither command runs while an epic is going.
 
 hmz's own drivers live in
 [`packages/hmz-drivers/src/hmz/harnessdrivers/builtin/`](https://github.com/humanfia/humanize/tree/main/packages/hmz-drivers/src/hmz/harnessdrivers/builtin),
-one directory per harness. `acp` is the protocol itself, the harness every CLI added by hand
+one directory per harness, each the `hmz.toml` and one package a driver of yours is too. What
+several of them share is in `hmz.harnessdrivers._shared`, which is hmz's own and may change in
+any release: copy what you want of it. `acp` is the protocol itself, the harness every CLI added by hand
 is driven as: its agent is the engine's `AcpAgent`, whose pieces (`ACP_*`, `acp_bridged`) are
 what a driver of a CLI speaking the protocol under its own name builds on, as Grok Build's
 (`grok/`) does. One needing Python packages, as `dsh`, `kimi` and `litellm` do, names them in

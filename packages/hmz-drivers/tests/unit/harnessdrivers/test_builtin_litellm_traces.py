@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from hmz.harnessdrivers.builtin.litellm import litellm_traces as litellm
+from hmz.harnessdrivers.builtin.litellm.litellm_driver import litellm_traces as litellm
 
 from .logs import ALL, jsonl
 

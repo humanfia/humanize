@@ -9,14 +9,14 @@ import pytest
 
 from hmz.coganchor.agents import Failed
 from hmz.coganchor.agents.skills import Loaded, skills
-from hmz.harnessdrivers.builtin.dsh.agent import DshAgent, DshAgentConfig
+from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import DshAgent, DshAgentConfig
 from tests.support.doubles_agents import Endpoint, serving
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-    from hmz.harnessdrivers.builtin.dsh.agent import DshSession
+    from hmz.harnessdrivers.builtin.dsh.dsh_driver.agent import DshSession
 
 
 @pytest.fixture

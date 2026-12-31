@@ -12,8 +12,8 @@ import pytest
 
 from hmz.coganchor import controller, fence
 from hmz.coganchor.agents import driver
-from hmz.harnessdrivers.builtin.opencode import opencode_agent
-from hmz.harnessdrivers.builtin.opencode.opencode_agent import (
+from hmz.harnessdrivers._shared.opencode import opencode_agent
+from hmz.harnessdrivers._shared.opencode.opencode_agent import (
     OpencodeAgent,
     OpencodeAgentConfig,
     OpencodeSession,

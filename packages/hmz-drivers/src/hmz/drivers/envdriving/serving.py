@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 from hmz.drivers import manifest
 from hmz.drivers._internal.wire import METHOD_NOT_FOUND, Fault
 from hmz.envdrivers import EnvUnavailable
-from hmz.envdrivers._owner import owned_by
+from hmz.envdrivers._shared.owner import owned_by
 
 from . import finding
 from .answering import Progress, checked, informed, opened

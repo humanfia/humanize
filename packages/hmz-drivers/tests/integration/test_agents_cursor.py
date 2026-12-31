@@ -24,7 +24,10 @@ from hmz.coganchor.agents import (
 )
 from hmz.coganchor.fence import Fence
 from hmz.drivers._internal.model.accounts import Model
-from hmz.harnessdrivers.builtin.cursor_agent.agent import CursorAgent, CursorAgentConfig
+from hmz.harnessdrivers.builtin.cursor_agent.cursor_agent_driver.agent import (
+    CursorAgent,
+    CursorAgentConfig,
+)
 from tests.support.doubles_agents import MCP, Standins, kinds, standins
 from tests.support.homes import setting
 

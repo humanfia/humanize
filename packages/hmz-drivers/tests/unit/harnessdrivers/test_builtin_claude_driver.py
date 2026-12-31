@@ -22,11 +22,11 @@ from hmz.harnessdrivers import (
     HarnessDriver,
     engine,
 )
-from hmz.harnessdrivers.builtin.claude.claude_agent import (
+from hmz.harnessdrivers.builtin.claude.claude_driver import ClaudeDriver
+from hmz.harnessdrivers.builtin.claude.claude_driver.claude_agent import (
     ClaudeCodeAgent,
     ClaudeCodeAgentConfig,
 )
-from hmz.harnessdrivers.builtin.claude.claude_driver import ClaudeDriver
 
 #: A config to hand what changes one, as a flow's session hands its own.
 CONFIG = ClaudeCodeAgentConfig(model="claude-x", effort="")
