@@ -296,12 +296,13 @@ def test_hmz_with_only_the_client_says_what_each_missing_part_is() -> None:
     for line in (
         "",
         "tui --help",
-        "web --help",
         "ctl --help",
         "ctl run --help",
         "service --help",
     ):
         assert said[line] == [0, "", []]
+    # That of `hmz web` is `hmz-web`'s own, which is looked for to say it.
+    assert said["web --help"] == [0, "", ["hmz.web"]]
     # Each optional Python extra asks for its own part alone, exits 4, and says what to install.
     for line, prefix, pkg, extra, asked in (
         ("tui", "hmz tui", "hmz-tui", "tui", "hmz.tui"),

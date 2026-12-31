@@ -207,7 +207,7 @@ def test_what_every_view_shares_is_said_in_the_pages_language(
             shut = stranger.new_page()
             shut.goto(site.address.split("?")[0])
             expect(shut.locator("#page .empty strong")).to_have_text(out)
-            expect(shut.locator("#page .empty code")).to_have_text("hmz web")
+            expect(shut.locator("#page .empty code")).to_have_text("hmz-web")
         finally:
             stranger.close()
 
