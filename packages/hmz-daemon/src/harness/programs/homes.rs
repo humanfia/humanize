@@ -1,6 +1,7 @@
 //! A home of a CLI's own, which stands in for the user's while a program of it runs: what a
 //! driver asked of it, and what that comes to for the controller, which builds it.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::Read;
@@ -17,6 +18,7 @@ use super::program::Program;
 use crate::accounts::profile::{credentials, directory};
 use crate::coganchor::homes::Home as Kept;
 use crate::harness::composing::Place;
+use crate::harness::composing::grants::straight as unlinked;
 use crate::harness::composing::paths::{entries, made, opened, real};
 use crate::harness::composing::session::{level, reads, reads_opened};
 use crate::session::lock;
@@ -325,6 +327,11 @@ pub(super) fn read(
     profile: &Profile,
 ) -> Result<BTreeMap<String, Option<String>>, Fault> {
     let account = asked.account.as_ref().and_then(Option::as_ref);
+    if let Some(account) = account {
+        unlinked(account, profile, None)?;
+    }
+    let theirs = account.and_then(|one| one.directory.as_ref());
+    let theirs = theirs.map(|one| (Path::new(one), real(Path::new(one))));
     let given = account
         .and_then(|one| one.env.as_ref())
         .into_iter()
@@ -350,7 +357,24 @@ pub(super) fn read(
             _ => real.join(name),
         };
         let at = answered(at, profile, account);
-        let held = text(&at, left, &|_, _| true)?;
+        // One of the account's is read where it is, and through no link that was left in it.
+        let within = theirs.as_ref().and_then(|(named, is)| {
+            let rest = at.strip_prefix(named).ok()?;
+            Some(is.join(rest))
+        });
+        let is_led = Cell::new(false);
+        let may = |_: &File, leads: &Path| {
+            is_led.set(within.as_ref().is_some_and(|within| within != leads));
+            !is_led.get()
+        };
+        let held = text(&at, left, &may)?;
+        if is_led.get() {
+            let why = format!(
+                "cannot read the selected sign-in: {} is or is in a link",
+                at.display()
+            );
+            return Err(ErrorKind::HarnessSandboxed.fault(why));
+        }
         left -= held.as_ref().map_or(0, |held| held.len() as u64);
         files.insert(name.clone(), held);
     }

@@ -671,6 +671,63 @@ async fn req_hrndrv_053_a_home_is_built_of_what_was_said_of_it() {
     assert_eq!(refused.unwrap_err(), "NotFound");
 }
 
+/// REQ-HRNDRV-056, REQ-DAEMON-102: for a home of no session, the sign-in of the account it was
+/// asked for is read, and nothing that a link in the place of that, or in it, leads to.
+#[tokio::test]
+async fn req_hrndrv_056_a_home_of_no_session_shows_no_sign_in_of_another() {
+    let at = tempfile::tempdir().unwrap();
+    let root = at.path().canonicalize().unwrap();
+    let also = json!({"creds": ["auth.json", "credentials"]});
+    let pair = Pair::of(also, Some(true), Takes::AtOnce, echoes);
+    let made = |name: &str| {
+        let home = root.join(name).join("home");
+        std::fs::create_dir_all(home.join("credentials")).unwrap();
+        for one in ["auth.json", "credentials/a.json"] {
+            std::fs::write(home.join(one), name).unwrap();
+        }
+        home
+    };
+    made("personal");
+    let reads = async |name: &str| {
+        let asked = json!({
+            "account": {"name": name, "cli": "acme", "directory": root.join(name)},
+            "reads": ["auth.json", "credentials/a.json", "credentials/none.json"],
+        });
+        pair.asks("home.open", asked).await
+    };
+    let files = json!({
+        "auth.json": "work", "credentials/a.json": "work", "credentials/none.json": null,
+    });
+    made("work");
+    assert_eq!(reads("work").await.unwrap()["files"], files);
+    for (name, linked, to) in [
+        ("file", "auth.json", "../../personal/home/auth.json"),
+        (
+            "directory",
+            "credentials",
+            "../../personal/home/credentials",
+        ),
+        (
+            "within",
+            "credentials/a.json",
+            "../../../personal/home/credentials/a.json",
+        ),
+        ("all", "", "../personal/home"),
+    ] {
+        let home = made(name);
+        let place = match linked {
+            "" => home.clone(),
+            linked => home.join(linked),
+        };
+        match place.is_dir() {
+            true => std::fs::remove_dir_all(&place).unwrap(),
+            false => std::fs::remove_file(&place).unwrap(),
+        }
+        std::os::unix::fs::symlink(to, &place).unwrap();
+        assert_eq!(reads(name).await.unwrap_err(), "HarnessSandboxed", "{name}");
+    }
+}
+
 /// A home is used by a program whose start was given up until that is over, for it is started all
 /// the same: until then it is no other's.
 #[tokio::test]
