@@ -1,12 +1,17 @@
 //! Which `hmz-daemon` `hmz-connector stdio` starts where none runs, and what it says where that
 //! fails. Derived from `protocol/connector/`.
 
+mod common;
+
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+use common::{put_executable, write_executable};
 use tempfile::TempDir;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -20,10 +25,7 @@ impl Machine {
         let connector = at.path().join("own/hmz-connector");
         fs::create_dir(at.path().join("own")).unwrap();
         fs::create_dir(at.path().join("path")).unwrap();
-        let built = env!("CARGO_BIN_EXE_hmz-connector");
-        if fs::hard_link(built, &connector).is_err() {
-            fs::copy(built, &connector).unwrap();
-        }
+        put_executable(env!("CARGO_BIN_EXE_hmz-connector"), &connector);
         Self(at)
     }
 
@@ -48,8 +50,7 @@ impl Machine {
             at.display(),
             self.at("started").display(),
         );
-        fs::write(&at, script).unwrap();
-        fs::set_permissions(&at, fs::Permissions::from_mode(0o755)).unwrap();
+        write_executable(&at, &script);
         at
     }
 
@@ -91,6 +92,49 @@ impl Machine {
         self.refused(self.command());
         self.started().split('|').next().unwrap().into()
     }
+}
+
+/// Says that it is over once it is dropped.
+struct Ends<'a>(&'a AtomicBool);
+
+impl Drop for Ends<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+/// A program these tests write runs at once, whatever else is started meanwhile. Each child here
+/// takes a while to become its program, and until then has every file this process had open: one
+/// open for writing cannot be run.
+#[test]
+fn a_program_just_written_is_not_busy() {
+    let at = TempDir::new().unwrap();
+    let over = AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while !over.load(Ordering::Relaxed) {
+                    let mut other = Command::new("/bin/sh");
+                    // SAFETY: a plain system call, which may be made between a fork and an exec.
+                    unsafe {
+                        other.pre_exec(|| {
+                            std::thread::sleep(Duration::from_millis(5));
+                            Ok(())
+                        });
+                    }
+                    let _ = other.args(["-c", ":"]).status();
+                }
+            });
+        }
+        // Ends the others however this goes, which the scope waits for.
+        let _ends = Ends(&over);
+        let failed = (0..300).find_map(|one| {
+            let program = at.path().join(one.to_string());
+            write_executable(&program, "#!/bin/sh\nexit 0\n");
+            Command::new(program).status().err()
+        });
+        assert!(failed.is_none(), "{failed:?}");
+    });
 }
 
 /// REQ-CON-009 (One beside it, One in the programs directory, One of another version on PATH).
@@ -218,7 +262,7 @@ fn req_con_002_a_daemon_that_does_not_come_up_says_why() {
         "{why}"
     );
 
-    fs::write(own.join("hmz-daemon"), "#!/none/such\n").unwrap();
+    write_executable(&own.join("hmz-daemon"), "#!/none/such\n");
     let why = machine.refused(machine.command());
     assert!(
         why.starts_with(&format!("{begins}starting it with ")),
