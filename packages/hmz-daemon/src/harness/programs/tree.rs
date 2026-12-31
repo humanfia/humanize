@@ -183,6 +183,58 @@ fn marks(_: i32, _: &str) -> Option<bool> {
 mod tests {
     use super::*;
 
+    /// A Mac tells the environment of a program that did not come with it: an orphan in a session of
+    /// its own, whose only tie to its program is its mark, is found by that and ended. It is this
+    /// very executable, run again.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mac_finds_an_orphan_by_its_mark() {
+        use std::os::unix::process::CommandExt;
+        use std::time::{Duration, Instant};
+
+        const WAITS: &str = "HMZ_TEST_WAITS_AS_AN_ORPHAN";
+        if std::env::var_os(WAITS).is_some() {
+            std::thread::sleep(Duration::from_secs(60));
+            return;
+        }
+        let path = concat!(module_path!(), "::a_mac_finds_an_orphan_by_its_mark");
+        let (mark, other) = (super::super::name(), super::super::name());
+        let mut starts = std::process::Command::new("/bin/sh");
+        starts
+            .args(["-c", "\"$@\" </dev/null >/dev/null 2>&1 & echo $!", "sh"])
+            .arg(std::env::current_exe().unwrap())
+            .args(["--exact", path.split_once("::").unwrap().1])
+            .env(WAITS, "1")
+            .env(super::super::MARK, format!("{mark}:/dev/null"));
+        // SAFETY: one system call between fork and exec.
+        unsafe {
+            starts.pre_exec(|| match libc::setsid() {
+                -1 => Err(std::io::Error::last_os_error()),
+                _ => Ok(()),
+            });
+        }
+        let said = starts.output().unwrap().stdout;
+        let pid: i32 = String::from_utf8(said).unwrap().trim().parse().unwrap();
+        let within = |what: &str, done: &mut dyn FnMut() -> bool| {
+            let since = Instant::now();
+            while !done() {
+                assert!(since.elapsed() < Duration::from_secs(20), "{what}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+        // Until then it is the shell yet, which comes with the system.
+        within("it shows its mark", &mut || marks(pid, &mark) == Some(true));
+        assert_eq!(marks(pid, &other), Some(false));
+        // Of a program that has gone: its pid is no process's, as 0 is on a Mac.
+        let mut finds = Tree::new(i32::MAX, &mark);
+        let found: Vec<i32> = finds.looks().iter().map(|one| one.0.pid).collect();
+        assert_eq!(found, [pid]);
+        assert!(Tree::new(i32::MAX, &other).looks().is_empty());
+        assert_eq!(swept(&other), 0);
+        assert_eq!(swept(&mark), 1);
+        within("it ends", &mut || finds.looks().is_empty());
+    }
+
     #[test]
     fn what_a_mac_says_of_a_process_holds_its_environment() {
         let said = |count: i32, rest: &[u8]| [&count.to_ne_bytes()[..], rest].concat();

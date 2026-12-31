@@ -30,7 +30,7 @@ use super::process::{READING, dumps, read};
 use crate::coganchor::failure::{errno, is_gone};
 use crate::coganchor::homes::Home as Kept;
 use crate::coganchor::running::Running;
-use crate::coganchor::turns::Turn;
+use crate::coganchor::turns::{Taking, Turn};
 use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::reach::{Controller, ControllerSession};
@@ -108,6 +108,14 @@ impl Tasks {
     async fn end(&self) {
         let _ = self.0.subscribe().wait_for(|count| *count == 0).await;
     }
+}
+
+/// A program that is all but started.
+struct Composed {
+    id: String,
+    mark: String,
+    taking: Taking,
+    home: Option<Use>,
 }
 
 /// A program just started, which is ended where nobody takes it.
@@ -462,29 +470,57 @@ impl Programs {
             None => None,
         };
         let me = self.me.upgrade().ok_or_else(Fault::cancelled)?;
-        let (to, begun) = oneshot::channel();
-        // To its end, whether or not whoever asked still waits: until then its home is in use.
+        let (mut to, begun) = oneshot::channel();
         self.tasks.runs(async move {
-            let _ = to.send(me.begun(asked, profile, home).await);
+            // Nothing is started yet: one that is given up by now never is.
+            let composed = tokio::select! {
+                composed = me.composed(asked, profile, home) => composed,
+                () = to.closed() => return,
+            };
+            let begun = match composed {
+                Ok(_) if to.is_closed() || lock(&me.state).ended => Err(Fault::cancelled()),
+                // To its end, whether or not whoever asked still waits: until then its home is
+                // in use.
+                Ok(composed) => me.begun(composed).await,
+                Err(why) => Err(why),
+            };
+            let _ = to.send(begun);
         });
         let failed = |_| Err(ErrorKind::InternalError.fault("Starting the program failed."));
         begun.await.unwrap_or_else(failed)
     }
 
-    async fn begun(
+    /// What a program is started with, and the controller opened for it.
+    async fn composed(
         &self,
         asked: Asked,
         profile: Option<Arc<Profile>>,
         home: Option<Use>,
-    ) -> Result<Begun, Fault> {
+    ) -> Result<Composed, Fault> {
         let id = name();
         let mark = format!("{}{id}:/dev/null", self.mark);
         let marked = mark.clone();
-        let (taking, mut home) = blocks(move || {
+        let (taking, home) = blocks(move || {
             let taking = asked.composed(profile.as_deref(), home.as_ref().map(Use::home), &marked);
             Ok((taking?, home))
         })
         .await?;
+        self.session().await?;
+        Ok(Composed {
+            id,
+            mark,
+            taking,
+            home,
+        })
+    }
+
+    async fn begun(&self, composed: Composed) -> Result<Begun, Fault> {
+        let Composed {
+            id,
+            mark,
+            taking,
+            mut home,
+        } = composed;
         let session = self.session().await?;
         if let Some(home) = &mut home {
             home.is_made(true);
