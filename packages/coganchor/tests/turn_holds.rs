@@ -403,11 +403,8 @@ fn req_coganchor_012_a_flow_worker_runs_here_with_the_environment_it_is_given() 
         .collect();
     names.retain(|name| !["_", "PWD", "SHLVL", "OLDPWD"].contains(name));
     names.sort_unstable();
-    assert_eq!(
-        names,
-        ["HMZ_FLOW_CALLBACK", "HOME", "PATH", "TMPDIR"],
-        "{said}"
-    );
+    // Names alone, never values, in what a failure says.
+    assert_eq!(names, ["HMZ_FLOW_CALLBACK", "HOME", "PATH", "TMPDIR"]);
 }
 
 /// REQ-COGANCHOR-029, REQ-COGANCHOR-030: a stopped flow's worker and what it started in its
