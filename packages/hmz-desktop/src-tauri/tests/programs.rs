@@ -564,6 +564,10 @@ fn req_desktop_003_a_daemon_in_wsl_of_another_release_goes_on() {
     program(&of, "");
     fs::remove_file(&of).unwrap();
     fs::copy(std::env::current_exe().unwrap(), &of).unwrap();
+    // The older of the two: that its daemon runs is all that keeps it.
+    let then = SystemTime::now() - Duration::from_secs(86400);
+    let older = fs::File::open(of.parent().unwrap()).unwrap();
+    older.set_modified(then).unwrap();
     let mut daemon = Command::new(&of)
         .args(["--exact", "--ignored", "a_daemon"])
         .stdout(std::process::Stdio::null())
