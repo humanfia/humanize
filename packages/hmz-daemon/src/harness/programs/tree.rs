@@ -373,18 +373,21 @@ mod tests {
         use std::time::{Duration, Instant};
 
         const WAITS: &str = "WAITS_AS_AN_ORPHAN";
-        if std::env::var_os(WAITS).is_some() {
+        if let Some(runs) = std::env::var_os(WAITS) {
+            std::fs::write(runs, "").unwrap();
             std::thread::sleep(Duration::from_secs(60));
             return;
         }
         let path = concat!(module_path!(), "::a_mac_finds_an_orphan_by_its_mark");
         let (mark, other) = (super::super::name(), super::super::name());
+        let held = tempfile::tempdir().unwrap();
+        let runs = held.path().join("runs");
         let mut starts = std::process::Command::new("/bin/sh");
         starts
             .args(["-c", "\"$@\" </dev/null >/dev/null 2>&1 & echo $!", "sh"])
             .arg(std::env::current_exe().unwrap())
             .args(["--exact", path.split_once("::").unwrap().1])
-            .env(WAITS, "1")
+            .env(WAITS, &runs)
             .env(super::super::MARK, format!("{mark}:/dev/null"));
         // SAFETY: one system call between fork and exec.
         unsafe {
@@ -402,8 +405,10 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(20));
             }
         };
-        // Until then it is the shell yet, which comes with the system.
-        within("it shows its mark", &mut || marks(pid, &mark) == Some(true));
+        // It says so itself: until then it is the shell yet, whose mark a Mac may show as well, and
+        // which shows none as it becomes the other.
+        within("it runs", &mut || runs.exists());
+        assert_eq!(marks(pid, &mark), Some(true));
         assert_eq!(marks(pid, &other), Some(false));
         // Of a program that has gone: its pid is no process's, as 0 is on a Mac.
         let mut finds = Tree::new(i32::MAX, &mark);
