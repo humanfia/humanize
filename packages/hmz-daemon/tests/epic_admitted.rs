@@ -479,7 +479,7 @@ fn a_start_whose_flow_worker_is_killed_asks_another_until_it_runs() {
     cuts(Ends::Worker, &STEPS);
 }
 
-/// REQ-DAEMON-014: a worker that goes before it said all a flow declares has the start refused.
+/// A worker that goes before it said all a flow declares has the start refused.
 #[test]
 fn a_start_whose_flow_worker_is_killed_as_it_answers_is_refused() {
     cuts(Ends::Worker, &[Step::Answering]);

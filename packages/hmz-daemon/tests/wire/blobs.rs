@@ -206,7 +206,7 @@ fn a_blob_holds_what_the_contract_says_stands_there() {
     assert_eq!(kind(refused), "InvalidParams");
 }
 
-/// REQ-FLOW-018, INV-FLOW-009: the hash of a blob is made once, not again for every piece read.
+/// The hash of a blob is made once, not again for every piece read.
 #[test]
 fn a_large_blob_is_read_in_many_pieces() {
     let blobs = Blobs::new(1 << 30);
@@ -229,7 +229,6 @@ fn a_large_blob_is_read_in_many_pieces() {
     assert!(read == data);
 }
 
-/// INV-FLOW-009.
 #[test]
 fn a_blob_that_is_not_its_hash_is_refused_each_time() {
     let blobs = Blobs::new(100);
@@ -243,7 +242,7 @@ fn a_blob_that_is_not_its_hash_is_refused_each_time() {
     }
 }
 
-/// REQ-FLOW-018: what the blobs a message names come to is held to what may be kept, each counted
+/// What the blobs a message names come to is held to what may be kept, each counted
 /// as often as it is named.
 #[test]
 fn a_message_unpacks_to_no_more_than_may_be_kept() {
@@ -272,7 +271,7 @@ fn a_message_unpacks_to_no_more_than_may_be_kept() {
     assert_eq!(said["params"]["all"][0], json!("z".repeat(5000)));
 }
 
-/// REQ-FLOW-018: blobs of no bytes take room too.
+/// Blobs of no bytes take room too.
 #[test]
 fn only_so_many_blobs_are_kept_at_once() {
     let blobs = Blobs::new(1000);
@@ -288,7 +287,7 @@ fn only_so_many_blobs_are_kept_at_once() {
     assert_eq!(kind(blobs.create(0, "")), "TooLarge");
 }
 
-/// REQ-FLOW-018: what closes gives back the room it took, and no more.
+/// What closes gives back the room it took, and no more.
 #[test]
 fn a_closed_blob_gives_its_room_back() {
     let blobs = Blobs::new(1000);
@@ -303,7 +302,7 @@ fn a_closed_blob_gives_its_room_back() {
     blobs.create(1000, "").unwrap();
 }
 
-/// REQ-FLOW-018: there is no room for more of this side's own while the other has yet to let go of
+/// There is no room for more of this side's own while the other has yet to let go of
 /// as much as may be kept, however few these are, and what the other makes counts to its own.
 #[test]
 fn there_is_no_room_while_too_much_is_unread() {
@@ -337,7 +336,7 @@ fn there_is_no_room_while_too_much_is_unread() {
     assert_eq!(kind(blobs.has_room()), "TooLarge");
 }
 
-/// REQ-FLOW-018: room is waited for while the other side goes on reading, and no longer.
+/// Room is waited for while the other side goes on reading, and no longer.
 #[tokio::test(start_paused = true)]
 async fn room_is_waited_for_while_anything_is_read() {
     use std::time::Duration;
@@ -386,7 +385,7 @@ async fn room_is_waited_for_while_anything_is_read() {
     assert_eq!(began.elapsed().as_secs(), 5);
 }
 
-/// REQ-FLOW-018: what holds text, or whatever a flow likes, may be long, and nothing else.
+/// What holds text, or whatever a flow likes, may be long, and nothing else.
 #[test]
 fn what_is_never_long_is_told_by_the_contract() {
     let flow = Contract::flow();

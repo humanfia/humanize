@@ -36,7 +36,7 @@ def _json(capsys: pytest.CaptureFixture[str], *line: str) -> Any:
 def test_a_target_given_to_a_command_on_the_registry_changes_nothing(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """REQ-CLI-014: `hmz remote list -t` writes this machine's registry, whatever it names."""
+    """`hmz remote list -t` writes this machine's registry, whatever it names."""
     assert cli.main(["remote", "add", "box", "ssh://box"]) == 0
     listed = _json(capsys, "remote", "list")
     assert "box" in json.dumps(listed)
@@ -45,7 +45,7 @@ def test_a_target_given_to_a_command_on_the_registry_changes_nothing(
 
 @pytest.mark.usefixtures("workspace")
 def test_an_epic_is_started_without_a_task(capsys: pytest.CaptureFixture[str]) -> None:
-    """REQ-CLI-014: the epic of `hmz run start FLOW` has an empty task."""
+    """The epic of `hmz run start FLOW` has an empty task."""
     started = _json(capsys, "run", "start", "./asks", "-p", "budget.cost=1")
     assert started["run"] == 1
     assert until(lambda: _json(capsys, "run", "status").get("pending"))

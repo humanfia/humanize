@@ -44,7 +44,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def test_every_name_it_offers_is_there_and_no_other() -> None:
-    """REQ-SDK-001: each name of its `__all__`, and an error for any other."""
+    """Each name of its `__all__`, and an error for any other."""
     for name in frontend.__all__:
         assert getattr(frontend, name) is not None
     for name in ("Controller", "Directories", "Pipe", "Refused", "nothing"):

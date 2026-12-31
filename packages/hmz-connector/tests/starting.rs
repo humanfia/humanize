@@ -137,9 +137,9 @@ fn a_program_just_written_is_not_busy() {
     });
 }
 
-/// REQ-CON-009 (One beside it, One in the programs directory, One of another version on PATH).
+/// One beside it, One in the programs directory, One of another version on PATH.
 #[test]
-fn req_con_009_the_daemon_it_starts() {
+fn the_daemon_it_starts() {
     let machine = Machine::new();
     let path = machine.at("path");
     machine.puts(&path, "hmz-daemon", "9.9.9", "exit 1");
@@ -170,9 +170,9 @@ fn req_con_009_the_daemon_it_starts() {
     assert_eq!(machine.starts(), beside);
 }
 
-/// REQ-CON-009: beside it is beside the file, and not beside a link to it.
+/// Beside it is beside the file, and not beside a link to it.
 #[test]
-fn req_con_009_links_to_it_are_followed() {
+fn links_to_it_are_followed() {
     let machine = Machine::new();
     let links = machine.at("links");
     machine.puts(&links, "hmz-daemon", VERSION, "exit 1");
@@ -189,9 +189,9 @@ fn req_con_009_links_to_it_are_followed() {
     assert!(machine.started().starts_with(beside.to_str().unwrap()));
 }
 
-/// REQ-CON-009 (None).
+/// None.
 #[test]
-fn req_con_009_no_daemon_and_an_hmz() {
+fn no_daemon_and_an_hmz() {
     let machine = Machine::new();
     machine.puts(&machine.at("path"), "hmz", VERSION, "exit 1");
     let mut command = machine.command();
@@ -205,9 +205,9 @@ fn req_con_009_no_daemon_and_an_hmz() {
     assert_eq!(machine.started(), "");
 }
 
-/// REQ-CON-009 (A Python the user named), and hmz-daemon(1): `daemon --ready-fd`.
+/// hmz-daemon(1): `daemon --ready-fd`.
 #[test]
-fn req_con_009_the_python_the_user_named() {
+fn the_python_the_user_named() {
     let machine = Machine::new();
     let own = machine.at("own");
     let daemon = machine.puts(&own, "hmz-daemon", VERSION, "exit 1");
@@ -221,9 +221,9 @@ fn req_con_009_the_python_the_user_named() {
     assert_eq!(machine.started(), expected);
 }
 
-/// REQ-CON-002: a daemon that does not come up is said to, and why, as soon as it is known.
+/// A daemon that does not come up is said to, and why, as soon as it is known.
 #[test]
-fn req_con_002_a_daemon_that_does_not_come_up_says_why() {
+fn a_daemon_that_does_not_come_up_says_why() {
     let machine = Machine::new();
     let own = machine.at("own");
     let begins = "hmz: the daemon cannot be reached: ";
@@ -270,9 +270,9 @@ fn req_con_002_a_daemon_that_does_not_come_up_says_why() {
     );
 }
 
-/// REQ-CON-002: nothing is started in a directory that somebody else could write.
+/// Nothing is started in a directory that somebody else could write.
 #[test]
-fn req_con_002_a_directory_others_can_write_is_not_used() {
+fn a_directory_others_can_write_is_not_used() {
     let machine = Machine::new();
     machine.puts(&machine.at("own"), "hmz-daemon", VERSION, "exit 0");
     fs::create_dir(machine.at("hmz")).unwrap();
@@ -285,10 +285,10 @@ fn req_con_002_a_directory_others_can_write_is_not_used() {
     assert_eq!(machine.started(), "");
 }
 
-/// REQ-CON-002, effects.yaml: a daemon is started where no `--route` is given, and for none that
+/// effects.yaml: a daemon is started where no `--route` is given, and for none that
 /// is.
 #[test]
-fn req_con_002_a_route_starts_no_daemon() {
+fn a_route_starts_no_daemon() {
     let machine = Machine::new();
     machine.puts(&machine.at("own"), "hmz-daemon", VERSION, "exit 0");
     let mut command = machine.command();

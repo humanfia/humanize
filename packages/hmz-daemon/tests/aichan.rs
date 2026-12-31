@@ -19,9 +19,9 @@ use chatting::aichan::{hello, hers, link, listed, made, no};
 use chatting::{Chat, Home, eventually, refused};
 use common::RpcClient;
 
-/// REQ-DAEMON-001: a conversation is a chat on a host of its own, and none of its workspace's.
+/// A conversation is a chat on a host of its own, and none of its workspace's.
 #[test]
-fn req_daemon_001_a_conversation_is_made_listed_renamed_and_forgotten() {
+fn a_conversation_is_made_listed_renamed_and_forgotten() {
     let home = Home::new();
     let mut one = made(&home, json!({"task": "hello  there\nand more"}));
     assert_eq!(one.id, 1);
@@ -234,10 +234,10 @@ fn a_conversation_forgotten_before_its_runner_dials_again_closes_its_host() {
     assert_eq!(client.does("chat.list", json!({}))["total"], json!(0));
 }
 
-/// REQ-DAEMON-001: a conversation is titled with the first line of what began it, whichever
+/// A conversation is titled with the first line of what began it, whichever
 /// character ends that line.
 #[test]
-fn req_daemon_001_a_conversation_is_titled_with_its_first_line() {
+fn a_conversation_is_titled_with_its_first_line() {
     let home = Home::new();
     for task in ["one\rtwo", "\u{2028} one \u{2028}two", "one\u{85}two"] {
         made(&home, json!({ "task": task }));
@@ -245,10 +245,10 @@ fn req_daemon_001_a_conversation_is_titled_with_its_first_line() {
     }
 }
 
-/// REQ-DAEMON-001: what cannot be written down is a failure of the daemon's own, and is not
+/// What cannot be written down is a failure of the daemon's own, and is not
 /// answered as though it were done.
 #[test]
-fn req_daemon_001_a_conversation_that_cannot_be_written_down_is_a_failure() {
+fn a_conversation_that_cannot_be_written_down_is_a_failure() {
     let home = Home::new();
     let one = made(&home, json!({"task": "hello"}));
     let at = PathBuf::from(&one.chat.workspace);
@@ -269,10 +269,10 @@ fn req_daemon_001_a_conversation_that_cannot_be_written_down_is_a_failure() {
     assert_eq!(std::fs::read(&kept).unwrap(), said);
 }
 
-/// REQ-DAEMON-077: conversations that are there and cannot be read are said to be so, and are
+/// Conversations that are there and cannot be read are said to be so, and are
 /// neither listed as none nor taken for gone; where there is no file, there are none.
 #[test]
-fn req_daemon_077_unreadable_conversations_are_said() {
+fn unreadable_conversations_are_said() {
     let home = Home::new();
     assert!(listed(&home).is_empty());
     let one = made(&home, json!({"task": "hello"}));
@@ -300,10 +300,10 @@ fn req_daemon_077_unreadable_conversations_are_said() {
     assert_eq!((held.len(), &held[0]["state"]), (1, &json!("waiting")));
 }
 
-/// REQ-DAEMON-001: nothing but bubblewrap keeps her harness from the daemon's own socket, so a
+/// Nothing but bubblewrap keeps her harness from the daemon's own socket, so a
 /// machine set to Landlock refuses her.
 #[test]
-fn req_daemon_001_landlock_cannot_hold_her() {
+fn landlock_cannot_hold_her() {
     let was = "ai_chan = \"talker/slow\"\n[sandbox]\nbackend = \"landlock\"\n";
     let home = Home::set(was);
     let given = json!({"scope": "daemon", "nous": "talker/m", "task": "hi"});
@@ -319,10 +319,10 @@ fn req_daemon_001_landlock_cannot_hold_her() {
     assert_eq!(settings, was);
 }
 
-/// REQ-DAEMON-001 REQ-DAEMON-021: what comes over her link is held to her reach, by the first
+/// What comes over her link is held to her reach, by the first
 /// rule that holds, and the lists she is answered are cut to it.
 #[test]
-fn req_daemon_001_a_conversation_is_held_to_its_workspace() {
+fn a_conversation_is_held_to_its_workspace() {
     let home = Home::new();
     let mine = home.workspace();
     let other = home.env.tmp.path().join("other");
@@ -448,9 +448,9 @@ fn req_daemon_001_a_conversation_is_held_to_its_workspace() {
     assert!(matches!(read, Ok(0) | Err(_)), "{said}");
 }
 
-/// REQ-DAEMON-001: one of an epic reaches that epic alone, wherever it is.
+/// One of an epic reaches that epic alone, wherever it is.
 #[test]
-fn req_daemon_001_a_conversation_of_an_epic_reaches_it_alone() {
+fn a_conversation_of_an_epic_reaches_it_alone() {
     let home = Home::new();
     let mine = home.workspace();
     let mut ours = Chat::start(&home, "echo one");
@@ -518,10 +518,10 @@ fn req_daemon_001_a_conversation_of_an_epic_reaches_it_alone() {
     assert_eq!(no(&mut ai, "epic.start", new), out);
 }
 
-/// REQ-DAEMON-001: whatever her scope, no conversation of hers is reached, nor is an aside whose
+/// Whatever her scope, no conversation of hers is reached, nor is an aside whose
 /// agent or directory the call chooses, which its host would confine by no reach.
 #[test]
-fn req_daemon_001_the_widest_reach_has_its_ends() {
+fn the_widest_reach_has_its_ends() {
     let home = Home::new();
     let mut ours = Chat::start(&home, "echo one");
     ours.between();
@@ -564,11 +564,11 @@ fn req_daemon_001_the_widest_reach_has_its_ends() {
     assert_eq!(no(&mut ai, "runtimes.check", named), out);
 }
 
-/// REQ-DAEMON-001 INV-DAEMON-002: an epic of hers is on nobody's list of the epics, though only
+/// An epic of hers is on nobody's list of the epics, though only
 /// her host says whose it is; and epics that cannot be listed are said to be so to her as well,
 /// and never as none.
 #[test]
-fn req_daemon_001_epics_are_listed_without_hers_and_never_to_her_as_none() {
+fn epics_are_listed_without_hers_and_never_to_her_as_none() {
     let home = Home::new();
     let mine = home.workspace();
     let held = made(&home, json!({}));
@@ -625,10 +625,10 @@ fn req_daemon_001_epics_are_listed_without_hers_and_never_to_her_as_none() {
     assert_eq!(refused["error"]["data"], json!({"unreadable": true}));
 }
 
-/// REQ-DAEMON-032: what is carried on is a chat. A conversation that names an epic, which 0.2 kept
+/// What is carried on is a chat. A conversation that names an epic, which 0.2 kept
 /// its chat as, is begun anew, and the epic is one as any other, and stays as it is.
 #[test]
-fn req_daemon_032_a_conversation_kept_as_an_epic_is_begun_anew() {
+fn a_conversation_kept_as_an_epic_is_begun_anew() {
     let home = Home::new();
     let mine = home.workspace();
     let held = made(&home, json!({"scope": "workspace", "workspace": mine}));
@@ -670,10 +670,10 @@ fn req_daemon_032_a_conversation_kept_as_an_epic_is_begun_anew() {
     );
 }
 
-/// REQ-DAEMON-001: her tools are the daemon's methods, over her link, and a call she is refused
+/// Her tools are the daemon's methods, over her link, and a call she is refused
 /// fails alone.
 #[test]
-fn req_daemon_001_her_program_calls_the_daemon_over_her_link() {
+fn her_program_calls_the_daemon_over_her_link() {
     let home = Home::new();
     let mut one = made(&home, json!({}));
     let told = one.chat.answered("told HUMANIZE_AICHAN_LINK");
@@ -711,10 +711,10 @@ fn req_daemon_001_her_program_calls_the_daemon_over_her_link() {
     assert!(said.starts_with("0 {\"here\": \"\", "), "{said}");
 }
 
-/// REQ-DAEMON-001: her harness is held by bubblewrap to her scope at her preset, and to her own
+/// Her harness is held by bubblewrap to her scope at her preset, and to her own
 /// directory, and is handed the program that is her tools and not them again.
 #[test]
-fn req_daemon_001_her_harness_is_held_to_her_scope() {
+fn her_harness_is_held_to_her_scope() {
     let home = Home::new();
     let mine = home.workspace();
     let of = |preset: &str| json!({"scope": "workspace", "workspace": mine, "preset": preset});
@@ -740,10 +740,10 @@ fn req_daemon_001_her_harness_is_held_to_her_scope() {
     }
 }
 
-/// REQ-DAEMON-001: a tool that names no workspace is of her scope: of every workspace where that
+/// A tool that names no workspace is of her scope: of every workspace where that
 /// is the daemon, though her host runs in one, and else of hers.
 #[test]
-fn req_daemon_001_a_tool_that_names_no_workspace_is_of_her_scope() {
+fn a_tool_that_names_no_workspace_is_of_her_scope() {
     let home = Home::new();
     let mine = home.workspace();
     let flat = mine.replace(|one: char| !one.is_ascii_alphanumeric(), "-");
@@ -790,9 +790,9 @@ fn req_daemon_001_a_tool_that_names_no_workspace_is_of_her_scope() {
     assert_eq!(said, format!("1 hmz-ai: LookupError: {why}"));
 }
 
-/// REQ-DAEMON-032: her conversation is spoken to as a chat is, but keeps what it was made with.
+/// Her conversation is spoken to as a chat is, but keeps what it was made with.
 #[test]
-fn req_daemon_032_a_conversation_is_said_to_as_a_chat_is() {
+fn a_conversation_is_said_to_as_a_chat_is() {
     let home = Home::new();
     let mut one = made(&home, json!({}));
     let chat = &mut one.chat;
@@ -837,10 +837,10 @@ fn req_daemon_032_a_conversation_is_said_to_as_a_chat_is() {
     assert!(!settings.contains(&at), "{settings}");
 }
 
-/// REQ-DAEMON-032: a conversation whose host went is carried on by attaching to its slot, on a
+/// A conversation whose host went is carried on by attaching to its slot, on a
 /// host of it that waits for what is said next.
 #[test]
-fn req_daemon_032_a_conversation_is_carried_on_by_attaching_to_it() {
+fn a_conversation_is_carried_on_by_attaching_to_it() {
     let home = Home::new();
     let mut one = made(&home, json!({"task": "echo first"}));
     assert_eq!(one.chat.answered("echo second"), "second");
@@ -874,10 +874,10 @@ fn req_daemon_032_a_conversation_is_carried_on_by_attaching_to_it() {
     assert_eq!(status["chat"], hers);
 }
 
-/// REQ-DAEMON-032: one that cannot be gone on with is a new one to her harness, which is told
+/// One that cannot be gone on with is a new one to her harness, which is told
 /// again who she is; and so is one whose record is gone, which waits for what is said.
 #[test]
-fn req_daemon_032_a_conversation_begun_anew_is_briefed_again() {
+fn a_conversation_begun_anew_is_briefed_again() {
     let home = Home::new();
     // A command of her harness's own is briefed with nothing, and the words after it are.
     let mut one = made(&home, json!({"task": "/echo x"}));
@@ -922,10 +922,10 @@ fn req_daemon_032_a_conversation_begun_anew_is_briefed_again() {
     assert_eq!(last, format!("{briefing}echo third"));
 }
 
-/// REQ-DAEMON-032: a conversation kept without what was last said in it says what she last said,
+/// A conversation kept without what was last said in it says what she last said,
 /// read out of its record once and written down, or its task where she said nothing.
 #[test]
-fn req_daemon_032_what_she_last_said_is_read_out_of_an_older_record() {
+fn what_she_last_said_is_read_out_of_an_older_record() {
     let home = Home::new();
     let logged = json!({"source": common::double("traces")});
     home.client().does("harnessdrivers.install", logged);

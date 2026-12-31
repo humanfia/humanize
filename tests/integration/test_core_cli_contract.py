@@ -140,7 +140,6 @@ def _leaves(
 def test_help_goes_to_standard_output_and_ends_with_0(
     runs: Runs, commands: dict[tuple[str, ...], list[dict[str, Any]]]
 ) -> None:
-    """REQ-CLI-001."""
     pages = {path.name.split(".")[0] for path in CLI.glob("hmz-*.1.scd")}
     assert {f"hmz-{words[0]}" for words in commands} == pages
     for words, flag in itertools.product([(), *commands], ("-h", "--help")):
@@ -152,7 +151,6 @@ def test_help_goes_to_standard_output_and_ends_with_0(
 def test_a_line_that_cannot_be_read_ends_with_2_and_says_why(
     runs: Runs, commands: dict[tuple[str, ...], list[dict[str, Any]]]
 ) -> None:
-    """REQ-CLI-002."""
     wrong: list[tuple[str, ...]] = [("--unknown-flag",), ("nosuch",)]
     for words in commands:
         wrong.append((*words, "--unknown-flag"))
@@ -174,7 +172,7 @@ def test_a_line_that_cannot_be_read_ends_with_2_and_says_why(
 def test_what_json_asks_for_is_one_document_as_its_schema_states(
     runs: Runs, commands: dict[tuple[str, ...], list[dict[str, Any]]]
 ) -> None:
-    """REQ-CLI-003 and INV-CLI-001, wherever a command fails and for what needs no controller."""
+    """Wherever a command fails and for what needs no controller."""
     conforms(json.loads(runs("help", "--json").out), "help")
     conforms(json.loads(runs("help", "completions", "bash", "--json").out), "help")
 
@@ -261,7 +259,6 @@ def _at_a_terminal(*argv: str, **given: str) -> str:
     ids=" ".join,
 )
 def test_no_escape_is_written_where_no_color_is_asked_for(line: list[str]) -> None:
-    """REQ-CLI-004."""
     # The terminal is one colour is written to, so that writing none of it is a choice.
     assert "\x1b[" in _at_a_terminal("--help")
 
@@ -286,7 +283,7 @@ def _documented(command: str = "") -> set[int]:
 def test_every_line_ends_as_its_page_says_it_may(
     runs: Runs, commands: dict[tuple[str, ...], list[dict[str, Any]]]
 ) -> None:
-    """INV-CLI-002 and INV-TUI-001: 400 lines, of words, options and values drawn."""
+    """400 lines, of words, options and values drawn."""
     draw = random.Random(20261590)  # noqa: S311 -- the same lines each time
     values = ["", "1", "-1", "x", "a=b", "gone", "lost", "nosuch", "~", "/", "..", "{}"]
     values += ["claude/m", "agent=claude/m", "ssh@h", "\N{SNOWMAN}", "a b", "--", "-"]
@@ -333,7 +330,7 @@ def test_every_line_ends_as_its_page_says_it_may(
 def test_a_command_of_an_earlier_release_is_unknown(
     runs: Runs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-CLI-002, REQ-CLI-014 and INV-CLI-002: 100 lines, of options and values drawn."""
+    """100 lines, of options and values drawn."""
 
     def starts(*_: object, **__: object) -> None:
         raise AssertionError
@@ -358,7 +355,7 @@ def test_a_command_of_an_earlier_release_is_unknown(
 def test_a_terminal_interface_whose_controller_is_not_reached_ends_with_3(
     runs: Runs,
 ) -> None:
-    """REQ-TUI-002, for another machine's controller and for this one's."""
+    """For another machine's controller and for this one's."""
     for line in (["-t", "gone"], ["-t", "nosuch"], []):
         said = runs("tui", *line)
         assert said.status == 3, (line, said)
@@ -371,7 +368,7 @@ def test_a_terminal_interface_whose_controller_is_not_reached_ends_with_3(
 def test_a_run_whose_controller_is_not_reached_ends_with_3(
     runs: Runs, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """INV-CLI-002, for hmz-run(1)."""
+    """For hmz-run(1)."""
     monkeypatch.setattr("hmz.sdk._internal.reach.daemon.found", lambda: None)
     said = runs("run", "-f", "x", "-p", "budget.cost=1", "do")
     assert (said.status, said.out) == (3, ""), said
@@ -473,7 +470,7 @@ sys.addaudithook(hears)
 def test_a_terminal_interface_reaches_a_daemon_by_the_sdk_alone(
     machine: Machine, tmp_path: Path
 ) -> None:
-    """REQ-TUI-007, the controller up all the while."""
+    """The controller up all the while."""
     machine.controls()
     machine.daemon()
     settings = Path(machine.env["XDG_CONFIG_HOME"], "hmz/settings.toml")
@@ -509,7 +506,6 @@ def test_a_terminal_interface_opens_the_workspace_named_and_starts_nothing(
     monkeypatch: pytest.MonkeyPatch,
     target: Sequence[str],
 ) -> None:
-    """REQ-TUI-001."""
     asked, typed = tmp_path / "asked", tmp_path / "typed"
     asked.mkdir()
     typed.mkdir()

@@ -28,7 +28,7 @@ pub fn check(said: &str) -> Result<(), String> {
 }
 
 /// Refuses what a flow may not depend on: also what names a file here or a variable of the
-/// environment, and any URL but of a host asked over https (REQ-DAEMON-094).
+/// environment, and any URL but of a host asked over https.
 pub fn check_flows(said: &str) -> Result<(), String> {
     // As `flow.schema.json` has it.
     static WRITTEN: LazyLock<Regex> = LazyLock::new(|| {
@@ -393,7 +393,7 @@ mod tests {
         );
     }
 
-    /// REQ-FLOW-012, REQ-DAEMON-094.
+    /// REQ-FLOW-012.
     #[test]
     fn a_flow_depends_on_an_index_or_on_a_host_asked_over_https() {
         for said in [
@@ -443,7 +443,7 @@ mod tests {
         assert!(!signed.contains("token"), "{signed}");
     }
 
-    /// REQ-DAEMON-017: `pip` would install a file of this name, and `uv` too.
+    /// `pip` would install a file of this name, and `uv` too.
     #[test]
     fn a_name_is_never_that_of_a_file() {
         for (said, written) in [

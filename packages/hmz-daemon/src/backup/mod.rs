@@ -303,7 +303,7 @@ mod tests {
         }
     }
 
-    /// REQ-DAEMON-037: how a backup went is no change of what is backed up, of an epic as of a
+    /// How a backup went is no change of what is backed up, of an epic as of a
     /// chat: unchanged, it is committed once, and says nothing there of its backups.
     #[test]
     fn what_has_not_changed_is_committed_once() {

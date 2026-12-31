@@ -93,7 +93,7 @@ impl Home {
     }
 }
 
-/// REQ-DAEMON-010: a `flow_env` that is no env spec is refused with 400, and starts nothing.
+/// A `flow_env` that is no env spec is refused with 400, and starts nothing.
 #[test]
 fn a_malformed_flow_env_is_refused() {
     let mut home =
@@ -116,11 +116,11 @@ fn a_malformed_flow_env_is_refused() {
     home.stops("");
 }
 
-/// REQ-DAEMON-010: a `flow_env` is one env spec. One that reads as several is refused with 400,
+/// A `flow_env` is one env spec. One that reads as several is refused with 400,
 /// in the words of `flows.check`, whatever flow is named; a comma no `<role>=` follows, or one in
 /// brackets, is of the directory.
 #[test]
-fn req_daemon_010_a_flow_env_of_several_environments_is_refused() {
+fn a_flow_env_of_several_environments_is_refused() {
     let mut home = Home::new("");
     let sub = home.attach("");
     for (given, n) in [
@@ -196,7 +196,7 @@ fn req_daemon_012_a_role_nobody_filled_is_refused_with_the_agent_its_author_mean
     home.stops("");
 }
 
-/// REQ-DAEMON-024: a settings file nobody can read refuses only what would write it, and what is
+/// A settings file nobody can read refuses only what would write it, and what is
 /// wrong with a start is said as ever.
 #[test]
 fn a_settings_file_left_half_edited_hides_nothing() {
@@ -216,7 +216,7 @@ fn a_settings_file_left_half_edited_hides_nothing() {
     home.stops("");
 }
 
-/// REQ-DAEMON-005: what is no start of this host's is refused 409, or 410 where nothing is
+/// What is no start of this host's is refused 409, or 410 where nothing is
 /// attached.
 #[test]
 fn a_start_that_is_none_is_refused() {
@@ -235,7 +235,7 @@ fn a_start_that_is_none_is_refused() {
     home.stops("chat:abc");
 }
 
-/// REQ-DAEMON-028: with nothing running there is nothing to stop.
+/// With nothing running there is nothing to stop.
 #[test]
 fn nothing_running_is_not_stopped() {
     let mut home = Home::new("");

@@ -417,7 +417,7 @@ fn a_line_goes_to_the_turn_that_nothing_holds_back_any_more() {
     paused(comes_out(all)).unwrap();
 }
 
-/// REQ-DAEMON-030, "A harness that refuses a line": what becomes of it is recorded once, and not
+/// REQ-DAEMON-030: what becomes of it is recorded once, and not
 /// again as the agent is first heard in the same turn.
 #[tokio::test(start_paused = true)]
 async fn a_line_refused_is_not_put_into_the_same_turn_again() {

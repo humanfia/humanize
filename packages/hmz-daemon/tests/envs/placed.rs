@@ -76,7 +76,7 @@ async fn told(programs: &[(&str, &str)], resources: &str) -> Hardware {
     all
 }
 
-/// REQ-FLOW-037, scenario "Container with a limit": what the driver says it gave, and the rest as
+/// What the driver says it gave, and the rest as
 /// it is found on the host.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_container_has_what_it_was_given_and_the_rest_of_its_host() {
@@ -93,7 +93,7 @@ async fn a_container_has_what_it_was_given_and_the_rest_of_its_host() {
     assert_eq!((limited.cpus, limited.memory), (4, 137_438_953_472));
 }
 
-/// REQ-FLOW-037, scenario "Amount the machine does not tell".
+/// Amount the machine does not tell.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_that_tells_nothing_has_one_cpu() {
     let mute = ["nproc", "getconf", "sysctl", "sed", "nvidia-smi"].map(|one| (one, ""));

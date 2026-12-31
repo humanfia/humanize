@@ -107,8 +107,8 @@ def _is_base64(said: Any) -> bool:
 def _is_settled(one: Asked) -> bool:
     """Whether the daemons are known to answer a request otherwise, and which is right is settled.
 
-    The contract refuses as bad params an `idem` that is none (REQ-DAEMON-003), what is not base64
-    and a `since` without its two (REQ-DAEMON-002), and has a name no file can have name nothing.
+    The contract refuses as bad params an `idem` that is none, what is not base64
+    and a `since` without its two, and has a name no file can have name nothing.
     A whole number past 64 bits is refused where Python took it.
     """
     params, idem = one.params, one.params.get("idem", "one")

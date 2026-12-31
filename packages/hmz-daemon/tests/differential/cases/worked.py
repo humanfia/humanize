@@ -333,7 +333,7 @@ def _of_its_line(said: Any) -> object:
 #: Python kept what epics called alike in one directory as one, each over the other's.
 LINES: dict[str, Meant] = {
     r"/told/0/records/2/result/.*": (
-        "each line of epics has its own (REQ-DAEMON-134, REQ-DAEMON-135)",
+        "each line of epics has its own (REQ-DAEMON-135)",
         _of_its_line,
     )
 }

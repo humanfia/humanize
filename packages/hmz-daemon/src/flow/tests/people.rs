@@ -16,7 +16,7 @@ fn asks() -> Bench {
     }))
 }
 
-/// REQ-FLOW-028, REQ-DAEMON-031: whoever answers is told what the flow's model finds wrong, of the
+/// REQ-DAEMON-031: whoever answers is told what the flow's model finds wrong, of the
 /// one question asked.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_answer_the_flow_refuses_leaves_the_question_open() {
@@ -129,7 +129,7 @@ async fn an_answer_the_flow_refuses_leaves_the_question_open() {
     assert_eq!(*lock(&person.shown), told);
 }
 
-/// REQ-FLOW-017: a flow whose epic is stopped as it asks is cancelled there: it is not told that
+/// A flow whose epic is stopped as it asks is cancelled there: it is not told that
 /// nobody is there, which it would fail by.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_question_of_an_epic_that_is_stopped_is_cancelled() {

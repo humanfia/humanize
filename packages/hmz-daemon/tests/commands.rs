@@ -113,10 +113,10 @@ fn going(env: &IsolatedEnv) -> i64 {
 
 // ---- status
 
-/// REQ-DAEMON-078 (One runs): its pid, its version, its sockets, and how many runners it has, of
+/// Its pid, its version, its sockets, and how many runners it has, of
 /// which how many have something going.
 #[test]
-fn req_daemon_078_one_runs() {
+fn status_tells_of_the_daemon_that_runs() {
     let env = IsolatedEnv::new();
     let daemon = env.spawn_foreground();
     going(&env);
@@ -150,9 +150,9 @@ fn req_daemon_078_one_runs() {
     leaves(&env, &mut client);
 }
 
-/// REQ-DAEMON-078 (None runs): it is said, none is started, and nothing is made.
+/// It is said, none is started, and nothing is made.
 #[test]
-fn req_daemon_078_none_runs() {
+fn status_tells_that_none_runs() {
     let env = IsolatedEnv::new();
     let none = json!({
         "running": false, "pid": null, "socket": env.sock(), "ingress": env.ingress_sock(),
@@ -194,9 +194,9 @@ fn answers(env: &IsolatedEnv, says: impl Fn(&Value) -> Option<String> + Send + '
     });
 }
 
-/// REQ-DAEMON-078 (One that does not answer).
+/// One that does not answer.
 #[test]
-fn req_daemon_078_one_that_does_not_answer() {
+fn one_that_does_not_answer() {
     let env = IsolatedEnv::new();
     answers(&env, |_| None);
     let since = Instant::now();
@@ -208,10 +208,10 @@ fn req_daemon_078_one_that_does_not_answer() {
     assert_eq!((code(&said), refusal(&said)), (Some(3), 504));
 }
 
-/// REQ-DAEMON-078, hmz-daemon(1), *status*: one of another protocol does not say more than that it
+/// hmz-daemon(1), *status*: one of another protocol does not say more than that it
 /// runs; one that ends the session was not reached; and what it refuses is said with its code.
 #[test]
-fn req_daemon_078_one_that_says_less() {
+fn one_that_says_less() {
     let refuses = |ask: &Value, code: i64| {
         let error = json!({"code": code, "message": "not this one", "data": {"protocol": "9.0.0"}});
         format!(
@@ -268,10 +268,10 @@ fn req_daemon_078_one_that_says_less() {
     }
 }
 
-/// REQ-DAEMON-015, hmz-daemon(1), EXIT STATUS: a machine directory somebody else could have put
+/// hmz-daemon(1), EXIT STATUS: a machine directory somebody else could have put
 /// there is not looked into, and nothing in it is told to end.
 #[test]
-fn req_daemon_015_a_directory_others_can_write_is_not_asked() {
+fn a_directory_others_can_write_is_not_asked() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let at = env.runtime().join("hmz");
@@ -293,9 +293,9 @@ fn req_daemon_015_a_directory_others_can_write_is_not_asked() {
 
 // ---- stop
 
-/// REQ-DAEMON-079 (One with a runner): the daemon is gone, and the epic goes on.
+/// The daemon is gone, and the epic goes on.
 #[test]
-fn req_daemon_079_one_with_a_runner() {
+fn one_with_a_runner() {
     for as_json in [false, true] {
         let env = IsolatedEnv::new();
         let mut daemon = env.spawn_foreground();
@@ -328,9 +328,9 @@ fn req_daemon_079_one_with_a_runner() {
     }
 }
 
-/// REQ-DAEMON-079 (None runs), also where one was killed, whose number is another's by now.
+/// Also where one was killed, whose number is another's by now.
 #[test]
-fn req_daemon_079_none_runs() {
+fn stop_is_done_where_none_runs() {
     let env = IsolatedEnv::new();
     let mut others = Command::new("sleep").arg("600").spawn().unwrap();
     for left in [false, true] {
@@ -356,9 +356,9 @@ fn req_daemon_079_none_runs() {
     others.wait().unwrap();
 }
 
-/// REQ-DAEMON-079 (One that does not stop): it is waited for 5 seconds, and told to end once.
+/// It is waited for 5 seconds, and told to end once.
 #[test]
-fn req_daemon_079_one_that_does_not_stop() {
+fn one_that_does_not_stop() {
     let env = IsolatedEnv::new();
     let (sock, told) = (
         machine(&env).join("daemon.sock"),
@@ -519,11 +519,11 @@ impl Double {
     }
 }
 
-/// REQ-DAEMON-080 (A listener named on the command line, Stopping it): one connector for each
+/// One connector for each
 /// listener of `--listen` and of the settings, however often it is named; its route is said; and all
 /// it started ends with it, but the runners.
 #[test]
-fn req_daemon_080_a_listener_named_on_the_command_line() {
+fn a_listener_named_on_the_command_line() {
     let env = IsolatedEnv::new();
     let connector = Double::named(&env, Double::LISTENS);
     sets(
@@ -567,10 +567,10 @@ fn req_daemon_080_a_listener_named_on_the_command_line() {
     assert!(!env.sock().exists() && !env.daemon_json().exists());
 }
 
-/// REQ-DAEMON-080 (A daemon that runs already): no second one is started while the first runs, and
+/// No second one is started while the first runs, and
 /// one is once it has ended, whether it was told to or killed.
 #[test]
-fn req_daemon_080_a_daemon_that_runs_already() {
+fn a_daemon_that_runs_already() {
     for (how, quiet) in [(libc::SIGTERM, false), (libc::SIGKILL, true)] {
         let env = IsolatedEnv::new();
         let connector = Double::named(&env, Double::LISTENS);
@@ -599,10 +599,10 @@ fn req_daemon_080_a_daemon_that_runs_already() {
     }
 }
 
-/// REQ-DAEMON-080: of two that see one daemon end, one starts the next, and the other goes on
+/// Of two that see one daemon end, one starts the next, and the other goes on
 /// beside it.
 #[test]
-fn req_daemon_080_two_beside_one_daemon() {
+fn two_beside_one_daemon() {
     let env = IsolatedEnv::new();
     let mut theirs = env.spawn_foreground();
     let first = i64::from(theirs.0.id());
@@ -616,10 +616,10 @@ fn req_daemon_080_two_beside_one_daemon() {
     assert_eq!(recorded(&env), next);
 }
 
-/// REQ-DAEMON-080 (A connector that exits): again after 1 second, and then after twice as long each
+/// Again after 1 second, and then after twice as long each
 /// time; which `-q` does not say.
 #[test]
-fn req_daemon_080_a_connector_that_exits() {
+fn a_connector_that_exits() {
     let env = IsolatedEnv::new();
     let connector = Double::named(&env, "exit 3");
     let serving = Serving::new(&env, &["--listen", "p2p"]);
@@ -646,10 +646,10 @@ fn req_daemon_080_a_connector_that_exits() {
     quiet.stops();
 }
 
-/// REQ-DAEMON-080, openrpc.json, `settings.set`: listeners are opened and closed as the setting
+/// openrpc.json, `settings.set`: listeners are opened and closed as the setting
 /// `listen` changes, but for those of the command line.
 #[test]
-fn req_daemon_080_the_listeners_of_the_settings_change() {
+fn the_listeners_of_the_settings_change() {
     let env = IsolatedEnv::new();
     let connector = Double::named(&env, Double::LISTENS);
     let serving = Serving::new(&env, &["--listen", "p2p"]);
@@ -684,10 +684,10 @@ fn req_daemon_080_the_listeners_of_the_settings_change() {
     assert!(connector.all_ended());
 }
 
-/// REQ-DAEMON-080: a connector whose program is not there as it is to be started again, as while it
+/// A connector whose program is not there as it is to be started again, as while it
 /// is being replaced, ends neither the daemon nor another.
 #[test]
-fn req_daemon_080_a_connector_that_is_gone_for_a_while() {
+fn a_connector_that_is_gone_for_a_while() {
     let env = IsolatedEnv::new();
     let connector = Double::named(&env, Double::LISTENS);
     let mut serving = Serving::new(&env, &["--listen", "p2p"]);
@@ -705,9 +705,9 @@ fn req_daemon_080_a_connector_that_is_gone_for_a_while() {
     serving.stops();
 }
 
-/// REQ-DAEMON-080 (Its own daemon exits).
+/// Its own daemon exits.
 #[test]
-fn req_daemon_080_its_own_daemon_exits() {
+fn its_own_daemon_exits() {
     let env = IsolatedEnv::new();
     let connector = Double::named(&env, Double::LISTENS);
     let mut serving = Serving::new(&env, &["--listen", "p2p"]);
@@ -722,10 +722,10 @@ fn req_daemon_080_its_own_daemon_exits() {
     assert!(serving.err().contains("the daemon"), "{}", serving.err());
 }
 
-/// hmz-daemon(1), *serve*, REQ-DAEMON-080: SIGHUP is ignored, by its connectors too, and SIGINT ends
+/// hmz-daemon(1), *serve*: SIGHUP is ignored, by its connectors too, and SIGINT ends
 /// it cleanly.
 #[test]
-fn req_daemon_080_a_hangup_is_ignored() {
+fn a_hangup_is_ignored() {
     let env = IsolatedEnv::new();
     let connector = Double::named(&env, Double::LISTENS);
     let mut serving = Serving::new(&env, &["--listen", "p2p"]);
@@ -743,10 +743,10 @@ fn req_daemon_080_a_hangup_is_ignored() {
     assert!(!runs(daemon) && connector.all_ended());
 }
 
-/// REQ-DAEMON-080, effects.yaml, `signal://SIGKILL`: what does not end within 5 seconds of being
+/// effects.yaml, `signal://SIGKILL`: what does not end within 5 seconds of being
 /// told to is killed.
 #[test]
-fn req_daemon_080_one_that_does_not_end_is_killed() {
+fn one_that_does_not_end_is_killed() {
     let env = IsolatedEnv::new();
     let deaf = Double::named(&env, "trap '' TERM\nwhile :; do sleep 0.05; done");
     let mut serving = Serving::new(&env, &["--listen", "p2p"]);
@@ -762,7 +762,7 @@ fn req_daemon_080_one_that_does_not_end_is_killed() {
 /// hmz-daemon(1), *serve*, EXIT STATUS: one whose connector or daemon cannot be run says why, and
 /// leaves nothing running.
 #[test]
-fn req_daemon_080_what_cannot_be_run_is_said() {
+fn what_cannot_be_run_is_said() {
     let env = IsolatedEnv::new();
     let at = env.tmp.path().join("no program");
     fs::write(&at, "#!/of/no/machine\n").unwrap();
@@ -791,7 +791,7 @@ fn req_daemon_080_what_cannot_be_run_is_said() {
 /// `PATH` as every process has it.
 #[test]
 #[cfg(target_os = "linux")]
-fn req_daemon_080_a_connector_has_the_environment_of_serve() {
+fn a_connector_has_the_environment_of_serve() {
     let env = IsolatedEnv::new();
     let connector = Double::named(&env, Double::LISTENS);
     let shell = env.tmp.path().join("shell");
@@ -831,11 +831,11 @@ fn by(env: &IsolatedEnv, program: &Path, path: &Path) -> Command {
     command
 }
 
-/// REQ-DAEMON-081: none is there, so that a listener of `--listen` starts nothing, and one of the
+/// None is there, so that a listener of `--listen` starts nothing, and one of the
 /// settings is skipped. And hmz-daemon(1), *serve*: where one is looked for, in which order, and of
 /// which version.
 #[test]
-fn req_daemon_081_where_a_connector_is_looked_for() {
+fn where_a_connector_is_looked_for() {
     let env = IsolatedEnv::new();
     let program = alone(&env);
     let path = env.tmp.path().join("on-path");
@@ -898,10 +898,10 @@ fn req_daemon_081_where_a_connector_is_looked_for() {
     }
 }
 
-/// REQ-DAEMON-082: a killed `serve` leaves its daemon, and no connector.
+/// A killed `serve` leaves its daemon, and no connector.
 #[test]
 #[cfg(target_os = "linux")]
-fn req_daemon_082_connectors_end_with_a_killed_serve() {
+fn connectors_end_with_a_killed_serve() {
     let env = IsolatedEnv::new();
     let connector = Double::named(&env, Double::LISTENS);
     let mut serving = Serving::new(&env, &["--listen", "p2p", "--listen", "tcp://127.0.0.1:0"]);
@@ -914,10 +914,10 @@ fn req_daemon_082_connectors_end_with_a_killed_serve() {
     signals(daemon, libc::SIGTERM);
 }
 
-/// REQ-DAEMON-015: every option the synopsis names is taken where it names it, a listener that is
+/// Every option the synopsis names is taken where it names it, a listener that is
 /// none is a usage error, and nothing is started for one.
 #[test]
-fn req_daemon_015_the_options_of_each_command() {
+fn the_options_of_each_command() {
     let env = IsolatedEnv::new();
     let bad: &[&[&str]] = &[
         &["serve", "--listen"],

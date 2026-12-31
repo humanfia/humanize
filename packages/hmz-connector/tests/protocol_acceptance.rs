@@ -40,9 +40,9 @@ fn write_secrets(data_dir: &Path, entries: &[(&str, &Secret)]) {
     .unwrap();
 }
 
-/// REQ-CON-001, INV-CON-001: Bidirectional stdio NDJSON forwarding over unix route with pure stdout.
+/// REQ-CON-001: Bidirectional stdio NDJSON forwarding over unix route with pure stdout.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn req_con_001_stdio_unix_ndjson_forwarding_and_inv_con_001_stdout_purity() {
+async fn req_con_001_stdio_unix_ndjson_forwarding_and_stdout_purity() {
     let tmp = TempDir::new().unwrap();
     let sock_path = tmp.path().join("daemon.sock");
     let listener = UnixListener::bind(&sock_path).unwrap();
@@ -88,10 +88,10 @@ async fn req_con_001_stdio_unix_ndjson_forwarding_and_inv_con_001_stdout_purity(
     server.await.unwrap();
 }
 
-/// REQ-CON-001, INV-CON-001: SIGINT exits 130 even when racing with immediate stdin EOF,
+/// REQ-CON-001: SIGINT exits 130 even when racing with immediate stdin EOF,
 /// and inherited SIG_IGN on SIGINT is preserved.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn req_con_001_inv_con_001_stdio_sigint_race_and_sig_ign_preservation() {
+async fn req_con_001_stdio_sigint_race_and_sig_ign_preservation() {
     use nix::sys::signal::{SigHandler, Signal, kill, signal};
     use nix::unistd::Pid;
 
@@ -209,9 +209,9 @@ async fn req_con_001_inv_con_001_stdio_sigint_race_and_sig_ign_preservation() {
     server.abort();
 }
 
-/// REQ-CON-001, INV-CON-001: SIGTERM exits 0 promptly with clean stdout EOF while stdin stays open.
+/// REQ-CON-001: SIGTERM exits 0 promptly with clean stdout EOF while stdin stays open.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn req_con_001_inv_con_001_stdio_sigterm_while_stdin_open() {
+async fn req_con_001_stdio_sigterm_while_stdin_open() {
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
 
@@ -274,11 +274,11 @@ async fn req_con_001_inv_con_001_stdio_sigterm_while_stdin_open() {
     server.await.unwrap();
 }
 
-/// REQ-CON-001, INV-CON-001: Starting a detached local daemon on demand must not inherit extra
+/// REQ-CON-001: Starting a detached local daemon on demand must not inherit extra
 /// file descriptors >= 3 (such as shell redirection duplicates of stdout), so stdout reaches EOF
 /// immediately when `hmz-connector stdio` exits while the detached daemon remains running.
 #[test]
-fn req_con_001_inv_con_001_stdio_detached_daemon_does_not_inherit_extra_fds() {
+fn req_con_001_stdio_detached_daemon_does_not_inherit_extra_fds() {
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
     use std::os::unix::fs::PermissionsExt;
@@ -398,9 +398,9 @@ time.sleep(30)
     );
 }
 
-/// REQ-CON-002, INV-CON-001: Refusal, missing secret, and usage errors produce zero stdout bytes.
+/// Refusal, missing secret, and usage errors produce zero stdout bytes.
 #[test]
-fn req_con_002_stdio_refusal_malformed_secret_and_usage_error() {
+fn stdio_refusal_malformed_secret_and_usage_error() {
     // Usage error -> exit 2, zero stdout
     let bad = Command::new(bin())
         .args(["stdio", "--unknown-flag"])
@@ -430,10 +430,10 @@ fn req_con_002_stdio_refusal_malformed_secret_and_usage_error() {
     assert!(!out.stderr.is_empty());
 }
 
-/// REQ-CON-003, REQ-CON-004, REQ-CON-006, INV-CON-002:
-/// TCP TLS-PSK authentication, ingress preamble before payload, secret-gated listener, SIGHUP, SIGTERM.
+/// REQ-CON-003: TCP TLS-PSK authentication, ingress preamble before payload, secret-gated listener,
+/// SIGHUP, SIGTERM.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn req_con_003_004_006_tcp_tls_psk_preamble_lifecycle_and_signals() {
+async fn req_con_003_tcp_tls_psk_preamble_lifecycle_and_signals() {
     let tmp = TempDir::new().unwrap();
     let data_dir = tmp.path().join("data");
     let runtime_dir = tmp.path().join("runtime");
@@ -532,9 +532,9 @@ async fn req_con_003_004_006_tcp_tls_psk_preamble_lifecycle_and_signals() {
     assert_eq!(status.code(), Some(0));
 }
 
-/// REQ-CON-006: a P2P connector with no secret waits, and exits 0 on SIGTERM.
+/// A P2P connector with no secret waits, and exits 0 on SIGTERM.
 #[tokio::test]
-async fn req_con_006_p2p_connector_lifecycle_and_sigterm() {
+async fn p2p_connector_lifecycle_and_sigterm() {
     let tmp = TempDir::new().unwrap();
     let data_dir = tmp.path().join("data");
     let config_dir = tmp.path().join("config");
@@ -572,10 +572,10 @@ async fn req_con_006_p2p_connector_lifecycle_and_sigterm() {
     assert_eq!(status.code(), Some(0));
 }
 
-/// INV-CON-003: a signal opens for the key, the kind and the data it was sealed with alone, 200
+/// A signal opens for the key, the kind and the data it was sealed with alone, 200
 /// times over at random.
 #[test]
-fn inv_con_003_pbt_signal_sealing_and_secret_derivation_integrity() {
+fn pbt_signal_sealing_and_secret_derivation_integrity() {
     use hmz_connector::p2p::signals;
 
     let seed: u64 = rand::random();
@@ -689,11 +689,11 @@ async fn req_con_001_a_long_way_to_a_socket() {
     assert_eq!(std::fs::read_dir(tmp.path()).unwrap().count(), 2);
 }
 
-/// REQ-CON-007: a daemon is reached by a socket whose path is longer than an address of one may
+/// A daemon is reached by a socket whose path is longer than an address of one may
 /// be, whether it is this machine's own or named by a route.
 #[cfg(target_os = "linux")]
 #[test]
-fn req_con_007_a_socket_is_reached_however_long_its_path() {
+fn a_socket_is_reached_however_long_its_path() {
     let root = tempfile::tempdir_in("/tmp").unwrap();
     for length in [107, 108, 109, 150, 1000] {
         let mut runtime = root.path().join(length.to_string());

@@ -77,7 +77,6 @@ def desks(tmp_path: Path) -> list[str]:
 def test_a_session_moved_twice_before_a_turn_still_knows_what_was_said(
     host: Host, desks: list[str]
 ) -> None:
-    """REQ-HRNDRV-025."""
     session = host.opens(None, workdir=desks[0])
     host.turn(session, "remember me")
     assert moves(session, None, workdir=desks[1])
@@ -88,7 +87,6 @@ def test_a_session_moved_twice_before_a_turn_still_knows_what_was_said(
 def test_a_fork_of_a_session_moved_since_its_last_turn_knows_what_was_said(
     host: Host, desks: list[str]
 ) -> None:
-    """REQ-HRNDRV-009."""
     session = host.opens(None, workdir=desks[0])
     host.turn(session, "remember me")
     named = session.conversation.named
@@ -114,7 +112,6 @@ def test_a_copy_is_refused_where_its_harness_cannot_carry_it(
     at: int,
     why: str,
 ) -> None:
-    """REQ-HRNDRV-009."""
     session = host.opens(None, workdir=desks[0])
     host.turn(session)
     monkeypatch.setattr(type(session.conversation), "forks_elsewhere", False)
@@ -130,7 +127,6 @@ def test_a_copy_is_refused_where_its_harness_cannot_carry_it(
 def test_a_copy_not_cut_yet_is_refused_once_its_original_goes_on(
     host: Host, desks: list[str]
 ) -> None:
-    """REQ-HRNDRV-009."""
     session = host.opens(None, workdir=desks[0])
     host.turn(session)
     copy, cut = (
@@ -149,7 +145,7 @@ def test_a_copy_not_cut_yet_is_refused_once_its_original_goes_on(
 def test_a_hook_that_gates_tools_goes_with_the_session_that_moves(
     host: Host, desks: list[str]
 ) -> None:
-    """REQ-HRNDRV-025: and is off the agent it left."""
+    """And is off the agent it left."""
     hooks = ("pre_tool_use",)
     session = host.opens(None, workdir=desks[0], hooks=list(hooks))
     host.turn(session, GATE, hooks=hooks)
@@ -173,7 +169,7 @@ def test_a_hook_that_gates_tools_goes_with_the_session_that_moves(
 def test_variables_of_an_environment_that_change_start_the_cli_again(
     host: Host, desks: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-025: under a fence drawn for them, and only where they do change."""
+    """Under a fence drawn for them, and only where they do change."""
     session = host.opens(None, workdir=desks[0])
     host.turn(session)
     did: list[str] = []
@@ -231,7 +227,7 @@ def test_a_command_beside_a_session_that_may_do_all_is_held_to_nothing(
 def test_a_harness_asked_for_on_the_machine_of_the_work_runs_there_by_any_way(
     host: Host, desks: list[str]
 ) -> None:
-    """REQ-FLOW-008: this machine, reached over ssh as another environment of the run."""
+    """This machine, reached over ssh as another environment of the run."""
     here = {"machine_id": "m-1", "uid": 7}
     on = {
         "driver": "ssh",
@@ -331,7 +327,7 @@ def test_a_tool_the_flow_says_failed_fails_for_the_agent(
 def test_a_hook_that_never_answers_lets_the_turn_go_on(
     host: Host, desks: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-008: past its own time, with its call cancelled."""
+    """Past its own time, with its call cancelled."""
     given_up: list[bool] = []
     answered = threading.Event()
 

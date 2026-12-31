@@ -156,7 +156,6 @@ def _calls() -> dict[str, list[tuple[str, dict[str, Any], str | None]]]:
 def test_every_method_of_the_daemon_has_one_of_the_sdk_that_makes_it_as_declared() -> (
     None
 ):
-    """REQ-SDK-002."""
     declared = {
         one["name"]: one
         for one in json.loads((PROTOCOL / "daemon" / "openrpc.json").read_text())[
@@ -258,7 +257,6 @@ def _declared(entries: list[Any], env: dict[str, str], given: Path) -> re.Patter
 def test_a_program_touches_what_the_manifest_declares_and_nothing_else(
     tmp_path: Path,
 ) -> None:
-    """INV-SDK-001."""
     machine = Machine(tmp_path / "home")
     given = tmp_path / "given-to-it"
     given.mkdir()

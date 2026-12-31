@@ -1,13 +1,13 @@
 //! Black-box acceptance and property-based tests for `protocol/coganchor/` Phase 2 & Phase 3:
-//! - `REQ-COGANCHOR-008`: Unified `node` and `attach node` CLI modes with compatibility shims
-//! - `REQ-COGANCHOR-009`: Capability-based `node.configure` and unified `node.sock`
-//! - `REQ-COGANCHOR-010`: Shared channels for controller RPCs
-//! - `INV-COGANCHOR-004`: One node per machine, user and kind of work (PBT)
+//! - Unified `node` and `attach node` CLI modes with compatibility shims
+//! - Capability-based `node.configure` and unified `node.sock`
+//! - Shared channels for controller RPCs
+//! - One node per machine, user and kind of work (PBT)
 //! - `REQ-COGANCHOR-011`: Fenced flow worker supervision with isolated callback socket
-//! - `REQ-COGANCHOR-012`: Controller flow lifecycle and scope grant RPCs
-//! - `REQ-COGANCHOR-013`: Bounded `flow.callback` relay over control channel (65536-byte cap, 413)
-//! - `REQ-COGANCHOR-014`: Scope grants of a running flow
-//! - `REQ-COGANCHOR-015`: A callback its worker hung up on is given up by `session.cancel`
+//! - Controller flow lifecycle and scope grant RPCs
+//! - Bounded `flow.callback` relay over control channel (65536-byte cap, 413)
+//! - Scope grants of a running flow
+//! - A callback its worker hung up on is given up by `session.cancel`
 //! - `INV-COGANCHOR-005`: Control channel bounded payload and zero direct daemon path
 
 use std::collections::{HashMap, HashSet};
@@ -308,7 +308,7 @@ impl RpcClient {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-008: Unified node and attach CLI modes with compatibility shims
+// Unified node and attach CLI modes with compatibility shims
 // ---------------------------------------------------------------------------
 
 /// What the program says it speaks is what the contract states.
@@ -325,7 +325,7 @@ fn the_protocols_spoken_are_those_of_the_contract() {
 }
 
 #[test]
-fn req_coganchor_008_unified_node_cli_and_invalid_cap_usage_error() {
+fn unified_node_cli_and_invalid_cap_usage_error() {
     // Invalid capability must exit with status 2.
     let bad = Command::new(BIN)
         .args([
@@ -339,11 +339,7 @@ fn req_coganchor_008_unified_node_cli_and_invalid_cap_usage_error() {
         ])
         .output()
         .unwrap();
-    assert_eq!(
-        bad.status.code(),
-        Some(2),
-        "REQ-COGANCHOR-008: invalid --cap must exit 2"
-    );
+    assert_eq!(bad.status.code(), Some(2), "invalid --cap must exit 2");
 
     // Unified attach node creates node.sock and node.json with capabilities.
     let machine = Machine::new();
@@ -373,10 +369,10 @@ fn req_coganchor_008_unified_node_cli_and_invalid_cap_usage_error() {
     assert!(anchor_hello["machine_id"].as_str().is_some());
 }
 
-// REQ-COGANCHOR-008: what the node that listens was started without is named and refused at once,
+// What the node that listens was started without is named and refused at once,
 // and what it has goes on.
 #[test]
-fn req_coganchor_008_a_node_without_a_capability_asked_for() {
+fn a_node_without_a_capability_asked_for() {
     let machine = Machine::new();
     let mut work = machine.attach_args(&["attach", "node", "--cap", "work", "--idle", "60"]);
     let hello = json!({"protocol": NODE_PROTOCOL});
@@ -406,11 +402,11 @@ fn req_coganchor_008_a_node_without_a_capability_asked_for() {
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-009: Capability-based node.configure and unified node.sock
+// Capability-based node.configure and unified node.sock
 // ---------------------------------------------------------------------------
 
 #[test]
-fn req_coganchor_009_capability_configure_and_conflict_rejection() {
+fn capability_configure_and_conflict_rejection() {
     let machine = Machine::new();
     let mut ch = machine.attach_args(&["attach", "node", "--cap", "work,harness", "--idle", "60"]);
     ch.ok("node.hello", json!({"protocol": NODE_PROTOCOL}));
@@ -439,12 +435,12 @@ fn req_coganchor_009_capability_configure_and_conflict_rejection() {
     assert_eq!(
         conflict["error"]["code"].as_i64(),
         Some(409),
-        "REQ-COGANCHOR-009: conflicting capability reconfiguration must return 409: {conflict}"
+        "conflicting capability reconfiguration must return 409: {conflict}"
     );
 }
 
 // ---------------------------------------------------------------------------
-// REQ-COGANCHOR-010 & INV-COGANCHOR-004: Shared channels for controller RPCs (PBT)
+// Shared channels for controller RPCs (PBT)
 // ---------------------------------------------------------------------------
 
 /// The control channels the controller `pid` holds to this machine's nodes, by the kind of each:
@@ -469,7 +465,7 @@ fn channels(pid: i32) -> Vec<String> {
 }
 
 #[test]
-fn req_coganchor_010_and_inv_coganchor_004_shared_channel_routing_pbt() {
+fn shared_channel_routing_pbt() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let work = ctrl_dir.path().join("ws");
@@ -533,16 +529,13 @@ fn req_coganchor_010_and_inv_coganchor_004_shared_channel_routing_pbt() {
         }
         assert!(
             seen.values().all(|pids| pids.len() == 1),
-            "INV-COGANCHOR-004: more than one listener of a kind: {seen:?}"
+            "more than one listener of a kind: {seen:?}"
         );
         let held = channels(started.pid);
         let alone = held.windows(2).all(|two| two[0] != two[1]);
-        assert!(
-            alone,
-            "INV-COGANCHOR-004: more than one channel of a kind: {held:?}"
-        );
+        assert!(alone, "more than one channel of a kind: {held:?}");
     }
-    // REQ-COGANCHOR-010: one for the work, one for the turns and one for the flows.
+    // One for the work, one for the turns and one for the flows.
     assert_eq!(channels(started.pid), ["anchor", "cog", "node"]);
     assert_eq!(seen.len(), 3, "{seen:?}");
 
@@ -556,7 +549,7 @@ fn req_coganchor_010_and_inv_coganchor_004_shared_channel_routing_pbt() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn req_coganchor_011_012_013_014_and_inv_005_flow_worker_and_bounded_callback() {
+fn req_coganchor_011_and_inv_005_flow_worker_and_bounded_callback() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let work = ctrl_dir.path().join("ws");
@@ -569,7 +562,7 @@ fn req_coganchor_011_012_013_014_and_inv_005_flow_worker_and_bounded_callback() 
     let cb = client.ok("callbacks.open", json!({}));
     let cb_handle = cb["callbacks"].as_str().unwrap().to_owned();
 
-    // Start a flow worker via flows.start (REQ-COGANCHOR-011, REQ-COGANCHOR-012).
+    // Start a flow worker via flows.start (REQ-COGANCHOR-011).
     let flow = client.ok(
         "flows.start",
         json!({
@@ -581,7 +574,7 @@ fn req_coganchor_011_012_013_014_and_inv_005_flow_worker_and_bounded_callback() 
     );
     let flow_handle = flow["flow"].as_str().unwrap().to_owned();
 
-    // Open an anchor and grant its scope (REQ-COGANCHOR-014).
+    // Open an anchor and grant its scope.
     let anc = client.ok(
         "anchors.open",
         json!({
@@ -600,7 +593,7 @@ fn req_coganchor_011_012_013_014_and_inv_005_flow_worker_and_bounded_callback() 
     assert!(grant["scope"].as_str().is_some());
     assert!(grant["authority"].as_str().is_some());
 
-    // A handle nobody has is named (REQ-COGANCHOR-014).
+    // A handle nobody has is named.
     for (flow, anchor, named) in [
         ("f-none", &*anc_handle, "f-none"),
         (&*flow_handle, "a-none", "a-none"),
@@ -611,7 +604,7 @@ fn req_coganchor_011_012_013_014_and_inv_005_flow_worker_and_bounded_callback() 
         assert!(why.contains(named), "{why}");
     }
 
-    // Stopping flow revokes access; stopping unknown flow returns 404 (REQ-COGANCHOR-012).
+    // Stopping flow revokes access; stopping unknown flow returns 404.
     client.ok("flows.stop", json!({"flow": flow_handle}));
     let stopped = json!({"flow": flow_handle, "anchor": anc_handle});
     let missing = client.call("flows.grant_scope", stopped);
@@ -619,17 +612,17 @@ fn req_coganchor_011_012_013_014_and_inv_005_flow_worker_and_bounded_callback() 
     let missing = client.call("flows.stop", json!({"flow": "nonexistent-flow"}));
     assert_eq!(missing["error"]["code"].as_i64(), Some(404));
 
-    // INV-COGANCHOR-005 / REQ-COGANCHOR-013: constant check for 65536-byte limit.
+    // INV-COGANCHOR-005: constant check for 65536-byte limit.
     assert_eq!(FLOW_CALLBACK_MAX_BYTES, 65536);
 
     client.ok("anchors.close", json!({"anchor": anc_handle}));
     client.ok("callbacks.close", json!({"callbacks": cb_handle}));
 }
 
-// REQ-COGANCHOR-012: `flows.exited` is the last notification of a flow, and its only one of that,
+// `flows.exited` is the last notification of a flow, and its only one of that,
 // whether the flow was stopped or ended by itself.
 #[test]
-fn req_coganchor_012_a_flow_exits_once_however_it_ends() {
+fn a_flow_exits_once_however_it_ends() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
@@ -718,10 +711,10 @@ fn left(runtime: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-// REQ-COGANCHOR-011, REQ-COGANCHOR-013: a flow's socket stays for as long as its worker runs,
+// REQ-COGANCHOR-011: a flow's socket stays for as long as its worker runs,
 // also past the age at which what a killed process left behind is taken away.
 #[test]
-fn req_coganchor_011_013_a_flow_keeps_its_socket_however_long_it_runs() {
+fn req_coganchor_011_a_flow_keeps_its_socket_however_long_it_runs() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
@@ -1154,12 +1147,12 @@ fn req_coganchor_011_a_fence_goes_on_through_the_proxy_of_its_worker() {
     }
 }
 
-// REQ-COGANCHOR-011, REQ-COGANCHOR-012: the socket of a fenced worker is named to its fence,
+// REQ-COGANCHOR-011: the socket of a fenced worker is named to its fence,
 // which excepts it alone from the machine directory it keeps the worker out of, and nothing
 // the fence was given to write in outlives a flow that is stopped.
 #[cfg(target_os = "linux")]
 #[test]
-fn req_coganchor_011_012_a_fenced_flow_has_its_socket_and_leaves_nothing() {
+fn req_coganchor_011_a_fenced_flow_has_its_socket_and_leaves_nothing() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
@@ -1192,10 +1185,10 @@ fn req_coganchor_011_012_a_fenced_flow_has_its_socket_and_leaves_nothing() {
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
 
-// REQ-COGANCHOR-012: a flow belongs to the session that asked for it, and ends with it also
+// A flow belongs to the session that asked for it, and ends with it also
 // where that ended before the flow had started.
 #[test]
-fn req_coganchor_012_a_flow_ends_with_a_session_that_closed_as_it_started() {
+fn a_flow_ends_with_a_session_that_closed_as_it_started() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
@@ -1246,10 +1239,10 @@ fn req_coganchor_012_a_flow_ends_with_a_session_that_closed_as_it_started() {
     client.ok("callbacks.close", json!({"callbacks": callbacks}));
 }
 
-// REQ-COGANCHOR-012: nor does a flow outlive the control channel that asked for it, where that
+// Nor does a flow outlive the control channel that asked for it, where that
 // ended with the flow still starting.
 #[test]
-fn req_coganchor_012_a_flow_ends_with_a_channel_that_closed_as_it_started() {
+fn a_flow_ends_with_a_channel_that_closed_as_it_started() {
     let machine = Machine::new();
     let ran = tempfile::tempdir_in("/tmp").unwrap();
     // The node goes on for as long as this one is open.
@@ -1554,10 +1547,10 @@ fn heard(client: &mut RpcClient, method: &str) -> Value {
     }
 }
 
-// REQ-COGANCHOR-015: what a worker asked and hung up on is given up at once, and nothing else is:
+// What a worker asked and hung up on is given up at once, and nothing else is:
 // not what another connection asked, nor what was answered already.
 #[test]
-fn req_coganchor_015_a_callback_is_given_up_with_its_connection() {
+fn a_callback_is_given_up_with_its_connection() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);
@@ -1677,11 +1670,11 @@ fn may_open(pid: i32, most: libc::rlim_t) -> libc::rlim_t {
     before
 }
 
-// REQ-COGANCHOR-011, REQ-COGANCHOR-013: a flow's socket outlives a while in which the node could
+// REQ-COGANCHOR-011: a flow's socket outlives a while in which the node could
 // not take its connections.
 #[cfg(target_os = "linux")]
 #[test]
-fn req_coganchor_011_013_a_flow_keeps_its_socket_past_a_connection_not_taken() {
+fn req_coganchor_011_a_flow_keeps_its_socket_past_a_connection_not_taken() {
     let machine = Machine::new();
     let ctrl_dir = tempfile::tempdir_in("/tmp").unwrap();
     let started = StartedController::start(ctrl_dir.path(), &machine.runtime, &machine.state);

@@ -12,7 +12,7 @@ use crate::seam::agent::AgentDriver;
 use crate::seam::fake::{FakeAgent, Takes};
 use crate::session::lock;
 
-/// REQ-FLOW-025: hung on every session of an agent, those open already too.
+/// Hung on every session of an agent, those open already too.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hook_is_fired_in_the_worker_and_fails_the_turn_it_fails_in() {
     let bench = Bench::with(
@@ -106,7 +106,7 @@ async fn a_hook_is_fired_in_the_worker_and_fails_the_turn_it_fails_in() {
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-025: what a hook failed with in a turn that was given up fails no other.
+/// What a hook failed with in a turn that was given up fails no other.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hook_that_failed_fails_no_turn_after_its_own() {
     let bench = Bench::with(
@@ -155,7 +155,7 @@ async fn a_hook_that_failed_fails_no_turn_after_its_own() {
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-025: nor the one under way, where the moment was of a turn before it.
+/// Nor the one under way, where the moment was of a turn before it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hook_that_fails_late_stops_no_turn_under_way() {
     let steers = json!({"capabilities": ["SteeringAgentMixin"]});
@@ -273,9 +273,9 @@ const WITHIN: [&str; 5] = [
     "subagent_stop",
 ];
 
-/// REQ-FLOW-025: a moment from inside a harness's own turn is held for fifteen minutes by a hook
+/// A moment from inside a harness's own turn is held for fifteen minutes by a hook
 /// that does not return, and any other for as long as it takes, whose answer then counts.
-/// REQ-FLOW-024: and meanwhile whatever the worker may ask of the daemon from a member that is no
+/// And meanwhile whatever the worker may ask of the daemon from a member that is no
 /// coroutine is answered.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_hook_that_does_not_return_is_given_up_after_fifteen_minutes() {
@@ -405,7 +405,7 @@ async fn at_once(wire: &Wire, call: &serde_json::Value, session: &serde_json::Va
     }
 }
 
-/// REQ-FLOW-019, REQ-FLOW-025: what a hook raised is told apart by the turn it fails.
+/// What a hook raised is told apart by the turn it fails.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_turn_fails_with_the_very_exception_of_its_hook() {
     let bench = Bench::with(
@@ -433,7 +433,7 @@ async fn a_turn_fails_with_the_very_exception_of_its_hook() {
     ran.await.unwrap();
 }
 
-/// REQ-FLOW-030: what a flow hung on the end of a session is over before its call has ended.
+/// What a flow hung on the end of a session is over before its call has ended.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_call_has_ended_once_what_hears_its_sessions_end_answered() {
     let bench = Bench::with(

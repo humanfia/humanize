@@ -67,11 +67,11 @@ fn configures(home: &Home, settings: &str) {
     put(&at, &format!("{NOWHERE}{settings}"));
 }
 
-/// REQ-DAEMON-058 (A mirror over plain http, A skill behind the mirror): whatever is named by a host
+/// Whatever is named by a host
 /// is fetched from where the user's git asks for that host, by whichever scheme, and again from
 /// there; and that host is not asked.
 #[test]
-fn req_daemon_058_what_is_named_is_fetched_from_the_users_mirror() {
+fn what_is_named_is_fetched_from_the_users_mirror() {
     for scheme in ["http", "git", "helper", "https"] {
         let mut home = Home::new();
         repositories(&home, "github.com");
@@ -121,11 +121,11 @@ fn req_daemon_058_what_is_named_is_fetched_from_the_users_mirror() {
     }
 }
 
-/// REQ-DAEMON-058 (A mirror over plain http): one that its URL signs in to is asked also by a git whose
+/// One that its URL signs in to is asked also by a git whose
 /// libcurl, as that of Ubuntu 22.04, takes its own second request, with the sign-in, for one it was sent
 /// on to; and what such a mirror does send git on to is not asked, whatever its user allows of it.
 #[test]
-fn req_daemon_058_a_mirror_its_url_signs_in_to_is_asked_by_an_older_git() {
+fn a_mirror_its_url_signs_in_to_is_asked_by_an_older_git() {
     for is_within in [false, true] {
         let mut home = Home::new();
         repositories(&home, "github.com");
@@ -176,10 +176,10 @@ fn req_daemon_058_a_mirror_its_url_signs_in_to_is_asked_by_an_older_git() {
     }
 }
 
-/// REQ-DAEMON-059: nor by `effects.yaml` is what a mirror sends an older git on to asked, where git
+/// Nor by `effects.yaml` is what a mirror sends an older git on to asked, where git
 /// heeds none of its settings for one address: that is so where a `%` in the password stands for itself.
 #[test]
-fn req_daemon_059_a_mirror_sends_no_older_git_on_whatever_its_password() {
+fn a_mirror_sends_no_older_git_on_whatever_its_password() {
     for password in ["token", "50%", "a%zz"] {
         let mut home = Home::new();
         repositories(&home, "github.com");
@@ -199,10 +199,10 @@ fn req_daemon_059_a_mirror_sends_no_older_git_on_whatever_its_password() {
     }
 }
 
-/// REQ-DAEMON-058: a sign-in that a helper kept for a mirror lets git in; and where it is refused, that
+/// A sign-in that a helper kept for a mirror lets git in; and where it is refused, that
 /// is what is said: git has the helper forget it, and would find none if it were asked again.
 #[test]
-fn req_daemon_058_a_mirror_is_signed_in_to_by_what_a_helper_kept() {
+fn a_mirror_is_signed_in_to_by_what_a_helper_kept() {
     for (user, password) in [
         ("", "token"),
         ("token@", "token"),
@@ -235,10 +235,10 @@ fn req_daemon_058_a_mirror_is_signed_in_to_by_what_a_helper_kept() {
     }
 }
 
-/// REQ-DAEMON-058: a mirror that its URL signs in to by a password that is wrong is asked once more at
+/// A mirror that its URL signs in to by a password that is wrong is asked once more at
 /// most, by a git told nothing more to sign in by; and what git says of it is said, without that.
 #[test]
-fn req_daemon_058_a_mirror_that_lets_nobody_in_is_asked_once_more_at_most() {
+fn a_mirror_that_lets_nobody_in_is_asked_once_more_at_most() {
     let mut home = Home::new();
     repositories(&home, "example.com");
     let host = Host::of(&home);
@@ -291,11 +291,11 @@ fn req_daemon_058_a_mirror_that_lets_nobody_in_is_asked_once_more_at_most() {
     }
 }
 
-/// REQ-DAEMON-058: the user's git configuration is all that their git reads: the system's, their
+/// The user's git configuration is all that their git reads: the system's, their
 /// own, what either includes and on what condition, and what variables say. The last are not for
 /// what somebody else names (REQ-DAEMON-053).
 #[test]
-fn req_daemon_058_a_mirror_is_known_wherever_git_is_configured() {
+fn a_mirror_is_known_wherever_git_is_configured() {
     let places = [
         "config",
         "home",
@@ -374,10 +374,10 @@ fn req_daemon_058_a_mirror_is_known_wherever_git_is_configured() {
     assert!(read.starts_with(&places[..4]), "{read:?}");
 }
 
-/// REQ-DAEMON-058: a scheme the user's own git is never to ask by is not asked by, though that git
+/// A scheme the user's own git is never to ask by is not asked by, though that git
 /// is told of an address of it.
 #[test]
-fn req_daemon_058_a_mirror_the_users_git_refuses_is_not_asked() {
+fn a_mirror_the_users_git_refuses_is_not_asked() {
     let http = "[protocol \"http\"]\n\tallow = never\n";
     let all = "[protocol]\n\tallow = NEVER\n[protocol \"https\"]\n\tallow = always\n";
     for (never, said_of) in [
@@ -422,10 +422,10 @@ fn req_daemon_058_a_mirror_the_users_git_refuses_is_not_asked() {
     }
 }
 
-/// REQ-DAEMON-058: where the user's git only pushes to another address, or asks there for another
+/// Where the user's git only pushes to another address, or asks there for another
 /// host, what is fetched is asked of the host that is named.
 #[test]
-fn req_daemon_058_a_mirror_that_is_pushed_to_is_not_asked() {
+fn a_mirror_that_is_pushed_to_is_not_asked() {
     let mut home = Home::new();
     let host = Host::of(&home);
     let named = host.at.replace("https://", "");
@@ -452,11 +452,11 @@ fn req_daemon_058_a_mirror_that_is_pushed_to_is_not_asked() {
     );
 }
 
-/// REQ-DAEMON-059 (A server that sends git on to plain http): nothing is asked over http that a
+/// Nothing is asked over http that a
 /// server asked over https sends git on to, whoever named it and whatever the user's git allows; nor,
 /// by `effects.yaml`, what the user's own mirror sends it on to.
 #[test]
-fn req_daemon_059_nothing_is_fetched_over_http_by_a_redirect() {
+fn nothing_is_fetched_over_http_by_a_redirect() {
     let variables = [
         ("GIT_CONFIG_COUNT", "1"),
         ("GIT_CONFIG_KEY_0", "protocol.http.allow"),
@@ -517,11 +517,11 @@ fn req_daemon_059_nothing_is_fetched_over_http_by_a_redirect() {
     }
 }
 
-/// REQ-DAEMON-059: nor is a backup fetched or pushed over http that a server asked over https sends git
+/// Nor is a backup fetched or pushed over http that a server asked over https sends git
 /// on to, whatever the user's git allows; while a target is backed up to over https, and, by
-/// REQ-DAEMON-074 (A mirror of the user's own), over http where the user's own git leads there.
+/// Over http where the user's own git leads there.
 #[test]
-fn req_daemon_059_no_backup_goes_over_http_by_a_redirect() {
+fn no_backup_goes_over_http_by_a_redirect() {
     const EPIC: &str = "20260102T000000.000Z-aaaaaa";
     let variables = [
         ("GIT_CONFIG_COUNT", "1"),
@@ -600,10 +600,10 @@ fn req_daemon_059_no_backup_goes_over_http_by_a_redirect() {
     }
 }
 
-/// REQ-DAEMON-059: nor is a part of a repository, where a server has git fetch it from elsewhere: by
+/// Nor is a part of a repository, where a server has git fetch it from elsewhere: by
 /// a bundle or a pack that it names the address of, to a git that takes them.
 #[test]
-fn req_daemon_059_no_part_of_a_repository_is_fetched_over_http_as_a_server_says() {
+fn no_part_of_a_repository_is_fetched_over_http_as_a_server_says() {
     for (part, is_mirrored) in [
         ("bundle", false),
         ("bundle", true),

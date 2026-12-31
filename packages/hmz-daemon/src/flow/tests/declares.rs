@@ -33,7 +33,6 @@ pub async fn gone(bench: &Bench) {
     assert!(gone.is_ok(), "the worker of a question is still there");
 }
 
-/// REQ-FLOW-013, REQ-FLOW-027.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_started_for_a_question_answers_it_and_goes() {
     let bench = Bench::new(json!({}));
@@ -79,7 +78,7 @@ async fn a_worker_started_for_a_question_answers_it_and_goes() {
     assert_eq!(said.unwrap_err().kind, "FlowRuntimeError");
 }
 
-/// REQ-DAEMON-014: a question that is never answered, and one nobody waits for.
+/// A question that is never answered, and one nobody waits for.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_that_does_not_answer_is_ended() {
     let bench = Bench::new(json!({}));

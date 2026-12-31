@@ -107,7 +107,7 @@ async fn a_check_says_what_an_epic_would_be() {
     assert!(fetched.iter().all(|one| one.load(Ordering::Relaxed) == 0));
 }
 
-/// REQ-DAEMON-010: `flow_env` is read as `-e` spells one, and refused with 400 by both.
+/// `flow_env` is read as `-e` spells one, and refused with 400 by both.
 #[tokio::test]
 async fn a_malformed_flow_env_is_a_bad_request() {
     let home = Home::new();
@@ -339,7 +339,7 @@ async fn a_start_is_remembered_where_it_is_asked_to_be() {
     }
 }
 
-/// REQ-DAEMON-024: settings that cannot be read are nothing set, but where what they say of the
+/// Settings that cannot be read are nothing set, but where what they say of the
 /// start has to be known: whether its cost limit is held strictly, and what it would write.
 #[tokio::test]
 async fn settings_nobody_can_read_stand_in_the_way_of_what_needs_them() {

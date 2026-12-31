@@ -55,10 +55,10 @@ fn refused(said: &Output, code: i32, why: &str) {
     assert!(said.stdout.is_empty());
 }
 
-/// REQ-CON-002, INV-CON-001: ssh is never run for a destination it would read as an option, or as
+/// ssh is never run for a destination it would read as an option, or as
 /// more than one word, however the route spells it.
 #[test]
-fn req_con_002_a_destination_ssh_would_misread_is_refused_before_ssh_is_run() {
+fn a_destination_ssh_would_misread_is_refused_before_ssh_is_run() {
     let doubles = Doubles::new();
     for route in [
         "ssh://-oProxyCommand=x",
@@ -203,9 +203,9 @@ fn req_con_001_a_distribution_and_a_socket_are_named_decoded() {
     assert_eq!(Route::parse("tcp://[::1]:7443"), Ok(tcp("::1")));
 }
 
-/// REQ-CON-002, INV-CON-001: what the grammar does not match is no route, and nothing is run.
+/// What the grammar does not match is no route, and nothing is run.
 #[test]
-fn req_con_002_what_the_grammar_does_not_match_is_no_route() {
+fn what_the_grammar_does_not_match_is_no_route() {
     let doubles = Doubles::new();
     for route in [
         "",
@@ -277,10 +277,10 @@ fn req_con_001_every_path_can_be_written_as_a_route() {
     );
 }
 
-/// REQ-CON-002, hmz-connector(1), EXIT STATUS: what carries a route ends with codes of its own,
+/// hmz-connector(1), EXIT STATUS: what carries a route ends with codes of its own,
 /// which are none of the four there are: a daemon that was not reached is 1, and said.
 #[test]
-fn req_con_002_a_carrier_that_did_not_reach_the_daemon_exits_1() {
+fn a_carrier_that_did_not_reach_the_daemon_exits_1() {
     let doubles = Doubles::new();
     for (ends, code, told) in [
         ("exit 255", 1, "ssh ended with exit status: 255"),

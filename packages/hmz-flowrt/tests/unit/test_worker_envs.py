@@ -79,7 +79,6 @@ def flow(at: Path, body: str, *rest: str, **entries: Any) -> Path:
 
 
 def test_commands_run_as_they_are_asked_for(tmp_path: Path) -> None:
-    """REQ-FLOW-019."""
     at = flow(
         tmp_path,
         """
@@ -144,7 +143,6 @@ return [status, said, refusals]
 
 
 def test_variables_files_and_snapshots(tmp_path: Path) -> None:
-    """REQ-FLOW-019."""
     at = flow(
         tmp_path,
         """
@@ -188,7 +186,7 @@ return [await box.environ(), await box.getenv("A"), await box.getenv("none"),
 
 
 def test_a_variable_no_text_can_hold_is_refused(tmp_path: Path) -> None:
-    """REQ-FLOW-019: rather than given another name or another value."""
+    """Rather than given another name or another value."""
     at = flow(
         tmp_path,
         """
@@ -210,7 +208,6 @@ return said
 
 
 def test_a_file_is_written_with_whatever_bytes_are_made_of(tmp_path: Path) -> None:
-    """REQ-FLOW-019."""
     at = flow(
         tmp_path,
         """
@@ -230,7 +227,7 @@ except TypeError as why:
 
 
 def test_what_is_no_path_and_no_name_is_refused(tmp_path: Path) -> None:
-    """REQ-FLOW-019: as the call is awaited, and rather than taken by how it is printed."""
+    """As the call is awaited, and rather than taken by how it is printed."""
     at = flow(
         tmp_path,
         """
@@ -308,7 +305,6 @@ return [count, said]
 def test_derived_environments_are_released_as_their_block_is_left(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-009."""
     at = flow(
         tmp_path,
         """
@@ -365,7 +361,7 @@ return [inside, kept.role, repr(kept), await refused(again()),
 
 
 def test_an_environment_tells_what_its_machine_has(tmp_path: Path) -> None:
-    """REQ-FLOW-037: whether or not its role asks for it, and each as it is read alone."""
+    """Whether or not its role asks for it, and each as it is read alone."""
     at = flow(
         tmp_path,
         """
@@ -397,7 +393,7 @@ return [said, told, derived, hasattr(plain, "provider")]
 
 
 def test_an_amount_is_asked_for_only_as_it_is_read(tmp_path: Path) -> None:
-    """REQ-FLOW-037: at each time, as what is known of a machine may be known later."""
+    """At each time, as what is known of a machine may be known later."""
     at = flow(
         tmp_path,
         """
@@ -416,7 +412,7 @@ return [box.cpu_count, box.cpu_count]
 
 
 def test_a_daemon_that_tells_no_amount_is_said_to(tmp_path: Path) -> None:
-    """REQ-FLOW-037: one of an earlier build, of which a wrong number is not made up."""
+    """One of an earlier build, of which a wrong number is not made up."""
     at = flow(
         tmp_path,
         """
@@ -437,7 +433,7 @@ except FlowRuntimeError as error:
 
 
 def test_a_driver_a_role_does_not_name_is_not_said_to_be_none(tmp_path: Path) -> None:
-    """REQ-FLOW-013: what fills it is another matter, and not one the worker is told."""
+    """What fills it is another matter, and not one the worker is told."""
     at = package(
         tmp_path / "demo",
         """
@@ -454,7 +450,7 @@ async def main(task, *, agents: AgentCollection, envs: Envs, params: FlowParams)
 
 
 def test_an_environment_is_copied_as_it_is(tmp_path: Path) -> None:
-    """REQ-FLOW-013: a flow may keep one in what it copies."""
+    """A flow may keep one in what it copies."""
     at = flow(
         tmp_path,
         """
@@ -467,7 +463,6 @@ return [held is box, held.role, held.cpu_count, held.machine == box.machine]
 
 
 def test_a_block_is_the_default_in_the_task_it_is_entered_in(tmp_path: Path) -> None:
-    """REQ-FLOW-009."""
     at = flow(
         tmp_path,
         """
@@ -506,7 +501,7 @@ return [*said, here(), hasattr(current_env(), "cpu_count")]
 
 
 def test_machines_are_equal_exactly_where_they_are_one(tmp_path: Path) -> None:
-    """REQ-FLOW-008, INV-FLOW-003: 200 random pairs, held to the machines they are of."""
+    """200 random pairs, held to the machines they are of."""
     seed, dice = seeded()
     machines = [f"m{dice.randrange(6)}" for _ in range(30)]
     at = flow(
@@ -546,7 +541,6 @@ return said
 
 
 def test_a_pool_is_asked_for_what_its_roles_allow(tmp_path: Path) -> None:
-    """REQ-FLOW-011."""
     at = flow(
         tmp_path,
         """
@@ -586,7 +580,7 @@ return [first, held, *[await refused(one) for one in (
 
 
 def test_an_acquire_given_up_lets_go_of_what_came(tmp_path: Path) -> None:
-    """REQ-FLOW-017: 100 acquires, cancelled at a random moment of theirs, leave none held."""
+    """100 acquires, cancelled at a random moment of theirs, leave none held."""
     seed, dice = seeded()
     at = flow(
         tmp_path,
@@ -629,7 +623,6 @@ return sum(await asyncio.gather(*(one() for _ in range(100))))
 
 
 def test_nobody_answers_what_has_no_default() -> None:
-    """REQ-FLOW-028."""
 
     class Review(pydantic.BaseModel):
         ok: bool
@@ -640,7 +633,6 @@ def test_nobody_answers_what_has_no_default() -> None:
 
 
 def test_a_person_is_asked_shown_and_away(tmp_path: Path) -> None:
-    """REQ-FLOW-028."""
     at = flow(
         tmp_path,
         """
@@ -703,7 +695,6 @@ return said
 
 
 def test_a_persons_answer_is_checked_by_the_flows_own_model(tmp_path: Path) -> None:
-    """REQ-FLOW-028."""
     at = flow(
         tmp_path,
         """
@@ -741,7 +732,6 @@ return (await person.run("n?", session=session, output_schema=N)).n
 
 
 def test_an_outworlder_a_flow_made_is_answered_by_its_hook(tmp_path: Path) -> None:
-    """REQ-FLOW-028, REQ-FLOW-022."""
     at = flow(
         tmp_path,
         """
@@ -794,7 +784,6 @@ return [*said, made.away]
 
 
 def test_each_outworlder_of_a_role_is_answered_by_its_own_hook(tmp_path: Path) -> None:
-    """REQ-FLOW-028."""
     at = flow(
         tmp_path,
         """
@@ -820,7 +809,6 @@ return await load(":inner")("x", agents={"people": people}, envs={}, params={})
 
 
 def test_a_flow_env_role_works_where_the_flow_does(tmp_path: Path) -> None:
-    """REQ-FLOW-009, REQ-FLOW-010, REQ-FLOW-011."""
     at = package(
         tmp_path / "demo",
         """

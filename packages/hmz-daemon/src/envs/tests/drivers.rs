@@ -40,7 +40,7 @@ fn request(name: &str) -> OpenRequest {
     serde_json::from_value(asked).unwrap()
 }
 
-/// REQ-ENVDRV-005, scenario "Streaming progress notifications during env.open": each open is told
+/// Each open is told
 /// what is said of it, and of no other, while it is going on.
 #[tokio::test(flavor = "multi_thread")]
 async fn each_open_hears_its_own_progress() {
@@ -77,7 +77,7 @@ async fn each_open_hears_its_own_progress() {
     host.drivers.close().await;
 }
 
-/// REQ-ENVDRV-021: a driver that cannot be asked does not say whether its machines can fence.
+/// A driver that cannot be asked does not say whether its machines can fence.
 #[tokio::test(flavor = "multi_thread")]
 async fn one_that_cannot_be_asked_says_nothing_of_fences() {
     let held = TempDir::new().unwrap();
@@ -91,7 +91,7 @@ async fn one_that_cannot_be_asked_says_nothing_of_fences() {
     assert_eq!(host.unfenced(&fences).await, None);
 }
 
-/// REQ-ENVDRV-020: one that is long in closing what it opened is waited for only for a while, and
+/// One that is long in closing what it opened is waited for only for a while, and
 /// is let finish.
 #[tokio::test]
 async fn one_that_is_long_in_closing_its_machines_is_let_finish() {
@@ -122,7 +122,7 @@ async fn one_that_is_long_in_closing_its_machines_is_let_finish() {
     }
 }
 
-/// REQ-ENVDRV-020, REQ-DAEMON-026: one is in a session of its own, so that what is sent to the
+/// REQ-DAEMON-026: one is in a session of its own, so that what is sent to the
 /// process group of whoever started it, at its terminal or by a daemon, does not reach it.
 #[tokio::test]
 async fn one_is_in_a_session_of_its_own() {
@@ -140,7 +140,7 @@ async fn one_is_in_a_session_of_its_own() {
     host.drivers.close().await;
 }
 
-/// REQ-ENVDRV-020: one that was only starting as the drivers were closed is ended once it has.
+/// One that was only starting as the drivers were closed is ended once it has.
 #[tokio::test]
 async fn one_still_starting_as_they_are_closed_is_ended() {
     let held = TempDir::new().unwrap();
@@ -173,7 +173,7 @@ async fn one_still_starting_as_they_are_closed_is_ended() {
     std::fs::remove_file(held.path().join("closing")).unwrap();
 }
 
-/// REQ-ENVDRV-020: a sandbox is taken down by a new process where the one that opened it is gone,
+/// A sandbox is taken down by a new process where the one that opened it is gone,
 /// though what that one left behind holds its output open still, however many are taken down then.
 #[tokio::test(flavor = "multi_thread")]
 async fn every_sandbox_of_one_that_is_gone_is_closed_by_the_next() {

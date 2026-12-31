@@ -171,7 +171,7 @@ fn kept(epic: &Path) -> Vec<String> {
     all.map(|one| one.to_string()).collect()
 }
 
-/// REQ-FLOW-017, REQ-FLOW-023, REQ-DAEMON-044: cut at any moment, a run says all it spent and
+/// Cut at any moment, a run says all it spent and
 /// leaves nothing open, and the epic that picks it up does what was not kept, and that alone.
 async fn is_cut(mut bench: Bench, cut: Cut, target: &'static str, (at, then): (Moment, Then)) {
     let case = format!("{cut:?} at {at:?} of {target}, {then:?}");
@@ -280,7 +280,7 @@ async fn a_run_whose_worker_is_killed_at_any_moment_goes_on_where_it_was() {
     all_are_cut(Cut::Kill).await;
 }
 
-/// REQ-FLOW-015: a word goes into the turn that is under way, or whoever says it is told that
+/// A word goes into the turn that is under way, or whoever says it is told that
 /// none is. It is never lost, and never changes another turn.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_word_said_at_any_moment_is_taken_or_refused() {
@@ -329,7 +329,7 @@ async fn a_word_said_at_any_moment_is_taken_or_refused() {
     .await;
 }
 
-/// REQ-DAEMON-028: a run that is forced was stopped, though no turn of its goes on or begins from
+/// A run that is forced was stopped, though no turn of its goes on or begins from
 /// then on: its flow is told to stop before it is told that, whatever thread is busy.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_flow_that_is_forced_hears_that_it_is_to_stop_first() {

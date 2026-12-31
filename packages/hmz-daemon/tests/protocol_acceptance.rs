@@ -9,11 +9,10 @@ use serde_json::{Value, json};
 use common::flows::{hears, leaves, tasked, waits};
 use common::{IsolatedEnv, RpcClient};
 
-/// REQ-DAEMON-001, REQ-DAEMON-002, REQ-DAEMON-015, INV-DAEMON-002:
 /// Standalone CLI (`run`, `--version`, invalid flags), `rpc.discover`, strict dispatch (-32601/-32602),
 /// and a `daemon.json` as `daemon-record.schema.json` states it.
 #[test]
-fn req_daemon_001_002_015_cli_discover_and_strict_dispatch() {
+fn cli_discover_and_strict_dispatch() {
     let env = IsolatedEnv::new();
 
     // Unknown CLI flag exits 2 with no sockets created
@@ -31,7 +30,7 @@ fn req_daemon_001_002_015_cli_discover_and_strict_dispatch() {
     let hello = client.hello();
     assert!(hello.get("result").is_some(), "hello failed: {hello}");
 
-    // INV-DAEMON-002: daemon.json, there once a call is answered, is as its schema states
+    // daemon.json, there once a call is answered, is as its schema states
     let rec: Value =
         serde_json::from_str(&std::fs::read_to_string(env.daemon_json()).unwrap()).unwrap();
     let schema = include_str!("../../../protocol/daemon/schemas/daemon-record.schema.json");
@@ -42,7 +41,7 @@ fn req_daemon_001_002_015_cli_discover_and_strict_dispatch() {
     assert!(rec["pid"].as_i64().unwrap_or(0) > 0);
     assert_eq!(rec["protocol"].as_str(), Some("4.16.0"));
 
-    // REQ-DAEMON-001: rpc.discover returns canonical OpenRPC doc
+    // rpc.discover returns canonical OpenRPC doc
     let disc = client.call("rpc.discover", json!({}));
     let stated = include_str!("../../../protocol/daemon/openrpc.json");
     let stated: Value = serde_json::from_str(stated).unwrap();
@@ -53,11 +52,11 @@ fn req_daemon_001_002_015_cli_discover_and_strict_dispatch() {
         Some(165)
     );
 
-    // REQ-DAEMON-001: undeclared method -> -32601
+    // Undeclared method -> -32601
     let unk = client.call("no.such.method", json!({}));
     assert_eq!(unk["error"]["code"].as_i64(), Some(-32601));
 
-    // REQ-DAEMON-002: a missing, an unknown and a mistyped param -> -32602, naming it
+    // A missing, an unknown and a mistyped param -> -32602, naming it
     for (method, params, name) in [
         ("machines.remove", json!({"driver": "ssh"}), "name"),
         ("machines.list", json!({"unexpected": 1}), "unexpected"),
@@ -78,11 +77,10 @@ fn req_daemon_001_002_015_cli_discover_and_strict_dispatch() {
     }
 }
 
-/// REQ-DAEMON-003, INV-DAEMON-003:
 /// A write repeated under its key is answered as it was, for a hundred keys one after another, and
 /// a key used for another method is refused with 409.
 #[test]
-fn req_daemon_003_and_inv_daemon_003_a_write_repeated_is_answered_as_it_was() {
+fn a_write_repeated_is_answered_as_it_was() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -108,9 +106,9 @@ fn req_daemon_003_and_inv_daemon_003_a_write_repeated_is_answered_as_it_was() {
     assert_eq!(conflict["error"]["code"].as_i64(), Some(409));
 }
 
-/// REQ-DAEMON-004: Ingress identity downgrade enforcement on ingress.sock.
+/// Ingress identity downgrade enforcement on ingress.sock.
 #[test]
-fn req_daemon_004_ingress_downgrade_preamble() {
+fn ingress_downgrade_preamble() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
 
@@ -147,10 +145,9 @@ fn find_entry<'a>(arr: &'a Value, driver: &str, name: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("entry {driver}:{name} not found in {arr}"))
 }
 
-/// REQ-DAEMON-006, REQ-DAEMON-008, REQ-DAEMON-009, INV-DAEMON-004:
 /// Machines settings storage, `auto` false where it is left out & alias forwarding.
 #[test]
-fn req_daemon_006_008_009_and_inv_daemon_004_machines_and_runtimes() {
+fn machines_and_runtimes() {
     let env = IsolatedEnv::new();
     std::fs::create_dir_all(env.config.join("hmz")).unwrap();
     std::fs::write(
@@ -164,13 +161,13 @@ fn req_daemon_006_008_009_and_inv_daemon_004_machines_and_runtimes() {
     let mut client = RpcClient::connect(&env.sock());
     assert!(client.hello().get("result").is_some());
 
-    // INV-DAEMON-004: one saved without auto is answered with false
+    // One saved without auto is answered with false
     let list = client.call("machines.list", json!({}));
     assert!(list.get("result").is_some(), "machines.list failed: {list}");
     let lab = find_entry(&list["result"]["machines"], "ssh", "lab");
     assert_eq!(lab["auto"].as_bool(), Some(false));
 
-    // REQ-DAEMON-006 & INV-DAEMON-004: each of 100 machines saved without auto is answered with false
+    // Each of 100 machines saved without auto is answered with false
     for i in 0..100u32 {
         let mname = format!("box-{i}");
         let res = client.call(
@@ -186,22 +183,22 @@ fn req_daemon_006_008_009_and_inv_daemon_004_machines_and_runtimes() {
         assert_eq!(entry["auto"].as_bool(), Some(false));
     }
 
-    // REQ-DAEMON-008: removing missing machine -> 404
+    // Removing missing machine -> 404
     let rm = client.call(
         "machines.remove",
         json!({ "driver": "ssh", "name": "missing" }),
     );
     assert_eq!(rm["error"]["code"].as_i64(), Some(404));
 
-    // REQ-DAEMON-009: deprecated runtimes.list forwards to machines
+    // Deprecated runtimes.list forwards to machines
     let legacy = client.call("runtimes.list", json!({}));
     let lab_rt = find_entry(&legacy["result"]["runtimes"], "ssh", "lab");
     assert_eq!(lab_rt["name"].as_str(), Some("lab"));
 }
 
-/// REQ-DAEMON-010: a malformed `flow_env` is refused with 400.
+/// A malformed `flow_env` is refused with 400.
 #[test]
-fn req_daemon_010_a_malformed_flow_env_is_refused() {
+fn a_malformed_flow_env_is_refused() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -218,10 +215,10 @@ fn req_daemon_010_a_malformed_flow_env_is_refused() {
     assert_eq!(bad_env["error"]["code"].as_i64(), Some(400));
 }
 
-/// REQ-ENVDRV-002: a driver of either format is installed where its manifest names what is to be
+/// A driver of either format is installed where its manifest names what is to be
 /// run, and refused where it does not.
 #[test]
-fn req_envdrv_002_a_driver_is_installed_by_a_manifest_of_either_format() {
+fn a_driver_is_installed_by_a_manifest_of_either_format() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());
@@ -259,9 +256,9 @@ fn req_envdrv_002_a_driver_is_installed_by_a_manifest_of_either_format() {
     }
 }
 
-/// REQ-DAEMON-006: machines saved with `auto` false are listed with it.
+/// Machines saved with `auto` false are listed with it.
 #[test]
-fn req_daemon_006_machines_opted_out_are_listed_so() {
+fn machines_opted_out_are_listed_so() {
     let env = IsolatedEnv::new();
     env.env_driver("ssh");
     let _daemon = env.spawn_foreground();
@@ -289,10 +286,10 @@ fn req_daemon_006_machines_opted_out_are_listed_so() {
     }
 }
 
-/// REQ-DAEMON-005: a second `epic.start` on a host whose epic is going is refused with 409, and
+/// A second `epic.start` on a host whose epic is going is refused with 409, and
 /// the epic goes on.
 #[test]
-fn req_daemon_005_exclusive_epic_start() {
+fn exclusive_epic_start() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = RpcClient::connect(&env.sock());

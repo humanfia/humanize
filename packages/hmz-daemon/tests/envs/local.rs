@@ -302,7 +302,7 @@ if sys.argv[1] == 'waits':
     signal.pause()
 ";
 
-/// REQ-DAEMON-033: nor does one that goes to another group as the terminal is killed, whether what
+/// Nor does one that goes to another group as the terminal is killed, whether what
 /// started it is there or has ended.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_terminal_is_killed_with_the_jobs_that_change_their_group_meanwhile() {
@@ -370,7 +370,7 @@ exits = 60 if os.uname().machine == 'x86_64' else 93
 ctypes.CDLL(None).syscall(exits, 0)
 ";
 
-/// REQ-DAEMON-033: nor one whose first thread has ended, which Linux says of it as of a process
+/// Nor one whose first thread has ended, which Linux says of it as of a process
 /// that has.
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread")]
@@ -621,7 +621,7 @@ fn held(at: &Path) -> Vec<(PathBuf, String)> {
         .collect()
 }
 
-/// REQ-FLOW-019 and the `env.read` and `env.write` of `protocol/flow/openrpc.json`: whatever links
+/// The `env.read` and `env.write` of `protocol/flow/openrpc.json`: whatever links
 /// there are, a relative path reads and writes nothing outside the workspace, and one that stays
 /// in it is answered.
 #[test]

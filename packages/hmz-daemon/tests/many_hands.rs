@@ -46,22 +46,22 @@ fn each(from: u64, count: u64, does: impl Fn(&mut Lane, u64) + Sync) {
 }
 
 #[test]
-fn req_daemon_030_031_several_clients_share_an_epic() {
+fn req_daemon_030_req_daemon_031_several_clients_share_an_epic() {
     each(0, 90, Lane::epic);
 }
 
 #[test]
-fn req_daemon_020_one_that_falls_behind_an_epic_comes_back() {
+fn one_that_falls_behind_an_epic_comes_back() {
     each(0, 1, Lane::flood);
 }
 
 #[test]
-fn req_daemon_029_030_an_epic_ends_with_nobody_there() {
+fn req_daemon_029_req_daemon_030_an_epic_ends_with_nobody_there() {
     each(0, 4, Lane::unseen);
 }
 
 #[test]
-fn req_daemon_030_032_several_clients_share_a_chat() {
+fn req_daemon_030_several_clients_share_a_chat() {
     each(0, 24, Lane::chat);
 }
 

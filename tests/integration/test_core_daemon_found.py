@@ -1,8 +1,7 @@
 """Which `hmz-daemon` a client starts: one of its own version, wherever that is.
 
-REQ-CLI-016, REQ-SDK-010, REQ-TUI-006, REQ-WEB-007: the one in the programs directory of the
-client's version, else the one its checkout built, else the one on `PATH` where that says it is
-of this version. What lies beside the Python is some earlier release's, which pip put there.
+REQ-SDK-010: the one in the programs directory of the client's version, else the one its checkout
+built, else the one on `PATH` where that says it is of this version. What lies beside the Python is some earlier release's, which pip put there.
 A client keeps a copy of its own of how it is found, or takes the SDK's, and all of them say the
 same.
 """
@@ -424,10 +423,7 @@ def test_the_daemon_is_handed_the_python_its_client_runs_on(
     without: str,
     told: bool,
 ) -> None:
-    """No `python3` is beside it, wherever it is: it is told of one.
-
-    REQ-CLI-011, REQ-SDK-007, REQ-TUI-003 and REQ-WEB-005.
-    """
+    """No `python3` is beside it, wherever it is: it is told of one."""
     daemon = _put(tmp_path / where, "0.6.0-beta.1")
     python, ended = _starts(
         tmp_path,
@@ -445,7 +441,7 @@ def test_the_daemon_is_handed_the_python_its_client_runs_on(
 def test_the_daemon_of_another_version_on_path_is_not_the_one_started(
     tmp_path: Path, client: str
 ) -> None:
-    """REQ-CLI-016, REQ-SDK-010, REQ-TUI-006 and REQ-WEB-007, first scenario."""
+    """REQ-SDK-010, first scenario."""
     _put(tmp_path / _ON_PATH, "0.5.0-beta.1")
     ours = _put(tmp_path / _PROGRAMS, "0.6.0-beta.1")
     python, ended = _starts(tmp_path, client)
@@ -458,7 +454,7 @@ def test_the_daemon_of_another_version_on_path_is_not_the_one_started(
 def test_the_daemon_of_another_version_alone_is_not_started(
     tmp_path: Path, client: str
 ) -> None:
-    """REQ-CLI-016, REQ-SDK-010, REQ-TUI-006 and REQ-WEB-007, second scenario."""
+    """REQ-SDK-010, second scenario."""
     _put(tmp_path / _ON_PATH, "0.5.0-beta.1")
     _put(tmp_path / "bin", "0.5.0-beta.1")
     _, ended = _starts(tmp_path, client)

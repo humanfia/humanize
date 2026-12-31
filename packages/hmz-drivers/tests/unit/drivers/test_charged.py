@@ -43,7 +43,6 @@ def channel(peer: Any) -> Channel:
 def test_what_a_child_of_the_agent_says_is_said_to_be_the_child_s(
     peer: Peer, channel: Channel
 ) -> None:
-    """REQ-HRNDRV-008."""
     channel.tells(Event(kind="subagent", text="look", whose="child-1"))
     channel.tells(Event(kind="text", text="mine"))
     channel.tells(Event(kind="result", text="no part of it"))
@@ -51,7 +50,6 @@ def test_what_a_child_of_the_agent_says_is_said_to_be_the_child_s(
 
 
 def test_nothing_is_said_of_a_turn_that_is_over(peer: Peer, channel: Channel) -> None:
-    """INV-HRNDRV-003."""
     channel.tells(Event(kind="text", text="in time"))
     assert channel.ends() == "in time"
     channel.tells(Event(kind="text", text="late"))
@@ -74,7 +72,6 @@ def test_a_question_to_an_owner_that_is_gone_is_cut(
 def test_a_charge_is_the_sum_of_its_attempts_and_never_less_than_nothing(
     peer: Peer, channel: Channel
 ) -> None:
-    """REQ-HRNDRV-012."""
     first, second = (channel.attempts(Counting.EXACT) for _ in range(2))
     metered = Billing.METERED
     first(
@@ -105,7 +102,6 @@ def test_a_charge_is_the_sum_of_its_attempts_and_never_less_than_nothing(
 def test_a_charge_is_told_again_only_as_it_changes_and_never_gets_better(
     peer: Peer, channel: Channel
 ) -> None:
-    """INV-HRNDRV-002."""
     charge = channel.attempts(Counting.EXACT)
     spent = {"m": Usage({"input": 1.0})}
     charge(spent, Counting.EXACT, Billing.SUBSCRIBED)
@@ -174,7 +170,6 @@ def test_a_harness_that_does_not_say_what_it_runs_says_why(
     kind: str,
     said: str,
 ) -> None:
-    """REQ-HRNDRV-026."""
 
     def listed(*_: Any, **__: Any) -> Any:
         raise raises
@@ -190,7 +185,6 @@ def test_a_harness_that_does_not_say_what_it_runs_says_why(
 def test_a_list_that_stands_is_told_from_an_empty_one(
     host: Host, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-026."""
     found: list[Any] = [None, []]
 
     def listed(*_: Any, **__: Any) -> Any:

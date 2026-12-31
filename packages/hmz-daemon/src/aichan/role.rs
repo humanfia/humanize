@@ -139,7 +139,7 @@ pub fn role(places: &Places, slot: &str, said: &Entry, scratch: &str) -> Result<
 mod tests {
     use super::*;
 
-    /// REQ-DAEMON-001: her harness may touch what her scope and preset are, and never the
+    /// Her harness may touch what her scope and preset are, and never the
     /// directory of the daemon's sockets; she is told of both, and that what she sees is data.
     #[test]
     fn she_is_held_to_her_scope_and_preset_and_told_of_them() {

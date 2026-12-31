@@ -199,7 +199,7 @@ fn sessions(trace: &Value) -> Vec<&str> {
         .collect()
 }
 
-/// REQ-DAEMON-038: a trace looked at and not kept is read through its handle, and leaves the
+/// A trace looked at and not kept is read through its handle, and leaves the
 /// epic's directory as it was.
 #[test]
 fn a_trace_looked_at_is_not_kept() {
@@ -222,7 +222,7 @@ fn a_trace_looked_at_is_not_kept() {
     assert_eq!(written().count(), 0);
 }
 
-/// REQ-DAEMON-038: a session logged in its CLI's own home, as one that went on there is, is in the
+/// A session logged in its CLI's own home, as one that went on there is, is in the
 /// trace with those kept in the epic, and one in both is read once.
 #[test]
 fn a_session_in_the_clis_own_home_is_in_the_trace() {
@@ -247,7 +247,7 @@ fn a_session_in_the_clis_own_home_is_in_the_trace() {
     assert_eq!(held, ["logged:one", "logged:three", "logged:two"]);
 }
 
-/// REQ-DAEMON-038: a long record is read once for whatever is drawn of its epic, and again as soon
+/// A long record is read once for whatever is drawn of its epic, and again as soon
 /// as it has grown or another stands in its place, whether its run goes on or has ended.
 #[cfg(target_os = "linux")]
 #[test]
@@ -319,7 +319,7 @@ fn a_long_record_is_read_again_only_once_it_has_changed() {
     }
 }
 
-/// REQ-DAEMON-038: a trace kept is under `traces/` of the epic, where `at` says, and is the one
+/// A trace kept is under `traces/` of the epic, where `at` says, and is the one
 /// its handle reads.
 #[test]
 fn a_trace_kept_is_in_the_epic() {
@@ -335,7 +335,7 @@ fn a_trace_kept_is_in_the_epic() {
     assert_eq!(whole(&mut client, &traced), fs::read(&at).unwrap());
 }
 
-/// REQ-DAEMON-038: a time that cannot be read is refused, and nothing is written.
+/// A time that cannot be read is refused, and nothing is written.
 #[test]
 fn a_time_that_cannot_be_read_is_refused() {
     let home = Home::new();
@@ -349,7 +349,7 @@ fn a_time_that_cannot_be_read_is_refused() {
     assert_eq!(home.held(), before);
 }
 
-/// REQ-DAEMON-038: a time is read by dateparser, in whichever wording that reads, as text alone.
+/// A time is read by dateparser, in whichever wording that reads, as text alone.
 #[test]
 fn a_time_is_read_in_any_wording() {
     let home = Home::new();
@@ -379,7 +379,7 @@ fn a_time_is_read_in_any_wording() {
     }
 }
 
-/// REQ-DAEMON-038: "A time that cannot be read", and one said better at once: both are read by one
+/// "A time that cannot be read", and one said better at once: both are read by one
 /// interpreter, which has loaded every language that dateparser knows by then.
 #[test]
 fn what_is_asked_next_needs_no_interpreter_of_its_own() {
@@ -399,7 +399,7 @@ fn what_is_asked_next_needs_no_interpreter_of_its_own() {
     );
 }
 
-/// REQ-DAEMON-038: where no interpreter reads times, the answer says so, and not that the time is
+/// Where no interpreter reads times, the answer says so, and not that the time is
 /// none; one written out whole needs none.
 #[test]
 fn a_time_nothing_can_read_is_no_wrong_time() {
@@ -430,7 +430,7 @@ fn a_time_nothing_can_read_is_no_wrong_time() {
     }
 }
 
-/// REQ-DAEMON-038: a harness whose driver ends as it starts is left out of a trace and a timeline,
+/// A harness whose driver ends as it starts is left out of a trace and a timeline,
 /// and is in both once it is repaired.
 #[test]
 fn a_driver_that_does_not_start_is_left_out() {
@@ -481,7 +481,7 @@ fn a_driver_that_does_not_start_is_left_out() {
     assert_eq!(seen(&whole), (3, 3));
 }
 
-/// REQ-DAEMON-035, REQ-DAEMON-038: the handle of a trace reads it, for the session that asked for
+/// The handle of a trace reads it, for the session that asked for
 /// it and no other.
 #[test]
 fn a_trace_is_read_by_who_asked_for_it() {
@@ -503,7 +503,7 @@ fn a_trace_is_read_by_who_asked_for_it() {
     );
 }
 
-/// REQ-DAEMON-038: the trace is of the time asked for.
+/// The trace is of the time asked for.
 #[test]
 fn a_trace_is_of_the_time_asked_for() {
     let home = Home::new();
@@ -521,7 +521,7 @@ fn a_trace_is_of_the_time_asked_for() {
     assert_eq!(trace["traceEvents"], json!([]));
 }
 
-/// REQ-DAEMON-038: what an epic's sessions said and did, in the order they first did.
+/// What an epic's sessions said and did, in the order they first did.
 #[test]
 fn an_epics_transcripts() {
     let home = Home::new();
@@ -540,7 +540,7 @@ fn an_epics_transcripts() {
     assert_eq!(home.held(), before);
 }
 
-/// REQ-DAEMON-038: a timeline is of the epic, its flow and its sessions; a span is read of the
+/// A timeline is of the epic, its flow and its sessions; a span is read of the
 /// timeline it was seen in and no other.
 #[test]
 fn an_epics_timeline_and_its_spans() {
@@ -588,7 +588,7 @@ fn an_epics_timeline_and_its_spans() {
     assert_eq!(stale["error"]["message"], why);
 }
 
-/// REQ-DAEMON-038: an epic there is none of, and one whose record cannot be read.
+/// An epic there is none of, and one whose record cannot be read.
 #[test]
 fn an_epic_that_cannot_be_read_is_not_traced() {
     let home = Home::new();

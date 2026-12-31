@@ -213,7 +213,6 @@ def test_the_wheels_bring_no_program(environment: Path) -> None:
 
 
 def test_hmz_starts_the_daemon_of_the_archive_unpacked(installed: Installed) -> None:
-    # REQ-CLI-016, REQ-DAEMON-015, REQ-DAEMON-018
     held = json.loads(installed.ran("version", "--json").stdout)["packages"]
     assert {"hmz-drivers", "hmz-flowrt"} <= set(held)
     assert "hmz-daemon" not in held
@@ -237,7 +236,7 @@ def test_hmz_starts_the_daemon_of_the_archive_unpacked(installed: Installed) -> 
 
 
 def test_each_program_of_the_archive_finds_the_other(installed: Installed) -> None:
-    # REQ-CON-009, REQ-SDK-011: with no Python and no `hmz` of this version on `PATH`
+    # With no Python and no `hmz` of this version on `PATH`
     connector = installed.programs / "hmz-connector"
     doctor = json.loads(installed.ran("doctor", "--json").stdout)
     (found,) = (one for one in doctor["checks"] if one["name"] == "connectors")
@@ -263,7 +262,7 @@ def test_each_program_of_the_archive_finds_the_other(installed: Installed) -> No
 
 
 def test_the_drivers_have_a_lock_file_of_what_uv_lock_has() -> None:
-    """REQ-DAEMON-018, REQ-DAEMON-106: with the hash of every archive, and nothing of a checkout."""
+    """REQ-DAEMON-106: with the hash of every archive, and nothing of a checkout."""
     at = ROOT / "packages/hmz-drivers/_kit/requirements.lock"
     lines = at.read_text().splitlines()
     (command,) = [one[1:].strip() for one in lines[:2] if "uv export" in one]

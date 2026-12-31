@@ -21,7 +21,7 @@ const LOOKING: std::time::Duration = std::time::Duration::from_millis(100);
 ///    zero bytes written (`REQ-COGANCHOR-011`).
 /// 3. Every subsequent line is <= [`FLOW_CALLBACK_MAX_BYTES`] (`65536` bytes); oversized lines
 ///    are rejected with JSON-RPC error `413` and never forwarded onto the control channel
-///    (`REQ-COGANCHOR-013`, `INV-COGANCHOR-005`).
+///    (`INV-COGANCHOR-005`).
 pub async fn serve(
     stream: UnixStream,
     flow: String,

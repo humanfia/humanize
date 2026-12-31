@@ -19,10 +19,10 @@ fn doing(home: &Home) -> Value {
     })
 }
 
-/// REQ-DAEMON-001: a host attached to for one call is let go of once that is answered, or it would
+/// A host attached to for one call is let go of once that is answered, or it would
 /// never fold away.
 #[test]
-fn req_daemon_001_a_host_is_attached_to_for_one_call_alone() {
+fn a_host_is_attached_to_for_one_call_alone() {
     let home = Home::new();
     let mut one = made(&home, doing(&home));
     let said = hello(&home.env, "exec:0a", json!({}));
@@ -47,10 +47,10 @@ fn req_daemon_001_a_host_is_attached_to_for_one_call_alone() {
     assert_eq!(runner.every("attach").len(), 3);
 }
 
-/// REQ-DAEMON-001: the methods listed for her to call are those some reach may, each with what it
+/// The methods listed for her to call are those some reach may, each with what it
 /// takes.
 #[test]
-fn req_daemon_001_the_methods_listed_are_those_she_may_call() {
+fn the_methods_listed_are_those_she_may_call() {
     let home = Home::new();
     let mut one = made(&home, json!({}));
     let document = home.client().does("rpc.discover", json!({}));
@@ -90,7 +90,7 @@ fn req_daemon_001_the_methods_listed_are_those_she_may_call() {
 /// protocol/daemon/asyncapi.yaml: who connects is known by the user id the system says, whole: one
 /// past 2**31 is no other user's.
 #[test]
-fn req_daemon_001_a_user_id_is_read_whole() {
+fn a_user_id_is_read_whole() {
     use std::process::Command;
 
     use chatting::eventually;

@@ -89,7 +89,6 @@ def refers(at: Path) -> None:
 
 
 def test_what_is_loaded_holds_its_ref_and_nothing_is_looked_for(kept: Kept) -> None:
-    """REQ-FLOW-035."""
     for ref in ("@local/none", "none:main", "git+https://example.com/flows#check"):
         loaded: Any = load(f" {ref} ")
         assert loaded.asked_as == ref
@@ -114,7 +113,7 @@ def test_what_is_loaded_holds_its_ref_and_nothing_is_looked_for(kept: Kept) -> N
 def test_a_path_is_made_whole_where_it_is_loaded(
     kept: Kept, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ref: str, held: str
 ) -> None:
-    """REQ-FLOW-035: what it is relative to may change before the flow is run."""
+    """What it is relative to may change before the flow is run."""
     loaded: Any = load(ref)
     monkeypatch.chdir(tmp_path)
     home = tmp_path / "home"
@@ -126,7 +125,7 @@ def test_a_path_is_made_whole_where_it_is_loaded(
 def test_a_path_that_was_made_whole_names_the_same_flow(
     kept: Kept, monkeypatch: pytest.MonkeyPatch, above: str, name: str
 ) -> None:
-    """REQ-FLOW-035, REQ-FLOW-036: whatever the directories are called."""
+    """Whatever the directories are called."""
     at = kept_at(kept.project / above / "made", said="that one")
     at = at.rename(at.with_name(name))
     monkeypatch.chdir(at.parent)
@@ -138,7 +137,6 @@ def test_a_path_that_was_made_whole_names_the_same_flow(
 
 
 def test_a_ref_that_is_none_is_refused_at_once(kept: Kept) -> None:
-    """REQ-FLOW-035."""
     del kept
     for ref in ("@local/", "", "a/b", "git+ftp://example.com/x", ":main"):
         with pytest.raises(FlowRefError):
@@ -151,7 +149,6 @@ def test_a_ref_that_is_none_is_refused_at_once(kept: Kept) -> None:
 def test_one_that_is_called_with_no_run_is_refused_and_not_imported(
     kept: Kept, ref: str
 ) -> None:
-    """REQ-FLOW-035."""
     at = kept_at(kept.own / "uncalled")
     (at / "__init__.py").write_text("raise SystemExit('imported')", "utf-8")
     called = load(ref)("task", agents={}, envs={}, params=FlowParams())
@@ -161,7 +158,6 @@ def test_one_that_is_called_with_no_run_is_refused_and_not_imported(
 
 
 def test_what_it_declares_is_read_of_the_flow_imported_once(kept: Kept) -> None:
-    """REQ-FLOW-036."""
     kept_at(kept.installed("official") / "deep/declared", both=True)
     loaded = load("declared:main")
     params = loaded.expected_params
@@ -177,7 +173,7 @@ def test_what_it_declares_is_read_of_the_flow_imported_once(kept: Kept) -> None:
 
 
 def test_a_name_is_looked_for_in_the_order_load_states(kept: Kept) -> None:
-    """REQ-FLOW-036: the user's own, then `official`, then those a ref names, then others."""
+    """The user's own, then `official`, then those a ref names, then others."""
     refers(kept.own / "zeta")
     places = {
         "user": kept.user,
@@ -197,7 +193,6 @@ def test_a_name_is_looked_for_in_the_order_load_states(kept: Kept) -> None:
 
 
 def test_a_flowverse_that_is_named_is_the_one_looked_in(kept: Kept) -> None:
-    """REQ-FLOW-036."""
     for verse in ("user", "local", "theirs"):
         at = {"user": kept.user, "local": kept.own}.get(verse, kept.installed(verse))
         # One module of each name a process: they are ids of their own.
@@ -213,7 +208,7 @@ def test_a_flowverse_that_is_named_is_the_one_looked_in(kept: Kept) -> None:
 def test_what_is_kept_is_found_as_the_daemon_finds_it(
     kept: Kept, tmp_path: Path
 ) -> None:
-    """REQ-FLOW-036: at any depth, no further than a flow, and past what is hidden or none."""
+    """At any depth, no further than a flow, and past what is hidden or none."""
     kept_at(kept.own / "a/b/deepest")
     kept_at(kept.own / "a/b/deepest/below")
     kept_at(kept.own / "_private/unseen")
@@ -233,7 +228,6 @@ def test_what_is_kept_is_found_as_the_daemon_finds_it(
 
 
 def test_a_path_is_read_where_it_leads(kept: Kept) -> None:
-    """REQ-FLOW-036."""
     kept_at(kept.project / "flows/pathed", both=True)
     assert said("./flows/pathed:main") == "pathed"
     with pytest.raises(
@@ -249,7 +243,6 @@ def test_a_path_is_read_where_it_leads(kept: Kept) -> None:
 
 
 def test_a_flow_of_a_repository_is_not_fetched(kept: Kept) -> None:
-    """REQ-FLOW-036."""
     del kept
     with pytest.raises(RuntimeError, match="only the daemon fetches") as refused:
         _ = load("git+https://me:secret@example.com/flows#check").expected_params
@@ -275,7 +268,7 @@ def tarred(at: Path, held: dict[str, bytes]) -> None:
 def test_a_flow_in_an_archive_is_found_and_not_unpacked(
     kept: Kept, name: str, packs: Callable[[Path, dict[str, bytes]], None], top: str
 ) -> None:
-    """REQ-FLOW-036: one further on that has its id is no answer for it."""
+    """One further on that has its id is no answer for it."""
     at = kept_at(kept.installed("official") / "packed")
     kept.user.mkdir(parents=True)
     held = {
@@ -293,7 +286,7 @@ def test_a_flow_in_an_archive_is_found_and_not_unpacked(
 def test_a_flow_that_asks_finds_the_one_beside_it_first(
     kept: Kept, asking: str
 ) -> None:
-    """REQ-FLOW-036: in the place it is kept in, or in the directory of one kept in none."""
+    """In the place it is kept in, or in the directory of one kept in none."""
     place, _, name = asking.partition("/")
     under = kept.own if place == "own" else kept.project / place
     kept_at(kept.user / f"beside-{place}", said="user")

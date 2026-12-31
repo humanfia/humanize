@@ -171,9 +171,9 @@ fn links(to: &mut Builder<GzEncoder<Vec<u8>>>, name: &str, leads: &str) {
     to.append_link(&mut head, name, leads).unwrap();
 }
 
-/// REQ-DAEMON-085: the drivers are those of the tag, byte for byte, and nothing is left beside them.
+/// The drivers are those of the tag, byte for byte, and nothing is left beside them.
 #[test]
-fn req_daemon_085_the_drivers_are_fetched_from_the_tag() {
+fn the_drivers_are_fetched_from_the_tag() {
     let home = Home::new();
     let release = home.releases("1.2.3", 9);
     // What is there now is no part of the release.
@@ -186,15 +186,15 @@ fn req_daemon_085_the_drivers_are_fetched_from_the_tag() {
     assert_eq!(home.kept(), ["1.2.3".to_owned()].into());
     assert_eq!(at.metadata().unwrap().permissions().mode() & 0o777, 0o700);
 
-    // REQ-DAEMON-085 (Fetched already): the repository is asked nothing.
+    // The repository is asked nothing.
     fs::remove_dir_all(&home.repository.0).unwrap();
     assert_eq!(home.fetches(&release).unwrap(), at);
 }
 
-/// REQ-DAEMON-090, REQ-DAEMON-091: whoever waits has it as soon as it is there, and one that ends
+/// Whoever waits has it as soon as it is there, and one that ends
 /// after it can wait for what follows on it.
 #[test]
-fn req_daemon_091_what_follows_on_a_fetch_can_be_waited_for() {
+fn what_follows_on_a_fetch_can_be_waited_for() {
     static BRINGS: Joined<()> = Joined::new(AGAIN);
     let root = tempfile::tempdir().unwrap();
     let (at, follows) = (root.path().join("at"), root.path().join("follows"));
@@ -214,9 +214,9 @@ fn req_daemon_091_what_follows_on_a_fetch_can_be_waited_for() {
     BRINGS.over(&at);
 }
 
-/// REQ-DAEMON-085 (Two at once): processes that fetch at the same time find one that is whole.
+/// Processes that fetch at the same time find one that is whole.
 #[test]
-fn req_daemon_085_two_at_once_find_one_that_is_whole() {
+fn two_at_once_find_one_that_is_whole() {
     let home = Home::new();
     let release = home.releases("1.2.3", 9);
     thread::scope(|all| {
@@ -228,10 +228,10 @@ fn req_daemon_085_two_at_once_find_one_that_is_whole() {
     assert_eq!(home.kept(), ["1.2.3".to_owned()].into());
 }
 
-/// REQ-DAEMON-085 (Killed half way): what one that was killed left is taken for nothing, and goes
+/// What one that was killed left is taken for nothing, and goes
 /// once it is old.
 #[test]
-fn req_daemon_085_what_is_half_fetched_is_not_taken() {
+fn what_is_half_fetched_is_not_taken() {
     let home = Home::new();
     let release = home.releases("1.2.3", 9);
     let left = |name: &str, old: u64| {
@@ -247,10 +247,10 @@ fn req_daemon_085_what_is_half_fetched_is_not_taken() {
     assert_eq!(home.kept(), kept.into());
 }
 
-/// REQ-DAEMON-085 (Killed half way), REQ-DAEMON-092: what was left by one that was killed goes, of
+/// What was left by one that was killed goes, of
 /// whichever release, once another fetched its own or a daemon starts, for whom nothing is to fetch.
 #[test]
-fn req_daemon_085_what_is_left_goes() {
+fn what_is_left_goes() {
     let home = Home::new();
     let release = home.releases("1.2.3", 9);
     let left = |within: &str, name: &str, old: u64| {
@@ -291,10 +291,10 @@ fn req_daemon_085_what_is_left_goes() {
     assert_eq!(there("python"), [young].into());
 }
 
-/// REQ-DAEMON-092: drivers that are gone from their place are gone, though not all in them could be
+/// Drivers that are gone from their place are gone, though not all in them could be
 /// removed, and so is the Python made for them alone.
 #[test]
-fn req_daemon_092_what_cannot_be_removed_whole_is_gone_all_the_same() {
+fn what_cannot_be_removed_whole_is_gone_all_the_same() {
     let home = Home::new();
     let made = home.places.data.join("python/x");
     fs::create_dir_all(&made).unwrap();
@@ -315,10 +315,10 @@ fn req_daemon_092_what_cannot_be_removed_whole_is_gone_all_the_same() {
     }
 }
 
-/// REQ-DAEMON-087: what a tag names is held to the bounds of an archive before any of it is written:
+/// What a tag names is held to the bounds of an archive before any of it is written:
 /// a few trees may name more files than a disk has room for, and a small file unpack to a large one.
 #[test]
-fn req_daemon_087_a_tag_of_too_much_is_not_written() {
+fn a_tag_of_too_much_is_not_written() {
     let home = Home::new();
     let release = home.releases("1.2.3", 9);
     let git = |all: &[&str]| home.repository.git(all).trim().to_owned();
@@ -387,9 +387,9 @@ fn req_daemon_086_drivers_that_are_not_the_releases_are_refused() {
     assert_eq!(*asked.lock().unwrap(), Vec::<String>::new());
 }
 
-/// REQ-DAEMON-087: where git cannot, they come out of the archive of the tag, checked alike.
+/// Where git cannot, they come out of the archive of the tag, checked alike.
 #[test]
-fn req_daemon_087_the_drivers_come_out_of_an_archive_where_git_cannot() {
+fn the_drivers_come_out_of_an_archive_where_git_cannot() {
     let body = archive("1.2.3", |made| {
         links(made, "humanize-1.2.3/CLAUDE.md", "AGENTS.md");
         links(made, "humanize-1.2.3/packages/hmz-drivers/tests/x", "/etc");
@@ -411,9 +411,9 @@ fn req_daemon_087_the_drivers_come_out_of_an_archive_where_git_cannot() {
     assert_eq!(home.kept(), BTreeSet::new());
 }
 
-/// REQ-DAEMON-087: nothing in an archive is written anywhere but among the drivers.
+/// Nothing in an archive is written anywhere but among the drivers.
 #[test]
-fn req_daemon_087_an_archive_writes_nowhere_else() {
+fn an_archive_writes_nowhere_else() {
     let within = format!("humanize-1.2.3/{WITHIN}");
     for (name, link) in [
         (format!("{within}/../../../../out"), None),
@@ -438,9 +438,9 @@ fn req_daemon_087_an_archive_writes_nowhere_else() {
     }
 }
 
-/// REQ-DAEMON-088: why neither way could is said, and kept for a while: a call asks many times.
+/// Why neither way could is said, and kept for a while: a call asks many times.
 #[test]
-fn req_daemon_088_why_they_could_not_be_fetched_is_said_and_kept() {
+fn why_they_could_not_be_fetched_is_said_and_kept() {
     let (port, asked) = serves("404 Not Found", Vec::new());
     let home = Home::new();
     let mut release = home.releases("1.2.3", port);
@@ -454,10 +454,10 @@ fn req_daemon_088_why_they_could_not_be_fetched_is_said_and_kept() {
     assert_eq!(asked.lock().unwrap().len(), 1);
 }
 
-/// REQ-DAEMON-088 (The network is back): what failed a while ago is tried again, and so is what is
+/// What failed a while ago is tried again, and so is what is
 /// brought by another thing since.
 #[test]
-fn req_daemon_088_what_failed_a_while_ago_is_tried_again() {
+fn what_failed_a_while_ago_is_tried_again() {
     static BRINGS: Joined<u8> = Joined::new(Duration::from_millis(300));
     static TRIED: AtomicUsize = AtomicUsize::new(0);
     let root = tempfile::tempdir().unwrap();
@@ -519,10 +519,10 @@ fn whoever_asks_meanwhile_waits_for_the_same() {
     assert_eq!(TRIED.load(Ordering::SeqCst), 1);
 }
 
-/// REQ-DAEMON-090: what is fetched leaves the release before it, and none of any before that but one
+/// What is fetched leaves the release before it, and none of any before that but one
 /// that a process runs.
 #[test]
-fn req_daemon_090_the_release_before_the_last_goes_unless_it_is_run() {
+fn the_release_before_the_last_goes_unless_it_is_run() {
     for is_run in [false, true] {
         let home = Home::new();
         let mut held = None;
@@ -553,9 +553,9 @@ fn req_daemon_090_the_release_before_the_last_goes_unless_it_is_run() {
     }
 }
 
-/// REQ-DAEMON-090 (A runner of an earlier release): what a process has found is held while it runs.
+/// What a process has found is held while it runs.
 #[test]
-fn req_daemon_090_a_process_holds_what_it_runs() {
+fn a_process_holds_what_it_runs() {
     let home = Home::new();
     let release = home.releases("1.2.3", 9);
     let at = home.fetches(&release).unwrap();
@@ -563,9 +563,9 @@ fn req_daemon_090_a_process_holds_what_it_runs() {
     assert!(other.try_lock().is_err());
 }
 
-/// REQ-DAEMON-092: an environment goes with the last drivers that have its lock file.
+/// An environment goes with the last drivers that have its lock file.
 #[test]
-fn req_daemon_092_an_environment_goes_with_the_last_that_have_its_lock_file() {
+fn an_environment_goes_with_the_last_that_have_its_lock_file() {
     let home = Home::new();
     let python = home.places.data.join("python");
     let locks = |version: &str, lock: &str| {
@@ -595,7 +595,7 @@ fn req_daemon_092_an_environment_goes_with_the_last_that_have_its_lock_file() {
     assert_eq!(left(), ["one".to_owned()].into());
 }
 
-/// Fetches in a process that [`req_daemon_085_no_sign_in_is_handed_on`] starts, and does nothing by
+/// Fetches in a process that [`no_sign_in_is_handed_on`] starts, and does nothing by
 /// itself.
 #[test]
 fn a_process_with_a_sign_in() {
@@ -606,9 +606,9 @@ fn a_process_with_a_sign_in() {
     home.fetches(&home.releases("1.2.3", 9)).unwrap();
 }
 
-/// REQ-DAEMON-085 (No sign-in handed on): the git that fetches has none of what signs in by itself.
+/// The git that fetches has none of what signs in by itself.
 #[test]
-fn req_daemon_085_no_sign_in_is_handed_on() {
+fn no_sign_in_is_handed_on() {
     let root = tempfile::tempdir().unwrap();
     let (said, git) = (root.path().join("said"), root.path().join("git"));
     let path = std::env::var_os("PATH").unwrap();
@@ -709,10 +709,10 @@ fn what_this_was_built_with_is_of_the_drivers_in_the_sources() {
     assert!(of(Kind::Env).contains("local") && of(Kind::Harness).contains("claude"));
 }
 
-/// REQ-DAEMON-089: a program is of the checkout whose own `target/` it is in, and of none that lies
+/// A program is of the checkout whose own `target/` it is in, and of none that lies
 /// above it otherwise, or that another user may have put there.
 #[test]
-fn req_daemon_089_a_checkout_above_a_program_is_that_of_its_target_alone() {
+fn a_checkout_above_a_program_is_that_of_its_target_alone() {
     let root = tempfile::tempdir().unwrap();
     let is_of = |checkout: &str, program: &str| {
         let checkout = root.path().join(checkout);

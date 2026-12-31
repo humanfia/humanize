@@ -1,7 +1,4 @@
-"""Black-box acceptance tests for `hmz.sdk.Machines` and `Hmz.machines`.
-
-Covers REQ-SDK-004, REQ-SDK-005, REQ-SDK-006, INV-SDK-002.
-"""
+"""Black-box acceptance tests for `hmz.sdk.Machines` and `Hmz.machines`."""
 
 from __future__ import annotations
 
@@ -15,8 +12,8 @@ if TYPE_CHECKING:
     import pytest
 
 
-def test_req_sdk_004_machines_exported_and_cached() -> None:
-    """REQ-SDK-004: `Machines` is in `hmz.sdk.__all__` and `Hmz.machines` is cached."""
+def test_machines_exported_and_cached() -> None:
+    """`Machines` is in `hmz.sdk.__all__` and `Hmz.machines` is cached."""
     assert "Machines" in hmz.sdk.__all__
     from hmz.sdk import Machines
 
@@ -27,8 +24,8 @@ def test_req_sdk_004_machines_exported_and_cached() -> None:
     assert first is second
 
 
-def test_req_sdk_005_machines_rpc_methods(monkeypatch: pytest.MonkeyPatch) -> None:
-    """REQ-SDK-005: `Machines` invokes `machines.*` JSON-RPC methods with `auto` support."""
+def test_machines_rpc_methods(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`Machines` invokes `machines.*` JSON-RPC methods with `auto` support."""
     from hmz.sdk import Machines
 
     raw = mock.Mock(spec=["call", "heard"])
@@ -154,10 +151,10 @@ def test_req_sdk_005_machines_rpc_methods(monkeypatch: pytest.MonkeyPatch) -> No
         assert expected in called_methods
 
 
-def test_req_sdk_006_and_inv_sdk_002_runtimes_alias_parity(
+def test_runtimes_alias_parity(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """REQ-SDK-006 & INV-SDK-002: `Hmz.machines` and `Hmz.runtimes` share the same registry."""
+    """`Hmz.machines` and `Hmz.runtimes` share the same registry."""
     raw = mock.Mock(spec=["call", "heard"])
     stored: list[dict[str, Any]] = []
 

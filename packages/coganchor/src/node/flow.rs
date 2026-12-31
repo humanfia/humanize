@@ -46,7 +46,7 @@ use crate::node::{flow_callback, flow_fence, flow_report};
 use crate::processes::Tree;
 use crate::transport::road;
 
-/// Strict maximum payload size in bytes for `flow.callback` control messages (`REQ-COGANCHOR-013`).
+/// Strict maximum payload size in bytes for `flow.callback` control messages.
 pub const FLOW_CALLBACK_MAX_BYTES: usize = 65536;
 
 /// The variable a worker finds its callback socket by.

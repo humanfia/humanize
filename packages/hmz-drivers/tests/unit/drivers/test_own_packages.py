@@ -2,8 +2,7 @@
 
 What a driver from elsewhere is held to -- a directory of an `hmz.toml` and one package of its
 own, written against the public APIs of drivers -- holds for each of these, and one copied out of
-Humanize is loaded and driven from where it was copied to. REQ-HRNDRV-002, REQ-HRNDRV-008 and
-REQ-ENVDRV-008.
+Humanize is loaded and driven from where it was copied to.
 """
 
 from __future__ import annotations

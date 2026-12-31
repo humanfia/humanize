@@ -1,4 +1,4 @@
-//! Black-box tests of the flow worker started ahead of any call (REQ-DAEMON-072, REQ-DAEMON-073):
+//! Black-box tests of the flow worker started ahead of any call:
 //! by the daemon once it answered a question, and by a runner once an epic of its was over.
 
 mod common;
@@ -151,10 +151,10 @@ fn copies(from: &Path, to: &Path) {
     }
 }
 
-/// REQ-DAEMON-072 (Asking again): a question is answered by the worker started ahead of it, by the
+/// A question is answered by the worker started ahead of it, by the
 /// flow as it is then, and each worker answers one question.
 #[test]
-fn req_daemon_072_a_question_is_answered_by_the_worker_started_ahead() {
+fn a_question_is_answered_by_the_worker_started_ahead() {
     let mut home = Home::new();
     let said = home.checks();
     assert!(said.get("result").is_some(), "{said}");
@@ -186,9 +186,9 @@ fn req_daemon_072_a_question_is_answered_by_the_worker_started_ahead() {
     assert_eq!(home.started().len(), 4);
 }
 
-/// REQ-DAEMON-072: what the flow's params are held to is what it holds them to now.
+/// What the flow's params are held to is what it holds them to now.
 #[test]
-fn req_daemon_072_a_check_is_refused_for_what_the_flow_refuses_now() {
+fn a_check_is_refused_for_what_the_flow_refuses_now() {
     let mut home = Home::new();
     home.checks();
     let waits = home.is_started(2);
@@ -202,10 +202,10 @@ fn req_daemon_072_a_check_is_refused_for_what_the_flow_refuses_now() {
     assert_eq!(home.started().len(), 2);
 }
 
-/// REQ-DAEMON-072 (The installation changed): a worker started before the interpreter, its
+/// A worker started before the interpreter, its
 /// packages or the directory changed is ended with no call handed to it, and another answers.
 #[test]
-fn req_daemon_072_one_started_before_something_changed_answers_nothing() {
+fn one_started_before_something_changed_answers_nothing() {
     type Changes = fn(&Home);
     let changes: [(&str, Changes); 5] = [
         ("a package was installed", |home| {
@@ -248,10 +248,10 @@ fn req_daemon_072_one_started_before_something_changed_answers_nothing() {
     }
 }
 
-/// REQ-DAEMON-072, REQ-DAEMON-073: one started for a directory answers no question of another, and
+/// One started for a directory answers no question of another, and
 /// goes as one is started for that: there is never more than one.
 #[test]
-fn req_daemon_073_there_is_one_at_the_most() {
+fn there_is_one_at_the_most() {
     let mut home = Home::new();
     let other = home.flow().with_file_name("other");
     copies(&home.flow(), &other);
@@ -273,9 +273,9 @@ fn req_daemon_073_there_is_one_at_the_most() {
     assert_eq!(answered[1].1, of_other(1));
 }
 
-/// REQ-DAEMON-072: one that went before it was asked anything is not missed.
+/// One that went before it was asked anything is not missed.
 #[test]
-fn req_daemon_072_one_that_went_is_not_missed() {
+fn one_that_went_is_not_missed() {
     let mut home = Home::new();
     home.gets("tasked");
     let waits = home.is_started(2);
@@ -285,10 +285,10 @@ fn req_daemon_072_one_that_went_is_not_missed() {
     assert_eq!(home.answered(2)[1].1, home.is_started(3));
 }
 
-/// REQ-DAEMON-072: one that goes once it was asked is asked again of another, once: what it went for
+/// One that goes once it was asked is asked again of another, once: what it went for
 /// may be nothing of the flow's, and where it is, that is said.
 #[test]
-fn req_daemon_072_a_flow_that_ends_its_worker_is_told_of() {
+fn a_flow_that_ends_its_worker_is_told_of() {
     let mut home = Home::new();
     home.gets("tasked");
     home.is_started(2);
@@ -302,10 +302,10 @@ fn req_daemon_072_a_flow_that_ends_its_worker_is_told_of() {
     assert_eq!(home.started().len(), 3);
 }
 
-/// REQ-DAEMON-072: only the worker Humanize brings is started ahead, and not that of a flow of its
+/// Only the worker Humanize brings is started ahead, and not that of a flow of its
 /// own, which may do anything as it starts.
 #[test]
-fn req_daemon_072_a_worker_of_the_flow_itself_is_not_started_ahead() {
+fn a_worker_of_the_flow_itself_is_not_started_ahead() {
     let mut home = Home::new();
     runs_by(&home.flow(), ITS_OWN);
     home.gets("tasked");
@@ -313,9 +313,9 @@ fn req_daemon_072_a_worker_of_the_flow_itself_is_not_started_ahead() {
     assert_eq!(home.started().len(), 1);
 }
 
-/// REQ-DAEMON-073: a daemon that is stopped leaves none.
+/// A daemon that is stopped leaves none.
 #[test]
-fn req_daemon_073_a_daemon_that_stops_leaves_none() {
+fn a_daemon_that_stops_leaves_none() {
     let mut home = Home::new();
     home.gets("tasked");
     let waits = home.is_started(2);
@@ -325,10 +325,10 @@ fn req_daemon_073_a_daemon_that_stops_leaves_none() {
     assert!(!runs(waits));
 }
 
-/// REQ-DAEMON-073: nor does one that is killed: coganchor ends what it had started for it, the
+/// Nor does one that is killed: coganchor ends what it had started for it, the
 /// worker that waits and one whose flow does not load among it.
 #[test]
-fn req_daemon_073_a_daemon_that_is_killed_leaves_none() {
+fn a_daemon_that_is_killed_leaves_none() {
     let mut home = Home::new();
     home.gets("tasked");
     let waits = home.is_started(2);
@@ -341,10 +341,10 @@ fn req_daemon_073_a_daemon_that_is_killed_leaves_none() {
     drop(other);
 }
 
-/// REQ-DAEMON-072, REQ-DAEMON-014 (Asking what a flow declares): a flow that hangs as it is
+/// A flow that hangs as it is
 /// loaded holds no other call up, one about another flow included, and one that crashes neither.
 #[test]
-fn req_daemon_014_a_flow_that_hangs_holds_no_other_call_up() {
+fn a_flow_that_hangs_holds_no_other_call_up() {
     let mut home = Home::new();
     let other = home.flow().with_file_name("other");
     copies(&home.flow(), &other);
@@ -368,10 +368,10 @@ fn req_daemon_014_a_flow_that_hangs_holds_no_other_call_up() {
     assert!(why.contains("ended by signal 9"), "{said}");
 }
 
-/// REQ-DAEMON-014, REQ-DAEMON-072: coganchor's controller killed takes the worker that waits with
+/// coganchor's controller killed takes the worker that waits with
 /// it, and the next question is answered by one that another controller starts.
 #[test]
-fn req_daemon_072_a_controller_that_went_is_not_missed() {
+fn a_controller_that_went_is_not_missed() {
     let mut home = Home::new();
     let controller = home.env.runtime().join("hmz/coganchor.sock");
     for round in 0..2 {
@@ -387,11 +387,11 @@ fn req_daemon_072_a_controller_that_went_is_not_missed() {
     assert_eq!(home.answered(3)[2].1, home.is_started(5));
 }
 
-/// INV-DAEMON-006, REQ-FLOW-013 (Worker on this machine), REQ-FLOW-014: a worker that is asked
+/// REQ-FLOW-014: a worker that is asked
 /// what its flow declares calls back on a socket of coganchor's, which answers nobody without its
 /// token. The daemon has none for it, and answers nothing of a worker that comes to its own.
 #[test]
-fn inv_daemon_006_a_worker_reaches_the_daemon_through_coganchor_alone() {
+fn a_worker_reaches_the_daemon_through_coganchor_alone() {
     let home = Home::new();
     let seen = home.env.tmp.path().join("seen");
     // Written whole, as whoever reads it does so as soon as it is there.
@@ -450,10 +450,10 @@ fn inv_daemon_006_a_worker_reaches_the_daemon_through_coganchor_alone() {
     assert_eq!(asked, "flow.describe", "{took}");
 }
 
-/// REQ-DAEMON-072: an epic runs in the worker its runner started once the one before was over, and
+/// An epic runs in the worker its runner started once the one before was over, and
 /// in no other; and its host leaves none.
 #[test]
-fn req_daemon_072_the_next_epic_runs_in_the_worker_started_ahead() {
+fn the_next_epic_runs_in_the_worker_started_ahead() {
     let mut home = Home::new();
     let at = json!({"workspace": home.env.workspace});
     let sub = home.client.does("epic.attach", at)["sub"].clone();
@@ -476,9 +476,9 @@ fn req_daemon_072_the_next_epic_runs_in_the_worker_started_ahead() {
     assert!(!home.started().into_iter().any(runs));
 }
 
-/// REQ-DAEMON-072: the runner of a slot that takes one epic starts none for another.
+/// The runner of a slot that takes one epic starts none for another.
 #[test]
-fn req_daemon_072_a_runner_of_one_epic_starts_none_ahead() {
+fn a_runner_of_one_epic_starts_none_ahead() {
     let mut home = Home::new();
     let at = json!({"workspace": home.env.workspace, "slot": "exec:"});
     let sub = home.client.does("epic.attach", at)["sub"].clone();
@@ -536,10 +536,10 @@ fn declares(env: &IsolatedEnv, name: &str, first: &str) {
     std::fs::write(at.join("__init__.py"), text).unwrap();
 }
 
-/// REQ-DAEMON-072 (The installation changed): the first package its user installs for themself is in
+/// The first package its user installs for themself is in
 /// a directory that was not there before, which a worker started before never looks in.
 #[test]
-fn req_daemon_072_the_first_package_of_a_user_is_found() {
+fn the_first_package_of_a_user_is_found() {
     let env = IsolatedEnv::new();
     let (python, base) = (env.tmp.path().join("python3"), env.tmp.path().join("base"));
     bare(&python, &base, "");
@@ -569,10 +569,10 @@ fn req_daemon_072_the_first_package_of_a_user_is_found() {
     client.does("flows.get", asked("@local/needs"));
 }
 
-/// REQ-DAEMON-018: an interpreter that looks for packages where no text names it is one all the
+/// An interpreter that looks for packages where no text names it is one all the
 /// same.
 #[test]
-fn req_daemon_018_a_python_that_looks_where_no_text_names_is_used() {
+fn a_python_that_looks_where_no_text_names_is_used() {
     let env = IsolatedEnv::new();
     let python = env.tmp.path().join("python3");
     bare(

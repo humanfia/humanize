@@ -1,7 +1,4 @@
-"""Values too large for a line, moved out of a message and put back.
-
-INV-FLOW-006 and REQ-FLOW-018, held against shapes of every kind.
-"""
+"""Values too large for a line, moved out of a message and put back."""
 
 from __future__ import annotations
 

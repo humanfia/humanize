@@ -237,7 +237,7 @@ def test_two_chats_and_a_flow_go_at_once_in_one_workspace(workspace: Path) -> No
 def test_a_chat_nobody_reads_is_held_for_a_minute_and_then_folds_away_by_itself(
     project: Path, user: Peer
 ) -> None:
-    """REQ-DAEMON-032: as its host times it, which every other test here does not wait for."""
+    """As its host times it, which every other test here does not wait for."""
     link, _, slot, _ = _chat(project, "remember teal")
     link.close()
     left = time.monotonic()

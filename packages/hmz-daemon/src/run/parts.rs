@@ -315,7 +315,7 @@ mod tests {
         checks.harnesses.close().await;
     }
 
-    /// REQ-DAEMON-016: the daemon asks a driver about its accounts, and checks an agent of it, in
+    /// The daemon asks a driver about its accounts, and checks an agent of it, in
     /// one process.
     #[tokio::test]
     async fn accounts_and_checks_ask_one_process() {
@@ -380,7 +380,7 @@ mod tests {
         checks.harnesses.close().await;
     }
 
-    /// REQ-DAEMON-016: an agent whose driver of the user's will not load is checked, and bound to a
+    /// An agent whose driver of the user's will not load is checked, and bound to a
     /// role, by the next of its id.
     #[tokio::test]
     async fn a_driver_that_will_not_load_is_passed_over() {

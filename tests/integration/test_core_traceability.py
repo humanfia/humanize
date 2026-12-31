@@ -9,6 +9,7 @@ only the head of a file does. Held to `protocol/<unit>/behavior.md`:
 - each invariant whose `Verification` is `pbt` is named by a test that draws at random, and has
   a hundred draws or more.
 
+A unit whose interface files say all it promises states none, and nothing is asked of it here.
 That a test names a requirement does not prove that it fails where the requirement is broken.
 """
 
@@ -17,6 +18,7 @@ from __future__ import annotations
 import ast
 import re
 from functools import cache
+from itertools import zip_longest
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -87,7 +89,7 @@ def _stated() -> dict[str, str]:
     for file in sorted(ROOT.glob("protocol/*/behavior.md")):
         whole = file.read_text(encoding="utf-8")
         heads = list(STATED.finditer(whole))
-        for head, after in zip(heads, [*heads[1:], None], strict=True):
+        for head, after in zip_longest(heads, heads[1:]):
             assert head[1] not in stated, f"{head[1]} is stated twice"
             said = whole[head.end() : after.start() if after else len(whole)]
             how = re.search(r"\*\*Verification:\*\* `(\w+)`", said)

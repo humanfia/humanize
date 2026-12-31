@@ -266,7 +266,6 @@ def test_a_runtime_is_written_to_every_daemon_named(
     capsys: pytest.CaptureFixture[str],
     conforms: Callable[[Any, str], None],
 ) -> None:
-    """REQ-CLI-003."""
     line = ["runtime", "add", "ssh", "box", "--replace", "port=23"]
     line += ["-t", "lab", "-t", "gpu"]
 

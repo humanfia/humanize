@@ -56,10 +56,10 @@ fn opened(bench: &Bench, id: &str) -> Vec<(String, Option<String>, bool)> {
     asked.collect()
 }
 
-/// REQ-HRNDRV-027, REQ-HRNDRV-028: a turn goes on with the conversation its session had, by its own
+/// A turn goes on with the conversation its session had, by its own
 /// name and whether or not its harness makes copies.
 #[tokio::test]
-async fn req_hrndrv_028_a_conversation_goes_on_in_its_place() {
+async fn a_conversation_goes_on_in_its_place() {
     let bench = Bench::new();
     bench.serving("plain", "[]");
     let work = bench.at("work");
@@ -84,9 +84,9 @@ async fn req_hrndrv_028_a_conversation_goes_on_in_its_place() {
     }
 }
 
-/// REQ-HRNDRV-027: a turn that is tried again is, in the conversation it had named.
+/// A turn that is tried again is, in the conversation it had named.
 #[tokio::test]
-async fn req_hrndrv_027_the_next_attempt_goes_on_in_the_conversation_there_is() {
+async fn the_next_attempt_goes_on_in_the_conversation_there_is() {
     let here = "plain/m:high";
     let mut roots = HashMap::new();
     roots.insert(here, vec![take(here), take(here)]);
@@ -105,10 +105,10 @@ async fn req_hrndrv_027_the_next_attempt_goes_on_in_the_conversation_there_is() 
     assert_eq!(opened(&bench, "plain"), all);
 }
 
-/// REQ-HRNDRV-017: what was kept is carried on in a copy, and again where the process that was to
+/// What was kept is carried on in a copy, and again where the process that was to
 /// make it is lost first.
 #[tokio::test]
-async fn req_hrndrv_017_one_that_was_kept_is_no_session_s_own() {
+async fn one_that_was_kept_is_no_session_s_own() {
     let bench = Bench::new();
     let agent = bench.agent("double/m").await;
     let first = agent.open(bench.opening()).await.unwrap();
@@ -135,10 +135,10 @@ async fn req_hrndrv_017_one_that_was_kept_is_no_session_s_own() {
     assert_ne!(session.id(), named);
 }
 
-/// REQ-HRNDRV-028: one whose harness ran on another machine goes on there, and is forked and moved
+/// One whose harness ran on another machine goes on there, and is forked and moved
 /// there before it has taken a turn.
 #[tokio::test]
-async fn req_hrndrv_028_a_conversation_goes_on_on_another_machine() {
+async fn a_conversation_goes_on_on_another_machine() {
     let bench = Bench::new();
     let (agent, session) = had_afar(&bench).await;
     let had = session.id();
@@ -169,10 +169,10 @@ async fn req_hrndrv_028_a_conversation_goes_on_on_another_machine() {
     assert_eq!((Some(line.ident), Some(line.parent)), (session.id(), had));
 }
 
-/// REQ-HRNDRV-028: where a driver said that the harness ran, there it is asked to run again, whatever
+/// Where a driver said that the harness ran, there it is asked to run again, whatever
 /// is found here: what one logs on another machine is copied to the run, and may be behind.
 #[tokio::test]
-async fn req_hrndrv_028_a_harness_goes_on_where_it_was_said_to_run() {
+async fn a_harness_goes_on_where_it_was_said_to_run() {
     let here = json!({"driver": "local", "provider": "", "workdir": "/", "anchor": null});
     let variables = json!({"KEY": "k"});
     for (ran, line, asked) in [
@@ -236,10 +236,10 @@ fn unasked(moment: Moment) -> Result<Verdict, Failure> {
     panic!("asked of: {moment:?}")
 }
 
-/// REQ-HRNDRV-028: a harness that runs on another machine is refused a hook that gates its tools,
+/// A harness that runs on another machine is refused a hook that gates its tools,
 /// which says nothing of the conversation it had: that is kept, and gone on with once it can be.
 #[tokio::test]
-async fn req_hrndrv_028_a_conversation_is_not_lost_to_a_hook_hung_since() {
+async fn a_conversation_is_not_lost_to_a_hook_hung_since() {
     for kind in [HookKind::PreToolUse, HookKind::PermissionRequest] {
         let bench = Bench::new();
         bench.serving("double", r#"["permission-request-hook"]"#);
@@ -267,10 +267,10 @@ async fn req_hrndrv_028_a_conversation_is_not_lost_to_a_hook_hung_since() {
     }
 }
 
-/// REQ-DAEMON-043, REQ-HRNDRV-028: nor is one had at a route the turns have come back from, which is
+/// Nor is one had at a route the turns have come back from, which is
 /// begun anew only where its conversation is not there any more.
 #[tokio::test]
-async fn req_hrndrv_028_nor_is_one_at_another_route() {
+async fn nor_is_one_at_another_route() {
     let steps = vec![take("double/m:high"), take("other/n:low")];
     let bench = Bench::new().walked(Book {
         roots: HashMap::from([("double/m:high", steps)]),
@@ -307,11 +307,11 @@ async fn req_hrndrv_028_nor_is_one_at_another_route() {
     assert!(!bench.said("notice").iter().any(anew));
 }
 
-/// REQ-HRNDRV-028, REQ-DAEMON-043: where the one so far is had at another route than the agent's own,
+/// Where the one so far is had at another route than the agent's own,
 /// a turn refused there fails, and no other route answers it with nothing of what was said; but
 /// goes on at the next once an attempt of it failed.
 #[tokio::test]
-async fn req_hrndrv_028_a_turn_is_refused_where_its_conversation_is() {
+async fn a_turn_is_refused_where_its_conversation_is() {
     let steps = vec![take("other/n:low"), take("double/m:high")];
     let bench = Bench::new().walked(Book {
         roots: HashMap::from([("double/m:high", steps)]),
@@ -351,10 +351,10 @@ async fn req_hrndrv_028_a_turn_is_refused_where_its_conversation_is() {
     assert_eq!(bench.turn(&session, &does(away)).await, text("on"));
 }
 
-/// REQ-HRNDRV-017, REQ-HRNDRV-028: a conversation that is open again has a session that can be
+/// A conversation that is open again has a session that can be
 /// forked, and no other is given it.
 #[tokio::test]
-async fn req_hrndrv_017_a_regained_conversation_is_open_in_one_session() {
+async fn a_regained_conversation_is_open_in_one_session() {
     let bench = Bench::new();
     let agent = bench.agent("double/m").await;
     let session = agent.open(bench.opening()).await.unwrap();
@@ -378,10 +378,10 @@ async fn req_hrndrv_017_a_regained_conversation_is_open_in_one_session() {
     assert_ne!(fork.id(), had);
 }
 
-/// REQ-HRNDRV-017, REQ-HRNDRV-028: it is forked as well while the turn after the loss is under way,
+/// It is forked as well while the turn after the loss is under way,
 /// which its CLI names nothing in before it lands.
 #[tokio::test]
-async fn req_hrndrv_028_a_regained_conversation_is_forked_in_its_first_turn() {
+async fn a_regained_conversation_is_forked_in_its_first_turn() {
     let bench = Bench::new();
     let (agent, session) = had_afar(&bench).await;
     kills(&bench).await;
@@ -401,10 +401,10 @@ async fn req_hrndrv_028_a_regained_conversation_is_forked_in_its_first_turn() {
     assert_eq!(asked[2]["fork_of"], asked[1]["session_id"]);
 }
 
-/// REQ-HRNDRV-025: a placement that differs only in the variables its harness is given is no other
+/// A placement that differs only in the variables its harness is given is no other
 /// place: the conversation is the one it was, whether or not its harness makes copies.
 #[tokio::test]
-async fn req_hrndrv_025_a_lost_conversation_in_its_place_is_not_moved() {
+async fn a_lost_conversation_in_its_place_is_not_moved() {
     let bench = Bench::new();
     bench.serving("plain", "[]");
     let work = bench.at("work");
@@ -433,9 +433,9 @@ async fn req_hrndrv_025_a_lost_conversation_in_its_place_is_not_moved() {
     }
 }
 
-/// REQ-HRNDRV-028: a fork of a fork whose process is lost is cut from what each is of.
+/// A fork of a fork whose process is lost is cut from what each is of.
 #[tokio::test]
-async fn req_hrndrv_028_a_fork_is_cut_from_a_fork_that_is_gone_on_with() {
+async fn a_fork_is_cut_from_a_fork_that_is_gone_on_with() {
     let bench = Bench::new();
     let (agent, session) = had_afar(&bench).await;
     let forks = |of: &Arc<dyn AgentSession>| Opening {
@@ -457,10 +457,10 @@ async fn req_hrndrv_028_a_fork_is_cut_from_a_fork_that_is_gone_on_with() {
     assert_eq!(asked[1]["fork_of"], asked[0]["session_id"]);
 }
 
-/// REQ-HRNDRV-031: where the harness of an agent ran is written down with its conversation, as its
+/// Where the harness of an agent ran is written down with its conversation, as its
 /// driver says it where that was left to it.
 #[tokio::test]
-async fn req_hrndrv_031_where_a_harness_ran_is_written_down() {
+async fn where_a_harness_ran_is_written_down() {
     let bench = Bench::new();
     let agent = bench.agent("double/m").await;
     let puts = |kind, on: Option<Placement>| {
@@ -522,10 +522,10 @@ async fn req_hrndrv_031_where_a_harness_ran_is_written_down() {
     }
 }
 
-/// REQ-HRNDRV-025, REQ-HRNDRV-028: a conversation whose process is lost goes somewhere else in a
+/// A conversation whose process is lost goes somewhere else in a
 /// copy, or is refused that and goes on where it was.
 #[tokio::test]
-async fn req_hrndrv_025_a_lost_conversation_moves_in_a_copy() {
+async fn a_lost_conversation_moves_in_a_copy() {
     let bench = Bench::new();
     bench.serving("plain", "[]");
     let work = bench.at("work");
@@ -552,10 +552,10 @@ async fn req_hrndrv_025_a_lost_conversation_moves_in_a_copy() {
     }
 }
 
-/// REQ-HRNDRV-017, REQ-HRNDRV-025: where the directory it worked in is gone too, a conversation whose
+/// Where the directory it worked in is gone too, a conversation whose
 /// process is lost is moved and forked out of it all the same, in a copy of what was kept.
 #[tokio::test]
-async fn req_hrndrv_025_a_lost_conversation_leaves_a_directory_that_is_gone() {
+async fn a_lost_conversation_leaves_a_directory_that_is_gone() {
     for moves in [true, false] {
         let bench = Bench::new();
         let agent = bench.agent("double/m").await;
@@ -580,10 +580,10 @@ async fn req_hrndrv_025_a_lost_conversation_leaves_a_directory_that_is_gone() {
     }
 }
 
-/// REQ-HRNDRV-025: one of a harness that makes no copies, or none that goes on in another directory
+/// One of a harness that makes no copies, or none that goes on in another directory
 /// or on another machine, stays where it was, and goes on there once its directory is back.
 #[tokio::test]
-async fn req_hrndrv_025_a_lost_conversation_that_cannot_leave_stays() {
+async fn a_lost_conversation_that_cannot_leave_stays() {
     for (serves, to, why) in [
         (
             r#"["fork-in-place"]"#,
@@ -635,10 +635,10 @@ async fn left(
     (session, had)
 }
 
-/// REQ-HRNDRV-031: a harness that starts no program ran where its driver says, wherever that of the
+/// A harness that starts no program ran where its driver says, wherever that of the
 /// agent it takes a turn of was asked to.
 #[tokio::test]
-async fn req_hrndrv_031_a_harness_that_starts_no_program_ran_here() {
+async fn a_harness_that_starts_no_program_ran_here() {
     let here = "double/m:high";
     let mut roots = HashMap::new();
     roots.insert(here, vec![take(here), take("called/n:low")]);
@@ -667,10 +667,10 @@ async fn req_hrndrv_031_a_harness_that_starts_no_program_ran_here() {
     assert_eq!(ran, [ran_at("double", "env"), ran_at("called", "local")]);
 }
 
-/// REQ-HRNDRV-017, REQ-HRNDRV-028: a conversation no run keeps is where its harness keeps its own,
+/// A conversation no run keeps is where its harness keeps its own,
 /// and is gone on with there.
 #[tokio::test]
-async fn req_hrndrv_028_a_conversation_no_run_keeps_is_in_its_harness_s_home() {
+async fn a_conversation_no_run_keeps_is_in_its_harness_s_home() {
     let bench = Bench::new();
     let agent = bench.agent("double/m").await;
     let opening = || Opening {

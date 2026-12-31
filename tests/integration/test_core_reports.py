@@ -1,6 +1,6 @@
 """Where a report of Humanize's own failures goes: to its Sentry project and nowhere else.
 
-INV-SDK-001: `observability.endpoints` of `protocol/sdk/effects.yaml` and of
+`observability.endpoints` of `protocol/sdk/effects.yaml` and of
 `protocol/tui/effects.yaml` name that project alone, and `docs/user/reporting.md` says so to
 whoever answers the question, and what a report holds. The two manifests name as well each
 variable that reporting reads, and none that it sets on a child.
@@ -205,7 +205,7 @@ def _done(home: Path, said: dict[str, str], program: str, *given: str) -> str:
 def test_a_report_goes_nowhere_a_variable_names(
     module: str, listener: _Listener, project: _Listener, tmp_path: Path
 ) -> None:
-    """INV-SDK-001: with `SENTRY_SPOTLIGHT` and `SENTRY_DSN` set, on and then off."""
+    """With `SENTRY_SPOTLIGHT` and `SENTRY_DSN` set, on and then off."""
     said = {
         "SENTRY_SPOTLIGHT": f"http://{listener.at}/stream",
         "SENTRY_DSN": f"http://key@{listener.at}/2",
@@ -220,7 +220,7 @@ def test_a_report_goes_nowhere_a_variable_names(
 def test_an_error_on_another_thread_is_not_reported_while_reporting_is_being_turned_off(
     module: str, project: _Listener, tmp_path: Path
 ) -> None:
-    """INV-SDK-001: what was reported before still goes, and nothing that comes after."""
+    """What was reported before still goes, and nothing that comes after."""
     said = _done(tmp_path, {}, _LATE, module, f"http://key@{project.at}/1")
     assert said.strip() == "failed while closing"
     (sent,) = project.bodies
@@ -231,7 +231,7 @@ def test_an_error_on_another_thread_is_not_reported_while_reporting_is_being_tur
 def test_a_report_carries_no_trace_and_no_release_of_another_program(
     module: str, project: _Listener, tmp_path: Path
 ) -> None:
-    """INV-SDK-001: what somebody set for a program of their own is no part of a report."""
+    """What somebody set for a program of their own is no part of a report."""
     said = {**_THEIRS, "SENTRY_RELEASE": "theirs"}
     _done(tmp_path, said, _REPORTS, module, f"http://key@{project.at}/1")
     (sent,) = project.bodies
@@ -250,7 +250,7 @@ def test_no_request_and_no_child_is_given_a_trace(
     said: dict[str, str],
     reporting: str,
 ) -> None:
-    """INV-SDK-001: neither while reporting is on nor once it was turned off."""
+    """Neither while reporting is on nor once it was turned off."""
     to, asked = f"http://key@{listener.at}/1", f"http://{listener.at}/asked"
     given = _done(tmp_path, said, _ASKS, module, to, asked, reporting)
     assert listener.heard == ["/asked"]
@@ -262,7 +262,7 @@ def test_no_request_and_no_child_is_given_a_trace(
 def test_every_variable_reporting_asks_for_is_declared(
     module: str, unit: str, project: _Listener, tmp_path: Path
 ) -> None:
-    """INV-SDK-001: by sentry-sdk, on and then off, in a directory of no repository."""
+    """By sentry-sdk, on and then off, in a directory of no repository."""
     said = _done(tmp_path, {}, _NOTED + _REPORTS, module, f"http://key@{project.at}/1")
     asked = set(json.loads(said))
     declared = manifest(unit)
@@ -275,7 +275,7 @@ def test_every_variable_reporting_asks_for_is_declared(
 def test_nothing_is_asked_of_the_environment_once_reporting_is_off(
     module: str, project: _Listener, tmp_path: Path, so_far: str
 ) -> None:
-    """INV-SDK-001: sentry-sdk asks for no variable from when it is turned off."""
+    """sentry-sdk asks for no variable from when it is turned off."""
     to = f"http://key@{project.at}/1"
     said = _done(tmp_path, {}, _NOTED + _TURNED_OFF, module, to, so_far)
     on, off = (json.loads(line) for line in said.splitlines())

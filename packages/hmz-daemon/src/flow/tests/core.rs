@@ -8,7 +8,6 @@ use crate::seam::money::Usage;
 use crate::seam::record::Ending;
 use crate::seam::run::Outcome;
 
-/// REQ-FLOW-013, REQ-FLOW-015, REQ-FLOW-016, REQ-FLOW-021, REQ-DAEMON-014.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_flow_runs_from_its_start_to_its_end() {
     let spent = Usage {
@@ -73,7 +72,7 @@ async fn a_flow_runs_from_its_start_to_its_end() {
     );
 }
 
-/// REQ-FLOW-027: a flow is run with the params it was given, and recorded with them as its model
+/// A flow is run with the params it was given, and recorded with them as its model
 /// writes them, which may leave a secret out.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_flow_is_run_with_its_params_and_recorded_with_what_may_be_said_of_them() {
@@ -95,7 +94,7 @@ async fn a_flow_is_run_with_its_params_and_recorded_with_what_may_be_said_of_the
     assert_eq!(json!(begins[0].params), masked);
 }
 
-/// REQ-DAEMON-019: what a start tells of its agents is the name of each that fills a role, numbered
+/// What a start tells of its agents is the name of each that fills a role, numbered
 /// where the role takes many.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_names_the_agents_of_its_roles() {

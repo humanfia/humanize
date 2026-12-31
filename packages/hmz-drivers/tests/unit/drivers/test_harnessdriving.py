@@ -298,7 +298,7 @@ def test_a_driver_edited_after_it_loaded_is_driven_as_it_was_until_a_restart(
 def test_what_one_of_humanizes_own_depends_on_is_what_the_extra_of_its_id_brings(
     id_: str,
 ) -> None:
-    """REQ-HRNDRV-008: so that where the extra is, nothing is installed for it."""
+    """So that where the extra is, nothing is installed for it."""
     project = Path(__file__).parents[3] / "pyproject.toml"
     extras = tomllib.loads(project.read_text())["project"]["optional-dependencies"]
     said = read(project.parent / id_)

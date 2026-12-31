@@ -274,7 +274,7 @@ async fn packet(stream: &mut TcpStream) -> (u8, Vec<u8>) {
     (kind, rest)
 }
 
-/// REQ-CON-005: an answer is one however soon the broker that gave it is gone.
+/// An answer is one however soon the broker that gave it is gone.
 #[tokio::test]
 async fn the_answer_a_broker_ends_with_is_heard() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

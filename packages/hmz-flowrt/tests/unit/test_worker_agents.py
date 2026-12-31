@@ -138,7 +138,6 @@ def flow(at: Path, body: str, *rest: str, **entries: Any) -> Path:
 
 
 def test_an_agent_says_what_it_is_and_takes_a_turn(tmp_path: Path) -> None:
-    """REQ-FLOW-001."""
     at = flow(
         tmp_path,
         """
@@ -184,7 +183,6 @@ return [str(coder.harness), coder.provider, coder.model, coder.effort, coder.rol
 
 
 def test_an_answer_that_does_not_fit_is_refused(tmp_path: Path) -> None:
-    """REQ-FLOW-019."""
     at = flow(
         tmp_path,
         """
@@ -197,7 +195,6 @@ return await refused(coder.run("x", session=await coder.spawn(), output_schema=P
 
 
 def test_what_a_role_was_not_granted_never_reaches_the_daemon(tmp_path: Path) -> None:
-    """REQ-FLOW-019."""
     at = flow(
         tmp_path,
         """
@@ -233,7 +230,6 @@ return [
 
 
 def test_an_agent_narrowed_shares_its_sessions(tmp_path: Path) -> None:
-    """REQ-FLOW-001."""
     at = flow(
         tmp_path,
         """
@@ -254,7 +250,7 @@ return await refused(lambda: narrow.derive(skills=("review",)))
 
 
 def test_an_agent_says_what_it_was_granted(tmp_path: Path) -> None:
-    """REQ-FLOW-001: `Agent.permission` and `Agent.skills` are what its sessions run under."""
+    """`Agent.permission` and `Agent.skills` are what its sessions run under."""
     at = package(
         tmp_path / "agents",
         """
@@ -313,7 +309,6 @@ async def main(task, *, agents: Agents, envs: EnvCollection, params: FlowParams,
 
 
 def test_a_turn_is_steered_while_it_is_under_way(tmp_path: Path) -> None:
-    """REQ-FLOW-033."""
     at = flow(
         tmp_path,
         """
@@ -343,11 +338,10 @@ return [*said, await turn, await refused(coder.steer("late", session=session))]
 
 
 def test_where_a_turn_works_and_where_its_harness_runs(tmp_path: Path) -> None:
-    """REQ-FLOW-003, REQ-FLOW-009.
+    """The half of REQ-FLOW-004 a worker has; placing it is the daemon's.
 
-    And the half of REQ-FLOW-004, REQ-FLOW-005, REQ-FLOW-006 and REQ-FLOW-007 a worker has: the
-    harness's environment is named to the daemon exactly where the flow named one, and is the
-    very handle of the environment worked in where the two are one. Placing it is the daemon's.
+    The harness's environment is named to the daemon exactly where the flow named one, and is the
+    very handle of the environment worked in where the two are one.
     """
     at = flow(
         tmp_path,
@@ -389,7 +383,6 @@ return said
 
 
 def test_a_session_is_forked_as_it_stands(tmp_path: Path) -> None:
-    """REQ-FLOW-001."""
     at = flow(
         tmp_path,
         """
@@ -413,7 +406,6 @@ return await refused(coder.run("four", session=second))
 def test_a_turn_refused_before_it_begins_moves_no_session(
     tmp_path: Path, kind: str
 ) -> None:
-    """REQ-FLOW-001."""
     at = flow(
         tmp_path,
         """
@@ -441,7 +433,6 @@ return [*said, await refused(coder.run("four", session=second))]
 def test_an_effort_and_a_budget_are_refused_before_where_the_turn_works(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-001, REQ-FLOW-016."""
     at = flow(
         tmp_path,
         """
@@ -483,7 +474,6 @@ return [*said, await coder.run("two", session=child)]
 
 
 def test_an_effort_is_refused_before_a_command_the_role_has_not(tmp_path: Path) -> None:
-    """REQ-FLOW-001."""
     at = flow(
         tmp_path,
         """
@@ -508,7 +498,6 @@ return said
 def test_a_session_nothing_holds_is_closed_while_the_flow_goes_on(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-030."""
     at = flow(
         tmp_path,
         """
@@ -547,7 +536,6 @@ return await coder.run("on", session=await coder.spawn())
 def test_a_session_that_cannot_be_kept_is_told_of_with_what_held_it(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-023."""
     at = flow(
         tmp_path,
         """
@@ -574,7 +562,6 @@ return said
 
 
 def test_a_session_kept_in_a_state_is_carried_on_from_there(tmp_path: Path) -> None:
-    """REQ-FLOW-023."""
     at = flow(
         tmp_path,
         """
@@ -614,7 +601,6 @@ return [*said, "no" in ctx.state]
 
 
 def test_a_kept_session_of_a_role_that_has_changed_is_refused(tmp_path: Path) -> None:
-    """REQ-FLOW-023."""
     at = flow(
         tmp_path,
         """
@@ -692,7 +678,6 @@ MOMENTS: list[tuple[str, dict[str, Any], str, dict[str, Any]]] = [
 
 
 def test_each_hook_is_told_its_moment_and_answers_it(tmp_path: Path) -> None:
-    """REQ-FLOW-025."""
     names = [one for one, *_ in MOMENTS]
     lines = [
         "from contextvars import ContextVar",
@@ -744,7 +729,6 @@ def test_each_hook_is_told_its_moment_and_answers_it(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("own", [False, True])
 def test_what_a_hook_raises_is_raised_by_the_turn(tmp_path: Path, *, own: bool) -> None:
-    """REQ-FLOW-019, REQ-FLOW-025."""
     made = "class Stop(Exception): ..." if own else "class Stop(SessionError): ..."
     at = flow(
         tmp_path,
@@ -781,7 +765,7 @@ except Stop as error:
 def test_a_deadline_a_hook_let_out_is_raised_by_the_turn_at_once(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-025: it is that of a flow the hook called, and no cancel is to come."""
+    """It is that of a flow the hook called, and no cancel is to come."""
     at = flow(
         tmp_path,
         """
@@ -818,7 +802,6 @@ return [said, loop.time() - before]
 
 
 def test_a_hook_given_up_is_cancelled_and_the_turn_goes_on(tmp_path: Path) -> None:
-    """REQ-FLOW-025, REQ-FLOW-017."""
     at = flow(
         tmp_path,
         """
@@ -859,7 +842,7 @@ return [said, heard]
 
 
 def test_a_hook_that_answers_with_no_result_has_no_opinion(tmp_path: Path) -> None:
-    """REQ-FLOW-025: every moment goes on as if none were hung, and a wrong answer is logged."""
+    """Every moment goes on as if none were hung, and a wrong answer is logged."""
     names = [one for one, *_ in MOMENTS]
     lines = [
         "def other(moment):",
@@ -907,7 +890,7 @@ def test_a_hook_that_answers_with_no_result_has_no_opinion(tmp_path: Path) -> No
 
 
 def test_what_a_hook_says_that_is_empty_is_nothing(tmp_path: Path) -> None:
-    """REQ-FLOW-025: a reason or a context of no text says as much as none, whatever it is."""
+    """A reason or a context of no text says as much as none, whatever it is."""
     at = flow(
         tmp_path,
         """
@@ -946,7 +929,7 @@ return await coder.run('x', session=await coder.spawn())
 def test_a_hook_cancelled_by_itself_has_no_opinion_inside_a_turn(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-025: the CLI that waits for it goes on, where a turn that does is cancelled."""
+    """The CLI that waits for it goes on, where a turn that does is cancelled."""
     names = [one for one, *_ in MOMENTS if one != "session_end"]
     lines = [
         "async def gone(params):",
@@ -987,7 +970,7 @@ def test_a_hook_cancelled_by_itself_has_no_opinion_inside_a_turn(
 
 
 def test_what_a_hook_on_an_end_raises_is_logged_with_where(tmp_path: Path) -> None:
-    """REQ-FLOW-025: no turn is there to raise it."""
+    """No turn is there to raise it."""
     at = flow(
         tmp_path,
         """
@@ -1015,7 +998,7 @@ return await coder.run('x', session=await coder.spawn())
 
 
 def test_what_a_turn_calls_runs_where_the_turn_does(tmp_path: Path) -> None:
-    """REQ-FLOW-025, REQ-FLOW-026: not where its session was opened, which holds before it."""
+    """Not where its session was opened, which holds before it."""
     at = flow(
         tmp_path,
         """
@@ -1055,7 +1038,6 @@ return [where, FILED]
 
 
 def test_a_session_ending_is_heard_though_nothing_holds_it(tmp_path: Path) -> None:
-    """REQ-FLOW-030, REQ-FLOW-025."""
     at = flow(
         tmp_path,
         """
@@ -1090,7 +1072,6 @@ kept = await coder.spawn()
 def test_a_session_outlives_its_call_until_every_call_under_it_ends(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-030, REQ-FLOW-025."""
     at = flow(
         tmp_path,
         """
@@ -1186,7 +1167,7 @@ return FILED
 def test_an_agent_reads_of_a_tool_that_raised_what_it_did_of_python(
     tmp_path: Path,
 ) -> None:
-    """REQ-FLOW-026: 200 random exceptions, of the flow's own and not, with and without notes."""
+    """200 random exceptions, of the flow's own and not, with and without notes."""
     seed, dice = seeded()
     read: list[str] = []
 
@@ -1203,7 +1184,6 @@ def test_an_agent_reads_of_a_tool_that_raised_what_it_did_of_python(
 
 
 def test_an_agent_reads_what_a_tool_of_the_flow_answers(tmp_path: Path) -> None:
-    """REQ-FLOW-026."""
 
     def serves(daemon: Daemon, session: str, worker: Worker) -> None:
         del worker
@@ -1244,7 +1224,6 @@ def test_an_agent_reads_what_a_tool_of_the_flow_answers(tmp_path: Path) -> None:
 
 
 def test_an_agent_runs_a_program_of_the_flow(tmp_path: Path) -> None:
-    """REQ-FLOW-026."""
 
     def serves(daemon: Daemon, session: str, worker: Worker) -> None:
         def ran(*argv: str) -> Any:

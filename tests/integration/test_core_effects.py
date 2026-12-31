@@ -586,7 +586,7 @@ def _let_off(package: str) -> set[tuple[str, str]]:
 
 @pytest.mark.parametrize("package", PACKAGES)
 def test_a_program_names_no_variable_its_manifest_does_not(package: str) -> None:
-    """INV-DAEMON-001 and INV-SDK-001, of the environment."""
+    """Of the environment."""
     known = {(name, at) for at, names in KNOWN.items() for name in names}
     left = _undeclared(package) - known - _let_off(package)
     said = "\n".join(f"{name}: {at}" for name, at in sorted(left))
@@ -660,7 +660,7 @@ def test_a_program_a_rust_source_starts_is_found() -> None:
 
 
 def test_the_daemon_starts_no_program_its_manifest_does_not_name() -> None:
-    """INV-DAEMON-001, of the programs its Rust source starts by a name written out.
+    """Of the programs its Rust source starts by a name written out.
 
     One started by what a variable or a constant holds is not seen here. What the daemon's shell
     scripts start is held in `test_core_scripts.py`.

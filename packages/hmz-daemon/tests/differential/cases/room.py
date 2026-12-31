@@ -166,7 +166,7 @@ _NO = r"\[Errno (13\] Permission denied: '<root>/[^']+'|28\] No space left on de
 _ABSENT = "<absent>"
 _SETTINGS = (
     "openrpc.json, settings.set: it answers as settings.get does, which says that none "
-    "of it is kept; and REQ-DAEMON-024, where the file cannot be read"
+    "of it is kept, where the file cannot be read"
 )
 _SECRETS = (
     "openrpc.json, secrets.*: they fail with InternalError, and never with Unavailable"
@@ -219,7 +219,7 @@ def kept_full(on: Side) -> None:
     keeping(on, client, shut.full)
 
 
-_UNREAD = "REQ-DAEMON-076: secrets that cannot be read are never listed as none"
+_UNREAD = "secrets that cannot be read are never listed as none"
 
 
 @case(

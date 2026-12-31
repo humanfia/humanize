@@ -1,5 +1,5 @@
-//! What a `p2p` listener does with its carriers: whom it lets through (REQ-CON-005, INV-CON-002),
-//! and what becomes of them as it is told to end (REQ-CON-006). The listener is this program,
+//! What a `p2p` listener does with its carriers: whom it lets through,
+//! and what becomes of them as it is told to end. The listener is this program,
 //! started again, and its peers meet it by files: no public host is met.
 
 use std::io::Write as _;
@@ -287,10 +287,10 @@ async fn attached(at: PathBuf, secret: Secret) -> Peer {
     peer
 }
 
-/// REQ-CON-005, INV-CON-002: a peer that found the machine and holds none of its secrets is let go,
+/// A peer that found the machine and holds none of its secrets is let go,
 /// and the daemon hears nothing of it; one that does is said to be who it is before all else.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn req_con_005_a_peer_with_another_secret_reaches_no_daemon() {
+async fn a_peer_with_another_secret_reaches_no_daemon() {
     let listener = Listener::begun();
     let media: Vec<Arc<dyn Medium>> = vec![Arc::new(Files(listener.meet(), None))];
     let within = Duration::from_secs(20);
@@ -311,7 +311,6 @@ async fn req_con_005_a_peer_with_another_secret_reaches_no_daemon() {
     assert_eq!(listener.taken.load(Ordering::SeqCst), 1);
 }
 
-/// REQ-CON-006.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn told_to_end_it_closes_every_carrier() {
     for signal in [Signal::SIGTERM, Signal::SIGINT] {

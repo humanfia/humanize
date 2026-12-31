@@ -39,7 +39,7 @@ fn numbered(at: &std::path::Path) -> i32 {
     std::fs::read_to_string(at).unwrap().trim().parse().unwrap()
 }
 
-/// REQ-DAEMON-014: the end of a worker that does not go is the end of what it started, and of
+/// The end of a worker that does not go is the end of what it started, and of
 /// nothing else of this process's group.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_that_is_killed_takes_what_it_started_with_it() {
@@ -71,7 +71,7 @@ async fn a_worker_that_is_killed_takes_what_it_started_with_it() {
     unsafe { libc::kill(away, libc::SIGKILL) };
 }
 
-/// REQ-DAEMON-014: a worker run by another program, which waits for it as the leader of a group of
+/// A worker run by another program, which waits for it as the leader of a group of
 /// its own, is killed with that.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_worker_in_a_group_of_its_own_is_killed() {
@@ -102,7 +102,7 @@ async fn a_worker_in_a_group_of_its_own_is_killed() {
     assert!(left.is_empty(), "{left:?} are left");
 }
 
-/// REQ-DAEMON-014: an environment made from another that does not close holds up neither the end
+/// An environment made from another that does not close holds up neither the end
 /// of the run nor what is written of it.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_derived_environment_that_does_not_close_keeps_no_run_from_its_end() {
@@ -208,7 +208,7 @@ async fn a_call_that_is_over_leaves_little_behind() {
     ran.await.unwrap();
 }
 
-/// REQ-DAEMON-014: what goes wrong here is told as that, and not as a refusal: it has no code.
+/// What goes wrong here is told as that, and not as a refusal: it has no code.
 #[tokio::test(flavor = "multi_thread")]
 async fn what_went_wrong_here_is_no_refusal() {
     let mut bench = Bench::new(json!({"envs": [env("one", &[], json!({}))]}));

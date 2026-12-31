@@ -475,7 +475,7 @@ async fn what_is_derived_there_is_worked_in_and_removed() {
     assert_eq!(env.read("file").await.unwrap(), b"one");
 }
 
-/// REQ-ENVDRV-006: a sandbox at the target `exec` is reached by the command its driver's manifest
+/// A sandbox at the target `exec` is reached by the command its driver's manifest
 /// names, which a command's input, output and status go through as they are.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_target_of_exec_is_the_command_of_the_manifest() {
@@ -519,7 +519,7 @@ async fn a_target_of_exec_is_the_command_of_the_manifest() {
     );
 }
 
-/// REQ-ENVDRV-006: a driver whose manifest names no such command reaches nothing at `exec`, and
+/// A driver whose manifest names no such command reaches nothing at `exec`, and
 /// what it brought up for that is taken down.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_target_of_exec_no_manifest_names_a_command_for_is_refused() {
@@ -538,7 +538,7 @@ async fn a_target_of_exec_no_manifest_names_a_command_for_is_refused() {
     assert_eq!(home.heard("env.close").len(), 1);
 }
 
-/// REQ-ENVDRV-017: a machine said to have no GPU for whoever opened it has none, whatever it
+/// A machine said to have no GPU for whoever opened it has none, whatever it
 /// reports, and has those it reports where nothing was said.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_machine_lent_without_its_gpus_has_none() {

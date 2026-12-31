@@ -516,7 +516,7 @@ fn nothing_long_comes_after_a_bundle() {
     );
 }
 
-/// REQ-DAEMON-037: a repository whose epic holds a link, or artifacts, is read no further.
+/// A repository whose epic holds a link, or artifacts, is read no further.
 #[test]
 fn what_a_repository_holds_is_checked_as_a_bundle_is() {
     let here = here();

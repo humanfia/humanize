@@ -31,10 +31,10 @@ fn names(at: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-/// REQ-DAEMON-024: settings that are there and cannot be opened are no empty ones, which a change
+/// Settings that are there and cannot be opened are no empty ones, which a change
 /// would write over: nothing is set, and what is there stays.
 #[test]
-fn req_daemon_024_settings_that_cannot_be_opened_are_not_written_over() {
+fn settings_that_cannot_be_opened_are_not_written_over() {
     let env = IsolatedEnv::new();
     let _daemon = env.spawn_foreground();
     let mut client = client(&env);

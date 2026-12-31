@@ -1,5 +1,4 @@
 // Black-box acceptance tests for Client.machines and Client.runtimes.
-// Covers REQ-SDKJS-003, REQ-SDKJS-004, REQ-SDKJS-005.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -79,8 +78,8 @@ const eachMethod = (family) => async () => {
   }
 }
 
-test('REQ-SDKJS-003: Client.machines sends the matching method with the params given', eachMethod('machines'))
-test('REQ-SDKJS-004: Client.runtimes does what Client.machines does', eachMethod('runtimes'))
+test('Client.machines sends the matching method with the params given', eachMethod('machines'))
+test('Client.runtimes does what Client.machines does', eachMethod('runtimes'))
 
 /** That a write whose session drops is made once more, under the key it had. */
 const madeAgain = (written) => async () => {
@@ -125,8 +124,8 @@ const madeAgain = (written) => async () => {
   }
 }
 
-test('REQ-SDKJS-005: machines.set is a write, made again under its own key', madeAgain('set'))
-test('REQ-SDKJS-005: machines.remove is a write, made again under its own key', madeAgain('remove'))
+test('machines.set is a write, made again under its own key', madeAgain('set'))
+test('machines.remove is a write, made again under its own key', madeAgain('remove'))
 
 test('epic.start and flows.check forward flow_env and LocalEnv overrides', async () => {
   const seen = []

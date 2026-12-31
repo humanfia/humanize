@@ -112,7 +112,7 @@ fn meant(given: &Value, was: &Value, work: &str) -> Option<Value> {
     }))
 }
 
-/// REQ-DAEMON-005, REQ-DAEMON-010, REQ-DAEMON-013: an epic is checked, and refused, as it was, but
+/// REQ-DAEMON-013: an epic is checked, and refused, as it was, but
 /// for what is `meant` to differ.
 #[tokio::test]
 async fn an_epic_is_admitted_or_refused_as_it_was() {
@@ -287,7 +287,7 @@ async fn drivers_are_waited_for_once_for_all_the_agents() {
     assert_eq!(times.load(Ordering::Relaxed), 1);
 }
 
-/// REQ-HRNDRV-020: whether an agent may work on another machine is asked of its own harness, and
+/// Whether an agent may work on another machine is asked of its own harness, and
 /// whoever takes a turn of it works where it does.
 #[tokio::test]
 async fn a_stand_in_is_checked_where_the_agent_works() {

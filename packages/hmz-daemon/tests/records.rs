@@ -161,7 +161,7 @@ fn said(value: Value) -> Map<String, Value> {
     value.as_object().unwrap().clone()
 }
 
-/// INV-DAEMON-002: an epic, a flow it calls and what each writes, line by line.
+/// An epic, a flow it calls and what each writes, line by line.
 #[test]
 fn every_line_an_epic_writes_is_one_of_its_schema() {
     let machine = Machine::new();
@@ -227,7 +227,7 @@ fn every_line_an_epic_writes_is_one_of_its_schema() {
     assert_eq!(lines(&epic.path().join("resume.jsonl"), &JOURNAL).len(), 1);
 }
 
-/// INV-DAEMON-002: each call has a record of its own, however many one epic makes: two that shared
+/// Each call has a record of its own, however many one epic makes: two that shared
 /// one would each be written into the other's.
 #[test]
 fn no_two_calls_of_an_epic_share_a_record() {
@@ -246,7 +246,7 @@ fn no_two_calls_of_an_epic_share_a_record() {
     assert_eq!(made.count(), 20_000);
 }
 
-/// INV-DAEMON-002: nor does one share a record with a call of the epic it goes on from, whose
+/// Nor does one share a record with a call of the epic it goes on from, whose
 /// records stay where they are.
 #[test]
 fn an_epic_going_on_has_no_record_of_a_call_made_before() {
@@ -331,7 +331,7 @@ fn an_epic_that_saved_nothing_is_left_as_it_was() {
     assert!(before == machine.files());
 }
 
-/// REQ-DAEMON-029, scenario "Its record cannot be read".
+/// REQ-DAEMON-029: Its record cannot be read.
 #[test]
 fn an_epic_whose_record_is_damaged_is_left_as_it_was() {
     for damage in ["{\"event\": \n", "", "{}\n", "[]\n"] {
@@ -1472,7 +1472,7 @@ fn a_chat_being_read_is_carried_on() {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(128))]
 
-    /// INV-DAEMON-002: whatever an epic is given to say, what it writes is its schema's.
+    /// Whatever an epic is given to say, what it writes is its schema's.
     #[test]
     fn what_an_epic_is_given_is_written_as_its_schema_has_it(
         flow in ".{0,12}", task in ".{0,40}", attempt in "[A-Za-z0-9_-]{8,32}",

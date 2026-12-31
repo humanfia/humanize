@@ -87,7 +87,7 @@ fn quiet(client: &mut RpcClient) {
     }
 }
 
-/// REQ-DAEMON-039: a turn of a chat done and a question waiting are each told once, to every
+/// A turn of a chat done and a question waiting are each told once, to every
 /// client that subscribed, and kept to be read again.
 #[test]
 fn what_a_chat_comes_to_is_told_of_once() {
@@ -128,7 +128,7 @@ fn what_a_chat_comes_to_is_told_of_once() {
     assert_eq!(kept["notices"], json!([asked]));
 }
 
-/// REQ-DAEMON-039: a client coming back hears what it missed first, and then what is new; one
+/// A client coming back hears what it missed first, and then what is new; one
 /// that names no notice hears what is new alone; one that unsubscribed hears nothing more.
 #[test]
 fn coming_back_after_an_id() {
@@ -170,7 +170,7 @@ fn coming_back_after_an_id() {
     quiet(&mut back);
 }
 
-/// REQ-DAEMON-039: a question open before a daemon started is no news to it, and what is, is
+/// A question open before a daemon started is no news to it, and what is, is
 /// numbered after every notice of the daemon before.
 #[test]
 fn a_daemon_starting_tells_only_of_what_is_new() {

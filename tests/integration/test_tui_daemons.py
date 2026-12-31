@@ -774,7 +774,7 @@ async def _keeps_box(pilot: Pilot[None]) -> None:
 async def test_a_daemon_kept_as_another_program_writes_loses_neither(
     ssh_config: None,
 ) -> None:
-    """REQ-TUI-005: what another wrote while it had the lock is there still, and so is this."""
+    """What another wrote while it had the lock is there still, and so is this."""
     del ssh_config
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)
@@ -803,7 +803,7 @@ async def test_a_daemon_kept_as_another_program_writes_loses_neither(
 async def test_the_first_daemon_kept_leaves_the_settings_and_their_lock(
     ssh_config: None,
 ) -> None:
-    """REQ-TUI-005: each for this user alone, the lock empty, and nothing else beside them."""
+    """Each for this user alone, the lock empty, and nothing else beside them."""
     del ssh_config
     async with Humanize().run_test(size=SIZE) as pilot:
         await opened(pilot)

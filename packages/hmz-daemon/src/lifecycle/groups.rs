@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(killing.next(), None);
     }
 
-    /// REQ-DAEMON-016: nothing is left of a group of which one starts others as it is killed.
+    /// Nothing is left of a group of which one starts others as it is killed.
     #[test]
     fn a_group_that_goes_on_starting_others_is_killed_whole() {
         // So many at most that a machine bears them, if nothing ever ends them.

@@ -40,7 +40,6 @@ def owner(work: Path) -> Iterator[Owner]:
 def test_claude_takes_turn_after_turn_in_one_conversation(
     owner: Owner, work: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-008, REQ-HRNDRV-012, REQ-HRNDRV-018."""
     talk = Talk(owner, work, agent=claude())
     first = talk.turn(prompt="one")
     assert (first["text"], first["model"]) == ("did: one", doubles_core.MODEL)
@@ -59,7 +58,6 @@ def test_claude_takes_turn_after_turn_in_one_conversation(
 def test_a_failed_attempt_is_one_attempt_and_the_next_resumes(
     owner: Owner, work: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-010, REQ-HRNDRV-011."""
     talk = Talk(owner, work, agent=claude())
     talk.turn(prompt="one")
     why = talk.start(prompt="fail: API Error: 529 overloaded").refused()
@@ -74,7 +72,6 @@ def test_a_failed_attempt_is_one_attempt_and_the_next_resumes(
 def test_the_work_of_a_first_turn_cut_down_is_gone_on_with(
     owner: Owner, work: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-011."""
     talk = Talk(owner, work, agent=claude())
     answered = {
         "type": "assistant",
@@ -121,7 +118,6 @@ def _dies(tmp_path: Path, once: Path) -> str:
 def test_a_new_turn_says_its_prompt_whatever_the_one_before_it_said(
     owner: Owner, work: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-011."""
     talk = Talk(owner, work, agent=claude())
     dies = _dies(tmp_path, tmp_path / "once")
     prompt = f"run: {json.dumps([['/bin/sh', '-c', dies]])}"
@@ -135,7 +131,6 @@ def test_a_new_turn_says_its_prompt_whatever_the_one_before_it_said(
 def test_a_new_turn_not_said_yet_is_said_as_it_is_tried_again(
     work: Path, tmp_path: Path, fails: str
 ) -> None:
-    """REQ-HRNDRV-011, REQ-HRNDRV-010."""
     once, gone = tmp_path / "once", tmp_path / "gone"
     before = (
         "import pathlib\n"
@@ -166,7 +161,6 @@ def test_a_new_turn_not_said_yet_is_said_as_it_is_tried_again(
 def test_a_new_turn_claude_never_wrote_down_is_said_again(
     owner: Owner, work: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-011."""
     talk = Talk(owner, work, agent=claude())
     once, twice = tmp_path / "once", tmp_path / "twice"
     # Killed as it had said who it is and written nothing down of what it was asked.
@@ -185,7 +179,6 @@ def test_a_new_turn_claude_never_wrote_down_is_said_again(
 def test_a_new_turn_claude_has_worked_on_is_not_said_again(
     owner: Owner, work: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-011."""
     talk = Talk(owner, work, agent=claude())
     ran = tmp_path / "ran"
     answered = {
@@ -216,7 +209,7 @@ def test_the_process_of_a_cli_the_controller_started_is_told(
     request: pytest.FixtureRequest,
     preset: str,
 ) -> None:
-    """REQ-HRNDRV-032: of each turn, before its answer, of a CLI held open over them too."""
+    """Of each turn, before its answer, of a CLI held open over them too."""
     if preset == "danger-full-access":
         # Held to nothing, it is started by the controller only to be supervised, which keeps its
         # sessions in the run: where nothing can supervise it, it is the driver's own.
@@ -251,7 +244,6 @@ def test_the_process_of_a_cli_the_controller_started_is_told(
 def test_the_process_of_a_cli_its_driver_started_is_not_told(
     owner: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-032."""
     talk = Talk(owner, work, agent=claude())
     assert talk.turn(prompt="one")["text"] == "did: one"
     assert owner.of("turn.process") == []
@@ -260,7 +252,6 @@ def test_the_process_of_a_cli_its_driver_started_is_not_told(
 def test_a_session_moved_to_other_variables_is_fenced_for_them(
     owner: Owner, work: Path
 ) -> None:
-    """REQ-HRNDRV-008, REQ-HRNDRV-025."""
 
     def there(name: str) -> dict[str, Any]:
         said = {"ANTHROPIC_BASE_URL": f"https://{name}.example"}
@@ -283,7 +274,6 @@ def test_a_session_moved_to_other_variables_is_fenced_for_them(
 def test_a_first_turn_interrupted_is_gone_on_with(
     owner: Owner, work: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-014."""
     talk = Talk(owner, work, agent=claude())
     going = talk.start(prompt='run: [["/bin/sleep", "60"]]')
     owner.waits(lambda: owner.of("session.record"))
@@ -322,7 +312,6 @@ def test_a_tool_of_the_flow_s_is_called_by_claude(owner: Owner, work: Path) -> N
 def test_a_conversation_kept_is_carried_on_in_a_later_run(
     work: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-017, REQ-HRNDRV-022."""
     run = tmp_path / "run"
     with Owner(BUILTIN / "claude") as owner:
         talk = Talk(owner, work, agent=claude(), sessions=str(run))
@@ -347,7 +336,6 @@ def test_a_conversation_kept_is_carried_on_in_a_later_run(
 def test_a_variable_changed_reaches_the_cli_the_next_turn_starts(
     owner: Owner, work: Path, tmp_path: Path
 ) -> None:
-    """REQ-HRNDRV-025."""
     talk = Talk(owner, work, agent=claude())
     shows = 'run: [["/bin/sh", "-c", "echo $HARNESS_SAYS"]]'
     assert json.loads(talk.turn(prompt=shows)["text"])[0][1] == "\n"
@@ -361,7 +349,6 @@ def test_a_variable_changed_reaches_the_cli_the_next_turn_starts(
 
 
 def test_the_end_of_input_leaves_no_cli_running(work: Path) -> None:
-    """REQ-HRNDRV-022."""
     owner = Owner(BUILTIN / "claude")
     talk = Talk(owner, work, agent=claude())
     talk.start(prompt='run: [["/bin/sleep", "60"]]')
@@ -391,7 +378,6 @@ def test_the_end_of_input_leaves_no_cli_running(work: Path) -> None:
 def test_codex_app_server_over_the_wire(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-010, REQ-HRNDRV-012, REQ-HRNDRV-014."""
     held = doubles_agents.standins(tmp_path, monkeypatch)
     held.install("codex", doubles_agents.CODEX)
     work = tmp_path / "project"
@@ -416,7 +402,6 @@ def test_codex_app_server_over_the_wire(
 def test_a_harness_that_starts_no_program(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-008, REQ-HRNDRV-017."""
     work = homed(tmp_path, monkeypatch)
     monkeypatch.setenv("LITELLM_LOCAL_MODEL_COST_MAP", "True")
     asks = agent(harness="litellm", model="openai/stand-in", effort="")
@@ -450,7 +435,6 @@ def test_a_harness_that_starts_no_program(
 def test_a_driver_written_for_format_0(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-008, REQ-HRNDRV-015, REQ-HRNDRV-024."""
     held = doubles_agents.standins(tmp_path, monkeypatch)
     held.install(
         "echo-cli",
@@ -483,7 +467,7 @@ out({"session": session, "answer": said.strip(), "tokens": 3})
 def test_a_request_its_model_refuses_is_told_of_by_the_answer_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, harness: str
 ) -> None:
-    """REQ-HRNDRV-020: its engine shows the failure as an event too, which is no kind of one."""
+    """Its engine shows the failure as an event too, which is no kind of one."""
     work = homed(tmp_path, monkeypatch)
     monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh"))
     monkeypatch.setenv("DSH_AGENTS_HOME", str(tmp_path / "agents"))
@@ -509,7 +493,7 @@ def test_a_request_its_model_refuses_is_told_of_by_the_answer_alone(
 def test_an_opencode_that_cannot_be_asked_fails_the_turn_and_not_the_chat(
     work: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """REQ-HRNDRV-008, REQ-HRNDRV-010, REQ-HRNDRV-019: broken or gone once its session is open."""
+    """Broken or gone once its session is open."""
     bare = tmp_path / "bare"
     bare.mkdir()
     monkeypatch.setenv("PATH", f"{bare}:/usr/bin:/bin")
