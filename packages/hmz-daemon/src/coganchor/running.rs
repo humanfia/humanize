@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -352,6 +353,28 @@ impl Running {
     /// What its fence was put up with, as the machine it runs on has said so far.
     pub fn fenced(&self) -> Vec<Fenced> {
         lock(&self.heard.state).fenced.clone()
+    }
+
+    /// What its machine put up around itself, once that is said: None where it ends, writes or takes
+    /// longer without.
+    pub async fn is_fenced(&self, within: Duration) -> Option<String> {
+        let mut moved = self.heard.moved.subscribe();
+        let said = async {
+            loop {
+                {
+                    let state = lock(&self.heard.state);
+                    let mut said = state.fenced.iter().filter(|one| !one.command);
+                    if let Some(said) = said.next() {
+                        return Some(said.backend.clone());
+                    }
+                    if state.status.is_some() || !state.unread.is_empty() {
+                        return None;
+                    }
+                }
+                let _ = moved.changed().await;
+            }
+        };
+        tokio::time::timeout(within, said).await.ok().flatten()
     }
 
     /// Types all this and ends its input, and reads it to its end, keeping at most so much of

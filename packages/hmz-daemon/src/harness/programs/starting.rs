@@ -1,8 +1,6 @@
 //! What a program is started with: the program itself, its words, its environment and what its
-//! account answers.
-//!
-//! One of a session is held to more than one of none, which is all that is started here so far:
-//! its fence, its machine and its account are to be composed beside this.
+//! account answers. One of no session is composed here whole, held to nothing; one of a session is
+//! in `held`.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -14,13 +12,14 @@ use super::homes::{Environment, Home};
 use crate::accounts::profile::{credentials, hushes, program_on};
 use crate::coganchor::turns::Taking;
 use crate::wire::Fault;
-use crate::wire::harness::{Account, ErrorKind, ProcessRunParams, ProcessStartParams, Profile};
+use crate::wire::harness::{
+    Account, ErrorKind, Needs, ProcessRunParams, ProcessStartParams, Profile,
+};
 
 /// What of its own surroundings this process hands to nobody.
-const OURS: [&str; 3] = [MARK, "HMZ_FLOW_CALLBACK", crate::plugins::FILLED_IN];
+pub(in crate::harness) const OURS: [&str; 3] = [MARK, "HMZ_FLOW_CALLBACK", crate::plugins::FILLED_IN];
 
-/// What `process.start` and `process.run` both ask. What else they do, `needs` and `native`, says
-/// of a program that is held to something what it is not held to.
+/// What `process.start` and `process.run` both ask.
 #[derive(Default)]
 pub(super) struct Asked {
     pub session_id: Option<String>,
@@ -30,7 +29,9 @@ pub(super) struct Asked {
     pub env: Environment,
     pub unset: Vec<String>,
     pub home: Option<String>,
+    pub needs: Needs,
     pub answered: Vec<(String, String)>,
+    pub native: bool,
     pub callbacks: Option<bool>,
 }
 
@@ -46,7 +47,9 @@ macro_rules! asked {
                     env: said.env.unwrap_or_default(),
                     unset: said.unset.unwrap_or_default(),
                     home: said.home,
+                    needs: said.needs.unwrap_or_default(),
                     answered: said.answered.unwrap_or_default(),
+                    native: said.native == Some(true),
                     callbacks: said.callbacks,
                 }
             }
@@ -125,34 +128,11 @@ impl Asked {
         let program = found(&command, &cwd, env.get("PATH"))?;
         let mut argv = Vec::from([text(&program)?]);
         argv.extend(words);
-        argv.extend(
-            account
-                .as_ref()
-                .and_then(|one| one.args.clone())
-                .into_iter()
-                .flatten(),
-        );
+        argv.extend(arguments(account.as_ref()));
 
-        let home = home.map(|home| {
-            let (home, before) = home.built(&mut env, &self.unset);
-            (home, before)
-        });
-        let (home, before) = home.unzip();
-        if let Some(before) = before.filter(|one| !one.is_empty()) {
-            if argv[0].contains('=') {
-                let why = format!("{} cannot be started without its home.", argv[0]);
-                return Err(ErrorKind::HarnessUnrecoverable.fault(why));
-            }
-            let env = text(&found("env", &cwd, None)?)?;
-            argv.splice(0..0, std::iter::once(env).chain(before));
-        }
-        for name in &self.unset {
-            // Where the home is moved, the controller is to know from where.
-            let says_home = home.as_ref().is_some_and(|one| one["variable"] == **name);
-            if !says_home {
-                env.remove(name);
-            }
-        }
+        let home = homed(&mut argv, &mut env, &self.unset, home, || {
+            text(&found("env", &cwd, None)?)
+        })?;
         env.insert(MARK.to_owned(), mark.to_owned());
 
         let map = match known {
@@ -178,7 +158,41 @@ impl Asked {
     }
 }
 
-fn text(path: &Path) -> Result<String, Fault> {
+/// The words an account adds to the CLI's own.
+pub(super) fn arguments(account: Option<&Account>) -> impl Iterator<Item = String> {
+    let all = account.and_then(|one| one.args.clone());
+    all.into_iter().flatten()
+}
+
+/// Has a program be started in a home, as what `unset` names is taken out of its environment, and
+/// says that home to the controller. `by` finds the `env` that goes ahead of the program where
+/// only what is started in the home can take a variable away.
+pub(super) fn homed(
+    argv: &mut Vec<String>,
+    env: &mut Environment,
+    unset: &[String],
+    home: Option<&Home>,
+    by: impl FnOnce() -> Result<String, Fault>,
+) -> Result<Option<Value>, Fault> {
+    let (home, before) = home.map(|home| home.built(env, unset)).unzip();
+    if let Some(before) = before.filter(|one| !one.is_empty()) {
+        if argv[0].contains('=') {
+            let why = format!("{} cannot be started without its home.", argv[0]);
+            return Err(ErrorKind::HarnessUnrecoverable.fault(why));
+        }
+        argv.splice(0..0, std::iter::once(by()?).chain(before));
+    }
+    for name in unset {
+        // Where the home is moved, the controller is to know from where.
+        let says_home = home.as_ref().is_some_and(|one| one["variable"] == **name);
+        if !says_home {
+            env.remove(name);
+        }
+    }
+    Ok(home)
+}
+
+pub(super) fn text(path: &Path) -> Result<String, Fault> {
     let said = path.to_str().map(str::to_owned);
     said.ok_or_else(|| {
         let why = format!("{} cannot be said to the controller", path.display());
@@ -187,7 +201,7 @@ fn text(path: &Path) -> Result<String, Fault> {
 }
 
 /// The program of a command, as one started in `cwd` with that PATH finds it.
-fn found(command: &str, cwd: &Path, path: Option<&String>) -> Result<PathBuf, Fault> {
+pub(super) fn found(command: &str, cwd: &Path, path: Option<&String>) -> Result<PathBuf, Fault> {
     let at = match command.contains('/') {
         true => cwd.join(command).to_string_lossy().into_owned(),
         false => command.to_owned(),

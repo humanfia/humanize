@@ -1,14 +1,17 @@
 //! What a CLI calls back, answered by whoever started it: over sessions of the test's own, and a
 //! double of the controller that says what the CLI's programs do.
 
-use std::sync::atomic::Ordering;
+use std::sync::OnceLock;
 
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
+use super::composed::{World, elsewhere, free};
 use super::programs::{Pair, Takes};
 use super::*;
 use crate::coganchor::fake::{Asks, Does};
+use crate::harness::composing::Place;
+use crate::harness::composing::session::Composer;
 use crate::harness::process::{Afar, Offers, Route, Turning};
 use crate::wire::Fault;
 use crate::wire::harness::{
@@ -29,6 +32,7 @@ pub(super) struct Side {
     gated: bool,
     /// What the flow was asked, each as its session, its turn and what it is.
     asked: Mutex<Vec<(String, String, Value)>>,
+    composer: OnceLock<(World, Arc<Composer>)>,
 }
 
 impl Side {
@@ -129,6 +133,10 @@ impl Route for Side {
     async fn crosses(&self) -> Result<(), Failure> {
         lock(&self.refuses).clone().map_or(Ok(()), Err)
     }
+
+    fn composes(&self) -> Option<Arc<Composer>> {
+        self.composer.get().map(|one| one.1.clone())
+    }
 }
 
 /// A driver whose programs may be of sessions, and the sessions it has.
@@ -137,10 +145,18 @@ pub(super) fn pair(
     sides: &[(&str, &Arc<Side>)],
     script: impl Fn(&Asks) -> Does + Send + Sync + 'static,
 ) -> Pair {
-    let pair = Pair::of(also, Some(true), Takes::AtOnce, script);
-    let of_sessions = &pair.owning.programs.of_sessions;
-    of_sessions.store(true, Ordering::Relaxed);
+    let pair = Pair::of(also.clone(), Some(true), Takes::AtOnce, script);
     for (id, side) in sides {
+        side.composer.get_or_init(|| {
+            let world = World::new(also.clone());
+            let target = lock(&side.afar).as_ref().map(|one| one.target.clone());
+            let composer = world.composes(free(), |opened| {
+                if let Some(target) = &target {
+                    elsewhere(opened, target, Place::There);
+                }
+            });
+            (world, composer)
+        });
         let side: Arc<dyn Route> = (*side).clone();
         pair.owning.routes.holds(id, Arc::downgrade(&side));
     }

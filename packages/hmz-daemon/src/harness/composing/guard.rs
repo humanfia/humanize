@@ -55,10 +55,13 @@ impl Guard {
         }
     }
 
-    /// Refuses a path that is one of them, holds one or leads to one, as it leads now.
-    pub fn refuses(&self, what: &str, path: &Path) -> Result<(), Fault> {
+    /// Refuses a path that is one of them, holds one or leads to one, as it leads now. `also` is
+    /// more that is the session's by now: the homes it has open.
+    pub fn refuses(&self, what: &str, path: &Path, also: &[PathBuf]) -> Result<(), Fault> {
         let leads = real(path);
-        if self.own.iter().any(|one| leads.starts_with(one)) {
+        let also = also.iter().map(|one| real(one));
+        let mut own = self.own.iter().cloned().chain(also);
+        if own.any(|one| leads.starts_with(one)) {
             return Ok(());
         }
         let own = entry(&leads);
@@ -109,7 +112,7 @@ mod tests {
         symlink(&places.data, root.join("free/data")).unwrap();
         symlink(accounts.join("home"), accounts.join("work/other")).unwrap();
         let guard = Guard::new(&places, vec![accounts.join("work")]);
-        let refused = |path: &Path| guard.refuses("needs.read", path).is_err();
+        let refused = |path: &Path| guard.refuses("needs.read", path, &[]).is_err();
         for one in [
             accounts.join("home"),
             accounts.clone(),

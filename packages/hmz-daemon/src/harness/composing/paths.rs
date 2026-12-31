@@ -2,8 +2,10 @@
 
 use std::collections::{HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
+use std::fs::{File, OpenOptions};
 use std::io;
 use std::os::fd::OwnedFd;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Component, Path, PathBuf};
 
 use nix::errno::Errno;
@@ -179,4 +181,32 @@ pub fn made(path: &Path, written: Option<&HashSet<Entry>>) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Opens a file to be read, without waiting for one that has no end, and says where it leads: the
+/// two are of one thing, whatever is put in its place meanwhile. None for nothing there.
+pub fn opened(path: &Path) -> io::Result<Option<(File, PathBuf)>> {
+    // Changed between the two, it is looked at anew.
+    for _ in 0..8 {
+        let mut opening = OpenOptions::new();
+        let file = match opening
+            .read(true)
+            .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+            .open(path)
+        {
+            Ok(file) => file,
+            Err(why) => {
+                return match why.kind() {
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => Ok(None),
+                    _ => Err(why),
+                };
+            }
+        };
+        let at = real(path);
+        let seen = fstat(&file).map_err(io::Error::from)?;
+        if entry(&at) == Some(identity(&seen)) && at.canonicalize().is_ok_and(|one| one == at) {
+            return Ok(Some((file, at)));
+        }
+    }
+    Err(io::Error::other("it does not stay what it is"))
 }

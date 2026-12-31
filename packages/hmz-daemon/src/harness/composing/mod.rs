@@ -16,6 +16,7 @@ mod hosts;
 pub mod install;
 pub mod paths;
 pub mod rooms;
+pub mod session;
 #[cfg(test)]
 mod tests;
 pub mod wrapping;
@@ -231,8 +232,9 @@ impl Held<'_> {
             mut fence, ruled, ..
         } = self.draws(made)?;
         // One that holds nothing here may still hold something of the machine of the work, which
-        // draws it anew.
-        if self.place == Place::Here && fence.is_open() {
+        // draws it anew: but for one of all that machine has.
+        let is_all = self.place == Place::There && self.at.parent().is_none();
+        if (self.place == Place::Here || is_all) && fence.is_open() {
             return Ok(None);
         }
         self.widens(&mut fence, needs, program, made.own)?;

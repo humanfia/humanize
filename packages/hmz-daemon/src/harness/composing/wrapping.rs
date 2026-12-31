@@ -57,7 +57,7 @@ fn pairs(all: impl IntoIterator<Item = (String, String)>) -> Result<Value, Fault
 }
 
 /// The line that installs a CLI.
-fn installs(profile: &Profile) -> String {
+pub fn installs(profile: &Profile) -> String {
     let said = profile.installs.clone().filter(|one| !one.is_empty());
     said.unwrap_or_else(|| format!("install {} and put it on PATH", profile.name))
 }

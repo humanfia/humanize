@@ -3,6 +3,7 @@
 mod agents;
 mod books;
 mod callbacks;
+mod composed;
 mod efforts;
 mod given_up;
 mod limits;

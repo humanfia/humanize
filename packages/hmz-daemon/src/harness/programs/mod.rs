@@ -5,20 +5,22 @@
 //! process has to itself: opened as the first is started, and closed, with whatever is left of
 //! them, once that process is gone. Nothing is started here in any other way.
 //!
-//! - `starting` composes what a program is started with, from what is asked and its account;
+//! - `starting` composes what a program is started with, from what is asked and its account, and
+//!   `held` what one of a session is, which is held to the permission of that;
+//! - `reading` reads files as a session's CLI may;
 //! - `homes` holds what a home is made of, and says it to the controller;
 //! - `program` is one that runs: what it writes, is typed and sent, and its end;
 //! - `tree` knows its processes, for them to be looked at and ended;
 //! - `attending` has one of a session answered what it calls back (`answering`), its tools over
 //!   MCP (`mcp`), and what its CLI keeps on another machine copied here (`tailing`).
-//!
-//! What names a session is refused: nothing holds a program to a session's permission here yet.
 
 mod answering;
 mod attending;
+mod held;
 mod homes;
 mod mcp;
 mod program;
+mod reading;
 mod starting;
 mod tailing;
 mod tree;
@@ -31,12 +33,15 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use tokio::sync::{OnceCell, watch};
+use tokio_util::sync::CancellationToken;
 
+use super::composing::install::Own;
+use super::composing::session::Composer;
 use super::process::{READING, Routes, dumps, read};
 use crate::coganchor::failure::{errno, is_gone};
 use crate::coganchor::homes::Home as Kept;
 use crate::coganchor::running::Running;
-use crate::coganchor::turns::Turn;
+use crate::coganchor::turns::{Taking, Turn};
 use crate::lifecycle::logs;
 use crate::seam::Failure;
 use crate::seam::reach::{Controller, ControllerSession};
@@ -44,10 +49,9 @@ use crate::session::lock;
 use crate::wire::blob::{Blobs, names};
 use crate::wire::fault::code;
 use crate::wire::harness::{
-    Account, DriverInfo, ErrorKind, HomeCloseParams, HomeOpenParams, HomeOpenResult,
+    Account, DriverInfo, ErrorKind, Holder, HomeCloseParams, HomeOpenParams, HomeOpenResult,
     HomeWriteParams, PIECE, ProcessLookParams, ProcessRunParams, ProcessSignalParams,
-    ProcessStartParams, ProcessStartResult, ProcessStopParams, ProcessWriteParams, Profile, Reach,
-    Starts, WorkReadParams, method,
+    ProcessStartParams, ProcessStartResult, ProcessStopParams, ProcessWriteParams, Reach, Starts, method,
 };
 use crate::wire::line::longest;
 use crate::wire::shape::Contract;
@@ -56,6 +60,7 @@ use attending::Attending;
 use homes::{Home, Use};
 use program::Program;
 use starting::Asked;
+pub(super) use starting::OURS;
 use tree::Tree;
 
 /// The variable every program is told by, and all it starts: what a command under it reaches its
@@ -115,6 +120,13 @@ impl Tasks {
     }
 }
 
+/// A program that was started.
+struct Begun {
+    program: Arc<Program>,
+    pid: Option<i32>,
+    holder: Option<Holder>,
+}
+
 /// The programs and the homes of one driver's process.
 pub(super) struct Programs {
     me: Weak<Self>,
@@ -126,7 +138,9 @@ pub(super) struct Programs {
     /// Whether the driver has its owner start its CLIs, once it said hello.
     starts: watch::Sender<Option<bool>>,
     session: OnceCell<Arc<dyn ControllerSession>>,
-    about: OnceCell<Arc<Profile>>,
+    about: OnceCell<Arc<DriverInfo>>,
+    /// The programs its CLI runs beside one, by that and what its first line names.
+    beside: Mutex<HashMap<(String, Vec<String>), Vec<String>>>,
     state: Mutex<State>,
     tasks: Tasks,
     /// What the mark of each of its programs without callbacks begins with.
@@ -135,9 +149,18 @@ pub(super) struct Programs {
     marks: tree::Marks,
     /// Whether nothing is left of it.
     over: watch::Sender<bool>,
-    /// Has the tests start what is of a session, for what is done beside it to be tested.
-    #[cfg(test)]
-    pub of_sessions: std::sync::atomic::AtomicBool,
+}
+
+/// The session a program or a home is of, as that was placed when it was asked for: what composes
+/// its programs stays for as long as any of these does.
+#[derive(Clone)]
+pub(super) struct Of {
+    pub session: String,
+    pub composer: Arc<Composer>,
+    /// What its driver says its CLI is made of and keeps.
+    pub own: Arc<Own>,
+    /// Set once the session is closed.
+    over: CancellationToken,
 }
 
 #[derive(Default)]
@@ -146,6 +169,8 @@ struct State {
     homes: HashMap<String, Arc<Home>>,
     programs: HashMap<String, Arc<Program>>,
     copies: HashMap<String, Arc<tailing::Copies>>,
+    /// Set for each session once it is closed.
+    sessions: HashMap<String, CancellationToken>,
 }
 
 fn name() -> String {
@@ -207,14 +232,35 @@ async fn last_said(running: &Running) -> String {
 }
 
 impl Programs {
-    /// Refuses what names a session.
-    fn sessionless(&self, session: Option<&String>) -> Result<(), Fault> {
-        #[cfg(test)]
-        if self.of_sessions.load(std::sync::atomic::Ordering::Relaxed) {
-            return Ok(());
+    /// The session of this id as it is placed now.
+    async fn of(&self, session: &str, peer: &Peer) -> Result<Of, Fault> {
+        let none = || ErrorKind::NotFound.fault(format!("There is no session {session}."));
+        let route = self.routes.finds(session).ok_or_else(none)?;
+        let composer = route.composes().ok_or_else(|| {
+            unsupported("The session was opened with a CLI that its driver starts by itself.")
+        })?;
+        let over = {
+            let mut state = lock(&self.state);
+            let sessions = &mut state.sessions;
+            sessions.retain(|one, _| self.routes.finds(one).is_some());
+            sessions.entry(session.to_owned()).or_default().clone()
+        };
+        if over.is_cancelled() {
+            return Err(none());
         }
-        let why = "This Humanize starts no program and opens no home of a session yet.";
-        session.map_or(Ok(()), |_| Err(unsupported(why)))
+        Ok(Of {
+            session: session.to_owned(),
+            own: self.own(peer, &composer).await?,
+            composer,
+            over,
+        })
+    }
+
+    /// Where the homes are that a session has open.
+    fn homes_of(&self, session: &str) -> Vec<std::path::PathBuf> {
+        let state = lock(&self.state);
+        let homes = state.homes.values().filter(|one| one.is_of(session));
+        homes.filter_map(|one| one.at.clone()).map(Into::into).collect()
     }
 
     pub fn new(
@@ -222,15 +268,15 @@ impl Programs {
         blobs: Arc<Blobs>,
         routes: Arc<Routes>,
     ) -> Arc<Self> {
-        Self::of(controller, true, blobs, routes)
+        Self::made(controller, true, blobs, routes)
     }
 
     #[cfg(test)]
     pub fn elsewhere(controller: Arc<dyn Controller>, blobs: Arc<Blobs>) -> Arc<Self> {
-        Self::of(Some(controller), false, blobs, Arc::default())
+        Self::made(Some(controller), false, blobs, Arc::default())
     }
 
-    fn of(
+    fn made(
         controller: Option<Arc<dyn Controller>>,
         here: bool,
         blobs: Arc<Blobs>,
@@ -245,13 +291,12 @@ impl Programs {
             starts: watch::Sender::new(None),
             session: OnceCell::new(),
             about: OnceCell::new(),
+            beside: Mutex::default(),
             state: Mutex::default(),
             tasks: Tasks::default(),
             mark: name(),
             marks: tree::Marks::default(),
             over: watch::Sender::new(false),
-            #[cfg(test)]
-            of_sessions: std::sync::atomic::AtomicBool::default(),
         })
     }
 
@@ -358,9 +403,10 @@ impl Programs {
                             Ok(json!(program.looked().await))
                         }
                         _ => {
-                            let asked: WorkReadParams = read(params)?;
-                            me.sessionless(Some(&asked.session_id))?;
-                            Ok(json!({}))
+                            let asked = read(params)?;
+                            me.blobs.room(READING).await?;
+                            let held = me.works(asked, &call.peer).await?;
+                            Ok(me.fits(method::WORK_READ, held))
                         }
                     }
                 };
@@ -434,7 +480,7 @@ impl Programs {
     }
 
     /// What the driver says of its harness, asked of it once.
-    async fn about(&self, peer: &Peer) -> Result<Arc<Profile>, Fault> {
+    async fn about(&self, peer: &Peer) -> Result<Arc<DriverInfo>, Fault> {
         let asks = async || {
             let failed = |why: String| {
                 let why = format!("The driver did not say what its harness is: {why}");
@@ -449,68 +495,121 @@ impl Programs {
             let restored = self.blobs.restore(&mut said, shape);
             named.iter().for_each(|id| self.blobs.close(id));
             restored?;
-            let info: DriverInfo =
-                serde_json::from_value(said).map_err(|why| failed(why.to_string()))?;
-            Ok(Arc::new(info.profile))
+            let info = serde_json::from_value(said).map_err(|why| failed(why.to_string()))?;
+            Ok(Arc::new(info))
         };
         self.about.get_or_try_init(asks).await.cloned()
     }
 
     /// Starts a program, which is ended where nobody takes it.
-    async fn begins(
-        &self,
-        asked: Asked,
-        peer: &Peer,
-    ) -> Result<(Arc<Program>, Option<i32>), Fault> {
-        self.sessionless(asked.session_id.as_ref())?;
+    async fn begins(&self, asked: Asked, peer: &Peer) -> Result<Begun, Fault> {
         asked.checked()?;
-        let account = named(asked.account.as_ref())?;
-        let profile = match account {
-            Some(_) => Some(self.about(peer).await?),
+        let of = match &asked.session_id {
+            Some(session) => Some(self.of(session, peer).await?),
             None => None,
         };
         let home = match &asked.home {
-            Some(id) => Some(self.home(id)?.uses()?),
+            Some(id) => Some(self.home(id, of.as_ref())?.uses(of.as_ref())?),
             None => None,
         };
-        let session = asked.session_id.clone();
         let calls = asked.callbacks != Some(false);
         let id = name();
         let mark = format!("{}{id}:/dev/null", self.mark);
         let marked = mark.clone();
-        let (mut taking, home) = blocks(move || {
-            let taking = asked.composed(profile.as_deref(), home.as_ref().map(Use::home), &marked);
-            Ok((taking?, home))
-        })
-        .await?;
-        let attending = match session {
-            Some(session) => {
-                let profile = self.about(peer).await?;
-                self.attends(&session, calls, &profile, &mut taking).await?
+        let (taking, holding, home, attending) = match &of {
+            Some(of) => {
+                let (held, home) = self.holds(asked, of, home, marked).await?;
+                let mut taking = held.taking;
+                let profile = &of.composer.profile;
+                let attends = self.attends(&of.session, calls, profile, &mut taking);
+                let attending = attends.await?;
+                (taking, Some(held.holding), home, attending)
             }
-            None => Attending::default(),
+            None => {
+                let (taking, home) = self.composes(asked, home, marked, peer).await?;
+                (taking, None, home, Attending::default())
+            }
         };
+        let is_here = self.here && of.as_ref().is_none_or(|one| one.composer.place.is_here());
         let turn = Turn::start(self.session().await?, taking).await;
-        let turn = turn.map_err(unstarted)?;
-        let (running, pid) = (turn.running, turn.pid);
-        if self.here && pid.is_none() {
+        let turn = turn.map_err(|why| match &holding {
+            // Where what it was to be held by could not be put up after all.
+            Some(_) if errno(&why) == Some(libc::EPERM) => {
+                ErrorKind::HarnessSandboxed.fault(why.message)
+            }
+            _ => unstarted(why),
+        })?;
+        if is_here && turn.pid.is_none() {
             // What it is started in could not be made, which is said in its place.
-            return Err(ErrorKind::HarnessUnrecoverable.fault(last_said(&running).await));
+            let why = last_said(&turn.running).await;
+            return Err(ErrorKind::HarnessUnrecoverable.fault(why));
         }
+        let holder = match (&holding, &of) {
+            (Some(holding), Some(of)) => holding.holder(&turn, of.composer.place).await?,
+            _ => None,
+        };
+        let (running, pid) = (turn.running, turn.pid);
         let tasks = self.tasks.clone();
         let marks = attending.answered.is_some().then(|| self.marks.clone());
         let tree = pid.map(|pid| Tree::new(pid, &mark, marks));
-        let program = Arc::new(Program::new(id, running, tree, tasks, attending));
+        let program = Arc::new(Program::new((id, of), running, tree, tasks, attending));
         program.learns();
         if let Some(home) = home {
             home.is_of(&program);
         }
-        Ok((program, pid))
+        Ok(Begun {
+            program,
+            pid,
+            holder,
+        })
     }
 
-    fn home(&self, id: &str) -> Result<Arc<Home>, Fault> {
+    /// Composes a program of no session.
+    async fn composes(
+        &self,
+        asked: Asked,
+        home: Option<Use>,
+        mark: String,
+        peer: &Peer,
+    ) -> Result<(Taking, Option<Use>), Fault> {
+        let info = match named(asked.account.as_ref())? {
+            Some(_) => Some(self.about(peer).await?),
+            None => None,
+        };
+        blocks(move || {
+            let profile = info.as_ref().map(|one| &one.profile);
+            let taking = asked.composed(profile, home.as_ref().map(Use::home), &mark);
+            Ok((taking?, home))
+        })
+        .await
+    }
+
+    /// A home by its id, which what is of another session, or of none, is not told of.
+    fn home(&self, id: &str, of: Option<&Of>) -> Result<Arc<Home>, Fault> {
+        let found = lock(&self.state).homes.get(id).cloned();
+        let session = of.map(|one| &one.session);
+        let found = found.filter(|one| one.of.as_ref().map(|one| &one.session) == session);
+        found.ok_or_else(|| ErrorKind::NotFound.fault(format!("There is no home {id}.")))
+    }
+
+    fn home_named(&self, id: &str) -> Result<Arc<Home>, Fault> {
         let found = lock(&self.state).homes.get(id).cloned();
         found.ok_or_else(|| ErrorKind::NotFound.fault(format!("There is no home {id}.")))
+    }
+
+    /// Takes in a program that was started, for as long as its session is open: one that was
+    /// closed as it started has it ended.
+    async fn takes_in(&self, program: &Arc<Program>) -> Result<(), Fault> {
+        {
+            let mut state = lock(&self.state);
+            let is_over = program.of.as_ref().is_some_and(|one| one.over.is_cancelled());
+            if !state.ended && !is_over {
+                state.programs.insert(program.id.clone(), program.clone());
+                return Ok(());
+            }
+        }
+        program.stops(Duration::ZERO).await?;
+        Err(Fault::cancelled())
     }
 
     async fn starts_one(
@@ -520,21 +619,16 @@ impl Programs {
     ) -> Result<(ProcessStartResult, Arc<Program>), Fault> {
         let asked = asked?;
         let input = asked.input != Some(false);
-        let (program, pid) = self.begins(asked.into(), &call.peer).await?;
-        {
-            let mut state = lock(&self.state);
-            if state.ended {
-                return Err(Fault::cancelled());
-            }
-            state.programs.insert(program.id.clone(), program.clone());
-        }
+        let begun = self.begins(asked.into(), &call.peer).await?;
+        let program = begun.program;
+        self.takes_in(&program).await?;
         if !input {
             program.types(Vec::new(), true, None);
         }
         let said = ProcessStartResult {
             process: program.id.clone(),
-            pid: pid.map(Into::into),
-            holder: None,
+            pid: begun.pid.map(Into::into),
+            holder: begun.holder,
         };
         Ok((said, program))
     }
@@ -550,46 +644,92 @@ impl Programs {
         let within = asked.timeout_ms.map(Duration::from_millis);
         self.room(call).await?;
         let begins = self.begins(asked.into(), &call.peer);
-        let (program, _) = tokio::select! {
+        let begun = tokio::select! {
             begun = begins => begun?,
             () = call.cancelled.cancelled() => return Err(Fault::cancelled()),
         };
+        let program = begun.program;
+        // Known for its session to end it, and to nobody by its id.
+        self.takes_in(&program).await?;
+        let over = async {
+            match &program.of {
+                Some(of) => of.over.cancelled().await,
+                None => std::future::pending().await,
+            }
+        };
+        let given_up = async {
+            tokio::select! {
+                () = call.cancelled.cancelled() => {}
+                () = over => {}
+            }
+        };
         program.types(input, true, None);
-        let ran = program.runs(within, call.cancelled.cancelled()).await?;
-        Ok(json!(ran))
+        let ran = program.clone().runs(within, given_up).await;
+        lock(&self.state).programs.remove(&program.id);
+        Ok(json!(ran?))
     }
 
     async fn opens(&self, asked: HomeOpenParams, peer: &Peer) -> Result<HomeOpenResult, Fault> {
-        self.sessionless(asked.session_id.as_ref())?;
-        named(asked.account.as_ref())?;
-        let profile = self.about(peer).await?;
+        let of = match &asked.session_id {
+            Some(session) => Some(self.of(session, peer).await?),
+            None => {
+                named(asked.account.as_ref())?;
+                None
+            }
+        };
+        let info = self.about(peer).await?;
+        let profile = Arc::new(info.profile.clone());
         homes::checked(&asked, &profile)?;
-        let of = profile.clone();
-        let (files, asked) = blocks(move || Ok((homes::read(&asked, &of)?, asked))).await?;
-        let kept = Kept::open(self.session().await?).await.map_err(broken)?;
-        let home = Arc::new(Home::new(name(), kept, asked, profile));
-        let mut state = lock(&self.state);
-        if state.ended {
-            return Err(Fault::cancelled());
+        let is_here = of.as_ref().is_none_or(|one| one.composer.place.is_here());
+        let (files, asked) = match &of {
+            Some(of) if !is_here => {
+                homes::checked_for(&asked, &profile, of)?;
+                (self.reads_home(&asked, &profile, of).await?, asked)
+            }
+            _ => {
+                let (of, profile) = (of.clone(), profile.clone());
+                let reads = move || {
+                    let files = match &of {
+                        Some(of) => {
+                            homes::checked_for(&asked, &profile, of)?;
+                            homes::read_for(&asked, &profile, of)?
+                        }
+                        None => homes::read(&asked, &profile)?,
+                    };
+                    Ok((files, asked))
+                };
+                blocks(reads).await?
+            }
+        };
+        let kept = match is_here {
+            true => Some(Kept::open(self.session().await?).await.map_err(broken)?),
+            false => None,
+        };
+        let home = Arc::new(Home::new(name(), kept, asked, (profile, of)));
+        {
+            let mut state = lock(&self.state);
+            let is_over = home.of.as_ref().is_some_and(|one| one.over.is_cancelled());
+            if state.ended || is_over {
+                return Err(Fault::cancelled());
+            }
+            state.homes.insert(home.id.clone(), home.clone());
         }
-        state.homes.insert(home.id.clone(), home.clone());
-        drop(state);
         Ok(HomeOpenResult {
             home: home.id.clone(),
-            at: Some(home.at.clone()),
+            at: home.at.clone(),
             files,
         })
     }
 
     async fn writes(&self, asked: HomeWriteParams) -> Result<Value, Fault> {
-        let home = self.home(&asked.home)?;
+        let home = self.home_named(&asked.home)?;
         blocks(move || home.writes(asked)).await?;
         Ok(json!({}))
     }
 
     /// Closes a home, which one that is not there is already.
     async fn closes(&self, asked: HomeCloseParams) -> Result<Value, Fault> {
-        let Ok(home) = self.home(&asked.home) else {
+        let Ok(home) = self.home_named(&asked.home) else {
             return Ok(json!({}));
         };
         home.closes()?;
@@ -605,7 +745,12 @@ impl Programs {
         let mut kept = home.kept.lock().await;
         let since = tokio::time::Instant::now();
         loop {
-            match kept.close().await {
+            let closed = match kept.as_mut() {
+                Some(kept) => kept.close().await,
+                // Whoever built one on another machine took it away as its program ended.
+                None => Ok(()),
+            };
+            match closed {
                 // Its program has ended, as this end was told ahead of the controller's own word.
                 Err(why) if Kept::is_used(&why) && since.elapsed() < CLOSING => {
                     tokio::time::sleep(AGAIN).await;
@@ -618,6 +763,44 @@ impl Programs {
                     lock(&self.state).homes.remove(&home.id);
                     return Ok(());
                 }
+            }
+        }
+    }
+
+    /// Ends all that a session has, now that it is closed.
+    pub async fn leaves(&self, session: &str) {
+        let (programs, homes) = {
+            let mut state = lock(&self.state);
+            if state.ended {
+                return;
+            }
+            let over = state.sessions.entry(session.to_owned()).or_default();
+            over.cancel();
+            let is_its = |of: &Option<Of>| of.as_ref().is_some_and(|one| one.session == session);
+            let programs: Vec<_> = state
+                .programs
+                .extract_if(|_, one| is_its(&one.of))
+                .map(|one| one.1)
+                .collect();
+            let homes = state.homes.values().filter(|one| is_its(&one.of));
+            (programs, homes.cloned().collect::<Vec<_>>())
+        };
+        let stops = programs.iter().map(|one| one.stops(LEAVING));
+        for how in futures_util::future::join_all(stops).await {
+            if let Err(why) = how {
+                logs(format_args!("a program of a session that is closed: {why}"));
+            }
+        }
+        // What was copied of it as it ended is told of the session, which is still known.
+        for one in &programs {
+            one.is_attended().await;
+        }
+        for home in homes {
+            let closed = tokio::time::timeout(LONGEST, self.closed(&home)).await;
+            match closed {
+                Ok(Ok(())) => {}
+                Ok(Err(why)) => logs(format_args!("a home of a session that is closed: {why}")),
+                Err(_) => logs(format_args!("a home of a session that is closed still closes")),
             }
         }
     }

@@ -12,7 +12,7 @@ use tokio::time::Instant;
 
 use super::attending::Attending;
 use super::tree::Tree;
-use super::{Tasks, broken};
+use super::{Of, Tasks, broken};
 use crate::coganchor::running::{Running, Status, Stream};
 use crate::seam::Failure;
 use crate::session::lock;
@@ -50,6 +50,8 @@ enum Whom {
 
 pub(super) struct Program {
     pub id: String,
+    /// The session it is of, where it is of one.
+    pub of: Option<Of>,
     pub running: Arc<Running>,
     /// Its processes, or None where they are not of this machine.
     tree: Option<Arc<Mutex<Tree>>>,
@@ -62,11 +64,13 @@ pub(super) struct Program {
     told: AtomicBool,
     tasks: Tasks,
     attending: Attending,
+    /// Whether nothing is answered or copied of it any more.
+    attended: watch::Sender<bool>,
 }
 
 impl Program {
     pub fn new(
-        id: String,
+        (id, of): (String, Option<Of>),
         running: Running,
         tree: Option<Tree>,
         tasks: Tasks,
@@ -78,6 +82,7 @@ impl Program {
         tokio::spawn(typing(running.clone(), typed));
         Self {
             id,
+            of,
             running,
             tree: tree.map(|tree| Arc::new(Mutex::new(tree))),
             types,
@@ -86,7 +91,20 @@ impl Program {
             told: AtomicBool::new(false),
             tasks,
             attending,
+            attended: watch::Sender::new(false),
         }
+    }
+
+    /// Answers nothing of it more, and has copied all there is, as it has ended.
+    async fn leaves(&self) {
+        self.attending.ends().await;
+        self.attended.send_replace(true);
+    }
+
+    /// Waits for that, for as long as it takes to copy what little is left.
+    pub async fn is_attended(&self) {
+        let mut attended = self.attended.subscribe();
+        let _ = tokio::time::timeout(KILLED, attended.wait_for(|done| *done)).await;
     }
 
     /// Has what tells its processes be known while the program itself still runs, which is what
@@ -138,7 +156,7 @@ impl Program {
         }
         let _all = budget.acquire_many(UNACKNOWLEDGED as u32).await;
         let (code, signal) = ended(self.running.wait().await);
-        self.attending.ends().await;
+        self.leaves().await;
         let exited = ProcessExitedParams {
             process: self.id.clone(),
             code,
@@ -196,7 +214,7 @@ impl Program {
             }
         }
         let (code, signal) = ended(self.running.wait().await);
-        self.attending.ends().await;
+        self.leaves().await;
         let [out, err] = said.map(|one| STANDARD.encode(one));
         Ok(ProcessRunResult {
             code,

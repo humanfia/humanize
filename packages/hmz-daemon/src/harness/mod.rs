@@ -10,14 +10,17 @@ mod efforts;
 pub mod fence;
 mod hooks;
 mod keeping;
+mod landing;
 mod meter;
 mod names;
+mod placing;
 mod plan;
 mod process;
 mod programs;
 mod rounds;
 mod seat;
 mod session;
+mod site;
 pub mod spec;
 #[cfg(test)]
 mod tests;
@@ -119,6 +122,8 @@ pub struct Harnesses {
     drivers: Drivers,
     means: Means,
     supervising: keeping::Supervising,
+    /// What the machines said of the CLIs there, which every session goes by.
+    machines: Arc<placing::Machines>,
     /// Every session open, which a copy of its agent may fork.
     open: Mutex<Vec<Weak<Talk>>>,
 }
@@ -135,6 +140,7 @@ impl Harnesses {
             drivers,
             supervising: keeping::Supervising::new(means.controller.clone()),
             means,
+            machines: Arc::default(),
             open: Mutex::default(),
         })
     }

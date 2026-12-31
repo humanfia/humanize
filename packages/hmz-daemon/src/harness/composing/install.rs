@@ -74,6 +74,16 @@ impl Installed {
         }
     }
 
+    /// Whether another program that was found is one of the CLI's own: itself, one its driver says
+    /// it runs, or one of its package.
+    pub fn is(&self, other: &Self, own: &Own) -> bool {
+        let named = own.programs.iter().map(|one| real(one));
+        let mut all = std::iter::once(self.program.clone())
+            .chain(named)
+            .chain(self.beside().into_iter().map(|one| real(&one)));
+        all.any(|one| one == other.program)
+    }
+
     /// Every path the search `#!/usr/bin/env NAME` makes for its interpreter may end at.
     fn interpreters(&self) -> Vec<PathBuf> {
         let by_name = self.shebang.first();
