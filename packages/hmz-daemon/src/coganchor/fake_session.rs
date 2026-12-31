@@ -292,7 +292,8 @@ impl FakeSession {
         if prefix == "turns" && is_here && *lock(&self.far.numbering) {
             said["pid"] = i32::MAX.into();
         }
-        if prefix == "turns" && !params["fence"].is_null() && !*lock(&self.far.unfenced) {
+        let is_fenced = !params["fence"].is_null() || is_here && !cog["fence"].is_null();
+        if prefix == "turns" && is_fenced && !*lock(&self.far.unfenced) {
             said["backend"] = "landlock".into();
         }
         Ok(said)

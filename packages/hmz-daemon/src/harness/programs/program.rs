@@ -12,7 +12,7 @@ use tokio::time::Instant;
 
 use super::attending::Attending;
 use super::tree::{Marks, Tree};
-use super::{LEAVING, Of, Tasks, broken};
+use super::{LEAVING, Of, Task, Tasks, broken};
 use crate::coganchor::running::{Running, Status, Stream};
 use crate::lifecycle::logs;
 use crate::seam::Failure;
@@ -327,9 +327,10 @@ impl Program {
         Ok(ProcessStopResult { code, signal })
     }
 
-    /// Ends one that nobody asks of any more.
-    pub fn leaves(self: Arc<Self>) {
+    /// Ends one that nobody asks of any more, `starting` being held until it has.
+    pub fn leaves(self: Arc<Self>, starting: Option<Task>) {
         self.tasks.clone().runs(async move {
+            let _starting = starting;
             if let Err(why) = self.stops(LEAVING).await {
                 logs(format_args!("a program that was given up: {why}"));
             }

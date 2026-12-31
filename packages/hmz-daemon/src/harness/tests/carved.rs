@@ -97,7 +97,7 @@ async fn req_daemon_099_req_hrndrv_052_a_skill_replaced_by_a_link_grants_nothing
         fs::remove_dir(one.at(skill)).unwrap();
         symlink(one.at(led), one.at(skill)).unwrap();
         let refused = one.starts(json!({})).await;
-        assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{led}");
+        assert_eq!(refused.map(drop).unwrap_err(), "HarnessSandboxed", "{led}");
         assert_eq!(turns(&one.pair.far).len(), 0, "{led}");
     }
 
@@ -116,11 +116,11 @@ async fn req_daemon_099_req_hrndrv_052_a_skill_replaced_by_a_link_grants_nothing
         opened.permission.granular = serde_json::from_value(kept).unwrap();
     });
     let refused = one.starts(json!({})).await;
-    assert_eq!(refused.unwrap_err(), "HarnessSandboxed");
+    assert_eq!(refused.map(drop).unwrap_err(), "HarnessSandboxed");
     for path in [".hmz/flows/x/skills/note/id", "../home/.ssh/id"] {
         let asked = json!({"session_id": "s", "path": path});
         let refused = one.pair.asks("work.read", asked).await;
-        assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{path}");
+        assert_eq!(refused.map(drop).unwrap_err(), "HarnessSandboxed", "{path}");
     }
 }
 
@@ -152,10 +152,10 @@ async fn req_hrndrv_051_nothing_is_started_here_for_work_elsewhere_that_needs_no
         for method in ["process.start", "process.run"] {
             let asked = json!({"session_id": "s", "argv": ["sh"], "callbacks": false});
             let refused = one.pair.asks(method, asked).await;
-            assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{permission}");
+            assert_eq!(refused.map(drop).unwrap_err(), "HarnessSandboxed", "{permission}");
         }
         let refused = one.pair.asks("home.open", json!({"session_id": "s"})).await;
-        assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{permission}");
+        assert_eq!(refused.map(drop).unwrap_err(), "HarnessSandboxed", "{permission}");
         assert_eq!(turns(&one.pair.far).len(), 0);
     }
     let one = One::of(free(), |_, opened| {
@@ -178,7 +178,7 @@ async fn req_hrndrv_063_nothing_of_a_process_is_read_for_a_cli() {
         one.pair.asks("work.read", asked).await
     };
     for path in ["linked", "/proc/self/environ", "/proc/1/../self/status"] {
-        assert_eq!(reads(path).await.unwrap_err(), "HarnessSandboxed", "{path}");
+        assert_eq!(reads(path).await.map(drop).unwrap_err(), "HarnessSandboxed", "{path}");
     }
     let asked = json!({"session_id": "s", "reads": ["linked"]});
     let home = one.pair.asks("home.open", asked).await.unwrap();
@@ -218,7 +218,7 @@ async fn req_daemon_102_an_account_that_leads_to_another_is_not_used() {
                 });
                 let refused = one.starts(json!({"native": native})).await;
                 let case = format!("{permission} {native} {is_file} {is_mirrored}");
-                assert_eq!(refused.unwrap_err(), "HarnessSandboxed", "{case}");
+                assert_eq!(refused.map(drop).unwrap_err(), "HarnessSandboxed", "{case}");
                 assert_eq!(turns(&one.pair.far).len(), 0, "{case}");
             }
         }
@@ -255,5 +255,29 @@ async fn req_daemon_102_a_home_elsewhere_shows_the_sign_in_of_its_account() {
         });
         assert_eq!(home["files"], said, "{place:?}");
     }
+}
+
+/// REQ-HRNDRV-062: a program that is still being composed as its session is closed is never
+/// started, and its home is not left.
+#[tokio::test]
+async fn req_hrndrv_062_what_is_composed_as_its_session_closes_is_not_started() {
+    let one = One::of(written(), |_, _| {});
+    let home = one.pair.asks("home.open", json!({"session_id": "s"})).await;
+    let home = home.unwrap()["home"].clone();
+    let kept = one.pair.far.keeps("fence.able");
+    let asked = json!({"session_id": "s", "argv": ["sh"], "home": home});
+    let starts = one.pair.asks("process.start", asked);
+    let closes = async {
+        waited("being asked", || one.pair.far.called("fence.able") == 1).await;
+        one.pair.owning.programs.leaves("s").await;
+        let closed = one.pair.far.called("homes.close");
+        kept.add_permits(1);
+        closed
+    };
+    let (said, closed) = tokio::join!(starts, closes);
+    assert_eq!(said.unwrap_err(), "Cancelled");
+    assert_eq!(closed, 1);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(turns(&one.pair.far).len(), 0);
 }
 

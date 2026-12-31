@@ -26,6 +26,7 @@ mod tailing;
 mod tree;
 
 use std::collections::HashMap;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -113,9 +114,14 @@ impl Drop for Task {
 }
 
 impl Tasks {
-    fn runs(&self, does: impl Future<Output = ()> + Send + 'static) {
+    /// One more, for as long as this is held.
+    fn one(&self) -> Task {
         self.0.send_modify(|count| *count += 1);
-        let task = Task(self.clone());
+        Task(self.clone())
+    }
+
+    fn runs(&self, does: impl Future<Output = ()> + Send + 'static) {
+        let task = self.one();
         tokio::spawn(async move {
             does.await;
             drop(task);
@@ -145,6 +151,8 @@ struct Begun {
     program: Option<Arc<Program>>,
     pid: Option<i32>,
     holder: Option<Holder>,
+    /// Held until it is taken or has ended, where it is of a session.
+    starting: Option<Task>,
 }
 
 impl Begun {
@@ -157,7 +165,7 @@ impl Drop for Begun {
     fn drop(&mut self) {
         let runtime = tokio::runtime::Handle::try_current();
         if let (Some(program), Ok(_)) = (self.program.take(), runtime) {
-            program.leaves();
+            program.leaves(self.starting.take());
         }
     }
 }
@@ -194,8 +202,23 @@ pub(super) struct Of {
     pub composer: Arc<Composer>,
     /// What its driver says its CLI is made of and keeps.
     pub own: Arc<Own>,
-    /// Set once the session is closed.
+    session_is: Lasting,
+}
+
+/// How long a session lasts.
+#[derive(Clone, Default)]
+struct Lasting {
+    /// Set once it is closed.
     over: CancellationToken,
+    /// What is being started of it.
+    starting: Tasks,
+}
+
+impl Of {
+    /// Set once the session is closed.
+    fn over(&self) -> &CancellationToken {
+        &self.session_is.over
+    }
 }
 
 #[derive(Default)]
@@ -204,8 +227,7 @@ struct State {
     homes: HashMap<String, Arc<Home>>,
     programs: HashMap<String, Arc<Program>>,
     copies: HashMap<String, Arc<tailing::Copies>>,
-    /// Set for each session once it is closed.
-    sessions: HashMap<String, CancellationToken>,
+    sessions: HashMap<String, Lasting>,
 }
 
 fn name() -> String {
@@ -274,20 +296,20 @@ impl Programs {
         let composer = route.composes().ok_or_else(|| {
             unsupported("The session was opened with a CLI that its driver starts by itself.")
         })?;
-        let over = {
+        let session_is = {
             let mut state = lock(&self.state);
             let sessions = &mut state.sessions;
             sessions.retain(|one, _| self.routes.finds(one).is_some());
             sessions.entry(session.to_owned()).or_default().clone()
         };
-        if over.is_cancelled() {
+        if session_is.over.is_cancelled() {
             return Err(none());
         }
         Ok(Of {
             session: session.to_owned(),
             own: self.own(peer, &composer).await?,
             composer,
-            over,
+            session_is,
         })
     }
 
@@ -557,18 +579,35 @@ impl Programs {
         let me = self.me.upgrade().ok_or_else(Fault::cancelled)?;
         let (mut to, begun) = oneshot::channel();
         let peer = peer.clone();
+        let over = of.as_ref().map(|one| one.over().clone());
+        let starting = of.as_ref().map(|one| one.session_is.starting.one());
         self.tasks.runs(async move {
-            // Nothing is started yet: one that is given up by now never is.
-            let composed = tokio::select! {
-                composed = me.composed(asked, of, home, &peer) => composed,
-                () = to.closed() => return,
-            };
-            let begun = match composed {
-                Ok(_) if to.is_closed() || lock(&me.state).ended => Err(Fault::cancelled()),
-                // To its end, whether or not whoever asked still waits: until then its home is
-                // in use.
-                Ok(composed) => me.begun(composed).await,
-                Err(why) => Err(why),
+            let begun = {
+                let mut given_up = std::pin::pin!(async {
+                    let ends = async {
+                        match &over {
+                            Some(over) => over.cancelled().await,
+                            None => std::future::pending().await,
+                        }
+                    };
+                    tokio::select! {
+                        () = to.closed() => {}
+                        () = ends => {}
+                    }
+                });
+                let is_over = || over.as_ref().is_some_and(CancellationToken::is_cancelled);
+                // Nothing is started yet: one that is given up by now never is.
+                let composed = tokio::select! {
+                    composed = me.composed(asked, of, home, &peer) => composed,
+                    () = &mut given_up => Err(Fault::cancelled()),
+                };
+                match composed {
+                    Ok(_) if is_over() || lock(&me.state).ended => Err(Fault::cancelled()),
+                    // To its end, whether or not whoever asked still waits: until then its home
+                    // is in use.
+                    Ok(composed) => me.begun(composed, starting, given_up).await,
+                    Err(why) => Err(why),
+                }
             };
             let _ = to.send(begun);
         });
@@ -614,8 +653,13 @@ impl Programs {
         })
     }
 
-    /// Starts what was composed.
-    async fn begun(&self, composed: Composed) -> Result<Begun, Fault> {
+    /// Starts what was composed, and ends it at once where it is given up by the time it runs.
+    async fn begun(
+        &self,
+        composed: Composed,
+        starting: Option<Task>,
+        mut given_up: Pin<&mut impl Future<Output = ()>>,
+    ) -> Result<Begun, Fault> {
         let Composed {
             id,
             mark,
@@ -654,14 +698,16 @@ impl Programs {
             return Err(ErrorKind::HarnessUnrecoverable.fault(why));
         }
         let holder = match (&holding, &of) {
-            (Some(holding), Some(of)) => holding.holder(&turn, of.composer.place).await,
+            (Some(holding), Some(of)) => tokio::select! {
+                holder = holding.holder(&turn, of.composer.place) => holder,
+                () = &mut given_up => Err(Fault::cancelled()),
+            },
             _ => Ok(None),
         };
         if holder.is_err() {
-            // It runs, held by nothing.
+            // It runs, held by nothing or for nobody.
             let _ = turn.running.sends(libc::SIGKILL, true).await;
         }
-        let holder = holder?;
         let (running, pid) = (turn.running, turn.pid);
         let tasks = self.tasks.clone();
         let marks = attending.answered.is_some().then(|| self.marks.clone());
@@ -670,14 +716,20 @@ impl Programs {
         if let Some(home) = home {
             home.goes_to(&program);
         }
-        if let Some(marks) = marks {
-            program.learns(marks).await;
-        }
-        Ok(Begun {
-            program: Some(program),
+        let mut begun = Begun {
+            program: Some(program.clone()),
             pid,
-            holder,
-        })
+            holder: None,
+            starting,
+        };
+        begun.holder = holder?;
+        if let Some(marks) = marks {
+            tokio::select! {
+                () = program.learns(marks) => {}
+                () = given_up => {}
+            }
+        }
+        Ok(begun)
     }
 
     /// Composes a program of no session.
@@ -718,7 +770,7 @@ impl Programs {
     fn takes_in(&self, begun: Begun) -> Result<Arc<Program>, Fault> {
         let mut state = lock(&self.state);
         let of = begun.program.as_ref().and_then(|one| one.of.as_ref());
-        if state.ended || of.is_some_and(|one| one.over.is_cancelled()) {
+        if state.ended || of.is_some_and(|one| one.over().is_cancelled()) {
             drop(state);
             return Err(Fault::cancelled());
         }
@@ -767,7 +819,7 @@ impl Programs {
         let program = self.takes_in(begun)?;
         let over = async {
             match &program.of {
-                Some(of) => of.over.cancelled().await,
+                Some(of) => of.over().cancelled().await,
                 None => std::future::pending().await,
             }
         };
@@ -825,7 +877,7 @@ impl Programs {
         let home = Arc::new(Home::new(name(), kept, asked, (profile, of)));
         {
             let mut state = lock(&self.state);
-            let is_over = home.of.as_ref().is_some_and(|one| one.over.is_cancelled());
+            let is_over = home.of.as_ref().is_some_and(|one| one.over().is_cancelled());
             if state.ended || is_over {
                 return Err(Fault::cancelled());
             }
@@ -886,13 +938,14 @@ impl Programs {
 
     /// Ends all that a session has, now that it is closed.
     pub async fn leaves(&self, session: &str) {
-        let (programs, homes) = {
+        let (programs, homes, starting) = {
             let mut state = lock(&self.state);
             if state.ended {
                 return;
             }
-            let over = state.sessions.entry(session.to_owned()).or_default();
-            over.cancel();
+            let lasting = state.sessions.entry(session.to_owned()).or_default();
+            lasting.over.cancel();
+            let starting = lasting.starting.clone();
             let is_its = |of: &Option<Of>| of.as_ref().is_some_and(|one| one.session == session);
             let programs: Vec<_> = state
                 .programs
@@ -900,10 +953,13 @@ impl Programs {
                 .map(|one| one.1)
                 .collect();
             let homes = state.homes.values().filter(|one| is_its(&one.of));
-            (programs, homes.cloned().collect::<Vec<_>>())
+            (programs, homes.cloned().collect::<Vec<_>>(), starting)
         };
         let stops = programs.iter().map(|one| one.stops(LEAVING));
-        for how in futures_util::future::join_all(stops).await {
+        let stops = futures_util::future::join_all(stops);
+        // What is being started ends by itself, and may have a home of these.
+        let (stopped, _) = tokio::join!(stops, tokio::time::timeout(CLOSING, starting.end()));
+        for how in stopped {
             if let Err(why) = how {
                 logs(format_args!("a program of a session that is closed: {why}"));
             }
