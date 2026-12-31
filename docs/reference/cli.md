@@ -3598,8 +3598,8 @@ hmz env git rewind REF [options]
 
 | Example | What it does |
 | --- | --- |
-| `hmz env git rewind refs/hmz/snapshots/3` | Rewind to a snapshot after asking. |
-| `hmz env git rewind refs/hmz/snapshots/3 --yes --json` | Rewind without asking, and answer as JSON. |
+| `hmz env git rewind refs/hmz/snapshots/20260314T091500.120Z-a1b2c3/before` | Rewind to a snapshot after asking. |
+| `hmz env git rewind refs/hmz/snapshots/20260314T091500.120Z-a1b2c3/before --yes --json` | Rewind without asking, and answer as JSON. |
 
 Prints the question on standard error, and then that the environment was rewound.
 

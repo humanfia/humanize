@@ -161,7 +161,8 @@ pub trait EnvDriver: Send + Sync {
     async fn scratch(&self, id: &str) -> Result<Arc<dyn EnvDriver>, Failure>;
     async fn destroy_scratch(&self, id: &str) -> Result<(), Failure>;
 
-    /// Keeps the git worktree as it is under a ref, and answers the ref.
+    /// Keeps the git worktree as it is as `refs/hmz/snapshots/<name>`, or by the moment for none,
+    /// and answers the ref.
     async fn snapshot(&self, name: Option<&str>) -> Result<String, Failure>;
     /// Puts it back as a ref has it. What a partial clone left out of that is fetched from the
     /// server it names where this `fetches`, as it always was for a flow, and else refused.

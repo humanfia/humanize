@@ -1967,8 +1967,10 @@ class RewindableEnvMixin(Protocol):
     """
 
     async def snapshot(self, name: str | None = None) -> str:
-        """Record the whole worktree and return the ref `refs/hmz/snapshots/<name>`.
+        """Record the whole worktree and return the ref it is kept under.
 
+        That is `refs/hmz/snapshots/<first epic of the line>/<name>`, the line being this
+        epic with those it was resumed from: no epic of another line replaces it.
         Records the commit checked out, the index and every other non-ignored file,
         untracked included, changing none of them. A kept `name` is replaced; `None`
         picks `<UTC timestamp>-<4 hex digits>`, ordered as taken. hmz never removes a
@@ -1988,7 +1990,8 @@ class RewindableEnvMixin(Protocol):
     async def snapshots(self) -> list[str]:
         """The snapshot refs of the repository, oldest first, by name within a second.
 
-        Every worktree of one repository shares them.
+        Every worktree of one repository shares them. They are all refs below
+        `refs/hmz/snapshots/`, those of other epics too, and `rewind` takes each.
         """
 
 class GitEnvMixin(RewindableEnvMixin, Protocol):
