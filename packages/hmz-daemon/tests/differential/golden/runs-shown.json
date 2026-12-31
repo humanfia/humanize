@@ -673,13 +673,64 @@
    "session": "test"
   },
   {
-   "error": {
-    "code": 404,
-    "message": "There is no epic <stamp 12>."
-   },
    "method": "runs.get",
    "params": {
     "name": "<stamp 12>"
+   },
+   "result": {
+    "agents": [
+     {
+      "backend": "claude",
+      "effort": "high",
+      "model": "m",
+      "name": "NeiKos496",
+      "provider": "work",
+      "role": "builder",
+      "runs": "claude@work/m:high"
+     }
+    ],
+    "asking": [],
+    "at": "<root>/data/hmz/epics/<root>-project/<stamp 12>",
+    "backed": {},
+    "backup": [],
+    "barred": "",
+    "began": "<time>",
+    "budget": null,
+    "calls": [],
+    "ended": "<time>",
+    "envs": [
+     "box=local/x"
+    ],
+    "error": "",
+    "flow": "",
+    "folderless": false,
+    "foreign": "",
+    "held": false,
+    "how": "done",
+    "kind": "flow",
+    "line": [
+     "<stamp 12>"
+    ],
+    "liveness": "stopped",
+    "name": "<stamp 12>",
+    "params": {},
+    "picked_up": "",
+    "picks_up": false,
+    "profile_environment": false,
+    "profile_flow": false,
+    "ref": "",
+    "resumable": false,
+    "sessions": [],
+    "slot": "",
+    "spent": null,
+    "spent_before": 0.0,
+    "state": {},
+    "task": "fix it\nand well",
+    "unread": "",
+    "used": [
+     "box=local/x"
+    ],
+    "workspace": "<root>/project"
    },
    "session": "test"
   },

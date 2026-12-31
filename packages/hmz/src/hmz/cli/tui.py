@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 
 from .parsing import Parser
-from .tree import REFUSED
+from .tree import INTERRUPTED, REFUSED
 
 __all__ = ["tui"]
 
@@ -49,14 +49,8 @@ def tui(argv: list[str]) -> int:
     given = parser.parse_args(argv)
 
     from . import opens, prepare_textual_terminal
-    from .migrate import HELD, INTERRUPTED, offer
 
     prepare_textual_terminal()
-    ended = offer()
-    if ended == INTERRUPTED:
-        return INTERRUPTED
-    if ended == HELD:
-        return REFUSED
     from hmz.tui import Humanize
 
     try:

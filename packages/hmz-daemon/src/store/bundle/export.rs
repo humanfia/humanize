@@ -98,7 +98,7 @@ fn hands(
             format!("{} is not a run", epic.display()),
         )
     };
-    let ran: Had = read(with.places, epic)?.ok_or_else(gone)?;
+    let ran: Had = read(epic)?.ok_or_else(gone)?;
     let root = epic.canonicalize()?;
     let scrub = Scrubber::of(with.places, &ran);
     let mut names = Names(HashSet::from([MANIFEST.to_owned()]));

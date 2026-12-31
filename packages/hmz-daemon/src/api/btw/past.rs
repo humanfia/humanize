@@ -6,9 +6,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::prompts::{Progress, Snapshot};
-use crate::epic::{
-    Agent, Had, chatted, historical, looked_up, read_chat_some, read_some, where_kept,
-};
+use crate::epic::{Agent, Had, historical, looked_up, read_chat_some, read_some, where_kept};
 use crate::places::Places;
 use crate::rpc::RpcError;
 
@@ -32,10 +30,9 @@ impl Past {
             return Err(none());
         }
         let kept = |chat: bool| looked_up(places, name, chat).ok().flatten();
-        // A chat kept as an epic is neither until it is moved.
-        let epic = kept(false).filter(|at| !chatted(at));
-        let had = epic.and_then(|at| read_some(places, &at));
-        let had = had.or_else(|| kept(true).and_then(|at| read_chat_some(&at)));
+        // The chat first: 0.4 and 0.5 made one of an epic of the same name, which 0.2 kept it as.
+        let had = kept(true).and_then(|at| read_chat_some(&at));
+        let had = had.or_else(|| kept(false).and_then(|at| read_some(&at)));
         had.map(Self::new).ok_or_else(none)
     }
 

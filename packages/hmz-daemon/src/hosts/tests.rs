@@ -1725,7 +1725,12 @@ fn req_daemon_025_a_look_at_a_lock_is_waited_out() {
     assert!(held.is_some() && starting::running(&record));
     assert!(starting::holding(&record).unwrap().is_none());
     drop(held);
-    assert!(!starting::running(&record));
+    // A program that another test is starting has a copy of the descriptor until it is that program.
+    let until = Instant::now() + Duration::from_secs(10);
+    while starting::running(&record) {
+        assert!(Instant::now() < until, "a lock let go of is held on to");
+        std::thread::sleep(Duration::from_millis(5));
+    }
     let why = starting::holding(&root.path().join("none/host.json")).unwrap_err();
     assert_eq!(why.kind(), std::io::ErrorKind::NotFound);
 }

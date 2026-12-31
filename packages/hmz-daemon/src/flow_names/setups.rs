@@ -6,13 +6,10 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use super::given::{kept_agent, respelled};
+use super::given::kept_agent;
 use super::known::Known;
 use crate::rpc::RpcError;
-use crate::store::settings::{effective_machines, restored, update_settings};
-
-/// How an environment is spelled now, as `spelling` of the settings says it.
-const SPELLING: i64 = 2;
+use crate::store::settings::{restored, update_settings};
 
 /// What a flow is set up with, everything of it checked.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -40,7 +37,7 @@ pub fn remembered(known: &dyn Known, settings: &Value, workspace: &Path, flow: &
     let entry = &settings["workspaces"][workspace.to_string_lossy().as_ref()]["flows"][flow];
     json!({
         "agents": agents(known, entry),
-        "envs": envs(settings, entry),
+        "envs": envs(entry),
         "params": table(&entry["params"]),
         "budget": table(&entry["budget"]),
         "profile_flow": entry["profile_flow"] == true,
@@ -66,50 +63,14 @@ fn agents(known: &dyn Known, entry: &Value) -> Map<String, Value> {
     each.collect::<Option<_>>().unwrap_or_default()
 }
 
-fn envs(settings: &Value, entry: &Value) -> Map<String, Value> {
+/// The environment of each role, or none at all where any of them is no text.
+fn envs(entry: &Value) -> Map<String, Value> {
     let held = table(&entry["envs"]);
     if held.values().all(Value::is_string) {
-        spelled(settings, held)
+        held
     } else {
         Map::new()
     }
-}
-
-/// Environments as `-e` spells them now, whichever way the settings were written.
-fn spelled(settings: &Value, held: Map<String, Value>) -> Map<String, Value> {
-    if settings["spelling"].as_i64() == Some(SPELLING) {
-        return held;
-    }
-    let machines = effective_machines(settings);
-    let is_saved = |driver: &str, name: &str| {
-        machines
-            .get(driver)
-            .is_some_and(|all| all.contains_key(name))
-    };
-    let each = held.into_iter().map(|(role, said)| match said.as_str() {
-        Some(spec) => (role, json!(respelled(spec, &is_saved))),
-        None => (role, said),
-    });
-    each.collect()
-}
-
-/// Spells every environment kept as one is now, and says so of the file: what is written next
-/// is not to be read as spelled before.
-fn respell(settings: &mut Value) {
-    if settings["spelling"].as_i64() == Some(SPELLING) {
-        return;
-    }
-    let was = settings.clone();
-    let places = settings["workspaces"].as_object_mut().into_iter().flatten();
-    for (_, place) in places {
-        let flows = place.get_mut("flows").and_then(Value::as_object_mut);
-        for (_, flow) in flows.into_iter().flatten() {
-            if let Some(envs) = flow.get_mut("envs").and_then(Value::as_object_mut) {
-                *envs = spelled(&was, std::mem::take(envs));
-            }
-        }
-    }
-    settings["spelling"] = json!(SPELLING);
 }
 
 fn backup(entry: &Value) -> Option<Vec<String>> {
@@ -127,7 +88,6 @@ pub async fn remember(
 ) -> Result<(), RpcError> {
     let (workspace, flow) = (workspace.to_owned(), flow.to_owned());
     update_settings(at, move |settings| {
-        respell(settings);
         let mine = within(within(settings, "workspaces"), &workspace.to_string_lossy());
         mine["flow"] = json!(flow);
         let flows = within(mine, "flows");
