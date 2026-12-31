@@ -6,9 +6,11 @@ from typing import Any
 
 import pytest
 
-from hmz.tui.pick import runtimes
+from hmz.sdk.frontend import MachineRecord
+from hmz.tui.pick import machines, runtimes
 from hmz.tui.pick.calls import LOCAL_DAEMON
 from hmz.tui.pick.runtimes import (
+    Found,
     Runtiming,
     _runtime_of,
     _sets_runtime,
@@ -134,3 +136,42 @@ def test_a_field_blanked_is_what_it_is_where_nothing_is_written(
     _types(form, "image", "")
     _types(form, "host", "")
     assert _saved(form, monkeypatch) == _box({"image": "ubuntu"})
+
+
+async def test_an_import_over_a_machine_keeps_what_its_driver_does_not_find(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Where it works, what it falls back to and whether it may be picked are Humanize's own."""
+    sent: list[dict[str, Any]] = []
+
+    def rpc(_daemon: str, _method: str, params: dict[str, Any], **_kept: Any) -> None:
+        sent.append(params)
+
+    monkeypatch.setattr(runtimes, "_rpc", rpc)
+    page = machines.Machines()
+    page._target = LOCAL_DAEMON  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    there = _runtime_of(_box({"host": "old", "made": "imported"}))
+    assert there is not None
+    page._saved_machines = [there]  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+    found = [
+        ({"name": "box", "config": {"host": "new", "made": "imported"}}, True),
+        ({"name": "other", "config": {"host": "o"}}, False),
+    ]
+    made = await page._imports(  # noqa: SLF001  # pyright: ignore[reportPrivateUsage]
+        Found("toy", "", tuple(found))
+    )
+    assert made == [
+        MachineRecord(
+            driver="toy",
+            name="box",
+            config={"host": "new", "made": "imported"},
+            workdir="/srv",
+            fallback=("ssh:spare",),
+            auto=True,
+        ),
+        MachineRecord(driver="toy", name="other", config={"host": "o"}),
+    ]
+    assert [(one["name"], one["replace"], one.get("auto", False)) for one in sent] == [
+        ("box", True, True),
+        ("other", False, False),
+    ]
